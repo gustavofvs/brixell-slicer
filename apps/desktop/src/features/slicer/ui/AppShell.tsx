@@ -26,6 +26,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   r: "rotate",
   s: "scale",
   f: "layFace",
+  c: "cut",
 };
 
 export function AppShell() {

@@ -21,6 +21,7 @@ import { FilamentSection } from "./sidebar/FilamentSection";
 import { ObjectsSection } from "./sidebar/ObjectsSection";
 import { PrinterSection } from "./sidebar/PrinterSection";
 import { ProcessSection } from "./sidebar/ProcessSection";
+import { CutPanel } from "./CutPanel";
 import { TransformPanel } from "./TransformPanel";
 
 // three.js and its helpers are the heaviest part of the app; load them after the first paint.
@@ -35,6 +36,10 @@ export function Workspace() {
   const result = state.slice.status === "done" ? state.slice.result : null;
   const preview = usePreview(state.view === "preview" ? result : null);
   const selected = state.view === "prepare" ? state.objects.find((o) => o.id === state.selectedId) : undefined;
+  // Cut tool: plane height per part, half way up until moved.
+  const cutting = state.tool === "cut" && state.slice.status !== "slicing" ? selected : undefined;
+  const [cutHeight, setCutHeight] = useState<{ id: number; h: number } | null>(null);
+  const cutAt = cutting ? (cutHeight?.id === cutting.id ? cutHeight.h : cutting.footprint.height / 2) : 0;
   const slicingSince = state.slice.status === "slicing" ? state.slice.startedAt : null;
   const previewing = state.view === "preview";
 
@@ -85,6 +90,7 @@ export function Workspace() {
               tool={state.tool}
               onSelect={(id, additive) => dispatch({ type: "select", id, additive })}
               onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
+              cut={cutting ? { id: cutting.id, height: cutAt } : null}
               onPlace={actions.place}
               onLayFace={(id, normal) => {
                 actions.layOnFace(id, normal);
@@ -112,7 +118,13 @@ export function Workspace() {
           {state.view === "prepare" && setup && <CanvasToolbar />}
           {state.view !== "home" && setup && (state.view === "prepare" || state.plates.length > 1) && <PlateBar />}
 
-          <AnimatePresence>{selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />}</AnimatePresence>
+          <AnimatePresence>
+            {cutting ? (
+              <CutPanel key={`cut-${cutting.id}`} object={cutting} height={cutAt} onHeight={(h) => setCutHeight({ id: cutting.id, h })} />
+            ) : (
+              selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />
+            )}
+          </AnimatePresence>
 
           <AnimatePresence>{state.view === "prepare" && setup && state.objects.length === 0 && <EmptyPlate />}</AnimatePresence>
 

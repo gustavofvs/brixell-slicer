@@ -56,6 +56,8 @@ export interface Actions {
   duplicate: (id: number) => Promise<void>;
   remove: (id: number) => void;
   clearPlate: () => void;
+  /** Cuts a part at `height` mm above the bed; with `flipUpper` the top lands on its cut face. */
+  cut: (id: number, height: number, flipUpper: boolean) => Promise<void>;
   /** Empty plate and no file: the next save asks where. Undo brings the old plate back. */
   newProject: () => void;
   slice: () => Promise<void>;
@@ -190,6 +192,35 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       });
     }
     if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
+  }, []);
+
+  const cut = useCallback(async (id: number, height: number, flipUpper: boolean) => {
+    const s = stateRef.current;
+    const object = s.objects.find((o) => o.id === id);
+    if (!object || !s.setup) return;
+    const matrix = placementMatrix(orientMatrix(object.report, object.placement), object.placement, object.footprint).toArray();
+    const models = await api.cutModel(id, matrix, height, flipUpper);
+    const taken = s.objects
+      .filter((o) => o.id !== id)
+      .map((o) => ({
+        minX: o.placement.x + o.footprint.minX,
+        maxX: o.placement.x + o.footprint.maxX,
+        minY: o.placement.y + o.footprint.minY,
+        maxY: o.placement.y + o.footprint.maxY,
+      }));
+    const parts: PlateObject[] = [];
+    for (const [i, model] of models.entries()) {
+      const mesh = await api.mesh(model.id);
+      meshCache.set(model.id, mesh);
+      const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
+      const fp = footprint(mesh.positions, orientMatrix(model.report, base));
+      const { min, max } = model.report.bounds;
+      // The part below stays where it was; the top one moves to a free spot beside it.
+      const spot = i === 0 ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, s.setup.machine.bedSize);
+      taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
+      parts.push({ ...model, filament: object.filament, placement: { ...base, ...spot }, footprint: fp, addedAt: performance.now() });
+    }
+    dispatch({ type: "cutDone", id, parts });
   }, []);
 
   const [projectPath, setProjectPath] = useState<string | null>(null);
@@ -538,6 +569,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       duplicate,
       remove,
       clearPlate,
+      cut,
       newProject,
       slice,
       sliceAll,
@@ -564,6 +596,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       duplicate,
       remove,
       clearPlate,
+      cut,
       newProject,
       slice,
       sliceAll,

@@ -234,6 +234,19 @@ describe("opening a project", () => {
   });
 });
 
+describe("cutting", () => {
+  it("puts the pieces in place of the part, in one undo step", () => {
+    let s = reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1), obj(2)] });
+    s = reducer(s, { type: "setTool", tool: "cut" });
+    s = reducer(s, { type: "cutDone", id: 1, parts: [obj(3), obj(4)] });
+    expect(s.objects.map((o) => o.id)).toEqual([2, 3, 4]);
+    expect(s.selection).toEqual([3, 4]);
+    expect(s.tool).toBe("move");
+    s = reducer(s, { type: "undo" });
+    expect(s.objects.map((o) => o.id)).toEqual([1, 2]);
+  });
+});
+
 describe("several plates", () => {
   const start = () => reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1), obj(2)] });
 

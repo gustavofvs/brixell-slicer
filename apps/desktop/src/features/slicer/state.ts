@@ -26,7 +26,7 @@ export type SliceState =
 export type Level = "simple" | "advanced";
 export type View = "home" | "prepare" | "preview";
 /** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
-export type Tool = "select" | "move" | "rotate" | "scale" | "layFace";
+export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut";
 
 export interface SlicerState {
   setup: PrinterSetup | null;
@@ -142,6 +142,8 @@ export type Action =
       type: "placeMany";
       places: { id: number; placement: Placement; footprint: Footprint }[];
     }
+  /** A part cut in two: its pieces take its place (one undo step). */
+  | { type: "cutDone"; id: number; parts: PlateObject[] }
   | { type: "addPlate" }
   | { type: "selectPlate"; index: number }
   /** Removes the plate and its parts; the last plate is emptied instead. */
@@ -226,6 +228,7 @@ function undoKey(action: Action): string | null {
     case "removeMany":
     case "projectLoaded":
     case "placeMany":
+    case "cutDone":
     case "addPlate":
     case "removePlate":
     case "moveToPlate":
@@ -431,6 +434,18 @@ function apply(state: SlicerState, action: Action): SlicerState {
           const p = byId.get(o.id);
           return p ? { ...o, placement: p.placement, footprint: p.footprint } : o;
         }),
+        slice: stale(state),
+      };
+    }
+    case "cutDone": {
+      if (!state.objects.some((o) => o.id === action.id) || action.parts.length === 0) return state;
+      const selection = action.parts.map((o) => o.id);
+      return {
+        ...state,
+        objects: [...state.objects.filter((o) => o.id !== action.id), ...action.parts],
+        selection,
+        selectedId: selection[0] ?? null,
+        tool: "move",
         slice: stale(state),
       };
     }

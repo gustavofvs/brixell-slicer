@@ -22,6 +22,7 @@ import {
   Rotate3d,
   Save,
   SaveAll,
+  Scissors,
   Scaling,
   Settings,
   Square,
@@ -257,6 +258,7 @@ function useActions(): LauncherAction[] {
           ["rotate", t.toolbar.rotate, Rotate3d, "R"],
           ["scale", t.toolbar.scale, Scaling, "S"],
           ["layFace", t.toolbar.layFace, ArrowDownToLine, "F"],
+          ["cut", t.toolbar.cut, Scissors, "C"],
         ] as const
       ).map<LauncherAction>(([tool, label, icon, keys]) => ({
         id: `tool:${tool}`,

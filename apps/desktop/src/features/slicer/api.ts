@@ -22,6 +22,8 @@ export const api = {
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
   /** Copies a slice's G-code (by its result's path; the last slice when left out) to `dest`. */
+  /** Cuts a placed part at height z (mm above the bed); the new parts are in plate coordinates. */
+  cutModel: (id: number, matrix: number[], z: number, flipUpper: boolean) => invoke<ModelInfo[]>("cut_model", { id, matrix, z, flipUpper }),
   saveGcode: (dest: string, gcode?: string) => invoke<void>("save_gcode", { dest, gcode }),
   saveProject: (path: string, objects: { id: number; matrix: number[] }[], app: ProjectFile) => invoke<void>("save_project", { path, objects, app }),
   exportPlate: (path: string, objects: { id: number; matrix: number[] }[]) => invoke<void>("export_plate", { path, objects }),

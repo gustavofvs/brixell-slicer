@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Copy, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "lucide-react";
+import { ArrowDownToLine, Copy, Scissors, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "lucide-react";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
@@ -19,6 +19,7 @@ const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Move }[] = [
     key: "F",
     Icon: ArrowDownToLine,
   },
+  { tool: "cut", label: t.toolbar.cut, key: "C", Icon: Scissors },
 ];
 
 const item =
@@ -79,7 +80,11 @@ export function CanvasToolbar() {
         className="flex items-center gap-0.5"
       >
         {TOOLS.map(({ tool, label, key, Icon }) => (
-          <Hint key={tool} label={tool === "layFace" ? t.toolbar.layFaceHint : tool === "select" ? t.toolbar.selectHint : label} keys={key}>
+          <Hint
+            key={tool}
+            label={tool === "layFace" ? t.toolbar.layFaceHint : tool === "select" ? t.toolbar.selectHint : tool === "cut" ? t.toolbar.cutHint : label}
+            keys={key}
+          >
             <ToolbarPrimitive.ToggleItem value={tool} aria-label={label} className={item}>
               <Icon />
             </ToolbarPrimitive.ToggleItem>

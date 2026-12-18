@@ -7,6 +7,7 @@ import type { Placement } from "../geometry";
 import type { PlateObject, Tool } from "../state";
 import type { LayerPaths } from "../types";
 import { Bed } from "./Bed";
+import { CutPlane } from "./CutPlane";
 import { BoxSelect } from "./BoxSelect";
 import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
 import { PlateMesh } from "./PlateMesh";
@@ -28,6 +29,8 @@ interface Props {
   onSelect: (id: number | null, additive?: boolean) => void;
   /** Shift + drag box: the parts whose centre is inside it. */
   onBox: (ids: number[]) => void;
+  /** Cut tool: the part and the height of the plane. */
+  cut: { id: number; height: number } | null;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
   preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: "feature" | "filament"; hidden: ReadonlySet<string> } | null;
@@ -56,6 +59,7 @@ export function Viewport(props: Props) {
     tool,
     onSelect,
     onBox,
+    cut,
     onPlace,
     onLayFace,
     preview,
@@ -141,6 +145,11 @@ export function Viewport(props: Props) {
             />
           ))}
           {slicingSince === null && <BoxSelect objects={objects} onBox={onBox} />}
+          {cut &&
+            (() => {
+              const o = objects.find((x) => x.id === cut.id);
+              return o ? <CutPlane object={o} height={cut.height} color={scene.accent} /> : null;
+            })()}
           {slicingSince !== null && objects.length > 0 && <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} />}
         </>
       )}
