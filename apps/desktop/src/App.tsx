@@ -3,6 +3,7 @@ import { Splash } from "./components/brand/Splash";
 import { PRODUCT } from "./config/product";
 import { SlicerProvider } from "./features/slicer/SlicerContext";
 import { AppShell } from "./features/slicer/ui/AppShell";
+import { UpdatePrompt } from "./features/updates/UpdatePrompt";
 
 export function App() {
   useEffect(() => {
@@ -15,7 +16,7 @@ export function App() {
   return (
     <SlicerProvider>
       <AppShell />
-      {opening && <Splash onDone={done} />}
+      {opening ? <Splash onDone={done} /> : <UpdatePrompt />}
     </SlicerProvider>
   );
 }

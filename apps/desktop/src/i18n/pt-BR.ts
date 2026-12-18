@@ -640,6 +640,19 @@ export const ptBR = {
     error: "Não foi possível procurar atualizações. Confira a internet e tente de novo.",
     retry: "Tentar de novo",
     devOnly: "Atualizações automáticas só funcionam no app instalado.",
+    prompt: {
+      title: "Nova versão do Brixell",
+      body: (version: string, current: string) => `A versão ${version} está pronta para instalar. Você está na ${current}.`,
+      notes: "O que mudou",
+      now: "Instalar agora",
+      nextLaunch: "Na próxima vez que abrir",
+      later: "Depois",
+      nextLaunchHint: "Instala sozinha antes de abrir, da próxima vez.",
+      laterHint: "Pergunta de novo quando você abrir o app.",
+      installing: (version: string) => `Atualizando para a versão ${version}…`,
+      installingHint: "O app reinicia sozinho quando terminar.",
+      scheduled: (version: string) => `A versão ${version} será instalada na próxima vez que você abrir o app.`,
+    },
   },
 } as const;
 
