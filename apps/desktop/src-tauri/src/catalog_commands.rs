@@ -20,7 +20,6 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const ENV_TOKEN: &str = "THINGIVERSE_APP_TOKEN";
-const DEFAULT_APP_TOKEN: &str = "REMOVED";
 const PROGRESS_EVENT: &str = "catalog:download-progress";
 
 pub struct CatalogState {
@@ -88,10 +87,6 @@ fn read_token_secret() -> Result<(SecretToken, TokenSource), AppError> {
         if !tok.is_empty() {
             return Ok((tok, TokenSource::Builtin));
         }
-    }
-    let default_tok = SecretToken::new(DEFAULT_APP_TOKEN);
-    if !default_tok.is_empty() {
-        return Ok((default_tok, TokenSource::Builtin));
     }
     Err(AppError::new(
         "thingiverseNoToken",
@@ -486,10 +481,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_token_is_always_configured() {
+    fn token_status_matches_the_configured_token() {
+        // The token comes from the environment or the build, never from the source code.
         let status = catalog_token_status();
-        assert!(status.configured);
-        let (tok, _) = read_token_secret().expect("token configured");
-        assert!(!tok.is_empty());
+        match read_token_secret() {
+            Ok((tok, _)) => assert!(status.configured && !tok.is_empty()),
+            Err(_) => assert!(!status.configured),
+        }
     }
 }
