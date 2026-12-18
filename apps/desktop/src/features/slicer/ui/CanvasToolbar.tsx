@@ -1,19 +1,31 @@
-import { t } from "../../../i18n/pt-BR";
-import { modKeyLabel } from "../../../lib/platform";
+import { ArrowDownToLine, Copy, LayoutGrid, MousePointer2, Move, Plus, Rotate3d, Scaling, Trash2 } from "lucide-react";
+import { Toolbar as ToolbarPrimitive } from "radix-ui";
+import { Hint } from "@/components/ui/tooltip";
+import { t } from "@/i18n/pt-BR";
+import { modKeyLabel } from "@/lib/platform";
+import { cn } from "@/lib/utils";
 import { useSlicer } from "../SlicerContext";
 import type { Tool } from "../state";
-import { ArrangeIcon, CopyIcon, CursorIcon, FolderIcon, LayFaceIcon, MoveIcon, PlusIcon, RotateIcon, ScaleIcon, TrashIcon } from "./icons";
 import { ShapeMenu } from "./ShapeMenu";
 
-const TOOLS: { tool: Tool; label: string; key: string; icon: React.ReactNode }[] = [
-  { tool: "select", label: t.toolbar.select, key: "V", icon: <CursorIcon size={17} /> },
-  { tool: "move", label: t.toolbar.move, key: "M", icon: <MoveIcon size={17} /> },
-  { tool: "rotate", label: t.toolbar.rotate, key: "R", icon: <RotateIcon size={17} /> },
-  { tool: "scale", label: t.toolbar.scale, key: "S", icon: <ScaleIcon size={17} /> },
-  { tool: "layFace", label: t.toolbar.layFace, key: "F", icon: <LayFaceIcon size={17} /> },
+const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Move }[] = [
+  { tool: "select", label: t.toolbar.select, key: "V", Icon: MousePointer2 },
+  { tool: "move", label: t.toolbar.move, key: "M", Icon: Move },
+  { tool: "rotate", label: t.toolbar.rotate, key: "R", Icon: Rotate3d },
+  { tool: "scale", label: t.toolbar.scale, key: "S", Icon: Scaling },
+  { tool: "layFace", label: t.toolbar.layFace, key: "F", Icon: ArrowDownToLine },
 ];
 
-/** Floating toolbar over the plate, in the same order as Orca's. */
+const item =
+  "flex size-9 items-center justify-center rounded-xl text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 ease-out-soft " +
+  "hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35 " +
+  "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground [&_svg]:size-[18px]";
+
+/**
+ * Floating glass toolbar over the plate, in the same order as Anycubic Slicer
+ * Next and Orca: add, arrange, the transform tools, duplicate, delete.
+ * Radix Toolbar gives arrow-key navigation between the buttons.
+ */
 export function CanvasToolbar() {
   const { state, dispatch, actions } = useSlicer();
   const has = state.objects.length > 0;
@@ -21,80 +33,60 @@ export function CanvasToolbar() {
   const mod = modKeyLabel();
 
   return (
-    <div className="glass pointer-events-auto absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-2xl p-1">
-      <ShapeMenu
-        onPick={(kind) => void actions.addPrimitive(kind)}
-        extra={
-          <button type="button" role="menuitem" className="btn btn-ghost w-full justify-start" onClick={() => void actions.openFiles()}>
-            <FolderIcon size={16} />
-            {t.toolbar.addFile}
-            <span className="kbd ml-auto">{mod}O</span>
-          </button>
-        }
-        trigger={({ toggle, open }) => (
-          <button type="button" onClick={toggle} aria-expanded={open} className="btn btn-primary h-8 rounded-xl px-2.5">
-            <PlusIcon size={16} />
-            {t.toolbar.add}
-          </button>
-        )}
-      />
-      <Divider />
-      <ToolButton label={t.toolbar.arrange} hint={`${t.toolbar.arrangeHint} (A)`} disabled={!has} onClick={actions.arrangeAll}>
-        <ArrangeIcon size={17} />
-      </ToolButton>
-      <Divider />
-      {TOOLS.map(({ tool, label, key, icon }) => (
-        <ToolButton
-          key={tool}
-          label={label}
-          hint={`${tool === "layFace" ? t.toolbar.layFaceHint : label} (${key})`}
-          pressed={state.tool === tool}
-          onClick={() => dispatch({ type: "setTool", tool })}
+    <ToolbarPrimitive.Root
+      aria-label="Ferramentas da mesa"
+      className="glass pointer-events-auto absolute top-3 left-3 z-20 flex items-center gap-0.5 rounded-2xl p-1"
+    >
+      <ShapeMenu onPick={(kind) => void actions.addPrimitive(kind)} onOpenFile={() => void actions.openFiles()}>
+        <ToolbarPrimitive.Button
+          className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-medium text-primary-foreground outline-none transition-[background-color,transform] duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95"
         >
-          {icon}
-        </ToolButton>
-      ))}
+          <Plus className="size-4" />
+          {t.toolbar.add}
+        </ToolbarPrimitive.Button>
+      </ShapeMenu>
       <Divider />
-      <ToolButton label={t.toolbar.duplicate} hint={`${t.toolbar.duplicate} (${mod}D)`} disabled={sel === null} onClick={() => sel !== null && void actions.duplicate(sel)}>
-        <CopyIcon size={17} />
-      </ToolButton>
-      <ToolButton label={t.toolbar.remove} hint={`${t.toolbar.remove} (Delete)`} disabled={sel === null} onClick={() => sel !== null && actions.remove(sel)}>
-        <TrashIcon size={17} />
-      </ToolButton>
-    </div>
+      <Hint label={t.toolbar.arrangeHint} keys="A">
+        <ToolbarPrimitive.Button aria-label={t.toolbar.arrange} disabled={!has} onClick={actions.arrangeAll} className={item}>
+          <LayoutGrid />
+        </ToolbarPrimitive.Button>
+      </Hint>
+      <Divider />
+      <ToolbarPrimitive.ToggleGroup
+        type="single"
+        value={state.tool}
+        onValueChange={(tool) => tool && dispatch({ type: "setTool", tool: tool as Tool })}
+        aria-label={t.toolbar.move}
+        className="flex items-center gap-0.5"
+      >
+        {TOOLS.map(({ tool, label, key, Icon }) => (
+          <Hint key={tool} label={tool === "layFace" ? t.toolbar.layFaceHint : label} keys={key}>
+            <ToolbarPrimitive.ToggleItem value={tool} aria-label={label} className={item}>
+              <Icon />
+            </ToolbarPrimitive.ToggleItem>
+          </Hint>
+        ))}
+      </ToolbarPrimitive.ToggleGroup>
+      <Divider />
+      <Hint label={t.toolbar.duplicate} keys={`${mod}D`}>
+        <ToolbarPrimitive.Button aria-label={t.toolbar.duplicate} disabled={sel === null} onClick={() => sel !== null && void actions.duplicate(sel)} className={item}>
+          <Copy />
+        </ToolbarPrimitive.Button>
+      </Hint>
+      <Hint label={t.toolbar.remove} keys="⌫">
+        <ToolbarPrimitive.Button
+          aria-label={t.toolbar.remove}
+          disabled={sel === null}
+          onClick={() => sel !== null && actions.remove(sel)}
+          className={cn(item, "hover:text-destructive")}
+        >
+          <Trash2 />
+        </ToolbarPrimitive.Button>
+      </Hint>
+    </ToolbarPrimitive.Root>
   );
 }
 
 function Divider() {
-  return <span aria-hidden="true" className="mx-1 h-5 w-px bg-white/10" />;
-}
-
-function ToolButton({
-  label,
-  hint,
-  pressed,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  hint: string;
-  pressed?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={pressed}
-      title={hint}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex size-8 items-center justify-center rounded-xl text-muted transition-[color,background-color,transform] duration-150 hover:bg-white/8 hover:text-fg active:scale-90 disabled:opacity-35 aria-pressed:bg-accent/25 aria-pressed:text-fg"
-    >
-      {children}
-    </button>
-  );
+  return <ToolbarPrimitive.Separator className="mx-1 h-5 w-px bg-border-strong" />;
 }

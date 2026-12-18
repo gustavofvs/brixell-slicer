@@ -1,6 +1,11 @@
+import { Crosshair, RotateCcw } from "lucide-react";
 import { motion } from "motion/react";
-import { t } from "../../../i18n/pt-BR";
-import { formatMm, formatNumber } from "../../../lib/format";
+import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
+import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { t } from "@/i18n/pt-BR";
+import { readableOn } from "@/lib/color";
+import { formatMm, formatNumber } from "@/lib/format";
 import type { Placement } from "../geometry";
 import { useSlicer } from "../SlicerContext";
 import type { PlateObject } from "../state";
@@ -9,7 +14,7 @@ import { NumberField } from "./NumberField";
 
 const AXES = ["X", "Y", "Z"] as const;
 
-/** Exact numbers for the selected part, like Orca's gizmo panel. */
+/** Exact numbers for the selected part, like the gizmo panel in Orca and Anycubic Slicer Next. */
 export function TransformPanel({ object }: { object: PlateObject }) {
   const { state, dispatch, actions } = useSlicer();
   const { placement: p, footprint: fp } = object;
@@ -23,93 +28,107 @@ export function TransformPanel({ object }: { object: PlateObject }) {
 
   return (
     <motion.aside
-      initial={{ opacity: 0, x: 16 }}
+      initial={{ opacity: 0, x: 12 }}
       animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 16 }}
+      exit={{ opacity: 0, x: 12, transition: { duration: 0.12 } }}
       transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
       aria-label={object.name}
-      className="glass pointer-events-auto absolute top-3 right-3 z-20 flex max-h-[calc(100%-1.5rem)] w-64 flex-col gap-4 overflow-auto rounded-2xl p-3"
+      className="glass pointer-events-auto absolute top-3 right-3 z-20 flex max-h-[calc(100%-7.5rem)] w-64 flex-col overflow-hidden rounded-2xl"
     >
-      <p className="truncate font-semibold" title={object.name}>
+      <p className="truncate border-b border-border px-3.5 py-2.5 text-sm font-semibold" title={object.name}>
         {object.name}
       </p>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend className="section-title mb-1.5">{t.object.position}</legend>
-        <div className="grid grid-cols-2 gap-2">
-          <NumberField label="X" unit="mm" digits={1} value={p.x} onCommit={(x) => set({ x })} />
-          <NumberField label="Y" unit="mm" digits={1} value={p.y} onCommit={(y) => set({ y })} />
-        </div>
-        <button type="button" className="btn h-7 self-start text-xs" onClick={() => set({ x: bed[0] / 2, y: bed[1] / 2 })}>
-          {t.object.center}
-        </button>
-      </fieldset>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend className="section-title mb-1.5">{t.object.rotation}</legend>
-        <div className="grid grid-cols-3 gap-1.5">
-          {AXES.map((axis, i) => (
-            <div key={axis} className="flex flex-col gap-1">
-              <NumberField
-                label={axis}
-                unit="°"
-                digits={1}
-                value={p.rotation[i]!}
-                onCommit={(v) => {
-                  const rotation = [...p.rotation] as Placement["rotation"];
-                  rotation[i] = v;
-                  set({ rotation });
-                }}
-              />
-              <button type="button" className="btn h-6 px-1 text-[11px]" aria-label={t.object.rotate90(axis)} onClick={() => rotate(i, 90)}>
-                +90°
-              </button>
+      <ScrollArea className="flex-1">
+        <div className="flex flex-col gap-4 p-3.5">
+          <Group title={t.object.position}>
+            <div className="grid grid-cols-2 gap-2">
+              <NumberField label="X" unit="mm" digits={1} value={p.x} onCommit={(x) => set({ x })} />
+              <NumberField label="Y" unit="mm" digits={1} value={p.y} onCommit={(y) => set({ y })} />
             </div>
-          ))}
-        </div>
-        <button type="button" className="btn h-7 self-start text-xs" onClick={() => set({ rotation: [0, 0, 0] })}>
-          {t.object.resetRotation}
-        </button>
-      </fieldset>
+            <Button variant="outline" size="xs" className="self-start" onClick={() => set({ x: bed[0] / 2, y: bed[1] / 2 })}>
+              <Crosshair />
+              {t.object.center}
+            </Button>
+          </Group>
 
-      <fieldset className="flex flex-col gap-2">
-        <legend className="section-title mb-1.5">{t.object.scale}</legend>
-        <NumberField label="%" unit="%" digits={1} min={1} max={2000} value={p.scale * 100} onCommit={(v) => set({ scale: v / 100 })} hideLabel />
-        <dl className="flex flex-col gap-0.5 text-xs">
-          <Measure label={t.object.width} value={fp.maxX - fp.minX} />
-          <Measure label={t.object.depth} value={fp.maxY - fp.minY} />
-          <Measure label={t.object.height} value={fp.height} />
-        </dl>
-      </fieldset>
+          <Group title={t.object.rotation}>
+            <div className="grid grid-cols-3 gap-1.5">
+              {AXES.map((axis, i) => (
+                <div key={axis} className="flex flex-col gap-1">
+                  <NumberField
+                    label={axis}
+                    unit="°"
+                    digits={1}
+                    value={p.rotation[i]!}
+                    onCommit={(v) => {
+                      const rotation = [...p.rotation] as Placement["rotation"];
+                      rotation[i] = v;
+                      set({ rotation });
+                    }}
+                  />
+                  <Button variant="outline" size="xs" aria-label={t.object.rotate90(axis)} onClick={() => rotate(i, 90)}>
+                    +90°
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <Button variant="outline" size="xs" className="self-start" onClick={() => set({ rotation: [0, 0, 0] })}>
+              <RotateCcw />
+              {t.object.resetRotation}
+            </Button>
+          </Group>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="section-title">{t.object.filament}</span>
-        <div className="flex gap-1.5">
-          {state.slots.map((slot, i) => (
-            <button
-              key={i}
-              type="button"
-              aria-label={`${t.sidebar.slot(i + 1)} · ${slot.filament}`}
-              aria-pressed={object.filament === i + 1}
-              onClick={() => dispatch({ type: "setObjectFilament", id: object.id, filament: i + 1 })}
-              className="flex size-8 items-center justify-center rounded-full border-2 border-transparent text-[11px] font-semibold text-black/70 transition-transform active:scale-90 aria-pressed:border-white aria-pressed:shadow-[0_0_0_3px_var(--color-accent)]"
-              style={{ background: slot.color }}
+          <Group title={t.object.scale}>
+            <NumberField label={t.object.scale} unit="%" digits={1} min={1} max={2000} value={p.scale * 100} onCommit={(v) => set({ scale: v / 100 })} hideLabel />
+            <dl className="flex flex-col text-xs">
+              <Measure label={t.object.width} value={fp.maxX - fp.minX} />
+              <Measure label={t.object.depth} value={fp.maxY - fp.minY} />
+              <Measure label={t.object.height} value={fp.height} />
+            </dl>
+          </Group>
+
+          <Group title={t.object.filament}>
+            <ToggleGroupPrimitive.Root
+              type="single"
+              value={String(object.filament)}
+              onValueChange={(v) => v && dispatch({ type: "setObjectFilament", id: object.id, filament: Number(v) })}
+              aria-label={t.object.filament}
+              className="flex gap-1.5"
             >
-              {i + 1}
-            </button>
-          ))}
-        </div>
-      </label>
+              {state.slots.map((slot, i) => (
+                <ToggleGroupPrimitive.Item
+                  key={i}
+                  value={String(i + 1)}
+                  aria-label={`${t.sidebar.slot(i + 1)} · ${slot.filament}`}
+                  className="flex size-8 items-center justify-center rounded-lg text-xs font-bold ring-1 ring-border-strong outline-none transition-[transform,box-shadow] duration-150 ring-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-90 data-[state=on]:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--primary)]"
+                  style={{ background: slot.color, color: readableOn(slot.color) }}
+                >
+                  {i + 1}
+                </ToggleGroupPrimitive.Item>
+              ))}
+            </ToggleGroupPrimitive.Root>
+          </Group>
 
-      <MeshHealth report={object.report} />
+          <MeshHealth report={object.report} />
+        </div>
+      </ScrollArea>
     </motion.aside>
+  );
+}
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-xs font-medium text-muted-foreground">{title}</legend>
+      {children}
+    </fieldset>
   );
 }
 
 function Measure({ label, value }: { label: string; value: number }) {
   return (
-    <div className="flex justify-between">
-      <dt className="text-faint">{label}</dt>
+    <div className="flex h-6 items-center justify-between">
+      <dt className="text-muted-foreground">{label}</dt>
       <dd className="tabular-nums">{formatMm(value)}</dd>
     </div>
   );
@@ -128,13 +147,13 @@ function MeshHealth({ report }: { report: MeshReport }) {
   const problems = meshProblems(report);
   return (
     <div className="text-xs">
-      <p className="text-faint">{t.object.triangles(formatNumber(report.triangleCount))}</p>
+      <p className="text-muted-foreground">{t.object.triangles(formatNumber(report.triangleCount))}</p>
       {problems.length === 0 ? (
-        <p className="mt-1 text-mint">{t.object.meshOk}</p>
+        <p className="mt-1 text-success">{t.object.meshOk}</p>
       ) : (
-        <div className="mt-1 rounded-lg bg-warn/12 p-2">
-          <p className="font-medium text-warn">{t.object.meshProblems}</p>
-          <ul className="mt-1 list-disc pl-4 text-muted">
+        <div className="mt-1 rounded-lg bg-warning/12 p-2">
+          <p className="font-medium text-warning">{t.object.meshProblems}</p>
+          <ul className="mt-1 list-disc pl-4 text-muted-foreground">
             {problems.map((m) => (
               <li key={m}>{m}</li>
             ))}

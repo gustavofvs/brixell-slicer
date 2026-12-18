@@ -1,6 +1,9 @@
-import { t } from "../../../../i18n/pt-BR";
+import { Disc3 } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Hint } from "@/components/ui/tooltip";
+import { t } from "@/i18n/pt-BR";
+import { readableOn } from "@/lib/color";
 import { useSlicer } from "../../SlicerContext";
-import { SpoolIcon } from "../icons";
 import { Section } from "./Section";
 
 /** The four spools loaded in the ACE: which filament and which color to draw. */
@@ -9,39 +12,41 @@ export function FilamentSection() {
   const filaments = state.setup?.filaments ?? [];
   if (!state.setup) return null;
   const slots = state.setup.machine.multiMaterial ? state.slots : state.slots.slice(0, 1);
-  const used = new Set(state.objects.map((o) => o.filament));
 
   return (
-    <Section title={t.sidebar.filaments} icon={<SpoolIcon size={16} />}>
-      <p className="mb-2 text-xs text-muted">{t.sidebar.filamentsHint}</p>
+    <Section title={t.sidebar.filaments} icon={Disc3}>
+      <p className="mb-2 text-xs text-muted-foreground">{t.sidebar.filamentsHint}</p>
       <ul className="flex flex-col gap-1.5">
         {slots.map((slot, i) => (
           <li key={i} className="flex items-center gap-2">
-            <span className={`w-4 text-center font-mono text-[11px] ${used.has(i + 1) ? "text-fg" : "text-faint"}`}>
-              {i + 1}
-            </span>
-            <label className="relative size-7 shrink-0 overflow-hidden rounded-full border-2 border-white/15 shadow-inner">
-              <span className="absolute inset-0" style={{ background: slot.color }} />
-              <input
-                type="color"
-                aria-label={`${t.sidebar.color} · ${t.sidebar.slot(i + 1)}`}
-                value={slot.color}
-                onChange={(e) => dispatch({ type: "setSlot", slot: i, patch: { color: e.target.value } })}
-                className="absolute inset-0 opacity-0"
-              />
-            </label>
-            <select
-              aria-label={`${t.object.filament} · ${t.sidebar.slot(i + 1)}`}
-              className="field min-w-0 flex-1"
-              value={slot.filament}
-              onChange={(e) => dispatch({ type: "setSlot", slot: i, patch: { filament: e.target.value } })}
-            >
-              {filaments.map((f) => (
-                <option key={f.name} value={f.name}>
-                  {f.name.replace(/ @.*$/, "")}
-                </option>
-              ))}
-            </select>
+            {/* Native color picker: the OS one is the best there is, no library needed. */}
+            <Hint label={`${t.sidebar.color} · ${t.sidebar.slot(i + 1)}`}>
+              <label
+                className="relative flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold shadow-card ring-1 ring-border-strong transition-transform duration-150 ring-inset focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:scale-105 active:scale-95"
+                style={{ background: slot.color, color: readableOn(slot.color) }}
+              >
+                {i + 1}
+                <input
+                  type="color"
+                  aria-label={`${t.sidebar.color} · ${t.sidebar.slot(i + 1)}`}
+                  value={slot.color}
+                  onChange={(e) => dispatch({ type: "setSlot", slot: i, patch: { color: e.target.value } })}
+                  className="absolute inset-0 cursor-default opacity-0"
+                />
+              </label>
+            </Hint>
+            <Select value={slot.filament} onValueChange={(v) => dispatch({ type: "setSlot", slot: i, patch: { filament: v } })}>
+              <SelectTrigger aria-label={`${t.object.filament} · ${t.sidebar.slot(i + 1)}`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {filaments.map((f) => (
+                  <SelectItem key={f.name} value={f.name}>
+                    {f.name.replace(/ @.*$/, "")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </li>
         ))}
       </ul>

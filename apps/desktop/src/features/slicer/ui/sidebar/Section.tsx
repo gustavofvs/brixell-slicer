@@ -1,10 +1,11 @@
-import { AnimatePresence, motion } from "motion/react";
-import { useId, useState, type ReactNode } from "react";
-import { ChevronIcon } from "../icons";
+import { ChevronRight, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 
 interface Props {
   title: string;
-  icon: ReactNode;
+  icon: LucideIcon;
   /** Shown on the right of the header (a count, a switch…). */
   aside?: ReactNode;
   defaultOpen?: boolean;
@@ -12,43 +13,24 @@ interface Props {
   className?: string;
 }
 
-/** A sidebar block that folds away, like Orca's Printer / Filament / Process. */
-export function Section({ title, icon, aside, defaultOpen = true, children, className = "" }: Props) {
+/** A sidebar block that folds away, like Printer / Filament / Process in Orca and Anycubic Slicer Next. */
+export function Section({ title, icon: Icon, aside, defaultOpen = true, children, className }: Props) {
   const [open, setOpen] = useState(defaultOpen);
-  const id = useId();
   return (
-    <section className={`panel flex min-h-0 flex-col ${className}`}>
-      <div className="flex h-10 shrink-0 items-center gap-2 pr-2 pl-3">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen((o) => !o)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          <ChevronIcon
-            size={14}
-            className={`shrink-0 text-faint transition-transform duration-200 ${open ? "rotate-90" : ""}`}
-          />
-          <span className="text-accent">{icon}</span>
-          <span className="truncate text-[13px] font-semibold">{title}</span>
-        </button>
-        {aside}
-      </div>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            id={id}
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-            className="flex min-h-0 flex-col overflow-hidden"
-          >
-            <div className="flex min-h-0 flex-col px-3 pb-3">{children}</div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </section>
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <section className={cn("border-b border-border", className)}>
+        <div className="sticky top-0 z-10 flex h-11 items-center gap-2 bg-sidebar/95 pr-3 pl-2 backdrop-blur">
+          <CollapsibleTrigger className="group flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring">
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-soft group-data-[state=open]:rotate-90" />
+            <Icon className="size-4 shrink-0 text-primary" />
+            <span className="truncate text-sm font-semibold">{title}</span>
+          </CollapsibleTrigger>
+          {aside}
+        </div>
+        <CollapsibleContent>
+          <div className="flex flex-col px-3 pt-1 pb-4">{children}</div>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   );
 }

@@ -1,8 +1,10 @@
+import { Box, Trash2, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { t } from "../../../../i18n/pt-BR";
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/tooltip";
+import { t } from "@/i18n/pt-BR";
 import { checkFit } from "../../geometry";
 import { useSlicer } from "../../SlicerContext";
-import { AlertIcon, CubeIcon, TrashIcon } from "../icons";
 import { Section } from "./Section";
 
 export function ObjectsSection() {
@@ -13,13 +15,13 @@ export function ObjectsSection() {
   return (
     <Section
       title={t.sidebar.objects}
-      icon={<CubeIcon size={16} />}
-      aside={<span className="rounded-full bg-white/8 px-2 text-[11px] text-muted tabular-nums">{state.objects.length}</span>}
+      icon={Box}
+      aside={<span className="rounded-full bg-muted px-2 text-xs text-muted-foreground tabular-nums">{state.objects.length}</span>}
     >
       {state.objects.length === 0 ? (
-        <p className="text-xs text-muted">{t.sidebar.noObjects}</p>
+        <p className="text-xs text-muted-foreground">{t.sidebar.noObjects}</p>
       ) : (
-        <ul className="-mx-1 flex max-h-48 flex-col gap-0.5 overflow-auto">
+        <ul className="-mx-1 flex flex-col gap-0.5">
           <AnimatePresence initial={false}>
             {state.objects.map((o) => {
               const problem = checkFit(o.placement, o.footprint, bed, maxHeight);
@@ -28,42 +30,42 @@ export function ObjectsSection() {
               return (
                 <motion.li
                   key={o.id}
-                  layout
-                  initial={{ opacity: 0, x: -8 }}
+                  layout="position"
+                  initial={{ opacity: 0, x: -6 }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -8 }}
-                  transition={{ duration: 0.18 }}
-                  className="group flex items-center"
+                  exit={{ opacity: 0, x: -6, transition: { duration: 0.1 } }}
+                  transition={{ duration: 0.16 }}
+                  className="group flex items-center gap-0.5"
                 >
                   <button
                     type="button"
                     aria-pressed={selected}
                     onClick={() => dispatch({ type: "select", id: o.id })}
-                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-white/5 aria-pressed:bg-accent/18"
+                    className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left outline-none transition-colors duration-100 hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary/12 aria-pressed:text-foreground"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="size-2.5 shrink-0 rounded-full ring-1 ring-white/20"
-                      style={{ background: state.slots[o.filament - 1]?.color }}
-                    />
+                    <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full ring-1 ring-border-strong" style={{ background: state.slots[o.filament - 1]?.color }} />
                     <span className="min-w-0 flex-1 truncate">{o.name}</span>
                     {(problem || meshIssue) && (
                       <span
-                        title={problem === "outsideBed" ? t.object.outsideBed : problem === "tooTall" ? t.object.tooTall : t.object.meshProblems}
-                        className={problem ? "text-danger" : "text-warn"}
+                        role="img"
+                        aria-label={problem === "outsideBed" ? t.object.outsideBed : problem === "tooTall" ? t.object.tooTall : t.object.meshProblems}
+                        className={problem ? "text-destructive" : "text-warning"}
                       >
-                        <AlertIcon size={14} />
+                        <TriangleAlert className="size-3.5" />
                       </span>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`${t.toolbar.remove}: ${o.name}`}
-                    onClick={() => actions.remove(o.id)}
-                    className="rounded p-1 text-faint opacity-0 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
-                  >
-                    <TrashIcon size={14} />
-                  </button>
+                  <Hint label={t.toolbar.remove} keys="⌫">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`${t.toolbar.remove}: ${o.name}`}
+                      onClick={() => actions.remove(o.id)}
+                      className="opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                    >
+                      <Trash2 />
+                    </Button>
+                  </Hint>
                 </motion.li>
               );
             })}

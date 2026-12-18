@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { t } from "../../../i18n/pt-BR";
-import { formatDuration, formatMoney } from "../../../lib/format";
+import { t } from "@/i18n/pt-BR";
+import { formatDuration, formatMoney } from "@/lib/format";
 import { checkFit } from "../geometry";
 import { useSlicer } from "../SlicerContext";
 import { BrixFace } from "./Brix";
@@ -29,35 +29,35 @@ function useTip(): string {
   return tips.ready;
 }
 
-export function Assistant() {
+export function Assistant({ className = "bottom-4 left-4" }: { className?: string }) {
   const { state } = useSlicer();
   const tip = useTip();
   const [open, setOpen] = useState(true);
   const busy = state.slice.status === "slicing";
 
   return (
-    <div className="pointer-events-none absolute bottom-4 left-4 z-20 flex items-end gap-2">
+    <div className={`pointer-events-none absolute z-20 flex items-end gap-2 ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-label={open ? t.assistant.hide : t.assistant.show}
         aria-expanded={open}
-        className="pointer-events-auto shrink-0 animate-bob drop-shadow-[0_8px_18px_rgba(110,70,255,0.45)] transition-transform hover:scale-105 active:scale-95"
+        className="pointer-events-auto shrink-0 animate-bob rounded-2xl drop-shadow-[0_6px_14px_color-mix(in_srgb,var(--primary)_35%,transparent)] transition-transform duration-150 hover:scale-105 focus-visible:outline-2 focus-visible:outline-ring active:scale-95"
       >
-        <BrixFace size={52} busy={busy} />
+        <BrixFace size={44} busy={busy} />
       </button>
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="popLayout">
         {open && (
           <motion.div
             key={tip}
             role="status"
-            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+            initial={{ opacity: 0, y: 6, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-            className="glass pointer-events-auto mb-3 max-w-72 origin-bottom-left rounded-2xl rounded-bl-sm px-3 py-2 text-[12.5px] leading-snug"
+            exit={{ opacity: 0, y: 4, scale: 0.98, transition: { duration: 0.1 } }}
+            transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+            className="glass pointer-events-auto mb-2 max-w-64 origin-bottom-left rounded-2xl rounded-bl-md px-3 py-2 text-xs leading-snug"
           >
-            <span className="mb-0.5 block text-[11px] font-semibold text-accent">{t.assistant.name}</span>
+            <span className="mb-0.5 block text-2xs font-semibold text-primary">{t.assistant.name}</span>
             {tip}
           </motion.div>
         )}

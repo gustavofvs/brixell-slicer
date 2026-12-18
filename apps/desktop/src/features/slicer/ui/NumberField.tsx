@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { cn } from "@/lib/utils";
 
 interface Props {
   label: string;
@@ -17,8 +18,10 @@ interface Props {
 
 /**
  * A number box that only applies the value on Enter or when leaving the box,
- * so typing "1" on the way to "12" does not move the part around.
- * Out-of-range values are clamped instead of rejected.
+ * so typing "1" on the way to "12" does not move the part around. Arrow keys
+ * step the value (Shift = 10 steps). Out-of-range values are clamped.
+ * Built here because Radix and shadcn/ui have no number field; it reuses the
+ * shadcn Input look.
  */
 export function NumberField(props: Props) {
   // Re-mount when the outside value changes, so the draft never goes stale.
@@ -30,40 +33,49 @@ function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, c
   const shown = Number.isInteger(value) ? String(value) : value.toFixed(digits).replace(/\.?0+$/, "");
   const [draft, setDraft] = useState(shown);
 
+  const clamp = (n: number) => {
+    let next = n;
+    if (min !== undefined) next = Math.max(min, next);
+    if (max !== undefined) next = Math.min(max, next);
+    return next;
+  };
+
   const commit = () => {
     const parsed = Number(draft.replace(",", "."));
     if (draft.trim() === "" || !Number.isFinite(parsed)) {
       setDraft(shown);
       return;
     }
-    let next = parsed;
-    if (min !== undefined) next = Math.max(min, next);
-    if (max !== undefined) next = Math.min(max, next);
+    const next = clamp(parsed);
     if (next !== value) onCommit(next);
     else setDraft(shown);
   };
 
   return (
-    <label htmlFor={id} className={`flex min-w-0 flex-col gap-1 text-xs text-muted ${className}`}>
+    <label htmlFor={id} className={cn("flex min-w-0 flex-col gap-1 text-xs text-muted-foreground", className)}>
       {hideLabel ? <span className="sr-only">{label}</span> : label}
-      <span className="flex h-8 items-center rounded-lg border border-border bg-surface-sunken px-2.5 focus-within:border-accent">
+      <span className="flex h-8 items-center rounded-lg border border-input bg-card px-2.5 shadow-card transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20 hover:border-border-strong dark:bg-white/[0.03]">
         <input
           id={id}
           inputMode="decimal"
-          className="w-full min-w-0 bg-transparent text-sm text-fg tabular-nums outline-none"
+          className="w-full min-w-0 bg-transparent text-sm text-foreground tabular-nums outline-none"
           value={draft}
-          step={step}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
+            else if (e.key === "Escape") {
               setDraft(shown);
               e.currentTarget.blur();
+            } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault();
+              const by = (e.key === "ArrowUp" ? 1 : -1) * step * (e.shiftKey ? 10 : 1);
+              const next = clamp(Math.round((value + by) / step) * step);
+              if (next !== value) onCommit(Number(next.toFixed(6)));
             }
           }}
         />
-        {unit && <span className="ml-1 shrink-0 text-xs text-muted">{unit}</span>}
+        {unit && <span className="ml-1 shrink-0 text-xs text-muted-foreground">{unit}</span>}
       </span>
     </label>
   );

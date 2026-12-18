@@ -1,7 +1,15 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useRef, useState } from "react";
-import { t } from "../../../i18n/pt-BR";
-import { inDesktopApp } from "../../../lib/tauri";
+import { Calculator, Cpu, Info, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { Tabs as TabsPrimitive } from "radix-ui";
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { t } from "@/i18n/pt-BR";
+import { inDesktopApp } from "@/lib/tauri";
+import { useTheme, type ThemePreference } from "@/lib/theme";
+import { cn } from "@/lib/utils";
 import { AboutCard } from "../../about/AboutCard";
 import { UpdatesCard } from "../../updates/UpdatesCard";
 import { api } from "../api";
@@ -9,98 +17,177 @@ import { getSlicerPath, setSlicerPath, useSlicer } from "../SlicerContext";
 import { ACE_SLOTS } from "../state";
 import type { CostInputs, SlicerInstall } from "../types";
 import { NumberField } from "./NumberField";
+import type { SettingsSection } from "./ShellContext";
 
-/** Workshop costs, which slicer program to use, version and updates. */
-export function AppSettingsDialog({ onClose }: { onClose: () => void }) {
-  const panel = useRef<HTMLDivElement>(null);
+const NAV: { group: string; items: { id: SettingsSection; Icon: typeof Palette }[] }[] = [
+  { group: t.appSettings.groupApp, items: [{ id: "appearance", Icon: Palette }, { id: "about", Icon: Info }] },
+  { group: t.appSettings.groupWorkshop, items: [{ id: "costs", Icon: Calculator }, { id: "slicer", Icon: Cpu }] },
+];
 
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      previous?.focus();
-    };
-  }, [onClose]);
-
+/** Settings window: left navigation, grouped rows on the right (OpenWork / OpenBot layout). */
+export function AppSettingsDialog({ section, onSectionChange }: { section: SettingsSection | null; onSectionChange: (s: SettingsSection | null) => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={onClose}>
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="app-settings-title"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-xl outline-none"
-      >
-        <header className="flex items-center justify-between border-b border-border px-5 py-3">
-          <h2 id="app-settings-title" className="text-base font-semibold">
-            {t.appSettings.title}
-          </h2>
-          <button type="button" className="btn" onClick={onClose}>
-            {t.appSettings.close}
-          </button>
-        </header>
-        <div className="flex flex-col gap-6 overflow-auto p-5">
-          <CostSection />
-          <SlicerSection />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <AboutCard />
-            <UpdatesCard />
-          </div>
-        </div>
+    <Dialog open={section !== null} onOpenChange={(o) => !o && onSectionChange(null)}>
+      <DialogContent closeLabel={t.appSettings.close} className="h-[min(620px,calc(100dvh-3rem))] max-w-3xl p-0" aria-describedby={undefined}>
+        <TabsPrimitive.Root
+          orientation="vertical"
+          value={section ?? "appearance"}
+          onValueChange={(v) => onSectionChange(v as SettingsSection)}
+          className="grid h-full min-h-0 grid-cols-[200px_minmax(0,1fr)]"
+        >
+          <nav className="flex flex-col gap-4 border-r border-border bg-sidebar/60 p-3 pt-4">
+            <DialogTitle className="px-2 text-base">{t.appSettings.title}</DialogTitle>
+            <TabsPrimitive.List aria-label={t.appSettings.title} className="flex flex-col gap-4">
+              {NAV.map(({ group, items }) => (
+                <div key={group} className="flex flex-col gap-0.5">
+                  <span className="px-2 pb-1 text-xs text-muted-foreground">{group}</span>
+                  {items.map(({ id, Icon }) => (
+                    <TabsPrimitive.Trigger
+                      key={id}
+                      value={id}
+                      className="flex h-8 items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground outline-none transition-colors duration-100 hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:bg-accent data-[state=active]:text-foreground"
+                    >
+                      <Icon className="size-4" />
+                      {t.appSettings.sections[id]}
+                    </TabsPrimitive.Trigger>
+                  ))}
+                </div>
+              ))}
+            </TabsPrimitive.List>
+          </nav>
+          <ScrollArea className="h-full">
+            <div className="px-7 pt-5 pb-8">
+              <TabsPrimitive.Content value="appearance" className="outline-none">
+                <Appearance />
+              </TabsPrimitive.Content>
+              <TabsPrimitive.Content value="costs" className="outline-none">
+                <CostSection />
+              </TabsPrimitive.Content>
+              <TabsPrimitive.Content value="slicer" className="outline-none">
+                <SlicerSection />
+              </TabsPrimitive.Content>
+              <TabsPrimitive.Content value="about" className="flex flex-col gap-4 outline-none">
+                <PageTitle title={t.appSettings.sections.about} />
+                <AboutCard />
+                <UpdatesCard />
+              </TabsPrimitive.Content>
+            </div>
+          </ScrollArea>
+        </TabsPrimitive.Root>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PageTitle({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <header className="mb-4 pr-8">
+      <h3 className="text-lg font-semibold">{title}</h3>
+      {hint && <DialogDescription className="mt-0.5">{hint}</DialogDescription>}
+    </header>
+  );
+}
+
+const THEMES: { id: ThemePreference; Icon: typeof Sun }[] = [
+  { id: "system", Icon: Monitor },
+  { id: "light", Icon: Sun },
+  { id: "dark", Icon: Moon },
+];
+
+function Appearance() {
+  const theme = useTheme();
+  return (
+    <>
+      <PageTitle title={t.theme.title} hint={t.theme.hint} />
+      <RadioGroup aria-label={t.theme.title} value={theme.preference} onValueChange={(v) => theme.setPreference(v as ThemePreference)} className="grid-cols-3 gap-3">
+        {THEMES.map(({ id, Icon }) => (
+          <RadioCard key={id} value={id} className="gap-2 p-2">
+            <ThemePreview kind={id} />
+            <span className="flex items-center gap-1.5 px-1 pb-0.5 text-sm font-medium">
+              <Icon className="size-4 text-muted-foreground" />
+              {t.theme[id]}
+            </span>
+          </RadioCard>
+        ))}
+      </RadioGroup>
+    </>
+  );
+}
+
+/** A tiny window drawn with the theme's own tokens. */
+function ThemePreview({ kind }: { kind: ThemePreference }) {
+  const pane = (dark: boolean) => (
+    <div className={cn("flex h-full flex-1 gap-1 p-1.5", dark ? "dark bg-background" : "bg-background")}>
+      <div className="w-1/3 rounded-sm bg-sidebar ring-1 ring-border" />
+      <div className="flex flex-1 flex-col gap-1">
+        <div className="h-1.5 w-2/3 rounded-full bg-foreground/60" />
+        <div className="h-1.5 w-1/2 rounded-full bg-muted-foreground/40" />
+        <div className="mt-auto h-2.5 w-1/3 self-end rounded-full bg-primary" />
       </div>
     </div>
   );
+  return (
+    <div className="flex aspect-[16/10] w-full overflow-hidden rounded-lg ring-1 ring-border-strong">
+      {kind === "system" ? (
+        <>
+          {pane(false)}
+          {pane(true)}
+        </>
+      ) : (
+        pane(kind === "dark")
+      )}
+    </div>
+  );
+}
+
+function Row({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cn("flex min-h-12 items-center justify-between gap-4 px-4 py-2", className)}>{children}</div>;
 }
 
 function CostSection() {
   const { state, actions } = useSlicer();
   const cost = state.cost;
   const set = (patch: Partial<CostInputs>) => actions.setCost({ ...cost, ...patch });
+  const field = (label: string, node: React.ReactNode) => (
+    <Row>
+      <span className="text-sm">{label}</span>
+      <div className="w-36 shrink-0">{node}</div>
+    </Row>
+  );
   return (
-    <section aria-labelledby="cost-title" className="flex flex-col gap-3">
-      <div>
-        <h3 id="cost-title" className="font-medium">
-          {t.appSettings.costTitle}
-        </h3>
-        <p className="text-sm text-muted">{t.appSettings.costHint}</p>
+    <>
+      <PageTitle title={t.appSettings.costTitle} hint={t.appSettings.costHint} />
+      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+        {Array.from({ length: ACE_SLOTS }, (_, i) =>
+          field(
+            t.appSettings.pricePerKg(i + 1),
+            <NumberField
+              key={i}
+              label={t.appSettings.pricePerKg(i + 1)}
+              hideLabel
+              unit="R$"
+              min={0}
+              value={cost.pricePerKg[i] ?? cost.pricePerKg[0] ?? 0}
+              onCommit={(v) => {
+                const pricePerKg = Array.from({ length: ACE_SLOTS }, (_, j) => cost.pricePerKg[j] ?? 0);
+                pricePerKg[i] = v;
+                set({ pricePerKg });
+              }}
+            />,
+          ),
+        )}
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {Array.from({ length: ACE_SLOTS }, (_, i) => (
-          <NumberField
-            key={i}
-            label={t.appSettings.pricePerKg(i + 1)}
-            unit="R$"
-            min={0}
-            value={cost.pricePerKg[i] ?? cost.pricePerKg[0] ?? 0}
-            onCommit={(v) => {
-              const pricePerKg = Array.from({ length: ACE_SLOTS }, (_, j) => cost.pricePerKg[j] ?? 0);
-              pricePerKg[i] = v;
-              set({ pricePerKg });
-            }}
-          />
-        ))}
-        <NumberField label={t.appSettings.printerWatts} unit="W" min={0} value={cost.printerWatts} onCommit={(v) => set({ printerWatts: v })} />
-        <NumberField label={t.appSettings.energyPrice} unit="R$" min={0} value={cost.energyPriceKwh} onCommit={(v) => set({ energyPriceKwh: v })} />
-        <NumberField label={t.appSettings.printerPrice} unit="R$" min={0} value={cost.printerPrice} onCommit={(v) => set({ printerPrice: v })} />
-        <NumberField label={t.appSettings.lifetime} unit="h" min={1} value={cost.printerLifetimeHours} onCommit={(v) => set({ printerLifetimeHours: v })} />
-        <NumberField
-          label={t.appSettings.failureRate}
-          unit="%"
-          min={0}
-          max={90}
-          digits={1}
-          value={cost.failureRate * 100}
-          onCommit={(v) => set({ failureRate: v / 100 })}
-        />
+      <div className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+        {field(t.appSettings.printerWatts, <NumberField label={t.appSettings.printerWatts} hideLabel unit="W" min={0} value={cost.printerWatts} onCommit={(v) => set({ printerWatts: v })} />)}
+        {field(t.appSettings.energyPrice, <NumberField label={t.appSettings.energyPrice} hideLabel unit="R$" min={0} value={cost.energyPriceKwh} onCommit={(v) => set({ energyPriceKwh: v })} />)}
+        {field(t.appSettings.printerPrice, <NumberField label={t.appSettings.printerPrice} hideLabel unit="R$" min={0} value={cost.printerPrice} onCommit={(v) => set({ printerPrice: v })} />)}
+        {field(t.appSettings.lifetime, <NumberField label={t.appSettings.lifetime} hideLabel unit="h" min={1} value={cost.printerLifetimeHours} onCommit={(v) => set({ printerLifetimeHours: v })} />)}
+        {field(
+          t.appSettings.failureRate,
+          <NumberField label={t.appSettings.failureRate} hideLabel unit="%" min={0} max={90} digits={1} value={cost.failureRate * 100} onCommit={(v) => set({ failureRate: v / 100 })} />,
+        )}
       </div>
-    </section>
+    </>
   );
 }
 
@@ -130,34 +217,39 @@ function SlicerSection() {
 
   const active = found?.[0];
   return (
-    <section aria-labelledby="slicer-title" className="flex flex-col gap-2">
-      <h3 id="slicer-title" className="font-medium">
-        {t.appSettings.slicerTitle}
-      </h3>
-      <p className="text-sm text-muted">{t.appSettings.slicerHint}</p>
-      {found !== null && (
-        <p className="text-sm" role="status">
-          {active ? t.appSettings.slicerFound(active.name, active.version) : t.appSettings.slicerMissing}
-          {active && <span className="block font-mono text-xs break-all text-muted">{active.path}</span>}
-        </p>
-      )}
-      <div className="flex gap-2">
-        <button type="button" className="btn" onClick={() => void choose()} disabled={!inDesktopApp()}>
-          {t.appSettings.choose}
-        </button>
-        {custom && (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setSlicerPath(null);
-              setCustom(null);
-            }}
-          >
-            {t.appSettings.useDefault}
-          </button>
-        )}
+    <>
+      <PageTitle title={t.appSettings.slicerTitle} hint={t.appSettings.slicerHint} />
+      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+        <Row>
+          <span className="min-w-0 text-sm" role="status">
+            {found === null ? (
+              <span className="text-muted-foreground">{inDesktopApp() ? t.about.loading : t.about.unavailable}</span>
+            ) : active ? (
+              t.appSettings.slicerFound(active.name, active.version)
+            ) : (
+              <span className="text-warning">{t.appSettings.slicerMissing}</span>
+            )}
+            {active && <span className="selectable block font-mono text-xs break-all text-muted-foreground">{active.path}</span>}
+          </span>
+        </Row>
+        <Row className="justify-end gap-2">
+          {custom && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSlicerPath(null);
+                setCustom(null);
+              }}
+            >
+              {t.appSettings.useDefault}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => void choose()} disabled={!inDesktopApp()}>
+            {t.appSettings.choose}
+          </Button>
+        </Row>
       </div>
-    </section>
+    </>
   );
 }

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
 
 const { SlicerProvider } = await import("../../SlicerContext");
+const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { ProcessSection } = await import("./ProcessSection");
 const { testSetup } = await import("../fixtures");
 const { t } = await import("../../../../i18n/pt-BR");
@@ -13,7 +14,9 @@ const { settingTexts, strengthLabels, groupLabels } = await import("../../../../
 function renderPanel() {
   return render(
     <SlicerProvider setup={testSetup} initialView="prepare">
-      <ProcessSection />
+      <TooltipProvider>
+        <ProcessSection />
+      </TooltipProvider>
     </SlicerProvider>,
   );
 }
@@ -38,7 +41,7 @@ describe("ProcessSection", () => {
     const user = userEvent.setup();
     renderPanel();
     await user.click(screen.getByRole("radio", { name: new RegExp(strengthLabels.strong.label) }));
-    await user.click(screen.getByRole("button", { name: t.sidebar.advanced }));
+    await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
     await user.click(screen.getByRole("tab", { name: groupLabels.strength }));
     expect(screen.getByRole("textbox", { name: settingTexts.wall_loops!.label })).toHaveValue("4");
     expect(screen.getAllByText(t.sidebar.modified).length).toBeGreaterThan(0);
@@ -47,7 +50,7 @@ describe("ProcessSection", () => {
   it("advanced mode explains each setting and resets a change", async () => {
     const user = userEvent.setup();
     renderPanel();
-    await user.click(screen.getByRole("button", { name: t.sidebar.advanced }));
+    await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
     await user.click(screen.getByRole("tab", { name: groupLabels.strength }));
     expect(screen.getByText(settingTexts.wall_loops!.what)).toBeInTheDocument();
     const walls = screen.getByRole("textbox", { name: settingTexts.wall_loops!.label });

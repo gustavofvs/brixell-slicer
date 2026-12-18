@@ -1,16 +1,21 @@
+import { Box, Boxes, FileWarning, Maximize, Square } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { t } from "../../../i18n/pt-BR";
-import { inDesktopApp } from "../../../lib/tauri";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Hint } from "@/components/ui/tooltip";
+import { t } from "@/i18n/pt-BR";
+import { inDesktopApp } from "@/lib/tauri";
+import { useTheme } from "@/lib/theme";
 import { api } from "../api";
 import { errorMessage, SELF_EXPLAINING } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import type { LayerPaths, SliceResult } from "../types";
-import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
+import type { ViewKind } from "../viewport/CameraRig";
 import { Assistant } from "./Assistant";
 import { CanvasToolbar } from "./CanvasToolbar";
-import { CloseIcon, CubeIcon, FitIcon, ViewFrontIcon, ViewIsoIcon, ViewTopIcon } from "./icons";
 import { PreviewOverlay } from "./PreviewOverlay";
+import { useShell } from "./ShellContext";
 import { FilamentSection } from "./sidebar/FilamentSection";
 import { ObjectsSection } from "./sidebar/ObjectsSection";
 import { PrinterSection } from "./sidebar/PrinterSection";
@@ -20,35 +25,38 @@ import { TransformPanel } from "./TransformPanel";
 // three.js and its helpers are the heaviest part of the app; load them after the first paint.
 const Viewport = lazy(() => import("../viewport/Viewport").then((m) => ({ default: m.Viewport })));
 
-/** Prepare and Preview share this layout: settings on the left, the plate on the right. */
+/** Prepare and Preview share this layout: settings on the left, the plate on the right (Orca / Anycubic Slicer Next structure). */
 export function Workspace() {
-  const { state, dispatch, actions, setupError, openErrors, dismissOpenErrors } = useSlicer();
-  const [view, setView] = useState<ViewRequest>({ kind: "iso", n: 0 });
-  const requestView = (kind: ViewKind) => setView((v) => ({ kind, n: v.n + 1 }));
+  const { state, dispatch, actions, setupError } = useSlicer();
+  const { view, requestView } = useShell();
+  const { resolved } = useTheme();
   const setup = state.setup;
   const result = state.slice.status === "done" ? state.slice.result : null;
   const preview = usePreview(state.view === "preview" ? result : null);
   const selected = state.view === "prepare" ? state.objects.find((o) => o.id === state.selectedId) : undefined;
   const slicingSince = state.slice.status === "slicing" ? state.slice.startedAt : null;
+  const previewing = state.view === "preview";
 
   // Camera shortcuts, as in Orca: 0 3D, 1 top, 3 front, Z fit.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
       const kind = ({ "0": "iso", "1": "top", "3": "front", z: "fit", Z: "fit" } as Record<string, ViewKind>)[e.key];
       if (kind) requestView(kind);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [requestView]);
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[clamp(280px,24vw,360px)_minmax(0,1fr)]">
-      <aside className="flex min-h-0 flex-col gap-2 overflow-hidden border-r border-white/6 bg-ink p-2">
-        <PrinterSection />
-        <FilamentSection />
-        <ObjectsSection />
-        <ProcessSection />
+    <div className="grid h-full min-h-0 grid-cols-[clamp(288px,24vw,360px)_minmax(0,1fr)]">
+      <aside aria-label="Configurações da impressão" className="flex min-h-0 flex-col border-r border-border bg-sidebar">
+        <ScrollArea className="h-full">
+          <PrinterSection />
+          <FilamentSection />
+          <ObjectsSection />
+          <ProcessSection />
+        </ScrollArea>
       </aside>
 
       <main className="stage relative min-h-0 overflow-hidden">
@@ -64,9 +72,11 @@ export function Workspace() {
         ) : (
           <Suspense fallback={<CenterNote>{t.plate.loading}</CenterNote>}>
             <Viewport
+              theme={resolved}
               bed={setup.machine.bedSize}
               maxHeight={setup.machine.maxHeight}
-              printerName={setup.machine.name.replace(/ \d\.\d nozzle$/, "")}
+              plateName={t.plate.name(1)}
+              plateText={t.sidebar.plateText}
               objects={state.objects}
               slotColors={state.slots.map((s) => s.color)}
               selectedId={state.selectedId}
@@ -77,9 +87,10 @@ export function Workspace() {
                 actions.layOnFace(id, normal);
                 dispatch({ type: "setTool", tool: "move" });
               }}
-              preview={state.view === "preview" && preview.layers ? { layers: preview.layers, upTo: preview.upTo, colorBy: preview.colorBy } : null}
+              preview={previewing && preview.layers ? { layers: preview.layers, upTo: preview.upTo, colorBy: preview.colorBy } : null}
               slicingSince={slicingSince}
               view={view}
+              cubeLabels={t.view.cube}
             />
           </Suspense>
         )}
@@ -89,10 +100,10 @@ export function Workspace() {
 
           <AnimatePresence>{selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />}</AnimatePresence>
 
-          {state.view === "prepare" && setup && state.objects.length === 0 && <EmptyPlate />}
+          <AnimatePresence>{state.view === "prepare" && setup && state.objects.length === 0 && <EmptyPlate />}</AnimatePresence>
 
-          {state.view === "preview" && preview.loading && <CenterNote>{t.preview.loading}</CenterNote>}
-          {state.view === "preview" && result && preview.layers && preview.layers.length > 0 && (
+          {previewing && preview.loading && <CenterNote>{t.preview.loading}</CenterNote>}
+          {previewing && result && preview.layers && preview.layers.length > 0 && (
             <PreviewOverlay
               layers={preview.layers}
               upTo={preview.upTo}
@@ -103,63 +114,38 @@ export function Workspace() {
             />
           )}
 
-          <ViewButtons onView={requestView} shifted={state.view === "preview"} />
+          {setup && <ViewButtons onView={requestView} />}
 
-          {state.slice.status === "error" && state.view === "prepare" && <SliceError />}
+          <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
 
-          <AnimatePresence>
-            {openErrors.length > 0 && (
-              <motion.div
-                role="alert"
-                initial={{ opacity: 0, y: -8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                className="glass pointer-events-auto absolute top-16 left-3 z-30 max-w-sm rounded-2xl p-3 text-[13px]"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-semibold text-danger">{t.plate.openErrors}</p>
-                  <button type="button" className="text-faint hover:text-fg" aria-label={t.plate.dismiss} onClick={dismissOpenErrors}>
-                    <CloseIcon size={14} />
-                  </button>
-                </div>
-                <ul className="mt-1 flex flex-col gap-1 text-xs text-muted">
-                  {openErrors.map((e) => (
-                    <li key={e.path}>
-                      <span className="font-medium text-fg">{e.path.split(/[\\/]/).pop()}</span>: {errorMessage(e.error)}
-                    </li>
-                  ))}
-                </ul>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <Assistant />
+          <Assistant className="bottom-4 left-[300px]" />
         </div>
       </main>
     </div>
   );
 }
 
-function ViewButtons({ onView, shifted }: { onView: (kind: ViewKind) => void; shifted: boolean }) {
-  const items: { kind: ViewKind; label: string; key: string; icon: React.ReactNode }[] = [
-    { kind: "iso", label: t.view.iso, key: "0", icon: <ViewIsoIcon size={16} /> },
-    { kind: "top", label: t.view.top, key: "1", icon: <ViewTopIcon size={16} /> },
-    { kind: "front", label: t.view.front, key: "3", icon: <ViewFrontIcon size={16} /> },
-    { kind: "fit", label: t.view.fit, key: "Z", icon: <FitIcon size={16} /> },
+/** Camera presets next to the view cube (bottom left, as in Anycubic Slicer Next). */
+function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {
+  const items: { kind: ViewKind; label: string; key: string; Icon: typeof Box }[] = [
+    { kind: "iso", label: t.view.iso, key: "0", Icon: Boxes },
+    { kind: "top", label: t.view.top, key: "1", Icon: Square },
+    { kind: "front", label: t.view.front, key: "3", Icon: Box },
+    { kind: "fit", label: t.view.fit, key: "Z", Icon: Maximize },
   ];
   return (
-    <div className={`glass pointer-events-auto absolute bottom-4 z-10 flex flex-col gap-0.5 rounded-xl p-1 ${shifted ? "right-4" : "right-3"}`}>
-      {items.map((i) => (
-        <button
-          key={i.kind}
-          type="button"
-          aria-label={i.label}
-          title={`${i.label} (${i.key})`}
-          onClick={() => onView(i.kind)}
-          className="flex size-8 items-center justify-center rounded-lg text-muted hover:bg-white/8 hover:text-fg active:scale-90"
-        >
-          {i.icon}
-        </button>
+    <div role="toolbar" aria-label="Vistas" className="glass pointer-events-auto absolute bottom-4 left-[136px] z-10 flex gap-0.5 rounded-xl p-1">
+      {items.map(({ kind, label, key, Icon }) => (
+        <Hint key={kind} label={label} keys={key} side="top">
+          <button
+            type="button"
+            aria-label={label}
+            onClick={() => onView(kind)}
+            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring active:scale-90"
+          >
+            <Icon className="size-4" />
+          </button>
+        </Hint>
       ))}
     </div>
   );
@@ -168,15 +154,16 @@ function ViewButtons({ onView, shifted }: { onView: (kind: ViewKind) => void; sh
 function EmptyPlate() {
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.96 }}
-      animate={{ opacity: 1, scale: 1 }}
-      className="absolute inset-x-0 top-1/3 flex flex-col items-center gap-2 text-center"
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, transition: { duration: 0.12 } }}
+      transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+      className="absolute inset-x-0 top-[22%] flex justify-center"
     >
-      <span className="flex size-14 items-center justify-center rounded-2xl border border-dashed border-accent/60 bg-accent/10 text-accent">
-        <CubeIcon size={26} />
-      </span>
-      <p className="text-base font-semibold">{t.plate.empty}</p>
-      <p className="text-sm text-muted">{t.plate.emptyHint}</p>
+      <div className="glass flex flex-col items-center gap-1 rounded-2xl px-6 py-4 text-center">
+        <p className="font-semibold">{t.plate.empty}</p>
+        <p className="text-sm text-muted-foreground">{t.plate.emptyHint}</p>
+      </div>
     </motion.div>
   );
 }
@@ -188,17 +175,25 @@ function SliceError() {
   return (
     <motion.div
       role="alert"
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="glass pointer-events-auto absolute bottom-4 left-1/2 z-20 w-[min(520px,calc(100%-24rem))] -translate-x-1/2 rounded-2xl border-danger/40 p-3 text-[13px]"
+      exit={{ opacity: 0, y: 6, transition: { duration: 0.12 } }}
+      className="glass pointer-events-auto absolute bottom-20 left-1/2 z-20 w-[min(520px,calc(100%-2rem))] -translate-x-1/2 rounded-2xl p-3.5 text-sm"
     >
-      <p className="font-semibold text-danger">{t.slice.failed}</p>
-      <p className="mt-0.5 text-muted">{errorMessage(error)}</p>
+      <p className="flex items-center gap-2 font-semibold text-destructive">
+        <FileWarning className="size-4" />
+        {t.slice.failed}
+      </p>
+      <p className="mt-0.5 text-muted-foreground">{errorMessage(error)}</p>
       {!SELF_EXPLAINING.has(error.code) && error.detail && (
-        <details className="mt-1 text-xs text-faint" open={error.code === "sliceFailed"}>
-          <summary className="w-fit">{t.slice.details}</summary>
-          <pre className="selectable mt-1 max-h-40 overflow-auto rounded-lg bg-black/30 p-2 font-mono whitespace-pre-wrap">{error.detail}</pre>
-        </details>
+        <Collapsible defaultOpen={error.code === "sliceFailed"} className="mt-1">
+          <CollapsibleTrigger className="text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+            {t.slice.details}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <pre className="selectable mt-1 max-h-40 overflow-auto rounded-lg bg-muted p-2 font-mono text-xs whitespace-pre-wrap">{error.detail}</pre>
+          </CollapsibleContent>
+        </Collapsible>
       )}
     </motion.div>
   );
@@ -207,7 +202,7 @@ function SliceError() {
 function CenterNote({ children }: { children: React.ReactNode }) {
   return (
     <div className="absolute inset-0 flex items-center justify-center p-8">
-      <p className="max-w-sm text-center text-sm text-pretty text-muted">{children}</p>
+      <p className="max-w-sm text-center text-sm text-pretty text-muted-foreground">{children}</p>
     </div>
   );
 }
