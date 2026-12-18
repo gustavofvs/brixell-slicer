@@ -57,6 +57,14 @@ pub fn generate(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<Suppor
             carry.clear();
             continue;
         }
+        // What goes on down: everything not inside the model itself. The
+        // XY gap is cut only from what prints, so the thin slivers under a
+        // flaring wall pile up into a column a few layers lower.
+        carry = if slices[j].is_empty() {
+            here.clone()
+        } else {
+            geom::difference(&here, &slices[j])
+        };
         // Keep off the model here and just below (the bottom Z gap).
         for k in 0..=bottom_gap {
             if let Some(c) = j.checked_sub(k).map(|i| &clear[i])
@@ -65,7 +73,6 @@ pub fn generate(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<Suppor
                 here = geom::difference(&here, c);
             }
         }
-        carry = here.clone();
         areas[j] = here;
     }
     if sup.plate_only {
@@ -157,7 +164,7 @@ pub fn layers_in(distance: f64, layer_height: f64) -> usize {
 }
 
 /// What of `slice` sticks out past `below` further than the angle allows.
-fn overhang(cfg: &Config, sup: &Support, layer: &Layer, slice: &Shapes, below: &Shapes) -> Shapes {
+fn overhang(_cfg: &Config, sup: &Support, layer: &Layer, slice: &Shapes, below: &Shapes) -> Shapes {
     let reach = layer.height / sup.threshold_angle.to_radians().tan();
     let held = geom::offset(below, to_units(reach));
     let out = geom::difference(slice, &held);
@@ -165,7 +172,7 @@ fn overhang(cfg: &Config, sup: &Support, layer: &Layer, slice: &Shapes, below: &
         return out;
     }
     // Slivers along sloped walls narrower than half a line hold themselves.
-    let mut out = geom::open(&out, to_units(cfg.outer_wall_width * 0.25));
+    let mut out = geom::open(&out, to_units(0.02));
     if sup.remove_small {
         let min = 4.0 * sup.width * sup.width;
         out.retain(|s| geom::shape_area_mm2(s) >= min);
