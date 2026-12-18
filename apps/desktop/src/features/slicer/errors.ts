@@ -27,10 +27,20 @@ export function errorMessage(error: AppError): string {
       return e.invalidSetting;
     case "noFilament":
       return e.noFilament;
+    case "profileName":
+      return e.profileName;
+    case "profileNameTaken":
+      return e.profileNameTaken;
+    case "profileSave":
+      return e.profileSave;
+    case "profileDelete":
+      return e.profileDelete;
+    case "profile":
+      return e.profile;
     default:
       return e.unknown;
   }
 }
 
 /** Codes whose message already says everything; the rest show the technical detail too. */
-export const SELF_EXPLAINING = new Set(["outsideBed", "tooTall", "emptyPlate", "noFilament", "unsupportedFormat"]);
+export const SELF_EXPLAINING = new Set(["outsideBed", "tooTall", "emptyPlate", "noFilament", "unsupportedFormat", "profileName", "profileNameTaken"]);

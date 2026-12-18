@@ -79,11 +79,11 @@ Atualizado em 2026-12-18.
 |---|---|---|
 | Escolher impressora | O B A | ✅ (só Kobra 4 por enquanto) |
 | Assistente para adicionar impressoras e marcas | O B A | ⬜ |
-| Editar perfil da impressora (mesa, bico, G-code inicial/final) | O B A | ⬜ |
+| Editar perfil da impressora (mesa, bico, G-code inicial/final) | O B A | ✅ (cópia com seu nome; Rust valida limites) |
 | Escolher filamento por slot do ACE, com cor | O B A | ✅ |
 | Ler os filamentos carregados no ACE | B A | ⬜ bloco 2 |
-| Editar perfil do filamento (temperaturas, fluxo, ventilação) | O B A | ⬜ |
-| Salvar perfis próprios do usuário | O B A | ⬜ |
+| Editar perfil do filamento (temperaturas, fluxo, ventilação) | O B A | ✅ |
+| Salvar perfis próprios do usuário | O B A | ✅ (impressora, filamento e predefinição de impressão) |
 | Comparar perfis | O B | ⬜ |
 | Calibrações (temperatura, fluxo, pressure advance, retração, velocidade máxima) | O | ⬜ |
 

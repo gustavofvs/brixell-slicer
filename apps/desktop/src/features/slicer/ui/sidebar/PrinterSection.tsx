@@ -1,13 +1,17 @@
-import { Printer } from "lucide-react";
+import { Pencil, Printer } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/tooltip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n/pt-BR";
 import { formatNumber } from "@/lib/format";
 import { useSlicer } from "../../SlicerContext";
 import { printerPhoto } from "../printerPhoto";
+import { useShell } from "../ShellContext";
 import { Section } from "./Section";
 
 export function PrinterSection() {
   const { state, printers, actions } = useSlicer();
+  const shell = useShell();
   const machine = state.setup?.machine;
   if (!machine) return null;
   const list = printers.length > 0 ? printers : [machine];
@@ -28,6 +32,16 @@ export function PrinterSection() {
             ))}
           </SelectContent>
         </Select>
+        <Hint label={t.profiles.editPrinter}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t.profiles.editPrinter}
+            onClick={() => shell.openProfiles({ kind: "machine", name: machine.name })}
+          >
+            <Pencil />
+          </Button>
+        </Hint>
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>{t.sidebar.plateType}</span>

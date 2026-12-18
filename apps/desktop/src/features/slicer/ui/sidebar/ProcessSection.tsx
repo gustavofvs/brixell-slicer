@@ -1,5 +1,9 @@
-import { Layers3 } from "lucide-react";
+import { BookmarkPlus, Layers3 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -9,6 +13,8 @@ import { groupLabels, strengthLabels } from "@/i18n/settings.pt-BR";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isHighQuality, matchChoice, qualityLevels, ADHESION_CHOICES, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { api, asAppError } from "../../api";
+import { errorMessage } from "../../errors";
 import { useSlicer } from "../../SlicerContext";
 import { currentStrength, effectiveValues } from "../../state";
 import type { SettingGroup, SettingValue } from "../../types";
@@ -71,7 +77,9 @@ function SimpleProcess() {
           ))}
         </RadioGroup>
         <p className="text-xs text-pretty text-muted-foreground">
-          {current >= 0 ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${formatNumber(levels[current]!.process.layerHeight, 2)} mm por camada.` : t.simple.qualityHint}
+          {current >= 0
+            ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${formatNumber(levels[current]!.process.layerHeight, 2)} mm por camada.`
+            : t.simple.qualityHint}
         </p>
       </div>
 
@@ -188,16 +196,15 @@ function AdvancedProcess() {
           <SelectContent>
             {processes.map((p) => (
               <SelectItem key={p.name} value={p.name}>
-                {formatNumber(p.layerHeight, 2)} mm · {isHighQuality(p) ? "Alta qualidade" : "Padrão"}
+                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isHighQuality(p) ? "Alta qualidade" : "Padrão"}`}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {changed > 0 && (
-          <span className="text-xs text-primary">
-            {changed} {changed === 1 ? "ajuste alterado" : "ajustes alterados"}
-          </span>
-        )}
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          <span className="text-xs text-primary">{changed > 0 && `${changed} ${changed === 1 ? "ajuste alterado" : "ajustes alterados"}`}</span>
+          {changed > 0 && <SavePreset />}
+        </div>
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as SettingGroup)}>
@@ -226,5 +233,58 @@ function AdvancedProcess() {
         ))}
       </Tabs>
     </div>
+  );
+}
+
+/** Keeps the current settings as the user's own preset, to reuse in other projects. */
+function SavePreset() {
+  const { state, actions, dispatch } = useSlicer();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const saved = await api.saveUserProfile("process", state.process, name, state.overrides);
+      await actions.profilesChanged();
+      dispatch({ type: "setProcess", process: saved.name });
+      toast.success(t.profiles.presetSaved(saved.name));
+      setOpen(false);
+    } catch (err) {
+      toast.error(errorMessage(asAppError(err)));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) setName(t.profiles.defaultName(state.process));
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="xs">
+          <BookmarkPlus />
+          {t.profiles.savePreset}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-72 flex-col gap-2 p-3">
+        <p className="text-xs leading-snug text-muted-foreground">{t.profiles.savePresetHint}</p>
+        <Input
+          autoFocus
+          aria-label={t.profiles.saveAsHint}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && name.trim()) void save();
+          }}
+        />
+        <Button size="sm" className="self-end" disabled={busy || !name.trim()} onClick={() => void save()}>
+          {t.profiles.save}
+        </Button>
+      </PopoverContent>
+    </Popover>
   );
 }

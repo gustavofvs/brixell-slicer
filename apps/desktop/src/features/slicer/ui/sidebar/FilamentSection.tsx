@@ -1,14 +1,17 @@
-import { Disc3 } from "lucide-react";
+import { Disc3, Pencil } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
 import { useSlicer } from "../../SlicerContext";
+import { useShell } from "../ShellContext";
 import { Section } from "./Section";
 
 /** The four spools loaded in the ACE: which filament and which color to draw. */
 export function FilamentSection() {
   const { state, dispatch } = useSlicer();
+  const shell = useShell();
   const filaments = state.setup?.filaments ?? [];
   if (!state.setup) return null;
   const slots = state.setup.machine.multiMaterial ? state.slots : state.slots.slice(0, 1);
@@ -47,6 +50,17 @@ export function FilamentSection() {
                 ))}
               </SelectContent>
             </Select>
+            <Hint label={t.profiles.editFilament}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0"
+                aria-label={`${t.profiles.editFilament} · ${t.sidebar.slot(i + 1)}`}
+                onClick={() => shell.openProfiles({ kind: "filament", name: slot.filament })}
+              >
+                <Pencil />
+              </Button>
+            </Hint>
           </li>
         ))}
       </ul>

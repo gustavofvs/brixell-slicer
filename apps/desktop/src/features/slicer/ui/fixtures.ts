@@ -15,15 +15,21 @@ export const testSetup: PrinterSetup = {
     maxHeight: 200,
     nozzleDiameter: 0.4,
     multiMaterial: true,
+    user: false,
   },
   processes: [
-    { name: "0.20mm Standard", layerHeight: 0.2, values: { wall_loops: 2, sparse_infill_density: 15, ironing_type: "no ironing", enable_support: false, brim_type: "auto_brim" } },
-    { name: "0.12mm High Quality", layerHeight: 0.12, values: { wall_loops: 3, sparse_infill_density: 15, ironing_type: "no ironing" } },
+    {
+      name: "0.20mm Standard",
+      layerHeight: 0.2,
+      user: false,
+      values: { wall_loops: 2, sparse_infill_density: 15, ironing_type: "no ironing", enable_support: false, brim_type: "auto_brim" },
+    },
+    { name: "0.12mm High Quality", layerHeight: 0.12, user: false, values: { wall_loops: 3, sparse_infill_density: 15, ironing_type: "no ironing" } },
   ],
   defaultProcess: "0.20mm Standard",
   filaments: [
-    { name: "PLA Basic", material: "PLA", vendor: "Test", density: 1.24, diameterMm: 1.75, costPerKg: 100, nozzleTemp: 210, bedTemp: 60 },
-    { name: "PETG", material: "PETG", vendor: "Test", density: 1.27, diameterMm: 1.75, costPerKg: 110, nozzleTemp: 240, bedTemp: 80 },
+    { name: "PLA Basic", material: "PLA", vendor: "Test", density: 1.24, diameterMm: 1.75, costPerKg: 100, nozzleTemp: 210, bedTemp: 60, user: false },
+    { name: "PETG", material: "PETG", vendor: "Test", density: 1.27, diameterMm: 1.75, costPerKg: 110, nozzleTemp: 240, bedTemp: 80, user: false },
   ],
   defaultFilament: "PLA Basic",
   settings: [

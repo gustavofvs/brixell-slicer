@@ -13,6 +13,7 @@ import { useSlicer } from "../SlicerContext";
 import type { Tool } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { AppSettingsDialog } from "./AppSettingsDialog";
+import { ProfileEditor, type ProfileTarget } from "./ProfileEditor";
 import { HomeScreen } from "./HomeScreen";
 import { Launcher } from "./Launcher";
 import { ShellContext, type SettingsSection, type Shell } from "./ShellContext";
@@ -32,6 +33,7 @@ const TOOL_KEYS: Record<string, Tool> = {
 export function AppShell() {
   const { state, dispatch, actions, openErrors, dismissOpenErrors } = useSlicer();
   const [settings, setSettings] = useState<SettingsSection | null>(null);
+  const [profiles, setProfiles] = useState<ProfileTarget | null>(null);
   const [launcher, setLauncher] = useState(false);
   const [view, setView] = useState<ViewRequest>({ kind: "iso", n: 0 });
   const [dragging, setDragging] = useState(false);
@@ -42,6 +44,7 @@ export function AppShell() {
     () => ({
       openLauncher: () => setLauncher(true),
       openSettings: (section = "appearance") => setSettings(section),
+      openProfiles: setProfiles,
       view,
       requestView,
     }),
@@ -191,6 +194,7 @@ export function AppShell() {
         </div>
         <Launcher open={launcher} onOpenChange={setLauncher} />
         <AppSettingsDialog section={settings} onSectionChange={setSettings} />
+        <ProfileEditor target={profiles} onTargetChange={setProfiles} />
         <Toaster />
       </TooltipProvider>
     </ShellContext.Provider>

@@ -32,6 +32,7 @@ import {
   Undo2,
   Wand2,
   type LucideIcon,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useMemo, useState } from "react";
@@ -344,6 +345,24 @@ function useActions(): LauncherAction[] {
           icon: Printer,
           run: () => void actions.choosePrinter(p.name),
         })),
+      {
+        id: "profiles:machine",
+        group: "printer",
+        label: t.profiles.editPrinter,
+        icon: SlidersHorizontal,
+        keywords: ["perfil", "perfis", "impressora", "mesa", "bico", "gcode", "editar"],
+        disabled: !state.setup,
+        run: () => state.setup && shell.openProfiles({ kind: "machine", name: state.setup.machine.name }),
+      },
+      {
+        id: "profiles:filament",
+        group: "printer",
+        label: t.profiles.editFilament,
+        icon: SlidersHorizontal,
+        keywords: ["perfil", "perfis", "filamento", "temperatura", "fluxo", "editar"],
+        disabled: !state.setup,
+        run: () => state.slots[0] && shell.openProfiles({ kind: "filament", name: state.slots[0].filament }),
+      },
       {
         id: "sliceAll",
         group: "slice",

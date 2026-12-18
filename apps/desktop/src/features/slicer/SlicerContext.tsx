@@ -69,6 +69,8 @@ export interface Actions {
   saveGcode: () => Promise<boolean>;
   setCost: (cost: CostInputs) => void;
   choosePrinter: (name: string) => Promise<void>;
+  /** Reloads printers, filaments and presets after the user saved or deleted a profile. */
+  profilesChanged: (printer?: string) => Promise<void>;
   forgetRecent: (path: string) => void;
   undo: () => void;
   redo: () => void;
@@ -557,6 +559,27 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     choosePrinterRef.current = choosePrinter;
   }, [choosePrinter]);
 
+  const profilesChanged = useCallback(
+    async (printer?: string) => {
+      const list = await api.listPrinters().catch(() => null);
+      if (list) setPrinters(list);
+      const current = printer ?? stateRef.current.setup?.machine.name;
+      if (current && (!list || list.some((p) => p.name === current))) {
+        await choosePrinter(current);
+        return;
+      }
+      // The printer in use was deleted: back to the default one.
+      localStorage.removeItem(PRINTER_KEY);
+      try {
+        dispatch({ type: "setupLoaded", setup: await api.printerSetup() });
+        setSetupError(null);
+      } catch (err) {
+        setSetupError(asAppError(err));
+      }
+    },
+    [choosePrinter],
+  );
+
   const forgetRecent = useCallback((path: string) => setRecent(forgetFile(path)), []);
 
   const actions = useMemo<Actions>(
@@ -578,6 +601,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       saveGcode,
       setCost,
       choosePrinter,
+      profilesChanged,
       forgetRecent,
       undo,
       redo,
@@ -605,6 +629,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       saveGcode,
       setCost,
       choosePrinter,
+      profilesChanged,
       forgetRecent,
       undo,
       redo,

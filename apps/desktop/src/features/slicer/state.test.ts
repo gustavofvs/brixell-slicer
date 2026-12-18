@@ -53,6 +53,21 @@ describe("slicer state", () => {
     expect(s.slots.every((slot) => slot.filament === "PLA")).toBe(true);
   });
 
+  it("falls back to the defaults when a chosen profile is gone", () => {
+    const withFilaments = { ...setup, filaments: [{ name: "PLA" }, { name: "Meu PETG" }] } as unknown as PrinterSetup;
+    let s = reducer(initialState(), { type: "setupLoaded", setup: withFilaments });
+    s = reducer(s, { type: "setSlot", slot: 1, patch: { filament: "Meu PETG" } });
+    s = reducer(s, { type: "setProcess", process: "0.12" });
+    s = reducer(s, { type: "setupLoaded", setup: withFilaments });
+    expect(s.slots[1]!.filament).toBe("Meu PETG");
+    expect(s.process).toBe("0.12");
+    // The user deleted their PETG and the 0.12 preset.
+    const after = { ...withFilaments, filaments: [{ name: "PLA" }], processes: [setup.processes[0]] } as unknown as PrinterSetup;
+    s = reducer(s, { type: "setupLoaded", setup: after });
+    expect(s.slots[1]!.filament).toBe("PLA");
+    expect(s.process).toBe("0.20");
+  });
+
   it("marks the slice stale when the plate or settings change", () => {
     let s = reducer(initialState(), { type: "setupLoaded", setup });
     s = reducer(s, { type: "objectsAdded", objects: [obj(1)] });

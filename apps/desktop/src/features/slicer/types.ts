@@ -25,6 +25,7 @@ export interface MachineInfo {
   maxHeight: number;
   nozzleDiameter: number;
   multiMaterial: boolean;
+  user: boolean;
 }
 
 export interface FilamentInfo {
@@ -36,12 +37,38 @@ export interface FilamentInfo {
   costPerKg: number;
   nozzleTemp: number;
   bedTemp: number;
+  user: boolean;
 }
 
 export interface ProcessInfo {
   name: string;
   layerHeight: number;
   values: Record<string, SettingValue>;
+  user: boolean;
+}
+
+export type ProfileKind = "machine" | "filament" | "process";
+
+export type ProfileFieldKind =
+  | { type: "number"; min: number; max: number; step: number; unit: string }
+  | { type: "integer"; min: number; max: number }
+  | { type: "text"; multiline: boolean }
+  | { type: "choice"; options: string[] };
+
+export interface ProfileField {
+  id: string;
+  profile: ProfileKind;
+  group: string;
+  kind: ProfileFieldKind;
+}
+
+export interface ProfileDetail {
+  name: string;
+  kind: ProfileKind;
+  user: boolean;
+  base: string | null;
+  values: Record<string, number | string>;
+  fields: ProfileField[];
 }
 
 export interface PrinterSetup {

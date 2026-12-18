@@ -7,6 +7,8 @@ import type {
   PrimitiveKind,
   OpenResult,
   PrinterSetup,
+  ProfileDetail,
+  ProfileKind,
   ProjectFile,
   SlicerInstall,
   SliceRequest,
@@ -21,6 +23,11 @@ export const api = {
   addPrimitive: (kind: PrimitiveKind, size: number) => invoke<ModelInfo>("add_primitive", { kind, size }),
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
+  profile: (kind: ProfileKind, name: string) => invoke<ProfileDetail>("get_profile", { kind, name }),
+  /** Saves `base` plus `changes` as the user's profile `name` (same name as one of theirs updates it). */
+  saveUserProfile: (kind: ProfileKind, base: string, name: string, changes: Record<string, unknown>) =>
+    invoke<ProfileDetail>("save_user_profile", { kind, base, name, changes }),
+  deleteUserProfile: (kind: ProfileKind, name: string) => invoke<void>("delete_user_profile", { kind, name }),
   /** Copies a slice's G-code (by its result's path; the last slice when left out) to `dest`. */
   /** Cuts a placed part at height z (mm above the bed); the new parts are in plate coordinates. */
   cutModel: (id: number, matrix: number[], z: number, flipUpper: boolean) => invoke<ModelInfo[]>("cut_model", { id, matrix, z, flipUpper }),

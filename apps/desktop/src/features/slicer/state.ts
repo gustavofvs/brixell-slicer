@@ -304,14 +304,16 @@ function apply(state: SlicerState, action: Action): SlicerState {
   switch (action.type) {
     case "setupLoaded": {
       const { setup } = action;
+      // A filament or preset the user deleted, or one the new printer lacks, falls back to the default.
+      const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
       const slots = Array.from({ length: ACE_SLOTS }, (_, i) => ({
-        filament: state.slots[i]?.filament ?? setup.defaultFilament,
+        filament: known(state.slots[i]?.filament, setup.filaments) ?? setup.defaultFilament,
         color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
       }));
       return {
         ...state,
         setup,
-        process: state.process || setup.defaultProcess,
+        process: known(state.process, setup.processes) ?? setup.defaultProcess,
         slots,
       };
     }

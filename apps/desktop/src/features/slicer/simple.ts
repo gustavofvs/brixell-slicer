@@ -32,7 +32,9 @@ export function qualityLevels(processes: ProcessInfo[]): { level: QualityLevel; 
   const order: QualityLevel[] = ["draft", "fast", "standard", "fine", "detailed", "ultra"];
   const best = new Map<QualityLevel, ProcessInfo>();
   // "Standard" presets first, so a level keeps the plain one when both exist.
-  const sorted = [...processes].sort((a, b) => Number(isHighQuality(a)) - Number(isHighQuality(b)));
+  // The user's own presets last: simple mode shows the vendor's levels.
+  const rank = (p: ProcessInfo) => Number(p.user) * 2 + Number(isHighQuality(p));
+  const sorted = [...processes].sort((a, b) => rank(a) - rank(b));
   for (const p of sorted) {
     const level = levelOf(p.layerHeight);
     if (!best.has(level)) best.set(level, p);

@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
+import type { ProfileTarget } from "./ProfileEditor";
 
 export type SettingsSection = "appearance" | "costs" | "slicer" | "about";
 
@@ -7,6 +8,8 @@ export type SettingsSection = "appearance" | "costs" | "slicer" | "about";
 export interface Shell {
   openLauncher: () => void;
   openSettings: (section?: SettingsSection) => void;
+  /** Opens the profile editor on a printer or filament. */
+  openProfiles: (target: ProfileTarget) => void;
   /** Camera view the plate should move to; n changes on every request. */
   view: ViewRequest;
   requestView: (kind: ViewKind) => void;

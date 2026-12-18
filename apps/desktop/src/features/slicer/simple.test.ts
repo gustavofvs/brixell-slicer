@@ -2,9 +2,14 @@ import { describe, expect, it } from "vitest";
 import { ADHESION_CHOICES, matchChoice, qualityLevels, SUPPORT_CHOICES } from "./simple";
 import type { ProcessInfo } from "./types";
 
-const p = (name: string, layerHeight: number): ProcessInfo => ({ name, layerHeight, values: {} });
+const p = (name: string, layerHeight: number, user = false): ProcessInfo => ({ name, layerHeight, values: {}, user });
 
 describe("simple mode", () => {
+  it("keeps the bundled presets in the levels when the user saved their own", () => {
+    const levels = qualityLevels([p("Minha 0.20", 0.2, true), p("0.20mm Standard", 0.2)]);
+    expect(levels.map((l) => l.process.name)).toEqual(["0.20mm Standard"]);
+  });
+
   it("picks one preset per level, preferring the standard one", () => {
     const levels = qualityLevels([
       p("0.20mm High Quality", 0.2),
@@ -23,9 +28,7 @@ describe("simple mode", () => {
 
   it("recognizes a choice only when all its values match", () => {
     expect(matchChoice({ enable_support: false, support_type: "tree(auto)" }, SUPPORT_CHOICES)).toBe("none");
-    expect(
-      matchChoice({ enable_support: true, support_type: "normal(auto)", support_on_build_plate_only: true }, SUPPORT_CHOICES),
-    ).toBeNull();
+    expect(matchChoice({ enable_support: true, support_type: "normal(auto)", support_on_build_plate_only: true }, SUPPORT_CHOICES)).toBeNull();
     expect(matchChoice({ brim_type: "no_brim" }, ADHESION_CHOICES)).toBe("none");
   });
 });
