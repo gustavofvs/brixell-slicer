@@ -21,6 +21,9 @@ pub struct Island {
     pub object: usize,
     /// Thin strips no wall or infill reaches.
     pub gaps: Shapes,
+    /// Parts thinner than the outer wall, printed as one line of their own
+    /// width (variable-width walls only).
+    pub thin: Shapes,
     pub top: Shapes,
     pub bottom: Shapes,
     /// Skin over air (bottom surfaces above the first layer).
@@ -113,12 +116,33 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths) -> Island {
             .collect();
         gapfill::find(&walls, &spacings, &fill_area, w.inner)
     };
+    let thin = match cfg.thin_walls {
+        Some(t) => thin_parts(shape, w.outer, t.min_feature),
+        None => Vec::new(),
+    };
     Island {
         walls,
         fill_area,
         gaps,
+        thin,
         ..Island::default()
     }
+}
+
+/// The parts of `shape` too thin for a wall of `width` but at least
+/// `min_feature` wide.
+fn thin_parts(shape: &Shape, width: f64, min_feature: f64) -> Shapes {
+    let shape = std::slice::from_ref(shape);
+    let half = to_units(width / 2.0);
+    let wide = geom::offset(&geom::offset(shape, -half), half);
+    let thin = geom::difference(shape, &wide);
+    // Drop the slivers every rounded corner leaves and what is too thin.
+    let keep = geom::offset(&thin, -to_units(min_feature / 2.0));
+    if keep.is_empty() {
+        return Vec::new();
+    }
+    let grown = geom::offset(&keep, to_units(min_feature / 2.0));
+    geom::intersect(&thin, &grown)
 }
 
 /// Walls and fill areas for every layer.
@@ -141,7 +165,7 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
                 islands: shapes
                     .iter()
                     .map(|s| walls(cfg, s, layer, w))
-                    .filter(|isl| !isl.walls.is_empty())
+                    .filter(|isl| !isl.walls.is_empty() || !isl.thin.is_empty())
                     .collect(),
             }
         })

@@ -95,6 +95,14 @@ pub struct PrimeTower {
     pub speed: f64,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct ThinWalls {
+    /// Thinner parts are left out, mm.
+    pub min_feature: f64,
+    /// A thin part prints at least this wide, mm.
+    pub min_bead: f64,
+}
+
 /// Which surfaces get ironed: the nozzle passes again over them with a
 /// trickle of plastic to smooth them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +159,9 @@ pub struct Config {
     pub top_width: f64,
     // Walls and shells
     pub wall_loops: usize,
+    /// Variable-width walls (`wall_generator = arachne`): parts thinner
+    /// than a wall still print, as one line as wide as the part.
+    pub thin_walls: Option<ThinWalls>,
     pub top_layers: usize,
     pub bottom_layers: usize,
     pub infill_overlap: f64,
@@ -447,6 +458,10 @@ impl Config {
             solid_width: width("internal_solid_infill_line_width"),
             top_width: width("top_surface_line_width"),
             wall_loops: l.count("wall_loops", 2).max(1),
+            thin_walls: (l.str("wall_generator") == Some("arachne")).then(|| ThinWalls {
+                min_feature: l.num_or_percent("min_feature_size", nozzle, nozzle * 0.25),
+                min_bead: l.num_or_percent("min_bead_width", nozzle, nozzle * 0.85),
+            }),
             top_layers: shell_layers("top_shell_layers", "top_shell_thickness"),
             bottom_layers: shell_layers("bottom_shell_layers", "bottom_shell_thickness"),
             infill_overlap: l.num_or_percent("infill_wall_overlap", inner_wall_width, 15.0),

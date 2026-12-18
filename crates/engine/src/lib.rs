@@ -837,6 +837,40 @@ mod tests {
     }
 
     #[test]
+    fn variable_width_walls_print_thin_fins() {
+        let dir = tempfile::tempdir().unwrap();
+        // A fin 0.3 mm thick: thinner than one wall line.
+        let mut fin = cube(120.0, 120.0, 1.0, 5.0);
+        for v in &mut fin.vertices {
+            if v.x > 120.5 {
+                v.x = 120.3;
+            }
+            if v.y > 120.5 {
+                v.y = 140.0;
+            }
+        }
+        let mut j = job(
+            vec![PlacedObject {
+                name: "aleta".into(),
+                mesh: fin,
+                filament: 1,
+            }],
+            dir.path().to_owned(),
+        );
+        let classic = BrixellEngine.slice_to_string(&j, &CancelToken::default());
+        assert!(classic.is_err() || !classic.unwrap().0.contains(";TYPE:Outer wall"));
+        j.process
+            .insert("wall_generator".into(), Value::String("arachne".into()));
+        let (text, stats) = BrixellEngine
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap();
+        assert!(text.contains(";TYPE:Outer wall"));
+        // About 20 mm × 0.3 mm × 5 mm of plastic.
+        let mm3 = stats.filament_mm * 2.405;
+        assert!(mm3 > 20.0 && mm3 < 60.0, "{mm3} mm³");
+    }
+
+    #[test]
     fn stops_when_cancelled() {
         let dir = tempfile::tempdir().unwrap();
         let cancel = CancelToken::default();
