@@ -2,10 +2,13 @@
 # Actions are pinned by commit SHA (tags can be moved); the comment says which version.
 name: CI
 
+# Docs and AI skills do not change the app, so they skip the (costly) macOS and Windows builds.
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**/*.md", ".claude/**", ".agents/**", ".gemini/**", "skills/**"]
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md", ".claude/**", ".agents/**", ".gemini/**", "skills/**"]
   workflow_dispatch:
 
 concurrency:
