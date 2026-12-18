@@ -199,6 +199,20 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
             &slices[i as usize]
         }
     };
+    // Inner areas (inside the walls) of every layer, to keep the walls of
+    // the next layer up or down on solid skin (a light form of Orca's
+    // "ensure vertical shell thickness").
+    let inner: Vec<Shapes> = regions
+        .par_iter()
+        .map(|r| r.islands.iter().flat_map(|i| i.fill_area.clone()).collect())
+        .collect();
+    let inner_at = |i: isize| -> &Shapes {
+        if i < 0 || i as usize >= n {
+            &empty
+        } else {
+            &inner[i as usize]
+        }
+    };
     let min_sparse = cfg.min_sparse_area;
     let top_layers = cfg.top_layers as isize;
     let bottom_layers = cfg.bottom_layers as isize;
@@ -220,6 +234,13 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
         }
         for k in 1..=bottom_layers {
             narrow(slice_at(i - k));
+        }
+        // Walls right above or below stand on solid, not on sparse lines.
+        if top_layers > 0 {
+            narrow(inner_at(i + 1));
+        }
+        if bottom_layers > 0 {
+            narrow(inner_at(i - 1));
         }
         let covered = covered.unwrap_or_else(|| slice_at(i).clone());
         let above = slice_at(i + 1);

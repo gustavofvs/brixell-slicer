@@ -358,7 +358,15 @@ fn plan_run(cfg: &Config, run: &[(f64, f64, f64, f64, f64)]) -> f64 {
         let vi2 = entry[i];
         let vf2 = entry[i + 1].min(vi2 + 2.0 * a * len);
         entry[i + 1] = vf2;
-        t += trapezoid(len, vi2.sqrt(), vf2.sqrt(), v, a);
+        // Short moves only reach part of their speed (accel-to-decel).
+        let cruise = v.min(((vi2 + vf2) / 2.0 + cfg.accel_to_decel * a * len).sqrt());
+        t += trapezoid(
+            len,
+            vi2.sqrt(),
+            vf2.sqrt(),
+            cruise.max(vi2.sqrt()).max(vf2.sqrt()),
+            a,
+        );
     }
     t
 }

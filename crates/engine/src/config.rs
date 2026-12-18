@@ -96,6 +96,9 @@ pub struct Config {
     pub first_layer_accel: f64,
     pub max_accel: f64,
     pub square_corner_velocity: f64,
+    /// Share of the acceleration the printer may use to reach cruise speed
+    /// on short moves (Klipper's accel-to-decel / minimum cruise ratio).
+    pub accel_to_decel: f64,
     // Retraction
     pub retract_length: f64,
     pub retract_speed: f64,
@@ -356,6 +359,11 @@ impl Config {
             max_accel: l.num("machine_max_acceleration_extruding", 20000.0),
             // Klipper's cornering limit; Orca sends the default jerk as it.
             square_corner_velocity: l.num("default_jerk", 5.0).clamp(1.0, 20.0),
+            accel_to_decel: if l.flag("accel_to_decel_enable", false) {
+                (l.num("accel_to_decel_factor", 50.0) / 100.0).clamp(0.05, 1.0)
+            } else {
+                0.5
+            },
             retract_length: filament_override(filament, "filament_retraction_length")
                 .unwrap_or_else(|| number(&job.machine, "retraction_length").unwrap_or(0.8)),
             retract_speed: filament_override(filament, "filament_retraction_speed")
