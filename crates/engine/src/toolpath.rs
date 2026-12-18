@@ -1,0 +1,333 @@
+//! Puts each layer's lines in printing order: island by island, walls first
+//! (inner walls, then the outer wall, unless set otherwise), then skins and
+//! infill.
+
+use crate::config::{Config, Pattern};
+use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
+use crate::infill;
+use crate::regions::{Island, LayerRegions, Widths};
+use crate::slicer::Layer;
+use rayon::prelude::*;
+
+/// What a line is, which decides speed, width and the preview colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    OuterWall,
+    InnerWall,
+    SparseInfill,
+    SolidInfill,
+    TopSurface,
+    BottomSurface,
+}
+
+impl Role {
+    /// Name written after `;TYPE:`, the same words Orca uses.
+    pub fn type_name(self) -> &'static str {
+        match self {
+            Self::OuterWall => "Outer wall",
+            Self::InnerWall => "Inner wall",
+            Self::SparseInfill => "Sparse infill",
+            Self::SolidInfill => "Internal solid infill",
+            Self::TopSurface => "Top surface",
+            Self::BottomSurface => "Bottom surface",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Path {
+    pub role: Role,
+    /// Line width in mm.
+    pub width: f64,
+    pub points: Vec<Point>,
+    /// The move to this path stays over printed plastic, so no retraction.
+    pub travel_inside: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct LayerPaths {
+    pub layer: Layer,
+    pub index: usize,
+    pub paths: Vec<Path>,
+}
+
+pub fn plan(cfg: &Config, layers: &[Layer], regions: &[LayerRegions]) -> Vec<LayerPaths> {
+    layers
+        .par_iter()
+        .zip(regions.par_iter())
+        .enumerate()
+        .map(|(index, (layer, region))| LayerPaths {
+            layer: *layer,
+            index,
+            paths: plan_layer(cfg, layer, index, region),
+        })
+        .collect()
+}
+
+fn plan_layer(cfg: &Config, layer: &Layer, index: usize, region: &LayerRegions) -> Vec<Path> {
+    let w = Widths::for_layer(cfg, index);
+    let mut paths = Vec::new();
+    let mut pos = geom::point_mm(cfg.bed_min.0, cfg.bed_min.1);
+    let mut left: Vec<&Island> = region.islands.iter().collect();
+    while !left.is_empty() {
+        // Next island: the one whose outline starts closest.
+        let (k, _) = left
+            .iter()
+            .enumerate()
+            .map(|(k, isl)| {
+                let d = isl
+                    .walls
+                    .first()
+                    .and_then(|w| w.first())
+                    .and_then(|s| s.first())
+                    .map_or(i64::MAX, |c| nearest_vertex(c, pos).1);
+                (k, d)
+            })
+            .min_by_key(|&(_, d)| d)
+            .expect("islands left");
+        let island = left.swap_remove(k);
+        island_paths(cfg, layer, index, island, w, &mut paths);
+        if let Some(p) = paths.last().and_then(|p| p.points.last()) {
+            pos = *p;
+        }
+    }
+    paths
+}
+
+fn island_paths(
+    cfg: &Config,
+    layer: &Layer,
+    index: usize,
+    island: &Island,
+    w: Widths,
+    out: &mut Vec<Path>,
+) {
+    let seam_target = seam_target(island);
+    let mut wall_order: Vec<usize> = (0..island.walls.len()).rev().collect();
+    if cfg.outer_wall_first {
+        wall_order.reverse();
+    }
+    for k in wall_order {
+        let (role, width) = if k == 0 {
+            (Role::OuterWall, w.outer)
+        } else {
+            (Role::InnerWall, w.inner)
+        };
+        for contour in island.walls[k].iter().flatten() {
+            if contour.len() < 3 {
+                continue;
+            }
+            let (start, _) = nearest_vertex(contour, seam_target);
+            let mut points: Vec<Point> = contour[start..]
+                .iter()
+                .chain(&contour[..start])
+                .copied()
+                .collect();
+            points.push(points[0]);
+            out.push(Path {
+                role,
+                width,
+                points,
+                travel_inside: false,
+            });
+        }
+    }
+
+    let h = layer.height;
+    let solid_angle = cfg.solid_angle + if index % 2 == 1 { 90.0 } else { 0.0 };
+    let mut pos = out
+        .last()
+        .and_then(|p| p.points.last().copied())
+        .unwrap_or(seam_target);
+    let mut fill = |shapes: &Shapes, role: Role, width: f64, sets: &[(f64, f64)], join: f64| {
+        if shapes.is_empty() {
+            return;
+        }
+        let mut lines = Vec::new();
+        for (set, &(angle, spacing)) in sets.iter().enumerate() {
+            lines.extend(infill::lines(
+                shapes,
+                angle,
+                to_units(spacing),
+                to_units(width),
+                set as u8,
+            ));
+        }
+        for points in infill::connect(lines, to_units(join), pos) {
+            let inside = point_inside_travel(&island.fill_area, pos, points[0]);
+            pos = *points.last().expect("paths have points");
+            out.push(Path {
+                role,
+                width,
+                points,
+                travel_inside: inside,
+            });
+        }
+    };
+
+    let solid_sets = |width: f64| {
+        let s = Config::spacing(width, h);
+        [(solid_angle, s)]
+    };
+    let bottom_role = Role::BottomSurface;
+    let sb = Config::spacing(w.solid, h);
+    fill(
+        &island.bottom,
+        bottom_role,
+        w.solid,
+        &solid_sets(w.solid),
+        sb * 1.9,
+    );
+    fill(
+        &island.solid,
+        Role::SolidInfill,
+        w.solid,
+        &solid_sets(w.solid),
+        sb * 1.9,
+    );
+    if cfg.density > 0.0 && !island.sparse.is_empty() {
+        let ws = w.sparse;
+        let angle = cfg.infill_angle;
+        let sets: Vec<(f64, f64)> = match cfg.sparse_pattern {
+            Pattern::Grid => {
+                let s = 2.0 * ws / cfg.density;
+                vec![(angle, s), (angle + 90.0, s)]
+            }
+            Pattern::Lines | Pattern::Monotonic => {
+                let a = angle + if index % 2 == 1 { 90.0 } else { 0.0 };
+                vec![(a, ws / cfg.density)]
+            }
+        };
+        fill(&island.sparse, Role::SparseInfill, ws, &sets, ws * 1.5);
+    }
+    let st = Config::spacing(w.top, h);
+    fill(
+        &island.top,
+        Role::TopSurface,
+        w.top,
+        &solid_sets(w.top),
+        st * 1.9,
+    );
+}
+
+/// A point behind the island: seams gather at the back, lined up layer to layer.
+fn seam_target(island: &Island) -> Point {
+    let outline: &[Shape] = island.walls.first().map_or(&[], Vec::as_slice);
+    match geom::bounds(outline) {
+        Some((lo, hi)) => Point::new(lo.x / 2 + hi.x / 2, hi.y.saturating_add(1_000_000)),
+        None => Point::new(0, 0),
+    }
+}
+
+fn nearest_vertex(c: &Contour, p: Point) -> (usize, i64) {
+    c.iter()
+        .enumerate()
+        .map(|(i, &v)| (i, geom::dist2(v, p)))
+        .min_by_key(|&(_, d)| d)
+        .unwrap_or((0, i64::MAX))
+}
+
+/// True when the straight move from `a` to `b` stays inside `area`: it
+/// crosses no border and its middle is inside.
+fn point_inside_travel(area: &[Shape], a: Point, b: Point) -> bool {
+    if area.is_empty() {
+        return false;
+    }
+    let mid = Point::new(a.x / 2 + b.x / 2, a.y / 2 + b.y / 2);
+    if !contains(area, mid) {
+        return false;
+    }
+    for c in area.iter().flatten() {
+        let n = c.len();
+        for i in 0..n {
+            if crosses(a, b, c[i], c[(i + 1) % n]) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn orient(a: Point, b: Point, c: Point) -> i64 {
+    let v =
+        i64::from(b.x - a.x) * i64::from(c.y - a.y) - i64::from(b.y - a.y) * i64::from(c.x - a.x);
+    v.signum()
+}
+
+/// The segments cross properly (touching does not count).
+fn crosses(a: Point, b: Point, c: Point, d: Point) -> bool {
+    let (o1, o2) = (orient(a, b, c), orient(a, b, d));
+    let (o3, o4) = (orient(c, d, a), orient(c, d, b));
+    o1 * o2 < 0 && o3 * o4 < 0
+}
+
+/// Even-odd point in shapes.
+fn contains(area: &[Shape], p: Point) -> bool {
+    let mut inside = false;
+    for c in area.iter().flatten() {
+        let n = c.len();
+        for i in 0..n {
+            let (a, b) = (c[i], c[(i + 1) % n]);
+            if (a.y > p.y) != (b.y > p.y) {
+                let t = f64::from(p.y - a.y) / f64::from(b.y - a.y);
+                let x = f64::from(a.x) + t * f64::from(b.x - a.x);
+                if f64::from(p.x) < x {
+                    inside = !inside;
+                }
+            }
+        }
+    }
+    inside
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::rect;
+    use crate::regions;
+    use crate::slicer::{plan_layers, slice_mesh};
+    use crate::testing::{config, cube};
+
+    #[test]
+    fn orders_walls_then_infill() {
+        let cfg = config();
+        let mesh = cube(50.0, 50.0, 20.0, 5.0);
+        let layers = plan_layers(&cfg, 5.0);
+        let slices = slice_mesh(&mesh, &layers, 12);
+        let reg = regions::build(&cfg, &layers, &slices);
+        let paths = plan(&cfg, &layers, &reg);
+        let mid = &paths[12].paths;
+        assert_eq!(mid[0].role, Role::InnerWall);
+        assert_eq!(mid[1].role, Role::OuterWall);
+        assert!(mid[2..].iter().all(|p| p.role == Role::SparseInfill));
+        // Walls are closed loops starting at the back of the part.
+        assert!(mid[1].points.first() == mid[1].points.last());
+        assert!(geom::to_mm(mid[1].points[0].y) > 69.0);
+        // The first layer is all bottom skin inside its walls.
+        assert!(
+            paths[0].paths[2..]
+                .iter()
+                .all(|p| p.role == Role::BottomSurface)
+        );
+    }
+
+    #[test]
+    fn travel_inside_check() {
+        let area = vec![rect(0.0, 0.0, 10.0, 10.0)];
+        let p = geom::point_mm;
+        assert!(point_inside_travel(&area, p(1.0, 1.0), p(9.0, 9.0)));
+        assert!(!point_inside_travel(&area, p(1.0, 1.0), p(12.0, 1.0)));
+        // A U shape: going across the gap leaves the part.
+        let u = vec![vec![vec![
+            p(0.0, 0.0),
+            p(10.0, 0.0),
+            p(10.0, 10.0),
+            p(7.0, 10.0),
+            p(7.0, 3.0),
+            p(3.0, 3.0),
+            p(3.0, 10.0),
+            p(0.0, 10.0),
+        ]]];
+        assert!(!point_inside_travel(&u, p(1.0, 9.0), p(9.0, 9.0)));
+    }
+}

@@ -1,0 +1,87 @@
+//! Slices a model from the command line with the Kobra 4 profiles, to test
+//! and time the engine:
+//!
+//! cargo run --release -p brixell-engine --example slice -- model.stl out.gcode [process]
+//!
+//! `process` is a profile name such as "0.20mm Standard" (the default).
+
+use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SlicerEngine};
+use brixell_engine::BrixellEngine;
+use brixell_mesh::Transform;
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+fn profile(kind: &str, name: &str) -> Map<String, Value> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../resources/profiles/anycubic-kobra-4")
+        .join(kind)
+        .join(format!("{name}.json"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_str(&text).expect("profile is JSON")
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 3 {
+        eprintln!("usage: slice <model.stl|3mf> <out.gcode> [process]");
+        std::process::exit(2);
+    }
+    let process = args.get(3).map_or("0.20mm Standard", String::as_str);
+    let t0 = Instant::now();
+    let loaded = brixell_mesh::load(Path::new(&args[1])).expect("model loads");
+    let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    // Centre each object on the 260 × 260 bed, resting on it.
+    let objects = loaded
+        .into_iter()
+        .map(|o| {
+            let b = o.mesh.bounds().expect("mesh has points");
+            let c = b.center();
+            let mut t = Transform::IDENTITY;
+            t.m[0][3] = 130.0 - c.x;
+            t.m[1][3] = 130.0 - c.y;
+            t.m[2][3] = -b.min.z;
+            PlacedObject {
+                name: o.name,
+                mesh: o.mesh.transformed(&t),
+                filament: 1,
+            }
+        })
+        .collect();
+    let out = PathBuf::from(&args[2]);
+    let job = SliceJob {
+        objects,
+        machine: profile("machine", "Anycubic Kobra 4 0.4 nozzle"),
+        process: profile(
+            "process",
+            &format!("{process} @Anycubic Kobra 4 0.4 nozzle"),
+        ),
+        filaments: vec![profile(
+            "filament",
+            "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle",
+        )],
+        work_dir: out.parent().map(Path::to_owned).unwrap_or_default(),
+    };
+    let engine = BrixellEngine::new();
+    let t1 = Instant::now();
+    let (text, stats) = engine
+        .slice_to_string(&job, &CancelToken::default())
+        .unwrap_or_else(|e| panic!("slice failed: {e}"));
+    let slice_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    std::fs::write(&out, &text).expect("write G-code");
+    let _ = engine.info();
+
+    println!("load      {load_ms:8.1} ms");
+    for (step, ms) in &stats.timings_ms {
+        println!("{step:<9} {ms:8.1} ms");
+    }
+    println!("total     {slice_ms:8.1} ms");
+    println!(
+        "layers {}  time {}  filament {:.2} m  {:.2} g",
+        stats.layers,
+        brixell_core::gcode::summarize(&text).print_seconds,
+        stats.filament_mm / 1000.0,
+        stats.grams
+    );
+}

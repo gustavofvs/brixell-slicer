@@ -1,0 +1,467 @@
+//! The Brixell slicing engine: from placed meshes to G-code, in Rust.
+//!
+//! The steps, each run on every CPU core:
+//! 1. `slicer`: cut the meshes into layers of filled shapes.
+//! 2. `regions`: walls, then top/bottom skins and sparse infill.
+//! 3. `toolpath`: put the lines in printing order.
+//! 4. `gcode`: moves, time estimate, cooling and the G-code text.
+//!
+//! The ideas are the ones that work in OrcaSlicer and its family (cut at
+//! mid-layer, offset walls, skins from the neighbour layers); the code is our
+//! own. It sits behind [`SlicerEngine`], so the app swaps it for Orca profile
+//! by profile once it matches Orca on time, grams and quality.
+
+mod config;
+mod gcode;
+mod geom;
+mod infill;
+mod regions;
+mod slicer;
+mod template;
+mod toolpath;
+
+#[cfg(test)]
+mod testing;
+
+use brixell_core::engine::{
+    CancelToken, EngineInfo, SliceError, SliceJob, SliceOutput, SlicerEngine,
+};
+use config::Config;
+use rayon::prelude::*;
+use serde_json::Value;
+use std::fmt::Write as _;
+use std::time::Instant;
+
+pub const ENGINE_ID: &str = "brixell";
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BrixellEngine;
+
+/// Numbers about a slice, for the benchmark against Orca.
+#[derive(Debug, Clone, Default)]
+pub struct Stats {
+    pub layers: usize,
+    pub print_seconds: f64,
+    pub filament_mm: f64,
+    pub grams: f64,
+    /// Time the engine itself took, per step, in milliseconds.
+    pub timings_ms: Vec<(&'static str, f64)>,
+}
+
+impl BrixellEngine {
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// Slices `job` into G-code text without touching the disk.
+    pub fn slice_to_string(
+        &self,
+        job: &SliceJob,
+        cancel: &CancelToken,
+    ) -> Result<(String, Stats), SliceError> {
+        job.validate()?;
+        let slot = job.objects[0].filament;
+        if job.objects.iter().any(|o| o.filament != slot) {
+            return Err(SliceError::Engine(
+                "the Brixell engine does not print several colours yet".into(),
+            ));
+        }
+        let mut job_one = job.clone();
+        // Only the filament in use matters; put it first.
+        job_one.filaments = vec![job.filaments[usize::from(slot) - 1].clone()];
+        let cfg = Config::from_job(&job_one);
+        let mut stats = Stats::default();
+        let mut clock = Instant::now();
+        let mut lap = |stats: &mut Stats, name: &'static str| {
+            stats
+                .timings_ms
+                .push((name, clock.elapsed().as_secs_f64() * 1000.0));
+            clock = Instant::now();
+        };
+        let check = || {
+            if cancel.is_cancelled() {
+                Err(SliceError::Cancelled)
+            } else {
+                Ok(())
+            }
+        };
+
+        let top = job
+            .objects
+            .iter()
+            .filter_map(|o| o.mesh.bounds())
+            .map(|b| f64::from(b.max.z))
+            .fold(0.0, f64::max);
+        if top <= 0.0 {
+            return Err(SliceError::Engine("the objects have no height".into()));
+        }
+        if top > cfg.max_height + 0.01 {
+            return Err(SliceError::Engine(format!(
+                "the objects are {top:.1} mm tall, more than the printer's {:.0} mm",
+                cfg.max_height
+            )));
+        }
+        let layers = slicer::plan_layers(&cfg, top);
+        let tolerance = geom::to_units(cfg.resolution).max(1);
+
+        // 1. Cut every object, then merge them layer by layer.
+        let mut slices: Vec<geom::Shapes> = vec![Vec::new(); layers.len()];
+        for object in &job.objects {
+            let cut = slicer::slice_mesh(&object.mesh, &layers, tolerance);
+            slices = slices
+                .into_par_iter()
+                .zip(cut)
+                .map(|(a, b)| if a.is_empty() { b } else { geom::union(&a, &b) })
+                .collect();
+        }
+        lap(&mut stats, "slice");
+        check()?;
+
+        // 2. Walls and fill areas.
+        let regions = regions::build(&cfg, &layers, &slices);
+        lap(&mut stats, "regions");
+        check()?;
+
+        // 3. Printing order.
+        let paths = toolpath::plan(&cfg, &layers, &regions);
+        lap(&mut stats, "toolpaths");
+        check()?;
+
+        // 4. Moves, time and text.
+        let mut starts = Vec::with_capacity(paths.len());
+        let mut at = (cfg.bed_min.0, cfg.bed_min.1);
+        for lp in &paths {
+            starts.push(gcode::Start {
+                x: at.0,
+                y: at.1,
+                retracted: false,
+            });
+            at = gcode::end_point(lp, at);
+        }
+        let moves: Vec<gcode::LayerMoves> = paths
+            .par_iter()
+            .zip(starts.par_iter())
+            .map(|(lp, &s)| gcode::layer_moves(&cfg, lp, s))
+            .collect();
+        let text = write_gcode(&cfg, job, &slices, &moves)?;
+        lap(&mut stats, "gcode");
+
+        stats.layers = moves.len();
+        stats.print_seconds = moves.iter().map(|m| m.seconds).sum();
+        stats.filament_mm = moves.iter().map(|m| m.filament_mm).sum();
+        stats.grams = grams(&cfg, stats.filament_mm);
+        Ok((text, stats))
+    }
+}
+
+fn grams(cfg: &Config, filament_mm: f64) -> f64 {
+    let r = cfg.filament_diameter / 2.0;
+    filament_mm * std::f64::consts::PI * r * r * cfg.density_g_cm3 / 1000.0
+}
+
+/// Looks up a template value: computed ones first, then the profiles.
+fn profile_value(job: &SliceJob, name: &str, index: Option<usize>) -> Option<String> {
+    let maps = job
+        .filaments
+        .iter()
+        .take(1)
+        .chain([&job.process, &job.machine]);
+    for map in maps {
+        match (map.get(name), index) {
+            (Some(Value::String(s)), _) => return Some(s.clone()),
+            (Some(Value::Number(n)), _) => return Some(n.to_string()),
+            (Some(Value::Array(items)), i) => {
+                return items
+                    .get(i.unwrap_or(0))
+                    .or(items.first())
+                    .and_then(|v| match v {
+                        Value::String(s) => Some(s.clone()),
+                        Value::Number(n) => Some(n.to_string()),
+                        _ => None,
+                    });
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn write_gcode(
+    cfg: &Config,
+    job: &SliceJob,
+    slices: &[geom::Shapes],
+    layers: &[gcode::LayerMoves],
+) -> Result<String, SliceError> {
+    let total: f64 = layers.iter().map(|l| l.seconds).sum();
+    let filament_mm: f64 = layers.iter().map(|l| l.filament_mm).sum();
+    let grams = grams(cfg, filament_mm);
+    let first_box = slices
+        .first()
+        .and_then(|s| geom::bounds(s))
+        .map(|(lo, hi)| {
+            (
+                (geom::to_mm(lo.x), geom::to_mm(lo.y)),
+                (geom::to_mm(hi.x), geom::to_mm(hi.y)),
+            )
+        })
+        .unwrap_or(((0.0, 0.0), (0.0, 0.0)));
+    let max_z = layers.last().map_or(0.0, |l| l.print_z);
+
+    let computed = |name: &str, index: Option<usize>, layer: Option<&gcode::LayerMoves>| {
+        let pair = |a: (f64, f64)| match index {
+            Some(1) => gcode::trim(a.1, 3),
+            _ => gcode::trim(a.0, 3),
+        };
+        let v = match name {
+            "initial_tool" | "initial_extruder" | "current_extruder" => "0".into(),
+            "bed_temperature_initial_layer_single" | "bed_temperature_initial_layer" => {
+                gcode::trim(cfg.first_layer_bed_temp, 0)
+            }
+            "bed_temperature" => gcode::trim(cfg.bed_temp, 0),
+            "first_layer_temperature" | "nozzle_temperature_initial_layer" => {
+                gcode::trim(cfg.first_layer_nozzle_temp, 0)
+            }
+            "temperature" | "nozzle_temperature" => gcode::trim(cfg.nozzle_temp, 0),
+            "print_bed_min" => pair(cfg.bed_min),
+            "print_bed_max" => pair(cfg.bed_max),
+            "print_bed_size" => {
+                pair((cfg.bed_max.0 - cfg.bed_min.0, cfg.bed_max.1 - cfg.bed_min.1))
+            }
+            "first_layer_print_min" => pair(first_box.0),
+            "first_layer_print_max" => pair(first_box.1),
+            "first_layer_print_size" => {
+                pair((first_box.1.0 - first_box.0.0, first_box.1.1 - first_box.0.1))
+            }
+            "first_layer_height" | "initial_layer_print_height" => {
+                gcode::trim(cfg.first_layer_height, 3)
+            }
+            "max_layer_z" => gcode::trim(max_z, 3),
+            "total_layer_count" => layers.len().to_string(),
+            "layer_num" => layer.map(|l| l.index.to_string())?,
+            "layer_z" => layer.map(|l| gcode::trim(l.print_z, 3))?,
+            "filament_type" => cfg.filament_type.clone(),
+            _ => return None,
+        };
+        Some(v)
+    };
+    let fill = |text: &str, layer: Option<&gcode::LayerMoves>| {
+        template::expand(text, &|name: &str, index: Option<usize>| {
+            computed(name, index, layer).or_else(|| profile_value(job, name, index))
+        })
+        .map_err(SliceError::Engine)
+    };
+
+    let start = fill(&cfg.start_gcode, None)?;
+    let end = fill(&cfg.end_gcode, None)?;
+    // Check the layer templates once before writing in parallel.
+    if let Some(l) = layers.first() {
+        fill(&cfg.before_layer_gcode, Some(l))?;
+        fill(&cfg.layer_gcode, Some(l))?;
+    }
+
+    // Progress for the printer's screen: time left at the start of each layer.
+    let mut elapsed = 0.0;
+    let progress: Vec<Option<(u32, u32)>> = layers
+        .iter()
+        .map(|l| {
+            let p = cfg.emit_m73.then(|| {
+                let pct = if total > 0.0 {
+                    elapsed / total * 100.0
+                } else {
+                    0.0
+                };
+                (pct.floor() as u32, ((total - elapsed) / 60.0).ceil() as u32)
+            });
+            elapsed += l.seconds;
+            p
+        })
+        .collect();
+
+    let bodies: Vec<String> = layers
+        .par_iter()
+        .zip(progress.par_iter())
+        .map(|(l, p)| {
+            let before = fill(&cfg.before_layer_gcode, Some(l)).unwrap_or_default();
+            let after = fill(&cfg.layer_gcode, Some(l)).unwrap_or_default();
+            let mut s = String::with_capacity(l.moves.len() * 32 + 256);
+            gcode::write_layer(cfg, l, &before, &after, *p, &mut s);
+            s
+        })
+        .collect();
+
+    let mut out = String::with_capacity(bodies.iter().map(String::len).sum::<usize>() + 4096);
+    let time = gcode::duration(total);
+    let _ = write!(
+        out,
+        "; HEADER_BLOCK_START\n\
+         ; generated by Brixell Slicer {version} (Brixell engine)\n\
+         ; total layer number: {n}\n\
+         ; estimated printing time (normal mode) = {time}\n\
+         ; HEADER_BLOCK_END\n\n",
+        version = env!("CARGO_PKG_VERSION"),
+        n = layers.len(),
+    );
+    if cfg.emit_m73 {
+        let _ = writeln!(out, "M73 P0 R{}", (total / 60.0).ceil());
+    }
+    out.push_str("G90\nG21\nM83\n");
+    out.push_str(start.trim_end());
+    out.push('\n');
+    let _ = write!(
+        out,
+        "M140 S{bed}\nM104 S{noz}\nM190 S{bed}\nM109 S{noz}\nG90\nM83\nG92 E0\n",
+        bed = cfg.first_layer_bed_temp.round(),
+        noz = cfg.first_layer_nozzle_temp.round(),
+    );
+    for b in &bodies {
+        out.push_str(b);
+    }
+    // Lift away from the print before the printer's end code.
+    let lift = (max_z + 2.0).min(cfg.max_height);
+    if cfg.retract_length > 0.0 {
+        let _ = writeln!(
+            out,
+            "G1 E-{} F{}",
+            gcode::trim(cfg.retract_length, 3),
+            (cfg.retract_speed * 60.0).round()
+        );
+    }
+    let _ = writeln!(
+        out,
+        "G1 Z{} F{}",
+        gcode::trim(lift, 3),
+        (cfg.z_speed * 60.0).round()
+    );
+    out.push_str("M106 S0\n");
+    if cfg.emit_m73 {
+        out.push_str("M73 P100 R0\n");
+    }
+    out.push_str(end.trim_end());
+    out.push('\n');
+    let cost = profile_value(job, "filament_cost", None)
+        .and_then(|c| c.parse::<f64>().ok())
+        .unwrap_or(0.0)
+        * grams
+        / 1000.0;
+    let _ = write!(
+        out,
+        "\n; filament used [mm] = {:.2}\n\
+         ; filament used [cm3] = {:.2}\n\
+         ; filament used [g] = {:.2}\n\
+         ; filament cost = {:.2}\n\
+         ; total layers count = {}\n\
+         ; estimated printing time (normal mode) = {time}\n",
+        filament_mm,
+        grams / cfg.density_g_cm3,
+        grams,
+        cost,
+        layers.len(),
+    );
+    Ok(out)
+}
+
+impl SlicerEngine for BrixellEngine {
+    fn info(&self) -> EngineInfo {
+        EngineInfo {
+            id: ENGINE_ID.into(),
+            name: "Brixell".into(),
+            version: Some(env!("CARGO_PKG_VERSION").into()),
+        }
+    }
+
+    fn slice(&self, job: &SliceJob, cancel: &CancelToken) -> Result<SliceOutput, SliceError> {
+        let (text, _) = self.slice_to_string(job, cancel)?;
+        std::fs::create_dir_all(&job.work_dir)?;
+        let gcode_path = job.work_dir.join("plate_1.gcode");
+        std::fs::write(&gcode_path, &text)?;
+        Ok(SliceOutput {
+            summary: brixell_core::gcode::summarize(&text),
+            gcode_path,
+            engine: self.info(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use brixell_core::engine::PlacedObject;
+    use testing::{cube, job};
+
+    fn one_cube(dir: &std::path::Path) -> SliceJob {
+        job(
+            vec![PlacedObject {
+                name: "cubo".into(),
+                mesh: cube(120.0, 120.0, 20.0, 20.0),
+                filament: 1,
+            }],
+            dir.to_owned(),
+        )
+    }
+
+    #[test]
+    fn slices_a_cube_to_gcode() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = BrixellEngine
+            .slice(&one_cube(dir.path()), &CancelToken::default())
+            .unwrap();
+        assert_eq!(out.engine.id, "brixell");
+        let text = std::fs::read_to_string(&out.gcode_path).unwrap();
+        assert!(text.starts_with("; HEADER_BLOCK_START"));
+        assert!(text.contains("G9111 bedTemp=60 extruderTemp=215"));
+        assert!(text.contains(";TYPE:Outer wall"));
+        assert!(text.contains(";TYPE:Sparse infill"));
+        assert!(text.contains(";TYPE:Top surface"));
+        assert!(!text.contains('{') && !text.contains("[layer"));
+        assert_eq!(out.summary.layer_count, 100);
+        assert!((out.summary.max_z - 20.0).abs() < 1e-6);
+        // A 20 mm cube with 15 % infill weighs a few grams and takes minutes.
+        let g = out.summary.total_grams();
+        assert!(g > 2.0 && g < 8.0, "{g} g");
+        assert!(out.summary.print_seconds > 5 * 60 && out.summary.print_seconds < 40 * 60);
+        // The preview can read it back.
+        let paths = brixell_core::gcode::toolpaths(&text);
+        assert_eq!(paths.len(), 100);
+        assert!(paths.iter().all(|l| !l.segments.is_empty()));
+    }
+
+    #[test]
+    fn extrusion_stays_inside_the_cube() {
+        let dir = tempfile::tempdir().unwrap();
+        let (text, _) = BrixellEngine
+            .slice_to_string(&one_cube(dir.path()), &CancelToken::default())
+            .unwrap();
+        for layer in brixell_core::gcode::toolpaths(&text) {
+            for xy in layer.segments.chunks(2) {
+                assert!((119.9..=140.1).contains(&xy[0]) && (119.9..=140.1).contains(&xy[1]));
+            }
+        }
+    }
+
+    #[test]
+    fn refuses_several_colours() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.objects.push(PlacedObject {
+            name: "outro".into(),
+            mesh: cube(10.0, 10.0, 10.0, 10.0),
+            filament: 2,
+        });
+        j.filaments.push(j.filaments[0].clone());
+        let err = BrixellEngine
+            .slice(&j, &CancelToken::default())
+            .unwrap_err();
+        assert!(err.to_string().contains("colours"));
+    }
+
+    #[test]
+    fn stops_when_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = CancelToken::default();
+        cancel.cancel();
+        let err = BrixellEngine
+            .slice(&one_cube(dir.path()), &cancel)
+            .unwrap_err();
+        assert!(matches!(err, SliceError::Cancelled));
+    }
+}

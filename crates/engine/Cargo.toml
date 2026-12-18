@@ -1,0 +1,21 @@
+[package]
+name = "brixell-engine"
+description = "The Brixell slicing engine: mesh to G-code, written in Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brixell-core = { workspace = true }
+brixell-mesh = { workspace = true }
+i_overlay = { workspace = true }
+rayon = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

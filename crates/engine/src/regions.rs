@@ -1,0 +1,232 @@
+//! Turns each layer's shapes into walls and the areas to fill.
+//!
+//! Walls follow the outline inward, one line width at a time. What is left
+//! inside is split into solid skin (near the top and bottom of the model) and
+//! sparse infill (the inside), by looking at the layers above and below.
+
+use crate::config::Config;
+use crate::geom::{self, Shape, Shapes, to_units};
+use crate::slicer::Layer;
+use rayon::prelude::*;
+
+/// One connected part of a layer.
+#[derive(Debug, Clone, Default)]
+pub struct Island {
+    /// `walls[0]` is the outer wall, then each inner wall going in.
+    pub walls: Vec<Shapes>,
+    /// Inside the innermost wall, overlapping it a little so infill sticks.
+    pub fill_area: Shapes,
+    pub top: Shapes,
+    pub bottom: Shapes,
+    pub solid: Shapes,
+    pub sparse: Shapes,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LayerRegions {
+    pub islands: Vec<Island>,
+}
+
+/// Line widths used on one layer (the first layer uses wider lines).
+#[derive(Debug, Clone, Copy)]
+pub struct Widths {
+    pub outer: f64,
+    pub inner: f64,
+    pub sparse: f64,
+    pub solid: f64,
+    pub top: f64,
+}
+
+impl Widths {
+    pub fn for_layer(cfg: &Config, index: usize) -> Self {
+        if index == 0 {
+            let w = cfg.first_layer_width;
+            Self {
+                outer: w,
+                inner: w,
+                sparse: w,
+                solid: w,
+                top: w,
+            }
+        } else {
+            Self {
+                outer: cfg.outer_wall_width,
+                inner: cfg.inner_wall_width,
+                sparse: cfg.sparse_width,
+                solid: cfg.solid_width,
+                top: cfg.top_width,
+            }
+        }
+    }
+}
+
+/// Builds the walls of one island.
+fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths) -> Island {
+    let h = layer.height;
+    let so = Config::spacing(w.outer, h);
+    let si = Config::spacing(w.inner, h);
+    let mut walls: Vec<Shapes> = Vec::new();
+    let mut current = geom::offset(std::slice::from_ref(shape), -to_units(w.outer / 2.0));
+    let mut last_spacing = so;
+    for k in 0..cfg.wall_loops {
+        if current.is_empty() {
+            break;
+        }
+        walls.push(current.clone());
+        if k + 1 < cfg.wall_loops {
+            let step = if k == 0 { (so + si) / 2.0 } else { si };
+            current = geom::offset(&current, -to_units(step));
+            last_spacing = si;
+        }
+    }
+    let fill_area = match walls.last() {
+        Some(inner) => geom::offset(
+            inner,
+            -to_units(last_spacing / 2.0 - cfg.infill_overlap.min(last_spacing / 2.0)),
+        ),
+        None => Vec::new(),
+    };
+    Island {
+        walls,
+        fill_area,
+        ..Island::default()
+    }
+}
+
+/// Walls and fill areas for every layer.
+pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegions> {
+    let mut regions: Vec<LayerRegions> = layers
+        .par_iter()
+        .zip(slices.par_iter())
+        .enumerate()
+        .map(|(i, (layer, shapes))| {
+            let w = Widths::for_layer(cfg, i);
+            // The first layer squashes outward; pull its outline in to match.
+            let compensated;
+            let shapes = if i == 0 && cfg.elephant_foot > 0.0 {
+                compensated = geom::offset(shapes, -to_units(cfg.elephant_foot));
+                &compensated
+            } else {
+                shapes
+            };
+            LayerRegions {
+                islands: shapes
+                    .iter()
+                    .map(|s| walls(cfg, s, layer, w))
+                    .filter(|isl| !isl.walls.is_empty())
+                    .collect(),
+            }
+        })
+        .collect();
+    classify(cfg, slices, &mut regions);
+    regions
+}
+
+/// Splits fill areas into top, bottom, solid and sparse.
+fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
+    let n = slices.len();
+    let empty: Shapes = Vec::new();
+    let slice_at = |i: isize| -> &Shapes {
+        if i < 0 || i as usize >= n {
+            &empty
+        } else {
+            &slices[i as usize]
+        }
+    };
+    let min_sparse = cfg.min_sparse_area;
+    let top_layers = cfg.top_layers as isize;
+    let bottom_layers = cfg.bottom_layers as isize;
+
+    regions.par_iter_mut().enumerate().for_each(|(i, layer)| {
+        let i = i as isize;
+        let w = Widths::for_layer(cfg, i as usize);
+        // Where the model goes on for `top_layers` above and `bottom_layers`
+        // below, the inside can be sparse. Everywhere else it must be solid.
+        let mut covered: Option<Shapes> = None;
+        let mut narrow = |other: &Shapes| {
+            covered = Some(match covered.take() {
+                None => other.clone(),
+                Some(c) => geom::intersect(&c, other),
+            });
+        };
+        for k in 1..=top_layers {
+            narrow(slice_at(i + k));
+        }
+        for k in 1..=bottom_layers {
+            narrow(slice_at(i - k));
+        }
+        let covered = covered.unwrap_or_else(|| slice_at(i).clone());
+        let above = slice_at(i + 1);
+        let below = slice_at(i - 1);
+        let sliver = to_units(Config::spacing(w.solid, 0.2) / 2.0);
+
+        for island in &mut layer.islands {
+            let fill = &island.fill_area;
+            if fill.is_empty() {
+                continue;
+            }
+            let solid_all = if top_layers == 0 && bottom_layers == 0 {
+                Vec::new()
+            } else {
+                geom::difference(fill, &covered)
+            };
+            let (top, bottom) = if i == 0 {
+                (Vec::new(), fill.clone())
+            } else {
+                let top = geom::open(&geom::difference(fill, above), sliver);
+                let bottom = geom::difference(&geom::difference(fill, below), &top);
+                (top, geom::open(&bottom, sliver))
+            };
+            let mut solid = geom::difference(&solid_all, &geom::union(&top, &bottom));
+            solid = geom::open(&solid, sliver);
+            let mut sparse = geom::difference(fill, &geom::union(&solid_all, &top));
+            sparse = geom::difference(&sparse, &bottom);
+            // Tiny sparse pockets print better as solid.
+            let (keep, small): (Shapes, Shapes) = sparse
+                .into_iter()
+                .partition(|s| geom::shape_area_mm2(s) >= min_sparse);
+            if !small.is_empty() {
+                solid = geom::union(&solid, &small);
+            }
+            island.top = top;
+            island.bottom = bottom;
+            island.solid = solid;
+            island.sparse = if cfg.density > 0.0 { keep } else { Vec::new() };
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::slicer::{plan_layers, slice_mesh};
+    use crate::testing::{config, cube};
+
+    #[test]
+    fn a_box_gets_walls_skins_and_infill() {
+        let cfg = config();
+        let mesh = cube(50.0, 50.0, 20.0, 10.0);
+        let layers = plan_layers(&cfg, 10.0);
+        let slices = slice_mesh(&mesh, &layers, 12);
+        let regions = build(&cfg, &layers, &slices);
+        assert_eq!(regions.len(), 50);
+
+        let mid = &regions[25].islands[0];
+        assert_eq!(mid.walls.len(), cfg.wall_loops);
+        assert!(mid.solid.is_empty() && mid.top.is_empty() && mid.bottom.is_empty());
+        assert!(geom::area_mm2(&mid.sparse) > 300.0);
+
+        // First layer: all bottom skin. Last layer: all top skin.
+        let first = &regions[0].islands[0];
+        assert!(geom::area_mm2(&first.bottom) > 300.0);
+        assert!(first.sparse.is_empty());
+        let last = &regions[49].islands[0];
+        assert!(geom::area_mm2(&last.top) > 300.0);
+        assert!(last.sparse.is_empty());
+
+        // Just under the top skin: solid, not sparse.
+        let near_top = &regions[47].islands[0];
+        assert!(geom::area_mm2(&near_top.solid) > 300.0);
+        assert!(near_top.sparse.is_empty());
+    }
+}

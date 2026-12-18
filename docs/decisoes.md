@@ -45,6 +45,10 @@ A mais nova fica embaixo. Para mudar uma decisão, escreva uma nova que substitu
 - **Por quê a ponte:** um fatiador completo leva anos. Com a ponte, impressora, pedidos e fábrica não esperam o motor ficar pronto.
 - **Confirmado** pelo Gustavo em 2026-12-18: Orca como ponte, motor próprio depois.
 
+## D10 — Geometria 2D do motor com `i_overlay` (2026-12-18)
+- **Decisão:** as operações de polígonos do motor Brixell (união, diferença, interseção e offset das paredes) usam a biblioteca `i_overlay`, em Rust puro, com coordenadas inteiras em micrômetros.
+- **Por quê:** é rápida, não precisa de compilador C++ no Mac nem no Windows e dá o mesmo resultado em qualquer computador. O Orca usa o Clipper (C++) para o mesmo papel. O resto do motor (corte das camadas, preenchimento, ordem, tempo, G-code) é código nosso.
+
 ## Pendências
 - **P1 — Repositório público?** O app instalado não consegue baixar atualizações de releases de um repositório privado. Opções: deixar o repositório público (o código já é AGPL) ou hospedar as releases em outro lugar. Decidir antes da primeira versão para outras pessoas.
 - **P2 — Nuvem (Supabase, login, schema):** parte do bloco 0 adiada enquanto não usamos serviços externos.

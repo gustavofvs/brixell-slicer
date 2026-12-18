@@ -1,0 +1,528 @@
+//! Turns ordered paths into moves, estimates their time like the printer's
+//! motion planner would, slows small layers down so they can cool, and writes
+//! the G-code text.
+
+use crate::config::Config;
+use crate::geom::{Point, to_mm};
+use crate::toolpath::{LayerPaths, Role};
+use std::fmt::Write as _;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Travel,
+    Extrude(Role),
+    Retract,
+    Unretract,
+    /// Z move: layer change or the hop over the part.
+    Z,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Move {
+    pub kind: Kind,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    /// Filament pushed (negative pulls back), mm.
+    pub e: f64,
+    /// mm/s.
+    pub speed: f64,
+    /// mm/s².
+    pub accel: f64,
+}
+
+/// Everything about one layer, ready to write.
+#[derive(Debug, Clone)]
+pub struct LayerMoves {
+    pub index: usize,
+    pub print_z: f64,
+    pub height: f64,
+    pub moves: Vec<Move>,
+    pub seconds: f64,
+    /// Fan, 0–255.
+    pub fan: u8,
+    pub filament_mm: f64,
+}
+
+/// Where the head is when a layer starts.
+#[derive(Debug, Clone, Copy)]
+pub struct Start {
+    pub x: f64,
+    pub y: f64,
+    pub retracted: bool,
+}
+
+fn speed_for(cfg: &Config, role: Role, first: bool) -> f64 {
+    if first {
+        return match role {
+            Role::OuterWall | Role::InnerWall => cfg.first_layer_speed,
+            _ => cfg.first_layer_infill_speed,
+        };
+    }
+    match role {
+        Role::OuterWall => cfg.outer_wall_speed,
+        Role::InnerWall => cfg.inner_wall_speed,
+        Role::SparseInfill => cfg.sparse_speed,
+        Role::SolidInfill | Role::BottomSurface => cfg.solid_speed,
+        Role::TopSurface => cfg.top_speed,
+    }
+}
+
+fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
+    let a = if first {
+        cfg.first_layer_accel
+    } else {
+        match role {
+            Role::OuterWall => cfg.outer_wall_accel,
+            Role::InnerWall => cfg.inner_wall_accel,
+            Role::SparseInfill => cfg.sparse_accel,
+            Role::SolidInfill | Role::BottomSurface => cfg.solid_accel,
+            Role::TopSurface => cfg.top_accel,
+        }
+    };
+    a.min(cfg.max_accel).max(100.0)
+}
+
+/// Builds the moves of one layer.
+pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
+    let first = lp.index == 0;
+    let z = lp.layer.print_z;
+    let h = lp.layer.height;
+    let travel_speed = if first {
+        cfg.first_layer_travel_speed
+    } else {
+        cfg.travel_speed
+    };
+    let travel_accel = if first {
+        cfg.first_layer_accel
+    } else {
+        cfg.travel_accel
+    }
+    .min(cfg.max_accel);
+    let mut moves = Vec::with_capacity(lp.paths.iter().map(|p| p.points.len() + 4).sum());
+    let (mut x, mut y) = (start.x, start.y);
+    let mut retracted = start.retracted;
+    let mut filament = 0.0;
+    let push_z = |moves: &mut Vec<Move>, x: f64, y: f64, nz: f64| {
+        moves.push(Move {
+            kind: Kind::Z,
+            x,
+            y,
+            z: nz,
+            e: 0.0,
+            speed: cfg.z_speed,
+            accel: travel_accel,
+        });
+    };
+
+    // Layer change.
+    if cfg.retract_on_layer_change && !retracted && cfg.retract_length > 0.0 {
+        moves.push(Move {
+            kind: Kind::Retract,
+            x,
+            y,
+            z: z - h,
+            e: -cfg.retract_length,
+            speed: cfg.retract_speed,
+            accel: travel_accel,
+        });
+        retracted = true;
+    }
+    push_z(&mut moves, x, y, z);
+
+    for path in &lp.paths {
+        let Some(&p0) = path.points.first() else {
+            continue;
+        };
+        let (sx, sy) = (to_mm(p0.x), to_mm(p0.y));
+        let dist = (sx - x).hypot(sy - y);
+        if dist > 1e-6 {
+            let retract = !path.travel_inside && dist >= cfg.retract_min_travel;
+            if retract && !retracted && cfg.retract_length > 0.0 {
+                moves.push(Move {
+                    kind: Kind::Retract,
+                    x,
+                    y,
+                    z,
+                    e: -cfg.retract_length,
+                    speed: cfg.retract_speed,
+                    accel: travel_accel,
+                });
+                retracted = true;
+            }
+            let hop = retracted && cfg.z_hop > 0.0;
+            if hop {
+                push_z(&mut moves, x, y, z + cfg.z_hop);
+            }
+            moves.push(Move {
+                kind: Kind::Travel,
+                x: sx,
+                y: sy,
+                z: if hop { z + cfg.z_hop } else { z },
+                e: 0.0,
+                speed: travel_speed,
+                accel: travel_accel,
+            });
+            if hop {
+                push_z(&mut moves, sx, sy, z);
+            }
+            (x, y) = (sx, sy);
+        }
+        if retracted {
+            moves.push(Move {
+                kind: Kind::Unretract,
+                x,
+                y,
+                z,
+                e: cfg.retract_length,
+                speed: cfg.deretract_speed,
+                accel: travel_accel,
+            });
+            retracted = false;
+        }
+        let e_per_mm = cfg.e_per_mm(path.width, h);
+        let speed = cfg.limit_flow(speed_for(cfg, path.role, first), path.width, h);
+        let accel = accel_for(cfg, path.role, first);
+        for &p in &path.points[1..] {
+            let (nx, ny) = (to_mm(p.x), to_mm(p.y));
+            let len = (nx - x).hypot(ny - y);
+            if len < 1e-4 {
+                continue;
+            }
+            let e = len * e_per_mm;
+            filament += e;
+            moves.push(Move {
+                kind: Kind::Extrude(path.role),
+                x: nx,
+                y: ny,
+                z,
+                e,
+                speed,
+                accel,
+            });
+            (x, y) = (nx, ny);
+        }
+    }
+
+    let mut layer = LayerMoves {
+        index: lp.index,
+        print_z: z,
+        height: h,
+        moves,
+        seconds: 0.0,
+        fan: 0,
+        filament_mm: filament,
+    };
+    layer.seconds = estimate(cfg, &layer.moves, start.x, start.y);
+    cool(cfg, &mut layer, start);
+    layer
+}
+
+/// Slows a quick layer so it has time to cool, and picks the fan speed.
+fn cool(cfg: &Config, layer: &mut LayerMoves, start: Start) {
+    let t = layer.seconds;
+    if cfg.slow_down && t > 0.0 && t < cfg.slow_down_layer_time {
+        let extrude_time = extrude_seconds(&layer.moves, start.x, start.y).max(1e-6);
+        let target = extrude_time + (cfg.slow_down_layer_time - t);
+        let factor = extrude_time / target;
+        for m in &mut layer.moves {
+            if matches!(m.kind, Kind::Extrude(_)) {
+                m.speed = (m.speed * factor).max(cfg.slow_down_min_speed.min(m.speed));
+            }
+        }
+        layer.seconds = estimate(cfg, &layer.moves, start.x, start.y);
+    }
+
+    let percent = if layer.index < cfg.fan_off_layers {
+        0.0
+    } else if t < cfg.slow_down_layer_time {
+        cfg.fan_max
+    } else if t < cfg.fan_cooling_layer_time {
+        let span = (cfg.fan_cooling_layer_time - cfg.slow_down_layer_time).max(1e-6);
+        let k = (cfg.fan_cooling_layer_time - t) / span;
+        cfg.fan_min + (cfg.fan_max - cfg.fan_min) * k
+    } else {
+        cfg.fan_min
+    };
+    layer.fan = (percent.clamp(0.0, 100.0) * 2.55).round() as u8;
+}
+
+/// Time spent printing (not travelling), at nominal speed.
+fn extrude_seconds(moves: &[Move], x0: f64, y0: f64) -> f64 {
+    let (mut x, mut y) = (x0, y0);
+    let mut t = 0.0;
+    for m in moves {
+        if matches!(m.kind, Kind::Travel | Kind::Extrude(_)) {
+            if matches!(m.kind, Kind::Extrude(_)) {
+                t += (m.x - x).hypot(m.y - y) / m.speed.max(1e-9);
+            }
+            (x, y) = (m.x, m.y);
+        }
+    }
+    t
+}
+
+/// Time of a list of moves, with acceleration and cornering like Klipper.
+pub fn estimate(cfg: &Config, moves: &[Move], x0: f64, y0: f64) -> f64 {
+    let mut total = 0.0;
+    let (mut x, mut y) = (x0, y0);
+    let mut z: Option<f64> = None;
+    let mut run: Vec<(f64, f64, f64, f64, f64)> = Vec::new(); // len, dx, dy, v, a
+    let flush = |run: &mut Vec<(f64, f64, f64, f64, f64)>, total: &mut f64| {
+        *total += plan_run(cfg, run);
+        run.clear();
+    };
+    for m in moves {
+        match m.kind {
+            Kind::Travel | Kind::Extrude(_) => {
+                let (dx, dy) = (m.x - x, m.y - y);
+                let len = dx.hypot(dy);
+                if len > 1e-9 {
+                    run.push((len, dx / len, dy / len, m.speed.max(1e-3), m.accel.max(1.0)));
+                }
+                (x, y) = (m.x, m.y);
+            }
+            Kind::Retract | Kind::Unretract => {
+                flush(&mut run, &mut total);
+                total += m.e.abs() / m.speed.max(1e-3);
+            }
+            Kind::Z => {
+                flush(&mut run, &mut total);
+                let dz = z.map_or(cfg.layer_height, |z| (m.z - z).abs());
+                total += dz / m.speed.max(1e-3);
+                z = Some(m.z);
+            }
+        }
+    }
+    flush(&mut run, &mut total);
+    total
+}
+
+/// Trapezoid planning over moves that flow into each other.
+fn plan_run(cfg: &Config, run: &[(f64, f64, f64, f64, f64)]) -> f64 {
+    let n = run.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let scv2 = cfg.square_corner_velocity.powi(2);
+    // Highest speed allowed at the start of each move.
+    let mut entry = vec![0.0f64; n + 1];
+    for i in 1..n {
+        let (_, ax, ay, va, _) = run[i - 1];
+        let (_, bx, by, vb, _) = run[i];
+        let cos = -(ax * bx + ay * by);
+        let v2 = if cos <= -0.999_999 {
+            f64::MAX
+        } else {
+            let sin_half = (0.5 * (1.0 - cos.clamp(-1.0, 1.0))).sqrt();
+            let r = sin_half / (1.0 - sin_half).max(1e-9);
+            r * scv2 * (std::f64::consts::SQRT_2 - 1.0)
+        };
+        entry[i] = v2.min(va * va).min(vb * vb);
+    }
+    // Backward: must be able to brake to the next entry.
+    for i in (0..n).rev() {
+        let (len, _, _, _, a) = run[i];
+        entry[i] = entry[i].min(entry[i + 1] + 2.0 * a * len);
+    }
+    // Forward: must be reachable from the previous entry.
+    let mut t = 0.0;
+    for i in 0..n {
+        let (len, _, _, v, a) = run[i];
+        let vi2 = entry[i];
+        let vf2 = entry[i + 1].min(vi2 + 2.0 * a * len);
+        entry[i + 1] = vf2;
+        t += trapezoid(len, vi2.sqrt(), vf2.sqrt(), v, a);
+    }
+    t
+}
+
+fn trapezoid(len: f64, vi: f64, vf: f64, vmax: f64, a: f64) -> f64 {
+    let vi = vi.min(vmax);
+    let vf = vf.min(vmax);
+    let da = (vmax * vmax - vi * vi) / (2.0 * a);
+    let dd = (vmax * vmax - vf * vf) / (2.0 * a);
+    if da + dd <= len {
+        (vmax - vi) / a + (vmax - vf) / a + (len - da - dd) / vmax
+    } else {
+        let vp = ((2.0 * a * len + vi * vi + vf * vf) / 2.0).sqrt();
+        (vp - vi).max(0.0) / a + (vp - vf).max(0.0) / a
+    }
+}
+
+/// Last point of a layer's paths, where the next layer starts.
+pub fn end_point(lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f64) {
+    lp.paths
+        .iter()
+        .rev()
+        .find_map(|p| p.points.last())
+        .map_or(fallback, |p: &Point| (to_mm(p.x), to_mm(p.y)))
+}
+
+/// Writes the moves of one layer. `before` and `after` are the printer's
+/// custom layer-change G-code, already filled in.
+pub fn write_layer(
+    cfg: &Config,
+    layer: &LayerMoves,
+    before: &str,
+    after: &str,
+    progress: Option<(u32, u32)>,
+    out: &mut String,
+) {
+    let _ = write!(
+        out,
+        ";LAYER_CHANGE\n;Z:{}\n;HEIGHT:{}\n",
+        trim(layer.print_z, 3),
+        trim(layer.height, 3)
+    );
+    push_block(out, before);
+    let mut role: Option<Role> = None;
+    let mut feed = -1.0f64;
+    let mut accel = -1.0f64;
+    let mut z_written = false;
+    for m in &layer.moves {
+        if (m.accel - accel).abs() > 0.5 && !matches!(m.kind, Kind::Z) {
+            accel = m.accel;
+            let _ = writeln!(out, "M204 S{}", accel.round());
+        }
+        let f = (m.speed * 60.0).round();
+        let feed_part = |out: &mut String, feed: &mut f64| {
+            if (f - *feed).abs() > 0.5 {
+                *feed = f;
+                let _ = write!(out, " F{f}");
+            }
+        };
+        match m.kind {
+            Kind::Z => {
+                let _ = write!(out, "G1 Z{}", trim(m.z, 3));
+                feed_part(out, &mut feed);
+                out.push('\n');
+                if !z_written {
+                    z_written = true;
+                    push_block(out, after);
+                    if let Some((p, r)) = progress {
+                        let _ = writeln!(out, "M73 P{p} R{r}");
+                    }
+                    if layer.fan == 0 {
+                        out.push_str("M106 S0\n");
+                    } else {
+                        let _ = writeln!(out, "M106 S{}", layer.fan);
+                    }
+                    if layer.index == 1 {
+                        let _ = writeln!(out, "M104 S{}", cfg.nozzle_temp.round());
+                        let _ = writeln!(out, "M140 S{}", cfg.bed_temp.round());
+                    }
+                }
+            }
+            Kind::Retract | Kind::Unretract => {
+                let _ = write!(out, "G1 E{:.5}", m.e);
+                feed_part(out, &mut feed);
+                out.push('\n');
+            }
+            Kind::Travel => {
+                let _ = write!(out, "G1 X{:.3} Y{:.3}", m.x, m.y);
+                feed_part(out, &mut feed);
+                out.push('\n');
+            }
+            Kind::Extrude(r) => {
+                if role != Some(r) {
+                    role = Some(r);
+                    let _ = writeln!(out, ";TYPE:{}", r.type_name());
+                    let _ = writeln!(out, ";WIDTH:{}", trim(width_of(cfg, r, layer.index), 3));
+                }
+                let _ = write!(out, "G1 X{:.3} Y{:.3} E{:.5}", m.x, m.y, m.e);
+                feed_part(out, &mut feed);
+                out.push('\n');
+            }
+        }
+    }
+}
+
+fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
+    let w = crate::regions::Widths::for_layer(cfg, index);
+    match role {
+        Role::OuterWall => w.outer,
+        Role::InnerWall => w.inner,
+        Role::SparseInfill => w.sparse,
+        Role::SolidInfill | Role::BottomSurface => w.solid,
+        Role::TopSurface => w.top,
+    }
+}
+
+fn push_block(out: &mut String, text: &str) {
+    let t = text.trim_end();
+    if !t.is_empty() {
+        out.push_str(t);
+        out.push('\n');
+    }
+}
+
+/// `0.200` → "0.2".
+pub fn trim(v: f64, decimals: usize) -> String {
+    let s = format!("{v:.decimals$}");
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        s
+    }
+}
+
+/// Seconds → "1h 2m 3s", the form Orca writes.
+pub fn duration(seconds: f64) -> String {
+    let s = seconds.max(0.0).round() as u64;
+    let (d, h, m, sec) = (s / 86_400, s / 3_600 % 24, s / 60 % 60, s % 60);
+    let mut out = String::new();
+    if d > 0 {
+        let _ = write!(out, "{d}d ");
+    }
+    if d > 0 || h > 0 {
+        let _ = write!(out, "{h}h ");
+    }
+    if d > 0 || h > 0 || m > 0 {
+        let _ = write!(out, "{m}m ");
+    }
+    let _ = write!(out, "{sec}s");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::config;
+
+    #[test]
+    fn straight_moves_take_length_over_speed() {
+        let cfg = config();
+        let m = |x: f64| Move {
+            kind: Kind::Travel,
+            x,
+            y: 0.0,
+            z: 0.2,
+            e: 0.0,
+            speed: 100.0,
+            accel: 1e9,
+        };
+        // 100 mm at 100 mm/s with near-instant acceleration: 1 s.
+        let t = estimate(&cfg, &[m(50.0), m(100.0)], 0.0, 0.0);
+        assert!((t - 1.0).abs() < 0.01, "{t}");
+        // With 1000 mm/s² it takes longer: 0.1 s to reach speed each way.
+        let slow = Move {
+            accel: 1000.0,
+            ..m(100.0)
+        };
+        let t = estimate(&cfg, &[slow], 0.0, 0.0);
+        assert!((t - 1.1).abs() < 0.01, "{t}");
+    }
+
+    #[test]
+    fn formats_like_orca() {
+        assert_eq!(trim(0.2, 3), "0.2");
+        assert_eq!(trim(10.0, 3), "10");
+        assert_eq!(duration(3723.0), "1h 2m 3s");
+        assert_eq!(duration(65.0), "1m 5s");
+        assert_eq!(
+            brixell_core::gcode::parse_duration(&duration(90061.0)),
+            Some(90061)
+        );
+    }
+}

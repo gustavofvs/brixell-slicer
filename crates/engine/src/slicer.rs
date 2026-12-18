@@ -1,0 +1,299 @@
+//! Cuts a mesh into horizontal layers.
+//!
+//! Each layer is cut at its middle height. A triangle that crosses the cutting
+//! plane leaves one short segment; segments are chained into closed loops by
+//! the mesh edge they share, which is exact and needs no distance guessing.
+//! The loops then become filled shapes with holes.
+
+use crate::config::Config;
+use crate::geom::{self, Contour, Point, Shapes};
+use brixell_mesh::Mesh;
+use rayon::prelude::*;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Layer {
+    /// Height of the top of the layer, where the nozzle sits (mm).
+    pub print_z: f64,
+    /// Thickness of the layer (mm).
+    pub height: f64,
+    /// Where the model is cut for this layer (mm).
+    pub slice_z: f64,
+}
+
+/// Layer heights from the bed to the top of the tallest object.
+pub fn plan_layers(cfg: &Config, top: f64) -> Vec<Layer> {
+    let mut layers = Vec::new();
+    if top <= 0.0 {
+        return layers;
+    }
+    let first = cfg.first_layer_height;
+    layers.push(Layer {
+        print_z: first,
+        height: first,
+        slice_z: first / 2.0,
+    });
+    let h = cfg.layer_height;
+    let mut i = 1u32;
+    loop {
+        let print_z = first + f64::from(i) * h;
+        let slice_z = print_z - h / 2.0;
+        if slice_z >= top {
+            break;
+        }
+        layers.push(Layer {
+            print_z,
+            height: h,
+            slice_z,
+        });
+        i += 1;
+    }
+    layers
+}
+
+/// One cut of a triangle: from the edge where the surface goes down through
+/// the plane to the edge where it comes back up.
+#[derive(Clone, Copy)]
+struct Segment {
+    from_edge: u64,
+    to_edge: u64,
+    from: Point,
+    to: Point,
+}
+
+fn edge_key(a: u32, b: u32) -> u64 {
+    let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+    (u64::from(lo) << 32) | u64::from(hi)
+}
+
+/// Gaps up to this size in a broken mesh are closed (µm).
+const MAX_GAP: i64 = 1000;
+
+/// Slices `mesh` at every layer. Returns one set of shapes per layer.
+pub fn slice_mesh(mesh: &Mesh, layers: &[Layer], tolerance: i32) -> Vec<Shapes> {
+    if layers.is_empty() || mesh.triangles.is_empty() {
+        return vec![Vec::new(); layers.len()];
+    }
+    // Triangles sorted by their lowest point, for a sweep from the bed up.
+    let mut order: Vec<(f32, f32, u32)> = mesh
+        .triangles
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let z = t.map(|v| mesh.vertices[v as usize].z);
+            (z[0].min(z[1]).min(z[2]), z[0].max(z[1]).max(z[2]), i as u32)
+        })
+        .collect();
+    order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+
+    // Layers are split into chunks; each chunk sweeps its own triangles.
+    let threads = rayon::current_num_threads().max(1);
+    let chunk = layers.len().div_ceil(threads * 4).max(1);
+    let indices: Vec<usize> = (0..layers.len()).collect();
+    indices
+        .par_chunks(chunk)
+        .flat_map_iter(|ids| {
+            let mut out = Vec::with_capacity(ids.len());
+            let mut active: Vec<u32> = Vec::new();
+            let mut next = 0usize;
+            for &li in ids {
+                let p = layers[li].slice_z as f32;
+                // Add triangles that start below the plane…
+                while next < order.len() && order[next].0 < p {
+                    if order[next].1 >= p {
+                        active.push(next as u32);
+                    }
+                    next += 1;
+                }
+                // …and drop the ones that ended below it.
+                active.retain(|&k| order[k as usize].1 >= p);
+                let tris = active.iter().map(|&k| order[k as usize].2);
+                out.push(slice_plane(mesh, tris, p, tolerance));
+            }
+            out
+        })
+        .collect()
+}
+
+fn slice_plane(
+    mesh: &Mesh,
+    triangles: impl Iterator<Item = u32>,
+    z: f32,
+    tolerance: i32,
+) -> Shapes {
+    let mut segments: Vec<Segment> = Vec::new();
+    for t in triangles {
+        let idx = mesh.triangles[t as usize];
+        let v = idx.map(|i| mesh.vertices[i as usize]);
+        // A point exactly on the plane counts as above it, so every crossing
+        // triangle has exactly two crossing edges.
+        let above = v.map(|p| p.z >= z);
+        if above[0] == above[1] && above[1] == above[2] {
+            continue;
+        }
+        let mut down = None;
+        let mut up = None;
+        for k in 0..3 {
+            let (a, b) = (k, (k + 1) % 3);
+            if above[a] == above[b] {
+                continue;
+            }
+            let (pa, pb) = (v[a], v[b]);
+            let t = f64::from(z - pa.z) / f64::from(pb.z - pa.z);
+            let x = f64::from(pa.x) + t * f64::from(pb.x - pa.x);
+            let y = f64::from(pa.y) + t * f64::from(pb.y - pa.y);
+            let hit = (edge_key(idx[a], idx[b]), geom::point_mm(x, y));
+            if above[a] {
+                down = Some(hit);
+            } else {
+                up = Some(hit);
+            }
+        }
+        if let (Some(d), Some(u)) = (down, up) {
+            segments.push(Segment {
+                from_edge: d.0,
+                to_edge: u.0,
+                from: d.1,
+                to: u.1,
+            });
+        }
+    }
+    let loops = chain(segments, tolerance);
+    geom::shapes_from_loops(loops)
+}
+
+/// Joins segments into closed loops, following the shared mesh edges.
+fn chain(mut segments: Vec<Segment>, tolerance: i32) -> Vec<Contour> {
+    segments.sort_unstable_by_key(|s| s.from_edge);
+    let find = |segs: &[Segment], key: u64| -> Option<usize> {
+        let i = segs.partition_point(|s| s.from_edge < key);
+        (i < segs.len() && segs[i].from_edge == key).then_some(i)
+    };
+    let mut used = vec![false; segments.len()];
+    let mut loops = Vec::new();
+    let mut open: Vec<Contour> = Vec::new();
+    for start in 0..segments.len() {
+        if used[start] {
+            continue;
+        }
+        let mut points = vec![segments[start].from];
+        let mut cur = start;
+        let closed = loop {
+            used[cur] = true;
+            points.push(segments[cur].to);
+            match find(&segments, segments[cur].to_edge) {
+                Some(n) if n == start => break true,
+                Some(n) if !used[n] => cur = n,
+                _ => break false,
+            }
+        };
+        if closed {
+            points.pop(); // The last point repeats the first.
+            push_loop(&mut loops, &points, tolerance);
+        } else {
+            open.push(points);
+        }
+    }
+    close_gaps(open, &mut loops, tolerance);
+    loops
+}
+
+fn push_loop(loops: &mut Vec<Contour>, points: &[Point], tolerance: i32) {
+    let simple = geom::simplify_loop(points, tolerance);
+    if simple.len() >= 3 && geom::signed_area2(&simple) != 0 {
+        loops.push(simple);
+    }
+}
+
+/// Holes in the mesh leave open chains. Joins each chain's end to the nearest
+/// chain start, if it is close, until the loops close.
+fn close_gaps(mut open: Vec<Contour>, loops: &mut Vec<Contour>, tolerance: i32) {
+    while let Some(mut current) = open.pop() {
+        loop {
+            let end = *current.last().expect("chains are never empty");
+            let own = geom::dist2(end, current[0]);
+            let best = open
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (i, geom::dist2(end, c[0])))
+                .min_by_key(|&(_, d)| d);
+            match best {
+                Some((i, d)) if d < own && d <= MAX_GAP * MAX_GAP => {
+                    let next = open.swap_remove(i);
+                    current.extend(next);
+                }
+                _ => {
+                    if own <= MAX_GAP * MAX_GAP {
+                        push_loop(loops, &current, tolerance);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::cube;
+
+    fn layers(n: usize) -> Vec<Layer> {
+        (0..n)
+            .map(|i| Layer {
+                print_z: 0.2 * (i + 1) as f64,
+                height: 0.2,
+                slice_z: 0.2 * i as f64 + 0.1,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn slices_a_cube_into_squares() {
+        let mesh = cube(10.0, 20.0, 20.0, 10.0);
+        let out = slice_mesh(&mesh, &layers(60), 12);
+        assert_eq!(out.len(), 60);
+        for shapes in &out[..50] {
+            assert_eq!(shapes.len(), 1);
+            assert!((geom::area_mm2(shapes) - 400.0).abs() < 0.01);
+        }
+        // Above the top there is nothing.
+        assert!(out[50..].iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn cuts_exactly_through_vertices() {
+        // A plane through the top corners: they count as above, so the side
+        // walls still cross it and the loop closes as a full square.
+        let mesh = cube(0.0, 0.0, 10.0, 10.0);
+        let l = [Layer {
+            print_z: 10.0,
+            height: 0.2,
+            slice_z: 10.0,
+        }];
+        let s = slice_mesh(&mesh, &l, 12);
+        assert!((geom::area_mm2(&s[0]) - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn closes_small_holes_in_the_mesh() {
+        let mut mesh = cube(0.0, 0.0, 10.0, 10.0);
+        mesh.triangles.remove(6); // One side triangle missing.
+        let s = slice_mesh(&mesh, &layers(50), 12);
+        // Near the top the gap left by the missing triangle is short and
+        // gets closed; lower down it is too wide to guess and is dropped.
+        let full = s
+            .iter()
+            .filter(|l| (geom::area_mm2(l) - 100.0).abs() < 0.5)
+            .count();
+        assert!(full >= 1);
+    }
+
+    #[test]
+    fn plans_layers_like_orca() {
+        let cfg = crate::testing::config();
+        let l = plan_layers(&cfg, 20.0);
+        assert_eq!(l.len(), 100);
+        assert!((l[99].print_z - 20.0).abs() < 1e-9);
+        assert!((l[0].slice_z - 0.1).abs() < 1e-9);
+    }
+}

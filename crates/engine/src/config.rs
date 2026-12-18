@@ -1,0 +1,491 @@
+//! Reads the print settings the engine needs from the Orca-format profiles.
+//!
+//! Profiles keep every value as text ("0.2", "15%", ["205"]), so this module
+//! turns them into plain numbers once, with sane defaults for anything missing.
+
+use brixell_core::engine::SliceJob;
+use serde_json::{Map, Value};
+
+/// Infill line patterns the engine draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pattern {
+    /// Parallel lines, turning 90° each layer.
+    Lines,
+    /// Two crossing directions on every layer.
+    Grid,
+    /// Solid lines printed side by side in one direction.
+    Monotonic,
+}
+
+impl Pattern {
+    fn parse(s: &str, solid: bool) -> Self {
+        match s {
+            "grid" if !solid => Self::Grid,
+            "monotonic" | "monotonicline" => Self::Monotonic,
+            _ if solid => Self::Monotonic,
+            _ => Self::Lines,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    // Layers
+    pub layer_height: f64,
+    pub first_layer_height: f64,
+    pub max_height: f64,
+    // Widths (mm)
+    pub first_layer_width: f64,
+    pub outer_wall_width: f64,
+    pub inner_wall_width: f64,
+    pub sparse_width: f64,
+    pub solid_width: f64,
+    pub top_width: f64,
+    // Walls and shells
+    pub wall_loops: usize,
+    pub top_layers: usize,
+    pub bottom_layers: usize,
+    pub infill_overlap: f64,
+    pub elephant_foot: f64,
+    pub resolution: f64,
+    pub outer_wall_first: bool,
+    // Infill
+    pub density: f64,
+    pub sparse_pattern: Pattern,
+    pub infill_angle: f64,
+    pub solid_angle: f64,
+    pub min_sparse_area: f64,
+    // Speeds (mm/s)
+    pub outer_wall_speed: f64,
+    pub inner_wall_speed: f64,
+    pub sparse_speed: f64,
+    pub solid_speed: f64,
+    pub top_speed: f64,
+    pub first_layer_speed: f64,
+    pub first_layer_infill_speed: f64,
+    pub travel_speed: f64,
+    pub first_layer_travel_speed: f64,
+    pub max_volumetric: f64,
+    // Accelerations (mm/s²)
+    pub outer_wall_accel: f64,
+    pub inner_wall_accel: f64,
+    pub sparse_accel: f64,
+    pub solid_accel: f64,
+    pub top_accel: f64,
+    pub travel_accel: f64,
+    pub first_layer_accel: f64,
+    pub max_accel: f64,
+    pub square_corner_velocity: f64,
+    // Retraction
+    pub retract_length: f64,
+    pub retract_speed: f64,
+    pub deretract_speed: f64,
+    pub retract_min_travel: f64,
+    pub retract_on_layer_change: bool,
+    pub z_hop: f64,
+    pub z_speed: f64,
+    // Filament
+    pub filament_diameter: f64,
+    pub density_g_cm3: f64,
+    pub flow_ratio: f64,
+    pub nozzle_temp: f64,
+    pub first_layer_nozzle_temp: f64,
+    pub bed_temp: f64,
+    pub first_layer_bed_temp: f64,
+    pub filament_type: String,
+    // Cooling
+    pub fan_off_layers: usize,
+    pub fan_min: f64,
+    pub fan_max: f64,
+    pub fan_cooling_layer_time: f64,
+    pub slow_down: bool,
+    pub slow_down_layer_time: f64,
+    pub slow_down_min_speed: f64,
+    // Machine
+    pub bed_min: (f64, f64),
+    pub bed_max: (f64, f64),
+    pub start_gcode: String,
+    pub end_gcode: String,
+    pub before_layer_gcode: String,
+    pub layer_gcode: String,
+    pub emit_m73: bool,
+}
+
+/// One profile value as text: the first item when it is a list.
+fn text<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    match map.get(key)? {
+        Value::String(s) => Some(s.as_str()),
+        Value::Array(items) => items.first().and_then(Value::as_str),
+        _ => None,
+    }
+}
+
+fn number(map: &Map<String, Value>, key: &str) -> Option<f64> {
+    match map.get(key)? {
+        Value::Number(n) => n.as_f64(),
+        Value::Array(items) => match items.first()? {
+            Value::Number(n) => n.as_f64(),
+            Value::String(s) => s.trim().trim_end_matches('%').parse().ok(),
+            _ => None,
+        },
+        Value::String(s) => s.trim().trim_end_matches('%').parse().ok(),
+        _ => None,
+    }
+}
+
+/// The three profile layers, looked up filament → process → machine, the way
+/// Orca lets the filament override print values.
+struct Lookup<'a> {
+    process: &'a Map<String, Value>,
+    machine: &'a Map<String, Value>,
+    filament: Option<&'a Map<String, Value>>,
+}
+
+impl Lookup<'_> {
+    fn maps(&self) -> impl Iterator<Item = &Map<String, Value>> {
+        self.filament
+            .into_iter()
+            .chain([self.process, self.machine])
+    }
+
+    fn num(&self, key: &str, default: f64) -> f64 {
+        self.maps().find_map(|m| number(m, key)).unwrap_or(default)
+    }
+
+    fn is_percent(&self, key: &str) -> bool {
+        self.maps()
+            .find_map(|m| text(m, key))
+            .is_some_and(|s| s.trim().ends_with('%'))
+    }
+
+    /// A value that may be given as a percentage of `base`.
+    fn num_or_percent(&self, key: &str, base: f64, default: f64) -> f64 {
+        let v = self.num(key, default);
+        if self.is_percent(key) {
+            base * v / 100.0
+        } else {
+            v
+        }
+    }
+
+    fn str(&self, key: &str) -> Option<&str> {
+        self.maps().find_map(|m| text(m, key))
+    }
+
+    fn flag(&self, key: &str, default: bool) -> bool {
+        match self.str(key) {
+            Some(s) => matches!(s.trim(), "1" | "true"),
+            None => self
+                .maps()
+                .find_map(|m| m.get(key).and_then(Value::as_bool))
+                .unwrap_or(default),
+        }
+    }
+
+    fn count(&self, key: &str, default: usize) -> usize {
+        let v = self.num(key, default as f64);
+        if v.is_finite() && v > 0.0 {
+            v.round() as usize
+        } else {
+            0
+        }
+    }
+}
+
+/// The filament's own value wins when it is set ("nil" means "use the printer's").
+fn filament_override(f: Option<&Map<String, Value>>, key: &str) -> Option<f64> {
+    let f = f?;
+    if text(f, key).is_some_and(|s| s.trim() == "nil") {
+        return None;
+    }
+    number(f, key)
+}
+
+impl Config {
+    pub fn from_job(job: &SliceJob) -> Self {
+        let filament = job.filaments.first();
+        let l = Lookup {
+            process: &job.process,
+            machine: &job.machine,
+            filament,
+        };
+
+        let nozzle = l.num("nozzle_diameter", 0.4);
+        let line_width = {
+            let w = l.num_or_percent("line_width", nozzle, nozzle * 1.05);
+            if w > 0.0 { w } else { nozzle * 1.05 }
+        };
+        let width = |key: &str| {
+            let w = l.num_or_percent(key, nozzle, 0.0);
+            if w > 0.0 { w } else { line_width }
+        };
+        let layer_height = l.num("layer_height", 0.2).clamp(0.02, nozzle * 0.9);
+        let first_layer_height = {
+            let h = l.num("initial_layer_print_height", layer_height);
+            if h > 0.0 { h } else { layer_height }
+        };
+
+        let inner_wall_width = width("inner_wall_line_width");
+        let shell_layers = |layers: &str, thickness: &str| {
+            let n = l.count(layers, 3);
+            let t = l.num(thickness, 0.0);
+            if n == 0 {
+                return 0;
+            }
+            let by_thickness = if t > 0.0 {
+                (t / layer_height - 1e-6).ceil() as usize
+            } else {
+                0
+            };
+            n.max(by_thickness)
+        };
+
+        let (bed_min, bed_max) = bed_box(job.machine.get("printable_area"));
+        let bed_key = bed_temp_key(l.str("curr_bed_type").unwrap_or("Textured PEI Plate"));
+        let bed_temp = l.num(bed_key, 60.0);
+        let first_layer_bed_temp = l.num(&format!("{bed_key}_initial_layer"), bed_temp);
+
+        let default_accel = l.num("default_acceleration", 4000.0);
+        let accel = |key: &str| {
+            let a = l.num(key, 0.0);
+            if a > 0.0 { a } else { default_accel }
+        };
+        let first_layer_speed = l.num("initial_layer_speed", 30.0);
+        let travel_speed = l.num("travel_speed", 200.0);
+
+        Self {
+            layer_height,
+            first_layer_height,
+            max_height: l.num("printable_height", 250.0),
+            first_layer_width: width("initial_layer_line_width"),
+            outer_wall_width: width("outer_wall_line_width"),
+            inner_wall_width,
+            sparse_width: width("sparse_infill_line_width"),
+            solid_width: width("internal_solid_infill_line_width"),
+            top_width: width("top_surface_line_width"),
+            wall_loops: l.count("wall_loops", 2).max(1),
+            top_layers: shell_layers("top_shell_layers", "top_shell_thickness"),
+            bottom_layers: shell_layers("bottom_shell_layers", "bottom_shell_thickness"),
+            infill_overlap: l.num_or_percent("infill_wall_overlap", inner_wall_width, 15.0),
+            elephant_foot: l.num("elefant_foot_compensation", 0.0).max(0.0),
+            resolution: l.num("resolution", 0.012).max(0.001),
+            outer_wall_first: l
+                .str("wall_sequence")
+                .is_some_and(|s| s.starts_with("outer")),
+            density: (l.num("sparse_infill_density", 15.0) / 100.0).clamp(0.0, 1.0),
+            sparse_pattern: Pattern::parse(l.str("sparse_infill_pattern").unwrap_or("grid"), false),
+            infill_angle: l.num("infill_direction", 45.0),
+            solid_angle: l.num("solid_infill_direction", 45.0),
+            min_sparse_area: l.num("minimum_sparse_infill_area", 15.0),
+            outer_wall_speed: l.num("outer_wall_speed", 60.0),
+            inner_wall_speed: l.num("inner_wall_speed", 100.0),
+            sparse_speed: l.num("sparse_infill_speed", 150.0),
+            solid_speed: l.num("internal_solid_infill_speed", 150.0),
+            top_speed: l.num("top_surface_speed", 100.0),
+            first_layer_speed,
+            first_layer_infill_speed: l.num("initial_layer_infill_speed", first_layer_speed),
+            travel_speed,
+            first_layer_travel_speed: l.num_or_percent(
+                "initial_layer_travel_speed",
+                travel_speed,
+                travel_speed,
+            ),
+            max_volumetric: l.num("filament_max_volumetric_speed", 0.0),
+            outer_wall_accel: accel("outer_wall_acceleration"),
+            inner_wall_accel: accel("inner_wall_acceleration"),
+            sparse_accel: accel("sparse_infill_acceleration"),
+            solid_accel: accel("internal_solid_infill_acceleration"),
+            top_accel: accel("top_surface_acceleration"),
+            travel_accel: accel("travel_acceleration"),
+            first_layer_accel: accel("initial_layer_acceleration"),
+            max_accel: l.num("machine_max_acceleration_extruding", 20000.0),
+            square_corner_velocity: l.num("machine_max_jerk_x", 5.0).clamp(1.0, 20.0),
+            retract_length: filament_override(filament, "filament_retraction_length")
+                .unwrap_or_else(|| number(&job.machine, "retraction_length").unwrap_or(0.8)),
+            retract_speed: filament_override(filament, "filament_retraction_speed")
+                .unwrap_or_else(|| number(&job.machine, "retraction_speed").unwrap_or(30.0)),
+            deretract_speed: {
+                let d = filament_override(filament, "filament_deretraction_speed")
+                    .or_else(|| number(&job.machine, "deretraction_speed"))
+                    .unwrap_or(0.0);
+                if d > 0.0 {
+                    d
+                } else {
+                    number(&job.machine, "retraction_speed").unwrap_or(30.0)
+                }
+            },
+            retract_min_travel: filament_override(filament, "filament_retraction_minimum_travel")
+                .unwrap_or_else(|| {
+                    number(&job.machine, "retraction_minimum_travel").unwrap_or(1.0)
+                }),
+            retract_on_layer_change: l.flag("retract_when_changing_layer", true),
+            z_hop: filament_override(filament, "filament_z_hop")
+                .unwrap_or_else(|| number(&job.machine, "z_hop").unwrap_or(0.0))
+                .max(0.0),
+            z_speed: {
+                let z = l.num("travel_speed_z", 0.0);
+                let max_z = l.num("machine_max_speed_z", 12.0);
+                if z > 0.0 { z.min(max_z) } else { max_z }
+            },
+            filament_diameter: l.num("filament_diameter", 1.75),
+            density_g_cm3: l.num("filament_density", 1.24),
+            flow_ratio: l.num("filament_flow_ratio", 1.0) * l.num("print_flow_ratio", 1.0),
+            nozzle_temp: l.num("nozzle_temperature", 210.0),
+            first_layer_nozzle_temp: l.num(
+                "nozzle_temperature_initial_layer",
+                l.num("nozzle_temperature", 210.0),
+            ),
+            bed_temp,
+            first_layer_bed_temp,
+            filament_type: l.str("filament_type").unwrap_or("PLA").to_owned(),
+            fan_off_layers: l.count("close_fan_the_first_x_layers", 1),
+            fan_min: l.num("fan_min_speed", 100.0),
+            fan_max: l.num("fan_max_speed", 100.0),
+            fan_cooling_layer_time: l.num("fan_cooling_layer_time", 60.0),
+            slow_down: l.flag("slow_down_for_layer_cooling", true),
+            slow_down_layer_time: l.num("slow_down_layer_time", 5.0),
+            slow_down_min_speed: l.num("slow_down_min_speed", 10.0).max(1.0),
+            bed_min,
+            bed_max,
+            start_gcode: l.str("machine_start_gcode").unwrap_or("").to_owned(),
+            end_gcode: l.str("machine_end_gcode").unwrap_or("").to_owned(),
+            before_layer_gcode: l.str("before_layer_change_gcode").unwrap_or("").to_owned(),
+            layer_gcode: l.str("layer_change_gcode").unwrap_or("").to_owned(),
+            emit_m73: !l.flag("disable_m73", false),
+        }
+    }
+
+    /// Distance between the centres of two touching lines: a printed line is a
+    /// rectangle with round sides, so neighbours overlap a little.
+    pub fn spacing(width: f64, height: f64) -> f64 {
+        (width - height * (1.0 - std::f64::consts::FRAC_PI_4)).max(width * 0.5)
+    }
+
+    /// Cross-section of a printed line in mm².
+    pub fn line_area(width: f64, height: f64) -> f64 {
+        let h = height.min(width);
+        (width - h) * h + std::f64::consts::PI * (h / 2.0).powi(2)
+    }
+
+    /// Filament (mm) to push per mm of line.
+    pub fn e_per_mm(&self, width: f64, height: f64) -> f64 {
+        let r = self.filament_diameter / 2.0;
+        Self::line_area(width, height) * self.flow_ratio / (std::f64::consts::PI * r * r)
+    }
+
+    /// Caps a speed so the hotend can melt enough plastic.
+    pub fn limit_flow(&self, speed: f64, width: f64, height: f64) -> f64 {
+        if self.max_volumetric <= 0.0 {
+            return speed;
+        }
+        speed.min(self.max_volumetric / Self::line_area(width, height))
+    }
+}
+
+/// Orca bed type name → the filament key with its temperature.
+fn bed_temp_key(bed: &str) -> &'static str {
+    let b = bed.to_ascii_lowercase();
+    if b.contains("textured") && b.contains("cool") {
+        "textured_cool_plate_temp"
+    } else if b.contains("textured") || b.contains("pei") && !b.contains("smooth") {
+        "textured_plate_temp"
+    } else if b.contains("cool") {
+        "cool_plate_temp"
+    } else if b.contains("engineering") {
+        "eng_plate_temp"
+    } else if b.contains("supertack") {
+        "supertack_plate_temp"
+    } else {
+        "hot_plate_temp"
+    }
+}
+
+/// `["0x0", "260x0", "260x260", "0x260"]` → ((0, 0), (260, 260)).
+fn bed_box(area: Option<&Value>) -> ((f64, f64), (f64, f64)) {
+    let points: Vec<(f64, f64)> = area
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter_map(|p| {
+                    let (x, y) = p.split_once('x')?;
+                    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if points.is_empty() {
+        return ((0.0, 0.0), (250.0, 250.0));
+    }
+    let min = points
+        .iter()
+        .fold((f64::MAX, f64::MAX), |a, p| (a.0.min(p.0), a.1.min(p.1)));
+    let max = points
+        .iter()
+        .fold((f64::MIN, f64::MIN), |a, p| (a.0.max(p.0), a.1.max(p.1)));
+    (min, max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    fn job() -> SliceJob {
+        SliceJob {
+            objects: Vec::new(),
+            machine: Map::from_iter([
+                ("nozzle_diameter".into(), json!(["0.4"])),
+                (
+                    "printable_area".into(),
+                    json!(["0x0", "260x0", "260x260", "0x260"]),
+                ),
+                ("retraction_length".into(), json!(["0.8"])),
+            ]),
+            process: Map::from_iter([
+                ("layer_height".into(), json!("0.2")),
+                ("sparse_infill_density".into(), json!("15%")),
+                ("infill_wall_overlap".into(), json!("15%")),
+                ("inner_wall_line_width".into(), json!("0.45")),
+                ("outer_wall_line_width".into(), json!("0")),
+                ("line_width".into(), json!("0.42")),
+                ("top_shell_layers".into(), json!("5")),
+                ("top_shell_thickness".into(), json!("1.2")),
+            ]),
+            filaments: vec![Map::from_iter([
+                ("nozzle_temperature".into(), json!(["205"])),
+                ("filament_retraction_length".into(), json!(["0.6"])),
+                ("filament_z_hop".into(), json!(["nil"])),
+                ("textured_plate_temp".into(), json!(["60"])),
+            ])],
+            work_dir: PathBuf::new(),
+        }
+    }
+
+    #[test]
+    fn reads_orca_values() {
+        let c = Config::from_job(&job());
+        assert_eq!(c.layer_height, 0.2);
+        assert!((c.density - 0.15).abs() < 1e-9);
+        assert!((c.infill_overlap - 0.0675).abs() < 1e-9);
+        // "0" width falls back to the default line width.
+        assert_eq!(c.outer_wall_width, 0.42);
+        // 1.2 mm of top shell at 0.2 mm needs 6 layers, more than the 5 asked.
+        assert_eq!(c.top_layers, 6);
+        // The filament's retraction wins; "nil" falls back to the printer.
+        assert_eq!(c.retract_length, 0.6);
+        assert_eq!(c.nozzle_temp, 205.0);
+        assert_eq!(c.bed_temp, 60.0);
+        assert_eq!(c.bed_max, (260.0, 260.0));
+    }
+
+    #[test]
+    fn line_math() {
+        // A 0.42 × 0.2 line: about 0.0754 mm², ~0.0313 mm of 1.75 filament per mm.
+        let a = Config::line_area(0.42, 0.2);
+        assert!((a - 0.0754).abs() < 0.001);
+        assert!((Config::spacing(0.42, 0.2) - 0.377).abs() < 0.001);
+    }
+}
