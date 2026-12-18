@@ -8,7 +8,7 @@ pub mod provider;
 pub mod queue;
 pub mod thingiverse;
 
-pub use cache::{DEFAULT_MAX_THUMB_BYTES, DiskCache, sha256_file};
+pub use cache::{DEFAULT_MAX_THUMB_BYTES, DiskCache, hex_sha256, sha256_file};
 pub use library::{
     Collection, JournalSlot, LibrarySnapshot, LibraryStore, LocalVariant, PrintJournalEntry,
     PrintOutcome, SavedThing,

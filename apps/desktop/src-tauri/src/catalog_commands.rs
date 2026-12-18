@@ -1,0 +1,501 @@
+//! Tauri IPC commands for the 3D Model Hub (`brixell-catalog`).
+
+use crate::commands::AppState;
+use crate::workspace::{AppError, CatalogEstimate, Workspace};
+use brixell_catalog::{
+    CacheStats, CatalogDetail, CatalogError, CatalogFile, CatalogSummary, Collection, DiskCache,
+    DownloadProgress, DownloadQueue, LibrarySnapshot, LibraryStore, LocalVariant,
+    ParsedRecommendations, PrintJournalEntry, SavedThing, SearchPage, SearchQuery, SecretToken,
+    ThingiverseClient, TokenSource, TokenStatus, hex_sha256, parse_recommendations, sha256_file,
+};
+use brixell_core::cost::CostInputs;
+use brixell_core::settings::Overrides;
+use brixell_mesh::PrintabilityReport;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::ipc::Response;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+const KEYRING_SERVICE: &str = "com.brixell.slicer";
+const KEYRING_USER: &str = "thingiverse_app_token";
+const ENV_TOKEN: &str = "THINGIVERSE_APP_TOKEN";
+const PROGRESS_EVENT: &str = "catalog:download-progress";
+
+pub struct CatalogState {
+    pub cache: Arc<DiskCache>,
+    pub library: Arc<Mutex<LibraryStore>>,
+    pub queue: Arc<DownloadQueue>,
+    pub estimate_cache: Mutex<HashMap<String, CatalogEstimate>>,
+}
+
+impl CatalogState {
+    pub fn load(app: &AppHandle) -> Self {
+        let cache_root = app
+            .path()
+            .app_cache_dir()
+            .unwrap_or_else(|_| std::env::temp_dir().join("brixell-cache"))
+            .join("catalog");
+        let data_root = app
+            .path()
+            .app_data_dir()
+            .unwrap_or_else(|_| std::env::temp_dir().join("brixell-data"))
+            .join("catalog");
+
+        let cache = Arc::new(
+            DiskCache::with_default_limits(cache_root).unwrap_or_else(|e| {
+                panic!("failed to create catalog cache dir: {e}");
+            }),
+        );
+        let library = Arc::new(Mutex::new(
+            LibraryStore::load(data_root.join("library.v1.json")).unwrap_or_else(|e| {
+                panic!("failed to load catalog library: {e}");
+            }),
+        ));
+
+        Self {
+            cache,
+            library,
+            queue: Arc::new(DownloadQueue::default()),
+            estimate_cache: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn client(&self) -> Result<ThingiverseClient, AppError> {
+        let (token, _) = read_token_secret()?;
+        ThingiverseClient::new(token, Arc::clone(&self.cache)).map_err(map_catalog_err)
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn map_catalog_err(err: CatalogError) -> AppError {
+    AppError::new(err.code(), err)
+}
+
+fn read_token_secret() -> Result<(SecretToken, TokenSource), AppError> {
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
+        && let Ok(val) = entry.get_password()
+    {
+        let tok = SecretToken::new(val);
+        if !tok.is_empty() {
+            return Ok((tok, TokenSource::Keyring));
+        }
+    }
+    if let Ok(env_val) = std::env::var(ENV_TOKEN) {
+        let tok = SecretToken::new(env_val);
+        if !tok.is_empty() {
+            return Ok((tok, TokenSource::Env));
+        }
+    }
+    Err(AppError::new(
+        "thingiverseNoToken",
+        "app token not configured",
+    ))
+}
+
+#[tauri::command]
+pub fn catalog_token_status() -> TokenStatus {
+    match read_token_secret() {
+        Ok((_, source)) => TokenStatus {
+            configured: true,
+            source,
+        },
+        Err(_) => TokenStatus {
+            configured: false,
+            source: TokenSource::None,
+        },
+    }
+}
+
+#[tauri::command]
+pub fn catalog_set_token(token: String) -> Result<TokenStatus, AppError> {
+    let secret = SecretToken::new(token);
+    if secret.is_empty() {
+        return Err(AppError::new("thingiverseNoToken", "empty token"));
+    }
+    let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
+        .map_err(|e| AppError::new("catalogFailed", e))?;
+    entry
+        .set_password(secret.expose())
+        .map_err(|e| AppError::new("catalogFailed", e))?;
+    Ok(TokenStatus {
+        configured: true,
+        source: TokenSource::Keyring,
+    })
+}
+
+#[tauri::command]
+pub fn catalog_clear_token() -> Result<TokenStatus, AppError> {
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
+        let _ = entry.delete_credential();
+    }
+    Ok(catalog_token_status())
+}
+
+#[tauri::command]
+pub async fn catalog_test_token(state: State<'_, CatalogState>) -> Result<bool, AppError> {
+    let client = state.client()?;
+    client.test_token().await.map_err(map_catalog_err)?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn catalog_search(
+    state: State<'_, CatalogState>,
+    query: SearchQuery,
+) -> Result<SearchPage, AppError> {
+    let client = state.client()?;
+    let mut page = client.search(&query).await.map_err(map_catalog_err)?;
+    let favs = lock(&state.library).favorite_ids();
+    for item in &mut page.items {
+        item.is_favorite = favs.contains(&item.id);
+    }
+    Ok(page)
+}
+
+#[tauri::command]
+pub async fn catalog_popular(
+    state: State<'_, CatalogState>,
+    page: u32,
+    per_page: u32,
+) -> Result<SearchPage, AppError> {
+    let client = state.client()?;
+    let mut res = client
+        .popular(page, per_page)
+        .await
+        .map_err(map_catalog_err)?;
+    let favs = lock(&state.library).favorite_ids();
+    for item in &mut res.items {
+        item.is_favorite = favs.contains(&item.id);
+    }
+    Ok(res)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogDetailResponse {
+    pub detail: CatalogDetail,
+    pub recommendations: ParsedRecommendations,
+}
+
+#[tauri::command]
+pub async fn catalog_detail(
+    state: State<'_, CatalogState>,
+    thing_id: u64,
+) -> Result<CatalogDetailResponse, AppError> {
+    let client = state.client()?;
+    let mut detail = client
+        .thing_detail(thing_id)
+        .await
+        .map_err(map_catalog_err)?;
+    let favs = lock(&state.library).favorite_ids();
+    detail.summary.is_favorite = favs.contains(&detail.summary.id);
+    let recommendations = parse_recommendations(&detail);
+    Ok(CatalogDetailResponse {
+        detail,
+        recommendations,
+    })
+}
+
+#[tauri::command]
+pub async fn catalog_thumbnail(
+    state: State<'_, CatalogState>,
+    thing_id: u64,
+    url: String,
+) -> Result<Response, AppError> {
+    if let Some(bytes) = state.cache.read_thumb(thing_id) {
+        return Ok(Response::new(bytes));
+    }
+    let client = state.client()?;
+    let bytes = client
+        .fetch_thumbnail(thing_id, &url)
+        .await
+        .map_err(map_catalog_err)?;
+    Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn catalog_download_file(
+    app: AppHandle,
+    state: State<'_, CatalogState>,
+    thing_id: u64,
+    file: CatalogFile,
+) -> Result<String, AppError> {
+    let client = state.client()?;
+    let queue = Arc::clone(&state.queue);
+    let app_handle = app.clone();
+    let path = queue
+        .download(client, thing_id, file, move |progress: DownloadProgress| {
+            let _ = app_handle.emit(PROGRESS_EVENT, &progress);
+        })
+        .await
+        .map_err(map_catalog_err)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub fn catalog_cancel_download(state: State<'_, CatalogState>, task_id: String) -> bool {
+    state.queue.cancel(&task_id)
+}
+
+#[tauri::command]
+pub fn catalog_cache_stats(state: State<'_, CatalogState>) -> CacheStats {
+    state.cache.stats()
+}
+
+#[tauri::command]
+pub fn catalog_clear_cache(state: State<'_, CatalogState>) -> Result<CacheStats, AppError> {
+    let pinned = lock(&state.library).pinned_thing_ids();
+    state
+        .cache
+        .clear_ephemeral(&pinned)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_library_get(state: State<'_, CatalogState>) -> LibrarySnapshot {
+    lock(&state.library).snapshot()
+}
+
+#[tauri::command]
+pub fn catalog_toggle_favorite(
+    state: State<'_, CatalogState>,
+    summary: CatalogSummary,
+) -> Result<bool, AppError> {
+    let thumb = state.cache.read_thumb(summary.id).map(|_| {
+        state
+            .cache
+            .thumb_path(summary.id)
+            .to_string_lossy()
+            .into_owned()
+    });
+    lock(&state.library)
+        .toggle_favorite(summary, thumb)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_toggle_queue(
+    state: State<'_, CatalogState>,
+    summary: CatalogSummary,
+) -> Result<bool, AppError> {
+    let thumb = state.cache.read_thumb(summary.id).map(|_| {
+        state
+            .cache
+            .thumb_path(summary.id)
+            .to_string_lossy()
+            .into_owned()
+    });
+    lock(&state.library)
+        .toggle_queue(summary, thumb)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_pin_file(
+    state: State<'_, CatalogState>,
+    summary: CatalogSummary,
+    file_path: String,
+) -> Result<(), AppError> {
+    let thumb = state.cache.read_thumb(summary.id).map(|_| {
+        state
+            .cache
+            .thumb_path(summary.id)
+            .to_string_lossy()
+            .into_owned()
+    });
+    lock(&state.library)
+        .pin_file(summary, thumb, file_path)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_create_collection(
+    state: State<'_, CatalogState>,
+    name: String,
+) -> Result<Collection, AppError> {
+    lock(&state.library)
+        .create_collection(&name)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_delete_collection(
+    state: State<'_, CatalogState>,
+    collection_id: String,
+) -> Result<(), AppError> {
+    lock(&state.library)
+        .delete_collection(&collection_id)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_set_collection_item(
+    state: State<'_, CatalogState>,
+    collection_id: String,
+    summary: CatalogSummary,
+    included: bool,
+) -> Result<(), AppError> {
+    let thumb = state.cache.read_thumb(summary.id).map(|_| {
+        state
+            .cache
+            .thumb_path(summary.id)
+            .to_string_lossy()
+            .into_owned()
+    });
+    lock(&state.library)
+        .set_collection_item(&collection_id, summary, thumb, included)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_add_journal_entry(
+    state: State<'_, CatalogState>,
+    summary: CatalogSummary,
+    entry: PrintJournalEntry,
+) -> Result<PrintJournalEntry, AppError> {
+    let thumb = state.cache.read_thumb(summary.id).map(|_| {
+        state
+            .cache
+            .thumb_path(summary.id)
+            .to_string_lossy()
+            .into_owned()
+    });
+    lock(&state.library)
+        .add_journal_entry(summary, thumb, entry)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_delete_journal_entry(
+    state: State<'_, CatalogState>,
+    entry_id: String,
+) -> Result<(), AppError> {
+    lock(&state.library)
+        .delete_journal_entry(&entry_id)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_save_variant(
+    state: State<'_, CatalogState>,
+    summary: CatalogSummary,
+    variant: LocalVariant,
+) -> Result<LocalVariant, AppError> {
+    let thumb = state.cache.read_thumb(summary.id).map(|_| {
+        state
+            .cache
+            .thumb_path(summary.id)
+            .to_string_lossy()
+            .into_owned()
+    });
+    lock(&state.library)
+        .save_variant(summary, thumb, variant)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_delete_variant(
+    state: State<'_, CatalogState>,
+    variant_id: String,
+) -> Result<(), AppError> {
+    lock(&state.library)
+        .delete_variant(&variant_id)
+        .map_err(map_catalog_err)
+}
+
+#[tauri::command]
+pub fn catalog_search_local(state: State<'_, CatalogState>, term: String) -> Vec<SavedThing> {
+    lock(&state.library).search_local(&term)
+}
+
+#[tauri::command]
+pub async fn inspect_catalog_file(
+    path: String,
+    nozzle_diameter: f32,
+    overhang_angle_deg: f32,
+) -> Result<PrintabilityReport, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Workspace::inspect_file(Path::new(&path), nozzle_diameter, overhang_angle_deg)
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
+}
+
+#[tauri::command]
+pub async fn get_preview_mesh(path: String) -> Result<Response, AppError> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        Workspace::preview_mesh_bytes(Path::new(&path))
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))??;
+    Ok(Response::new(bytes))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EstimateArgs {
+    pub path: String,
+    pub machine: String,
+    pub process: String,
+    pub overrides: Overrides,
+    pub filament: String,
+    pub cost: CostInputs,
+    pub scale: f32,
+}
+
+#[tauri::command]
+pub async fn estimate_catalog_file(
+    app: AppHandle,
+    app_state: State<'_, AppState>,
+    catalog_state: State<'_, CatalogState>,
+    args: EstimateArgs,
+) -> Result<CatalogEstimate, AppError> {
+    let file_hash = sha256_file(Path::new(&args.path)).map_err(map_catalog_err)?;
+    let profile_sig = serde_json::json!({
+        "machine": args.machine,
+        "process": args.process,
+        "overrides": args.overrides,
+        "filament": args.filament,
+        "cost": args.cost,
+        "scale": args.scale,
+    })
+    .to_string();
+    let cache_key = hex_sha256(format!("{file_hash}:{profile_sig}").as_bytes());
+
+    if let Some(hit) = lock(&catalog_state.estimate_cache).get(&cache_key).cloned() {
+        return Ok(hit);
+    }
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or_default();
+    let work_dir: PathBuf = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| AppError::new("cacheDir", e))?
+        .join("catalog")
+        .join("estimates")
+        .join(stamp.to_string());
+    std::fs::create_dir_all(&work_dir).map_err(|e| AppError::new("cacheDir", e))?;
+
+    let estimate = lock(&app_state.workspace).estimate_file(
+        Path::new(&args.path),
+        &args.machine,
+        &args.process,
+        &args.overrides,
+        &args.filament,
+        &args.cost,
+        args.scale,
+        work_dir,
+    )?;
+
+    lock(&catalog_state.estimate_cache).insert(cache_key, estimate.clone());
+    Ok(estimate)
+}

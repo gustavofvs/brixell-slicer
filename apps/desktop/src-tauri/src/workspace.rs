@@ -2,14 +2,18 @@
 //! like plain Rust: loaded models, profiles and the last slice.
 
 use brixell_core::cost::{self, CostBreakdown, CostInputs};
-use brixell_core::engine::{PlacedObject, SliceJob, SliceOutput};
+use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SliceOutput, SlicerEngine};
 use brixell_core::gcode::{self, LayerPaths};
 use brixell_core::profiles::{
     FilamentInfo, MachineInfo, ProfileError, ProfileKind, ProfileLibrary,
 };
 use brixell_core::settings::{self, Overrides, SettingDef, SettingValue, Strength};
 use brixell_core::user_profiles::{self, ProfileField};
-use brixell_mesh::{Mesh, MeshReport, Primitive, Transform, WriteItem};
+use brixell_engine::BrixellEngine;
+use brixell_mesh::{
+    Mesh, MeshReport, Primitive, PrintabilityReport, RepairReport, Transform, WriteItem,
+    analyze_printability, repair_mesh,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -176,6 +180,16 @@ pub struct SliceRequest {
     pub filaments: Vec<String>,
     pub objects: Vec<PlacedRequest>,
     pub cost: CostInputs,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogEstimate {
+    pub mode: &'static str,
+    pub print_seconds: u64,
+    pub grams_total: f64,
+    pub layer_count: u32,
+    pub cost: CostBreakdown,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -613,7 +627,10 @@ impl Workspace {
     /// Packs a mesh for the 3D view: vertex count, triangle count (u32),
     /// positions (f32 x, y, z) and indices (u32), little-endian.
     pub fn mesh_bytes(&self, id: u32) -> Result<Vec<u8>, AppError> {
-        let m = &self.model(id)?.mesh;
+        Ok(Self::pack_mesh_bytes(&self.model(id)?.mesh))
+    }
+
+    pub fn pack_mesh_bytes(m: &Mesh) -> Vec<u8> {
         let mut out = Vec::with_capacity(8 + m.vertices.len() * 12 + m.triangles.len() * 12);
         out.extend_from_slice(&(m.vertices.len() as u32).to_le_bytes());
         out.extend_from_slice(&(m.triangles.len() as u32).to_le_bytes());
@@ -627,7 +644,193 @@ impl Workspace {
                 out.extend_from_slice(&i.to_le_bytes());
             }
         }
-        Ok(out)
+        out
+    }
+
+    pub fn repair_model(&mut self, id: u32) -> Result<(ModelInfo, RepairReport), AppError> {
+        let model = self
+            .models
+            .get_mut(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+        let (repaired, report) = repair_mesh(&model.mesh);
+        model.mesh = repaired;
+        model.report = model.mesh.report();
+        let info = model.info(id);
+        Ok((info, report))
+    }
+
+    pub fn load_merged_mesh(path: &Path) -> Result<(String, Mesh), AppError> {
+        let objects = brixell_mesh::load(path).map_err(|e| {
+            let code = match e {
+                brixell_mesh::LoadError::UnsupportedFormat(_) => "unsupportedFormat",
+                brixell_mesh::LoadError::Empty => "emptyModel",
+                brixell_mesh::LoadError::Io(_) => "readFailed",
+                _ => "invalidModel",
+            };
+            AppError::new(code, e)
+        })?;
+        let name = objects
+            .first()
+            .map(|o| o.name.clone())
+            .unwrap_or_else(|| "model".to_owned());
+        let mut merged = Mesh::default();
+        for obj in objects {
+            merged.append(&obj.mesh);
+        }
+        Ok((name, merged))
+    }
+
+    pub fn inspect_file(
+        path: &Path,
+        nozzle_diameter: f32,
+        overhang_angle_deg: f32,
+    ) -> Result<PrintabilityReport, AppError> {
+        let (_, mesh) = Self::load_merged_mesh(path)?;
+        Ok(analyze_printability(
+            &mesh,
+            nozzle_diameter,
+            overhang_angle_deg,
+        ))
+    }
+
+    pub fn preview_mesh_bytes(path: &Path) -> Result<Vec<u8>, AppError> {
+        let (_, mesh) = Self::load_merged_mesh(path)?;
+        Ok(Self::pack_mesh_bytes(&mesh))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn estimate_file(
+        &self,
+        path: &Path,
+        machine_name: &str,
+        process_name: &str,
+        overrides: &Overrides,
+        filament_name: &str,
+        cost_inputs: &CostInputs,
+        scale: f32,
+        work_dir: PathBuf,
+    ) -> Result<CatalogEstimate, AppError> {
+        let (name, raw_mesh) = Self::load_merged_mesh(path)?;
+        let scale = if scale.is_finite() && scale > 0.01 {
+            scale
+        } else {
+            1.0
+        };
+        let mut mesh = if (scale - 1.0).abs() > 1e-4 {
+            raw_mesh.transformed(&Transform::scale(scale))
+        } else {
+            raw_mesh
+        };
+
+        let machine_profile = self.library.get(ProfileKind::Machine, machine_name)?;
+        let machine = MachineInfo::from_profile(machine_profile)?;
+        let process = self.library.get(ProfileKind::Process, process_name)?;
+        let mut process_values =
+            settings::apply(process, overrides).map_err(|e| AppError::new("invalidSetting", e))?;
+        allow_printer(&mut process_values, machine_name);
+
+        let filament_profile = self.library.get(ProfileKind::Filament, filament_name)?;
+        let filament_info = FilamentInfo::from_profile(filament_profile);
+        let mut filament_values = filament_profile.values.clone();
+        allow_printer(&mut filament_values, machine_name);
+
+        if let Some(b) = mesh.bounds() {
+            let center = b.center();
+            let shift = Transform {
+                m: [
+                    [1.0, 0.0, 0.0, machine.bed_size[0] as f32 * 0.5 - center.x],
+                    [0.0, 1.0, 0.0, machine.bed_size[1] as f32 * 0.5 - center.y],
+                    [0.0, 0.0, 1.0, -b.min.z],
+                ],
+            };
+            mesh = mesh.transformed(&shift);
+        }
+
+        if check_fits(&name, &mesh, &machine).is_ok() {
+            let job = SliceJob {
+                objects: vec![PlacedObject {
+                    name: name.clone(),
+                    mesh: mesh.clone(),
+                    filament: 1,
+                }],
+                machine: machine_profile.values.clone(),
+                process: process_values.clone(),
+                filaments: vec![filament_values],
+                work_dir: work_dir.clone(),
+            };
+            if job.validate().is_ok()
+                && let Ok(out) = BrixellEngine::new().slice(&job, &CancelToken::default())
+                && let Ok(cost) = cost::compute(
+                    &out.summary.grams_per_filament,
+                    out.summary.print_seconds,
+                    cost_inputs,
+                )
+            {
+                let grams_total: f64 = out.summary.grams_per_filament.iter().sum();
+                let _ = std::fs::remove_dir_all(&work_dir);
+                return Ok(CatalogEstimate {
+                    mode: "sliced",
+                    print_seconds: out.summary.print_seconds,
+                    grams_total: (grams_total * 10.0).round() / 10.0,
+                    layer_count: out.summary.layer_count,
+                    cost,
+                });
+            }
+        }
+        let _ = std::fs::remove_dir_all(&work_dir);
+
+        // Fast volumetric fallback when mesh is non-manifold or larger than bed before scaling.
+        let report = mesh.report();
+        let infill_pct = overrides
+            .get("sparse_infill_density")
+            .and_then(|v| match v {
+                SettingValue::Number(n) => Some(*n),
+                _ => None,
+            })
+            .unwrap_or(15.0)
+            .clamp(0.0, 100.0)
+            / 100.0;
+        let walls = overrides
+            .get("wall_loops")
+            .and_then(|v| match v {
+                SettingValue::Number(n) => Some(*n),
+                _ => None,
+            })
+            .unwrap_or(2.0)
+            .clamp(1.0, 10.0);
+        let layer_h = overrides
+            .get("layer_height")
+            .and_then(|v| match v {
+                SettingValue::Number(n) => Some(*n),
+                _ => None,
+            })
+            .unwrap_or(0.2)
+            .clamp(0.04, 0.36);
+
+        let shell_mm3 = report.surface_area_mm2 * walls * machine.nozzle_diameter * 0.9;
+        let vol_mm3 = if report.volume_mm3 > 1.0 {
+            report.volume_mm3
+        } else {
+            let s = report.bounds.size();
+            f64::from(s.x * s.y * s.z) * 0.35
+        };
+        let used_mm3 = shell_mm3.min(vol_mm3) + (vol_mm3 - shell_mm3.min(vol_mm3)) * infill_pct;
+        let grams_total = ((used_mm3 / 1000.0) * filament_info.density).max(0.1);
+        let flow_mm3_s = 10.0;
+        let print_seconds = ((used_mm3 / flow_mm3_s) * 1.35).round().max(60.0) as u64;
+        let layer_count = (f64::from(report.bounds.size().z) / layer_h)
+            .ceil()
+            .max(1.0) as u32;
+        let cost = cost::compute(&[grams_total], print_seconds, cost_inputs)
+            .map_err(|e| AppError::new("invalidCost", e))?;
+
+        Ok(CatalogEstimate {
+            mode: "fast",
+            print_seconds,
+            grams_total: (grams_total * 10.0).round() / 10.0,
+            layer_count,
+            cost,
+        })
     }
 
     fn model(&self, id: u32) -> Result<&Model, AppError> {

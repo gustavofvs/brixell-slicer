@@ -1,5 +1,6 @@
 //! Desktop entry point. `main.rs` stays thin; all app wiring lives here.
 
+mod catalog_commands;
 mod commands;
 mod workspace;
 
@@ -38,7 +39,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let state = commands::AppState::load(app.handle());
+            let catalog_state = catalog_commands::CatalogState::load(app.handle());
             app.manage(state);
+            app.manage(catalog_state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -52,6 +55,7 @@ pub fn run() {
             commands::remove_model,
             commands::add_primitive,
             commands::duplicate_model,
+            commands::repair_model,
             commands::cut_model,
             commands::split_model,
             commands::list_printers,
@@ -64,6 +68,33 @@ pub fn run() {
             commands::save_project,
             commands::open_project,
             commands::export_plate,
+            catalog_commands::catalog_token_status,
+            catalog_commands::catalog_set_token,
+            catalog_commands::catalog_clear_token,
+            catalog_commands::catalog_test_token,
+            catalog_commands::catalog_search,
+            catalog_commands::catalog_popular,
+            catalog_commands::catalog_detail,
+            catalog_commands::catalog_thumbnail,
+            catalog_commands::catalog_download_file,
+            catalog_commands::catalog_cancel_download,
+            catalog_commands::catalog_cache_stats,
+            catalog_commands::catalog_clear_cache,
+            catalog_commands::catalog_library_get,
+            catalog_commands::catalog_toggle_favorite,
+            catalog_commands::catalog_toggle_queue,
+            catalog_commands::catalog_pin_file,
+            catalog_commands::catalog_create_collection,
+            catalog_commands::catalog_delete_collection,
+            catalog_commands::catalog_set_collection_item,
+            catalog_commands::catalog_add_journal_entry,
+            catalog_commands::catalog_delete_journal_entry,
+            catalog_commands::catalog_save_variant,
+            catalog_commands::catalog_delete_variant,
+            catalog_commands::catalog_search_local,
+            catalog_commands::inspect_catalog_file,
+            catalog_commands::get_preview_mesh,
+            catalog_commands::estimate_catalog_file,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"));

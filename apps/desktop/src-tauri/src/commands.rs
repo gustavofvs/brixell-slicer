@@ -139,6 +139,19 @@ pub fn add_primitive(
     lock(&state.workspace).add_primitive(kind, size)
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairResult {
+    pub model: ModelInfo,
+    pub report: brixell_mesh::RepairReport,
+}
+
+#[tauri::command]
+pub fn repair_model(state: State<'_, AppState>, id: u32) -> Result<RepairResult, AppError> {
+    let (model, report) = lock(&state.workspace).repair_model(id)?;
+    Ok(RepairResult { model, report })
+}
+
 #[tauri::command]
 pub fn duplicate_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo, AppError> {
     lock(&state.workspace).duplicate(id)
