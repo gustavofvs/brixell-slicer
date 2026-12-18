@@ -461,9 +461,11 @@ fn retract_with_wipe(
 
 /// Slows a quick layer so it has time to cool, and picks the fan speed.
 fn cool(cfg: &Config, layer: &mut LayerMoves, start: Start) {
-    let t = layer.seconds;
+    // Like Orca, judge the layer by its time at the set speeds, before
+    // acceleration: the printer's real layer comes out a little longer.
+    let (extrude_time, t) = nominal_seconds(&layer.moves, start.x, start.y);
     if cfg.slow_down && t > 0.0 && t < cfg.slow_down_layer_time {
-        let extrude_time = extrude_seconds(&layer.moves, start.x, start.y).max(1e-6);
+        let extrude_time = extrude_time.max(1e-6);
         let target = extrude_time + (cfg.slow_down_layer_time - t);
         let factor = extrude_time / target;
         for m in &mut layer.moves {
@@ -488,19 +490,32 @@ fn cool(cfg: &Config, layer: &mut LayerMoves, start: Start) {
     layer.fan = (percent.clamp(0.0, 100.0) * 2.55).round() as u8;
 }
 
-/// Time spent printing (not travelling), at nominal speed.
-fn extrude_seconds(moves: &[Move], x0: f64, y0: f64) -> f64 {
+/// Time spent printing, and the whole layer's time, at the set speeds.
+fn nominal_seconds(moves: &[Move], x0: f64, y0: f64) -> (f64, f64) {
     let (mut x, mut y) = (x0, y0);
-    let mut t = 0.0;
+    let mut z: Option<f64> = None;
+    let (mut extrude, mut total) = (0.0, 0.0);
     for m in moves {
-        if matches!(m.kind, Kind::Travel | Kind::Extrude(_) | Kind::Wipe) {
-            if matches!(m.kind, Kind::Extrude(_)) {
-                t += (m.x - x).hypot(m.y - y) / m.speed.max(1e-9);
+        match m.kind {
+            Kind::Travel | Kind::Extrude(_) | Kind::Wipe => {
+                let t = (m.x - x).hypot(m.y - y) / m.speed.max(1e-9);
+                if matches!(m.kind, Kind::Extrude(_)) {
+                    extrude += t;
+                }
+                total += t;
+                (x, y) = (m.x, m.y);
             }
-            (x, y) = (m.x, m.y);
+            Kind::Retract | Kind::Unretract => total += m.e.abs() / m.speed.max(1e-3),
+            Kind::Z => {
+                if let Some(z) = z {
+                    total += (m.z - z).abs() / m.speed.max(1e-3);
+                }
+                z = Some(m.z);
+            }
+            Kind::Object(_) | Kind::ToolChange { .. } => {}
         }
     }
-    t
+    (extrude, total)
 }
 
 /// Time of a list of moves, with acceleration and cornering like Klipper.
