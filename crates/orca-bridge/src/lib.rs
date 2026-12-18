@@ -117,11 +117,9 @@ pub(crate) fn prepare(job: &SliceJob) -> Result<Prepared, SliceError> {
         "--load-filaments".into(),
         join(&filaments),
         "--load-assemble-list".into(),
+        // No --arrange/--orient: the assemble list already fixes each position,
+        // and the CLI refuses to run when both are given (exit 254).
         assemble_path.to_string_lossy().into_owned(),
-        "--arrange".into(),
-        "0".into(),
-        "--orient".into(),
-        "0".into(),
         "--slice".into(),
         "0".into(),
         "--outputdir".into(),
@@ -169,7 +167,7 @@ impl SlicerEngine for OrcaEngine {
             .args(&prepared.args)
             .current_dir(&job.work_dir)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         #[cfg(windows)]
         {
@@ -184,13 +182,25 @@ impl SlicerEngine for OrcaEngine {
                 self.install.exe.display()
             ))
         })?;
-        let mut stderr = child.stderr.take();
-        let reader = std::thread::spawn(move || {
-            let mut s = String::new();
-            if let Some(err) = stderr.as_mut() {
-                let _ = err.read_to_string(&mut s);
-            }
-            s
+        // Orca writes its errors to stdout, so both streams are kept for the message.
+        let readers = [
+            child
+                .stdout
+                .take()
+                .map(|o| Box::new(o) as Box<dyn Read + Send>),
+            child
+                .stderr
+                .take()
+                .map(|e| Box::new(e) as Box<dyn Read + Send>),
+        ]
+        .map(|stream| {
+            std::thread::spawn(move || {
+                let mut s = String::new();
+                if let Some(mut stream) = stream {
+                    let _ = stream.read_to_string(&mut s);
+                }
+                s
+            })
         });
 
         let started = Instant::now();
@@ -209,12 +219,16 @@ impl SlicerEngine for OrcaEngine {
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        let log = reader.join().unwrap_or_default();
+        let log = readers
+            .into_iter()
+            .map(|r| r.join().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\n");
 
         let gcode_path = find_gcode(&prepared.output_dir).ok_or_else(|| {
             SliceError::Engine(format!(
                 "no G-code was produced (exit {status}). {}",
-                tail(&log, 8)
+                tail(&log, 20)
             ))
         })?;
         let text = fs::read_to_string(&gcode_path)?;
@@ -314,6 +328,7 @@ mod tests {
         assert!(args.contains("--load-assemble-list"));
         assert!(args.contains("filament_1.json;"));
         assert!(args.contains("--slice 0"));
+        assert!(!args.contains("--arrange") && !args.contains("--orient"));
         assert!(dir.path().join("process.json").exists());
     }
 
