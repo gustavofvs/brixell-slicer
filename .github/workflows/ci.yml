@@ -82,6 +82,8 @@ jobs:
       # artifacts are switched off here. The release workflow signs them.
       - name: Build the app
         working-directory: apps/desktop
+        env:
+          THINGIVERSE_APP_TOKEN: ${{ secrets.THINGIVERSE_APP_TOKEN }}
         run: pnpm tauri build --ci --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: Upload test build

@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { t } from "@/i18n/pt-BR";
@@ -268,8 +267,7 @@ function formatMb(bytes: number): string {
 }
 
 function HubSection() {
-  const { tokenStatus, refreshTokenStatus } = useHub();
-  const [tokenInput, setTokenInput] = useState("");
+  const { tokenStatus } = useHub();
   const [busy, setBusy] = useState(false);
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
   const desktop = inDesktopApp();
@@ -284,26 +282,11 @@ function HubSection() {
   }, [desktop]);
 
   const sourceLabel =
-    tokenStatus.source === "keyring"
-      ? t.appSettings.hubSourceKeyring
+    tokenStatus.source === "builtin"
+      ? t.appSettings.hubSourceBuiltin
       : tokenStatus.source === "env"
         ? t.appSettings.hubSourceEnv
         : t.appSettings.hubSourceNone;
-
-  const saveToken = async () => {
-    if (!tokenInput.trim()) return;
-    setBusy(true);
-    try {
-      await hubApi.setToken(tokenInput.trim());
-      setTokenInput("");
-      await refreshTokenStatus();
-      toast.success(t.appSettings.hubTokenSaved);
-    } catch (err) {
-      toast.error(errorMessage(asAppError(err)));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const testToken = async () => {
     setBusy(true);
@@ -312,17 +295,6 @@ function HubSection() {
       toast.success(t.appSettings.hubTokenValid);
     } catch (err) {
       toast.error(errorMessage(asAppError(err)));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const clearToken = async () => {
-    setBusy(true);
-    try {
-      await hubApi.clearToken();
-      await refreshTokenStatus();
-      toast.success(t.appSettings.hubTokenRemoved);
     } finally {
       setBusy(false);
     }
@@ -343,31 +315,14 @@ function HubSection() {
       <PageTitle title={t.appSettings.hubTitle} hint={t.appSettings.hubHint} />
       <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
         <Row>
-          <div className="flex w-full flex-col gap-2 py-1">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium">{t.appSettings.hubTokenLabel}</span>
-              <span className={tokenStatus.configured ? "font-medium text-success" : "text-muted-foreground"}>{sourceLabel}</span>
-            </div>
-            <Input
-              type="password"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              placeholder={t.appSettings.hubTokenPlaceholder}
-              disabled={!desktop || busy}
-            />
-          </div>
+          <span className="text-sm">{t.appSettings.hubStatusLabel}</span>
+          <span className={tokenStatus.configured ? "text-xs font-medium text-success" : "text-xs text-muted-foreground"}>
+            {sourceLabel}
+          </span>
         </Row>
         <Row className="justify-end gap-2">
-          {tokenStatus.source === "keyring" && (
-            <Button variant="ghost" size="sm" disabled={!desktop || busy} onClick={() => void clearToken()}>
-              {t.appSettings.hubClearToken}
-            </Button>
-          )}
           <Button variant="outline" size="sm" disabled={!desktop || busy || !tokenStatus.configured} onClick={() => void testToken()}>
             {t.appSettings.hubTestToken}
-          </Button>
-          <Button size="sm" disabled={!desktop || busy || !tokenInput.trim()} onClick={() => void saveToken()}>
-            {t.appSettings.hubSaveToken}
           </Button>
         </Row>
       </div>

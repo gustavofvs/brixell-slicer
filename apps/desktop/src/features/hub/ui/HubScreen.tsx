@@ -1,4 +1,4 @@
-import { BookmarkCheck, Compass, Hammer, KeyRound, Library, Loader2, Search, ShieldCheck, Sparkles } from "lucide-react";
+import { BookmarkCheck, Compass, Hammer, Library, Loader2, Search, ShieldCheck, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,7 +7,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
 import { errorMessage } from "../../slicer/errors";
-import { useShell } from "../../slicer/ui/ShellContext";
 import { useHub, type HubTab } from "../HubContext";
 import type { PartCountFilter, SortOrder } from "../types";
 import { BatchDock } from "./BatchDock";
@@ -16,7 +15,6 @@ import { ModelCard } from "./ModelCard";
 import { ModelDetailPane } from "./ModelDetailPane";
 
 export function HubScreen() {
-  const shell = useShell();
   const {
     tokenStatus,
     tab,
@@ -173,12 +171,9 @@ export function HubScreen() {
             {tab === "explore" ? (
               !tokenStatus.configured ? (
                 <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-2xl border border-dashed border-border-strong bg-card p-8 text-center">
-                  <KeyRound className="size-8 text-primary" />
-                  <h2 className="text-base font-semibold">{t.hub.noTokenTitle}</h2>
-                  <p className="text-sm text-muted-foreground">{t.hub.noTokenHint}</p>
-                  <Button size="sm" onClick={() => shell.openSettings("hub")}>
-                    {t.hub.configureToken}
-                  </Button>
+                  <Compass className="size-8 text-muted-foreground" />
+                  <h2 className="text-base font-semibold">{t.hub.catalogUnavailableTitle}</h2>
+                  <p className="text-sm text-muted-foreground">{t.hub.catalogUnavailableHint}</p>
                 </div>
               ) : searchError ? (
                 <div className="rounded-2xl border border-destructive/30 bg-destructive/8 p-5 text-sm text-destructive">

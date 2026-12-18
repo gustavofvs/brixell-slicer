@@ -59,7 +59,7 @@ describe("Launcher hybrid Hub search", () => {
         case "list_printers":
           return [setup.machine];
         case "catalog_token_status":
-          return { configured: true, source: "keyring" };
+          return { configured: true, source: "builtin" };
         case "catalog_library_get":
           return {
             version: 1,

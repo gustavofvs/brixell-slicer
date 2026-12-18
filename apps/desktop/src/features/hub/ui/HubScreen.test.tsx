@@ -73,14 +73,12 @@ describe("HubScreen", () => {
     isDesktop = false;
   });
 
-  it("prompts to configure the Thingiverse App Token when missing and opens hub settings", async () => {
-    const openSettings = vi.fn();
-    const user = userEvent.setup();
-    renderHub(openSettings);
+  it("shows unavailable catalog notice offline without any per-user token input", () => {
+    renderHub();
 
-    expect(screen.getByText(t.hub.noTokenTitle)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: t.hub.configureToken }));
-    expect(openSettings).toHaveBeenCalledWith("hub");
+    expect(screen.getByText(t.hub.catalogUnavailableTitle)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /token/i })).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/token/i)).not.toBeInTheDocument();
   });
 
   it("searches, toggles filters, displays suggested settings diff and batch dock", async () => {
@@ -107,7 +105,7 @@ describe("HubScreen", () => {
         case "list_printers":
           return [setup.machine];
         case "catalog_token_status":
-          return { configured: true, source: "keyring" };
+          return { configured: true, source: "builtin" };
         case "catalog_library_get":
           return { version: 1, savedThings: [], collections: [], journal: [], variants: [] };
         case "catalog_search":

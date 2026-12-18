@@ -97,7 +97,7 @@ export interface SearchPage {
 
 export interface TokenStatus {
   configured: boolean;
-  source: "keyring" | "env" | "none";
+  source: "builtin" | "env" | "none";
 }
 
 export interface CacheStats {

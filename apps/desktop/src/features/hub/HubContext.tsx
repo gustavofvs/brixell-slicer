@@ -42,7 +42,6 @@ const EMPTY_LIBRARY: LibrarySnapshot = {
 
 interface HubContextValue {
   tokenStatus: TokenStatus;
-  refreshTokenStatus: () => Promise<void>;
   tab: HubTab;
   setTab: (tab: HubTab) => void;
   term: string;
@@ -113,15 +112,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [batchIds, setBatchIds] = useState<number[]>([]);
 
   const seqRef = useRef(0);
-
-  const refreshTokenStatus = useCallback(async () => {
-    if (!desktop) return;
-    try {
-      setTokenStatus(await hubApi.tokenStatus());
-    } catch {
-      setTokenStatus({ configured: false, source: "none" });
-    }
-  }, [desktop]);
 
   const refreshLibrary = useCallback(async () => {
     if (!desktop) return;
@@ -476,7 +466,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const value = useMemo<HubContextValue>(
     () => ({
       tokenStatus,
-      refreshTokenStatus,
       tab,
       setTab,
       term,
@@ -515,7 +504,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }),
     [
       tokenStatus,
-      refreshTokenStatus,
       tab,
       term,
       filters,

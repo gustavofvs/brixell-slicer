@@ -194,7 +194,7 @@ pub struct SearchPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TokenSource {
-    Keyring,
+    Builtin,
     Env,
     None,
 }

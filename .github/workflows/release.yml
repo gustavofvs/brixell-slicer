@@ -84,6 +84,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          THINGIVERSE_APP_TOKEN: ${{ secrets.THINGIVERSE_APP_TOKEN }}
         with:
           projectPath: apps/desktop
           tauriScript: pnpm tauri

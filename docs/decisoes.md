@@ -49,9 +49,9 @@ A mais nova fica embaixo. Para mudar uma decisão, escreva uma nova que substitu
 - **Decisão:** as operações de polígonos do motor Brixell (união, diferença, interseção e offset das paredes) usam a biblioteca `i_overlay`, em Rust puro, com coordenadas inteiras em micrômetros.
 - **Por quê:** é rápida, não precisa de compilador C++ no Mac nem no Windows e dá o mesmo resultado em qualquer computador. O Orca usa o Clipper (C++) para o mesmo papel. O resto do motor (corte das camadas, preenchimento, ordem, tempo, G-code) é código nosso.
 
-## D11 — Hub de modelos 3D com `brixell-catalog`, token no `keyring` e proxy em Rust (2026-12-18)
-- **Decisão:** toda a comunicação com a API REST do Thingiverse (`App Token` somente leitura), cache em disco, fila de download em streaming, parser de configurações e biblioteca local-first vivem na crate `crates/catalog`. O token fica no cofre do sistema (`keyring`, com fallback de ambiente `THINGIVERSE_APP_TOKEN`) e todas as miniaturas e arquivos trafegam do Rust para a UI via IPC binário/arquivo local.
-- **Por quê:** preserva a CSP estrita da janela Tauri (`img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost`), impede vazamento do token para o front-end, funciona offline com cache e desacopla o provedor de modelos da UI e do motor de geometria.
+## D11 — Hub de modelos 3D com `brixell-catalog`, token embutido do Brixell e proxy em Rust (2026-12-18)
+- **Decisão:** toda a comunicação com a API REST do Thingiverse (`App Token` somente leitura do próprio Brixell), cache em disco, fila de download em streaming, parser de configurações e biblioteca local-first vivem na crate `crates/catalog`. O token é centralizado na compilação/execução do app (sobrescrevível por `THINGIVERSE_APP_TOKEN`, sem configuração por usuário final e sem `keyring`), e todas as miniaturas e arquivos trafegam do Rust para a UI via IPC binário/arquivo local.
+- **Por quê:** preserva a CSP estrita da janela Tauri (`img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost`), impede exposição do token no front-end, evita fricção para o usuário final, funciona offline com cache e desacopla o provedor de modelos da UI e do motor de geometria.
 
 ## D12 — Motor Brixell é o padrão do fatiador (2026-12-18)
 - **Decisão:** o app fatia com o motor Brixell por padrão. `BRIXELL_ENGINE=orca` força o OrcaSlicer ou o Anycubic Slicer Next. Se o Brixell recusar um trabalho que ainda não sabe fazer, o app tenta o Orca instalado.

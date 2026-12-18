@@ -25,8 +25,6 @@ const thumbInFlight = new Map<string, Promise<string | null>>();
 
 export const hubApi = {
   tokenStatus: () => invoke<TokenStatus>("catalog_token_status"),
-  setToken: (token: string) => invoke<TokenStatus>("catalog_set_token", { token }),
-  clearToken: () => invoke<TokenStatus>("catalog_clear_token"),
   testToken: () => invoke<boolean>("catalog_test_token"),
 
   search: (query: SearchQuery) => invoke<SearchPage>("catalog_search", { query }),

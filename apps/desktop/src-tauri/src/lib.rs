@@ -69,8 +69,6 @@ pub fn run() {
             commands::open_project,
             commands::export_plate,
             catalog_commands::catalog_token_status,
-            catalog_commands::catalog_set_token,
-            catalog_commands::catalog_clear_token,
             catalog_commands::catalog_test_token,
             catalog_commands::catalog_search,
             catalog_commands::catalog_popular,

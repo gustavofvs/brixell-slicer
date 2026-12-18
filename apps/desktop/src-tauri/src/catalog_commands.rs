@@ -19,9 +19,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-const KEYRING_SERVICE: &str = "com.brixell.slicer";
-const KEYRING_USER: &str = "thingiverse_app_token";
 const ENV_TOKEN: &str = "THINGIVERSE_APP_TOKEN";
+const DEFAULT_APP_TOKEN: &str = "REMOVED";
 const PROGRESS_EVENT: &str = "catalog:download-progress";
 
 pub struct CatalogState {
@@ -78,19 +77,21 @@ fn map_catalog_err(err: CatalogError) -> AppError {
 }
 
 fn read_token_secret() -> Result<(SecretToken, TokenSource), AppError> {
-    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
-        && let Ok(val) = entry.get_password()
-    {
-        let tok = SecretToken::new(val);
-        if !tok.is_empty() {
-            return Ok((tok, TokenSource::Keyring));
-        }
-    }
     if let Ok(env_val) = std::env::var(ENV_TOKEN) {
         let tok = SecretToken::new(env_val);
         if !tok.is_empty() {
             return Ok((tok, TokenSource::Env));
         }
+    }
+    if let Some(build_val) = option_env!("BRIXELL_THINGIVERSE_APP_TOKEN") {
+        let tok = SecretToken::new(build_val);
+        if !tok.is_empty() {
+            return Ok((tok, TokenSource::Builtin));
+        }
+    }
+    let default_tok = SecretToken::new(DEFAULT_APP_TOKEN);
+    if !default_tok.is_empty() {
+        return Ok((default_tok, TokenSource::Builtin));
     }
     Err(AppError::new(
         "thingiverseNoToken",
@@ -110,31 +111,6 @@ pub fn catalog_token_status() -> TokenStatus {
             source: TokenSource::None,
         },
     }
-}
-
-#[tauri::command]
-pub fn catalog_set_token(token: String) -> Result<TokenStatus, AppError> {
-    let secret = SecretToken::new(token);
-    if secret.is_empty() {
-        return Err(AppError::new("thingiverseNoToken", "empty token"));
-    }
-    let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
-        .map_err(|e| AppError::new("catalogFailed", e))?;
-    entry
-        .set_password(secret.expose())
-        .map_err(|e| AppError::new("catalogFailed", e))?;
-    Ok(TokenStatus {
-        configured: true,
-        source: TokenSource::Keyring,
-    })
-}
-
-#[tauri::command]
-pub fn catalog_clear_token() -> Result<TokenStatus, AppError> {
-    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
-        let _ = entry.delete_credential();
-    }
-    Ok(catalog_token_status())
 }
 
 #[tauri::command]
@@ -498,4 +474,17 @@ pub async fn estimate_catalog_file(
 
     lock(&catalog_state.estimate_cache).insert(cache_key, estimate.clone());
     Ok(estimate)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_token_is_always_configured() {
+        let status = catalog_token_status();
+        assert!(status.configured);
+        let (tok, _) = read_token_secret().expect("token configured");
+        assert!(!tok.is_empty());
+    }
 }
