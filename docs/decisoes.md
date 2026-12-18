@@ -39,6 +39,13 @@ A mais nova fica embaixo. Para mudar uma decisão, escreva uma nova que substitu
 - **Papéis (admin, suporte, usuário):** entram com o login e o schema base, porque mudar depois obrigaria refazer as regras de acesso de todas as tabelas. Detalhes no plano, §4.11.
 - **Plugins por conta:** entram depois dos blocos 4 e 7, quando existe o que o plugin usar (pedidos, produtos, impressoras, IA) e a API pode ficar estável. Rodam em WebAssembly isolado, com permissões aceitas na instalação. Detalhes no plano, §4.12.
 
+## D9 — Motor de fatiamento próprio em Rust, com o Orca como ponte (2026-12-18)
+- **Decisão (Gustavo):** o fatiador terá motor próprio em Rust, extremamente rápido e leve em qualquer PC, com interface limpa e cada opção explicada. Pode reaproveitar quantas funções do OrcaSlicer quiser.
+- **Como:** o Orca CLI fica como ponte atrás da interface `SlicerEngine`. O motor Brixell é construído em fases (bloco 1B) e substitui o Orca perfil por perfil quando empata ou ganha num banco de testes fixo. Quando cobre tudo, o Orca sai.
+- **Por quê a ponte:** um fatiador completo leva anos. Com a ponte, impressora, pedidos e fábrica não esperam o motor ficar pronto.
+- **Licença:** Orca, PrusaSlicer e Slic3r são AGPL, compatíveis com o nosso código. Código portado mantém créditos e origem no arquivo.
+- **Pendente:** confirmação no card do thread (ponte × só motor próprio × só Orca).
+
 ## Pendências
 - **P1 — Repositório público?** O app instalado não consegue baixar atualizações de releases de um repositório privado. Opções: deixar o repositório público (o código já é AGPL) ou hospedar as releases em outro lugar. Decidir antes da primeira versão para outras pessoas.
 - **P2 — Nuvem (Supabase, login, schema):** parte do bloco 0 adiada enquanto não usamos serviços externos.

@@ -29,7 +29,7 @@ O pedido cai na Shopee, no Mercado Livre ou no TikTok Shop. O sistema sabe qual 
 ┌──────────────────────────── PC da oficina ────────────────────────────┐
 │                                                                       │
 │  App desktop (Tauri 2 + React)                                        │
-│   ├─ Fatiador (OrcaSlicer CLI + visualização 3D própria)              │
+│   ├─ Fatiador (motor Brixell em Rust; Orca CLI como ponte) + 3D próprio│
 │   ├─ Agente local (Rust, roda em segundo plano / bandeja)             │
 │   │    ├─ Drivers de impressora: Anycubic LAN, Moonraker, Bambu, ...  │
 │   │    ├─ Fila de impressão local (funciona offline)                  │
@@ -70,7 +70,14 @@ A web fica "limitada" por design: o que pesa (fatiamento, IA, controle direto da
 
 ### 4.1 Fatiador
 
-- Motor: **OrcaSlicer pela linha de comando**, sem fork do código (mantém a AGPL simples; veja §8).
+- **Motor próprio em Rust ("motor Brixell"), extremamente rápido e leve em qualquer PC.** É a meta final do fatiador (decisão D9).
+  - Rápido: cada camada é fatiada em paralelo em todos os núcleos (rayon), geometria em Rust puro, sem cópias desnecessárias, com cache por hash (mesma peça + mesmo perfil = resultado instantâneo).
+  - Leve: um executável só, dentro do app, sem instalar nada à parte; roda bem em notebook simples. Pré-visualização do G-code na GPU, só das camadas visíveis.
+  - Pode reaproveitar algoritmos do OrcaSlicer (e do PrusaSlicer/Slic3r, de onde ele vem), portados para Rust. Os dois são AGPL, compatível com o nosso código; o código portado mantém os créditos e a origem anotada no arquivo (§8).
+- **Ponte: OrcaSlicer pela linha de comando** enquanto o motor Brixell não cobre um recurso. Os dois ficam atrás da mesma interface (`SlicerEngine` em `crates/core`), então a tela e o resto do app não sabem qual motor fatiou.
+  - O motor Brixell substitui o Orca **perfil por perfil e recurso por recurso**, só quando empata ou ganha num banco de testes fixo (peças de referência da Kobra 4 Combo): tempo, gramas, rotas, e impressão real de conferência.
+  - Quando cobrir tudo, o Orca sai e deixa de ser preciso instalá-lo.
+- **Interface limpa e explicada:** modo simples (material, qualidade, resistência, suporte sim/não) e modo avançado. Cada opção tem uma frase curta dizendo o que faz, quando mexer e o efeito em tempo, material e resistência, com uma ilustração quando ajuda. Valores fora do normal ganham um aviso explicando o risco.
 - Visualização 3D própria (react-three-fiber): mesa da Kobra 4 Combo, girar, escalar, cortar, várias peças por placa.
 - **Perfis da Kobra 4 Combo** vindos do Anycubic Slicer Next (AGPL-3.0), mais perfis próprios do Brixell por material.
 - **Mapa do ACE:** cada parte/cor do modelo é ligada a um slot do ACE. O app lê quais filamentos estão carregados agora e avisa se falta cor.
@@ -204,7 +211,7 @@ A IA roda na **sua** assinatura (Claude, ChatGPT, Gemini), então desperdício d
 **Um código, dois sistemas**
 - Tauri 2 compila nativo para macOS (binário **universal**: Apple Silicon + Intel) e Windows (x64, ARM64 depois). A interface React é a mesma.
 - Caminhos, atalhos e menus passam por uma camada de plataforma: `Cmd` no Mac e `Ctrl` no Windows, menu na barra do macOS, bandeja no Windows / ícone na barra de menus no Mac.
-- O OrcaSlicer é encontrado sozinho nos dois sistemas: `/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer` no Mac, `C:\Program Files\OrcaSlicer\orca-slicer.exe` no Windows. A tela de configurações permite trocar.
+- Enquanto o Orca for ponte, ele é encontrado sozinho nos dois sistemas: `/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer` no Mac, `C:\Program Files\OrcaSlicer\orca-slicer.exe` no Windows. A tela de configurações permite trocar.
 - Senhas e tokens locais ficam no **Keychain** (macOS) ou no **Gerenciador de Credenciais** (Windows), pela mesma biblioteca em Rust (`keyring`).
 - O agente inicia com o sistema: LaunchAgent no macOS, inicialização do Windows. Os dois aparecem do mesmo jeito para você ("Iniciar com o computador").
 - A conexão MCP é configurada sozinha nas CLIs dos dois sistemas: o app sabe onde fica o arquivo de configuração de cada CLI em cada sistema e oferece um botão "Conectar Claude Code / Codex / Gemini".
@@ -215,7 +222,7 @@ A IA roda na **sua** assinatura (Claude, ChatGPT, Gemini), então desperdício d
 - **Um "dono" por impressora:** se o Mac e o PC estão na mesma rede, só um agente conversa com cada impressora (o primeiro que pegar a vez, com renovação a cada poucos segundos). Se aquele computador desliga ou dorme, o outro assume sozinho. Assim nunca são dois comandos brigando.
 - **Mac em outro lugar:** fora da oficina, o Mac controla a impressora **através** do agente que está na rede dela, via nuvem. Do seu ponto de vista é o mesmo botão.
 - **Fatiar em um, imprimir pelo outro:** fatiou no Mac na sala? O G-code sobe para a nuvem e o agente do PC na oficina manda para a Kobra.
-- **Mesmos resultados:** o app fixa a versão do OrcaSlicer usada por cada perfil. Mac e PC fatiam a mesma peça e chegam ao mesmo tempo e às mesmas gramas. Se as versões forem diferentes, o app avisa.
+- **Mesmos resultados:** o app grava a versão do motor (Brixell ou Orca) usada por cada perfil. Mac e PC fatiam a mesma peça e chegam ao mesmo tempo e às mesmas gramas. Se as versões forem diferentes, o app avisa.
 
 **Distribuição e atualização (fase atual: sem pagar Apple nem certificado)**
 - **macOS:** `.dmg` universal com assinatura **ad-hoc** (grátis, necessária para rodar em Apple Silicon). Na primeira abertura: Ajustes do Sistema → Privacidade e Segurança → "Abrir Mesmo Assim" (ou `xattr -dr com.apple.quarantine` no Terminal). O site e o instalador mostram o passo com imagens.
@@ -298,7 +305,7 @@ Se falta uma função no app, a pessoa cria ou instala um **plugin** que vale **
 | Camada | Escolha |
 |---|---|
 | Desktop | Tauri 2, Rust (workspace Cargo), React + TypeScript + Tailwind, react-three-fiber + drei — macOS (universal) e Windows |
-| Motor de fatiamento | OrcaSlicer CLI (executável instalado) |
+| Motor de fatiamento | Motor Brixell em Rust (`crates/slicer`, rayon para paralelismo); OrcaSlicer CLI como ponte até o motor cobrir tudo |
 | Agente local / drivers | Rust (tokio, rumqttc, reqwest), roda junto do app e na bandeja |
 | Banco local | SQLite (fila offline e cache) |
 | Nuvem | Supabase (Postgres, Auth, Storage, Realtime, Edge Functions) |
@@ -319,7 +326,8 @@ brixell-slicer/
 │  │  └─ src-tauri/
 │  └─ web/              # Next.js (ERP, painel, fábrica)
 ├─ crates/
-│  ├─ core/             # engine, gcode, settings, profiles, product.rs
+│  ├─ core/             # gcode, settings, profiles, trait SlicerEngine, product.rs
+│  ├─ slicer/           # motor Brixell em Rust (fatiar, perímetros, preenchimento, suportes)
 │  ├─ printers/         # trait PrinterDriver + anycubic_lan, moonraker, bambu...
 │  ├─ agent/            # fila local, sync com a nuvem
 │  └─ mcp/              # servidor MCP e ferramentas
@@ -353,7 +361,7 @@ Toda tabela com `empresa_id` e RLS (Row Level Security) no Supabase.
 
 ## 8. Segurança, licenças e legal
 
-- **AGPL-3.0:** o repositório inteiro é AGPL. Usar o OrcaSlicer como executável separado evita misturar código. Os perfis da Anycubic são AGPL e ficam com os créditos.
+- **AGPL-3.0:** o repositório inteiro é AGPL. O motor Brixell pode portar algoritmos do OrcaSlicer, PrusaSlicer e Slic3r (todos AGPL ou compatíveis): cada arquivo portado diz de onde veio e mantém os créditos, e o `NOTICE` lista os projetos de origem. Os perfis da Anycubic são AGPL e ficam com os créditos.
 - **Engenharia reversa do protocolo Anycubic:** feita só para interoperar com a impressora que você comprou. Não redistribuímos certificados, chaves nem firmware da Anycubic.
 - **Tokens das lojas:** só no servidor, criptografados. O app desktop nunca recebe o token da Shopee/ML/TikTok.
 - **LGPD:** dados de clientes (nome, endereço) só pelo tempo necessário para enviar e emitir nota. Acesso só por quem precisa.
@@ -366,7 +374,8 @@ Não é MVP: cada bloco entra **completo e polido** antes do próximo, e o conju
 | Bloco | Entrega | Depende de |
 |---|---|---|
 | **0. Fundação** | Monorepo, CI em macOS + Windows, empacotamento sem assinatura paga, updater, Supabase, login com papéis admin/suporte/usuário, schema base, design system | — |
-| **1. Fatiador** | Abrir, posicionar e fatiar com Orca, perfis da Kobra 4 Combo, mapa do ACE, custo real | 0 |
+| **1. Fatiador** | Interface própria (simples e avançada, cada opção explicada), abrir, posicionar, interface `SlicerEngine` com o Orca como ponte, perfis da Kobra 4 Combo, mapa do ACE, custo real | 0 |
+| **1B. Motor Brixell (Rust)** | Em fases, ao lado dos outros blocos: **A** fatiar malha, perímetros, preenchimento, topo/fundo e G-code para PLA de uma cor; **B** velocidade, aceleração, resfriamento, retração e banco de testes contra o Orca; **C** suportes (normal e árvore), brim, costura; **D** multicor com o ACE (troca, purga, torre); **E** paredes de largura variável, ironing, ajuste fino. Cada fase troca o Orca no que já cobre | 1 |
 | **2. Impressora** | Spike do protocolo LAN, driver Anycubic, envio, controle, câmera, ACE, agente na bandeja | 1 |
 | **3. Nuvem e painel ao vivo** | Agente → Supabase Realtime, "dono" por impressora entre Mac e PC, sincronização de arquivos, painel web, avisos no Telegram | 2 |
 | **4. Catálogo e ERP** | Produtos/SKUs ligados a arquivo e perfil, estoque, rolos, financeiro | 0, 1 |
@@ -379,12 +388,15 @@ Não é MVP: cada bloco entra **completo e polido** antes do próximo, e o conju
 
 Os blocos 2 (impressora) e 4 (ERP) podem andar em paralelo depois do bloco 1.
 
+**Custo realista do motor Brixell:** é o maior pedaço do projeto. Um fatiador do nível do Orca levou anos de muita gente. Portando os algoritmos dele, o motor cabe em cerca de **4 a 6 blocos de trabalho** (fases A a E), mais semanas de impressão de teste na Kobra. Por isso ele anda ao lado dos outros blocos, e o Orca garante que o app fatia certo desde o bloco 1. A fase A já mostra a velocidade; a troca completa vem no fim.
+
 **Por que os papéis estão no bloco 0:** papel é parte do login e do banco. Se entrar depois, toda tabela e toda regra RLS precisa ser refeita. Entrando junto com o schema base, cada bloco seguinte já nasce sabendo quem pode o quê.
 
 **Por que os plugins são o bloco 10:** um plugin só é útil se puder mexer em pedidos, produtos, impressoras e IA, e essas partes só existem depois dos blocos 4 e 7. A API de plugins também precisa ficar estável (mudar depois quebra o plugin de cada usuário), então ela entra quando o resto já se firmou. Desde o bloco 0 o código já separa as funções em módulos com interfaces claras, o que deixa o encaixe dos plugins simples.
 
 ## 10. Riscos e perguntas em aberto
 
+0. **Motor de fatiamento próprio:** risco de qualidade (peça que falha) e de prazo. Mitigação: banco de testes com peças de referência, comparação automática com o Orca e troca só quando empata ou ganha.
 1. **Protocolo LAN da Kobra 4 Combo:** só se confirma testando na sua impressora. É o risco número 1, por isso é a primeira tarefa do bloco 2.
 2. **Aprovação nas APIs:** Shopee e TikTok exigem cadastro e aprovação do app. Vale pedir cedo, porque a aprovação demora.
 3. **CNPJ/NF-e:** define se a emissão de nota entra já ou fica para o bloco 9.
