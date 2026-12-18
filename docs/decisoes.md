@@ -1,0 +1,44 @@
+# Decisões
+
+Registro curto das decisões do projeto: o que foi decidido, por quê e o que fica de fora.
+A mais nova fica embaixo. Para mudar uma decisão, escreva uma nova que substitui a antiga.
+
+## D1 — Monorepo com Cargo workspace e pnpm (2026-12-18)
+- **Decisão:** um repositório só. Rust em `crates/*` e `apps/desktop/src-tauri` (workspace Cargo), JavaScript em `apps/*` e `packages/*` (workspace pnpm).
+- **Por quê:** app, agente, MCP e web dividem tipos e regras. Um repositório deixa uma mudança atravessar tudo num commit só e o CI testa o conjunto.
+- **Versão:** a versão do app mora só em `Cargo.toml` (`workspace.package.version`). O Tauri lê de lá.
+
+## D2 — Nome do produto em dois arquivos, conferido por teste (2026-12-18)
+- **Decisão:** o nome mora em `crates/core/src/product.rs` e `apps/desktop/src/config/product.ts`. O `tauri.conf.json` precisa repetir (o sistema lê na hora de empacotar), então um teste em Rust e outro em TypeScript falham se os três divergirem.
+
+## D3 — Distribuição sem conta paga (2026-12-18)
+- **Decisão:** macOS com `.dmg` universal e assinatura ad-hoc; Windows com instalador NSIS sem assinatura. Substitui a linha "assinado e notarizado" do plano, que fica para quando o app der retorno.
+- **Por quê:** a conta Apple custa US$ 99/ano e o certificado do Windows também é pago. A assinatura ad-hoc é grátis e basta para o app abrir em Apple Silicon.
+- **Custo:** na primeira abertura o usuário passa por "Abrir Mesmo Assim" (Mac) ou "Executar assim mesmo" (Windows). O passo a passo está em `docs/instalar.md`.
+
+## D4 — Só NSIS no Windows, sem MSI (2026-12-18)
+- **Decisão:** gerar só o instalador NSIS (`.exe`).
+- **Por quê:** instala por usuário, sem pedir administrador, e é o formato que o updater usa no Windows. MSI só faz sentido para empresas que distribuem por política de TI; entra se alguém pedir.
+
+## D5 — Updater com chave própria (minisign) (2026-12-18)
+- **Decisão:** o Tauri Updater confere cada atualização com uma chave nossa. A pública está no `tauri.conf.json`; a privada fica só no Mac do Gustavo (com cópia de segurança) e no segredo `TAURI_SIGNING_PRIVATE_KEY` do GitHub.
+- **Por quê:** sem a assinatura, qualquer um que interceptasse o download poderia trocar o app. A chave é grátis e não depende da Apple.
+- **Atenção:** perder a chave privada significa que os apps instalados não aceitam mais atualizações. Guarde a cópia.
+- **Onde busca:** `https://github.com/gustavofvs/brixell-slicer/releases/latest/download/latest.json`. Só funciona com o repositório público (ver pendência P1).
+
+## D6 — CI em macOS e Windows em todo push e pull request (2026-12-18)
+- **Decisão:** cada push na `main` roda lint, tipos, testes (front e Rust) e gera o app nos dois sistemas. O build fica disponível como artefato por 7 dias para testar no Mac.
+- **Por quê:** o código é escrito na nuvem e o Mac é só para testes. O CI é quem garante que compila nos dois sistemas antes de alguém instalar.
+
+## D7 — Trabalho direto na `main` (2026-12-18)
+- **Decisão:** a pedido do Gustavo, commits pequenos direto na `main`, sem branch nem pull request. Autor: Gustavo; Claude como coautor.
+- **Por quê:** evita abrir PR para cada mudança básica. O CI continua rodando em cada push, então um commit quebrado aparece na hora.
+- Substitui a regra "branches `bloco-N/...` e PR para tudo" do `AGENTS.md`.
+
+## D8 — Papéis no bloco 0, plugins no bloco 10 (2026-12-18)
+- **Papéis (admin, suporte, usuário):** entram com o login e o schema base, porque mudar depois obrigaria refazer as regras de acesso de todas as tabelas. Detalhes no plano, §4.11.
+- **Plugins por conta:** entram depois dos blocos 4 e 7, quando existe o que o plugin usar (pedidos, produtos, impressoras, IA) e a API pode ficar estável. Rodam em WebAssembly isolado, com permissões aceitas na instalação. Detalhes no plano, §4.12.
+
+## Pendências
+- **P1 — Repositório público?** O app instalado não consegue baixar atualizações de releases de um repositório privado. Opções: deixar o repositório público (o código já é AGPL) ou hospedar as releases em outro lugar. Decidir antes da primeira versão para outras pessoas.
+- **P2 — Nuvem (Supabase, login, schema):** parte do bloco 0 adiada enquanto não usamos serviços externos.
