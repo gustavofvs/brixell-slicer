@@ -2,11 +2,11 @@
 //! `workspace.rs` and the crates.
 
 use crate::workspace::{
-    AppError, ModelInfo, OpenedProject, PrinterSetup, ProjectObject, SliceRequest, SliceResult,
-    Workspace, pack_toolpaths,
+    AppError, ModelInfo, OpenedProject, PrinterSetup, ProfileDetail, ProjectObject, SliceRequest,
+    SliceResult, Workspace, pack_toolpaths,
 };
 use brixell_core::engine::{CancelToken, SliceError, SlicerEngine};
-use brixell_core::profiles::{MachineInfo, ProfileLibrary};
+use brixell_core::profiles::{MachineInfo, ProfileKind, ProfileLibrary};
 use brixell_engine::{BrixellEngine, ENGINE_ID};
 use brixell_mesh::Primitive;
 use brixell_orca_bridge::{OrcaEngine, find_installations};
@@ -33,8 +33,16 @@ impl AppState {
             .ok()
             .and_then(|dir| ProfileLibrary::load_dir(&dir).ok())
             .unwrap_or_default();
+        let mut workspace = Workspace::new(library);
+        if let Ok(dir) = app.path().app_config_dir() {
+            let (loaded, errors) = workspace.with_user_profiles(dir.join("profiles"));
+            for e in errors {
+                eprintln!("skipped user profile: {e}");
+            }
+            workspace = loaded;
+        }
         Self {
-            workspace: Mutex::new(Workspace::new(library)),
+            workspace: Mutex::new(workspace),
             cancel: Mutex::new(None),
             gcode_lines: Mutex::new(None),
         }
@@ -53,6 +61,35 @@ pub fn get_printer_setup(
 ) -> Result<PrinterSetup, AppError> {
     let machine = machine.unwrap_or_else(|| crate::workspace::DEFAULT_MACHINE.to_owned());
     lock(&state.workspace).printer_setup(&machine)
+}
+
+#[tauri::command]
+pub fn get_profile(
+    state: State<'_, AppState>,
+    kind: ProfileKind,
+    name: String,
+) -> Result<ProfileDetail, AppError> {
+    lock(&state.workspace).profile_detail(kind, &name)
+}
+
+#[tauri::command]
+pub fn save_user_profile(
+    state: State<'_, AppState>,
+    kind: ProfileKind,
+    base: String,
+    name: String,
+    changes: serde_json::Map<String, serde_json::Value>,
+) -> Result<ProfileDetail, AppError> {
+    lock(&state.workspace).save_user_profile(kind, &base, &name, &changes)
+}
+
+#[tauri::command]
+pub fn delete_user_profile(
+    state: State<'_, AppState>,
+    kind: ProfileKind,
+    name: String,
+) -> Result<(), AppError> {
+    lock(&state.workspace).delete_user_profile(kind, &name)
 }
 
 #[derive(Debug, Serialize)]

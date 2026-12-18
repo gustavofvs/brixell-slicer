@@ -5,11 +5,11 @@
 //! app itself needs (bed size, layer height, filament density...) and finds
 //! which profiles belong together.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProfileKind {
     Machine,
@@ -48,6 +48,8 @@ pub struct Profile {
     pub kind: ProfileKind,
     pub path: PathBuf,
     pub values: Map<String, Value>,
+    /// Saved by the user (in the app's config folder), not shipped with the app.
+    pub user: bool,
 }
 
 impl Profile {
@@ -83,6 +85,7 @@ impl Profile {
             kind,
             path: path.to_owned(),
             values,
+            user: false,
         }))
     }
 
@@ -115,6 +118,14 @@ impl Profile {
         let list = self.compatible_printers();
         list.is_empty() || list.contains(&machine)
     }
+
+    /// The bundled profile a user profile was made from (`brixell_base`).
+    pub fn base(&self) -> Option<&str> {
+        self.values
+            .get(crate::user_profiles::BASE_KEY)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    }
 }
 
 /// Facts about a printer that the 3D view, the bed check and the cost need.
@@ -130,6 +141,8 @@ pub struct MachineInfo {
     pub nozzle_diameter: f64,
     /// Feeds several filaments through one nozzle (Anycubic ACE, Bambu AMS).
     pub multi_material: bool,
+    /// One the user saved.
+    pub user: bool,
 }
 
 impl MachineInfo {
@@ -172,6 +185,7 @@ impl MachineInfo {
                 .get_f64("nozzle_diameter")
                 .ok_or_else(|| invalid("missing nozzle_diameter"))?,
             multi_material: p.get_str("single_extruder_multi_material") == Some("1"),
+            user: p.user,
         })
     }
 }
@@ -191,6 +205,8 @@ pub struct FilamentInfo {
     pub cost_per_kg: f64,
     pub nozzle_temp: f64,
     pub bed_temp: f64,
+    /// One the user saved.
+    pub user: bool,
 }
 
 impl FilamentInfo {
@@ -204,6 +220,7 @@ impl FilamentInfo {
             cost_per_kg: p.get_f64("filament_cost").unwrap_or(0.0),
             nozzle_temp: p.get_f64("nozzle_temperature").unwrap_or(0.0),
             bed_temp: p.get_f64("hot_plate_temp").unwrap_or(0.0),
+            user: p.user,
         }
     }
 }
@@ -262,11 +279,86 @@ impl ProfileLibrary {
             .ok_or_else(|| ProfileError::NotFound(name.to_owned()))
     }
 
-    /// Process or filament profiles made for `machine`.
+    /// Process or filament profiles made for `machine`. A printer the user
+    /// saved also gets the ones made for the printer it was copied from.
     pub fn compatible(&self, kind: ProfileKind, machine: &str) -> impl Iterator<Item = &Profile> {
+        let base = self
+            .get(ProfileKind::Machine, machine)
+            .ok()
+            .and_then(Profile::base)
+            .map(str::to_owned);
         let machine = machine.to_owned();
-        self.of_kind(kind)
-            .filter(move |p| p.is_compatible_with(&machine))
+        self.of_kind(kind).filter(move |p| {
+            p.is_compatible_with(&machine)
+                || base.as_deref().is_some_and(|b| p.is_compatible_with(b))
+        })
+    }
+
+    /// Adds the user's profiles from `dir` (made by `user_profiles::save`).
+    /// A broken file is skipped and reported, so one bad file can't hide the
+    /// rest or the bundled ones.
+    pub fn load_user_dir(&mut self, dir: &Path) -> Vec<ProfileError> {
+        let mut found = Self::default();
+        let mut errors = Vec::new();
+        if dir.is_dir() {
+            found.load_lenient(dir, &mut errors);
+        }
+        for mut p in found.profiles {
+            p.user = true;
+            if self.get(p.kind, &p.name).is_ok_and(|q| !q.user) {
+                errors.push(ProfileError::Invalid {
+                    path: p.path.clone(),
+                    reason: "uses the name of a bundled profile".to_owned(),
+                });
+                continue;
+            }
+            self.insert(p);
+        }
+        errors
+    }
+
+    fn load_lenient(&mut self, dir: &Path, errors: &mut Vec<ProfileError>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for path in entries.flatten().map(|e| e.path()) {
+            if path.is_dir() {
+                self.load_lenient(&path, errors);
+            } else if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+            {
+                let parsed = std::fs::read_to_string(&path)
+                    .map_err(|source| ProfileError::Io {
+                        path: path.clone(),
+                        source,
+                    })
+                    .and_then(|text| Profile::from_json(&path, &text));
+                match parsed {
+                    Ok(Some(p)) => self.profiles.push(p),
+                    Ok(None) => {}
+                    Err(e) => errors.push(e),
+                }
+            }
+        }
+    }
+
+    /// Adds a profile, replacing one of the same kind and name.
+    pub fn insert(&mut self, profile: Profile) {
+        self.profiles
+            .retain(|p| !(p.kind == profile.kind && p.name == profile.name));
+        let at = self.profiles.partition_point(|p| p.name < profile.name);
+        self.profiles.insert(at, profile);
+    }
+
+    /// Takes a user profile out (bundled ones can't be removed).
+    pub fn remove_user(&mut self, kind: ProfileKind, name: &str) -> Result<Profile, ProfileError> {
+        let at = self
+            .profiles
+            .iter()
+            .position(|p| p.kind == kind && p.name == name && p.user)
+            .ok_or_else(|| ProfileError::NotFound(name.to_owned()))?;
+        Ok(self.profiles.remove(at))
     }
 }
 

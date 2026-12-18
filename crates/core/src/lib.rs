@@ -6,3 +6,4 @@ pub mod gcode;
 pub mod product;
 pub mod profiles;
 pub mod settings;
+pub mod user_profiles;

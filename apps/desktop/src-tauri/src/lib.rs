@@ -44,6 +44,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             commands::get_printer_setup,
+            commands::get_profile,
+            commands::save_user_profile,
+            commands::delete_user_profile,
             commands::open_models,
             commands::get_mesh,
             commands::remove_model,

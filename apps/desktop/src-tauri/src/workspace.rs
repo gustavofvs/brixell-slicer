@@ -8,10 +8,24 @@ use brixell_core::profiles::{
     FilamentInfo, MachineInfo, ProfileError, ProfileKind, ProfileLibrary,
 };
 use brixell_core::settings::{self, Overrides, SettingDef, SettingValue, Strength};
+use brixell_core::user_profiles::{self, ProfileField};
 use brixell_mesh::{Mesh, MeshReport, Primitive, Transform, WriteItem};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+
+/// OrcaSlicer refuses a process or filament whose `compatible_printers` does
+/// not name the printer. The user's own printers are not in the bundled
+/// lists, so the copy handed to the engine names it.
+fn allow_printer(values: &mut Map<String, Value>, machine: &str) {
+    if let Some(Value::Array(list)) = values.get_mut("compatible_printers")
+        && !list.is_empty()
+        && !list.iter().any(|v| v.as_str() == Some(machine))
+    {
+        list.push(Value::String(machine.to_owned()));
+    }
+}
 
 /// Error sent to the interface: a stable code for the translated message,
 /// plus technical detail for the log.
@@ -63,6 +77,21 @@ pub struct ProcessInfo {
     pub layer_height: f64,
     /// Current values of every setting in this preset, for the settings panel.
     pub values: BTreeMap<String, SettingValue>,
+    /// One the user saved.
+    pub user: bool,
+}
+
+/// A profile as the profile editor shows it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileDetail {
+    pub name: String,
+    pub kind: ProfileKind,
+    pub user: bool,
+    /// The bundled profile a user profile was copied from.
+    pub base: Option<String>,
+    pub values: Map<String, Value>,
+    pub fields: Vec<ProfileField>,
 }
 
 /// What the interface needs to draw the bed and fill the pickers.
@@ -154,6 +183,8 @@ const DEFAULT_FILAMENT: &str = "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle";
 #[derive(Debug, Default)]
 pub struct Workspace {
     library: ProfileLibrary,
+    /// Where the user's own profiles are saved (None in tests that don't save).
+    user_dir: Option<PathBuf>,
     models: HashMap<u32, Model>,
     next_id: u32,
     last_gcode: Option<PathBuf>,
@@ -170,6 +201,92 @@ impl Workspace {
         }
     }
 
+    /// Adds the user's saved profiles and remembers where to save new ones.
+    /// Returns the files that could not be read.
+    pub fn with_user_profiles(mut self, dir: PathBuf) -> (Self, Vec<ProfileError>) {
+        let errors = self.library.load_user_dir(&dir);
+        self.user_dir = Some(dir);
+        (self, errors)
+    }
+
+    pub fn profile_detail(&self, kind: ProfileKind, name: &str) -> Result<ProfileDetail, AppError> {
+        let p = self.library.get(kind, name)?;
+        Ok(ProfileDetail {
+            name: p.name.clone(),
+            kind,
+            user: p.user,
+            base: p.base().map(str::to_owned),
+            values: user_profiles::read_fields(p),
+            fields: user_profiles::fields_for(kind).copied().collect(),
+        })
+    }
+
+    /// Saves `base` with the user's changes as the user profile `name`.
+    /// Saving under the name of one's own profile updates it; a bundled
+    /// profile's name is refused. For a process, `changes` are the settings
+    /// panel's values (as in a slice request).
+    pub fn save_user_profile(
+        &mut self,
+        kind: ProfileKind,
+        base: &str,
+        name: &str,
+        changes: &Map<String, Value>,
+    ) -> Result<ProfileDetail, AppError> {
+        let dir = self
+            .user_dir
+            .clone()
+            .ok_or_else(|| AppError::new("profileSave", "no folder for user profiles"))?;
+        let name = user_profiles::check_name(name).map_err(|e| AppError::new("profileName", e))?;
+        if self.library.get(kind, name).is_ok_and(|p| !p.user) {
+            return Err(AppError::new("profileNameTaken", name));
+        }
+        let base = self.library.get(kind, base)?.clone();
+        let values = match kind {
+            ProfileKind::Process => {
+                let overrides: Overrides = serde_json::from_value(Value::Object(changes.clone()))
+                    .map_err(|e| AppError::new("invalidSetting", e))?;
+                settings::apply(&base, &overrides)
+                    .map_err(|e| AppError::new("invalidSetting", e))?
+            }
+            _ => {
+                let mut values = base.values.clone();
+                user_profiles::apply_fields(&mut values, kind, changes)
+                    .map_err(|e| AppError::new("invalidSetting", e))?;
+                values
+            }
+        };
+        if kind == ProfileKind::Machine {
+            // Refuse what the bed view could not draw.
+            let probe = brixell_core::profiles::Profile {
+                values: values.clone(),
+                ..base.clone()
+            };
+            MachineInfo::from_profile(&probe)?;
+        }
+        let values = user_profiles::finish(&base, name, values);
+        let saved =
+            user_profiles::save(&dir, kind, values).map_err(|e| AppError::new("profileSave", e))?;
+        self.library.insert(saved);
+        self.profile_detail(kind, name)
+    }
+
+    /// Deletes one of the user's profiles and its file.
+    pub fn delete_user_profile(&mut self, kind: ProfileKind, name: &str) -> Result<(), AppError> {
+        let removed = self.library.remove_user(kind, name)?;
+        match std::fs::remove_file(&removed.path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                // Keep the app and the disk in step.
+                let path = removed.path.clone();
+                self.library.insert(removed);
+                Err(AppError::new(
+                    "profileDelete",
+                    format!("{}: {e}", path.display()),
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn printer_setup(&self, machine: &str) -> Result<PrinterSetup, AppError> {
         let machine_profile = self.library.get(ProfileKind::Machine, machine)?;
         let processes = self
@@ -182,6 +299,7 @@ impl Workspace {
                     .iter()
                     .filter_map(|d| Some((d.id.to_owned(), d.read(p)?)))
                     .collect(),
+                user: p.user,
             })
             .collect::<Vec<_>>();
         let filaments: Vec<FilamentInfo> = self
@@ -481,8 +599,9 @@ impl Workspace {
         let machine_profile = self.library.get(ProfileKind::Machine, &req.machine)?;
         let machine = MachineInfo::from_profile(machine_profile)?;
         let process = self.library.get(ProfileKind::Process, &req.process)?;
-        let process_values = settings::apply(process, &req.overrides)
+        let mut process_values = settings::apply(process, &req.overrides)
             .map_err(|e| AppError::new("invalidSetting", e))?;
+        allow_printer(&mut process_values, &req.machine);
         if req.filaments.is_empty() {
             return Err(AppError::new("noFilament", "no filament selected"));
         }
@@ -490,11 +609,13 @@ impl Workspace {
             .filaments
             .iter()
             .map(|name| {
-                Ok(self
+                let mut values = self
                     .library
                     .get(ProfileKind::Filament, name)?
                     .values
-                    .clone())
+                    .clone();
+                allow_printer(&mut values, &req.machine);
+                Ok(values)
             })
             .collect::<Result<Vec<_>, AppError>>()?;
 
@@ -841,6 +962,131 @@ mod tests {
             &42u32.to_le_bytes()
         );
         assert_eq!(&bytes[bytes.len() - 4..], &0.5f32.to_le_bytes());
+    }
+
+    #[test]
+    fn saves_edits_and_deletes_user_profiles() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let (mut ws, errors) =
+            Workspace::new(library()).with_user_profiles(dir.path().join("profiles"));
+        assert!(errors.is_empty());
+        let changes = |v: Value| v.as_object().unwrap().clone();
+
+        // A printer with a taller frame keeps the Kobra 4's filaments and processes.
+        let saved = ws
+            .save_user_profile(
+                ProfileKind::Machine,
+                DEFAULT_MACHINE,
+                "Minha Kobra",
+                &changes(json!({"printable_height": 300})),
+            )
+            .unwrap();
+        assert!(saved.user);
+        assert_eq!(saved.base.as_deref(), Some(DEFAULT_MACHINE));
+        let setup = ws.printer_setup("Minha Kobra").unwrap();
+        assert_eq!(setup.machine.max_height, 300.0);
+        assert!(setup.machine.user);
+        assert_eq!(setup.default_filament, DEFAULT_FILAMENT);
+        assert!(ws.printers().iter().any(|p| p.name == "Minha Kobra"));
+
+        // Filament edits, then saving again under the same name updates it.
+        ws.save_user_profile(
+            ProfileKind::Filament,
+            DEFAULT_FILAMENT,
+            "Meu PLA",
+            &changes(json!({"nozzle_temperature": 210})),
+        )
+        .unwrap();
+        let again = ws
+            .save_user_profile(
+                ProfileKind::Filament,
+                "Meu PLA",
+                "Meu PLA",
+                &changes(json!({"nozzle_temperature": 215})),
+            )
+            .unwrap();
+        assert_eq!(again.values["nozzle_temperature"], json!(215.0));
+        assert_eq!(again.base.as_deref(), Some(DEFAULT_FILAMENT));
+
+        // The settings panel's values become a process preset.
+        let process = ws
+            .save_user_profile(
+                ProfileKind::Process,
+                DEFAULT_PROCESS,
+                "Minha 0.20",
+                &changes(json!({"wall_loops": 4})),
+            )
+            .unwrap();
+        assert!(process.user);
+        let setup = ws.printer_setup("Minha Kobra").unwrap();
+        let mine = setup
+            .processes
+            .iter()
+            .find(|p| p.name == "Minha 0.20")
+            .unwrap();
+        assert_eq!(mine.values["wall_loops"], SettingValue::Number(4.0));
+
+        // Orca must accept the bundled process for the user's printer.
+        let req = SliceRequest {
+            machine: "Minha Kobra".into(),
+            process: DEFAULT_PROCESS.into(),
+            overrides: Overrides::new(),
+            filaments: vec!["Meu PLA".into()],
+            objects: vec![],
+            cost: CostInputs::default(),
+        };
+        let mut values = ws
+            .library
+            .get(ProfileKind::Process, &req.process)
+            .unwrap()
+            .values
+            .clone();
+        allow_printer(&mut values, &req.machine);
+        assert!(
+            values["compatible_printers"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("Minha Kobra"))
+        );
+
+        // Reloading finds them; bundled names and bad values are refused.
+        let (reloaded, errors) =
+            Workspace::new(library()).with_user_profiles(dir.path().join("profiles"));
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(
+            reloaded
+                .profile_detail(ProfileKind::Filament, "Meu PLA")
+                .unwrap()
+                .user
+        );
+        let err = ws
+            .save_user_profile(
+                ProfileKind::Filament,
+                DEFAULT_FILAMENT,
+                DEFAULT_FILAMENT,
+                &Map::new(),
+            )
+            .unwrap_err();
+        assert_eq!(err.code, "profileNameTaken");
+        let err = ws
+            .save_user_profile(
+                ProfileKind::Filament,
+                DEFAULT_FILAMENT,
+                "Quente",
+                &changes(json!({"nozzle_temperature": 999})),
+            )
+            .unwrap_err();
+        assert_eq!(err.code, "invalidSetting");
+
+        ws.delete_user_profile(ProfileKind::Filament, "Meu PLA")
+            .unwrap();
+        assert!(ws.profile_detail(ProfileKind::Filament, "Meu PLA").is_err());
+        assert!(!dir.path().join("profiles/filament/Meu PLA.json").exists());
+        assert!(
+            ws.delete_user_profile(ProfileKind::Filament, DEFAULT_FILAMENT)
+                .is_err()
+        );
     }
 
     #[test]
