@@ -270,6 +270,27 @@ fn island_paths(
         }
     }
 
+    // Parts too thin for a wall: one line as wide as the part.
+    if let Some(t) = cfg.thin_walls {
+        for part in &island.thin {
+            for (points, mut widths) in gapfill::centerlines(part, t.min_feature, w.outer * 2.0) {
+                for v in widths.iter_mut().skip(1) {
+                    *v = v.max(t.min_bead);
+                }
+                out.push(Path {
+                    role: Role::OuterWall,
+                    width: w.outer,
+                    points,
+                    overhang: 0,
+                    widths,
+                    travel_inside: false,
+                    tool: None,
+                    object: 0,
+                });
+            }
+        }
+    }
+
     // Gaps between the walls, right after them.
     for gap in &island.gaps {
         for (points, widths) in gapfill::centerlines(gap, cfg.layer_height * 0.6, w.inner * 1.6) {
@@ -321,6 +342,7 @@ fn island_paths(
             infill::connect(lines, to_units(join), pos)
         };
         for points in paths {
+            let points = drop_tiny_steps(points);
             let inside = point_inside_travel(&island.fill_area, pos, points[0]);
             pos = *points.last().expect("paths have points");
             out.push(Path {
@@ -429,6 +451,31 @@ fn island_paths(
             iron.spacing * 1.9,
         );
     }
+}
+
+/// Steps shorter than this are merged into the next one: the printer
+/// gains nothing from them and some firmware stutters on them.
+const MIN_STEP: i64 = 50;
+
+/// Removes points closer than [`MIN_STEP`] to the previous one, keeping
+/// both ends where they are.
+fn drop_tiny_steps(points: Vec<Point>) -> Vec<Point> {
+    if points.len() < 3 {
+        return points;
+    }
+    let last = points[points.len() - 1];
+    let mut out: Vec<Point> = Vec::with_capacity(points.len());
+    for &p in &points[..points.len() - 1] {
+        match out.last() {
+            Some(&q) if geom::dist2(p, q) < MIN_STEP * MIN_STEP => {}
+            _ => out.push(p),
+        }
+    }
+    if out.len() > 1 && geom::dist2(*out.last().expect("not empty"), last) < MIN_STEP * MIN_STEP {
+        out.pop();
+    }
+    out.push(last);
+    out
 }
 
 /// A point behind the island: seams gather at the back, lined up layer to layer.
