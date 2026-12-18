@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { PRODUCT } from "./config/product";
 import { SlicerProvider } from "./features/slicer/SlicerContext";
-import { SlicerScreen } from "./features/slicer/ui/SlicerScreen";
+import { AppShell } from "./features/slicer/ui/AppShell";
 
 export function App() {
   useEffect(() => {
@@ -10,7 +10,7 @@ export function App() {
 
   return (
     <SlicerProvider>
-      <SlicerScreen />
+      <AppShell />
     </SlicerProvider>
   );
 }

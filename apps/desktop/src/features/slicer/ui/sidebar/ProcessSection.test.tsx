@@ -1,0 +1,67 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
+
+const { SlicerProvider } = await import("../../SlicerContext");
+const { ProcessSection } = await import("./ProcessSection");
+const { testSetup } = await import("../fixtures");
+const { t } = await import("../../../../i18n/pt-BR");
+const { settingTexts, strengthLabels, groupLabels } = await import("../../../../i18n/settings.pt-BR");
+
+function renderPanel() {
+  return render(
+    <SlicerProvider setup={testSetup} initialView="prepare">
+      <ProcessSection />
+    </SlicerProvider>,
+  );
+}
+
+describe("ProcessSection", () => {
+  it("simple mode has choices only, no number boxes", () => {
+    renderPanel();
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.getByRole("radio", { name: new RegExp(t.simple.qualityLevels.standard!.label) })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("radio", { name: new RegExp(strengthLabels.standard.label) })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("shows the strength title once", () => {
+    renderPanel();
+    expect(screen.getAllByText(t.simple.strength)).toHaveLength(1);
+  });
+
+  it("a strength choice changes the numbers seen in advanced mode", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole("radio", { name: new RegExp(strengthLabels.strong.label) }));
+    await user.click(screen.getByRole("button", { name: t.sidebar.advanced }));
+    await user.click(screen.getByRole("tab", { name: groupLabels.strength }));
+    expect(screen.getByRole("textbox", { name: settingTexts.wall_loops!.label })).toHaveValue("4");
+    expect(screen.getAllByText(t.sidebar.modified).length).toBeGreaterThan(0);
+  });
+
+  it("advanced mode explains each setting and resets a change", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole("button", { name: t.sidebar.advanced }));
+    await user.click(screen.getByRole("tab", { name: groupLabels.strength }));
+    expect(screen.getByText(settingTexts.wall_loops!.what)).toBeInTheDocument();
+    const walls = screen.getByRole("textbox", { name: settingTexts.wall_loops!.label });
+    await user.clear(walls);
+    await user.type(walls, "5{Enter}");
+    await user.click(screen.getByRole("button", { name: `${t.sidebar.reset}: ${settingTexts.wall_loops!.label}` }));
+    expect(screen.getByRole("textbox", { name: settingTexts.wall_loops!.label })).toHaveValue("2");
+  });
+
+  it("a support choice reads back as picked", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    const none = screen.getByRole("radio", { name: new RegExp(t.simple.supportOptions.none!.label) });
+    await user.click(none);
+    expect(none).toHaveAttribute("aria-checked", "true");
+  });
+});

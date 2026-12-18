@@ -1,70 +1,168 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. Neutral surfaces with a single accent, light and dark,
- * system fonts only (the app must look right offline on macOS and Windows).
+ * Brixell look: deep ink surfaces, glassy panels over the 3D view, one violet
+ * accent and a mint "ready" color. System fonts only (offline on macOS and
+ * Windows). Dark first, because the 3D view reads best on dark; a light
+ * variant keeps the same structure.
  */
 @theme {
   --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 
-  --color-surface: oklch(0.985 0.002 250);
-  --color-surface-raised: oklch(1 0 0);
-  --color-surface-sunken: oklch(0.94 0.004 250);
-  --color-border: oklch(0.9 0.005 250);
-  --color-fg: oklch(0.22 0.01 250);
-  --color-muted: oklch(0.5 0.012 250);
-  --color-accent: oklch(0.62 0.17 45);
+  --color-ink: oklch(0.15 0.022 275);
+  --color-surface: oklch(0.185 0.024 275);
+  --color-surface-raised: oklch(0.225 0.026 275);
+  --color-surface-sunken: oklch(0.13 0.02 275);
+  --color-border: oklch(0.3 0.025 275);
+  --color-fg: oklch(0.96 0.006 275);
+  --color-muted: oklch(0.7 0.02 275);
+  --color-faint: oklch(0.52 0.02 275);
+  --color-accent: oklch(0.7 0.19 292);
+  --color-accent-strong: oklch(0.62 0.22 292);
   --color-accent-fg: oklch(0.99 0 0);
+  --color-mint: oklch(0.84 0.13 168);
+  --color-warn: oklch(0.82 0.15 80);
+  --color-danger: oklch(0.7 0.19 22);
+
+  --radius-panel: 14px;
+
+  --animate-blink: blink 5s infinite;
+  --animate-bob: bob 3.2s ease-in-out infinite;
+  @keyframes blink {
+    0%, 92%, 100% { transform: scaleY(1); }
+    95% { transform: scaleY(0.1); }
+  }
+  @keyframes bob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-4px); }
+  }
 }
 
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
   :root {
-    --color-surface: oklch(0.18 0.006 250);
-    --color-surface-raised: oklch(0.22 0.007 250);
-    --color-surface-sunken: oklch(0.15 0.006 250);
-    --color-border: oklch(0.3 0.008 250);
-    --color-fg: oklch(0.95 0.004 250);
-    --color-muted: oklch(0.7 0.01 250);
-    --color-accent: oklch(0.72 0.16 50);
-    --color-accent-fg: oklch(0.18 0.01 50);
+    --color-ink: oklch(0.95 0.008 275);
+    --color-surface: oklch(0.975 0.006 275);
+    --color-surface-raised: oklch(1 0 0);
+    --color-surface-sunken: oklch(0.93 0.01 275);
+    --color-border: oklch(0.88 0.012 275);
+    --color-fg: oklch(0.2 0.02 275);
+    --color-muted: oklch(0.46 0.02 275);
+    --color-faint: oklch(0.6 0.02 275);
+    --color-accent: oklch(0.56 0.22 292);
+    --color-accent-strong: oklch(0.5 0.23 292);
+    --color-mint: oklch(0.6 0.13 168);
   }
 }
 
 @layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+  }
+
   html {
-    background: var(--color-surface);
+    background: var(--color-ink);
     color: var(--color-fg);
     font-family: var(--font-sans);
+    font-size: 13px;
     -webkit-font-smoothing: antialiased;
-    /* Desktop app: no rubber-band scroll, no text selection on chrome by accident. */
     overscroll-behavior: none;
+    /* A desktop app: nothing gets selected by a stray drag. */
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+
+  input,
+  textarea,
+  .selectable {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  button,
+  select,
+  summary,
+  [role="tab"] {
+    cursor: default;
+  }
+
+  img,
+  svg {
+    -webkit-user-drag: none;
   }
 
   :focus-visible {
     outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
+    outline-offset: 1px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in oklch, var(--color-fg) 18%, transparent);
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
   }
 }
 
 @layer components {
+  .panel {
+    @apply rounded-(--radius-panel) border border-border bg-surface;
+  }
+
+  .glass {
+    @apply border border-white/10 bg-surface/80 shadow-lg shadow-black/30 backdrop-blur-xl;
+  }
+
+  .section-title {
+    @apply text-[11px] font-semibold tracking-[0.08em] text-faint uppercase;
+  }
+
+  .btn {
+    @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-raised px-3 text-[13px] font-medium
+      transition-[background-color,transform,border-color] duration-150 ease-out
+      hover:border-faint/60 hover:bg-surface-sunken active:scale-[0.97]
+      disabled:pointer-events-none disabled:opacity-45;
+  }
+
+  .btn-primary {
+    @apply border-transparent bg-accent text-accent-fg shadow-[0_0_0_1px_oklch(1_0_0/0.08)_inset,0_6px_20px_-6px_var(--color-accent)] hover:border-transparent hover:bg-accent-strong;
+  }
+
+  .btn-ghost {
+    @apply border-transparent bg-transparent hover:bg-white/6;
+  }
+
+  .field {
+    @apply h-8 rounded-lg border border-border bg-surface-sunken px-2.5 text-[13px] text-fg outline-none focus:border-accent;
+  }
+
   .card {
-    @apply rounded-xl border border-border bg-surface-raised p-5;
+    @apply rounded-(--radius-panel) border border-border bg-surface-raised p-5;
   }
 
   .card-title {
     @apply mb-3 text-sm font-medium text-muted;
   }
 
-  .btn {
-    @apply inline-flex h-8 items-center rounded-md border border-border bg-surface-raised px-3 text-sm font-medium
-      transition-[background-color,transform] duration-150 ease-out
-      hover:bg-surface-sunken active:scale-[0.97]
-      disabled:pointer-events-none disabled:opacity-50;
+  .kbd {
+    @apply rounded border border-border bg-surface-sunken px-1 font-mono text-[10px] text-muted;
   }
 
-  .btn-primary {
-    @apply border-transparent bg-accent text-accent-fg hover:bg-accent/90;
+  /* Gradient stage behind the transparent 3D canvas. */
+  .stage {
+    background:
+      radial-gradient(1200px 600px at 70% -10%, oklch(0.42 0.16 292 / 0.35), transparent 60%),
+      radial-gradient(900px 500px at 10% 110%, oklch(0.55 0.12 168 / 0.18), transparent 60%),
+      linear-gradient(180deg, oklch(0.2 0.03 275), oklch(0.12 0.02 275));
   }
 }
 
@@ -72,6 +170,7 @@
   *,
   *::before,
   *::after {
+    animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
 }

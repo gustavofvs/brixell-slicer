@@ -15,9 +15,12 @@
         "title": "Brixell Slicer",
         "width": 1280,
         "height": 800,
-        "minWidth": 960,
-        "minHeight": 600,
-        "center": true
+        "minWidth": 1100,
+        "minHeight": 700,
+        "center": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "backgroundColor": "#121320"
       }
     ],
     "security": {

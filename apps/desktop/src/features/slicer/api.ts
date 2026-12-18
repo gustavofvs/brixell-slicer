@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppError,
   LayerPaths,
+  MachineInfo,
+  ModelInfo,
+  PrimitiveKind,
   OpenResult,
   PrinterSetup,
   SlicerInstall,
@@ -14,6 +17,10 @@ export const api = {
   openModels: (paths: string[]) => invoke<OpenResult>("open_models", { paths }),
   mesh: async (id: number) => decodeMesh(await invoke<ArrayBuffer>("get_mesh", { id })),
   removeModel: (id: number) => invoke<void>("remove_model", { id }),
+  addPrimitive: (kind: PrimitiveKind, size: number) => invoke<ModelInfo>("add_primitive", { kind, size }),
+  duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
+  listPrinters: () => invoke<MachineInfo[]>("list_printers"),
+  saveGcode: (dest: string) => invoke<void>("save_gcode", { dest }),
   findSlicers: (customPath?: string | null) => invoke<SlicerInstall[]>("find_slicers", { customPath }),
   slice: (request: SliceRequest, slicerPath?: string | null) =>
     invoke<SliceResult>("slice", { args: { request, slicerPath } }),

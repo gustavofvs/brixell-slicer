@@ -1,8 +1,9 @@
-import { open } from "@tauri-apps/plugin-dialog";
-import { createContext, use, useCallback, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { createContext, use, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { forgetFile, loadRecent, rememberFiles, type RecentFile } from "../../lib/recent";
 import { inDesktopApp } from "../../lib/tauri";
 import { api, asAppError } from "./api";
-import { findFreeSpot, footprint, orientMatrix, placementMatrix, type Placement } from "./geometry";
+import { arrange, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
 import { meshCache } from "./meshCache";
 import {
   changedOverrides,
@@ -14,10 +15,12 @@ import {
   type PlateObject,
   type SlicerState,
 } from "./state";
-import type { AppError, CostInputs, ModelInfo, PrinterSetup } from "./types";
+import type { AppError, CostInputs, MachineInfo, ModelInfo, PrimitiveKind, PrinterSetup } from "./types";
+import type { Vector3 } from "three";
 
 const COST_KEY = "brixell.cost";
 const SLICER_PATH_KEY = "brixell.slicerPath";
+const PRINTER_KEY = "brixell.printer";
 
 function loadCost(): CostInputs {
   try {
@@ -37,20 +40,31 @@ export function setSlicerPath(path: string | null) {
   else localStorage.removeItem(SLICER_PATH_KEY);
 }
 
-interface Actions {
+const MODEL_FILTER = [{ name: "STL, 3MF", extensions: ["stl", "3mf", "STL", "3MF"] }];
+
+export interface Actions {
   openFiles: (paths?: string[]) => Promise<void>;
+  addPrimitive: (kind: PrimitiveKind) => Promise<void>;
   place: (id: number, placement: Placement) => void;
+  layOnFace: (id: number, localNormal: Vector3) => void;
+  arrangeAll: () => void;
   duplicate: (id: number) => Promise<void>;
   remove: (id: number) => void;
+  clearPlate: () => void;
   slice: () => Promise<void>;
   cancelSlice: () => void;
+  saveGcode: () => Promise<boolean>;
   setCost: (cost: CostInputs) => void;
+  choosePrinter: (name: string) => Promise<void>;
+  forgetRecent: (path: string) => void;
 }
 
 interface ContextValue {
   state: SlicerState;
   dispatch: (action: Action) => void;
   actions: Actions;
+  printers: MachineInfo[];
+  recent: RecentFile[];
   setupError: AppError | null;
   openErrors: { path: string; error: AppError }[];
   dismissOpenErrors: () => void;
@@ -64,16 +78,24 @@ export function useSlicer(): ContextValue {
   return ctx;
 }
 
-/** `setup` is only for tests and previews; the app loads it from Rust. */
-export function SlicerProvider({ children, setup }: { children: ReactNode; setup?: PrinterSetup }) {
+interface ProviderProps {
+  children: ReactNode;
+  /** Only for tests and previews; the app loads it from Rust. */
+  setup?: PrinterSetup;
+  /** Start on another screen than home (tests). */
+  initialView?: SlicerState["view"];
+}
+
+export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
   const [state, dispatch] = useReducer(reducer, setup, (preloaded) => {
-    const start = initialState(loadCost());
-    return preloaded ? reducer(start, { type: "setupLoaded", setup: preloaded }) : start;
+    let start = initialState(loadCost());
+    if (preloaded) start = reducer(start, { type: "setupLoaded", setup: preloaded });
+    return initialView ? { ...start, view: initialView } : start;
   });
-  const [errors, setErrors] = useReducer(
-    (_: { setup: AppError | null; open: ContextValue["openErrors"] }, next: { setup: AppError | null; open: ContextValue["openErrors"] }) => next,
-    { setup: null, open: [] },
-  );
+  const [setupError, setSetupError] = useState<AppError | null>(null);
+  const [openErrors, setOpenErrors] = useState<ContextValue["openErrors"]>([]);
+  const [printers, setPrinters] = useState<MachineInfo[]>(setup ? [setup.machine] : []);
+  const [recent, setRecent] = useState(loadRecent);
   // Latest state for async callbacks without re-creating them.
   const stateRef = useRef(state);
   useEffect(() => {
@@ -82,10 +104,16 @@ export function SlicerProvider({ children, setup }: { children: ReactNode; setup
 
   useEffect(() => {
     if (!inDesktopApp()) return;
+    const saved = localStorage.getItem(PRINTER_KEY) ?? undefined;
     api
-      .printerSetup()
-      .then((setup) => dispatch({ type: "setupLoaded", setup }))
-      .catch((err) => setErrors({ setup: asAppError(err), open: [] }));
+      .printerSetup(saved)
+      .catch(() => api.printerSetup())
+      .then((s) => dispatch({ type: "setupLoaded", setup: s }))
+      .catch((err) => setSetupError(asAppError(err)));
+    api
+      .listPrinters()
+      .then(setPrinters)
+      .catch(() => setPrinters([]));
   }, []);
 
   const addModels = useCallback(async (models: ModelInfo[], filament = 1) => {
@@ -105,28 +133,39 @@ export function SlicerProvider({ children, setup }: { children: ReactNode; setup
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
       const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
       taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
-      added.push({ ...model, filament, placement: { ...base, ...spot }, footprint: fp });
+      added.push({ ...model, filament, placement: { ...base, ...spot }, footprint: fp, addedAt: performance.now() });
     }
-    dispatch({ type: "objectsAdded", objects: added });
+    if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
   }, []);
 
   const openFiles = useCallback(
     async (paths?: string[]) => {
       let files = paths;
       if (!files) {
-        const picked = await open({
-          multiple: true,
-          filters: [{ name: "STL, 3MF", extensions: ["stl", "3mf", "STL", "3MF"] }],
-        });
+        const picked = await open({ multiple: true, filters: MODEL_FILTER });
         if (!picked) return;
         files = Array.isArray(picked) ? picked : [picked];
       }
       try {
         const result = await api.openModels(files);
-        setErrors({ setup: null, open: result.errors });
+        setOpenErrors(result.errors);
+        const failed = new Set(result.errors.map((e) => e.path));
+        const opened = files.filter((f) => !failed.has(f));
+        if (opened.length > 0) setRecent(rememberFiles(opened));
         await addModels(result.models);
       } catch (err) {
-        setErrors({ setup: null, open: files.map((path) => ({ path, error: asAppError(err) })) });
+        setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
+      }
+    },
+    [addModels],
+  );
+
+  const addPrimitive = useCallback(
+    async (kind: PrimitiveKind) => {
+      try {
+        await addModels([await api.addPrimitive(kind, 20)]);
+      } catch (err) {
+        setOpenErrors([{ path: kind, error: asAppError(err) }]);
       }
     },
     [addModels],
@@ -144,15 +183,32 @@ export function SlicerProvider({ children, setup }: { children: ReactNode; setup
     dispatch({ type: "place", id, placement, footprint: fp });
   }, []);
 
+  const layFace = useCallback(
+    (id: number, localNormal: Vector3) => {
+      const object = stateRef.current.objects.find((o) => o.id === id);
+      if (!object) return;
+      place(id, { ...object.placement, rotation: layOnFace(object.placement.rotation, localNormal) });
+    },
+    [place],
+  );
+
+  const arrangeAll = useCallback(() => {
+    const s = stateRef.current;
+    if (!s.setup) return;
+    const places = arrange(s.objects, s.setup.machine.bedSize).map(({ id, placement }) => ({
+      id,
+      placement,
+      footprint: s.objects.find((o) => o.id === id)!.footprint,
+    }));
+    dispatch({ type: "placeMany", places });
+  }, []);
+
   const duplicate = useCallback(
     async (id: number) => {
       const object = stateRef.current.objects.find((o) => o.id === id);
       if (!object) return;
-      const result = await api.openModels([object.source]);
-      // A 3MF may hold several objects; keep the one with the same name.
-      const copy = result.models.find((m) => m.name === object.name) ?? result.models[0];
-      for (const extra of result.models) if (extra !== copy) void api.removeModel(extra.id);
-      if (copy) await addModels([copy], object.filament);
+      const copy = await api.duplicateModel(id);
+      await addModels([copy], object.filament);
     },
     [addModels],
   );
@@ -163,11 +219,15 @@ export function SlicerProvider({ children, setup }: { children: ReactNode; setup
     void api.removeModel(id);
   }, []);
 
+  const clearPlate = useCallback(() => {
+    for (const o of stateRef.current.objects) remove(o.id);
+  }, [remove]);
+
   const slice = useCallback(async () => {
     const s = stateRef.current;
-    if (!s.setup || s.objects.length === 0) return;
+    if (!s.setup || s.objects.length === 0 || s.slice.status === "slicing") return;
     const slots = usedSlotCount(s.objects);
-    dispatch({ type: "sliceStarted" });
+    dispatch({ type: "sliceStarted", at: performance.now() });
     try {
       const result = await api.slice(
         {
@@ -194,21 +254,65 @@ export function SlicerProvider({ children, setup }: { children: ReactNode; setup
 
   const cancelSlice = useCallback(() => void api.cancelSlice(), []);
 
+  const saveGcode = useCallback(async () => {
+    const s = stateRef.current;
+    const first = s.objects[0]?.name.replace(/\.(stl|3mf)$/i, "") ?? "placa";
+    const dest = await save({ defaultPath: `${first}.gcode`, filters: [{ name: "G-code", extensions: ["gcode"] }] });
+    if (!dest) return false;
+    await api.saveGcode(dest);
+    return true;
+  }, []);
+
   const setCost = useCallback((cost: CostInputs) => {
     localStorage.setItem(COST_KEY, JSON.stringify(cost));
     dispatch({ type: "setCost", cost });
   }, []);
 
+  const choosePrinter = useCallback(async (name: string) => {
+    try {
+      const s = await api.printerSetup(name);
+      localStorage.setItem(PRINTER_KEY, name);
+      dispatch({ type: "setupLoaded", setup: s });
+      setSetupError(null);
+    } catch (err) {
+      setSetupError(asAppError(err));
+    }
+  }, []);
+
+  const forgetRecent = useCallback((path: string) => setRecent(forgetFile(path)), []);
+
+  const actions = useMemo<Actions>(
+    () => ({
+      openFiles,
+      addPrimitive,
+      place,
+      layOnFace: layFace,
+      arrangeAll,
+      duplicate,
+      remove,
+      clearPlate,
+      slice,
+      cancelSlice,
+      saveGcode,
+      setCost,
+      choosePrinter,
+      forgetRecent,
+    }),
+    [openFiles, addPrimitive, place, layFace, arrangeAll, duplicate, remove, clearPlate, slice, cancelSlice, saveGcode, setCost, choosePrinter, forgetRecent],
+  );
+
   const value = useMemo<ContextValue>(
     () => ({
       state,
       dispatch,
-      actions: { openFiles, place, duplicate, remove, slice, cancelSlice, setCost },
-      setupError: errors.setup,
-      openErrors: errors.open,
-      dismissOpenErrors: () => setErrors({ setup: errors.setup, open: [] }),
+      actions,
+      printers,
+      recent,
+      setupError,
+      openErrors,
+      dismissOpenErrors: () => setOpenErrors([]),
     }),
-    [state, errors, openFiles, place, duplicate, remove, slice, cancelSlice, setCost],
+    [state, actions, printers, recent, setupError, openErrors],
   );
 
   return <SlicerContext value={value}>{children}</SlicerContext>;

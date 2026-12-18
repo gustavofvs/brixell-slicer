@@ -1,4 +1,4 @@
-import { Euler, Matrix4, Vector3 } from "three";
+import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import type { MeshReport } from "./types";
 
 /** Where an object sits on the bed and how it is turned and sized. */
@@ -122,4 +122,45 @@ export function findFreeSpot(fp: Footprint, taken: Box[], bed: [number, number],
     }
   }
   return { x: cx, y: cy };
+}
+
+/**
+ * New rotation that turns the clicked face (normal in the model's own
+ * coordinates) to face straight down, so the part lies flat on it.
+ */
+export function layOnFace(rotation: Placement["rotation"], localNormal: Vector3): Placement["rotation"] {
+  const current = new Quaternion().setFromEuler(new Euler(rotation[0] * DEG, rotation[1] * DEG, rotation[2] * DEG, "XYZ"));
+  const world = localNormal.clone().normalize().applyQuaternion(current);
+  const turn = new Quaternion().setFromUnitVectors(world, new Vector3(0, 0, -1));
+  const e = new Euler().setFromQuaternion(turn.multiply(current), "XYZ");
+  const deg = (r: number) => {
+    const d = Math.round((r / DEG) * 100) / 100;
+    return Object.is(d, -0) ? 0 : d;
+  };
+  return [deg(e.x), deg(e.y), deg(e.z)];
+}
+
+/**
+ * Packs every part on the bed again, biggest first, from the center outward.
+ * Like the "Arrange" button (A) of other slicers, without rotating parts.
+ */
+export function arrange<T extends { id: number; placement: Placement; footprint: Footprint }>(
+  objects: T[],
+  bed: [number, number],
+  gap = 6,
+): { id: number; placement: Placement }[] {
+  const area = (o: T) => (o.footprint.maxX - o.footprint.minX) * (o.footprint.maxY - o.footprint.minY);
+  const taken: Box[] = [];
+  return [...objects]
+    .sort((a, b) => area(b) - area(a))
+    .map((o) => {
+      const spot = findFreeSpot(o.footprint, taken, bed, gap);
+      taken.push({
+        minX: spot.x + o.footprint.minX,
+        maxX: spot.x + o.footprint.maxX,
+        minY: spot.y + o.footprint.minY,
+        maxY: spot.y + o.footprint.maxY,
+      });
+      return { id: o.id, placement: { ...o.placement, ...spot } };
+    });
 }

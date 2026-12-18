@@ -15,6 +15,8 @@ export interface PlateObject extends ModelInfo {
   filament: number;
   placement: Placement;
   footprint: Footprint;
+  /** When it arrived on the plate (performance.now), for the drop-in animation. */
+  addedAt: number;
 }
 
 export interface AceSlot {
@@ -26,12 +28,14 @@ export interface AceSlot {
 
 export type SliceState =
   | { status: "idle" }
-  | { status: "slicing" }
+  | { status: "slicing"; startedAt: number }
   | { status: "done"; result: SliceResult; stale: boolean }
   | { status: "error"; error: AppError };
 
 export type Level = "simple" | "advanced";
-export type View = "prepare" | "preview";
+export type View = "home" | "prepare" | "preview";
+/** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
+export type Tool = "select" | "move" | "rotate" | "scale" | "layFace";
 
 export interface SlicerState {
   setup: PrinterSetup | null;
@@ -44,6 +48,7 @@ export interface SlicerState {
   cost: CostInputs;
   slice: SliceState;
   view: View;
+  tool: Tool;
 }
 
 /** The Kobra 4 Combo's ACE holds four spools. */
@@ -70,7 +75,8 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
     slots: [],
     cost,
     slice: { status: "idle" },
-    view: "prepare",
+    view: "home",
+    tool: "move",
   };
 }
 
@@ -88,11 +94,13 @@ export type Action =
   | { type: "setLevel"; level: Level }
   | { type: "setSlot"; slot: number; patch: Partial<AceSlot> }
   | { type: "setCost"; cost: CostInputs }
-  | { type: "sliceStarted" }
+  | { type: "sliceStarted"; at: number }
   | { type: "sliceDone"; result: SliceResult }
   | { type: "sliceFailed"; error: AppError }
   | { type: "sliceCancelled" }
-  | { type: "setView"; view: View };
+  | { type: "setView"; view: View }
+  | { type: "setTool"; tool: Tool }
+  | { type: "placeMany"; places: { id: number; placement: Placement; footprint: Footprint }[] };
 
 /** Anything that changes what would be printed makes the last slice out of date. */
 function stale(state: SlicerState): SliceState {
@@ -165,15 +173,28 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
     case "setCost":
       return { ...state, cost: action.cost };
     case "sliceStarted":
-      return { ...state, slice: { status: "slicing" } };
+      return { ...state, slice: { status: "slicing", startedAt: action.at } };
     case "sliceDone":
-      return { ...state, slice: { status: "done", result: action.result, stale: false } };
+      return { ...state, slice: { status: "done", result: action.result, stale: false }, view: "preview" };
     case "sliceFailed":
       return { ...state, slice: { status: "error", error: action.error }, view: "prepare" };
     case "sliceCancelled":
       return { ...state, slice: { status: "idle" } };
     case "setView":
       return { ...state, view: action.view };
+    case "setTool":
+      return { ...state, tool: action.tool };
+    case "placeMany": {
+      const byId = new Map(action.places.map((p) => [p.id, p]));
+      return {
+        ...state,
+        objects: state.objects.map((o) => {
+          const p = byId.get(o.id);
+          return p ? { ...o, placement: p.placement, footprint: p.footprint } : o;
+        }),
+        slice: stale(state),
+      };
+    }
   }
 }
 

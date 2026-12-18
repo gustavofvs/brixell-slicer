@@ -46,7 +46,7 @@ function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, c
   return (
     <label htmlFor={id} className={`flex min-w-0 flex-col gap-1 text-xs text-muted ${className}`}>
       {hideLabel ? <span className="sr-only">{label}</span> : label}
-      <span className="flex h-8 items-center rounded-md border border-border bg-surface px-2 focus-within:border-accent">
+      <span className="flex h-8 items-center rounded-lg border border-border bg-surface-sunken px-2.5 focus-within:border-accent">
         <input
           id={id}
           inputMode="decimal"

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
 
@@ -9,18 +9,36 @@ const { PRODUCT } = await import("./config/product");
 const { t } = await import("./i18n/pt-BR");
 
 describe("App outside the desktop shell", () => {
-  it("shows the product name, sets the window title and explains it needs the app", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("opens on the home screen and sets the window title", () => {
     render(<App />);
-    expect(screen.getByRole("heading", { level: 1, name: PRODUCT.name })).toBeInTheDocument();
     expect(document.title).toBe(PRODUCT.name);
-    expect(screen.getByText(t.slicer.desktopOnly)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: t.slicer.open })).toBeDisabled();
+    expect(screen.getByRole("heading", { level: 1, name: t.home.question })).toBeInTheDocument();
+    expect(screen.getByText(t.plate.desktopOnly)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: t.nav.home })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: t.nav.preview })).toBeDisabled();
+  });
+
+  it("lists recent files from this computer", () => {
+    localStorage.setItem("brixell.recent", JSON.stringify([{ path: "/p/suporte.stl", name: "suporte.stl", openedAt: 1 }]));
+    render(<App />);
+    expect(screen.getByText("suporte.stl")).toBeInTheDocument();
+  });
+
+  it("moves to the prepare screen", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("tab", { name: t.nav.prepare }));
+    expect(screen.getByRole("tab", { name: t.nav.prepare })).toHaveAttribute("aria-selected", "true");
   });
 
   it("opens and closes the settings with version and update info", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole("button", { name: t.slicer.settingsButton }));
+    await user.click(screen.getByRole("button", { name: t.nav.settings }));
     expect(screen.getByRole("dialog", { name: t.appSettings.title })).toBeInTheDocument();
     expect(screen.getByText(t.about.unavailable)).toBeInTheDocument();
     expect(screen.getByText(t.updates.devOnly)).toBeInTheDocument();

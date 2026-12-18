@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkFit, findFreeSpot, footprint, orientMatrix, placementMatrix, type Placement } from "./geometry";
+import { Euler, Matrix4, Vector3 } from "three";
+import { arrange, checkFit, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
 import type { MeshReport } from "./types";
 
 // 20 × 10 × 4 mm box with one corner at the origin.
@@ -56,5 +57,41 @@ describe("placement geometry", () => {
     const box = { minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY };
     const clear = box.maxX <= 115 || box.minX >= 145 || box.maxY <= 120 || box.minY >= 140;
     expect(clear).toBe(true);
+  });
+});
+
+describe("layOnFace", () => {
+  it("turns a side face down", () => {
+    // Face pointing +X lies down after -90° (or equivalent) around Y.
+    const r = layOnFace([0, 0, 0], new Vector3(1, 0, 0));
+    const q = new Matrix4().makeRotationFromEuler(new Euler((r[0] * Math.PI) / 180, (r[1] * Math.PI) / 180, (r[2] * Math.PI) / 180, "XYZ"));
+    const down = new Vector3(1, 0, 0).applyMatrix4(q);
+    expect(down.z).toBeCloseTo(-1, 5);
+  });
+
+  it("keeps a part that already rests on that face", () => {
+    expect(layOnFace([0, 0, 0], new Vector3(0, 0, -1))).toEqual([0, 0, 0]);
+  });
+});
+
+describe("arrange", () => {
+  const fp = (s: number) => ({ minX: -s / 2, maxX: s / 2, minY: -s / 2, maxY: s / 2, lift: 0, height: s });
+  const obj = (id: number, s: number) => ({ id, placement: { x: 0, y: 0, rotation: [0, 0, 0] as [number, number, number], scale: 1 }, footprint: fp(s) });
+
+  it("puts the biggest part in the center and keeps the rest apart", () => {
+    const placed = arrange([obj(1, 10), obj(2, 50), obj(3, 10)], [200, 200]);
+    const big = placed.find((p) => p.id === 2)!;
+    expect([big.placement.x, big.placement.y]).toEqual([100, 100]);
+    const boxes = placed.map((p) => {
+      const s = p.id === 2 ? 50 : 10;
+      return { minX: p.placement.x - s / 2, maxX: p.placement.x + s / 2, minY: p.placement.y - s / 2, maxY: p.placement.y + s / 2 };
+    });
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const overlap = a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+        expect(overlap).toBe(false);
+      }
   });
 });

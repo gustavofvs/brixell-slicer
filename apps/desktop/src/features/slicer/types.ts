@@ -180,3 +180,6 @@ export interface LayerPaths {
   features: Uint8Array;
   tools: Uint8Array;
 }
+
+export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus"] as const;
+export type PrimitiveKind = (typeof PRIMITIVES)[number];

@@ -17,7 +17,7 @@ export const testSetup: PrinterSetup = {
     multiMaterial: true,
   },
   processes: [
-    { name: "0.20mm Standard", layerHeight: 0.2, values: { wall_loops: 2, sparse_infill_density: 15, ironing_type: "no ironing" } },
+    { name: "0.20mm Standard", layerHeight: 0.2, values: { wall_loops: 2, sparse_infill_density: 15, ironing_type: "no ironing", enable_support: false, brim_type: "auto_brim" } },
     { name: "0.12mm High Quality", layerHeight: 0.12, values: { wall_loops: 3, sparse_infill_density: 15, ironing_type: "no ironing" } },
   ],
   defaultProcess: "0.20mm Standard",
@@ -39,6 +39,13 @@ export const testSetup: PrinterSetup = {
       group: "quality",
       level: "advanced",
       kind: { type: "choice", options: ["no ironing", "top", "topmost", "solid"] },
+    },
+    { id: "enable_support", group: "support", level: "simple", kind: { type: "toggle" } },
+    {
+      id: "brim_type",
+      group: "adhesion",
+      level: "advanced",
+      kind: { type: "choice", options: ["auto_brim", "no_brim", "outer_only", "brim_ears"] },
     },
   ],
   strengths: [
