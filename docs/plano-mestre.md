@@ -238,6 +238,46 @@ O repositório traz skills para Claude Code (`.claude/skills`), Codex e Gemini (
 
 E o app entrega para as CLIs dos usuários (`skills/`): `brixell-economia-tokens` e `brixell-seo-marketplace` (anúncios que ranqueiam na Shopee, ML e TikTok Shop).
 
+### 4.11 Contas e papéis (admin, suporte, usuário)
+
+Toda conta tem um papel. Ele decide o que a pessoa vê e faz, no app e no painel web.
+
+| Papel | Quem é | O que pode |
+|---|---|---|
+| **Admin** | Equipe Brixell (você) | Tudo: todas as empresas, planos, liberar ou bloquear contas, ver métricas gerais, gerenciar plugins publicados e papéis de outras pessoas. |
+| **Suporte** | Equipe Brixell que atende clientes | Ver a conta de um cliente **só quando o cliente libera** (acesso temporário, com prazo), ler pedidos, fila, logs e diagnósticos da impressora para ajudar. Não mexe em dinheiro, tokens de loja nem apaga dados. |
+| **Usuário** | Quem usa o Brixell no dia a dia | Tudo dentro da própria empresa: fatiar, imprimir, pedidos, estoque, lojas, plugins próprios. Nunca enxerga outra empresa. |
+
+- O papel mora no banco (`usuarios.papel`) e é checado em dois lugares: nas regras RLS do Supabase (o banco recusa o que o papel não permite) e na interface (botões que o papel não pode usar nem aparecem).
+- Admin e suporte são papéis **da plataforma**, não de uma empresa. Um usuário comum nunca vira admin pelo app; só outro admin promove.
+- Todo acesso do suporte a uma conta fica registrado em `auditoria` (quem, quando, o quê), e o cliente vê esse histórico.
+- Login: e-mail e senha ou link mágico, mais login com Google. Admin e suporte usam verificação em duas etapas obrigatória.
+- Futuro: dentro de uma empresa, papéis de equipe (dono, operador da oficina) usando a mesma estrutura.
+
+### 4.12 Plugins (funções próprias, estilo WordPress)
+
+Se falta uma função no app, a pessoa cria ou instala um **plugin** que vale **só para a conta dela**. Ninguém mais recebe aquele plugin.
+
+**O que um plugin pode fazer**
+- Adicionar uma ferramenta nova (ex.: "calcular preço com a minha fórmula", "gerar etiqueta no meu modelo").
+- Reagir a eventos: pedido novo, impressão terminou, filamento acabando, produto criado.
+- Adicionar um painel ou aba na interface (ex.: um relatório que só ela usa).
+- Adicionar campos próprios em produtos e pedidos.
+- Aparecer para a IA: toda ferramenta de plugin vira também uma ferramenta MCP, então a CLI da pessoa já consegue usar.
+
+**Como funciona por dentro**
+- Cada plugin é um pacote com `plugin.json` (nome, versão, autor, **permissões pedidas**) e o código compilado para **WebAssembly**.
+- Roda isolado (sandbox WebAssembly no Rust). O plugin só enxerga o que a API de plugins entrega e só com as permissões que a pessoa aceitou na instalação, tipo "ler pedidos", "controlar impressora", "acessar a internet em tal site". Sem permissão, a chamada é recusada.
+- WebAssembly roda igual no macOS e no Windows, e aceita várias linguagens (Rust, TypeScript, Python). Por isso foi escolhido em vez de scripts soltos.
+- Painéis de interface rodam num iframe isolado, falando com o app só por mensagens.
+- A lista de plugins instalados e as configurações ficam na conta (Supabase), presas ao `empresa_id`. Trocou de computador? O plugin vem junto.
+- Plugin com erro é desligado sozinho e avisa, sem derrubar o app.
+
+**Criar um plugin**
+- Pela IA: "crie um plugin que calcula o frete do meu jeito". A CLI usa a skill `brixell-plugins` (modelo de projeto, API e exemplos), compila e instala na conta.
+- À mão: modelo de projeto + documentação da API de plugins.
+- Depois (se fizer sentido): uma loja de plugins revisados pelo admin, para quem quiser compartilhar. Até lá, cada plugin é privado.
+
 ## 5. Funções extras que eu recomendo (e por quê)
 
 1. **Calculadora de lucro real por canal:** a maior parte de quem vende impressão 3D não sabe a margem de verdade depois das taxas.
@@ -265,8 +305,9 @@ E o app entrega para as CLIs dos usuários (`skills/`): `brixell-economia-tokens
 | Web | Next.js (App Router) como PWA, hospedado na Vercel |
 | Workers / agendados | Funções agendadas para sincronizar lojas, reprocessar webhooks e mandar alertas |
 | IA | Servidor MCP no desktop (stdio + HTTP local), skill `brixell-economia-tokens`; geração de imagem por chave do usuário |
+| Plugins | WebAssembly em sandbox no Rust (wasmtime/Extism), painéis em iframe isolado |
 | Credenciais locais | `keyring` (Keychain no macOS, Gerenciador de Credenciais no Windows) |
-| Distribuição | `.dmg` assinado e notarizado (macOS), `.msi` assinado (Windows), Tauri Updater |
+| Distribuição | `.dmg` universal com assinatura ad-hoc (macOS) e instalador NSIS sem assinatura (Windows), Tauri Updater com chave própria. Assinatura paga (Apple/Windows) só quando o app der retorno (§4.9) |
 | Notificações | Bot do Telegram primeiro, WhatsApp depois |
 
 ### Estrutura do repositório (monorepo)
@@ -293,7 +334,9 @@ brixell-slicer/
 
 ## 7. Banco de dados (principais tabelas)
 
-- `empresas`, `usuarios` (pensando em vender o sistema para outros makers no futuro: multiempresa desde o início)
+- `empresas`, `usuarios` (com `papel`: admin, suporte ou usuário; §4.11), `acessos_suporte` (liberação temporária), `auditoria`
+- `plugins_instalados` (por empresa: pacote, versão, permissões aceitas, configurações)
+- Multiempresa desde o início (pensando em vender o sistema para outros makers no futuro): toda tabela de dados tem `empresa_id`.
 - `impressoras` (driver, IP, número de série, horas), `eventos_impressora`
 - `materiais`, `rolos` (cor, marca, peso restante, slot do ACE, custo/kg)
 - `modelos` (arquivo, versão, licença, origem), `perfis`
@@ -322,7 +365,7 @@ Não é MVP: cada bloco entra **completo e polido** antes do próximo, e o conju
 
 | Bloco | Entrega | Depende de |
 |---|---|---|
-| **0. Fundação** | Monorepo, CI em macOS + Windows, empacotamento sem assinatura paga, updater, Supabase, login, schema base, design system | — |
+| **0. Fundação** | Monorepo, CI em macOS + Windows, empacotamento sem assinatura paga, updater, Supabase, login com papéis admin/suporte/usuário, schema base, design system | — |
 | **1. Fatiador** | Abrir, posicionar e fatiar com Orca, perfis da Kobra 4 Combo, mapa do ACE, custo real | 0 |
 | **2. Impressora** | Spike do protocolo LAN, driver Anycubic, envio, controle, câmera, ACE, agente na bandeja | 1 |
 | **3. Nuvem e painel ao vivo** | Agente → Supabase Realtime, "dono" por impressora entre Mac e PC, sincronização de arquivos, painel web, avisos no Telegram | 2 |
@@ -332,8 +375,13 @@ Não é MVP: cada bloco entra **completo e polido** antes do próximo, e o conju
 | **7. IA** | Servidor MCP enxuto, skill de economia de tokens, conexão automática das CLIs, fatiamento com IA, criação de produto, imagens (3 modos) | 1, 4 |
 | **8. Mercado Livre + TikTok Shop** | Mesmos recursos da Shopee | 5 |
 | **9. Polimento** | Detecção de falha, manutenção, relatórios, NF-e, mais drivers, site do Brixell | todos |
+| **10. Plugins** | API de plugins, sandbox WebAssembly, permissões, painéis, eventos, skill `brixell-plugins`, plugins por conta | 4, 7 |
 
 Os blocos 2 (impressora) e 4 (ERP) podem andar em paralelo depois do bloco 1.
+
+**Por que os papéis estão no bloco 0:** papel é parte do login e do banco. Se entrar depois, toda tabela e toda regra RLS precisa ser refeita. Entrando junto com o schema base, cada bloco seguinte já nasce sabendo quem pode o quê.
+
+**Por que os plugins são o bloco 10:** um plugin só é útil se puder mexer em pedidos, produtos, impressoras e IA, e essas partes só existem depois dos blocos 4 e 7. A API de plugins também precisa ficar estável (mudar depois quebra o plugin de cada usuário), então ela entra quando o resto já se firmou. Desde o bloco 0 o código já separa as funções em módulos com interfaces claras, o que deixa o encaixe dos plugins simples.
 
 ## 10. Riscos e perguntas em aberto
 
@@ -341,6 +389,7 @@ Os blocos 2 (impressora) e 4 (ERP) podem andar em paralelo depois do bloco 1.
 2. **Aprovação nas APIs:** Shopee e TikTok exigem cadastro e aprovação do app. Vale pedir cedo, porque a aprovação demora.
 3. **CNPJ/NF-e:** define se a emissão de nota entra já ou fica para o bloco 9.
 4. **Vender para outros makers?** Se sim, o multiempresa e a cobrança entram no desenho desde o bloco 0. O schema já está preparado.
-5. **Nome final do produto:** é só trocar em dois arquivos.
-6. **Conta Apple Developer:** adiada até o app dar retorno. Até lá, distribuição com assinatura ad-hoc e o passo "Abrir Mesmo Assim".
-7. **Domínio:** escolher e registrar o domínio do Brixell antes do bloco 9 (site).
+5. **Repositório público ou privado:** o updater baixa `latest.json` das releases do GitHub. Com o repositório privado, o app instalado não consegue baixar. Como o código é AGPL, deixar público resolve; a alternativa é hospedar as releases em outro lugar (decisão em `docs/decisoes.md`).
+6. **Nome final do produto:** é só trocar em dois arquivos.
+7. **Conta Apple Developer:** adiada até o app dar retorno. Até lá, distribuição com assinatura ad-hoc e o passo "Abrir Mesmo Assim".
+8. **Domínio:** escolher e registrar o domínio do Brixell antes do bloco 9 (site).
