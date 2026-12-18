@@ -149,6 +149,11 @@ export const ptBR = {
     meshDegenerate: (n: number) => `${n} triângulos sem área (normalmente inofensivos).`,
     triangles: (n: string) => `${n} triângulos`,
   },
+  splash: {
+    tagline: "Fatiador 3D · Motor de produção",
+    footer: "Brixell Slicer · macOS e Windows",
+    layer: "CAMADA",
+  },
   plates: {
     label: "Placas do projeto",
     add: "Nova placa",

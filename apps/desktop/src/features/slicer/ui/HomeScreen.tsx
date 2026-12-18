@@ -6,6 +6,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { t } from "@/i18n/pt-BR";
 import { formatNumber } from "@/lib/format";
 import { modKeyLabel } from "@/lib/platform";
@@ -44,10 +45,13 @@ export function HomeScreen() {
     <ScrollArea className="h-full">
       <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_300px] gap-6 px-8 py-10 max-[900px]:grid-cols-1">
         <div className="flex min-w-0 flex-col gap-7">
-          <motion.header variants={rise} initial="hidden" animate="show" custom={0}>
-            <p className="text-sm text-muted-foreground">{t.home.greeting(hour)}</p>
-            <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-balance">{t.home.question}</h1>
-            {!inDesktopApp() && <p className="mt-2 text-sm text-warning">{t.plate.desktopOnly}</p>}
+          <motion.header variants={rise} initial="hidden" animate="show" custom={0} className="flex items-center gap-4">
+            <BrandMark className="size-12 shrink-0 text-foreground" />
+            <div className="min-w-0">
+              <p className="text-sm text-muted-foreground">{t.home.greeting(hour)}</p>
+              <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-balance">{t.home.question}</h1>
+              {!inDesktopApp() && <p className="mt-2 text-sm text-warning">{t.plate.desktopOnly}</p>}
+            </div>
           </motion.header>
 
           <div className="grid grid-cols-3 gap-3 max-[700px]:grid-cols-1">

@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Splash } from "./components/brand/Splash";
 import { PRODUCT } from "./config/product";
 import { SlicerProvider } from "./features/slicer/SlicerContext";
 import { AppShell } from "./features/slicer/ui/AppShell";
@@ -7,10 +8,14 @@ export function App() {
   useEffect(() => {
     document.title = PRODUCT.name;
   }, []);
+  // The opening plays once per launch; tests skip it.
+  const [opening, setOpening] = useState(import.meta.env.MODE !== "test");
+  const done = useCallback(() => setOpening(false), []);
 
   return (
     <SlicerProvider>
       <AppShell />
+      {opening && <Splash onDone={done} />}
     </SlicerProvider>
   );
 }

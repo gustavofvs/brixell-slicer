@@ -1,6 +1,7 @@
 import { Box, Download, House, Layers, Layers2, Loader2, RefreshCw, Search, Settings } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -128,13 +129,7 @@ export function TopBar() {
   );
 }
 
-/** Brixell mark: a stack of print layers. */
+/** Brixell mark, from the official logo. */
 function Logo() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true" className="text-foreground">
-      <rect x="3" y="3" width="26" height="26" rx="8" fill="currentColor" />
-      <path d="M9.5 11h13M9.5 16h13M9.5 21h8" stroke="var(--background)" strokeWidth="2.6" strokeLinecap="round" />
-      <circle cx="22.5" cy="21" r="2.2" fill="var(--primary)" />
-    </svg>
-  );
+  return <BrandMark className="size-5 text-foreground" />;
 }
