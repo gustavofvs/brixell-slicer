@@ -208,6 +208,7 @@ fn plan_layer(
         for p in &mut paths[first..] {
             p.object = island.object;
         }
+        keep_travel_inside(island, &mut paths[first..]);
         if let Some(p) = paths.last().and_then(|p| p.points.last()) {
             pos = *p;
         }
@@ -495,6 +496,29 @@ fn island_paths(
             &[(angle, iron.spacing)],
             iron.spacing * 1.9,
         );
+    }
+}
+
+/// Moves that stay inside the part's outer wall need no retraction: any
+/// string ends up inside the print. Not on layers with a top surface, where
+/// it would show, and not towards the outer wall, whose seam must start clean.
+fn keep_travel_inside(island: &Island, paths: &mut [Path]) {
+    let Some(outline) = island.walls.first() else {
+        return;
+    };
+    if !island.top.is_empty() {
+        return;
+    }
+    for i in 1..paths.len() {
+        let (before, rest) = paths.split_at_mut(i);
+        let p = &mut rest[0];
+        if p.travel_inside || matches!(p.role, Role::OuterWall | Role::OverhangWall) {
+            continue;
+        }
+        let (Some(&a), Some(&b)) = (before[i - 1].points.last(), p.points.first()) else {
+            continue;
+        };
+        p.travel_inside = point_inside_travel(outline, a, b);
     }
 }
 
