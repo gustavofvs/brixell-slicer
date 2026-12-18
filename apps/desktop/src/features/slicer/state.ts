@@ -1,5 +1,5 @@
 import type { Footprint, Placement } from "./geometry";
-import type { AppError, CostInputs, ModelInfo, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
+import type { AppError, CostInputs, ModelInfo, ModelOrigin, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
 
 export interface PlateObject extends ModelInfo {
   /** ACE slot that prints it, from 1. */
@@ -10,6 +10,8 @@ export interface PlateObject extends ModelInfo {
   addedAt: number;
   /** The part this one is a copy of (instances share it), if any. */
   instanceOf?: number;
+  /** Origin metadata when imported from the 3D Model Hub. */
+  origin?: ModelOrigin;
 }
 
 export interface AceSlot {
@@ -26,7 +28,7 @@ export type SliceState =
   | { status: "error"; error: AppError };
 
 export type Level = "simple" | "advanced";
-export type View = "home" | "prepare" | "preview";
+export type View = "home" | "hub" | "prepare" | "preview";
 /** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
 export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure";
 
@@ -157,6 +159,8 @@ export type Action =
   | { type: "plateSliced"; plate: number; result: SliceResult }
   | { type: "plateSliceFailed"; plate: number; error: AppError }
   | { type: "projectLoaded"; plates: PlateObject[][]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[] }
+  | { type: "platesImported"; plates: PlateObject[][] }
+  | { type: "modelRepaired"; id: number; model: ModelInfo; footprint: Footprint }
   | { type: "undo" }
   | { type: "redo" };
 
@@ -229,6 +233,8 @@ function undoKey(action: Action): string | null {
     case "remove":
     case "removeMany":
     case "projectLoaded":
+    case "platesImported":
+    case "modelRepaired":
     case "placeMany":
     case "cutDone":
     case "addPlate":
@@ -512,6 +518,30 @@ function apply(state: SlicerState, action: Action): SlicerState {
         slots: state.slots.map((s, i) => action.slots[i] ?? s),
         slice: { status: "idle" },
         view: "prepare",
+      };
+    }
+    case "platesImported": {
+      const plates = action.plates.length > 0 ? action.plates : [[]];
+      return {
+        ...state,
+        plates,
+        plate: 0,
+        plateSlices: plates.map((_, i) => state.plateSlices[i] ?? IDLE).map((sl) => (sl.status === "done" ? { ...sl, stale: true } : sl)),
+        objects: plates[0] ?? [],
+        selectedId: plates[0]?.at(-1)?.id ?? null,
+        selection: plates[0]?.map((o) => o.id) ?? [],
+        slice: stale(state),
+        view: "prepare",
+      };
+    }
+    case "modelRepaired": {
+      const patch = (o: PlateObject) =>
+        o.id === action.id ? { ...o, name: action.model.name, report: action.model.report, footprint: action.footprint } : o;
+      return {
+        ...state,
+        objects: state.objects.map(patch),
+        plates: state.plates.map((p) => p.map(patch)),
+        slice: stale(state),
       };
     }
     case "undo":

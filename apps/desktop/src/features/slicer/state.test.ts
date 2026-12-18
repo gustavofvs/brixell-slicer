@@ -321,4 +321,21 @@ describe("several plates", () => {
     expect(s.objects.map((o) => o.id)).toEqual([5]);
     expect(allPlates(s)[1]!.map((o) => o.id)).toEqual([6, 7]);
   });
+
+  it("imports multiple plates in one undoable step and repairs a model", () => {
+    let s = reducer(start(), {
+      type: "platesImported",
+      plates: [[obj(10)], [obj(11)]],
+    });
+    expect(s.view).toBe("prepare");
+    expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[10], [11]]);
+
+    const repairedModel = { ...obj(10), name: "repaired" };
+    s = reducer(s, { type: "modelRepaired", id: 10, model: repairedModel, footprint: obj(10).footprint });
+    expect(s.objects[0]!.name).toBe("repaired");
+
+    s = reducer(s, { type: "undo" });
+    expect(s.objects[0]!.id).toBe(10);
+    expect(s.objects[0]!.name).not.toBe("repaired");
+  });
 });

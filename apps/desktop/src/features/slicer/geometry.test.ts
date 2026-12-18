@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Euler, Matrix4, Vector3 } from "three";
-import { arrange, bestBaseNormal, checkFit, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
+import { arrange, arrangeAcrossPlates, bestBaseNormal, checkFit, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, scaleToFit, type Placement } from "./geometry";
 import type { MeshReport } from "./types";
 
 // 20 × 10 × 4 mm box with one corner at the origin.
@@ -113,5 +113,26 @@ describe("auto orient", () => {
     const n = bestBaseNormal(p, idx)!;
     expect(Math.abs(n.x)).toBeCloseTo(1);
     expect(bestBaseNormal(new Float32Array(), new Uint32Array())).toBeNull();
+  });
+});
+
+describe("scaleToFit and arrangeAcrossPlates", () => {
+  const fp = (w: number, d: number, h: number) => ({ minX: -w / 2, maxX: w / 2, minY: -d / 2, maxY: d / 2, lift: 0, height: h });
+
+  it("computes uniform scale factor when object exceeds bed or maxHeight", () => {
+    expect(scaleToFit(fp(50, 50, 50), [250, 250], 250, 2)).toBe(1);
+    expect(scaleToFit(fp(500, 100, 50), [254, 254], 250, 2)).toBe(0.5);
+    expect(scaleToFit(fp(50, 50, 500), [250, 250], 252, 2)).toBe(0.5);
+  });
+
+  it("splits overflowing objects across multiple plates", () => {
+    const item = (id: number, size: number) => ({
+      id,
+      placement: { x: 0, y: 0, rotation: [0, 0, 0] as [number, number, number], scale: 1 },
+      footprint: fp(size, size, 10),
+    });
+    const packed = arrangeAcrossPlates([item(1, 140), item(2, 140), item(3, 140)], [200, 200], 6);
+    const platesUsed = new Set(packed.map((p) => p.plate));
+    expect(platesUsed.size).toBe(3);
   });
 });

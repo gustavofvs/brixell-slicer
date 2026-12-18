@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "../../lib/tauri";
 import { api, asAppError } from "./api";
-import { arrange, bestBaseNormal, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
+import { arrange, arrangeAcrossPlates, bestBaseNormal, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, scaleToFit, type Placement } from "./geometry";
 import { meshCache } from "./meshCache";
 import {
   allPlates,
@@ -20,7 +20,7 @@ import {
   type PlateObject,
   type SlicerState,
 } from "./state";
-import type { AppError, CostInputs, MachineInfo, ModelInfo, PrimitiveKind, PrinterSetup, ProjectFile } from "./types";
+import type { AppError, CostInputs, MachineInfo, ModelInfo, ModelOrigin, PrimitiveKind, PrinterSetup, ProjectFile, RepairReport, SettingValue } from "./types";
 import { Matrix4, type Vector3 } from "three";
 
 const COST_KEY = "brixell.cost";
@@ -49,6 +49,21 @@ export function setSlicerPath(path: string | null) {
 const placedMatrix = (o: PlateObject) => placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray();
 
 const MODEL_FILTER = [{ name: "STL, 3MF, OBJ", extensions: ["stl", "3mf", "obj", "STL", "3MF", "OBJ"] }];
+
+export interface CatalogImportItem {
+  path: string;
+  origin?: ModelOrigin;
+  rotation?: [number, number, number];
+  scale?: number;
+}
+
+export interface CatalogImportOptions {
+  arrange: boolean;
+  multiPlate: boolean;
+  autoFit: boolean;
+  autoOrient: boolean;
+  repair: boolean;
+}
 
 export interface Actions {
   openFiles: (paths?: string[]) => Promise<void>;
@@ -90,6 +105,14 @@ export interface Actions {
   exportPlate: () => Promise<boolean>;
   /** Turns each selected part (or the given ones) so its biggest flat side rests on the bed. */
   autoOrient: (ids?: number[]) => void;
+  /** Imports local cached files from the 3D Model Hub onto one or multiple plates. */
+  importCatalogFiles: (items: CatalogImportItem[], options: CatalogImportOptions) => Promise<void>;
+  /** Scales an object on the plate uniformly so it fits the active printer volume. */
+  scaleObjectToFit: (id: number) => void;
+  /** Repairs a loaded model's mesh deterministically in Rust. */
+  repairModel: (id: number) => Promise<RepairReport | null>;
+  /** Applies suggested profile overrides with a 1-click undo toast. */
+  applySuggestedProfile: (values: Record<string, SettingValue>, label?: string) => void;
 }
 
 interface ContextValue {
@@ -272,6 +295,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         placement,
         footprint: footprint(mesh.positions, orientMatrix(model.report, placement)),
         addedAt: performance.now(),
+        origin: saved?.origin,
       });
     }
     dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [] });
@@ -296,7 +320,12 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         process: s.process,
         overrides: s.overrides,
         slots: s.slots,
-        objects: every.map(({ o, plate }) => ({ filament: o.filament, placement: o.placement, plate })),
+        objects: every.map(({ o, plate }) => ({
+          filament: o.filament,
+          placement: o.placement,
+          plate,
+          ...(o.origin ? { origin: o.origin } : {}),
+        })),
       };
       // Other plates sit to the right of the first, as in Orca, so they don't overlap when opened there.
       const step = s.setup.machine.bedSize[0] * 1.2;
@@ -642,6 +671,132 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const forgetRecent = useCallback((path: string) => setRecent(forgetFile(path)), []);
 
+  const repairModel = useCallback(async (id: number): Promise<RepairReport | null> => {
+    const obj = stateRef.current.objects.find((o) => o.id === id);
+    if (!obj) return null;
+    const { model, report } = await api.repairModel(id);
+    const mesh = await api.mesh(id);
+    meshCache.set(id, mesh);
+    const fp = footprint(mesh.positions, orientMatrix(model.report, obj.placement));
+    dispatch({ type: "modelRepaired", id, model, footprint: fp });
+    return report;
+  }, []);
+
+  const scaleObjectToFit = useCallback((id: number) => {
+    const s = stateRef.current;
+    const obj = s.objects.find((o) => o.id === id);
+    const mesh = meshCache.get(id);
+    if (!obj || !mesh || !s.setup) return;
+    const basePlacement: Placement = { ...obj.placement, scale: 1 };
+    const unscaledFp = footprint(mesh.positions, orientMatrix(obj.report, basePlacement));
+    const factor = scaleToFit(unscaledFp, s.setup.machine.bedSize, s.setup.machine.maxHeight);
+    const nextPlacement: Placement = {
+      ...obj.placement,
+      scale: factor,
+      x: s.setup.machine.bedSize[0] / 2,
+      y: s.setup.machine.bedSize[1] / 2,
+    };
+    const nextFp = footprint(mesh.positions, orientMatrix(obj.report, nextPlacement));
+    dispatch({ type: "place", id, placement: nextPlacement, footprint: nextFp });
+  }, []);
+
+  const applySuggestedProfile = useCallback((values: Record<string, SettingValue>, label?: string) => {
+    const keys = Object.keys(values);
+    if (keys.length === 0) return;
+    dispatch({ type: "setOverrides", values });
+    toast.success(label ?? `${keys.length} ajustes aplicados ao perfil`, {
+      action: {
+        label: t.toolbar.undo,
+        onClick: () => dispatch({ type: "undo" }),
+      },
+    });
+  }, []);
+
+  const importCatalogFiles = useCallback(async (items: CatalogImportItem[], options: CatalogImportOptions) => {
+    const setup = stateRef.current.setup;
+    if (!setup || items.length === 0) return;
+    const result = await api.openModels(items.map((item) => item.path));
+    if (result.errors.length > 0) setOpenErrors(result.errors);
+    if (result.models.length === 0) return;
+
+    const byPath = new Map(items.map((item) => [item.path, item]));
+    const taken = stateRef.current.objects.map((o) => ({
+      minX: o.placement.x + o.footprint.minX,
+      maxX: o.placement.x + o.footprint.maxX,
+      minY: o.placement.y + o.footprint.minY,
+      maxY: o.placement.y + o.footprint.maxY,
+    }));
+
+    const prepared: PlateObject[] = [];
+    for (const rawModel of result.models) {
+      let model = rawModel;
+      if (options.repair && (!model.report.isWatertight || model.report.isInverted)) {
+        const repaired = await api.repairModel(model.id);
+        model = repaired.model;
+      }
+      const mesh = await api.mesh(model.id);
+      meshCache.set(model.id, mesh);
+      const spec = byPath.get(model.source);
+
+      let rotation: [number, number, number] = spec?.rotation ?? [0, 0, 0];
+      if (!spec?.rotation && options.autoOrient) {
+        const normal = bestBaseNormal(mesh.positions, mesh.indices);
+        if (normal) rotation = layOnFace([0, 0, 0], normal);
+      }
+
+      let scale = spec?.scale ?? 1;
+      const probeFp = footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale }));
+      if (options.autoFit) {
+        const unscaledFp = scale === 1 ? probeFp : footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale: 1 }));
+        const fit = scaleToFit(unscaledFp, setup.machine.bedSize, setup.machine.maxHeight);
+        if (fit < scale) scale = fit;
+      }
+
+      const base: Placement = { x: 0, y: 0, rotation, scale };
+      const fp = footprint(mesh.positions, orientMatrix(model.report, base));
+      const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
+      taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
+
+      prepared.push({
+        ...model,
+        filament: 1,
+        placement: { ...base, ...spot },
+        footprint: fp,
+        addedAt: performance.now(),
+        origin: spec?.origin,
+      });
+    }
+
+    if (options.multiPlate) {
+      const existing = allPlates(stateRef.current);
+      const basePlates = existing.slice(0, -1);
+      const activeCombined = [...(existing.at(-1) ?? []), ...prepared];
+      const packed = arrangeAcrossPlates(activeCombined, setup.machine.bedSize);
+      const byId = new Map(activeCombined.map((o) => [o.id, o]));
+      const nextNewPlates: PlateObject[][] = [];
+      for (const entry of packed) {
+        while (nextNewPlates.length <= entry.plate) nextNewPlates.push([]);
+        const obj = byId.get(entry.id);
+        if (obj) nextNewPlates[entry.plate]!.push({ ...obj, placement: entry.placement });
+      }
+      dispatch({ type: "platesImported", plates: [...basePlates, ...nextNewPlates] });
+      return;
+    }
+
+    if (options.arrange) {
+      const combined = [...stateRef.current.objects, ...prepared];
+      const arranged = arrange(combined, setup.machine.bedSize);
+      const byId = new Map(arranged.map((a) => [a.id, a.placement]));
+      const placed = combined.map((o) => ({ ...o, placement: byId.get(o.id) ?? o.placement }));
+      const existingPlates = allPlates(stateRef.current);
+      const nextPlates = existingPlates.map((p, idx) => (idx === stateRef.current.plate ? placed : p));
+      dispatch({ type: "platesImported", plates: nextPlates });
+      return;
+    }
+
+    dispatch({ type: "objectsAdded", objects: prepared });
+  }, []);
+
   const actions = useMemo<Actions>(
     () => ({
       openFiles,
@@ -672,6 +827,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       saveProject,
       exportPlate,
       autoOrient,
+      importCatalogFiles,
+      scaleObjectToFit,
+      repairModel,
+      applySuggestedProfile,
     }),
     [
       openFiles,
@@ -702,6 +861,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       saveProject,
       exportPlate,
       autoOrient,
+      importCatalogFiles,
+      scaleObjectToFit,
+      repairModel,
+      applySuggestedProfile,
     ],
   );
 

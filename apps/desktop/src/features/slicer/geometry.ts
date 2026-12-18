@@ -99,9 +99,9 @@ interface Box {
 /**
  * Finds a free spot for a new object: the bed center when it is free,
  * otherwise the first place (scanning from the center outward) that keeps
- * a gap to the other objects.
+ * a gap to the other objects. Returns null if no spot fits inside the bed.
  */
-export function findFreeSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 5): { x: number; y: number } {
+export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 5): { x: number; y: number } | null {
   const overlaps = (x: number, y: number) =>
     taken.some(
       (b) =>
@@ -123,7 +123,60 @@ export function findFreeSpot(fp: Footprint, taken: Box[], bed: [number, number],
       }
     }
   }
-  return { x: cx, y: cy };
+  return null;
+}
+
+export function findFreeSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 5): { x: number; y: number } {
+  return tryFindFreeSpot(fp, taken, bed, gap) ?? { x: bed[0] / 2, y: bed[1] / 2 };
+}
+
+/** Uniform scale factor to fit an object inside `bed` × `maxHeight` with `marginMm` clearance. */
+export function scaleToFit(fp: Footprint, bed: [number, number], maxHeight: number, marginMm = 2): number {
+  const width = Math.max(fp.maxX - fp.minX, 1e-4);
+  const depth = Math.max(fp.maxY - fp.minY, 1e-4);
+  const height = Math.max(fp.height, 1e-4);
+  const maxW = Math.max(bed[0] - marginMm * 2, 1);
+  const maxD = Math.max(bed[1] - marginMm * 2, 1);
+  const maxH = Math.max(maxHeight - marginMm, 1);
+  const ratio = Math.min(maxW / width, maxD / depth, maxH / height);
+  return ratio >= 1 ? 1 : Math.max(0.01, Math.floor(ratio * 1000) / 1000);
+}
+
+/** Packs parts across as many plates as needed so none overlap or leave the bed. */
+export function arrangeAcrossPlates<T extends { id: number; placement: Placement; footprint: Footprint }>(
+  objects: T[],
+  bed: [number, number],
+  gap = 6,
+): { plate: number; id: number; placement: Placement }[] {
+  const area = (o: T) => (o.footprint.maxX - o.footprint.minX) * (o.footprint.maxY - o.footprint.minY);
+  const platesTaken: Box[][] = [[]];
+  return [...objects]
+    .sort((a, b) => area(b) - area(a))
+    .map((o) => {
+      for (let p = 0; p < platesTaken.length; p++) {
+        const spot = tryFindFreeSpot(o.footprint, platesTaken[p]!, bed, gap);
+        if (spot) {
+          platesTaken[p]!.push({
+            minX: spot.x + o.footprint.minX,
+            maxX: spot.x + o.footprint.maxX,
+            minY: spot.y + o.footprint.minY,
+            maxY: spot.y + o.footprint.maxY,
+          });
+          return { plate: p, id: o.id, placement: { ...o.placement, ...spot } };
+        }
+      }
+      const plate = platesTaken.length;
+      const spot = { x: bed[0] / 2, y: bed[1] / 2 };
+      platesTaken.push([
+        {
+          minX: spot.x + o.footprint.minX,
+          maxX: spot.x + o.footprint.maxX,
+          minY: spot.y + o.footprint.minY,
+          maxY: spot.y + o.footprint.maxY,
+        },
+      ]);
+      return { plate, id: o.id, placement: { ...o.placement, ...spot } };
+    });
 }
 
 /**

@@ -10,6 +10,7 @@ import type {
   ProfileDetail,
   ProfileKind,
   ProjectFile,
+  RepairReport,
   SlicerInstall,
   SliceRequest,
   SliceResult,
@@ -22,6 +23,7 @@ export const api = {
   removeModel: (id: number) => invoke<void>("remove_model", { id }),
   addPrimitive: (kind: PrimitiveKind, size: number) => invoke<ModelInfo>("add_primitive", { kind, size }),
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
+  repairModel: (id: number) => invoke<{ model: ModelInfo; report: RepairReport }>("repair_model", { id }),
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
   profile: (kind: ProfileKind, name: string) => invoke<ProfileDetail>("get_profile", { kind, name }),
   /** Saves `base` plus `changes` as the user's profile `name` (same name as one of theirs updates it). */

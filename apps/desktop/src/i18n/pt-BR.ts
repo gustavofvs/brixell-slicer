@@ -5,6 +5,7 @@
 export const ptBR = {
   nav: {
     home: "Início",
+    hub: "Modelos",
     prepare: "Preparar",
     preview: "Visualizar",
     sliceFirst: "Fatie a placa para ver as camadas.",

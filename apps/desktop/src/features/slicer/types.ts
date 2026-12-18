@@ -214,6 +214,23 @@ export interface LayerPaths {
   travelSeconds: number;
 }
 
+export interface ModelOrigin {
+  provider: "thingiverse";
+  thingId: number;
+  fileId?: number;
+  title: string;
+  variantId?: string;
+}
+
+export interface RepairReport {
+  removedDegenerate: number;
+  weldedVertices: number;
+  flippedNormals: boolean;
+  removedDuplicateFaces: number;
+  filledHoles: number;
+  watertightAfter: boolean;
+}
+
 /** Brixell settings saved inside a project 3MF (Metadata/brixell_project.json, under "app"). */
 export interface ProjectFile {
   printer: string;
@@ -221,7 +238,13 @@ export interface ProjectFile {
   overrides: Record<string, SettingValue>;
   slots: { filament: string; color: string }[];
   /** Same order as the parts in the file. */
-  objects: { filament: number; placement: import("./geometry").Placement; /** From 0; missing means the first plate. */ plate?: number }[];
+  objects: {
+    filament: number;
+    placement: import("./geometry").Placement;
+    /** From 0; missing means the first plate. */
+    plate?: number;
+    origin?: ModelOrigin;
+  }[];
 }
 
 export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus"] as const;
