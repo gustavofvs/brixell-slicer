@@ -1,4 +1,4 @@
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { DropdownMenu as MenuPrimitive } from "radix-ui";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
@@ -42,4 +42,34 @@ export function DropdownMenuSeparator({ className, ...props }: React.ComponentPr
 
 export function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"span">) {
   return <span className={cn("ml-auto text-xs text-muted-foreground tabular-nums", className)} {...props} />;
+}
+
+export const DropdownMenuSub = MenuPrimitive.Sub;
+
+export function DropdownMenuSubTrigger({ className, children, ...props }: React.ComponentProps<typeof MenuPrimitive.SubTrigger>) {
+  return (
+    <MenuPrimitive.SubTrigger className={cn(menuItem, "pr-7 data-[state=open]:bg-accent", className)} {...props}>
+      {children}
+      <ChevronRightIcon className="absolute right-2 size-3.5" />
+    </MenuPrimitive.SubTrigger>
+  );
+}
+
+export function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<typeof MenuPrimitive.SubContent>) {
+  return (
+    <MenuPrimitive.Portal>
+      <MenuPrimitive.SubContent className={cn(floatingPanel, "min-w-40", className)} sideOffset={4} {...props} />
+    </MenuPrimitive.Portal>
+  );
+}
+
+export function DropdownMenuCheckboxItem({ className, children, ...props }: React.ComponentProps<typeof MenuPrimitive.CheckboxItem>) {
+  return (
+    <MenuPrimitive.CheckboxItem className={cn(menuItem, "pl-7", className)} {...props}>
+      <MenuPrimitive.ItemIndicator className="absolute left-2 flex items-center">
+        <CheckIcon className="size-4 text-primary" />
+      </MenuPrimitive.ItemIndicator>
+      {children}
+    </MenuPrimitive.CheckboxItem>
+  );
 }

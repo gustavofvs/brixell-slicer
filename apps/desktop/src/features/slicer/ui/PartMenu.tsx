@@ -1,0 +1,212 @@
+import {
+  ArrowDownToLine,
+  Copy,
+  Crosshair,
+  Disc3,
+  FileDown,
+  FlipHorizontal2,
+  Grid3x3,
+  LayoutPanelLeft,
+  Maximize2,
+  Ruler,
+  Scissors,
+  Shapes,
+  Trash2,
+  Wand2,
+} from "lucide-react";
+import { createPortal } from "react-dom";
+import { toast } from "sonner";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { t } from "@/i18n/pt-BR";
+import { modKeyLabel } from "@/lib/platform";
+import { useSlicer } from "../SlicerContext";
+import { allPlates } from "../state";
+import { saveWithToast } from "./saveWithToast";
+import { splitWithToast } from "./splitWithToast";
+
+export interface PartMenuAt {
+  id: number;
+  x: number;
+  y: number;
+}
+
+/** Ones Orca and Anycubic Slicer Next have that are still on the way: listed so the menu reads the same, but off. */
+const SOON = ["simplify", "boolean", "addPart", "negative", "modifier", "blocker", "enforcer", "heightRange", "process", "reload", "replace"] as const;
+
+/**
+ * Right-click menu on a part, in the order of Anycubic Slicer Next's, plus
+ * two of ours: grow it to the biggest size the printer takes, and fill the
+ * plate with copies.
+ */
+export function PartMenu({ at, onClose }: { at: PartMenuAt | null; onClose: () => void }) {
+  const { state, dispatch, actions } = useSlicer();
+  const object = at ? state.objects.find((o) => o.id === at.id) : undefined;
+  const open = at !== null && object !== undefined;
+  const mod = modKeyLabel();
+  const plates = allPlates(state).length;
+
+  const mirror = (i: number) => {
+    if (!object) return;
+    const axes = [...(object.placement.axes ?? [1, 1, 1])] as [number, number, number];
+    axes[i] = -axes[i]!;
+    actions.place(object.id, { ...object.placement, axes });
+  };
+
+  return (
+    <DropdownMenu open={open} onOpenChange={(o) => !o && onClose()} modal={false}>
+      {/* The anchor goes on the body: a transformed parent would otherwise move a fixed element. */}
+      {createPortal(
+        <DropdownMenuTrigger asChild>
+          <span aria-hidden="true" className="pointer-events-none fixed size-px" style={{ left: at?.x ?? 0, top: at?.y ?? 0 }} />
+        </DropdownMenuTrigger>,
+        document.body,
+      )}
+      {object && (
+        <DropdownMenuContent
+          align="start"
+          side="right"
+          sideOffset={2}
+          collisionPadding={8}
+          aria-label={t.partMenu.label(object.name)}
+          className="max-h-(--radix-dropdown-menu-content-available-height) w-72 overflow-y-auto"
+        >
+          <DropdownMenuLabel className="truncate">{object.name}</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => void actions.duplicateMany([object.id])}>
+            <Copy />
+            {t.partMenu.clone}
+            <DropdownMenuShortcut>{mod}D</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void actions.fillPlate(object.id).then((n) => toast(t.partMenu.filled(n)))}>
+            <Grid3x3 />
+            {t.partMenu.fill}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => actions.fitToBed(object.id)}>
+            <Maximize2 />
+            {t.partMenu.fit}
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              const bed = state.setup?.machine.bedSize ?? [0, 0];
+              actions.place(object.id, { ...object.placement, x: bed[0] / 2, y: bed[1] / 2 });
+            }}
+          >
+            <Crosshair />
+            {t.partMenu.center}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => actions.autoOrient([object.id])}>
+            <Wand2 />
+            {t.partMenu.orient}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => dispatch({ type: "setTool", tool: "layFace" })}>
+            <ArrowDownToLine />
+            {t.partMenu.layFace}
+            <DropdownMenuShortcut>F</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => dispatch({ type: "setTool", tool: "cut" })}>
+            <Scissors />
+            {t.partMenu.cut}
+            <DropdownMenuShortcut>C</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void splitWithToast(object, actions.split)}>
+            <Shapes />
+            {t.partMenu.split}
+          </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <FlipHorizontal2 />
+              {t.partMenu.mirror}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {(["X", "Y", "Z"] as const).map((axis, i) => (
+                <DropdownMenuItem key={axis} onSelect={() => mirror(i)}>
+                  {t.partMenu.mirrorAxis(axis)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuItem onSelect={() => actions.remove(object.id)}>
+            <Trash2 />
+            {t.partMenu.delete}
+            <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+          <DropdownMenuCheckboxItem
+            checked={object.printable !== false}
+            onCheckedChange={(on) => dispatch({ type: "setPrintable", id: object.id, printable: on === true })}
+          >
+            {t.partMenu.printable}
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Disc3 />
+              {t.partMenu.filament}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {(state.setup?.machine.multiMaterial ? state.slots : state.slots.slice(0, 1)).map((slot, i) => (
+                <DropdownMenuItem key={i} onSelect={() => dispatch({ type: "setObjectFilament", id: object.id, filament: i + 1 })}>
+                  <span aria-hidden="true" className="size-3 rounded-full ring-1 ring-border-strong" style={{ background: slot.color }} />
+                  {t.partMenu.slot(i + 1, slot.filament.replace(/ @.*$/, ""))}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <LayoutPanelLeft />
+              {t.partMenu.plate}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {Array.from({ length: plates }, (_, i) => (
+                <DropdownMenuItem key={i} disabled={i === state.plate} onSelect={() => dispatch({ type: "moveToPlate", ids: [object.id], plate: i })}>
+                  {t.partMenu.plateN(i + 1)}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuItem onSelect={() => dispatch({ type: "moveToPlate", ids: [object.id], plate: plates })}>{t.partMenu.newPlate}</DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => actions.convertUnits(object.id, 25.4)}>
+            <Ruler />
+            {t.partMenu.inches}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => actions.convertUnits(object.id, 1000)}>
+            <Ruler />
+            {t.partMenu.meters}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void saveWithToast(() => actions.exportPlate([object.id]), t.partMenu.exported)}>
+            <FileDown />
+            {t.partMenu.exportStl}
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger className="text-muted-foreground">{t.partMenu.soon}</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {SOON.map((id) => (
+                <DropdownMenuItem key={id} disabled>
+                  {t.partMenu[id]}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        </DropdownMenuContent>
+      )}
+    </DropdownMenu>
+  );
+}

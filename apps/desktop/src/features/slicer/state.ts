@@ -12,6 +12,8 @@ export interface PlateObject extends ModelInfo {
   instanceOf?: number;
   /** Origin metadata when imported from the 3D Model Hub. */
   origin?: ModelOrigin;
+  /** False keeps it on the plate but out of the slice (Orca's "Printable"). */
+  printable?: boolean;
 }
 
 export interface AceSlot {
@@ -128,6 +130,7 @@ export type Action =
   | { type: "removeMany"; ids: number[] }
   | { type: "place"; id: number; placement: Placement; footprint: Footprint }
   | { type: "setObjectFilament"; id: number; filament: number }
+  | { type: "setPrintable"; id: number; printable: boolean }
   | { type: "remove"; id: number }
   | { type: "setProcess"; process: string }
   | { type: "setOverride"; id: string; value: SettingValue }
@@ -370,6 +373,12 @@ function apply(state: SlicerState, action: Action): SlicerState {
         objects: state.objects.map((o) => (o.id === action.id ? { ...o, placement: action.placement, footprint: action.footprint } : o)),
         slice: stale(state),
       };
+    case "setPrintable":
+      return {
+        ...state,
+        objects: state.objects.map((o) => (o.id === action.id ? { ...o, printable: action.printable } : o)),
+        slice: stale(state),
+      };
     case "setObjectFilament":
       return {
         ...state,
@@ -535,8 +544,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       };
     }
     case "modelRepaired": {
-      const patch = (o: PlateObject) =>
-        o.id === action.id ? { ...o, name: action.model.name, report: action.model.report, footprint: action.footprint } : o;
+      const patch = (o: PlateObject) => (o.id === action.id ? { ...o, name: action.model.name, report: action.model.report, footprint: action.footprint } : o);
       return {
         ...state,
         objects: state.objects.map(patch),

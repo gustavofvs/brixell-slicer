@@ -34,7 +34,13 @@ export function orientMatrix(report: MeshReport, placement: Placement): Matrix4 
   const [rx, ry, rz] = placement.rotation;
   return new Matrix4()
     .makeRotationFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, "XYZ"))
-    .multiply(new Matrix4().makeScale(placement.scale * (placement.axes?.[0] ?? 1), placement.scale * (placement.axes?.[1] ?? 1), placement.scale * (placement.axes?.[2] ?? 1)))
+    .multiply(
+      new Matrix4().makeScale(
+        placement.scale * (placement.axes?.[0] ?? 1),
+        placement.scale * (placement.axes?.[1] ?? 1),
+        placement.scale * (placement.axes?.[2] ?? 1),
+      ),
+    )
     .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z));
 }
 
@@ -77,12 +83,7 @@ export type FitProblem = "outsideBed" | "tooTall" | null;
 
 export function checkFit(placement: Placement, fp: Footprint, bed: [number, number], maxHeight: number): FitProblem {
   const tol = 0.5;
-  if (
-    placement.x + fp.minX < -tol ||
-    placement.y + fp.minY < -tol ||
-    placement.x + fp.maxX > bed[0] + tol ||
-    placement.y + fp.maxY > bed[1] + tol
-  ) {
+  if (placement.x + fp.minX < -tol || placement.y + fp.minY < -tol || placement.x + fp.maxX > bed[0] + tol || placement.y + fp.maxY > bed[1] + tol) {
     return "outsideBed";
   }
   if (fp.height > maxHeight + tol) return "tooTall";
@@ -103,12 +104,8 @@ interface Box {
  */
 export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 5): { x: number; y: number } | null {
   const overlaps = (x: number, y: number) =>
-    taken.some(
-      (b) =>
-        x + fp.minX < b.maxX + gap && x + fp.maxX > b.minX - gap && y + fp.minY < b.maxY + gap && y + fp.maxY > b.minY - gap,
-    );
-  const fits = (x: number, y: number) =>
-    x + fp.minX >= 0 && y + fp.minY >= 0 && x + fp.maxX <= bed[0] && y + fp.maxY <= bed[1];
+    taken.some((b) => x + fp.minX < b.maxX + gap && x + fp.maxX > b.minX - gap && y + fp.minY < b.maxY + gap && y + fp.maxY > b.minY - gap);
+  const fits = (x: number, y: number) => x + fp.minX >= 0 && y + fp.minY >= 0 && x + fp.maxX <= bed[0] && y + fp.maxY <= bed[1];
   const cx = bed[0] / 2;
   const cy = bed[1] / 2;
   const step = 5;
@@ -177,6 +174,36 @@ export function arrangeAcrossPlates<T extends { id: number; placement: Placement
       ]);
       return { plate, id: o.id, placement: { ...o.placement, ...spot } };
     });
+}
+
+/**
+ * Spots for as many more copies of a footprint as fit around the parts
+ * already there: scans the bed in 1 mm steps from the front-left corner and
+ * keeps every spot that fits, so copies pack in tight rows.
+ */
+export function packSpots(fp: Footprint, taken: Box[], bed: [number, number], gap = 5, max = 200): { x: number; y: number }[] {
+  const boxes = [...taken];
+  const out: { x: number; y: number }[] = [];
+  const free = (x: number, y: number) =>
+    !boxes.some((b) => x + fp.minX < b.maxX + gap && x + fp.maxX > b.minX - gap && y + fp.minY < b.maxY + gap && y + fp.maxY > b.minY - gap);
+  for (let y = -fp.minY; y + fp.maxY <= bed[1] && out.length < max; y += 1) {
+    for (let x = -fp.minX; x + fp.maxX <= bed[0] && out.length < max; x += 1) {
+      if (!free(x, y)) continue;
+      out.push({ x, y });
+      boxes.push({ minX: x + fp.minX, maxX: x + fp.maxX, minY: y + fp.minY, maxY: y + fp.maxY });
+    }
+  }
+  return out;
+}
+
+/** The biggest scale that keeps the part on the bed (with `margin` mm around) and under the height limit. */
+export function fitScale(placement: Placement, fp: Footprint, bed: [number, number], maxHeight: number, margin = 5): number {
+  const w = fp.maxX - fp.minX;
+  const d = fp.maxY - fp.minY;
+  if (!(w > 0) || !(d > 0) || !(fp.height > 0)) return placement.scale;
+  const k = Math.min((bed[0] - 2 * margin) / w, (bed[1] - 2 * margin) / d, maxHeight / fp.height);
+  // A hair under, so rounding never pushes it over the edge.
+  return placement.scale * k * 0.999;
 }
 
 /**

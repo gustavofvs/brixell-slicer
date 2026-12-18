@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { Euler, Matrix4, Vector3 } from "three";
-import { arrange, arrangeAcrossPlates, bestBaseNormal, checkFit, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, scaleToFit, type Placement } from "./geometry";
+import {
+  arrange,
+  arrangeAcrossPlates,
+  bestBaseNormal,
+  checkFit,
+  findFreeSpot,
+  fitScale,
+  footprint,
+  layOnFace,
+  orientMatrix,
+  packSpots,
+  placementMatrix,
+  scaleToFit,
+  type Placement,
+} from "./geometry";
 import type { MeshReport } from "./types";
 
 // 20 × 10 × 4 mm box with one corner at the origin.
@@ -57,6 +71,24 @@ describe("placement geometry", () => {
     expect(checkFit(place(), fp, [260, 260], 260)).toBeNull();
     expect(checkFit(place({ x: 255 }), fp, [260, 260], 260)).toBe("outsideBed");
     expect(checkFit(place(), { ...fp, height: 300 }, [260, 260], 260)).toBe("tooTall");
+  });
+
+  it("packs as many copies as fit, in rows", () => {
+    const fp = { minX: -10, maxX: 10, minY: -10, maxY: 10, lift: 0, height: 5 };
+    // 20 mm squares with 5 mm gaps on a 100 mm bed: 4 per row (0,25,50,75 → ends at 95), 4 rows.
+    const spots = packSpots(fp, [], [100, 100]);
+    expect(spots).toHaveLength(16);
+    expect(spots[0]).toEqual({ x: 10, y: 10 });
+    // A part already in the corner takes its place.
+    expect(packSpots(fp, [{ minX: 0, maxX: 20, minY: 0, maxY: 20 }], [100, 100])).toHaveLength(15);
+    expect(packSpots(fp, [], [100, 100], 5, 3)).toHaveLength(3);
+  });
+
+  it("scales a part up to the biggest size the printer takes", () => {
+    const fp = { minX: -10, maxX: 10, minY: -5, maxY: 5, lift: 0, height: 20 };
+    // Width limits: (260 - 10) / 20 = 12.5; height would allow 13.
+    expect(fitScale(place(), fp, [260, 260], 260)).toBeCloseTo(12.5 * 0.999);
+    expect(fitScale(place(), { ...fp, height: 40 }, [260, 260], 260)).toBeCloseTo(6.5 * 0.999);
   });
 
   it("finds a free spot next to existing objects", () => {

@@ -23,6 +23,8 @@ interface Props {
   onLayFace: (id: number, normal: Vector3) => void;
   /** Measure tool: a clicked point on the surface, in plate mm. */
   onMeasure?: (point: [number, number, number]) => void;
+  /** Right click (press and release without dragging): open the part menu at that screen point. */
+  onMenu?: (id: number, x: number, y: number) => void;
 }
 
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
@@ -32,11 +34,12 @@ const DROP_MS = 650;
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
-export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace, onMeasure }: Props) {
+export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace, onMeasure, onMenu }: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const gizmoBusy = useRef(false);
+  const rightDown = useRef<{ x: number; y: number } | null>(null);
   const getThree = useThree((s) => s.get);
   const { placement: p, footprint: fp } = object;
 
@@ -112,6 +115,11 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
           castShadow
           onPointerDown={(e) => {
             e.stopPropagation();
+            if (e.nativeEvent.button === 2) {
+              // Right button orbits/pans the camera too, so the menu waits for the release.
+              rightDown.current = { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY };
+              return;
+            }
             if (tool === "measure") {
               onMeasure?.([e.point.x, e.point.y, e.point.z]);
               return;
@@ -139,6 +147,17 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
             getThree().invalidate();
           }}
           onPointerUp={(e) => {
+            if (e.nativeEvent.button === 2) {
+              const down = rightDown.current;
+              rightDown.current = null;
+              const { clientX: x, clientY: y } = e.nativeEvent;
+              if (down && Math.hypot(x - down.x, y - down.y) < 5) {
+                e.stopPropagation();
+                if (!selected) onSelect(object.id, false);
+                onMenu?.(object.id, x, y);
+              }
+              return;
+            }
             if (drag.current && !gizmoBusy.current) commitFromGroup();
             drag.current = null;
             (e.target as Element).releasePointerCapture?.(e.pointerId);
@@ -151,6 +170,9 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
             metalness={0.05}
             emissive={selected ? accent : base}
             emissiveIntensity={selected ? 0.12 : 0.04}
+            // Left out of the print: still on the plate, but see-through.
+            transparent={object.printable === false}
+            opacity={object.printable === false ? 0.35 : 1}
             clippingPlanes={clip ? [clip] : []}
             clipShadows
           />

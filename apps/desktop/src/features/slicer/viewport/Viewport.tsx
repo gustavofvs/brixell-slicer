@@ -37,6 +37,8 @@ interface Props {
   onLayFace: (id: number, normal: Vector3) => void;
   /** Measure tool: the points clicked so far and where a new click goes. */
   measure: { points: MeasurePoint[]; onPoint: (p: MeasurePoint) => void } | null;
+  /** Right click on a part: open its menu at that screen point. */
+  onMenu: (id: number, x: number, y: number) => void;
   preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: "feature" | "filament"; hidden: ReadonlySet<string> } | null;
   slicingSince: number | null;
   view: ViewRequest;
@@ -67,6 +69,7 @@ export function Viewport(props: Props) {
     onPlace,
     onLayFace,
     measure,
+    onMenu,
     preview,
     slicingSince,
     view,
@@ -98,7 +101,8 @@ export function Viewport(props: Props) {
       shadows="percentage"
       gl={{ alpha: true, antialias: true, localClippingEnabled: true }}
       camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
-      onPointerMissed={() => onSelect(null)}
+      onPointerMissed={(e) => e.button === 0 && onSelect(null)}
+      onContextMenu={(e) => e.preventDefault()}
       aria-label="Mesa da impressora em 3D"
       className={tool === "layFace" || tool === "measure" ? "cursor-crosshair" : undefined}
     >
@@ -148,6 +152,7 @@ export function Viewport(props: Props) {
               onPlace={onPlace}
               onLayFace={onLayFace}
               onMeasure={measure?.onPoint}
+              onMenu={onMenu}
             />
           ))}
           {slicingSince === null && <BoxSelect objects={objects} onBox={onBox} />}

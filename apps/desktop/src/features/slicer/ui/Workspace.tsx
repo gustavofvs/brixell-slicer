@@ -24,6 +24,7 @@ import { ProcessSection } from "./sidebar/ProcessSection";
 import { addPoint, type MeasurePoint } from "../measure";
 import { CutPanel } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
+import { PartMenu, type PartMenuAt } from "./PartMenu";
 import { TransformPanel } from "./TransformPanel";
 
 // three.js and its helpers are the heaviest part of the app; load them after the first paint.
@@ -45,6 +46,7 @@ export function Workspace() {
   const slicingSince = state.slice.status === "slicing" ? state.slice.startedAt : null;
   const measuring = state.tool === "measure" && state.view === "prepare" && slicingSince === null;
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
+  const [menu, setMenu] = useState<PartMenuAt | null>(null);
   const previewing = state.view === "preview";
 
   // Camera shortcuts, as in Orca: 0 3D, 1 top, 3 front, Z fit.
@@ -96,6 +98,7 @@ export function Workspace() {
               onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
               cut={cutting ? { id: cutting.id, height: cutAt } : null}
               measure={measuring ? { points: measurePoints, onPoint: (p) => setMeasurePoints((pts) => addPoint(pts, p)) } : null}
+              onMenu={(id, x, y) => setMenu({ id, x, y })}
               onPlace={actions.place}
               onLayFace={(id, normal) => {
                 actions.layOnFace(id, normal);
@@ -118,6 +121,8 @@ export function Workspace() {
             />
           </Suspense>
         )}
+
+        <PartMenu at={state.view === "prepare" ? menu : null} onClose={() => setMenu(null)} />
 
         <div className="pointer-events-none absolute inset-0">
           {state.view === "prepare" && setup && <CanvasToolbar />}

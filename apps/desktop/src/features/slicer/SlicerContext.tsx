@@ -5,7 +5,20 @@ import { toast } from "sonner";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "../../lib/tauri";
 import { api, asAppError } from "./api";
-import { arrange, arrangeAcrossPlates, bestBaseNormal, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, scaleToFit, type Placement } from "./geometry";
+import {
+  arrange,
+  arrangeAcrossPlates,
+  bestBaseNormal,
+  findFreeSpot,
+  fitScale,
+  footprint,
+  layOnFace,
+  orientMatrix,
+  packSpots,
+  placementMatrix,
+  scaleToFit,
+  type Placement,
+} from "./geometry";
 import { meshCache } from "./meshCache";
 import {
   allPlates,
@@ -78,6 +91,12 @@ export interface Actions {
   cut: (id: number, height: number, flipUpper: boolean) => Promise<void>;
   /** Splits a part into its loose pieces, each where it was. Returns how many. */
   split: (id: number) => Promise<number>;
+  /** Scales a part up (or down) to the biggest size the printer takes, centred on the bed. */
+  fitToBed: (id: number) => void;
+  /** Fills the free space on the plate with copies of a part. Returns how many were added. */
+  fillPlate: (id: number) => Promise<number>;
+  /** Multiplies the part's size, for files drawn in inches (25.4) or metres (1000). */
+  convertUnits: (id: number, factor: number) => void;
   /** Empty plate and no file: the next save asks where. Undo brings the old plate back. */
   newProject: () => void;
   slice: () => Promise<void>;
@@ -102,7 +121,7 @@ export interface Actions {
   /** Saves the plate and settings as a .3mf project; asks where when `as` or never saved. */
   saveProject: (as?: boolean) => Promise<boolean>;
   /** Exports the parts where they sit, as one STL or a plain 3MF. */
-  exportPlate: () => Promise<boolean>;
+  exportPlate: (ids?: number[]) => Promise<boolean>;
   /** Turns each selected part (or the given ones) so its biggest flat side rests on the bed. */
   autoOrient: (ids?: number[]) => void;
   /** Imports local cached files from the 3D Model Hub onto one or multiple plates. */
@@ -143,8 +162,10 @@ interface ProviderProps {
 }
 
 /** Sends `objects` to the slicer with the settings in `s`. */
-function sliceObjects(s: SlicerState, objects: PlateObject[]) {
+function sliceObjects(s: SlicerState, all: PlateObject[]) {
   if (!s.setup) return Promise.reject(new Error("no printer"));
+  // Parts marked not printable stay on the plate but out of the G-code.
+  const objects = all.filter((o) => o.printable !== false);
   const slots = usedSlotCount(objects);
   return api.slice(
     {
@@ -344,22 +365,20 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     [projectPath],
   );
 
-  const exportPlate = useCallback(async () => {
+  const exportPlate = useCallback(async (ids?: number[]) => {
     const s = stateRef.current;
-    if (s.objects.length === 0) return false;
-    const first = s.objects[0]?.name.replace(/\.(stl|3mf|obj)$/i, "") ?? "placa";
+    const parts = ids ? s.objects.filter((o) => ids.includes(o.id)) : s.objects;
+    if (parts.length === 0) return false;
+    const first = parts[0]?.name.replace(/\.(stl|3mf|obj)$/i, "") ?? "placa";
     const path = await save({
-      defaultPath: `${first}-placa.stl`,
+      defaultPath: ids ? `${first}.stl` : `${first}-placa.stl`,
       filters: [
         { name: "STL", extensions: ["stl"] },
         { name: "3MF", extensions: ["3mf"] },
       ],
     });
     if (!path) return false;
-    const objects = s.objects.map((o) => ({
-      id: o.id,
-      matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
-    }));
+    const objects = parts.map((o) => ({ id: o.id, matrix: placedMatrix(o) }));
     await api.exportPlate(path, objects);
     return true;
   }, []);
@@ -489,6 +508,55 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         },
       ],
     });
+  }, []);
+
+  const fitToBed = useCallback(
+    (id: number) => {
+      const s = stateRef.current;
+      const object = s.objects.find((o) => o.id === id);
+      if (!object || !s.setup) return;
+      const { bedSize, maxHeight } = s.setup.machine;
+      const scale = fitScale(object.placement, object.footprint, bedSize, maxHeight);
+      place(id, { ...object.placement, scale, x: bedSize[0] / 2, y: bedSize[1] / 2 });
+    },
+    [place],
+  );
+
+  const convertUnits = useCallback(
+    (id: number, factor: number) => {
+      const object = stateRef.current.objects.find((o) => o.id === id);
+      if (object) place(id, { ...object.placement, scale: object.placement.scale * factor });
+    },
+    [place],
+  );
+
+  const fillPlate = useCallback(async (id: number) => {
+    const s = stateRef.current;
+    const object = s.objects.find((o) => o.id === id);
+    if (!object || !s.setup) return 0;
+    const taken = s.objects.map((o) => ({
+      minX: o.placement.x + o.footprint.minX,
+      maxX: o.placement.x + o.footprint.maxX,
+      minY: o.placement.y + o.footprint.minY,
+      maxY: o.placement.y + o.footprint.maxY,
+    }));
+    const spots = packSpots(object.footprint, taken, s.setup.machine.bedSize);
+    const mesh = meshCache.get(id);
+    const copies: PlateObject[] = [];
+    for (const spot of spots) {
+      const copy = await api.duplicateModel(id);
+      if (mesh) meshCache.set(copy.id, mesh);
+      copies.push({
+        ...copy,
+        filament: object.filament,
+        placement: { ...object.placement, ...spot },
+        footprint: object.footprint,
+        addedAt: performance.now() + copies.length * 25,
+        instanceOf: object.instanceOf ?? object.id,
+      });
+    }
+    if (copies.length > 0) dispatch({ type: "objectsAdded", objects: copies });
+    return copies.length;
   }, []);
 
   /** "−": takes away the newest copy of the selected part, never the last one. */
@@ -809,6 +877,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       clearPlate,
       cut,
       split,
+      fitToBed,
+      fillPlate,
+      convertUnits,
       newProject,
       slice,
       sliceAll,
@@ -843,6 +914,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       clearPlate,
       cut,
       split,
+      fitToBed,
+      fillPlate,
+      convertUnits,
       newProject,
       slice,
       sliceAll,
