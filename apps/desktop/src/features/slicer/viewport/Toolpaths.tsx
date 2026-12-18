@@ -15,14 +15,7 @@ interface Props {
 }
 
 /** All layers in one line buffer; the slider only changes how much is drawn. */
-export function Toolpaths({
-  layers,
-  upTo,
-  moves,
-  colorBy,
-  slotColors,
-  nozzleColor,
-}: Props) {
+export function Toolpaths({ layers, upTo, moves, colorBy, slotColors, nozzleColor }: Props) {
   const { geometry, ends } = useMemo(() => {
     const total = layers.reduce((n, l) => n + l.features.length, 0);
     const positions = new Float32Array(total * 6);
@@ -34,21 +27,8 @@ export function Toolpaths({
     for (const layer of layers) {
       for (let i = 0; i < layer.features.length; i++, s++) {
         const o = s * 6;
-        positions.set(
-          [
-            layer.segments[i * 4]!,
-            layer.segments[i * 4 + 1]!,
-            layer.z,
-            layer.segments[i * 4 + 2]!,
-            layer.segments[i * 4 + 3]!,
-            layer.z,
-          ],
-          o,
-        );
-        const c =
-          colorBy === "feature"
-            ? (featureRgb[layer.features[i]!] ?? featureRgb[15]!)
-            : (slotRgb[layer.tools[i]!] ?? slotRgb[0] ?? featureRgb[15]!);
+        positions.set([layer.segments[i * 4]!, layer.segments[i * 4 + 1]!, layer.z, layer.segments[i * 4 + 2]!, layer.segments[i * 4 + 3]!, layer.z], o);
+        const c = colorBy === "feature" ? (featureRgb[layer.features[i]!] ?? featureRgb[15]!) : (slotRgb[layer.tools[i]!] ?? slotRgb[0] ?? featureRgb[15]!);
         colors.set([c.r, c.g, c.b, c.r, c.g, c.b], o);
       }
       ends.push(s * 2);
@@ -63,19 +43,11 @@ export function Toolpaths({
   const layer = layers[top];
   const start = top > 0 ? (ends[top - 1] ?? 0) : 0;
   const inLayer = layer ? layer.features.length : 0;
-  const shown =
-    moves === null ? inLayer : Math.min(Math.max(moves, 0) + 1, inLayer);
+  const shown = moves === null ? inLayer : Math.min(Math.max(moves, 0) + 1, inLayer);
   geometry.setDrawRange(0, start + shown * 2);
 
   // The nozzle sits at the end of the last move drawn, as in Anycubic Slicer Next.
-  const tip =
-    layer && moves !== null && shown > 0
-      ? [
-          layer.segments[(shown - 1) * 4 + 2]!,
-          layer.segments[(shown - 1) * 4 + 3]!,
-          layer.z,
-        ]
-      : null;
+  const tip = layer && moves !== null && shown > 0 ? [layer.segments[(shown - 1) * 4 + 2]!, layer.segments[(shown - 1) * 4 + 3]!, layer.z] : null;
 
   return (
     <>
@@ -83,16 +55,9 @@ export function Toolpaths({
         <lineBasicMaterial vertexColors />
       </lineSegments>
       {tip && (
-        <mesh
-          position={[tip[0]!, tip[1]!, tip[2]! + 3.6]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
+        <mesh position={[tip[0]!, tip[1]!, tip[2]! + 3.6]} rotation={[-Math.PI / 2, 0, 0]}>
           <coneGeometry args={[3, 7, 24]} />
-          <meshStandardMaterial
-            color={nozzleColor}
-            emissive={nozzleColor}
-            emissiveIntensity={0.35}
-          />
+          <meshStandardMaterial color={nozzleColor} emissive={nozzleColor} emissiveIntensity={0.35} />
         </mesh>
       )}
     </>

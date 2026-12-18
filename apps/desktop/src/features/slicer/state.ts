@@ -1,14 +1,5 @@
 import type { Footprint, Placement } from "./geometry";
-import type {
-  AppError,
-  CostInputs,
-  ModelInfo,
-  PrinterSetup,
-  SettingValue,
-  SliceResult,
-  StrengthId,
-  StrengthPreset,
-} from "./types";
+import type { AppError, CostInputs, ModelInfo, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
 
 export interface PlateObject extends ModelInfo {
   /** ACE slot that prints it, from 1. */
@@ -49,7 +40,29 @@ export interface SlicerState {
   slice: SliceState;
   view: View;
   tool: Tool;
+  history: History;
 }
+
+/** What undo and redo bring back: the plate and the print settings. */
+export interface Snapshot {
+  objects: PlateObject[];
+  selectedId: number | null;
+  process: string;
+  overrides: Record<string, SettingValue>;
+  slots: AceSlot[];
+}
+
+export interface History {
+  past: Snapshot[];
+  future: Snapshot[];
+  /** Last change, so quick repeats (arrow keys on a field) become one undo step. */
+  last: { key: string; at: number } | null;
+}
+
+/** Steps kept for undo. */
+export const HISTORY_LIMIT = 100;
+/** Changes to the same thing closer than this merge into one step. */
+const MERGE_MS = 700;
 
 /** The Kobra 4 Combo's ACE holds four spools. */
 export const ACE_SLOTS = 4;
@@ -77,6 +90,7 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
     slice: { status: "idle" },
     view: "home",
     tool: "move",
+    history: { past: [], future: [], last: null },
   };
 }
 
@@ -100,14 +114,103 @@ export type Action =
   | { type: "sliceCancelled" }
   | { type: "setView"; view: View }
   | { type: "setTool"; tool: Tool }
-  | { type: "placeMany"; places: { id: number; placement: Placement; footprint: Footprint }[] };
+  | {
+      type: "placeMany";
+      places: { id: number; placement: Placement; footprint: Footprint }[];
+    }
+  | { type: "undo" }
+  | { type: "redo" };
 
 /** Anything that changes what would be printed makes the last slice out of date. */
 function stale(state: SlicerState): SliceState {
   return state.slice.status === "done" ? { ...state.slice, stale: true } : state.slice;
 }
 
+function snapshot(s: SlicerState): Snapshot {
+  return {
+    objects: s.objects,
+    selectedId: s.selectedId,
+    process: s.process,
+    overrides: s.overrides,
+    slots: s.slots,
+  };
+}
+
+function restore(state: SlicerState, snap: Snapshot): SlicerState {
+  const selectedId = snap.objects.some((o) => o.id === snap.selectedId) ? snap.selectedId : null;
+  return { ...state, ...snap, selectedId, slice: stale(state) };
+}
+
+/** Undo key of an action that changes the plate or the settings; null for the rest. */
+function undoKey(action: Action): string | null {
+  switch (action.type) {
+    case "objectsAdded":
+    case "remove":
+    case "placeMany":
+    case "setProcess":
+    case "setOverrides":
+      // Quick repeats merge, so clearing the plate is one undo step.
+      return `${action.type}:once`;
+    case "place":
+      return `place:${action.id}`;
+    case "setObjectFilament":
+      return `filament:${action.id}`;
+    case "setOverride":
+    case "clearOverride":
+      return `override:${action.id}`;
+    case "setSlot":
+      return `slot:${action.slot}:${Object.keys(action.patch).join()}`;
+    default:
+      return null;
+  }
+}
+
+/** Ids of every model the history can still bring back, besides those on the plate. */
+export function idsInHistory(state: SlicerState): Set<number> {
+  const ids = new Set(state.objects.map((o) => o.id));
+  for (const snap of [...state.history.past, ...state.history.future]) for (const o of snap.objects) ids.add(o.id);
+  return ids;
+}
+
 export function reducer(state: SlicerState, action: Action): SlicerState {
+  if (action.type === "undo") {
+    const prev = state.history.past.at(-1);
+    if (!prev) return state;
+    const next = restore(state, prev);
+    return {
+      ...next,
+      history: {
+        past: state.history.past.slice(0, -1),
+        future: [snapshot(state), ...state.history.future],
+        last: null,
+      },
+    };
+  }
+  if (action.type === "redo") {
+    const [following, ...rest] = state.history.future;
+    if (!following) return state;
+    const next = restore(state, following);
+    return {
+      ...next,
+      history: {
+        past: [...state.history.past, snapshot(state)],
+        future: rest,
+        last: null,
+      },
+    };
+  }
+  const next = apply(state, action);
+  const key = undoKey(action);
+  if (key === null || next === state) return next;
+  const changed = next.objects !== state.objects || next.process !== state.process || next.overrides !== state.overrides || next.slots !== state.slots;
+  if (!changed) return next;
+  const now = Date.now();
+  const merge = state.history.last !== null && state.history.last.key === key && now - state.history.last.at < MERGE_MS;
+  const past = merge ? state.history.past : [...state.history.past, snapshot(state)].slice(-HISTORY_LIMIT);
+  return { ...next, history: { past, future: [], last: { key, at: now } } };
+}
+
+function apply(state: SlicerState, action: Action): SlicerState {
   switch (action.type) {
     case "setupLoaded": {
       const { setup } = action;
@@ -115,7 +218,12 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
         filament: state.slots[i]?.filament ?? setup.defaultFilament,
         color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
       }));
-      return { ...state, setup, process: state.process || setup.defaultProcess, slots };
+      return {
+        ...state,
+        setup,
+        process: state.process || setup.defaultProcess,
+        slots,
+      };
     }
     case "objectsAdded":
       return {
@@ -130,9 +238,7 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
     case "place":
       return {
         ...state,
-        objects: state.objects.map((o) =>
-          o.id === action.id ? { ...o, placement: action.placement, footprint: action.footprint } : o,
-        ),
+        objects: state.objects.map((o) => (o.id === action.id ? { ...o, placement: action.placement, footprint: action.footprint } : o)),
         slice: stale(state),
       };
     case "setObjectFilament":
@@ -154,9 +260,17 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
       // A new quality preset keeps the user's own changes.
       return { ...state, process: action.process, slice: stale(state) };
     case "setOverride":
-      return { ...state, overrides: { ...state.overrides, [action.id]: action.value }, slice: stale(state) };
+      return {
+        ...state,
+        overrides: { ...state.overrides, [action.id]: action.value },
+        slice: stale(state),
+      };
     case "setOverrides":
-      return { ...state, overrides: { ...state.overrides, ...action.values }, slice: stale(state) };
+      return {
+        ...state,
+        overrides: { ...state.overrides, ...action.values },
+        slice: stale(state),
+      };
     case "clearOverride": {
       const overrides = { ...state.overrides };
       delete overrides[action.id];
@@ -175,9 +289,17 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
     case "sliceStarted":
       return { ...state, slice: { status: "slicing", startedAt: action.at } };
     case "sliceDone":
-      return { ...state, slice: { status: "done", result: action.result, stale: false }, view: "preview" };
+      return {
+        ...state,
+        slice: { status: "done", result: action.result, stale: false },
+        view: "preview",
+      };
     case "sliceFailed":
-      return { ...state, slice: { status: "error", error: action.error }, view: "prepare" };
+      return {
+        ...state,
+        slice: { status: "error", error: action.error },
+        view: "prepare",
+      };
     case "sliceCancelled":
       return { ...state, slice: { status: "idle" } };
     case "setView":
@@ -195,6 +317,9 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
         slice: stale(state),
       };
     }
+    case "undo":
+    case "redo":
+      return state;
   }
 }
 
@@ -216,9 +341,6 @@ export function usedSlotCount(objects: PlateObject[]): number {
 }
 
 /** The strength level whose values all match, or null when the user mixed them. */
-export function currentStrength(
-  values: Record<string, SettingValue>,
-  strengths: StrengthPreset[],
-): StrengthId | null {
+export function currentStrength(values: Record<string, SettingValue>, strengths: StrengthPreset[]): StrengthId | null {
   return strengths.find((s) => Object.entries(s.values).every(([id, v]) => values[id] === v))?.id ?? null;
 }

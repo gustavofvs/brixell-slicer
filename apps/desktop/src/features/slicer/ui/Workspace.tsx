@@ -1,11 +1,7 @@
 import { Box, Boxes, FileWarning, Maximize, Square } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
@@ -27,9 +23,7 @@ import { ProcessSection } from "./sidebar/ProcessSection";
 import { TransformPanel } from "./TransformPanel";
 
 // three.js and its helpers are the heaviest part of the app; load them after the first paint.
-const Viewport = lazy(() =>
-  import("../viewport/Viewport").then((m) => ({ default: m.Viewport })),
-);
+const Viewport = lazy(() => import("../viewport/Viewport").then((m) => ({ default: m.Viewport })));
 
 /** Prepare and Preview share this layout: settings on the left, the plate on the right (Orca / Anycubic Slicer Next structure). */
 export function Workspace() {
@@ -39,32 +33,15 @@ export function Workspace() {
   const setup = state.setup;
   const result = state.slice.status === "done" ? state.slice.result : null;
   const preview = usePreview(state.view === "preview" ? result : null);
-  const selected =
-    state.view === "prepare"
-      ? state.objects.find((o) => o.id === state.selectedId)
-      : undefined;
-  const slicingSince =
-    state.slice.status === "slicing" ? state.slice.startedAt : null;
+  const selected = state.view === "prepare" ? state.objects.find((o) => o.id === state.selectedId) : undefined;
+  const slicingSince = state.slice.status === "slicing" ? state.slice.startedAt : null;
   const previewing = state.view === "preview";
 
   // Camera shortcuts, as in Orca: 0 3D, 1 top, 3 front, Z fit.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (
-        (e.target as HTMLElement).closest(
-          "input, textarea, [role=dialog], [role=menu], [role=listbox]",
-        ) ||
-        e.metaKey ||
-        e.ctrlKey ||
-        e.altKey
-      )
-        return;
-      const kind = (
-        { "0": "iso", "1": "top", "3": "front", z: "fit", Z: "fit" } as Record<
-          string,
-          ViewKind
-        >
-      )[e.key];
+      if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
+      const kind = ({ "0": "iso", "1": "top", "3": "front", z: "fit", Z: "fit" } as Record<string, ViewKind>)[e.key];
       if (kind) requestView(kind);
     };
     window.addEventListener("keydown", onKey);
@@ -73,10 +50,7 @@ export function Workspace() {
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[clamp(288px,24vw,360px)_minmax(0,1fr)]">
-      <aside
-        aria-label="Configurações da impressão"
-        className="flex min-h-0 flex-col border-r border-border bg-sidebar"
-      >
+      <aside aria-label="Configurações da impressão" className="flex min-h-0 flex-col border-r border-border bg-sidebar">
         <ScrollArea className="h-full">
           <PrinterSection />
           <FilamentSection />
@@ -91,9 +65,7 @@ export function Workspace() {
         ) : setupError ? (
           <CenterNote>
             {t.plate.setupError}
-            <span className="selectable mt-1 block font-mono text-xs opacity-70">
-              {setupError.detail}
-            </span>
+            <span className="selectable mt-1 block font-mono text-xs opacity-70">{setupError.detail}</span>
           </CenterNote>
         ) : !setup ? (
           <CenterNote>{t.plate.loading}</CenterNote>
@@ -135,50 +107,29 @@ export function Workspace() {
         <div className="pointer-events-none absolute inset-0">
           {state.view === "prepare" && setup && <CanvasToolbar />}
 
-          <AnimatePresence>
-            {selected && slicingSince === null && (
-              <TransformPanel key={selected.id} object={selected} />
-            )}
-          </AnimatePresence>
+          <AnimatePresence>{selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />}</AnimatePresence>
 
-          <AnimatePresence>
-            {state.view === "prepare" &&
-              setup &&
-              state.objects.length === 0 && <EmptyPlate />}
-          </AnimatePresence>
+          <AnimatePresence>{state.view === "prepare" && setup && state.objects.length === 0 && <EmptyPlate />}</AnimatePresence>
 
-          {previewing && preview.loading && (
-            <CenterNote>{t.preview.loading}</CenterNote>
+          {previewing && preview.loading && <CenterNote>{t.preview.loading}</CenterNote>}
+          {previewing && result && preview.layers && preview.layers.length > 0 && (
+            <PreviewOverlay
+              layers={preview.layers}
+              upTo={preview.upTo}
+              onUpTo={preview.setUpTo}
+              moves={preview.moves}
+              onMoves={preview.setMoves}
+              colorBy={preview.colorBy}
+              onColorBy={preview.setColorBy}
+              result={result}
+            />
           )}
-          {previewing &&
-            result &&
-            preview.layers &&
-            preview.layers.length > 0 && (
-              <PreviewOverlay
-                layers={preview.layers}
-                upTo={preview.upTo}
-                onUpTo={preview.setUpTo}
-                moves={preview.moves}
-                onMoves={preview.setMoves}
-                colorBy={preview.colorBy}
-                onColorBy={preview.setColorBy}
-                result={result}
-              />
-            )}
 
           {setup && <ViewButtons onView={requestView} />}
 
-          <AnimatePresence>
-            {state.slice.status === "error" && state.view === "prepare" && (
-              <SliceError />
-            )}
-          </AnimatePresence>
+          <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
 
-          <Assistant
-            className={
-              previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"
-            }
-          />
+          <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />
         </div>
       </main>
     </div>
@@ -199,11 +150,7 @@ function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {
     { kind: "fit", label: t.view.fit, key: "Z", Icon: Maximize },
   ];
   return (
-    <div
-      role="toolbar"
-      aria-label="Vistas"
-      className="glass pointer-events-auto absolute bottom-4 left-[136px] z-10 flex gap-0.5 rounded-xl p-1"
-    >
+    <div role="toolbar" aria-label="Vistas" className="glass pointer-events-auto absolute bottom-4 left-[136px] z-10 flex gap-0.5 rounded-xl p-1">
       {items.map(({ kind, label, key, Icon }) => (
         <Hint key={kind} label={label} keys={key} side="top">
           <button
@@ -255,17 +202,12 @@ function SliceError() {
       </p>
       <p className="mt-0.5 text-muted-foreground">{errorMessage(error)}</p>
       {!SELF_EXPLAINING.has(error.code) && error.detail && (
-        <Collapsible
-          defaultOpen={error.code === "sliceFailed"}
-          className="mt-1"
-        >
+        <Collapsible defaultOpen={error.code === "sliceFailed"} className="mt-1">
           <CollapsibleTrigger className="text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
             {t.slice.details}
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <pre className="selectable mt-1 max-h-40 overflow-auto rounded-lg bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
-              {error.detail}
-            </pre>
+            <pre className="selectable mt-1 max-h-40 overflow-auto rounded-lg bg-muted p-2 font-mono text-xs whitespace-pre-wrap">{error.detail}</pre>
           </CollapsibleContent>
         </Collapsible>
       )}
@@ -276,9 +218,7 @@ function SliceError() {
 function CenterNote({ children }: { children: React.ReactNode }) {
   return (
     <div className="absolute inset-0 flex items-center justify-center p-8">
-      <p className="max-w-sm text-center text-sm text-pretty text-muted-foreground">
-        {children}
-      </p>
+      <p className="max-w-sm text-center text-sm text-pretty text-muted-foreground">{children}</p>
     </div>
   );
 }

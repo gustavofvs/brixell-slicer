@@ -1,11 +1,14 @@
 import {
+  ArrowDownToLine,
   Box,
   Boxes,
   Copy,
+  Eraser,
   FilePlus2,
   FolderOpen,
   House,
   Layers,
+  Layers2,
   LayoutGrid,
   Maximize,
   Monitor,
@@ -13,16 +16,15 @@ import {
   MousePointer2,
   Move,
   Printer,
+  Redo2,
   Rotate3d,
   Scaling,
   Settings,
-  Layers2,
   Square,
   SquareArrowDown,
   Sun,
   Trash2,
-  Eraser,
-  ArrowDownToLine,
+  Undo2,
   type LucideIcon,
 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -84,7 +86,16 @@ function useActions(): LauncherAction[] {
 
   return useMemo(() => {
     const list: LauncherAction[] = [
-      { id: "open", group: "file", label: t.launcher.openFile, icon: FolderOpen, keys: `${mod}O`, keywords: ["stl", "3mf", "importar"], disabled: !ready, run: () => void actions.openFiles().then(toPrepare) },
+      {
+        id: "open",
+        group: "file",
+        label: t.launcher.openFile,
+        icon: FolderOpen,
+        keys: `${mod}O`,
+        keywords: ["stl", "3mf", "importar"],
+        disabled: !ready,
+        run: () => void actions.openFiles().then(toPrepare),
+      },
       {
         id: "new",
         group: "file",
@@ -96,8 +107,25 @@ function useActions(): LauncherAction[] {
           dispatch({ type: "setView", view: "prepare" });
         },
       },
-      { id: "export", group: "file", label: t.slice.export, icon: SquareArrowDown, keywords: ["gcode", "salvar"], disabled: !sliced, run: () => void actions.saveGcode() },
-      { id: "slice", group: "slice", label: t.slice.button, icon: Layers2, keys: `${mod}R`, keywords: ["fatiar", "gcode"], disabled: !ready || !has || state.slice.status === "slicing", run: () => void actions.slice() },
+      {
+        id: "export",
+        group: "file",
+        label: t.slice.export,
+        icon: SquareArrowDown,
+        keywords: ["gcode", "salvar"],
+        disabled: !sliced,
+        run: () => void actions.saveGcode(),
+      },
+      {
+        id: "slice",
+        group: "slice",
+        label: t.slice.button,
+        icon: Layers2,
+        keys: `${mod}R`,
+        keywords: ["fatiar", "gcode"],
+        disabled: !ready || !has || state.slice.status === "slicing",
+        run: () => void actions.slice(),
+      },
       ...PRIMITIVES.map<LauncherAction>((kind) => ({
         id: `shape:${kind}`,
         group: "shapes",
@@ -110,10 +138,62 @@ function useActions(): LauncherAction[] {
           toPrepare();
         },
       })),
-      { id: "arrange", group: "plate", label: t.toolbar.arrange, icon: LayoutGrid, keys: "A", keywords: ["organizar", "auto"], disabled: !has, run: actions.arrangeAll },
-      { id: "duplicate", group: "plate", label: t.toolbar.duplicate, icon: Copy, keys: `${mod}D`, disabled: sel === null, run: () => sel !== null && void actions.duplicate(sel) },
-      { id: "remove", group: "plate", label: t.toolbar.remove, icon: Trash2, keys: "⌫", disabled: sel === null, run: () => sel !== null && actions.remove(sel) },
-      { id: "clear", group: "plate", label: t.launcher.clear, icon: Eraser, disabled: !has, run: actions.clearPlate },
+      {
+        id: "undo",
+        group: "plate",
+        label: t.toolbar.undo,
+        icon: Undo2,
+        keys: `${mod}Z`,
+        keywords: ["voltar", "ctrl z"],
+        disabled: state.history.past.length === 0,
+        run: actions.undo,
+      },
+      {
+        id: "redo",
+        group: "plate",
+        label: t.toolbar.redo,
+        icon: Redo2,
+        keys: `${mod}⇧Z`,
+        keywords: ["refazer"],
+        disabled: state.history.future.length === 0,
+        run: actions.redo,
+      },
+      {
+        id: "arrange",
+        group: "plate",
+        label: t.toolbar.arrange,
+        icon: LayoutGrid,
+        keys: "A",
+        keywords: ["organizar", "auto"],
+        disabled: !has,
+        run: actions.arrangeAll,
+      },
+      {
+        id: "duplicate",
+        group: "plate",
+        label: t.toolbar.duplicate,
+        icon: Copy,
+        keys: `${mod}D`,
+        disabled: sel === null,
+        run: () => sel !== null && void actions.duplicate(sel),
+      },
+      {
+        id: "remove",
+        group: "plate",
+        label: t.toolbar.remove,
+        icon: Trash2,
+        keys: "⌫",
+        disabled: sel === null,
+        run: () => sel !== null && actions.remove(sel),
+      },
+      {
+        id: "clear",
+        group: "plate",
+        label: t.launcher.clear,
+        icon: Eraser,
+        disabled: !has,
+        run: actions.clearPlate,
+      },
       ...(
         [
           ["select", t.toolbar.select, MousePointer2, "V"],
@@ -151,10 +231,37 @@ function useActions(): LauncherAction[] {
         disabled: state.view === "home",
         run: () => shell.requestView(kind),
       })),
-      { id: "go:home", group: "go", label: t.nav.home, icon: House, run: () => dispatch({ type: "setView", view: "home" }) },
-      { id: "go:prepare", group: "go", label: t.nav.prepare, icon: Box, run: () => dispatch({ type: "setView", view: "prepare" }) },
-      { id: "go:preview", group: "go", label: t.nav.preview, icon: Layers, disabled: !sliced, run: () => dispatch({ type: "setView", view: "preview" }) },
-      { id: "settings", group: "go", label: t.launcher.settings, icon: Settings, keys: `${mod},`, keywords: ["preferências", "custos"], run: () => shell.openSettings() },
+      {
+        id: "go:home",
+        group: "go",
+        label: t.nav.home,
+        icon: House,
+        run: () => dispatch({ type: "setView", view: "home" }),
+      },
+      {
+        id: "go:prepare",
+        group: "go",
+        label: t.nav.prepare,
+        icon: Box,
+        run: () => dispatch({ type: "setView", view: "prepare" }),
+      },
+      {
+        id: "go:preview",
+        group: "go",
+        label: t.nav.preview,
+        icon: Layers,
+        disabled: !sliced,
+        run: () => dispatch({ type: "setView", view: "preview" }),
+      },
+      {
+        id: "settings",
+        group: "go",
+        label: t.launcher.settings,
+        icon: Settings,
+        keys: `${mod},`,
+        keywords: ["preferências", "custos"],
+        run: () => shell.openSettings(),
+      },
       ...(
         [
           ["system", t.theme.system, Monitor],
@@ -190,11 +297,7 @@ function useActions(): LauncherAction[] {
 export function Launcher({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        showClose={false}
-        className="top-[14vh] w-[min(640px,calc(100vw-3rem))] translate-y-0 rounded-2xl"
-        aria-describedby="launcher-hint"
-      >
+      <DialogContent showClose={false} className="top-[14vh] w-[min(640px,calc(100vw-3rem))] translate-y-0 rounded-2xl" aria-describedby="launcher-hint">
         <DialogTitle className="sr-only">{t.launcher.open}</DialogTitle>
         <DialogDescription id="launcher-hint" className="sr-only">
           {t.launcher.placeholder}
@@ -246,9 +349,7 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
       <CommandInput placeholder={t.launcher.placeholder} value={query} onValueChange={setQuery} />
       <CommandList>
         <CommandEmpty>{t.launcher.empty}</CommandEmpty>
-        {query === "" && recentActions.length > 0 && (
-          <CommandGroup heading={t.launcher.recent}>{recentActions.map((a) => item(a, "recent:"))}</CommandGroup>
-        )}
+        {query === "" && recentActions.length > 0 && <CommandGroup heading={t.launcher.recent}>{recentActions.map((a) => item(a, "recent:"))}</CommandGroup>}
         {groups.map((g) => {
           const items = all.filter((a) => a.group === g);
           if (items.length === 0) return null;

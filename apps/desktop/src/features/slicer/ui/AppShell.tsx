@@ -1,7 +1,7 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { FileDown } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -19,7 +19,13 @@ import { TopBar } from "./TopBar";
 import { Workspace } from "./Workspace";
 
 const MODEL_EXT = /\.(stl|3mf)$/i;
-const TOOL_KEYS: Record<string, Tool> = { v: "select", m: "move", r: "rotate", s: "scale", f: "layFace" };
+const TOOL_KEYS: Record<string, Tool> = {
+  v: "select",
+  m: "move",
+  r: "rotate",
+  s: "scale",
+  f: "layFace",
+};
 
 export function AppShell() {
   const { state, dispatch, actions, openErrors, dismissOpenErrors } = useSlicer();
@@ -68,6 +74,9 @@ export function AppShell() {
     return () => void unlisten.then((stop) => stop());
   }, [desktop, actions, dispatch, state.view]);
 
+  // Part copied with Cmd/Ctrl+C; paste adds a copy of it.
+  const copied = useRef<number | null>(null);
+
   // Keyboard shortcuts, the same keys Orca uses where it has them.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -97,7 +106,19 @@ export function AppShell() {
       }
       if (state.view !== "prepare") return;
       const sel = state.selectedId;
-      if (mod && key === "d" && sel !== null) {
+      if (mod && key === "z") {
+        e.preventDefault();
+        if (e.shiftKey) actions.redo();
+        else actions.undo();
+      } else if (mod && key === "y") {
+        e.preventDefault();
+        actions.redo();
+      } else if (mod && key === "c" && sel !== null) {
+        copied.current = sel;
+      } else if (mod && key === "v" && copied.current !== null) {
+        e.preventDefault();
+        void actions.duplicate(copied.current);
+      } else if (mod && key === "d" && sel !== null) {
         e.preventDefault();
         void actions.duplicate(sel);
       } else if (!mod && !e.altKey && TOOL_KEYS[key]) {
@@ -145,7 +166,11 @@ export function AppShell() {
                   transition={{ duration: 0.16 }}
                   className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-primary/8 backdrop-blur-sm"
                 >
-                  <motion.p initial={{ scale: 0.96 }} animate={{ scale: 1 }} className="glass flex items-center gap-2 rounded-2xl px-5 py-3 text-lg font-semibold">
+                  <motion.p
+                    initial={{ scale: 0.96 }}
+                    animate={{ scale: 1 }}
+                    className="glass flex items-center gap-2 rounded-2xl px-5 py-3 text-lg font-semibold"
+                  >
                     <FileDown className="size-5 text-primary" />
                     {t.plate.drop}
                   </motion.p>

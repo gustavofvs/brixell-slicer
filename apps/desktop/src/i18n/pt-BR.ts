@@ -56,6 +56,10 @@ export const ptBR = {
     remove: "Excluir",
     clear: "Limpar mesa",
     select: "Selecionar",
+    undo: "Desfazer",
+    redo: "Refazer",
+    copy: "Copiar peça",
+    paste: "Colar peça",
   },
   view: {
     iso: "Vista 3D",

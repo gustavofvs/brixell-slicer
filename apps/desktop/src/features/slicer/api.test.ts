@@ -7,9 +7,7 @@ describe("binary decoding", () => {
     const v = new DataView(buf);
     v.setUint32(0, 3, true);
     v.setUint32(4, 1, true);
-    [0, 0, 0, 10, 0, 0, 0, 10, 0].forEach((f, i) =>
-      v.setFloat32(8 + i * 4, f, true),
-    );
+    [0, 0, 0, 10, 0, 0, 0, 10, 0].forEach((f, i) => v.setFloat32(8 + i * 4, f, true));
     [0, 1, 2].forEach((n, i) => v.setUint32(8 + 36 + i * 4, n, true));
     const mesh = decodeMesh(buf);
     expect(Array.from(mesh.positions)).toEqual([0, 0, 0, 10, 0, 0, 0, 10, 0]);

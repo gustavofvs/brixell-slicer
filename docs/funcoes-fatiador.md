@@ -20,8 +20,8 @@ Atualizado em 2026-12-18.
 | Assistente na tela (Brix) | Brixell | ✅ |
 | Barra de título própria, sem cara de site | Brixell | ✅ |
 | Tema claro e escuro | O B A | ✅ (claro, escuro ou sistema, salvo) |
-| Desfazer / refazer (Ctrl+Z / Ctrl+Y) | O B A | ⬜ |
-| Copiar / colar peças | O B A | ⬜ |
+| Desfazer / refazer (Ctrl+Z / Ctrl+Y) | O B A | ✅ (100 passos; peças, ajustes e filamentos) |
+| Copiar / colar peças | O B A | ✅ |
 | Selecionar várias peças (Shift, caixa) | O B A | ⬜ |
 
 ## Projeto e arquivos

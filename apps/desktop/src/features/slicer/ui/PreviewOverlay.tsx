@@ -1,21 +1,12 @@
 import { ChevronDown, FileCode2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
-import {
-  formatDuration,
-  formatGrams,
-  formatMoney,
-  formatNumber,
-} from "@/lib/format";
+import { formatDuration, formatGrams, formatMoney, formatNumber } from "@/lib/format";
 import { api } from "../api";
 import { useSlicer } from "../SlicerContext";
 import { FEATURES, type LayerPaths, type SliceResult } from "../types";
@@ -33,22 +24,12 @@ interface Props {
 }
 
 /** Legend with the totals (top right) and the layer slider (right edge), as in Anycubic Slicer Next. */
-export function PreviewOverlay({
-  layers,
-  upTo,
-  onUpTo,
-  moves,
-  onMoves,
-  colorBy,
-  onColorBy,
-  result,
-}: Props) {
+export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, onColorBy, result }: Props) {
   const { state } = useSlicer();
   const total = layers.length;
   const current = Math.min(upTo, total - 1);
   const layerMoves = layers[current]?.features.length ?? 0;
-  const move =
-    moves === null ? layerMoves - 1 : Math.min(moves, layerMoves - 1);
+  const move = moves === null ? layerMoves - 1 : Math.min(moves, layerMoves - 1);
   const gcodeLine = layers[current]?.lines[Math.max(move, 0)] ?? 0;
   usePreviewKeys({ current, total, move, layerMoves, onUpTo, onMoves });
   const present = new Set<number>();
@@ -72,13 +53,8 @@ export function PreviewOverlay({
           className="glass pointer-events-auto flex max-h-[60%] min-h-40 shrink-0 flex-col overflow-hidden rounded-2xl"
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-            <span className="text-xs text-muted-foreground">
-              {t.preview.colorBy}
-            </span>
-            <Tabs
-              value={colorBy}
-              onValueChange={(v) => onColorBy(v as "feature" | "filament")}
-            >
+            <span className="text-xs text-muted-foreground">{t.preview.colorBy}</span>
+            <Tabs value={colorBy} onValueChange={(v) => onColorBy(v as "feature" | "filament")}>
               <TabsList aria-label={t.preview.colorBy} className="h-7">
                 <TabsTrigger value="feature" className="h-6 px-2 text-xs">
                   {t.preview.byFeature}
@@ -95,41 +71,23 @@ export function PreviewOverlay({
                 ? FEATURES.map((f, i) =>
                     present.has(i) && f !== "travel" ? (
                       <li key={f} className="flex h-6 items-center gap-2">
-                        <span
-                          aria-hidden="true"
-                          className="size-2.5 rounded-sm"
-                          style={{ background: FEATURE_COLORS[f] }}
-                        />
+                        <span aria-hidden="true" className="size-2.5 rounded-sm" style={{ background: FEATURE_COLORS[f] }} />
                         {t.preview.features[f] ?? f}
                       </li>
                     ) : null,
                   )
                 : [...tools].sort().map((tool) => (
                     <li key={tool} className="flex h-6 items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="size-2.5 rounded-full ring-1 ring-border-strong"
-                        style={{ background: slotColors[tool] }}
-                      />
+                      <span aria-hidden="true" className="size-2.5 rounded-full ring-1 ring-border-strong" style={{ background: slotColors[tool] }} />
                       {t.sidebar.slot(tool + 1)}
                     </li>
                   ))}
             </ul>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border px-3 py-3">
-              <Stat
-                label={t.slice.time}
-                value={formatDuration(summary.printSeconds)}
-              />
+              <Stat label={t.slice.time} value={formatDuration(summary.printSeconds)} />
               <Stat label={t.slice.filament} value={formatGrams(grams)} />
-              <Stat
-                label={t.slice.layers}
-                value={formatNumber(summary.layerCount)}
-              />
-              <Stat
-                label={t.slice.costTotal}
-                value={formatMoney(cost.total)}
-                accent
-              />
+              <Stat label={t.slice.layers} value={formatNumber(summary.layerCount)} />
+              <Stat label={t.slice.costTotal} value={formatMoney(cost.total)} accent />
             </dl>
             <Collapsible className="border-t border-border">
               <CollapsibleTrigger className="group flex h-9 w-full items-center justify-between px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
@@ -138,34 +96,14 @@ export function PreviewOverlay({
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="flex flex-col gap-1 px-3 pb-3 text-xs">
-                  <Line
-                    label={t.slice.costFilament}
-                    value={formatMoney(cost.filament)}
-                  />
-                  <Line
-                    label={t.slice.costEnergy}
-                    value={formatMoney(cost.energy)}
-                  />
-                  <Line
-                    label={t.slice.costWear}
-                    value={formatMoney(cost.machineWear)}
-                  />
-                  <Line
-                    label={t.slice.costFailures}
-                    value={formatMoney(cost.failures)}
-                  />
+                  <Line label={t.slice.costFilament} value={formatMoney(cost.filament)} />
+                  <Line label={t.slice.costEnergy} value={formatMoney(cost.energy)} />
+                  <Line label={t.slice.costWear} value={formatMoney(cost.machineWear)} />
+                  <Line label={t.slice.costFailures} value={formatMoney(cost.failures)} />
                   {summary.gramsPerFilament.length > 1 &&
-                    summary.gramsPerFilament.map((g, i) => (
-                      <Line
-                        key={i}
-                        label={t.slice.perSlot(i + 1)}
-                        value={formatGrams(g)}
-                        dot={state.slots[i]?.color}
-                      />
-                    ))}
+                    summary.gramsPerFilament.map((g, i) => <Line key={i} label={t.slice.perSlot(i + 1)} value={formatGrams(g)} dot={state.slots[i]?.color} />)}
                   <p className="mt-1 text-muted-foreground">
-                    {t.slice.costHint}{" "}
-                    {t.slice.engine(engine.name, engine.version)}.
+                    {t.slice.costHint} {t.slice.engine(engine.name, engine.version)}.
                   </p>
                 </div>
               </CollapsibleContent>
@@ -176,9 +114,7 @@ export function PreviewOverlay({
       </div>
 
       <div className="glass pointer-events-auto absolute right-16 bottom-4 left-[300px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {t.preview.moves}
-        </span>
+        <span className="shrink-0 text-xs text-muted-foreground">{t.preview.moves}</span>
         <Slider
           className="flex-1"
           min={0}
@@ -188,15 +124,11 @@ export function PreviewOverlay({
           aria-label={t.preview.moves}
           thumbLabel={`${t.preview.moves} ${t.preview.move(move + 1, layerMoves)}`}
         />
-        <span className="w-20 shrink-0 text-right text-2xs tabular-nums text-muted-foreground">
-          {t.preview.move(move + 1, layerMoves)}
-        </span>
+        <span className="w-20 shrink-0 text-right text-2xs tabular-nums text-muted-foreground">{t.preview.move(move + 1, layerMoves)}</span>
       </div>
 
       <div className="pointer-events-auto absolute top-3 right-3 bottom-3 z-10 flex w-11 flex-col items-center gap-2">
-        <span className="glass rounded-lg px-1.5 py-1 text-2xs font-medium tabular-nums">
-          {formatNumber(layers[current]?.z ?? 0, 2)}
-        </span>
+        <span className="glass rounded-lg px-1.5 py-1 text-2xs font-medium tabular-nums">{formatNumber(layers[current]?.z ?? 0, 2)}</span>
         <div className="glass flex min-h-0 flex-1 justify-center rounded-full py-3">
           <Slider
             orientation="vertical"
@@ -208,50 +140,26 @@ export function PreviewOverlay({
             thumbLabel={`${t.preview.layerSlider} ${t.preview.layer(current + 1, total)}`}
           />
         </div>
-        <span className="glass rounded-lg px-1.5 py-1 text-2xs tabular-nums">
-          {current + 1}
-        </span>
+        <span className="glass rounded-lg px-1.5 py-1 text-2xs tabular-nums">{current + 1}</span>
       </div>
     </>
   );
 }
 
-function Stat({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
+function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
     <div>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd
-        className={`text-base font-semibold tabular-nums ${accent ? "text-success" : ""}`}
-      >
-        {value}
-      </dd>
+      <dd className={`text-base font-semibold tabular-nums ${accent ? "text-success" : ""}`}>{value}</dd>
     </div>
   );
 }
 
-function Line({
-  label,
-  value,
-  dot,
-}: {
-  label: string;
-  value: string;
-  dot?: string;
-}) {
+function Line({ label, value, dot }: { label: string; value: string; dot?: string }) {
   return (
     <div className="flex items-center justify-between gap-2 text-muted-foreground">
       <span className="flex items-center gap-1.5">
-        {dot && (
-          <span className="size-2 rounded-full" style={{ background: dot }} />
-        )}
+        {dot && <span className="size-2 rounded-full" style={{ background: dot }} />}
         {label}
       </span>
       <span className="text-foreground tabular-nums">{value}</span>
@@ -286,22 +194,14 @@ function GcodePanel({ line }: { line: number }) {
   }, [from]);
 
   return (
-    <section
-      aria-label={t.preview.gcode}
-      className="glass pointer-events-auto flex min-h-0 shrink flex-col overflow-hidden rounded-2xl"
-    >
+    <section aria-label={t.preview.gcode} className="glass pointer-events-auto flex min-h-0 shrink flex-col overflow-hidden rounded-2xl">
       <header className="flex items-center gap-1.5 border-b border-border px-3 py-2 text-xs font-medium">
         <FileCode2 aria-hidden="true" className="size-3.5 text-primary" />
         {t.preview.gcode}
-        <span className="ml-auto font-normal text-muted-foreground tabular-nums">
-          #{line}
-        </span>
+        <span className="ml-auto font-normal text-muted-foreground tabular-nums">#{line}</span>
       </header>
       {loaded ? (
-        <ol
-          className="selectable py-1 font-mono text-2xs leading-5"
-          title={t.preview.gcodeHint}
-        >
+        <ol className="selectable py-1 font-mono text-2xs leading-5" title={t.preview.gcodeHint}>
           {loaded.lines.map((text, i) => {
             const n = loaded.from + i;
             const active = n === line;
@@ -311,18 +211,14 @@ function GcodePanel({ line }: { line: number }) {
                 aria-current={active ? "true" : undefined}
                 className={`flex gap-2 px-3 ${active ? "bg-primary/15 text-foreground" : "text-muted-foreground"}`}
               >
-                <span className="w-12 shrink-0 text-right opacity-60 tabular-nums">
-                  {n}
-                </span>
+                <span className="w-12 shrink-0 text-right opacity-60 tabular-nums">{n}</span>
                 <span className="truncate">{text}</span>
               </li>
             );
           })}
         </ol>
       ) : (
-        <p className="px-3 py-2 text-xs text-muted-foreground">
-          {t.preview.gcodeLoading}
-        </p>
+        <p className="px-3 py-2 text-xs text-muted-foreground">{t.preview.gcodeLoading}</p>
       )}
     </section>
   );
@@ -348,26 +244,15 @@ function usePreviewKeys({
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (
-        el?.closest(
-          "input, textarea, select, [role=slider], [role=dialog], [role=menu], [role=listbox]",
-        )
-      )
-        return;
+      if (el?.closest("input, textarea, select, [role=slider], [role=dialog], [role=menu], [role=listbox]")) return;
       const step = e.shiftKey ? 10 : 1;
       if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         e.preventDefault();
-        const next = Math.min(
-          total - 1,
-          Math.max(0, current + (e.key === "ArrowUp" ? step : -step)),
-        );
+        const next = Math.min(total - 1, Math.max(0, current + (e.key === "ArrowUp" ? step : -step)));
         onUpTo(next);
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
-        const next = Math.min(
-          layerMoves - 1,
-          Math.max(0, move + (e.key === "ArrowRight" ? step : -step)),
-        );
+        const next = Math.min(layerMoves - 1, Math.max(0, move + (e.key === "ArrowRight" ? step : -step)));
         onMoves(next >= layerMoves - 1 ? null : next);
       }
     };

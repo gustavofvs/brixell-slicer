@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Copy, LayoutGrid, MousePointer2, Move, Plus, Rotate3d, Scaling, Trash2 } from "lucide-react";
+import { ArrowDownToLine, Copy, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2 } from "lucide-react";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
@@ -13,7 +13,12 @@ const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Move }[] = [
   { tool: "move", label: t.toolbar.move, key: "M", Icon: Move },
   { tool: "rotate", label: t.toolbar.rotate, key: "R", Icon: Rotate3d },
   { tool: "scale", label: t.toolbar.scale, key: "S", Icon: Scaling },
-  { tool: "layFace", label: t.toolbar.layFace, key: "F", Icon: ArrowDownToLine },
+  {
+    tool: "layFace",
+    label: t.toolbar.layFace,
+    key: "F",
+    Icon: ArrowDownToLine,
+  },
 ];
 
 const item =
@@ -38,13 +43,22 @@ export function CanvasToolbar() {
       className="glass pointer-events-auto absolute top-3 left-3 z-20 flex items-center gap-0.5 rounded-2xl p-1"
     >
       <ShapeMenu onPick={(kind) => void actions.addPrimitive(kind)} onOpenFile={() => void actions.openFiles()}>
-        <ToolbarPrimitive.Button
-          className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-medium text-primary-foreground outline-none transition-[background-color,transform] duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95"
-        >
+        <ToolbarPrimitive.Button className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-medium text-primary-foreground outline-none transition-[background-color,transform] duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95">
           <Plus className="size-4" />
           {t.toolbar.add}
         </ToolbarPrimitive.Button>
       </ShapeMenu>
+      <Divider />
+      <Hint label={t.toolbar.undo} keys={`${mod}Z`}>
+        <ToolbarPrimitive.Button aria-label={t.toolbar.undo} disabled={state.history.past.length === 0} onClick={actions.undo} className={item}>
+          <Undo2 />
+        </ToolbarPrimitive.Button>
+      </Hint>
+      <Hint label={t.toolbar.redo} keys={`${mod}⇧Z`}>
+        <ToolbarPrimitive.Button aria-label={t.toolbar.redo} disabled={state.history.future.length === 0} onClick={actions.redo} className={item}>
+          <Redo2 />
+        </ToolbarPrimitive.Button>
+      </Hint>
       <Divider />
       <Hint label={t.toolbar.arrangeHint} keys="A">
         <ToolbarPrimitive.Button aria-label={t.toolbar.arrange} disabled={!has} onClick={actions.arrangeAll} className={item}>
@@ -69,7 +83,12 @@ export function CanvasToolbar() {
       </ToolbarPrimitive.ToggleGroup>
       <Divider />
       <Hint label={t.toolbar.duplicate} keys={`${mod}D`}>
-        <ToolbarPrimitive.Button aria-label={t.toolbar.duplicate} disabled={sel === null} onClick={() => sel !== null && void actions.duplicate(sel)} className={item}>
+        <ToolbarPrimitive.Button
+          aria-label={t.toolbar.duplicate}
+          disabled={sel === null}
+          onClick={() => sel !== null && void actions.duplicate(sel)}
+          className={item}
+        >
           <Copy />
         </ToolbarPrimitive.Button>
       </Hint>

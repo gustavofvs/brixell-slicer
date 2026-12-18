@@ -1,49 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
-import type {
-  AppError,
-  LayerPaths,
-  MachineInfo,
-  ModelInfo,
-  PrimitiveKind,
-  OpenResult,
-  PrinterSetup,
-  SlicerInstall,
-  SliceRequest,
-  SliceResult,
-} from "./types";
+import type { AppError, LayerPaths, MachineInfo, ModelInfo, PrimitiveKind, OpenResult, PrinterSetup, SlicerInstall, SliceRequest, SliceResult } from "./types";
 
 export const api = {
-  printerSetup: (machine?: string) =>
-    invoke<PrinterSetup>("get_printer_setup", { machine }),
+  printerSetup: (machine?: string) => invoke<PrinterSetup>("get_printer_setup", { machine }),
   openModels: (paths: string[]) => invoke<OpenResult>("open_models", { paths }),
-  mesh: async (id: number) =>
-    decodeMesh(await invoke<ArrayBuffer>("get_mesh", { id })),
+  mesh: async (id: number) => decodeMesh(await invoke<ArrayBuffer>("get_mesh", { id })),
   removeModel: (id: number) => invoke<void>("remove_model", { id }),
-  addPrimitive: (kind: PrimitiveKind, size: number) =>
-    invoke<ModelInfo>("add_primitive", { kind, size }),
+  addPrimitive: (kind: PrimitiveKind, size: number) => invoke<ModelInfo>("add_primitive", { kind, size }),
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
   saveGcode: (dest: string) => invoke<void>("save_gcode", { dest }),
-  findSlicers: (customPath?: string | null) =>
-    invoke<SlicerInstall[]>("find_slicers", { customPath }),
-  slice: (request: SliceRequest, slicerPath?: string | null) =>
-    invoke<SliceResult>("slice", { args: { request, slicerPath } }),
+  findSlicers: (customPath?: string | null) => invoke<SlicerInstall[]>("find_slicers", { customPath }),
+  slice: (request: SliceRequest, slicerPath?: string | null) => invoke<SliceResult>("slice", { args: { request, slicerPath } }),
   cancelSlice: () => invoke<void>("cancel_slice"),
-  toolpaths: async () =>
-    decodeToolpaths(await invoke<ArrayBuffer>("get_toolpaths")),
+  toolpaths: async () => decodeToolpaths(await invoke<ArrayBuffer>("get_toolpaths")),
   /** G-code lines `from..from+count` (from 1) of the last slice. */
-  gcodeLines: (from: number, count: number) =>
-    invoke<string[]>("get_gcode_lines", { from, count }),
+  gcodeLines: (from: number, count: number) => invoke<string[]>("get_gcode_lines", { from, count }),
 };
 
 /** Errors from Rust arrive as `{ code, detail }`; anything else becomes "unknown". */
 export function asAppError(err: unknown): AppError {
-  if (
-    err &&
-    typeof err === "object" &&
-    "code" in err &&
-    typeof (err as AppError).code === "string"
-  ) {
+  if (err && typeof err === "object" && "code" in err && typeof (err as AppError).code === "string") {
     return err as AppError;
   }
   return { code: "unknown", detail: String(err) };
@@ -61,9 +38,7 @@ export function decodeMesh(buffer: ArrayBuffer): MeshData {
   const triangles = view.getUint32(4, true);
   const expected = 8 + vertices * 12 + triangles * 12;
   if (buffer.byteLength !== expected) {
-    throw new Error(
-      `mesh buffer is ${buffer.byteLength} bytes, expected ${expected}`,
-    );
+    throw new Error(`mesh buffer is ${buffer.byteLength} bytes, expected ${expected}`);
   }
   return {
     positions: new Float32Array(buffer.slice(8, 8 + vertices * 12)),

@@ -5,16 +5,7 @@ import { inDesktopApp } from "../../lib/tauri";
 import { api, asAppError } from "./api";
 import { arrange, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
 import { meshCache } from "./meshCache";
-import {
-  changedOverrides,
-  DEFAULT_COST,
-  initialState,
-  reducer,
-  usedSlotCount,
-  type Action,
-  type PlateObject,
-  type SlicerState,
-} from "./state";
+import { changedOverrides, DEFAULT_COST, idsInHistory, initialState, reducer, usedSlotCount, type Action, type PlateObject, type SlicerState } from "./state";
 import type { AppError, CostInputs, MachineInfo, ModelInfo, PrimitiveKind, PrinterSetup } from "./types";
 import type { Vector3 } from "three";
 
@@ -57,6 +48,8 @@ export interface Actions {
   setCost: (cost: CostInputs) => void;
   choosePrinter: (name: string) => Promise<void>;
   forgetRecent: (path: string) => void;
+  undo: () => void;
+  redo: () => void;
 }
 
 interface ContextValue {
@@ -132,8 +125,19 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
       const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
-      taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
-      added.push({ ...model, filament, placement: { ...base, ...spot }, footprint: fp, addedAt: performance.now() });
+      taken.push({
+        minX: spot.x + fp.minX,
+        maxX: spot.x + fp.maxX,
+        minY: spot.y + fp.minY,
+        maxY: spot.y + fp.maxY,
+      });
+      added.push({
+        ...model,
+        filament,
+        placement: { ...base, ...spot },
+        footprint: fp,
+        addedAt: performance.now(),
+      });
     }
     if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
   }, []);
@@ -175,9 +179,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const object = stateRef.current.objects.find((o) => o.id === id);
     const mesh = meshCache.get(id);
     if (!object || !mesh) return;
-    const sameOrientation =
-      object.placement.scale === placement.scale &&
-      object.placement.rotation.every((r, i) => r === placement.rotation[i]);
+    const sameOrientation = object.placement.scale === placement.scale && object.placement.rotation.every((r, i) => r === placement.rotation[i]);
     // Moving keeps the footprint; turning or resizing needs a new one.
     const fp = sameOrientation ? object.footprint : footprint(mesh.positions, orientMatrix(object.report, placement));
     dispatch({ type: "place", id, placement, footprint: fp });
@@ -187,7 +189,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     (id: number, localNormal: Vector3) => {
       const object = stateRef.current.objects.find((o) => o.id === id);
       if (!object) return;
-      place(id, { ...object.placement, rotation: layOnFace(object.placement.rotation, localNormal) });
+      place(id, {
+        ...object.placement,
+        rotation: layOnFace(object.placement.rotation, localNormal),
+      });
     },
     [place],
   );
@@ -213,11 +218,23 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     [addModels],
   );
 
-  const remove = useCallback((id: number) => {
-    dispatch({ type: "remove", id });
-    meshCache.delete(id);
-    void api.removeModel(id);
-  }, []);
+  // A removed part stays loaded while undo can still bring it back.
+  const remove = useCallback((id: number) => dispatch({ type: "remove", id }), []);
+  const undo = useCallback(() => dispatch({ type: "undo" }), []);
+  const redo = useCallback(() => dispatch({ type: "redo" }), []);
+
+  // Frees the models that neither the plate nor the undo history uses any more.
+  const liveIds = useRef(new Set<number>());
+  useEffect(() => {
+    const now = idsInHistory(state);
+    for (const id of liveIds.current) {
+      if (!now.has(id)) {
+        meshCache.delete(id);
+        if (inDesktopApp()) void api.removeModel(id);
+      }
+    }
+    liveIds.current = now;
+  }, [state]);
 
   const clearPlate = useCallback(() => {
     for (const o of stateRef.current.objects) remove(o.id);
@@ -257,7 +274,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const saveGcode = useCallback(async () => {
     const s = stateRef.current;
     const first = s.objects[0]?.name.replace(/\.(stl|3mf)$/i, "") ?? "placa";
-    const dest = await save({ defaultPath: `${first}.gcode`, filters: [{ name: "G-code", extensions: ["gcode"] }] });
+    const dest = await save({
+      defaultPath: `${first}.gcode`,
+      filters: [{ name: "G-code", extensions: ["gcode"] }],
+    });
     if (!dest) return false;
     await api.saveGcode(dest);
     return true;
@@ -297,8 +317,27 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       setCost,
       choosePrinter,
       forgetRecent,
+      undo,
+      redo,
     }),
-    [openFiles, addPrimitive, place, layFace, arrangeAll, duplicate, remove, clearPlate, slice, cancelSlice, saveGcode, setCost, choosePrinter, forgetRecent],
+    [
+      openFiles,
+      addPrimitive,
+      place,
+      layFace,
+      arrangeAll,
+      duplicate,
+      remove,
+      clearPlate,
+      slice,
+      cancelSlice,
+      saveGcode,
+      setCost,
+      choosePrinter,
+      forgetRecent,
+      undo,
+      redo,
+    ],
   );
 
   const value = useMemo<ContextValue>(
