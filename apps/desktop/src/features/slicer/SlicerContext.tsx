@@ -1,6 +1,6 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { createContext, use, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { forgetFile, loadRecent, rememberFiles, type RecentFile } from "../../lib/recent";
+import { forgetFile, loadRecent, recordRecentSlice, rememberFiles, type RecentFile } from "../../lib/recent";
 import { toast } from "sonner";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "../../lib/tauri";
@@ -627,12 +627,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     try {
       const result = await sliceObjects(s, s.objects);
       dispatch({ type: "sliceDone", result });
+      const paths = [...new Set([...s.objects.map((o) => o.source), ...(projectPath ? [projectPath] : [])].filter(Boolean))];
+      const totalGrams = result.summary.gramsPerFilament.reduce((sum, g) => sum + g, 0);
+      if (paths.length > 0) setRecent(recordRecentSlice(paths, result.summary.printSeconds, totalGrams));
     } catch (err) {
       const error = asAppError(err);
       if (error.code === "cancelled") dispatch({ type: "sliceCancelled" });
       else dispatch({ type: "sliceFailed", error });
     }
-  }, []);
+  }, [projectPath]);
 
   const saveAllGcode = useCallback(async () => {
     const s = stateRef.current;

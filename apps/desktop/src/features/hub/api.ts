@@ -22,6 +22,8 @@ import type {
 
 const thumbUrlCache = new Map<string, string>();
 const thumbInFlight = new Map<string, Promise<string | null>>();
+const recentThumbCache = new Map<string, string | null>();
+const recentThumbInFlight = new Map<string, Promise<string | null>>();
 
 export const hubApi = {
   tokenStatus: () => invoke<TokenStatus>("catalog_token_status"),
@@ -89,6 +91,38 @@ export const hubApi = {
   inspectFile: (path: string, nozzleDiameter: number, overhangAngleDeg: number) =>
     invoke<PrintabilityReport>("inspect_catalog_file", { path, nozzleDiameter, overhangAngleDeg }),
   previewMesh: async (path: string): Promise<MeshData> => decodeMesh(await invoke<ArrayBuffer>("get_preview_mesh", { path })),
+  async recentThumbnailUrl(path: string): Promise<string | null> {
+    if (!path || !path.toLowerCase().endsWith(".3mf")) return null;
+    if (recentThumbCache.has(path)) return recentThumbCache.get(path) ?? null;
+    const pending = recentThumbInFlight.get(path);
+    if (pending) return pending;
+
+    const task = invoke<ArrayBuffer>("get_recent_thumbnail", { path })
+      .then((buffer) => {
+        if (buffer.byteLength === 0) {
+          recentThumbCache.set(path, null);
+          return null;
+        }
+        const objectUrl = URL.createObjectURL(new Blob([buffer]));
+        if (recentThumbCache.size >= 64) {
+          const oldest = recentThumbCache.keys().next().value;
+          if (oldest) {
+            const oldUrl = recentThumbCache.get(oldest);
+            if (oldUrl) URL.revokeObjectURL(oldUrl);
+            recentThumbCache.delete(oldest);
+          }
+        }
+        recentThumbCache.set(path, objectUrl);
+        return objectUrl;
+      })
+      .catch(() => null)
+      .finally(() => {
+        recentThumbInFlight.delete(path);
+      });
+
+    recentThumbInFlight.set(path, task);
+    return task;
+  },
   estimateFile: (args: {
     path: string;
     machine: string;
