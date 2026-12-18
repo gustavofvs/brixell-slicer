@@ -53,6 +53,10 @@ A mais nova fica embaixo. Para mudar uma decisão, escreva uma nova que substitu
 - **Decisão:** toda a comunicação com a API REST do Thingiverse (`App Token` somente leitura), cache em disco, fila de download em streaming, parser de configurações e biblioteca local-first vivem na crate `crates/catalog`. O token fica no cofre do sistema (`keyring`, com fallback de ambiente `THINGIVERSE_APP_TOKEN`) e todas as miniaturas e arquivos trafegam do Rust para a UI via IPC binário/arquivo local.
 - **Por quê:** preserva a CSP estrita da janela Tauri (`img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost`), impede vazamento do token para o front-end, funciona offline com cache e desacopla o provedor de modelos da UI e do motor de geometria.
 
+## D12 — Motor Brixell é o padrão do fatiador (2026-12-18)
+- **Decisão:** o app fatia com o motor Brixell por padrão. `BRIXELL_ENGINE=orca` força o OrcaSlicer ou o Anycubic Slicer Next. Se o Brixell recusar um trabalho que ainda não sabe fazer, o app tenta o Orca instalado.
+- **Por quê:** nos 9 perfis da Kobra 4, o Brixell fica a até 3% do Anycubic em tempo e gramas e fatia de 14 a 70 vezes mais rápido. O Gustavo escolheu trocar já, antes do teste de impressão real.
+
 ## Pendências
 - **P1 — Repositório público?** O app instalado não consegue baixar atualizações de releases de um repositório privado. Opções: deixar o repositório público (o código já é AGPL) ou hospedar as releases em outro lugar. Decidir antes da primeira versão para outras pessoas.
 - **P2 — Nuvem (Supabase, login, schema):** parte do bloco 0 adiada enquanto não usamos serviços externos.

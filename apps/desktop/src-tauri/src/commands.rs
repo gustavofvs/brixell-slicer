@@ -279,22 +279,27 @@ fn work_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
 /// tests and the benchmark). Otherwise Orca (or Anycubic Slicer Next) while
 /// the Brixell engine is still catching up, and the Brixell engine when no
 /// Orca is installed, so slicing always works.
+/// The Brixell engine is the default (decided 2026-12-18). `BRIXELL_ENGINE=orca`
+/// forces OrcaSlicer or Anycubic Slicer Next. When Brixell refuses a job it
+/// cannot do yet, the slice falls back to Orca if one is installed.
 fn pick_engine(slicer_path: Option<&str>) -> Result<Box<dyn SlicerEngine>, AppError> {
     let forced = std::env::var("BRIXELL_ENGINE").unwrap_or_default();
-    if forced == ENGINE_ID {
+    if forced != "orca" {
         return Ok(Box::new(BrixellEngine::new()));
     }
-    match find_installations(slicer_path.map(Path::new))
-        .into_iter()
-        .next()
-    {
-        Some(install) => Ok(Box::new(OrcaEngine::new(install))),
-        None if forced == "orca" => Err(AppError::new(
+    orca_engine(slicer_path).ok_or_else(|| {
+        AppError::new(
             "slicerNotFound",
             "no OrcaSlicer or Anycubic Slicer Next found",
-        )),
-        None => Ok(Box::new(BrixellEngine::new())),
-    }
+        )
+    })
+}
+
+fn orca_engine(slicer_path: Option<&str>) -> Option<Box<dyn SlicerEngine>> {
+    find_installations(slicer_path.map(Path::new))
+        .into_iter()
+        .next()
+        .map(|install| Box::new(OrcaEngine::new(install)) as Box<dyn SlicerEngine>)
 }
 
 #[tauri::command]
@@ -308,7 +313,21 @@ pub async fn slice(
 
     let cancel = CancelToken::default();
     *lock(&state.cancel) = Some(cancel.clone());
-    let run = tauri::async_runtime::spawn_blocking(move || engine.slice(&job, &cancel)).await;
+    let fallback = if engine.info().id == ENGINE_ID
+        && std::env::var("BRIXELL_ENGINE").as_deref() != Ok(ENGINE_ID)
+    {
+        orca_engine(args.slicer_path.as_deref())
+    } else {
+        None
+    };
+    let run = tauri::async_runtime::spawn_blocking(move || match engine.slice(&job, &cancel) {
+        // Something the Brixell engine cannot print yet: let Orca do it.
+        Err(SliceError::Engine(_)) if fallback.is_some() && !cancel.is_cancelled() => {
+            fallback.expect("checked").slice(&job, &cancel)
+        }
+        other => other,
+    })
+    .await;
     *lock(&state.cancel) = None;
 
     let output = match run {
