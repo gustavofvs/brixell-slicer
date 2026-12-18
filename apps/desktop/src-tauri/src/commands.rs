@@ -2,7 +2,8 @@
 //! `workspace.rs` and the crates.
 
 use crate::workspace::{
-    AppError, ModelInfo, PrinterSetup, SliceRequest, SliceResult, Workspace, pack_toolpaths,
+    AppError, ModelInfo, OpenedProject, PrinterSetup, ProjectObject, SliceRequest, SliceResult,
+    Workspace, pack_toolpaths,
 };
 use brixell_core::engine::{CancelToken, SliceError, SlicerEngine};
 use brixell_core::profiles::{MachineInfo, ProfileLibrary};
@@ -122,6 +123,25 @@ pub async fn save_gcode(state: State<'_, AppState>, dest: String) -> Result<(), 
         .map_err(|e| AppError::new("saveFailed", e))?
         .map_err(|e| AppError::new("saveFailed", e))?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn save_project(
+    state: State<'_, AppState>,
+    path: String,
+    objects: Vec<ProjectObject>,
+    app: serde_json::Value,
+) -> Result<(), AppError> {
+    lock(&state.workspace).save_project(Path::new(&path), &objects, app)
+}
+
+/// `None` when the file is a plain 3MF without Brixell settings.
+#[tauri::command]
+pub async fn open_project(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Option<OpenedProject>, AppError> {
+    lock(&state.workspace).open_project(Path::new(&path))
 }
 
 #[tauri::command]

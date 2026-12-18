@@ -308,6 +308,103 @@ fn parse_model<R: std::io::BufRead>(input: R) -> Result<ModelFile, LoadError> {
     Ok(model)
 }
 
+/// One object to write: its name, its mesh in its own coordinates, and where
+/// it sits on the plate.
+pub struct WriteItem<'a> {
+    pub name: &'a str,
+    pub mesh: &'a Mesh,
+    pub transform: Transform,
+}
+
+const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+  <Default Extension="json" ContentType="application/json"/>
+</Types>"#;
+
+const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>"#;
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Writes a core-spec 3MF that other slicers open with the parts in place,
+/// plus `extra` files (such as the Brixell project settings) next to it.
+pub fn write<W: std::io::Write + Seek>(
+    out: W,
+    items: &[WriteItem<'_>],
+    extra: &[(&str, &[u8])],
+) -> std::io::Result<()> {
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+    use zip::write::SimpleFileOptions;
+
+    let mut model = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+<resources>
+"#,
+    );
+    for (i, item) in items.iter().enumerate() {
+        let _ = write!(
+            model,
+            r#"<object id="{}" type="model" name="{}"><mesh><vertices>"#,
+            i + 1,
+            xml_escape(item.name)
+        );
+        for v in &item.mesh.vertices {
+            let _ = write!(model, r#"<vertex x="{}" y="{}" z="{}"/>"#, v.x, v.y, v.z);
+        }
+        model.push_str("</vertices><triangles>");
+        for [a, b, c] in &item.mesh.triangles {
+            let _ = write!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#);
+        }
+        model.push_str("</triangles></mesh></object>\n");
+    }
+    model.push_str("</resources>\n<build>\n");
+    for (i, item) in items.iter().enumerate() {
+        let _ = writeln!(
+            model,
+            r#"<item objectid="{}" transform="{}"/>"#,
+            i + 1,
+            item.transform.to_3mf()
+        );
+    }
+    model.push_str("</build>\n</model>\n");
+
+    let mut zip = zip::ZipWriter::new(out);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let io = |e: zip::result::ZipError| std::io::Error::other(e);
+    zip.start_file("[Content_Types].xml", options).map_err(io)?;
+    zip.write_all(CONTENT_TYPES.as_bytes())?;
+    zip.start_file("_rels/.rels", options).map_err(io)?;
+    zip.write_all(ROOT_RELS.as_bytes())?;
+    zip.start_file(DEFAULT_MODEL_PATH, options).map_err(io)?;
+    zip.write_all(model.as_bytes())?;
+    for (name, bytes) in extra {
+        zip.start_file(*name, options).map_err(io)?;
+        zip.write_all(bytes)?;
+    }
+    zip.finish().map_err(io)?;
+    Ok(())
+}
+
+/// Reads one extra file from a 3MF package, if it is there (and not absurdly big).
+pub fn read_extra<R: Read + Seek>(reader: R, name: &str) -> Option<Vec<u8>> {
+    let mut zip = ZipArchive::new(reader).ok()?;
+    let file = zip.by_name(name).ok()?;
+    let mut bytes = Vec::new();
+    file.take(64 * 1024 * 1024).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,5 +509,42 @@ mod tests {
     #[test]
     fn rejects_non_zip() {
         assert!(parse(Cursor::new(b"not a zip".to_vec()), "x").is_err());
+    }
+
+    #[test]
+    fn writes_a_package_that_reads_back_in_place() {
+        let mesh = cube(10.0);
+        let place = Transform {
+            m: [
+                [1.0, 0.0, 0.0, 100.0],
+                [0.0, 1.0, 0.0, 50.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ],
+        };
+        let mut buf = Cursor::new(Vec::new());
+        write(
+            &mut buf,
+            &[WriteItem {
+                name: "Cubo & cia",
+                mesh: &mesh,
+                transform: place,
+            }],
+            &[("Metadata/extra.json", b"{\"a\":1}")],
+        )
+        .unwrap();
+        buf.set_position(0);
+        let objects = parse(&mut buf, "x").unwrap();
+        assert_eq!(objects.len(), 1);
+        assert_eq!(objects[0].name, "Cubo & cia");
+        let b = objects[0].mesh.bounds().unwrap();
+        assert_relative_eq!(b.min.x, 100.0);
+        assert_relative_eq!(b.max.y, 60.0);
+        buf.set_position(0);
+        assert_eq!(
+            read_extra(&mut buf, "Metadata/extra.json").unwrap(),
+            b"{\"a\":1}"
+        );
+        buf.set_position(0);
+        assert!(read_extra(&mut buf, "nope").is_none());
     }
 }

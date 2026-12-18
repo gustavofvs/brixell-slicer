@@ -142,6 +142,56 @@ impl Transform {
         Self { m }
     }
 
+    /// The transform that undoes this one, or `None` when it squashes space flat.
+    pub fn inverse(&self) -> Option<Self> {
+        let m = &self.m;
+        let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        if !det.is_finite() || det.abs() < 1e-12 {
+            return None;
+        }
+        let inv_det = 1.0 / det;
+        // Inverse of the 3x3 part (adjugate over determinant).
+        let r = [
+            [
+                (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * inv_det,
+                (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * inv_det,
+                (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * inv_det,
+            ],
+            [
+                (m[1][2] * m[2][0] - m[1][0] * m[2][2]) * inv_det,
+                (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * inv_det,
+                (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * inv_det,
+            ],
+            [
+                (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * inv_det,
+                (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * inv_det,
+                (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inv_det,
+            ],
+        ];
+        let t = [m[0][3], m[1][3], m[2][3]];
+        let mut out = [[0.0; 4]; 3];
+        for i in 0..3 {
+            out[i][..3].copy_from_slice(&r[i]);
+            out[i][3] = -(r[i][0] * t[0] + r[i][1] * t[1] + r[i][2] * t[2]);
+        }
+        Some(Self { m: out })
+    }
+
+    /// Row-vector string for a 3MF `transform` attribute (the opposite of `from_3mf`).
+    pub fn to_3mf(&self) -> String {
+        let m = &self.m;
+        [
+            m[0][0], m[1][0], m[2][0], m[0][1], m[1][1], m[2][1], m[0][2], m[1][2], m[2][2],
+            m[0][3], m[1][3], m[2][3],
+        ]
+        .iter()
+        .map(|v| format!("{v}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+    }
+
     /// True when the transform mirrors space, which flips triangle winding.
     pub fn is_mirroring(&self) -> bool {
         let m = &self.m;
@@ -155,6 +205,22 @@ impl Transform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inverse_undoes_the_transform_and_3mf_string_round_trips() {
+        let t = Transform {
+            m: [
+                [0.0, -2.0, 0.0, 10.0],
+                [1.0, 0.0, 0.0, -5.0],
+                [0.0, 0.0, -1.0, 3.0],
+            ],
+        };
+        let p = Vec3::new(1.5, -2.0, 7.0);
+        let back = t.inverse().unwrap().apply(t.apply(p));
+        assert!((back - p).length() < 1e-5);
+        assert_eq!(Transform::from_3mf(&t.to_3mf()), Some(t));
+        assert!(Transform::scale(0.0).inverse().is_none());
+    }
 
     #[test]
     fn parses_3mf_translation() {

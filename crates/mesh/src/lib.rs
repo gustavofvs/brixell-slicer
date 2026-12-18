@@ -16,6 +16,7 @@ pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
 pub use primitives::Primitive;
 pub use stl::write_binary as write_stl;
+pub use threemf::{WriteItem, read_extra as read_3mf_extra, write as write_3mf};
 
 /// A model object read from a file. A 3MF can hold several; an STL holds one.
 #[derive(Debug, Clone)]

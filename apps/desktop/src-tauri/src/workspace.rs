@@ -8,7 +8,7 @@ use brixell_core::profiles::{
     FilamentInfo, MachineInfo, ProfileError, ProfileKind, ProfileLibrary,
 };
 use brixell_core::settings::{self, Overrides, SettingDef, SettingValue, Strength};
-use brixell_mesh::{Mesh, MeshReport, Primitive, Transform};
+use brixell_mesh::{Mesh, MeshReport, Primitive, Transform, WriteItem};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -95,6 +95,34 @@ pub struct PlacedRequest {
     pub matrix: [f32; 16],
     /// ACE slot, from 1.
     pub filament: u8,
+}
+
+/// Where the Brixell settings live inside a project 3MF.
+const PROJECT_META: &str = "Metadata/brixell_project.json";
+const PROJECT_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectObject {
+    pub id: u32,
+    /// three.js `Matrix4.elements`, as in `PlacedRequest`.
+    pub matrix: [f32; 16],
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ProjectMeta {
+    version: u32,
+    matrices: Vec<[f32; 16]>,
+    /// Plate and print settings as the app saved them.
+    app: serde_json::Value,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedProject {
+    pub app: serde_json::Value,
+    /// One per saved part, in the saved order.
+    pub models: Vec<ModelInfo>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -214,6 +242,89 @@ impl Workspace {
             self.models.insert(id, model);
         }
         Ok(infos)
+    }
+
+    /// Saves the plate as a 3MF that other slicers also open, with the Brixell
+    /// settings (`app`, opaque here) in `Metadata/brixell_project.json`.
+    pub fn save_project(
+        &self,
+        path: &Path,
+        objects: &[ProjectObject],
+        app: serde_json::Value,
+    ) -> Result<(), AppError> {
+        let mut items = Vec::with_capacity(objects.len());
+        for o in objects {
+            let model = self.model(o.id)?;
+            items.push(WriteItem {
+                name: &model.name,
+                mesh: &model.mesh,
+                transform: from_three(&o.matrix),
+            });
+        }
+        let meta = ProjectMeta {
+            version: PROJECT_VERSION,
+            matrices: objects.iter().map(|o| o.matrix).collect(),
+            app,
+        };
+        let json = serde_json::to_vec_pretty(&meta).map_err(|e| AppError::new("saveFailed", e))?;
+        // Write next to the target and rename, so a failed save never leaves half a file.
+        let tmp = path.with_extension("3mf.part");
+        let file = std::fs::File::create(&tmp).map_err(|e| AppError::new("saveFailed", e))?;
+        brixell_mesh::write_3mf(
+            std::io::BufWriter::new(file),
+            &items,
+            &[(PROJECT_META, &json)],
+        )
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            AppError::new("saveFailed", e)
+        })
+    }
+
+    /// Opens a project saved by Brixell. `Ok(None)` when the 3MF has no Brixell
+    /// settings, so the caller can open it as plain models instead.
+    pub fn open_project(&mut self, path: &Path) -> Result<Option<OpenedProject>, AppError> {
+        let file = std::fs::File::open(path).map_err(|e| AppError::new("readFailed", e))?;
+        let Some(bytes) = brixell_mesh::read_3mf_extra(std::io::BufReader::new(file), PROJECT_META)
+        else {
+            return Ok(None);
+        };
+        let meta: ProjectMeta =
+            serde_json::from_slice(&bytes).map_err(|e| AppError::new("invalidProject", e))?;
+        if meta.version > PROJECT_VERSION {
+            return Err(AppError::new(
+                "invalidProject",
+                format!("project version {} is newer than this app", meta.version),
+            ));
+        }
+        let objects = brixell_mesh::load(path).map_err(|e| AppError::new("invalidModel", e))?;
+        if objects.len() != meta.matrices.len() {
+            return Err(AppError::new(
+                "invalidProject",
+                "object count does not match the settings",
+            ));
+        }
+        let mut models = Vec::with_capacity(objects.len());
+        for (object, matrix) in objects.into_iter().zip(&meta.matrices) {
+            // The file holds each part where it sits; take the placement off to
+            // get the part back in its own coordinates.
+            let undo = from_three(matrix)
+                .inverse()
+                .ok_or_else(|| AppError::new("invalidProject", "a part has a flat transform"))?;
+            let mesh = object.mesh.transformed(&undo);
+            let report = mesh.report();
+            models.push(self.insert(Model {
+                name: object.name,
+                source: path.to_owned(),
+                mesh,
+                report,
+            }));
+        }
+        Ok(Some(OpenedProject {
+            app: meta.app,
+            models,
+        }))
     }
 
     fn insert(&mut self, model: Model) -> ModelInfo {
@@ -634,6 +745,56 @@ mod tests {
         assert_ne!(copy.id, cube.id);
         assert_eq!(copy.report, cube.report);
         assert!(ws.add_primitive(Primitive::Sphere, 0.0).is_err());
+    }
+
+    #[test]
+    fn saves_and_reopens_a_project_with_parts_in_their_own_coordinates() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::new(library());
+        let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+        let mut matrix = translate(100.0, 80.0, 0.0);
+        matrix[0] = -1.0; // mirrored on X
+        let path = dir.path().join("plate.3mf");
+        let app = serde_json::json!({ "process": "0.20", "objects": [{ "filament": 2 }] });
+        ws.save_project(
+            &path,
+            &[ProjectObject {
+                id: cube.id,
+                matrix,
+            }],
+            app.clone(),
+        )
+        .unwrap();
+        assert!(!dir.path().join("plate.3mf.part").exists());
+
+        let opened = ws.open_project(&path).unwrap().unwrap();
+        assert_eq!(opened.app, app);
+        assert_eq!(opened.models.len(), 1);
+        assert_eq!(opened.models[0].name, "Cubo");
+        let back = ws
+            .model(opened.models[0].id)
+            .unwrap()
+            .mesh
+            .bounds()
+            .unwrap();
+        let orig = ws.model(cube.id).unwrap().mesh.bounds().unwrap();
+        assert!((back.min - orig.min).length() < 1e-3 && (back.max - orig.max).length() < 1e-3);
+        assert!(opened.models[0].report.is_watertight);
+
+        // A plain 3MF is not a project.
+        let plain = dir.path().join("plain.3mf");
+        let mesh = ws.model(cube.id).unwrap().mesh.clone();
+        brixell_mesh::write_3mf(
+            std::fs::File::create(&plain).unwrap(),
+            &[WriteItem {
+                name: "x",
+                mesh: &mesh,
+                transform: Transform::IDENTITY,
+            }],
+            &[],
+        )
+        .unwrap();
+        assert!(ws.open_project(&plain).unwrap().is_none());
     }
 
     #[test]
