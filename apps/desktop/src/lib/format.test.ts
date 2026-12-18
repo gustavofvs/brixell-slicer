@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatGrams, formatMm, formatMoney } from "./format";
+import { formatDuration, formatGrams, formatMm, formatMoney, formatSpan } from "./format";
 
 describe("pt-BR formatting", () => {
   it("formats durations", () => {
@@ -7,6 +7,12 @@ describe("pt-BR formatting", () => {
     expect(formatDuration(45)).toBe("1 min");
     expect(formatDuration(0)).toBe("1 min");
     expect(formatDuration(600)).toBe("10 min");
+  });
+
+  it("formats short spans with seconds", () => {
+    expect(formatSpan(42.4)).toBe("42 s");
+    expect(formatSpan(125)).toBe("2 min 05 s");
+    expect(formatSpan(3725)).toBe("1 h 03 min");
   });
 
   it("uses a decimal comma", () => {

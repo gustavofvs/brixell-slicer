@@ -181,6 +181,10 @@ export interface LayerPaths {
   tools: Uint8Array;
   /** G-code line (from 1) of each segment. */
   lines: Uint32Array;
+  /** Seconds of each segment at its feed rate (short of the real time: no acceleration). */
+  seconds: Float32Array;
+  /** Seconds of the layer spent travelling, retracting and changing Z. */
+  travelSeconds: number;
 }
 
 /** Brixell settings saved inside a project 3MF (Metadata/brixell_project.json, under "app"). */

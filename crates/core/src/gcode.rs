@@ -166,6 +166,11 @@ pub struct LayerPaths {
     pub tools: Vec<u8>,
     /// G-code line (from 1) of each segment, so the preview can show the code.
     pub lines: Vec<u32>,
+    /// Seconds each segment takes at its feed rate (no acceleration, so a
+    /// little short; the preview scales the sum to the slicer's total).
+    pub seconds: Vec<f32>,
+    /// Seconds of the layer spent travelling, retracting and changing Z.
+    pub travel_seconds: f32,
 }
 
 /// Walks the moves and groups extrusions by layer. Travel moves are left
@@ -178,6 +183,8 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
     let mut feature = Feature::Other;
     let mut tool = 0u8;
     let mut pending_layer = false;
+    // Feed rate in mm/s (G-code F is mm/min).
+    let mut feed = 25f32;
 
     for (index, raw) in gcode.lines().enumerate() {
         let line = raw.trim();
@@ -235,10 +242,14 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                                 de = v;
                             }
                         }
+                        "F" if v > 0.0 => feed = v / 60.0,
                         _ => {}
                     }
                 }
                 let moved = nx != x || ny != y;
+                let xy = (nx - x).hypot(ny - y);
+                // A move takes as long as its longest axis; E alone is a retraction.
+                let secs = xy.max((nz - z).abs()).max(de.abs()) / feed;
                 if de > 0.0 && moved {
                     if layers.is_empty() {
                         layers.push(LayerPaths {
@@ -253,6 +264,9 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                     layer
                         .lines
                         .push(u32::try_from(index + 1).unwrap_or(u32::MAX));
+                    layer.seconds.push(secs);
+                } else if let Some(layer) = layers.last_mut() {
+                    layer.travel_seconds += secs;
                 }
                 (x, y, z) = (nx, ny, nz);
             }
@@ -339,6 +353,17 @@ T0
         );
         assert_eq!(&first.segments[..4], &[10.0, 0.0, 20.0, 0.0]);
         assert_eq!(first.lines, vec![12, 13, 15]);
+        // 10 mm at F3000 (50 mm/s) each.
+        for secs in &first.seconds {
+            assert!((secs - 0.2).abs() < 1e-5, "{secs}");
+        }
+        // Z lift at 10 mm/s, the 10 mm travel at 50 mm/s and the 14.1 mm one at 200 mm/s.
+        let travel = 0.02 + 0.2 + 200f32.sqrt() / 200.0;
+        assert!(
+            (first.travel_seconds - travel).abs() < 1e-4,
+            "{}",
+            first.travel_seconds
+        );
         let second = &layers[1];
         assert_eq!(second.features, vec![Feature::PrimeTower as u8]);
         assert_eq!(second.tools, vec![1]);

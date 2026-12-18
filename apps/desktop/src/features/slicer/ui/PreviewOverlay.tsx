@@ -1,5 +1,5 @@
 import { ChevronDown, Eye, EyeOff, FileCode2, Pause, Play } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Hint } from "@/components/ui/tooltip";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -7,9 +7,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
-import { formatDuration, formatGrams, formatMoney, formatNumber } from "@/lib/format";
+import { formatDuration, formatGrams, formatMoney, formatNumber, formatSpan } from "@/lib/format";
 import { api } from "../api";
 import { useSlicer } from "../SlicerContext";
+import { printTimes } from "../timing";
 import { FEATURES, type LayerPaths, type SliceResult } from "../types";
 import { FEATURE_COLORS } from "../viewport/colors";
 
@@ -53,6 +54,10 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
   const slotColors = state.slots.map((s) => s.color);
   const { summary, cost, engine } = result;
   const grams = summary.gramsPerFilament.reduce((a, b) => a + b, 0);
+  const times = useMemo(() => printTimes(layers, summary.printSeconds), [layers, summary.printSeconds]);
+  const share = (seconds: number) =>
+    t.preview.timeShare(formatSpan(seconds), `${formatNumber(summary.printSeconds > 0 ? (seconds / summary.printSeconds) * 100 : 0)}%`);
+  const travel = FEATURES.indexOf("travel");
 
   return (
     <>
@@ -82,7 +87,14 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
               {colorBy === "feature"
                 ? FEATURES.map((f, i) =>
                     present.has(i) && f !== "travel" ? (
-                      <LegendItem key={f} id={`f${i}`} hidden={hidden} onToggle={onToggle} label={t.preview.features[f] ?? f}>
+                      <LegendItem
+                        key={f}
+                        id={`f${i}`}
+                        hidden={hidden}
+                        onToggle={onToggle}
+                        label={t.preview.features[f] ?? f}
+                        aside={share(times.byFeature[i] ?? 0)}
+                      >
                         <span aria-hidden="true" className="size-2.5 rounded-sm" style={{ background: FEATURE_COLORS[f] }} />
                       </LegendItem>
                     ) : null,
@@ -92,6 +104,14 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
                       <span aria-hidden="true" className="size-2.5 rounded-full ring-1 ring-border-strong" style={{ background: slotColors[tool] }} />
                     </LegendItem>
                   ))}
+              {colorBy === "feature" && (times.byFeature[travel] ?? 0) > 0 && (
+                <li className="flex h-7 items-center gap-2 px-1.5 text-muted-foreground">
+                  <span aria-hidden="true" className="size-2.5 rounded-sm border border-dashed border-border-strong" />
+                  <span className="flex-1">{t.preview.features.travel}</span>
+                  <span className="text-2xs tabular-nums">{share(times.byFeature[travel] ?? 0)}</span>
+                  <span aria-hidden="true" className="size-3.5" />
+                </li>
+              )}
             </ul>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border px-3 py-3">
               <Stat label={t.slice.time} value={formatDuration(summary.printSeconds)} />
@@ -136,6 +156,9 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
           </button>
         </Hint>
         <span className="shrink-0 text-xs text-muted-foreground">{t.preview.moves}</span>
+        <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-2xs tabular-nums text-muted-foreground">
+          {t.preview.layerTime(formatSpan(times.byLayer[current] ?? 0))}
+        </span>
         <Slider
           className="flex-1"
           min={0}
@@ -380,12 +403,15 @@ function LegendItem({
   label,
   hidden,
   onToggle,
+  aside,
   children,
 }: {
   id: string;
   label: string;
   hidden: ReadonlySet<string>;
   onToggle: (key: string) => void;
+  /** Small text on the right, such as the time of that line type. */
+  aside?: string;
   children: React.ReactNode;
 }) {
   const off = hidden.has(id);
@@ -399,6 +425,7 @@ function LegendItem({
       >
         <span className="flex group-aria-[pressed=false]:opacity-35">{children}</span>
         <span className="flex-1 group-aria-[pressed=false]:line-through">{label}</span>
+        {aside && <span className="text-2xs tabular-nums text-muted-foreground">{aside}</span>}
         {off ? <EyeOff aria-hidden="true" className="size-3.5" /> : <Eye aria-hidden="true" className="size-3.5 opacity-0 group-hover:opacity-60" />}
       </button>
     </li>

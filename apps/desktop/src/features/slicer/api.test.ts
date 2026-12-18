@@ -21,27 +21,31 @@ describe("binary decoding", () => {
   });
 
   it("decodes padded tool path layers", () => {
-    // Two layers with one segment each, 4 + (8 + 16 + 2 + pad 2 + line 4) * 2 bytes.
-    const buf = new ArrayBuffer(4 + 32 * 2);
+    // Two layers with one segment each: 4 + (12 + 16 + 2 + pad 2 + line 4 + seconds 4) * 2 bytes.
+    const buf = new ArrayBuffer(4 + 40 * 2);
     const v = new DataView(buf);
     v.setUint32(0, 2, true);
     let at = 4;
     for (const z of [0.2, 0.4]) {
       v.setFloat32(at, z, true);
       v.setUint32(at + 4, 1, true);
-      [1, 2, 3, 4].forEach((f, i) => v.setFloat32(at + 8 + i * 4, f, true));
-      v.setUint8(at + 24, 5);
-      v.setUint8(at + 25, 1);
-      v.setUint32(at + 28, z > 0.3 ? 99 : 12, true);
-      at += 32;
+      v.setFloat32(at + 8, z * 10, true);
+      [1, 2, 3, 4].forEach((f, i) => v.setFloat32(at + 12 + i * 4, f, true));
+      v.setUint8(at + 28, 5);
+      v.setUint8(at + 29, 1);
+      v.setUint32(at + 32, z > 0.3 ? 99 : 12, true);
+      v.setFloat32(at + 36, 0.5, true);
+      at += 40;
     }
     const layers = decodeToolpaths(buf);
     expect(layers).toHaveLength(2);
     expect(layers[1]!.z).toBeCloseTo(0.4);
+    expect(layers[1]!.travelSeconds).toBeCloseTo(4);
     expect(Array.from(layers[0]!.segments)).toEqual([1, 2, 3, 4]);
     expect(layers[0]!.features[0]).toBe(5);
     expect(layers[0]!.tools[0]).toBe(1);
     expect(layers[1]!.lines[0]).toBe(99);
+    expect(layers[1]!.seconds[0]).toBeCloseTo(0.5);
   });
 
   it("normalizes errors", () => {

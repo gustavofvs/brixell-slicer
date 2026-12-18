@@ -1,5 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AppError, LayerPaths, MachineInfo, ModelInfo, PrimitiveKind, OpenResult, PrinterSetup, ProjectFile, SlicerInstall, SliceRequest, SliceResult } from "./types";
+import type {
+  AppError,
+  LayerPaths,
+  MachineInfo,
+  ModelInfo,
+  PrimitiveKind,
+  OpenResult,
+  PrinterSetup,
+  ProjectFile,
+  SlicerInstall,
+  SliceRequest,
+  SliceResult,
+} from "./types";
 
 export const api = {
   printerSetup: (machine?: string) => invoke<PrinterSetup>("get_printer_setup", { machine }),
@@ -59,7 +71,8 @@ export function decodeToolpaths(buffer: ArrayBuffer): LayerPaths[] {
   for (let i = 0; i < count; i++) {
     const z = view.getFloat32(at, true);
     const n = view.getUint32(at + 4, true);
-    at += 8;
+    const travelSeconds = view.getFloat32(at + 8, true);
+    at += 12;
     const segments = new Float32Array(buffer.slice(at, at + n * 16));
     at += n * 16;
     const features = new Uint8Array(buffer.slice(at, at + n));
@@ -69,7 +82,9 @@ export function decodeToolpaths(buffer: ArrayBuffer): LayerPaths[] {
     at = Math.ceil(at / 4) * 4;
     const lines = new Uint32Array(buffer.slice(at, at + n * 4));
     at += n * 4;
-    layers.push({ z, segments, features, tools, lines });
+    const seconds = new Float32Array(buffer.slice(at, at + n * 4));
+    at += n * 4;
+    layers.push({ z, segments, features, tools, lines, seconds, travelSeconds });
   }
   return layers;
 }

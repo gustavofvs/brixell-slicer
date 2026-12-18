@@ -1,7 +1,6 @@
 /** Number and time formatting for Brazilian Portuguese. */
 
-const number = (digits: number) =>
-  new Intl.NumberFormat("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const number = (digits: number) => new Intl.NumberFormat("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 export const formatNumber = (n: number, digits = 0) => number(digits).format(n);
 
@@ -19,4 +18,12 @@ export function formatDuration(seconds: number): string {
   const m = totalMin % 60;
   if (h === 0) return `${m} min`;
   return `${h} h ${String(m).padStart(2, "0")} min`;
+}
+
+/** Short spans keep their seconds: 42 → "42 s", 125 → "2 min 05 s"; an hour or more uses formatDuration. */
+export function formatSpan(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} s`;
+  if (s >= 3600) return formatDuration(s);
+  return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }

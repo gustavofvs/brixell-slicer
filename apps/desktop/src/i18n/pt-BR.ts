@@ -201,6 +201,8 @@ export const ptBR = {
     pause: "Pausar a simulação",
     playHint: "Espaço também toca e pausa",
     speed: "Velocidade da simulação",
+    layerTime: (span: string) => `Camada: ${span}`,
+    timeShare: (span: string, percent: string) => `${span} · ${percent}`,
     wholeLayer: "Camada inteira",
     gcode: "G-code",
     gcodeHint: "Linhas do movimento atual. Use ← → para andar pelos movimentos e ↑ ↓ para trocar de camada.",
