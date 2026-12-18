@@ -1,0 +1,21 @@
+import { createContext, useContext } from "react";
+import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
+
+export type SettingsSection = "appearance" | "costs" | "slicer" | "about";
+
+/** Window-level UI state shared by the title bar, the launcher and the plate. */
+export interface Shell {
+  openLauncher: () => void;
+  openSettings: (section?: SettingsSection) => void;
+  /** Camera view the plate should move to; n changes on every request. */
+  view: ViewRequest;
+  requestView: (kind: ViewKind) => void;
+}
+
+export const ShellContext = createContext<Shell | null>(null);
+
+export function useShell(): Shell {
+  const shell = useContext(ShellContext);
+  if (!shell) throw new Error("useShell outside AppShell");
+  return shell;
+}

@@ -1,12 +1,20 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { FileDown } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
-import { t } from "../../../i18n/pt-BR";
-import { inDesktopApp } from "../../../lib/tauri";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { t } from "@/i18n/pt-BR";
+import { inDesktopApp } from "@/lib/tauri";
+import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import type { Tool } from "../state";
+import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { AppSettingsDialog } from "./AppSettingsDialog";
 import { HomeScreen } from "./HomeScreen";
+import { Launcher } from "./Launcher";
+import { ShellContext, type SettingsSection, type Shell } from "./ShellContext";
 import { TopBar } from "./TopBar";
 import { Workspace } from "./Workspace";
 
@@ -14,10 +22,33 @@ const MODEL_EXT = /\.(stl|3mf)$/i;
 const TOOL_KEYS: Record<string, Tool> = { v: "select", m: "move", r: "rotate", s: "scale", f: "layFace" };
 
 export function AppShell() {
-  const { state, dispatch, actions } = useSlicer();
-  const [showSettings, setShowSettings] = useState(false);
+  const { state, dispatch, actions, openErrors, dismissOpenErrors } = useSlicer();
+  const [settings, setSettings] = useState<SettingsSection | null>(null);
+  const [launcher, setLauncher] = useState(false);
+  const [view, setView] = useState<ViewRequest>({ kind: "iso", n: 0 });
   const [dragging, setDragging] = useState(false);
   const desktop = inDesktopApp();
+
+  const requestView = useCallback((kind: ViewKind) => setView((v) => ({ kind, n: v.n + 1 })), []);
+  const shell = useMemo<Shell>(
+    () => ({
+      openLauncher: () => setLauncher(true),
+      openSettings: (section = "appearance") => setSettings(section),
+      view,
+      requestView,
+    }),
+    [view, requestView],
+  );
+
+  // Files that failed to open become one toast, so they never cover the plate.
+  useEffect(() => {
+    if (openErrors.length === 0) return;
+    toast.error(t.plate.openErrors, {
+      description: openErrors.map((e) => `${e.path.split(/[\\/]/).pop()}: ${errorMessage(e.error)}`).join("\n"),
+      duration: 8000,
+    });
+    dismissOpenErrors();
+  }, [openErrors, dismissOpenErrors]);
 
   // Files dropped anywhere on the window go to the plate.
   useEffect(() => {
@@ -28,18 +59,32 @@ export function AppShell() {
       else if (payload.type === "drop") {
         setDragging(false);
         const files = payload.paths.filter((p) => MODEL_EXT.test(p));
-        if (files.length > 0) void actions.openFiles(files);
+        if (files.length > 0) {
+          void actions.openFiles(files);
+          if (state.view === "home") dispatch({ type: "setView", view: "prepare" });
+        }
       }
     });
     return () => void unlisten.then((stop) => stop());
-  }, [desktop, actions]);
+  }, [desktop, actions, dispatch, state.view]);
 
   // Keyboard shortcuts, the same keys Orca uses where it has them.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement).closest("input, select, textarea, [contenteditable]");
+      const typing = (e.target as HTMLElement).closest("input, textarea, [contenteditable], [role=dialog], [role=menu], [role=listbox]");
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
+      if (mod && key === "k") {
+        e.preventDefault();
+        setLauncher((o) => !o);
+        return;
+      }
+      if (mod && key === ",") {
+        e.preventDefault();
+        setSettings("appearance");
+        return;
+      }
+      if (typing) return;
       if (mod && key === "o") {
         e.preventDefault();
         void actions.openFiles();
@@ -50,7 +95,7 @@ export function AppShell() {
         void actions.slice();
         return;
       }
-      if (typing || state.view !== "prepare") return;
+      if (state.view !== "prepare") return;
       const sel = state.selectedId;
       if (mod && key === "d" && sel !== null) {
         e.preventDefault();
@@ -71,38 +116,48 @@ export function AppShell() {
   }, [state.view, state.selectedId, actions, dispatch]);
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-ink">
-      <TopBar onSettings={() => setShowSettings(true)} />
-      <div className="relative min-h-0 flex-1">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={state.view === "home" ? "home" : "workspace"}
-            initial={{ opacity: 0, scale: 0.99 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 1.01 }}
-            transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-            className="absolute inset-0"
-          >
-            {state.view === "home" ? <HomeScreen /> : <Workspace />}
-          </motion.div>
-        </AnimatePresence>
+    <ShellContext.Provider value={shell}>
+      <TooltipProvider>
+        <div className="flex h-dvh flex-col overflow-hidden bg-background">
+          <TopBar />
+          <div className="relative min-h-0 flex-1">
+            {/* No mode="wait": the next screen must mount even when the window is in the
+                background and animation frames are paused (macOS stops them). */}
+            <AnimatePresence initial={false}>
+              <motion.div
+                key={state.view === "home" ? "home" : "workspace"}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
+                transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
+                className="absolute inset-0"
+              >
+                {state.view === "home" ? <HomeScreen /> : <Workspace />}
+              </motion.div>
+            </AnimatePresence>
 
-        <AnimatePresence>
-          {dragging && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-accent bg-accent/12 backdrop-blur-sm"
-            >
-              <motion.p initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="text-xl font-semibold">
-                {t.plate.drop}
-              </motion.p>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-      {showSettings && <AppSettingsDialog onClose={() => setShowSettings(false)} />}
-    </div>
+            <AnimatePresence>
+              {dragging && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                  transition={{ duration: 0.16 }}
+                  className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-primary/8 backdrop-blur-sm"
+                >
+                  <motion.p initial={{ scale: 0.96 }} animate={{ scale: 1 }} className="glass flex items-center gap-2 rounded-2xl px-5 py-3 text-lg font-semibold">
+                    <FileDown className="size-5 text-primary" />
+                    {t.plate.drop}
+                  </motion.p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+        <Launcher open={launcher} onOpenChange={setLauncher} />
+        <AppSettingsDialog section={settings} onSectionChange={setSettings} />
+        <Toaster />
+      </TooltipProvider>
+    </ShellContext.Provider>
   );
 }

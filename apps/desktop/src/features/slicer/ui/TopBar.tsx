@@ -1,147 +1,140 @@
+import { Box, Download, House, Layers, Layers2, Loader2, RefreshCw, Search, Settings } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
-import { t } from "../../../i18n/pt-BR";
-import { isMac, modKeyLabel } from "../../../lib/platform";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Hint } from "@/components/ui/tooltip";
+import { t } from "@/i18n/pt-BR";
+import { isMac, modKeyLabel } from "@/lib/platform";
 import { useSlicer } from "../SlicerContext";
 import type { View } from "../state";
-import { CheckIcon, DownloadIcon, GearIcon, HomeIcon, LayersIcon, CubeIcon, SliceIcon } from "./icons";
+import { useShell } from "./ShellContext";
 
-const TABS: { view: View; icon: React.ReactNode }[] = [
-  { view: "home", icon: <HomeIcon size={15} /> },
-  { view: "prepare", icon: <CubeIcon size={15} /> },
-  { view: "preview", icon: <LayersIcon size={15} /> },
+const TABS: { view: View; Icon: typeof House }[] = [
+  { view: "home", Icon: House },
+  { view: "prepare", Icon: Box },
+  { view: "preview", Icon: Layers },
 ];
 
+const swap = {
+  initial: { opacity: 0, y: -4 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: 4, transition: { duration: 0.1 } },
+  transition: { duration: 0.16, ease: [0.2, 0.8, 0.2, 1] as const },
+};
+
 /** Window title bar: the app draws it so it matches the rest (macOS keeps its traffic lights). */
-export function TopBar({ onSettings }: { onSettings: () => void }) {
+export function TopBar() {
   const { state, dispatch, actions } = useSlicer();
+  const shell = useShell();
   const sliced = state.slice.status === "done";
-  const [saved, setSaved] = useState(false);
-  const mac = isMac();
+  const mod = modKeyLabel();
+
+  const exportGcode = () =>
+    void actions.saveGcode().then((ok) => {
+      if (ok) toast.success(t.slice.exported);
+    });
+
+  const mode = state.view === "home" ? null : state.slice.status === "slicing" ? "slicing" : state.view === "preview" && sliced ? "export" : "slice";
 
   return (
     <header
       data-tauri-drag-region
-      className={`relative z-30 flex h-12 shrink-0 items-center gap-3 border-b border-white/6 bg-surface-sunken/80 pr-3 backdrop-blur-xl ${mac ? "pl-20" : "pl-3"}`}
+      className={`relative z-30 grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-border bg-sidebar/85 pr-2.5 backdrop-blur-xl ${isMac() ? "pl-21" : "pl-3"}`}
     >
-      <div data-tauri-drag-region className="flex items-center gap-2">
-        <Logo />
-        <span data-tauri-drag-region className="text-[13px] font-semibold tracking-tight">
+      <div data-tauri-drag-region className="flex min-w-0 items-center gap-3">
+        <span data-tauri-drag-region className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+          <Logo />
           Brixell
         </span>
+        <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
+          <TabsList variant="line" aria-label={t.nav.home} className="h-12 gap-5 border-b-0">
+            {TABS.map(({ view, Icon }) => {
+              const disabled = view === "preview" && !sliced;
+              const trigger = (
+                <TabsTrigger key={view} value={view} disabled={disabled} className="px-0.5">
+                  <Icon />
+                  {t.nav[view]}
+                </TabsTrigger>
+              );
+              return disabled ? (
+                <Hint key={view} label={t.nav.sliceFirst}>
+                  <span tabIndex={-1}>{trigger}</span>
+                </Hint>
+              ) : (
+                trigger
+              );
+            })}
+          </TabsList>
+        </Tabs>
       </div>
 
-      <nav role="tablist" aria-label="Telas" className="ml-3 flex items-center gap-0.5 rounded-xl bg-white/4 p-0.5">
-        {TABS.map(({ view, icon }) => {
-          const disabled = view === "preview" && !sliced;
-          const active = state.view === view;
-          return (
-            <button
-              key={view}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              disabled={disabled}
-              title={disabled ? t.nav.sliceFirst : undefined}
-              onClick={() => dispatch({ type: "setView", view })}
-              className="relative flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-muted transition-colors hover:text-fg disabled:opacity-40 aria-selected:text-fg"
-            >
-              {active && (
-                <motion.span
-                  layoutId="top-tab"
-                  className="absolute inset-0 rounded-lg bg-surface-raised shadow-sm ring-1 ring-white/8"
-                  transition={{ type: "spring", stiffness: 520, damping: 40 }}
-                />
-              )}
-              <span className="relative">{icon}</span>
-              <span className="relative">{t.nav[view]}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      <div data-tauri-drag-region className="flex-1" />
-
-      <AnimatePresence mode="popLayout" initial={false}>
-        {state.view !== "home" && (
-          <motion.div
-            key={state.slice.status === "slicing" ? "slicing" : state.view === "preview" && sliced ? "export" : "slice"}
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 6 }}
-            transition={{ duration: 0.18 }}
-            className="flex items-center gap-2"
-          >
-            {state.slice.status === "slicing" ? (
-              <>
-                <span className="flex items-center gap-2 text-[13px] text-muted" role="status">
-                  <span className="relative size-4">
-                    <span className="absolute inset-0 animate-spin rounded-full border-2 border-accent border-t-transparent motion-reduce:animate-none" />
-                  </span>
-                  {t.slice.slicing}
-                </span>
-                <button type="button" className="btn" onClick={actions.cancelSlice}>
-                  {t.slice.cancel}
-                </button>
-              </>
-            ) : state.view === "preview" && sliced ? (
-              <>
-                {state.slice.status === "done" && state.slice.stale && (
-                  <button type="button" className="btn" onClick={() => void actions.slice()}>
-                    <SliceIcon size={15} />
-                    {t.slice.again}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() =>
-                    void actions.saveGcode().then((ok) => {
-                      if (!ok) return;
-                      setSaved(true);
-                      window.setTimeout(() => setSaved(false), 2200);
-                    })
-                  }
-                >
-                  {saved ? <CheckIcon size={15} /> : <DownloadIcon size={15} />}
-                  {saved ? t.slice.exported : t.slice.export}
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-primary h-9 px-4"
-                disabled={!state.setup || state.objects.length === 0}
-                title={`${t.slice.button} (${modKeyLabel()}R)`}
-                onClick={() => void actions.slice()}
-              >
-                <SliceIcon size={15} />
-                {t.slice.button}
-              </button>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <button type="button" className="btn btn-ghost size-8 px-0" aria-label={t.nav.settings} title={t.nav.settings} onClick={onSettings}>
-        <GearIcon size={17} />
+      <button
+        type="button"
+        onClick={shell.openLauncher}
+        className="group flex h-8 w-[clamp(200px,28vw,360px)] items-center gap-2 rounded-full border border-border bg-muted/70 px-3 text-sm text-muted-foreground shadow-card transition-[border-color,background-color,color] duration-150 hover:border-border-strong hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <Search className="size-4" />
+        <span className="flex-1 truncate text-left">{t.launcher.open}</span>
+        <Kbd>{mod}K</Kbd>
       </button>
+
+      <div data-tauri-drag-region className="flex min-w-0 items-center justify-end gap-1.5">
+        <AnimatePresence mode="popLayout" initial={false}>
+          {mode === "slicing" && (
+            <motion.div key="slicing" {...swap} className="flex items-center gap-2">
+              <span className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                <Loader2 className="size-4 animate-spin text-primary" />
+                {t.slice.slicing}
+              </span>
+              <Button variant="outline" size="sm" onClick={actions.cancelSlice}>
+                {t.slice.cancel}
+              </Button>
+            </motion.div>
+          )}
+          {mode === "export" && (
+            <motion.div key="export" {...swap} className="flex items-center gap-1.5">
+              {state.slice.status === "done" && state.slice.stale && (
+                <Button variant="outline" size="sm" onClick={() => void actions.slice()}>
+                  <RefreshCw />
+                  {t.slice.again}
+                </Button>
+              )}
+              <Button size="sm" onClick={exportGcode}>
+                <Download />
+                {t.slice.export}
+              </Button>
+            </motion.div>
+          )}
+          {mode === "slice" && (
+            <motion.div key="slice" {...swap}>
+              <Hint label={t.slice.button} keys={`${mod}R`}>
+                <Button size="sm" className="px-3.5" disabled={!state.setup || state.objects.length === 0} onClick={() => void actions.slice()}>
+                  <Layers2 />
+                  {t.slice.button}
+                </Button>
+              </Hint>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <Hint label={t.nav.settings} keys={`${mod},`}>
+          <Button variant="ghost" size="icon-sm" aria-label={t.nav.settings} onClick={() => shell.openSettings()}>
+            <Settings />
+          </Button>
+        </Hint>
+      </div>
     </header>
   );
 }
 
+/** Brixell mark: a stack of print layers. */
 function Logo() {
   return (
-    <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
-      <defs>
-        <linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#c2adff" />
-          <stop offset="1" stopColor="#6a45f0" />
-        </linearGradient>
-      </defs>
-      <rect x="3" y="3" width="26" height="26" rx="8" fill="url(#logo-g)" />
-      <path d="M9 11h14M9 16h14M9 21h9" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
-      <circle cx="23" cy="21" r="2" fill="#7cf5d0" />
+    <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true" className="text-foreground">
+      <rect x="3" y="3" width="26" height="26" rx="8" fill="currentColor" />
+      <path d="M9.5 11h13M9.5 16h13M9.5 21h8" stroke="var(--background)" strokeWidth="2.6" strokeLinecap="round" />
+      <circle cx="22.5" cy="21" r="2.2" fill="var(--primary)" />
     </svg>
   );
 }

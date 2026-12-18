@@ -1,0 +1,279 @@
+import {
+  Box,
+  Boxes,
+  Copy,
+  FilePlus2,
+  FolderOpen,
+  House,
+  Layers,
+  LayoutGrid,
+  Maximize,
+  Monitor,
+  Moon,
+  MousePointer2,
+  Move,
+  Printer,
+  Rotate3d,
+  Scaling,
+  Settings,
+  Layers2,
+  Square,
+  SquareArrowDown,
+  Sun,
+  Trash2,
+  Eraser,
+  ArrowDownToLine,
+  type LucideIcon,
+} from "lucide-react";
+import { Dialog as DialogPrimitive } from "radix-ui";
+import { useMemo, useState } from "react";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Kbd } from "@/components/ui/kbd";
+import { t } from "@/i18n/pt-BR";
+import { modKeyLabel } from "@/lib/platform";
+import { useTheme } from "@/lib/theme";
+import { useSlicer } from "../SlicerContext";
+import { PRIMITIVES } from "../types";
+import { useShell } from "./ShellContext";
+
+interface LauncherAction {
+  id: string;
+  group: keyof typeof t.launcher.groups;
+  label: string;
+  icon: LucideIcon;
+  keys?: string;
+  /** Extra words that should find it (cmdk fuzzy matches these too). */
+  keywords?: string[];
+  disabled?: boolean;
+  run: () => void;
+}
+
+const RECENT_KEY = "brixell.launcher.recent";
+const MAX_RECENT = 5;
+
+function loadRecent(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function remember(id: string) {
+  const next = [id, ...loadRecent().filter((x) => x !== id)].slice(0, MAX_RECENT);
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // Storage full or blocked: recents are only a convenience.
+  }
+}
+
+/** Every action the app can do, described once for the launcher. */
+function useActions(): LauncherAction[] {
+  const { state, dispatch, actions, printers } = useSlicer();
+  const shell = useShell();
+  const theme = useTheme();
+  const mod = modKeyLabel();
+  const ready = state.setup !== null;
+  const has = state.objects.length > 0;
+  const sel = state.selectedId;
+  const sliced = state.slice.status === "done";
+  const toPrepare = () => state.view === "home" && dispatch({ type: "setView", view: "prepare" });
+
+  return useMemo(() => {
+    const list: LauncherAction[] = [
+      { id: "open", group: "file", label: t.launcher.openFile, icon: FolderOpen, keys: `${mod}O`, keywords: ["stl", "3mf", "importar"], disabled: !ready, run: () => void actions.openFiles().then(toPrepare) },
+      {
+        id: "new",
+        group: "file",
+        label: t.launcher.newProject,
+        icon: FilePlus2,
+        disabled: !ready,
+        run: () => {
+          actions.clearPlate();
+          dispatch({ type: "setView", view: "prepare" });
+        },
+      },
+      { id: "export", group: "file", label: t.slice.export, icon: SquareArrowDown, keywords: ["gcode", "salvar"], disabled: !sliced, run: () => void actions.saveGcode() },
+      { id: "slice", group: "slice", label: t.slice.button, icon: Layers2, keys: `${mod}R`, keywords: ["fatiar", "gcode"], disabled: !ready || !has || state.slice.status === "slicing", run: () => void actions.slice() },
+      ...PRIMITIVES.map<LauncherAction>((kind) => ({
+        id: `shape:${kind}`,
+        group: "shapes",
+        label: t.launcher.addShape(t.shapes[kind] ?? kind),
+        icon: Box,
+        keywords: ["forma", "primitiva"],
+        disabled: !ready,
+        run: () => {
+          void actions.addPrimitive(kind);
+          toPrepare();
+        },
+      })),
+      { id: "arrange", group: "plate", label: t.toolbar.arrange, icon: LayoutGrid, keys: "A", keywords: ["organizar", "auto"], disabled: !has, run: actions.arrangeAll },
+      { id: "duplicate", group: "plate", label: t.toolbar.duplicate, icon: Copy, keys: `${mod}D`, disabled: sel === null, run: () => sel !== null && void actions.duplicate(sel) },
+      { id: "remove", group: "plate", label: t.toolbar.remove, icon: Trash2, keys: "⌫", disabled: sel === null, run: () => sel !== null && actions.remove(sel) },
+      { id: "clear", group: "plate", label: t.launcher.clear, icon: Eraser, disabled: !has, run: actions.clearPlate },
+      ...(
+        [
+          ["select", t.toolbar.select, MousePointer2, "V"],
+          ["move", t.toolbar.move, Move, "M"],
+          ["rotate", t.toolbar.rotate, Rotate3d, "R"],
+          ["scale", t.toolbar.scale, Scaling, "S"],
+          ["layFace", t.toolbar.layFace, ArrowDownToLine, "F"],
+        ] as const
+      ).map<LauncherAction>(([tool, label, icon, keys]) => ({
+        id: `tool:${tool}`,
+        group: "tools",
+        label,
+        icon,
+        keys,
+        disabled: !ready,
+        run: () => {
+          dispatch({ type: "setTool", tool });
+          toPrepare();
+        },
+      })),
+      ...(
+        [
+          ["iso", t.view.iso, Boxes, "0"],
+          ["top", t.view.top, Square, "1"],
+          ["front", t.view.front, Box, "3"],
+          ["fit", t.view.fit, Maximize, "Z"],
+        ] as const
+      ).map<LauncherAction>(([kind, label, icon, keys]) => ({
+        id: `view:${kind}`,
+        group: "view",
+        label,
+        icon,
+        keys,
+        keywords: ["câmera", "camera"],
+        disabled: state.view === "home",
+        run: () => shell.requestView(kind),
+      })),
+      { id: "go:home", group: "go", label: t.nav.home, icon: House, run: () => dispatch({ type: "setView", view: "home" }) },
+      { id: "go:prepare", group: "go", label: t.nav.prepare, icon: Box, run: () => dispatch({ type: "setView", view: "prepare" }) },
+      { id: "go:preview", group: "go", label: t.nav.preview, icon: Layers, disabled: !sliced, run: () => dispatch({ type: "setView", view: "preview" }) },
+      { id: "settings", group: "go", label: t.launcher.settings, icon: Settings, keys: `${mod},`, keywords: ["preferências", "custos"], run: () => shell.openSettings() },
+      ...(
+        [
+          ["system", t.theme.system, Monitor],
+          ["light", t.theme.light, Sun],
+          ["dark", t.theme.dark, Moon],
+        ] as const
+      ).map<LauncherAction>(([pref, name, icon]) => ({
+        id: `theme:${pref}`,
+        group: "theme",
+        label: t.launcher.themeTo(name),
+        icon,
+        keywords: ["aparência", "cor", "modo"],
+        disabled: theme.preference === pref,
+        run: () => theme.setPreference(pref),
+      })),
+      ...printers
+        .filter((p) => p.name !== state.setup?.machine.name)
+        .map<LauncherAction>((p) => ({
+          id: `printer:${p.name}`,
+          group: "printer",
+          label: t.launcher.printer(p.name),
+          icon: Printer,
+          run: () => void actions.choosePrinter(p.name),
+        })),
+    ];
+    return list;
+    // toPrepare only reads state.view, already a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.view, state.setup, state.slice.status, has, sel, sliced, ready, actions, dispatch, shell, theme, printers, mod]);
+}
+
+/** Cmd/Ctrl+K: find and run anything in the app with the keyboard. */
+export function Launcher({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showClose={false}
+        className="top-[14vh] w-[min(640px,calc(100vw-3rem))] translate-y-0 rounded-2xl"
+        aria-describedby="launcher-hint"
+      >
+        <DialogTitle className="sr-only">{t.launcher.open}</DialogTitle>
+        <DialogDescription id="launcher-hint" className="sr-only">
+          {t.launcher.placeholder}
+        </DialogDescription>
+        {open && <LauncherBody onDone={() => onOpenChange(false)} />}
+      </DialogContent>
+    </DialogPrimitive.Root>
+  );
+}
+
+function LauncherBody({ onDone }: { onDone: () => void }) {
+  const all = useActions();
+  const [recent] = useState(loadRecent);
+  const [query, setQuery] = useState("");
+  const byId = new Map(all.map((a) => [a.id, a]));
+  const recentActions = recent.map((id) => byId.get(id)).filter((a): a is LauncherAction => a !== undefined && !a.disabled);
+  const groups = Object.keys(t.launcher.groups) as (keyof typeof t.launcher.groups)[];
+
+  const run = (a: LauncherAction) => {
+    remember(a.id);
+    onDone();
+    // Let the dialog start closing before heavy work (opening a file dialog, slicing).
+    window.setTimeout(a.run, 0);
+  };
+
+  const item = (a: LauncherAction, prefix = "") => (
+    <CommandItem key={prefix + a.id} value={prefix + a.id} keywords={[a.label, ...(a.keywords ?? [])]} disabled={a.disabled} onSelect={() => run(a)}>
+      <a.icon />
+      <span className="flex-1 truncate">{a.label}</span>
+      {a.keys && <Kbd>{a.keys}</Kbd>}
+    </CommandItem>
+  );
+
+  return (
+    <Command
+      loop
+      filter={(_value, search, keywords) => {
+        // Match on the visible label and keywords, not the internal id.
+        const hay = (keywords ?? []).join(" ").toLowerCase();
+        const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+        if (words.every((w) => hay.includes(w))) return 1;
+        // Fuzzy fallback: the letters appear in order.
+        let i = 0;
+        const s = search.toLowerCase().replace(/\s+/g, "");
+        for (const ch of hay) if (ch === s[i]) i++;
+        return i === s.length ? 0.3 : 0;
+      }}
+    >
+      <CommandInput placeholder={t.launcher.placeholder} value={query} onValueChange={setQuery} />
+      <CommandList>
+        <CommandEmpty>{t.launcher.empty}</CommandEmpty>
+        {query === "" && recentActions.length > 0 && (
+          <CommandGroup heading={t.launcher.recent}>{recentActions.map((a) => item(a, "recent:"))}</CommandGroup>
+        )}
+        {groups.map((g) => {
+          const items = all.filter((a) => a.group === g);
+          if (items.length === 0) return null;
+          return (
+            <CommandGroup key={g} heading={t.launcher.groups[g]}>
+              {items.map((a) => item(a))}
+            </CommandGroup>
+          );
+        })}
+      </CommandList>
+      <div className="flex h-10 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <Kbd>↑</Kbd>
+          <Kbd>↓</Kbd>
+          {t.launcher.footerMove}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <Kbd>↵</Kbd>
+          {t.launcher.footerRun}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <Kbd>esc</Kbd>
+          {t.launcher.footerClose}
+        </span>
+      </div>
+    </Command>
+  );
+}
