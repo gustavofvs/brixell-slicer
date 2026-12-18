@@ -1,0 +1,348 @@
+//! Reads sliced G-code: the summary the slicer writes (time, filament per
+//! color, layers) and the tool paths for the layer preview.
+//!
+//! Written for OrcaSlicer-style output (also Anycubic Slicer Next and Bambu
+//! Studio), which marks layers with `;LAYER_CHANGE` / `;Z:` and features with
+//! `;TYPE:`. The Brixell engine will write the same markers.
+
+use serde::Serialize;
+
+/// Summary of a sliced job.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GcodeSummary {
+    /// Total print time estimated by the slicer, in seconds.
+    pub print_seconds: u64,
+    /// Grams used by each filament (index = extruder/ACE slot - 1).
+    pub grams_per_filament: Vec<f64>,
+    /// Millimetres of filament used by each filament.
+    pub mm_per_filament: Vec<f64>,
+    pub layer_count: u32,
+    /// Times the printer switches filament during the print.
+    pub filament_changes: u32,
+    pub max_z: f64,
+}
+
+impl GcodeSummary {
+    pub fn total_grams(&self) -> f64 {
+        self.grams_per_filament.iter().sum()
+    }
+}
+
+/// Parses "1d 2h 3m 4s" (any subset) into seconds.
+pub fn parse_duration(s: &str) -> Option<u64> {
+    let mut total = 0u64;
+    let mut any = false;
+    for part in s.split_ascii_whitespace() {
+        let (num, unit) = part.split_at(part.find(|c: char| !c.is_ascii_digit())?);
+        let n: u64 = num.parse().ok()?;
+        total += n * match unit {
+            "d" => 86_400,
+            "h" => 3_600,
+            "m" => 60,
+            "s" => 1,
+            _ => return None,
+        };
+        any = true;
+    }
+    any.then_some(total)
+}
+
+fn list(value: &str) -> Vec<f64> {
+    value
+        .split(',')
+        .filter_map(|v| v.trim().parse().ok())
+        .collect()
+}
+
+/// Reads the summary from the comments and the layer and tool markers.
+pub fn summarize(gcode: &str) -> GcodeSummary {
+    let mut s = GcodeSummary::default();
+    let mut layers = 0u32;
+    let mut current_tool: Option<u32> = None;
+
+    for line in gcode.lines() {
+        let line = line.trim();
+        if let Some(comment) = line.strip_prefix(';') {
+            let comment = comment.trim();
+            if comment == "LAYER_CHANGE" {
+                layers += 1;
+            } else if let Some(z) = comment.strip_prefix("Z:") {
+                if let Ok(z) = z.trim().parse::<f64>() {
+                    s.max_z = s.max_z.max(z);
+                }
+            } else if let Some((key, value)) = comment.split_once('=') {
+                let (key, value) = (key.trim(), value.trim());
+                match key {
+                    "estimated printing time (normal mode)" | "total estimated time" => {
+                        if let Some(t) = parse_duration(value) {
+                            s.print_seconds = t;
+                        }
+                    }
+                    "filament used [g]" => s.grams_per_filament = list(value),
+                    "filament used [mm]" => s.mm_per_filament = list(value),
+                    "total layers count" | "total layer number" => {
+                        if let Ok(n) = value.parse() {
+                            layers = layers.max(n);
+                            s.layer_count = n;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        } else if let Some(t) = tool_change(line) {
+            if current_tool.is_some_and(|c| c != t) {
+                s.filament_changes += 1;
+            }
+            current_tool = Some(t);
+        }
+    }
+    s.layer_count = s.layer_count.max(layers);
+    s
+}
+
+/// `T1` → Some(1). Ignores `T` in other commands and comments.
+fn tool_change(line: &str) -> Option<u32> {
+    let code = line.split(';').next()?.trim();
+    let n = code.strip_prefix('T')?;
+    n.parse().ok()
+}
+
+/// What a piece of path is, for coloring the preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum Feature {
+    OuterWall = 0,
+    InnerWall = 1,
+    OverhangWall = 2,
+    SparseInfill = 3,
+    SolidInfill = 4,
+    TopSurface = 5,
+    BottomSurface = 6,
+    Bridge = 7,
+    GapFill = 8,
+    SkirtBrim = 9,
+    Support = 10,
+    SupportInterface = 11,
+    PrimeTower = 12,
+    Ironing = 13,
+    Travel = 14,
+    Other = 15,
+}
+
+impl Feature {
+    fn from_type(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "outer wall" | "external perimeter" => Self::OuterWall,
+            "inner wall" | "perimeter" => Self::InnerWall,
+            "overhang wall" | "overhang perimeter" => Self::OverhangWall,
+            "sparse infill" | "internal infill" => Self::SparseInfill,
+            "internal solid infill" | "solid infill" => Self::SolidInfill,
+            "top surface" | "top solid infill" => Self::TopSurface,
+            "bottom surface" => Self::BottomSurface,
+            "bridge" | "internal bridge" | "bridge infill" => Self::Bridge,
+            "gap infill" | "gap fill" => Self::GapFill,
+            "skirt" | "brim" | "skirt/brim" => Self::SkirtBrim,
+            "support" | "support material" | "support transition" => Self::Support,
+            "support interface" | "support material interface" => Self::SupportInterface,
+            "prime tower" | "wipe tower" => Self::PrimeTower,
+            "ironing" => Self::Ironing,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Extruding moves of one layer, packed for the preview.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerPaths {
+    pub z: f32,
+    /// x1, y1, x2, y2 per segment.
+    pub segments: Vec<f32>,
+    /// One feature per segment.
+    pub features: Vec<u8>,
+    /// One tool (ACE slot, from 0) per segment.
+    pub tools: Vec<u8>,
+}
+
+/// Walks the moves and groups extrusions by layer. Travel moves are left
+/// out; they would only clutter the preview.
+pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
+    let mut layers: Vec<LayerPaths> = Vec::new();
+    let (mut x, mut y, mut z, mut e) = (0f32, 0f32, 0f32, 0f32);
+    let mut absolute = true;
+    let mut absolute_e = true;
+    let mut feature = Feature::Other;
+    let mut tool = 0u8;
+    let mut pending_layer = false;
+
+    for raw in gcode.lines() {
+        let line = raw.trim();
+        if let Some(comment) = line.strip_prefix(';') {
+            let comment = comment.trim();
+            if comment == "LAYER_CHANGE" {
+                pending_layer = true;
+            } else if let Some(v) = comment.strip_prefix("Z:") {
+                if pending_layer {
+                    let lz = v.trim().parse().unwrap_or(z);
+                    layers.push(LayerPaths {
+                        z: lz,
+                        ..Default::default()
+                    });
+                    pending_layer = false;
+                }
+            } else if let Some(t) = comment.strip_prefix("TYPE:") {
+                feature = Feature::from_type(t);
+            }
+            continue;
+        }
+        let code = line.split(';').next().unwrap_or("").trim();
+        if code.is_empty() {
+            continue;
+        }
+        let mut words = code.split_ascii_whitespace();
+        let cmd = words.next().unwrap_or("");
+        match cmd {
+            "G90" => absolute = true,
+            "G91" => absolute = false,
+            "M82" => absolute_e = true,
+            "M83" => absolute_e = false,
+            "G92" => {
+                for w in words {
+                    if let Some(v) = w.strip_prefix('E') {
+                        e = v.parse().unwrap_or(0.0);
+                    }
+                }
+            }
+            "G0" | "G1" | "G2" | "G3" => {
+                let (mut nx, mut ny, mut nz) = (x, y, z);
+                let mut de = 0f32;
+                for w in words {
+                    let (axis, val) = w.split_at(1);
+                    let Ok(v) = val.parse::<f32>() else { continue };
+                    match axis {
+                        "X" => nx = if absolute { v } else { x + v },
+                        "Y" => ny = if absolute { v } else { y + v },
+                        "Z" => nz = if absolute { v } else { z + v },
+                        "E" => {
+                            if absolute_e {
+                                de = v - e;
+                                e = v;
+                            } else {
+                                de = v;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let moved = nx != x || ny != y;
+                if de > 0.0 && moved {
+                    if layers.is_empty() {
+                        layers.push(LayerPaths {
+                            z: nz,
+                            ..Default::default()
+                        });
+                    }
+                    let layer = layers.last_mut().expect("layer exists");
+                    layer.segments.extend_from_slice(&[x, y, nx, ny]);
+                    layer.features.push(feature as u8);
+                    layer.tools.push(tool);
+                }
+                (x, y, z) = (nx, ny, nz);
+            }
+            t if t.starts_with('T') => {
+                if let Ok(n) = t[1..].parse::<u8>() {
+                    tool = n;
+                }
+            }
+            _ => {}
+        }
+    }
+    layers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = "\
+; HEADER_BLOCK_START
+; total layer number: 2
+; HEADER_BLOCK_END
+M83
+T0
+;LAYER_CHANGE
+;Z:0.2
+;HEIGHT:0.2
+G1 Z0.2 F600
+;TYPE:Outer wall
+G1 X10 Y0 F3000
+G1 X20 Y0 E0.5
+G1 X20 Y10 E0.5
+;TYPE:Sparse infill
+G1 X10 Y10 E0.4
+G1 X0 Y0 F12000
+T1
+;LAYER_CHANGE
+;Z:0.4
+G1 Z0.4
+;TYPE:Prime tower
+G1 X5 Y5 E0.3 ; with a comment
+T0
+; filament used [mm] = 1000.50, 200.25
+; filament used [g] = 3.01, 0.60
+; total filament used [g] = 3.61
+; total layers count = 2
+; estimated printing time (normal mode) = 1h 2m 3s
+";
+
+    #[test]
+    fn reads_the_summary() {
+        let s = summarize(SAMPLE);
+        assert_eq!(s.print_seconds, 3723);
+        assert_eq!(s.grams_per_filament, vec![3.01, 0.60]);
+        assert_eq!(s.mm_per_filament, vec![1000.50, 200.25]);
+        assert_eq!(s.layer_count, 2);
+        assert_eq!(s.filament_changes, 2);
+        assert!((s.total_grams() - 3.61).abs() < 1e-9);
+        assert!((s.max_z - 0.4).abs() < 1e-9);
+    }
+
+    #[test]
+    fn parses_durations() {
+        assert_eq!(parse_duration("2d 1h 0m 5s"), Some(176_405));
+        assert_eq!(parse_duration("45s"), Some(45));
+        assert_eq!(parse_duration("abc"), None);
+        assert_eq!(parse_duration(""), None);
+    }
+
+    #[test]
+    fn builds_layer_paths() {
+        let layers = toolpaths(SAMPLE);
+        assert_eq!(layers.len(), 2);
+        let first = &layers[0];
+        assert!((first.z - 0.2).abs() < 1e-6);
+        // Travel to X10 is skipped; three extrusions remain.
+        assert_eq!(
+            first.features,
+            vec![
+                Feature::OuterWall as u8,
+                Feature::OuterWall as u8,
+                Feature::SparseInfill as u8
+            ]
+        );
+        assert_eq!(&first.segments[..4], &[10.0, 0.0, 20.0, 0.0]);
+        let second = &layers[1];
+        assert_eq!(second.features, vec![Feature::PrimeTower as u8]);
+        assert_eq!(second.tools, vec![1]);
+    }
+
+    #[test]
+    fn handles_absolute_extrusion_and_resets() {
+        let g = "M82\n;LAYER_CHANGE\n;Z:0.2\nG1 X1 Y0 E1\nG92 E0\nG1 X2 Y0 E0.5\nG1 X3 Y0 E0.5\n";
+        let layers = toolpaths(g);
+        // The last move has no new extrusion (E stays at 0.5).
+        assert_eq!(layers[0].features.len(), 2);
+    }
+}
