@@ -1,0 +1,70 @@
+import { Plus, X } from "lucide-react";
+import { toast } from "sonner";
+import { Hint } from "@/components/ui/tooltip";
+import { t } from "@/i18n/pt-BR";
+import { cn } from "@/lib/utils";
+import { useSlicer } from "../SlicerContext";
+import { allPlates } from "../state";
+
+/**
+ * The project's plates, bottom right of the plate view, as in Orca and
+ * Anycubic Slicer Next: click one to edit it, + adds an empty one, × removes
+ * the open one (undo brings it back).
+ */
+export function PlateBar() {
+  const { state, dispatch } = useSlicer();
+  const plates = allPlates(state);
+
+  const removeOpen = () => {
+    const count = plates[state.plate]?.length ?? 0;
+    dispatch({ type: "removePlate", index: state.plate });
+    toast(t.plates.removed(state.plate + 1, count), { action: { label: t.toolbar.undo, onClick: () => dispatch({ type: "undo" }) } });
+  };
+
+  return (
+    <nav aria-label={t.plates.label} className="glass pointer-events-auto absolute right-3 bottom-3 z-10 flex max-w-[50%] items-center gap-0.5 rounded-2xl p-1">
+      <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+        {plates.map((objects, i) => {
+          const open = i === state.plate;
+          return (
+            <button
+              key={i}
+              type="button"
+              aria-current={open ? "true" : undefined}
+              onClick={() => dispatch({ type: "selectPlate", index: i })}
+              className={cn(
+                "flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm whitespace-nowrap outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring",
+                open ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+              )}
+            >
+              {t.plate.name(i + 1)}
+              <span className={cn("rounded-full px-1.5 text-2xs tabular-nums", open ? "bg-primary-foreground/20" : "bg-muted")}>{objects.length}</span>
+            </button>
+          );
+        })}
+      </div>
+      {(plates.length > 1 || state.objects.length > 0) && (
+        <Hint label={t.plates.remove(state.plate + 1)}>
+          <button
+            type="button"
+            aria-label={t.plates.remove(state.plate + 1)}
+            onClick={removeOpen}
+            className="flex size-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-4"
+          >
+            <X />
+          </button>
+        </Hint>
+      )}
+      <Hint label={t.plates.add}>
+        <button
+          type="button"
+          aria-label={t.plates.add}
+          onClick={() => dispatch({ type: "addPlate" })}
+          className="flex size-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-4"
+        >
+          <Plus />
+        </button>
+      </Hint>
+    </nav>
+  );
+}

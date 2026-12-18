@@ -7,9 +7,20 @@ import { inDesktopApp } from "../../lib/tauri";
 import { api, asAppError } from "./api";
 import { arrange, bestBaseNormal, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
 import { meshCache } from "./meshCache";
-import { changedOverrides, DEFAULT_COST, idsInHistory, initialState, reducer, usedSlotCount, type Action, type PlateObject, type SlicerState } from "./state";
+import {
+  allPlates,
+  changedOverrides,
+  DEFAULT_COST,
+  idsInHistory,
+  initialState,
+  reducer,
+  usedSlotCount,
+  type Action,
+  type PlateObject,
+  type SlicerState,
+} from "./state";
 import type { AppError, CostInputs, MachineInfo, ModelInfo, PrimitiveKind, PrinterSetup, ProjectFile } from "./types";
-import type { Vector3 } from "three";
+import { Matrix4, type Vector3 } from "three";
 
 const COST_KEY = "brixell.cost";
 const SLICER_PATH_KEY = "brixell.slicerPath";
@@ -161,13 +172,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const loadProject = useCallback(async (path: string, app: ProjectFile, models: ModelInfo[]) => {
     if (app.printer && app.printer !== stateRef.current.setup?.machine.name) await choosePrinterRef.current(app.printer);
-    const objects: PlateObject[] = [];
+    const plates: PlateObject[][] = [[]];
     for (const [i, model] of models.entries()) {
       const saved = app.objects[i];
       const mesh = await api.mesh(model.id);
       meshCache.set(model.id, mesh);
       const placement: Placement = saved?.placement ?? { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
-      objects.push({
+      const plate = Math.max(0, Math.floor(saved?.plate ?? 0));
+      while (plates.length <= plate) plates.push([]);
+      plates[plate]!.push({
         ...model,
         filament: saved?.filament ?? 1,
         placement,
@@ -175,7 +188,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         addedAt: performance.now(),
       });
     }
-    dispatch({ type: "projectLoaded", objects, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [] });
+    dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [] });
     setProjectPath(path);
     setRecent(rememberFiles([path]));
   }, []);
@@ -183,10 +196,12 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const saveProject = useCallback(
     async (as = false) => {
       const s = stateRef.current;
-      if (!s.setup || s.objects.length === 0) return false;
+      const plates = allPlates(s);
+      const every = plates.flatMap((objects, plate) => objects.map((o) => ({ o, plate })));
+      if (!s.setup || every.length === 0) return false;
       let path = as ? null : projectPath;
       if (!path) {
-        const first = s.objects[0]?.name.replace(/\.(stl|3mf)$/i, "") ?? "projeto";
+        const first = every[0]?.o.name.replace(/\.(stl|3mf)$/i, "") ?? "projeto";
         path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: "Projeto Brixell (3MF)", extensions: ["3mf"] }] });
         if (!path) return false;
       }
@@ -195,11 +210,16 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         process: s.process,
         overrides: s.overrides,
         slots: s.slots,
-        objects: s.objects.map((o) => ({ filament: o.filament, placement: o.placement })),
+        objects: every.map(({ o, plate }) => ({ filament: o.filament, placement: o.placement, plate })),
       };
-      const objects = s.objects.map((o) => ({
+      // Other plates sit to the right of the first, as in Orca, so they don't overlap when opened there.
+      const step = s.setup.machine.bedSize[0] * 1.2;
+      const objects = every.map(({ o, plate }) => ({
         id: o.id,
-        matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
+        matrix: new Matrix4()
+          .makeTranslation(plate * step, 0, 0)
+          .multiply(placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint))
+          .toArray(),
       }));
       await api.saveProject(path, objects, app);
       setProjectPath(path);
@@ -366,12 +386,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   }, [remove]);
 
   const newProject = useCallback(() => {
-    const ids = stateRef.current.objects.map((o) => o.id);
+    const s = stateRef.current;
     const previousPath = projectPath;
     setProjectPath(null);
     dispatch({ type: "setView", view: "prepare" });
-    if (ids.length === 0) return;
-    dispatch({ type: "removeMany", ids });
+    if (allPlates(s).every((p) => p.length === 0) && s.plates.length === 1) return;
+    // Every plate goes; the print settings stay.
+    dispatch({ type: "projectLoaded", plates: [[]], process: s.process, overrides: s.overrides, slots: s.slots });
     toast(t.launcher.newProjectDone, {
       action: {
         label: t.toolbar.undo,

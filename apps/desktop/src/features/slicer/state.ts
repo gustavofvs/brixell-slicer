@@ -30,7 +30,15 @@ export type Tool = "select" | "move" | "rotate" | "scale" | "layFace";
 
 export interface SlicerState {
   setup: PrinterSetup | null;
+  /** Parts on the plate being edited. */
   objects: PlateObject[];
+  /**
+   * Every plate of the project. The entry of the current plate is out of date
+   * while it is open (`objects` is the truth); read them with allPlates().
+   */
+  plates: PlateObject[][];
+  /** Index of the plate being edited. */
+  plate: number;
   /** The part the transform panel shows: the last one picked. */
   selectedId: number | null;
   /** Every picked part (Shift or ⌘ click, ⌘A); holds selectedId when there is one. */
@@ -49,6 +57,8 @@ export interface SlicerState {
 /** What undo and redo bring back: the plate and the print settings. */
 export interface Snapshot {
   objects: PlateObject[];
+  plates: PlateObject[][];
+  plate: number;
   selectedId: number | null;
   selection: number[];
   process: string;
@@ -85,6 +95,8 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
   return {
     setup: null,
     objects: [],
+    plates: [[]],
+    plate: 0,
     selectedId: null,
     selection: [],
     process: "",
@@ -127,7 +139,13 @@ export type Action =
       type: "placeMany";
       places: { id: number; placement: Placement; footprint: Footprint }[];
     }
-  | { type: "projectLoaded"; objects: PlateObject[]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[] }
+  | { type: "addPlate" }
+  | { type: "selectPlate"; index: number }
+  /** Removes the plate and its parts; the last plate is emptied instead. */
+  | { type: "removePlate"; index: number }
+  /** `plate` equal to the plate count puts them on a new plate. */
+  | { type: "moveToPlate"; ids: number[]; plate: number }
+  | { type: "projectLoaded"; plates: PlateObject[][]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[] }
   | { type: "undo" }
   | { type: "redo" };
 
@@ -136,9 +154,31 @@ function stale(state: SlicerState): SliceState {
   return state.slice.status === "done" ? { ...state.slice, stale: true } : state.slice;
 }
 
+/** Every plate's parts, the open one included. */
+export function allPlates(s: Pick<SlicerState, "objects" | "plates" | "plate">): PlateObject[][] {
+  return s.plates.map((p, i) => (i === s.plate ? s.objects : p));
+}
+
+/** Opens plate `index`, keeping the parts of the one being left. */
+function openPlate(state: SlicerState, plates: PlateObject[][], index: number): SlicerState {
+  const plate = Math.min(Math.max(index, 0), plates.length - 1);
+  return {
+    ...state,
+    plates,
+    plate,
+    objects: plates[plate] ?? [],
+    selectedId: null,
+    selection: [],
+    slice: { status: "idle" },
+    view: state.view === "home" ? "home" : "prepare",
+  };
+}
+
 function snapshot(s: SlicerState): Snapshot {
   return {
     objects: s.objects,
+    plates: s.plates,
+    plate: s.plate,
     selectedId: s.selectedId,
     selection: s.selection,
     process: s.process,
@@ -161,6 +201,9 @@ function undoKey(action: Action): string | null {
     case "removeMany":
     case "projectLoaded":
     case "placeMany":
+    case "addPlate":
+    case "removePlate":
+    case "moveToPlate":
     case "setProcess":
     case "setOverrides":
       // Quick repeats merge, so clearing the plate is one undo step.
@@ -181,8 +224,8 @@ function undoKey(action: Action): string | null {
 
 /** Ids of every model the history can still bring back, besides those on the plate. */
 export function idsInHistory(state: SlicerState): Set<number> {
-  const ids = new Set(state.objects.map((o) => o.id));
-  for (const snap of [...state.history.past, ...state.history.future]) for (const o of snap.objects) ids.add(o.id);
+  const ids = new Set<number>();
+  for (const s of [state, ...state.history.past, ...state.history.future]) for (const plate of allPlates(s)) for (const o of plate) ids.add(o.id);
   return ids;
 }
 
@@ -216,7 +259,12 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
   const next = apply(state, action);
   const key = undoKey(action);
   if (key === null || next === state) return next;
-  const changed = next.objects !== state.objects || next.process !== state.process || next.overrides !== state.overrides || next.slots !== state.slots;
+  const changed =
+    next.objects !== state.objects ||
+    next.plates !== state.plates ||
+    next.process !== state.process ||
+    next.overrides !== state.overrides ||
+    next.slots !== state.slots;
   if (!changed) return next;
   const now = Date.now();
   const merge = state.history.last !== null && state.history.last.key === key && now - state.history.last.at < MERGE_MS;
@@ -361,11 +409,37 @@ function apply(state: SlicerState, action: Action): SlicerState {
         slice: stale(state),
       };
     }
-    case "projectLoaded":
-      // Opening a project replaces the plate and the print settings (undo brings the old ones back).
+    case "addPlate":
+      return openPlate(state, [...allPlates(state), []], state.plates.length);
+    case "selectPlate":
+      if (action.index === state.plate || action.index < 0 || action.index >= state.plates.length) return state;
+      return openPlate(state, allPlates(state), action.index);
+    case "removePlate": {
+      const plates = allPlates(state);
+      if (action.index < 0 || action.index >= plates.length) return state;
+      if (plates.length === 1) return openPlate(state, [[]], 0);
+      const rest = plates.filter((_, i) => i !== action.index);
+      return openPlate(state, rest, action.index < state.plate ? state.plate - 1 : Math.min(state.plate, rest.length - 1));
+    }
+    case "moveToPlate": {
+      const ids = new Set(action.ids);
+      const moving = state.objects.filter((o) => ids.has(o.id));
+      if (moving.length === 0 || action.plate === state.plate || action.plate < 0 || action.plate > state.plates.length) return state;
+      const objects = state.objects.filter((o) => !ids.has(o.id));
+      // plate === plates.length makes a new plate for them.
+      const plates = [...allPlates(state), ...(action.plate === state.plates.length ? [[]] : [])].map((p, i) =>
+        i === action.plate ? [...p, ...moving] : i === state.plate ? objects : p,
+      );
+      return { ...state, plates, objects, selectedId: null, selection: [], slice: stale(state) };
+    }
+    case "projectLoaded": {
+      // Opening a project replaces the plates and the print settings (undo brings the old ones back).
+      const plates = action.plates.length > 0 ? action.plates : [[]];
       return {
         ...state,
-        objects: action.objects,
+        plates,
+        plate: 0,
+        objects: plates[0] ?? [],
         selectedId: null,
         selection: [],
         process: action.process || state.process,
@@ -374,6 +448,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
         slice: { status: "idle" },
         view: "prepare",
       };
+    }
     case "undo":
     case "redo":
       return state;

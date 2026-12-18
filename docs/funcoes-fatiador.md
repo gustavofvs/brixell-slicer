@@ -16,7 +16,7 @@ Atualizado em 2026-12-18.
 | Abas Início / Preparar / Visualizar | O B A | ✅ |
 | Aba Dispositivo (controlar a impressora) | O B A | ⬜ bloco 2 |
 | Aba Projeto (anotações, fotos, BOM) | B | ⬜ |
-| Várias placas no mesmo projeto | O B A | ⬜ |
+| Várias placas no mesmo projeto | O B A | ✅ (barra de placas, mover peças entre placas, salvas no .3mf) |
 | Assistente na tela (Brix) | Brixell | ✅ |
 | Barra de título própria, sem cara de site | Brixell | ✅ |
 | Tema claro e escuro | O B A | ✅ (claro, escuro ou sistema, salvo) |

@@ -87,6 +87,8 @@ function useActions(): LauncherAction[] {
   const ready = state.setup !== null;
   const has = state.objects.length > 0;
   const any = state.selection.length > 0;
+  const plateCount = state.plates.length;
+  const plateIndex = state.plate;
   const sliced = state.slice.status === "done";
   const toPrepare = () => state.view === "home" && dispatch({ type: "setView", view: "prepare" });
 
@@ -338,11 +340,48 @@ function useActions(): LauncherAction[] {
           icon: Printer,
           run: () => void actions.choosePrinter(p.name),
         })),
+      {
+        id: "addPlate",
+        group: "plate",
+        label: t.plates.add,
+        icon: Square,
+        keywords: ["placa", "mesa", "nova"],
+        disabled: !ready,
+        run: () => dispatch({ type: "addPlate" }),
+      },
+      ...Array.from({ length: plateCount + 1 }, (_, i) => i)
+        .filter((i) => i !== plateIndex)
+        .map<LauncherAction>((i) => ({
+          id: `moveToPlate:${i}`,
+          group: "plate",
+          label: i === plateCount ? t.plates.moveToNew : t.plates.moveTo(i + 1),
+          icon: Square,
+          keywords: ["placa", "mover"],
+          disabled: !any,
+          run: () => dispatch({ type: "moveToPlate", ids: state.selection, plate: i }),
+        })),
     ];
     return list;
     // toPrepare only reads state.view, already a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.view, state.setup, state.slice.status, has, any, sliced, ready, actions, dispatch, shell, theme, printers, mod]);
+  }, [
+    state.view,
+    state.setup,
+    state.slice.status,
+    state.selection,
+    plateCount,
+    plateIndex,
+    has,
+    any,
+    sliced,
+    ready,
+    actions,
+    dispatch,
+    shell,
+    theme,
+    printers,
+    mod,
+  ]);
 }
 
 /** Cmd/Ctrl+K: find and run anything in the app with the keyboard. */

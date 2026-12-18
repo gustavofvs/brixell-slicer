@@ -149,6 +149,14 @@ export const ptBR = {
     meshDegenerate: (n: number) => `${n} triângulos sem área (normalmente inofensivos).`,
     triangles: (n: string) => `${n} triângulos`,
   },
+  plates: {
+    label: "Placas do projeto",
+    add: "Nova placa",
+    remove: (n: number) => `Excluir a placa ${n}`,
+    removed: (n: number, parts: number) => (parts > 0 ? `Placa ${n} excluída com ${parts} ${parts === 1 ? "peça" : "peças"}` : `Placa ${n} excluída`),
+    moveTo: (n: number) => `Mover para a placa ${n}`,
+    moveToNew: "Mover para uma placa nova",
+  },
   plate: {
     loading: "Preparando a mesa…",
     setupError: "Não foi possível carregar os perfis da impressora.",

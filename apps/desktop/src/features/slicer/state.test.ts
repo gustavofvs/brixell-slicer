@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedOverrides, currentStrength, effectiveValues, idsInHistory, initialState, reducer, usedSlotCount, type PlateObject } from "./state";
+import { allPlates, changedOverrides, currentStrength, effectiveValues, idsInHistory, initialState, reducer, usedSlotCount, type PlateObject } from "./state";
 import type { PrinterSetup, SliceResult } from "./types";
 
 const setup = {
@@ -208,7 +208,7 @@ describe("opening a project", () => {
     let s = reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1)] });
     s = reducer(s, {
       type: "projectLoaded",
-      objects: [obj(7, 2)],
+      plates: [[obj(7, 2)]],
       process: "0.12",
       overrides: { wall_loops: 4 },
       slots: [{ filament: "PETG", color: "#000000" }],
@@ -220,5 +220,52 @@ describe("opening a project", () => {
     s = reducer(s, { type: "undo" });
     expect(s.objects.map((o) => o.id)).toEqual([1]);
     expect(s.overrides).toEqual({});
+  });
+});
+
+describe("several plates", () => {
+  const start = () => reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1), obj(2)] });
+
+  it("adds a plate, keeps each plate's parts and switches between them", () => {
+    let s = reducer(start(), { type: "addPlate" });
+    expect(s.plate).toBe(1);
+    expect(s.objects).toEqual([]);
+    s = reducer(s, { type: "objectsAdded", objects: [obj(3)] });
+    s = reducer(s, { type: "selectPlate", index: 0 });
+    expect(s.objects.map((o) => o.id)).toEqual([1, 2]);
+    expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[1, 2], [3]]);
+    expect(s.selection).toEqual([]);
+  });
+
+  it("moves parts to another plate and removes a plate in one undo step", () => {
+    let s = reducer(start(), { type: "addPlate" });
+    s = reducer(s, { type: "selectPlate", index: 0 });
+    s = reducer(s, { type: "moveToPlate", ids: [2], plate: 1 });
+    expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[1], [2]]);
+    s = reducer(s, { type: "removePlate", index: 0 });
+    expect(s.plates).toHaveLength(1);
+    expect(s.objects.map((o) => o.id)).toEqual([2]);
+    expect(idsInHistory(s)).toEqual(new Set([1, 2]));
+    s = reducer(s, { type: "undo" });
+    expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[1], [2]]);
+  });
+
+  it("moves parts to a new plate", () => {
+    const s = reducer(start(), { type: "moveToPlate", ids: [1], plate: 1 });
+    expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[2], [1]]);
+    expect(s.plate).toBe(0);
+  });
+
+  it("empties the last plate instead of removing it", () => {
+    const s = reducer(start(), { type: "removePlate", index: 0 });
+    expect(s.plates).toHaveLength(1);
+    expect(s.objects).toEqual([]);
+  });
+
+  it("opens a project's plates", () => {
+    const s = reducer(start(), { type: "projectLoaded", plates: [[obj(5)], [obj(6), obj(7)]], process: "", overrides: {}, slots: [] });
+    expect(s.plate).toBe(0);
+    expect(s.objects.map((o) => o.id)).toEqual([5]);
+    expect(allPlates(s)[1]!.map((o) => o.id)).toEqual([6, 7]);
   });
 });

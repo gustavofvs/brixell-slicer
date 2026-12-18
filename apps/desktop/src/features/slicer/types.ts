@@ -194,7 +194,7 @@ export interface ProjectFile {
   overrides: Record<string, SettingValue>;
   slots: { filament: string; color: string }[];
   /** Same order as the parts in the file. */
-  objects: { filament: number; placement: import("./geometry").Placement }[];
+  objects: { filament: number; placement: import("./geometry").Placement; /** From 0; missing means the first plate. */ plate?: number }[];
 }
 
 export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus"] as const;

@@ -14,6 +14,7 @@ import type { LayerPaths, SliceResult } from "../types";
 import type { ViewKind } from "../viewport/CameraRig";
 import { Assistant } from "./Assistant";
 import { CanvasToolbar } from "./CanvasToolbar";
+import { PlateBar } from "./PlateBar";
 import { PreviewOverlay } from "./PreviewOverlay";
 import { useShell } from "./ShellContext";
 import { FilamentSection } from "./sidebar/FilamentSection";
@@ -75,7 +76,7 @@ export function Workspace() {
               theme={resolved}
               bed={setup.machine.bedSize}
               maxHeight={setup.machine.maxHeight}
-              plateName={t.plate.name(1)}
+              plateName={t.plate.name(state.plate + 1)}
               plateText={t.sidebar.plateText}
               objects={state.objects}
               slotColors={state.slots.map((s) => s.color)}
@@ -109,6 +110,7 @@ export function Workspace() {
 
         <div className="pointer-events-none absolute inset-0">
           {state.view === "prepare" && setup && <CanvasToolbar />}
+          {state.view === "prepare" && setup && slicingSince === null && <PlateBar />}
 
           <AnimatePresence>{selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />}</AnimatePresence>
 
