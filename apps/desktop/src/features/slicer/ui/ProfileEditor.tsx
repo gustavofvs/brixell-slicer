@@ -18,6 +18,8 @@ export type EditableKind = "machine" | "filament";
 export interface ProfileTarget {
   kind: EditableKind;
   name: string;
+  /** The ACE slot the filament editor was opened from: a copy saved here goes in that slot only. */
+  slot?: number;
 }
 
 type Value = number | string;
@@ -76,18 +78,16 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
       const saved = await api.saveUserProfile(detail.kind, detail.name, name, changes);
       const usedPrinter = target.kind === "machine" && state.setup?.machine.name === detail.name;
       await actions.profilesChanged(usedPrinter ? saved.name : undefined);
-      // Slots loaded with the profile just copied now use the copy.
-      if (target.kind === "filament") {
-        state.slots.forEach((slot, i) => {
-          if (slot.filament === detail.name) dispatch({ type: "setSlot", slot: i, patch: { filament: saved.name } });
-        });
+      // The slot it was opened from now uses the copy; the other slots keep theirs.
+      if (target.kind === "filament" && target.slot !== undefined && saved.name !== detail.name) {
+        dispatch({ type: "setSlot", slot: target.slot, patch: { filament: saved.name } });
       }
       toast.success(t.profiles.saved(saved.name));
       if (saved.name === detail.name) {
         setDetail(saved);
         setDraft({});
       } else {
-        onTargetChange({ kind: target.kind, name: saved.name });
+        onTargetChange({ ...target, name: saved.name });
       }
     } catch (err) {
       toast.error(errorMessage(asAppError(err)));
@@ -139,7 +139,7 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
                 onClick={() => {
                   if (active) return;
                   const name = kind === "machine" ? state.setup?.machine.name : state.slots[0]?.filament;
-                  if (name) onTargetChange({ kind, name });
+                  if (name) onTargetChange(kind === "filament" ? { kind, name, slot: 0 } : { kind, name });
                 }}
                 className={cn(
                   "flex h-7 items-center justify-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring",
@@ -254,7 +254,7 @@ function ProfileList({
             key={p.name}
             type="button"
             aria-current={active || undefined}
-            onClick={() => onPick({ kind: target.kind, name: p.name })}
+            onClick={() => onPick({ ...target, name: p.name })}
             className={cn(
               "flex min-h-8 items-center gap-2 rounded-lg px-2 py-1 text-left text-sm text-muted-foreground outline-none transition-colors duration-100 hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
               active && "bg-accent text-foreground",

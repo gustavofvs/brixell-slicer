@@ -56,7 +56,7 @@ export function FilamentSection() {
                 size="icon-sm"
                 className="shrink-0"
                 aria-label={`${t.profiles.editFilament} · ${t.sidebar.slot(i + 1)}`}
-                onClick={() => shell.openProfiles({ kind: "filament", name: slot.filament })}
+                onClick={() => shell.openProfiles({ kind: "filament", name: slot.filament, slot: i })}
               >
                 <Pencil />
               </Button>

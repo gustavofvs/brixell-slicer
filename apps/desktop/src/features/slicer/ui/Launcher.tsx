@@ -409,7 +409,7 @@ function useActions(): LauncherAction[] {
         icon: SlidersHorizontal,
         keywords: ["perfil", "perfis", "filamento", "temperatura", "fluxo", "editar"],
         disabled: !state.setup,
-        run: () => state.slots[0] && shell.openProfiles({ kind: "filament", name: state.slots[0].filament }),
+        run: () => state.slots[0] && shell.openProfiles({ kind: "filament", name: state.slots[0].filament, slot: 0 }),
       },
       {
         id: "sliceAll",
