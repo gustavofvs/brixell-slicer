@@ -1,10 +1,25 @@
-import { ArrowRight, Box, ChevronRight, FilePlus2, FolderOpen, Shapes, X, type LucideIcon } from "lucide-react";
+import {
+  ArrowRight,
+  Box,
+  ChevronRight,
+  FilePlus2,
+  FolderOpen,
+  Shapes,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { motion } from "motion/react";
 import { forwardRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { formatNumber } from "@/lib/format";
@@ -13,17 +28,27 @@ import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 import { useSlicer } from "../SlicerContext";
 import { PrinterArt } from "./PrinterArt";
+import { printerPhoto } from "./printerPhoto";
 import { ShapeMenu } from "./ShapeMenu";
 
 const rise = {
   hidden: { opacity: 0, y: 8 },
-  show: (i: number) => ({ opacity: 1, y: 0, transition: { delay: 0.03 * i, duration: 0.24, ease: [0.2, 0.8, 0.2, 1] as const } }),
+  show: (i: number) => ({
+    opacity: 1,
+    y: 0,
+    transition: {
+      delay: 0.03 * i,
+      duration: 0.24,
+      ease: [0.2, 0.8, 0.2, 1] as const,
+    },
+  }),
 };
 
 export function HomeScreen() {
   const { state, dispatch, actions, recent, printers } = useSlicer();
   const ready = state.setup !== null;
   const machine = state.setup?.machine;
+  const photo = printerPhoto(machine?.name);
   const hour = new Date().getHours();
   const mod = modKeyLabel();
   const toPrepare = () => dispatch({ type: "setView", view: "prepare" });
@@ -37,23 +62,62 @@ export function HomeScreen() {
     <ScrollArea className="h-full">
       <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_300px] gap-6 px-8 py-10 max-[900px]:grid-cols-1">
         <div className="flex min-w-0 flex-col gap-7">
-          <motion.header variants={rise} initial="hidden" animate="show" custom={0}>
-            <p className="text-sm text-muted-foreground">{t.home.greeting(hour)}</p>
-            <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-balance">{t.home.question}</h1>
-            {!inDesktopApp() && <p className="mt-2 text-sm text-warning">{t.plate.desktopOnly}</p>}
+          <motion.header
+            variants={rise}
+            initial="hidden"
+            animate="show"
+            custom={0}
+          >
+            <p className="text-sm text-muted-foreground">
+              {t.home.greeting(hour)}
+            </p>
+            <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-balance">
+              {t.home.question}
+            </h1>
+            {!inDesktopApp() && (
+              <p className="mt-2 text-sm text-warning">{t.plate.desktopOnly}</p>
+            )}
           </motion.header>
 
           <div className="grid grid-cols-3 gap-3 max-[700px]:grid-cols-1">
             {state.objects.length > 0 ? (
-              <motion.div variants={rise} initial="hidden" animate="show" custom={1}>
-                <ActionCard icon={Box} title={t.home.continue} hint={t.home.continueHint(state.objects.length)} onClick={toPrepare} primary />
+              <motion.div
+                variants={rise}
+                initial="hidden"
+                animate="show"
+                custom={1}
+              >
+                <ActionCard
+                  icon={Box}
+                  title={t.home.continue}
+                  hint={t.home.continueHint(state.objects.length)}
+                  onClick={toPrepare}
+                  primary
+                />
               </motion.div>
             ) : (
-              <motion.div variants={rise} initial="hidden" animate="show" custom={1}>
-                <ActionCard icon={FilePlus2} title={t.home.newProject} hint={t.home.newProjectHint} onClick={newProject} disabled={!ready} primary />
+              <motion.div
+                variants={rise}
+                initial="hidden"
+                animate="show"
+                custom={1}
+              >
+                <ActionCard
+                  icon={FilePlus2}
+                  title={t.home.newProject}
+                  hint={t.home.newProjectHint}
+                  onClick={newProject}
+                  disabled={!ready}
+                  primary
+                />
               </motion.div>
             )}
-            <motion.div variants={rise} initial="hidden" animate="show" custom={2}>
+            <motion.div
+              variants={rise}
+              initial="hidden"
+              animate="show"
+              custom={2}
+            >
               <ActionCard
                 icon={FolderOpen}
                 title={t.home.openFile}
@@ -63,20 +127,40 @@ export function HomeScreen() {
                 disabled={!ready}
               />
             </motion.div>
-            <motion.div variants={rise} initial="hidden" animate="show" custom={3}>
+            <motion.div
+              variants={rise}
+              initial="hidden"
+              animate="show"
+              custom={3}
+            >
               <ShapeMenu
                 onPick={(kind) => {
                   void actions.addPrimitive(kind);
                   toPrepare();
                 }}
               >
-                <ActionCard icon={Shapes} title={t.home.shapes} hint={t.home.shapesHint} disabled={!ready} />
+                <ActionCard
+                  icon={Shapes}
+                  title={t.home.shapes}
+                  hint={t.home.shapesHint}
+                  disabled={!ready}
+                />
               </ShapeMenu>
             </motion.div>
           </div>
 
-          <motion.section variants={rise} initial="hidden" animate="show" custom={4} aria-labelledby="recent-title" className="flex flex-col gap-2">
-            <h2 id="recent-title" className="px-1 text-sm font-medium text-muted-foreground">
+          <motion.section
+            variants={rise}
+            initial="hidden"
+            animate="show"
+            custom={4}
+            aria-labelledby="recent-title"
+            className="flex flex-col gap-2"
+          >
+            <h2
+              id="recent-title"
+              className="px-1 text-sm font-medium text-muted-foreground"
+            >
               {t.home.recent}
             </h2>
             {recent.length === 0 ? (
@@ -86,11 +170,16 @@ export function HomeScreen() {
             ) : (
               <ul className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
                 {recent.map((r) => (
-                  <li key={r.path} className="group relative flex h-14 items-center gap-3 border-b border-border px-3 last:border-b-0">
+                  <li
+                    key={r.path}
+                    className="group relative flex h-14 items-center gap-3 border-b border-border px-3 last:border-b-0"
+                  >
                     <button
                       type="button"
                       disabled={!ready}
-                      onClick={() => void actions.openFiles([r.path]).then(toPrepare)}
+                      onClick={() =>
+                        void actions.openFiles([r.path]).then(toPrepare)
+                      }
                       className="absolute inset-0 transition-colors duration-100 outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                       aria-label={`${t.home.reopen} ${r.name}`}
                     />
@@ -98,10 +187,16 @@ export function HomeScreen() {
                       <Box className="size-4.5" />
                     </span>
                     <span className="pointer-events-none relative min-w-0 flex-1">
-                      <span className="block truncate font-medium">{r.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{r.path}</span>
+                      <span className="block truncate font-medium">
+                        {r.name}
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {r.path}
+                      </span>
                     </span>
-                    <span className="pointer-events-none relative shrink-0 text-xs text-muted-foreground tabular-nums">{t.home.ago(new Date(r.openedAt))}</span>
+                    <span className="pointer-events-none relative shrink-0 text-xs text-muted-foreground tabular-nums">
+                      {t.home.ago(new Date(r.openedAt))}
+                    </span>
                     <Hint label={t.home.forget}>
                       <Button
                         variant="ghost"
@@ -120,27 +215,65 @@ export function HomeScreen() {
           </motion.section>
         </div>
 
-        <motion.aside variants={rise} initial="hidden" animate="show" custom={3} className="flex flex-col gap-3">
-          <section aria-labelledby="printer-title" className="rounded-2xl border border-border bg-card p-4 shadow-card">
-            <h2 id="printer-title" className="text-sm font-medium text-muted-foreground">
+        <motion.aside
+          variants={rise}
+          initial="hidden"
+          animate="show"
+          custom={3}
+          className="flex flex-col gap-3"
+        >
+          <section
+            aria-labelledby="printer-title"
+            className="rounded-2xl border border-border bg-card p-4 shadow-card"
+          >
+            <h2
+              id="printer-title"
+              className="text-sm font-medium text-muted-foreground"
+            >
               {t.home.printer}
             </h2>
             <div className="my-3 rounded-xl bg-muted/70 px-6 py-4">
-              <PrinterArt className="mx-auto w-full max-w-52" slots={state.slots.map((s) => s.color)} />
+              {photo ? (
+                <img
+                  src={photo.src}
+                  alt={photo.alt}
+                  draggable={false}
+                  className="mx-auto aspect-square w-full max-w-52 object-contain drop-shadow-lg"
+                />
+              ) : (
+                <PrinterArt
+                  className="mx-auto w-full max-w-52"
+                  slots={state.slots.map((s) => s.color)}
+                />
+              )}
             </div>
             {machine ? (
               <>
                 <p className="font-semibold">{machine.name}</p>
                 <dl className="mt-2 flex flex-col text-sm">
-                  <Spec label="Mesa" value={`${formatNumber(machine.bedSize[0])} × ${formatNumber(machine.bedSize[1])} × ${formatNumber(machine.maxHeight)} mm`} />
-                  <Spec label="Bico" value={`${formatNumber(machine.nozzleDiameter, 1)} mm`} />
-                  {machine.multiMaterial && <Spec label="Filamentos" value="ACE, 4 cores" />}
+                  <Spec
+                    label="Mesa"
+                    value={`${formatNumber(machine.bedSize[0])} × ${formatNumber(machine.bedSize[1])} × ${formatNumber(machine.maxHeight)} mm`}
+                  />
+                  <Spec
+                    label="Bico"
+                    value={`${formatNumber(machine.nozzleDiameter, 1)} mm`}
+                  />
+                  {machine.multiMaterial && (
+                    <Spec label="Filamentos" value="ACE, 4 cores" />
+                  )}
                 </dl>
                 <div className="mt-3 flex flex-col gap-1.5">
-                  <span id="change-printer" className="text-xs text-muted-foreground">
+                  <span
+                    id="change-printer"
+                    className="text-xs text-muted-foreground"
+                  >
                     {t.home.changePrinter}
                   </span>
-                  <Select value={machine.name} onValueChange={(v) => void actions.choosePrinter(v)}>
+                  <Select
+                    value={machine.name}
+                    onValueChange={(v) => void actions.choosePrinter(v)}
+                  >
                     <SelectTrigger aria-labelledby="change-printer">
                       <SelectValue />
                     </SelectTrigger>
@@ -152,7 +285,9 @@ export function HomeScreen() {
                       ))}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground">{t.home.morePrinters}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t.home.morePrinters}
+                  </p>
                 </div>
               </>
             ) : (
@@ -160,7 +295,10 @@ export function HomeScreen() {
             )}
           </section>
 
-          <section aria-label="Atalhos" className="rounded-2xl border border-border bg-card p-4 shadow-card">
+          <section
+            aria-label="Atalhos"
+            className="rounded-2xl border border-border bg-card p-4 shadow-card"
+          >
             <ul className="flex flex-col gap-2 text-sm">
               <Shortcut label={t.launcher.open} keys={`${mod}K`} />
               <Shortcut label={t.home.openFile} keys={`${mod}O`} />
@@ -194,8 +332,17 @@ function Shortcut({ label, keys }: { label: string; keys: string }) {
 /** A big clickable card. forwardRef so it can be a menu trigger (asChild). */
 const ActionCard = forwardRef<
   HTMLButtonElement,
-  { icon: LucideIcon; title: string; hint: string; keys?: string; primary?: boolean } & React.ComponentProps<"button">
->(function ActionCard({ icon: Icon, title, hint, keys, primary, className, ...props }, ref) {
+  {
+    icon: LucideIcon;
+    title: string;
+    hint: string;
+    keys?: string;
+    primary?: boolean;
+  } & React.ComponentProps<"button">
+>(function ActionCard(
+  { icon: Icon, title, hint, keys, primary, className, ...props },
+  ref,
+) {
   return (
     <button
       ref={ref}
@@ -209,17 +356,30 @@ const ActionCard = forwardRef<
       {...props}
     >
       <span className="flex w-full items-center justify-between">
-        <span className={cn("flex size-9 items-center justify-center rounded-xl", primary ? "bg-primary text-primary-foreground" : "bg-muted text-foreground")}>
+        <span
+          className={cn(
+            "flex size-9 items-center justify-center rounded-xl",
+            primary
+              ? "bg-primary text-primary-foreground"
+              : "bg-muted text-foreground",
+          )}
+        >
           <Icon className="size-4.5" />
         </span>
-        {keys ? <Kbd>{keys}</Kbd> : <ArrowRight className="size-4 -translate-x-1 text-muted-foreground opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-x-0 group-hover:opacity-100" />}
+        {keys ? (
+          <Kbd>{keys}</Kbd>
+        ) : (
+          <ArrowRight className="size-4 -translate-x-1 text-muted-foreground opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-x-0 group-hover:opacity-100" />
+        )}
       </span>
       <span>
         <span className="flex items-center gap-1 font-semibold">
           {title}
           <ChevronRight className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" />
         </span>
-        <span className="mt-0.5 block text-xs text-pretty text-muted-foreground">{hint}</span>
+        <span className="mt-0.5 block text-xs text-pretty text-muted-foreground">
+          {hint}
+        </span>
       </span>
     </button>
   );

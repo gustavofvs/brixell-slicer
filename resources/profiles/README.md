@@ -14,3 +14,9 @@ e como valores de partida das configurações do Brixell.
 
 Para atualizar: copie de novo os arquivos `*Kobra 4 0.4 nozzle*` de uma versão nova do Anycubic Slicer Next
 e rode `cargo test -p brixell-core` (os testes conferem que os perfis abrem e têm os campos que usamos).
+
+## Fotos das impressoras
+
+- `apps/desktop/src/assets/printers/kobra-4.webp`: capa `Anycubic Kobra 4_cover.png` da mesma pasta de perfis
+  do Anycubic Slicer Next 2.0.0.7, reduzida para 640 px em WebP. Imagem e marca são da Anycubic; usadas só para
+  mostrar qual impressora está escolhida, como os fatiadores fazem.
