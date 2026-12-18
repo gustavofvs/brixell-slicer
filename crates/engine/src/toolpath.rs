@@ -229,6 +229,17 @@ fn island_paths(
     if cfg.outer_wall_first {
         wall_order.reverse();
     }
+    // The outer wall's seams; inner loops start right next to them, so
+    // going from one loop to the next is a short move with no retraction.
+    let outer_seams: Vec<Point> = island
+        .walls
+        .first()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|c| c.len() >= 3)
+        .map(|c| c[seam_vertex(cfg, c, seam_target, index)])
+        .collect();
     for k in wall_order {
         let (role, width) = if k == 0 {
             (Role::OuterWall, w.outer)
@@ -239,7 +250,14 @@ fn island_paths(
             if contour.len() < 3 {
                 continue;
             }
-            let start = seam_vertex(cfg, contour, seam_target, index);
+            let start = match outer_seams
+                .iter()
+                .map(|&p| nearest_vertex(contour, p))
+                .min_by_key(|&(_, d)| d)
+            {
+                Some((i, _)) if k > 0 => i,
+                _ => seam_vertex(cfg, contour, seam_target, index),
+            };
             let mut points: Vec<Point> = contour[start..]
                 .iter()
                 .chain(&contour[..start])
@@ -291,20 +309,47 @@ fn island_paths(
         }
     }
 
-    // Gaps between the walls, right after them.
-    for gap in &island.gaps {
-        for (points, widths) in gapfill::centerlines(gap, cfg.layer_height * 0.6, w.inner * 1.6) {
-            out.push(Path {
-                role: Role::GapFill,
-                width: w.inner,
-                points,
-                overhang: 0,
-                widths,
-                travel_inside: false,
-                tool: None,
-                object: 0,
-            });
+    // Gaps between the walls, right after them, nearest first.
+    let mut beads: Vec<gapfill::Bead> = island
+        .gaps
+        .iter()
+        .flat_map(|gap| gapfill::centerlines(gap, cfg.layer_height * 0.6, w.inner * 1.6))
+        .filter(|(points, _)| points.len() >= 2)
+        .collect();
+    let mut at = out.last().and_then(|p| p.points.last().copied());
+    while !beads.is_empty() {
+        let here = at.unwrap_or(beads[0].0[0]);
+        let (k, flip) = beads
+            .iter()
+            .enumerate()
+            .map(|(k, (pts, _))| {
+                let a = geom::dist2(here, pts[0]);
+                let b = geom::dist2(here, pts[pts.len() - 1]);
+                (k, b < a, a.min(b))
+            })
+            .min_by_key(|&(_, _, d)| d)
+            .map(|(k, flip, _)| (k, flip))
+            .expect("beads left");
+        let (mut points, mut widths) = beads.swap_remove(k);
+        if flip {
+            // Widths belong to the segment ending at each point.
+            let n = points.len();
+            points.reverse();
+            widths = (0..n)
+                .map(|j| if j == 0 { 0.0 } else { widths[n - j] })
+                .collect();
         }
+        at = points.last().copied();
+        out.push(Path {
+            role: Role::GapFill,
+            width: w.inner,
+            points,
+            overhang: 0,
+            widths,
+            travel_inside: false,
+            tool: None,
+            object: 0,
+        });
     }
 
     let h = layer.height;
