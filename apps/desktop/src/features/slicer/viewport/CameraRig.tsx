@@ -16,6 +16,15 @@ interface Props {
   focus: { min: [number, number, number]; max: [number, number, number] } | null;
 }
 
+/**
+ * The 3D view: from the front-left corner, so the origin and its axes are
+ * the nearest corner of the plate (as in Anycubic Slicer Next and Orca).
+ */
+export function isoPosition(w: number, d: number): Vector3 {
+  const size = Math.max(w, d);
+  return new Vector3(w / 2 - size * 1.2, d / 2 - size * 1.6, size * 1.8);
+}
+
 /** Moves the camera to the standard views (3D, top, front, fit). */
 export function CameraRig({ bed: [w, d], request, focus }: Props) {
   const camera = useThree((s) => s.camera);
@@ -40,14 +49,14 @@ export function CameraRig({ bed: [w, d], request, focus }: Props) {
           const [x2, y2, z2] = focus.max;
           target = new Vector3((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
           const r = Math.max(30, Math.hypot(x2 - x1, y2 - y1, z2 - z1));
-          position = target.clone().add(new Vector3(0.45, -1, 0.75).normalize().multiplyScalar(r * 1.8));
+          position = target.clone().add(new Vector3(-0.7, -0.9, 0.85).normalize().multiplyScalar(r * 1.8));
         } else {
-          position = new Vector3(w / 2, -d * 1.05, size * 1.1);
+          position = isoPosition(w, d);
         }
         break;
       }
       default:
-        position = new Vector3(w / 2, -d * 1.05, size * 1.1);
+        position = isoPosition(w, d);
     }
     camera.position.copy(position);
     camera.up.set(0, 0, 1);

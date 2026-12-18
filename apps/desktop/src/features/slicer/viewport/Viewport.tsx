@@ -1,20 +1,24 @@
-import { OrbitControls } from "@react-three/drei";
+import { GizmoHelper, GizmoViewcube, OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { useMemo } from "react";
 import type { Vector3 } from "three";
+import type { ResolvedTheme } from "@/lib/theme";
 import type { Placement } from "../geometry";
 import type { PlateObject, Tool } from "../state";
 import type { LayerPaths } from "../types";
 import { Bed } from "./Bed";
-import { CameraRig, type ViewRequest } from "./CameraRig";
+import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
 import { PlateMesh } from "./PlateMesh";
+import { readSceneTheme } from "./sceneTheme";
 import { SLICE_CLIP, SliceAnimation } from "./SliceAnimation";
 import { Toolpaths } from "./Toolpaths";
 
 interface Props {
+  theme: ResolvedTheme;
   bed: [number, number];
   maxHeight: number;
-  printerName: string;
+  plateName: string;
+  plateText: string;
   objects: PlateObject[];
   slotColors: string[];
   selectedId: number | null;
@@ -25,6 +29,8 @@ interface Props {
   preview: { layers: LayerPaths[]; upTo: number; colorBy: "feature" | "filament" } | null;
   slicingSince: number | null;
   view: ViewRequest;
+  /** View cube faces in the order +X, -X, +Y, -Y, +Z, -Z. */
+  cubeLabels: readonly string[];
 }
 
 /**
@@ -33,17 +39,14 @@ interface Props {
  * moves, so an idle plate costs nothing.
  */
 export function Viewport(props: Props) {
-  const { bed, maxHeight, printerName, objects, slotColors, selectedId, tool, onSelect, onPlace, onLayFace, preview, slicingSince, view } = props;
+  const { theme, bed, maxHeight, plateName, plateText, objects, slotColors, selectedId, tool, onSelect, onPlace, onLayFace, preview, slicingSince, view, cubeLabels } = props;
   const [w, d] = bed;
+  const scene = useMemo(() => readSceneTheme(theme), [theme]);
   const focus = useMemo(() => {
     const sel = objects.filter((o) => selectedId === null || o.id === selectedId);
     if (sel.length === 0) return null;
     return {
-      min: [
-        Math.min(...sel.map((o) => o.placement.x + o.footprint.minX)),
-        Math.min(...sel.map((o) => o.placement.y + o.footprint.minY)),
-        0,
-      ] as [number, number, number],
+      min: [Math.min(...sel.map((o) => o.placement.x + o.footprint.minX)), Math.min(...sel.map((o) => o.placement.y + o.footprint.minY)), 0] as [number, number, number],
       max: [
         Math.max(...sel.map((o) => o.placement.x + o.footprint.maxX)),
         Math.max(...sel.map((o) => o.placement.y + o.footprint.maxY)),
@@ -56,27 +59,31 @@ export function Viewport(props: Props) {
     <Canvas
       frameloop="demand"
       dpr={[1, 2]}
-      shadows
+      shadows="soft"
       gl={{ alpha: true, antialias: true, localClippingEnabled: true }}
-      camera={{ up: [0, 0, 1], position: [w / 2, -d * 1.05, Math.max(w, d) * 1.1], fov: 38, near: 1, far: 6000 }}
+      camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
       onPointerMissed={() => onSelect(null)}
       aria-label="Mesa da impressora em 3D"
       className={tool === "layFace" ? "cursor-crosshair" : undefined}
     >
-      <hemisphereLight args={["#f4f1ff", "#1a1830", 1.15]} />
+      <hemisphereLight args={[scene.hemiSky, scene.hemiGround, 1.1]} />
       <directionalLight
-        position={[w * 0.9, -d * 0.6, 420]}
-        intensity={1.9}
+        position={[w * 0.35, -d * 0.25, 520]}
+        intensity={1.8}
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-w}
-        shadow-camera-right={w}
-        shadow-camera-top={d}
-        shadow-camera-bottom={-d}
-        shadow-bias={-0.0004}
+        shadow-camera-left={-w * 0.6}
+        shadow-camera-right={w * 0.6}
+        shadow-camera-top={d * 0.6}
+        shadow-camera-bottom={-d * 0.6}
+        shadow-camera-near={100}
+        shadow-camera-far={1200}
+        shadow-normalBias={0.6}
+        shadow-radius={6}
+        target-position={[w / 2, d / 2, 0]}
       />
-      <directionalLight position={[-w, d * 1.5, 220]} intensity={0.45} color="#a9c7ff" />
-      <Bed size={bed} maxHeight={maxHeight} label={printerName} />
+      <directionalLight position={[-w, d * 1.5, 260]} intensity={0.5} />
+      <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} />
       {preview ? (
         <Toolpaths layers={preview.layers} upTo={preview.upTo} colorBy={preview.colorBy} slotColors={slotColors} />
       ) : (
@@ -91,18 +98,29 @@ export function Viewport(props: Props) {
               bed={bed}
               maxHeight={maxHeight}
               clip={slicingSince === null ? null : SLICE_CLIP}
+              scene={scene}
               onSelect={onSelect}
               onPlace={onPlace}
               onLayFace={onLayFace}
             />
           ))}
-          {slicingSince !== null && objects.length > 0 && (
-            <SliceAnimation startedAt={slicingSince} objects={objects} />
-          )}
+          {slicingSince !== null && objects.length > 0 && <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} />}
         </>
       )}
       <OrbitControls makeDefault target={[w / 2, d / 2, 0]} enableDamping={false} maxPolarAngle={Math.PI * 0.495} />
       <CameraRig bed={bed} request={view} focus={focus} />
+      {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}
+      <GizmoHelper alignment="bottom-left" margin={[72, 72]}>
+        <GizmoViewcube
+          faces={[...cubeLabels]}
+          color={scene.card}
+          textColor={scene.foreground}
+          strokeColor={scene.muted}
+          hoverColor={scene.accent}
+          opacity={0.92}
+          font="600 18px ui-sans-serif, -apple-system, sans-serif"
+        />
+      </GizmoHelper>
     </Canvas>
   );
 }

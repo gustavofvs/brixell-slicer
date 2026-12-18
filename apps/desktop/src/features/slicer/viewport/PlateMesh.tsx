@@ -1,10 +1,11 @@
-import { TransformControls } from "@react-three/drei";
+import { Outlines, TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, Vector3 } from "three";
 import { checkFit, type Placement } from "../geometry";
 import { meshCache } from "../meshCache";
 import type { PlateObject, Tool } from "../state";
+import type { SceneTheme } from "./sceneTheme";
 
 interface Props {
   object: PlateObject;
@@ -14,21 +15,20 @@ interface Props {
   bed: [number, number];
   maxHeight: number;
   clip: Plane | null;
+  scene: SceneTheme;
   onSelect: (id: number) => void;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
 }
 
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
-const PROBLEM = new Color("#ff5d5d");
-const ACCENT = new Color("#9b7bff");
 const DEG = Math.PI / 180;
 const DROP_MS = 650;
 
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
-export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip, onSelect, onPlace, onLayFace }: Props) {
+export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace }: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
@@ -50,7 +50,8 @@ export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip,
   const { min, max } = object.report.bounds;
   const center: [number, number, number] = [-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2];
   const problem = checkFit(p, fp, bed, maxHeight);
-  const base = problem ? PROBLEM : new Color(color);
+  const accent = useMemo(() => new Color(scene.accent), [scene.accent]);
+  const base = problem ? new Color(scene.danger) : new Color(color);
 
   // Drop-in when the part arrives: falls from above, squashes and settles.
   useFrame(({ invalidate }) => {
@@ -105,7 +106,6 @@ export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip,
           geometry={geometry}
           position={center}
           castShadow
-          receiveShadow
           onPointerDown={(e) => {
             e.stopPropagation();
             onSelect(object.id);
@@ -139,11 +139,12 @@ export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip,
             color={base}
             roughness={0.5}
             metalness={0.05}
-            emissive={selected ? ACCENT : base}
-            emissiveIntensity={selected ? 0.28 : 0.04}
+            emissive={selected ? accent : base}
+            emissiveIntensity={selected ? 0.12 : 0.04}
             clippingPlanes={clip ? [clip] : []}
             clipShadows
           />
+          {selected && !clip && <Outlines thickness={2.2} color={accent} screenspace toneMapped={false} />}
         </mesh>
         {clip && (
           // Ghost of what is still to be printed.
@@ -153,16 +154,11 @@ export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip,
         )}
       </group>
 
-      {selected && (
-        <mesh position={[p.x + (fp.minX + fp.maxX) / 2, p.y + (fp.minY + fp.maxY) / 2, 0.08]}>
-          <ringGeometry args={[Math.hypot(width, depth) / 2 + 2, Math.hypot(width, depth) / 2 + 3.2, 64]} />
-          <meshBasicMaterial color={ACCENT} transparent opacity={0.65} depthWrite={false} />
-        </mesh>
-      )}
+      {selected && !clip && <CornerBrackets x={p.x} y={p.y} fp={fp} color={scene.foreground} />}
 
       <mesh ref={ripple} position={[p.x, p.y, 0.06]}>
         <ringGeometry args={[Math.max(width, depth) / 2, Math.max(width, depth) / 2 + 1.5, 64]} />
-        <meshBasicMaterial color={ACCENT} transparent opacity={0} depthWrite={false} />
+        <meshBasicMaterial color={accent} transparent opacity={0} depthWrite={false} />
       </mesh>
 
       {selected && gizmoMode && (
@@ -190,5 +186,41 @@ export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip,
         />
       )}
     </>
+  );
+}
+
+/**
+ * White corner marks around the selected part's bounding box, as Anycubic
+ * Slicer Next and Orca draw them: shows the real size without hiding the part.
+ */
+function CornerBrackets({ x, y, fp, color }: { x: number; y: number; fp: PlateObject["footprint"]; color: string }) {
+  const geometry = useMemo(() => {
+    const pad = 1.5;
+    const x0 = x + fp.minX - pad;
+    const x1 = x + fp.maxX + pad;
+    const y0 = y + fp.minY - pad;
+    const y1 = y + fp.maxY + pad;
+    const z0 = 0.05;
+    const z1 = fp.height + pad;
+    const lx = Math.min(8, (x1 - x0) * 0.2);
+    const ly = Math.min(8, (y1 - y0) * 0.2);
+    const lz = Math.min(8, (z1 - z0) * 0.2);
+    const pts: number[] = [];
+    for (const cx of [x0, x1])
+      for (const cy of [y0, y1])
+        for (const cz of [z0, z1]) {
+          const sx = cx === x0 ? 1 : -1;
+          const sy = cy === y0 ? 1 : -1;
+          const sz = cz === z0 ? 1 : -1;
+          pts.push(cx, cy, cz, cx + sx * lx, cy, cz, cx, cy, cz, cx, cy + sy * ly, cz, cx, cy, cz, cx, cy, cz + sz * lz);
+        }
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(new Float32Array(pts), 3));
+    return g;
+  }, [x, y, fp]);
+  return (
+    <lineSegments geometry={geometry}>
+      <lineBasicMaterial color={color} transparent opacity={0.9} depthTest={false} />
+    </lineSegments>
   );
 }

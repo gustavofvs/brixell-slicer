@@ -1,13 +1,19 @@
 import { useMemo } from "react";
 import { BufferAttribute, BufferGeometry, CanvasTexture, ExtrudeGeometry, Shape, SRGBColorSpace } from "three";
+import type { SceneTheme } from "./sceneTheme";
 
 interface Props {
   size: [number, number];
   maxHeight: number;
-  label: string;
+  /** "Placa 1", printed at the back-left corner. */
+  plateName: string;
+  /** Text printed along the front edge of the sheet. */
+  plateText: string;
+  scene: SceneTheme;
 }
 
 const PX_PER_MM = 4;
+const FONT = 'ui-sans-serif, -apple-system, "Segoe UI", sans-serif';
 
 function roundedRect(x: number, y: number, w: number, h: number, r: number): Shape {
   const s = new Shape();
@@ -24,11 +30,12 @@ function roundedRect(x: number, y: number, w: number, h: number, r: number): Sha
 }
 
 /**
- * Textured build plate (speckled PEI look), engraved grid every 10 mm and
- * the Brixell mark, sitting on the printer's heated bed. Drawn once into a
- * canvas texture, so it costs one draw call.
+ * Textured PEI sheet drawn once into a canvas: graphite base with fine
+ * speckles, a grid every 10 mm (stronger every 50 mm) and a line of text
+ * printed along the front edge, like a real spring-steel plate.
+ * Layout follows Anycubic Slicer Next; colors are Brixell's own.
  */
-function plateTexture(w: number, d: number): CanvasTexture | null {
+function plateTexture(w: number, d: number, text: string): CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(w * PX_PER_MM);
@@ -37,32 +44,26 @@ function plateTexture(w: number, d: number): CanvasTexture | null {
   if (!ctx) return null;
   const W = canvas.width;
   const H = canvas.height;
-  const r = 6 * PX_PER_MM;
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(0, 0, W, H, r);
-  ctx.clip();
   const g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, "#2b2a33");
-  g.addColorStop(1, "#1e1f27");
+  g.addColorStop(0, "#34353d");
+  g.addColorStop(1, "#2a2b32");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  // PEI speckles, seeded so the plate looks the same every time.
-  let seed = 7;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < (W * H) / 90; i++) {
-    const a = rand() * 0.09;
-    ctx.fillStyle = rand() > 0.5 ? `rgba(255,236,200,${a})` : `rgba(0,0,0,${a * 1.4})`;
-    ctx.fillRect(rand() * W, rand() * H, 1.3, 1.3);
+  // PEI texture: tiny light and dark specks, seeded so it never changes.
+  let seed = 11;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < (W * H) / 60; i++) {
+    const a = rand() * 0.08;
+    ctx.fillStyle = rand() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a * 1.6})`;
+    ctx.fillRect(rand() * W, rand() * H, 1.2, 1.2);
   }
 
-  // Grid: thin every 10 mm, stronger every 50 mm. The canvas Y runs down,
-  // the bed Y runs up, so lines are mirrored on Y.
+  // Grid. Canvas Y runs down and bed Y runs up, so rows are mirrored.
   for (let mm = 0; mm <= Math.max(w, d); mm += 10) {
     const major = mm % 50 === 0;
-    ctx.strokeStyle = major ? "rgba(190,180,255,0.16)" : "rgba(255,255,255,0.05)";
+    ctx.strokeStyle = major ? "rgba(255,255,255,0.13)" : "rgba(255,255,255,0.055)";
     ctx.lineWidth = major ? 2 : 1;
     if (mm <= w) {
       ctx.beginPath();
@@ -78,25 +79,22 @@ function plateTexture(w: number, d: number): CanvasTexture | null {
     }
   }
 
-  // Origin corner marker.
-  ctx.strokeStyle = "rgba(255,120,120,0.55)";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(4, H - 4);
-  ctx.lineTo(18 * PX_PER_MM, H - 4);
-  ctx.stroke();
-  ctx.strokeStyle = "rgba(120,255,170,0.55)";
-  ctx.beginPath();
-  ctx.moveTo(4, H - 4);
-  ctx.lineTo(4, H - 18 * PX_PER_MM);
-  ctx.stroke();
-
-  // Engraved mark, front center.
-  ctx.font = `600 ${7 * PX_PER_MM}px ui-sans-serif, -apple-system, "Segoe UI", sans-serif`;
+  // Printed text on the front edge, with a rule on each side.
+  const y = H - 5 * PX_PER_MM;
+  ctx.font = `600 ${3.4 * PX_PER_MM}px ${FONT}`;
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(255,255,255,0.07)";
-  ctx.fillText("B R I X E L L", W / 2, H - 9 * PX_PER_MM);
-  ctx.restore();
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "rgba(255,255,255,0.42)";
+  ctx.fillText(text, W / 2, y);
+  const half = ctx.measureText(text).width / 2 + 4 * PX_PER_MM;
+  ctx.strokeStyle = "rgba(255,255,255,0.3)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(8 * PX_PER_MM, y);
+  ctx.lineTo(W / 2 - half, y);
+  ctx.moveTo(W / 2 + half, y);
+  ctx.lineTo(W - 8 * PX_PER_MM, y);
+  ctx.stroke();
 
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
@@ -104,49 +102,70 @@ function plateTexture(w: number, d: number): CanvasTexture | null {
   return tex;
 }
 
-/** Printer name printed on the front of the bed (no web font needed). */
-function labelTexture(text: string): { texture: CanvasTexture; aspect: number } | null {
+/** A text label as a texture (no web font needed). */
+function labelTexture(text: string, color: string, weight = 700): { texture: CanvasTexture; aspect: number } | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  const font = '600 48px ui-sans-serif, -apple-system, "Segoe UI", sans-serif';
+  const font = `${weight} 56px ${FONT}`;
   ctx.font = font;
-  const label = text.toUpperCase();
-  canvas.width = Math.ceil(ctx.measureText(label).width + 24);
-  canvas.height = 64;
+  canvas.width = Math.ceil(ctx.measureText(text).width + 16);
+  canvas.height = 72;
   ctx.font = font;
-  ctx.fillStyle = "rgba(170,160,215,0.75)";
+  ctx.fillStyle = color;
   ctx.textBaseline = "middle";
-  ctx.fillText(label, 12, 34);
+  ctx.fillText(text, 8, 38);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 4;
   return { texture, aspect: canvas.width / canvas.height };
 }
 
-export function Bed({ size: [w, d], maxHeight, label }: Props) {
-  const texture = useMemo(() => plateTexture(w, d), [w, d]);
-  const labelTex = useMemo(() => labelTexture(label), [label]);
+/** The X (red), Y (green) and Z (blue) axes at the plate origin. */
+function OriginAxes({ length = 24 }: { length?: number }) {
+  const r = 0.45;
+  return (
+    <group>
+      <mesh position={[length / 2, 0, 0.3]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[r, r, length, 8]} />
+        <meshBasicMaterial color="#ef4444" />
+      </mesh>
+      <mesh position={[0, length / 2, 0.3]}>
+        <cylinderGeometry args={[r, r, length, 8]} />
+        <meshBasicMaterial color="#22c55e" />
+      </mesh>
+      <mesh position={[0, 0, length / 2]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[r, r, length, 8]} />
+        <meshBasicMaterial color="#3b82f6" />
+      </mesh>
+      <mesh position={[0, 0, 0.3]}>
+        <sphereGeometry args={[1.3, 16, 12]} />
+        <meshBasicMaterial color="#f4f4f5" />
+      </mesh>
+    </group>
+  );
+}
 
-  const base = useMemo(() => {
-    const m = 14;
-    const g = new ExtrudeGeometry(roundedRect(-m, -m - 8, w + 2 * m, d + 2 * m + 8, 12), {
-      depth: 8,
-      bevelEnabled: true,
-      bevelSize: 1.5,
-      bevelThickness: 1.5,
-      bevelSegments: 3,
-      curveSegments: 10,
-    });
-    g.translate(0, 0, -11.5);
+export function Bed({ size: [w, d], maxHeight, plateName, plateText, scene }: Props) {
+  const texture = useMemo(() => plateTexture(w, d, plateText), [w, d, plateText]);
+  const name = useMemo(() => labelTexture(plateName, scene.accent), [plateName, scene.accent]);
+  const number = useMemo(() => labelTexture("01", scene.accent, 800), [scene.accent]);
+
+  // The steel sheet: slightly larger than the printable area, rounded, with a grab tab at the front.
+  const sheet = useMemo(() => {
+    const m = 3;
+    const s = roundedRect(-m, -m, w + 2 * m, d + 2 * m, 7);
+    const g = new ExtrudeGeometry(s, { depth: 1.2, bevelEnabled: true, bevelSize: 0.6, bevelThickness: 0.6, bevelSegments: 2, curveSegments: 12 });
+    g.translate(0, 0, -1.9);
     return g;
   }, [w, d]);
 
-  const plate = useMemo(() => {
-    const g = new ExtrudeGeometry(roundedRect(0, 0, w, d, 6), { depth: 1.6, bevelEnabled: false, curveSegments: 10 });
-    g.translate(0, 0, -1.6);
+  const tab = useMemo(() => {
+    const g = new ExtrudeGeometry(roundedRect(w * 0.72, -14, 36, 14, 4), { depth: 1.2, bevelEnabled: false, curveSegments: 8 });
+    g.translate(0, 0, -1.9);
     return g;
-  }, [w, d]);
+  }, [w]);
 
   const volume = useMemo(() => {
     const h = maxHeight;
@@ -167,26 +186,39 @@ export function Bed({ size: [w, d], maxHeight, label }: Props) {
     return g;
   }, [w, d, maxHeight]);
 
+  const labelH = 10;
   return (
     <group>
-      <mesh geometry={base} receiveShadow>
-        <meshStandardMaterial color="#15161d" roughness={0.6} metalness={0.4} />
+      <mesh geometry={sheet}>
+        <meshStandardMaterial color="#2b2c33" roughness={0.55} metalness={0.35} />
       </mesh>
-      <mesh geometry={plate}>
-        <meshStandardMaterial color="#1b1c23" roughness={0.8} metalness={0.2} />
+      <mesh geometry={tab}>
+        <meshStandardMaterial color="#3a3b43" roughness={0.5} metalness={0.4} />
       </mesh>
-      <mesh position={[w / 2, d / 2, 0.02]} receiveShadow>
+      <mesh position={[w / 2, d / 2, -0.06]}>
         <planeGeometry args={[w, d]} />
-        <meshStandardMaterial map={texture} transparent roughness={0.85} metalness={0.1} />
+        <meshStandardMaterial map={texture} roughness={0.9} metalness={0.05} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
-      {labelTex && (
-        <mesh position={[w / 2, -12.5, 0.05]}>
-          <planeGeometry args={[labelTex.aspect * 6, 6]} />
-          <meshBasicMaterial map={labelTex.texture} transparent depthWrite={false} />
+      {/* Catches only the shadows of the parts, so nothing else darkens the plate. */}
+      <mesh position={[w / 2, d / 2, -0.03]} receiveShadow>
+        <planeGeometry args={[w, d]} />
+        <shadowMaterial transparent opacity={0.38} polygonOffset polygonOffsetFactor={-2} />
+      </mesh>
+      {name && (
+        <mesh position={[(name.aspect * labelH) / 2 - 2, d + 3 + labelH / 2 + 1, 0]}>
+          <planeGeometry args={[name.aspect * labelH, labelH]} />
+          <meshBasicMaterial map={name.texture} transparent depthWrite={false} />
         </mesh>
       )}
+      {number && (
+        <mesh position={[w - (number.aspect * labelH) / 2 + 2, d + 3 + labelH / 2 + 1, 0]}>
+          <planeGeometry args={[number.aspect * labelH, labelH]} />
+          <meshBasicMaterial map={number.texture} transparent depthWrite={false} />
+        </mesh>
+      )}
+      <OriginAxes />
       <lineSegments geometry={volume}>
-        <lineBasicMaterial color="#8b84c9" transparent opacity={0.22} />
+        <lineBasicMaterial color={scene.volume} transparent opacity={0.3} />
       </lineSegments>
     </group>
   );
