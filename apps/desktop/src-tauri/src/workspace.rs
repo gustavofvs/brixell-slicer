@@ -8,7 +8,7 @@ use brixell_core::profiles::{
     FilamentInfo, MachineInfo, ProfileError, ProfileKind, ProfileLibrary,
 };
 use brixell_core::settings::{self, Overrides, SettingDef, SettingValue, Strength};
-use brixell_mesh::{Mesh, MeshReport, Transform};
+use brixell_mesh::{Mesh, MeshReport, Primitive, Transform};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -214,6 +214,43 @@ impl Workspace {
             self.models.insert(id, model);
         }
         Ok(infos)
+    }
+
+    fn insert(&mut self, model: Model) -> ModelInfo {
+        self.next_id += 1;
+        let info = model.info(self.next_id);
+        self.models.insert(self.next_id, model);
+        info
+    }
+
+    /// Adds a ready-made shape, `size` mm across.
+    pub fn add_primitive(&mut self, kind: Primitive, size: f32) -> Result<ModelInfo, AppError> {
+        if !(1.0..=1000.0).contains(&size) {
+            return Err(AppError::new("invalidJob", format!("size {size}")));
+        }
+        let mesh = kind.mesh(size);
+        let report = mesh.report();
+        Ok(self.insert(Model {
+            name: kind.name().to_owned(),
+            source: PathBuf::new(),
+            mesh,
+            report,
+        }))
+    }
+
+    /// A second copy of a model, without reading its file again.
+    pub fn duplicate(&mut self, id: u32) -> Result<ModelInfo, AppError> {
+        let copy = self.model(id)?.clone();
+        Ok(self.insert(copy))
+    }
+
+    /// Printers the user can pick: machine profiles meant to be used directly.
+    pub fn printers(&self) -> Vec<MachineInfo> {
+        self.library
+            .of_kind(ProfileKind::Machine)
+            .filter(|p| p.get_str("instantiation") != Some("false"))
+            .filter_map(|p| MachineInfo::from_profile(p).ok())
+            .collect()
     }
 
     pub fn remove(&mut self, id: u32) {
@@ -580,5 +617,24 @@ mod tests {
         assert_eq!(bytes.len() % 4, 0);
         assert_eq!(&bytes[..4], &1u32.to_le_bytes());
         assert_eq!(bytes.len(), 4 + 4 + 4 + 16 + 2 + 2);
+    }
+
+    #[test]
+    fn primitives_and_duplicates_get_new_ids() {
+        let mut ws = Workspace::new(library());
+        let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+        assert_eq!(cube.name, "Cubo");
+        assert!(cube.report.is_watertight);
+        let copy = ws.duplicate(cube.id).unwrap();
+        assert_ne!(copy.id, cube.id);
+        assert_eq!(copy.report, cube.report);
+        assert!(ws.add_primitive(Primitive::Sphere, 0.0).is_err());
+    }
+
+    #[test]
+    fn lists_the_bundled_printer() {
+        let ws = Workspace::new(library());
+        let names: Vec<_> = ws.printers().into_iter().map(|p| p.name).collect();
+        assert_eq!(names, vec![DEFAULT_MACHINE.to_owned()]);
     }
 }

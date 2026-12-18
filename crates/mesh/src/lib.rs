@@ -6,6 +6,7 @@
 
 mod geometry;
 mod mesh;
+mod primitives;
 mod stl;
 mod threemf;
 
@@ -13,6 +14,7 @@ use std::path::Path;
 
 pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
+pub use primitives::Primitive;
 pub use stl::write_binary as write_stl;
 
 /// A model object read from a file. A 3MF can hold several; an STL holds one.

@@ -5,7 +5,8 @@ use crate::workspace::{
     AppError, ModelInfo, PrinterSetup, SliceRequest, SliceResult, Workspace, pack_toolpaths,
 };
 use brixell_core::engine::{CancelToken, SliceError, SlicerEngine};
-use brixell_core::profiles::ProfileLibrary;
+use brixell_core::profiles::{MachineInfo, ProfileLibrary};
+use brixell_mesh::Primitive;
 use brixell_orca_bridge::{OrcaEngine, find_installations};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -84,6 +85,39 @@ pub async fn open_models(
 #[tauri::command]
 pub fn get_mesh(state: State<'_, AppState>, id: u32) -> Result<Response, AppError> {
     Ok(Response::new(lock(&state.workspace).mesh_bytes(id)?))
+}
+
+#[tauri::command]
+pub fn add_primitive(
+    state: State<'_, AppState>,
+    kind: Primitive,
+    size: f32,
+) -> Result<ModelInfo, AppError> {
+    lock(&state.workspace).add_primitive(kind, size)
+}
+
+#[tauri::command]
+pub fn duplicate_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo, AppError> {
+    lock(&state.workspace).duplicate(id)
+}
+
+#[tauri::command]
+pub fn list_printers(state: State<'_, AppState>) -> Vec<MachineInfo> {
+    lock(&state.workspace).printers()
+}
+
+/// Copies the last sliced G-code to where the user chose to save it.
+#[tauri::command]
+pub async fn save_gcode(state: State<'_, AppState>, dest: String) -> Result<(), AppError> {
+    let src = lock(&state.workspace)
+        .last_gcode()
+        .map(Path::to_owned)
+        .ok_or_else(|| AppError::new("noSlice", "nothing sliced yet"))?;
+    tauri::async_runtime::spawn_blocking(move || std::fs::copy(&src, &dest))
+        .await
+        .map_err(|e| AppError::new("saveFailed", e))?
+        .map_err(|e| AppError::new("saveFailed", e))?;
+    Ok(())
 }
 
 #[tauri::command]
