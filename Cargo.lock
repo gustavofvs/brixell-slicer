@@ -200,6 +200,7 @@ version = "0.1.0"
 dependencies = [
  "brixell-core",
  "brixell-mesh",
+ "brixell-orca-bridge",
  "i_overlay",
  "rayon",
  "serde_json",
