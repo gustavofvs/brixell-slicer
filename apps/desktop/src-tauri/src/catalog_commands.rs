@@ -476,6 +476,11 @@ pub async fn estimate_catalog_file(
     Ok(estimate)
 }
 
+#[tauri::command]
+pub fn get_recent_thumbnail(path: String) -> Response {
+    Response::new(brixell_mesh::extract_3mf_thumbnail(Path::new(&path)).unwrap_or_default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

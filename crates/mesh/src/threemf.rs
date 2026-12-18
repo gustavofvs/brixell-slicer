@@ -405,6 +405,61 @@ pub fn read_extra<R: Read + Seek>(reader: R, name: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Extracts an embedded plate/model thumbnail from a `.3mf` archive, if present.
+pub fn extract_thumbnail(path: &std::path::Path) -> Option<Vec<u8>> {
+    const MAX_THUMB_BYTES: u64 = 4 * 1024 * 1024;
+    const PRIORITY_NAMES: [&str; 4] = [
+        "metadata/plate_1.png",
+        "metadata/thumbnail.png",
+        "metadata/top_1.png",
+        "thumbnails/thumbnail.png",
+    ];
+
+    let ext = path.extension()?.to_str()?;
+    if !ext.eq_ignore_ascii_case("3mf") {
+        return None;
+    }
+
+    let file = std::fs::File::open(path).ok()?;
+    let mut zip = ZipArchive::new(BufReader::new(file)).ok()?;
+
+    let mut chosen: Option<(usize, usize)> = None;
+    for idx in 0..zip.len() {
+        let entry = zip.by_index(idx).ok()?;
+        let Ok(raw_name) = entry.name() else {
+            continue;
+        };
+        let normalized = raw_name.trim_start_matches('/').to_ascii_lowercase();
+        if let Some(rank) = PRIORITY_NAMES.iter().position(|p| *p == normalized) {
+            if chosen.is_none_or(|(best_rank, _)| rank < best_rank) {
+                chosen = Some((rank, idx));
+            }
+            continue;
+        }
+        let in_thumb_dir =
+            normalized.starts_with("metadata/") || normalized.starts_with("thumbnails/");
+        let is_image = normalized.ends_with(".png")
+            || normalized.ends_with(".jpg")
+            || normalized.ends_with(".jpeg")
+            || normalized.ends_with(".webp");
+        if in_thumb_dir && is_image && chosen.is_none() {
+            chosen = Some((PRIORITY_NAMES.len(), idx));
+        }
+    }
+
+    let (_, idx) = chosen?;
+    let entry = zip.by_index(idx).ok()?;
+    let mut bytes = Vec::new();
+    entry
+        .take(MAX_THUMB_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_THUMB_BYTES {
+        return None;
+    }
+    Some(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,5 +601,44 @@ mod tests {
         );
         buf.set_position(0);
         assert!(read_extra(&mut buf, "nope").is_none());
+    }
+
+    #[test]
+    fn extracts_embedded_thumbnail_from_3mf() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.3mf");
+        let file = std::fs::File::create(&path).unwrap();
+        let thumb_bytes = vec![0x89, b'P', b'N', b'G', 1, 2, 3, 4];
+        write(
+            file,
+            &[WriteItem {
+                name: "Part",
+                mesh: &cube(10.0),
+                transform: Transform::IDENTITY,
+            }],
+            &[("Metadata/plate_1.png", &thumb_bytes)],
+        )
+        .unwrap();
+
+        assert_eq!(extract_thumbnail(&path), Some(thumb_bytes));
+    }
+
+    #[test]
+    fn returns_none_when_3mf_has_no_thumbnail() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plain.3mf");
+        let file = std::fs::File::create(&path).unwrap();
+        write(
+            file,
+            &[WriteItem {
+                name: "Part",
+                mesh: &cube(10.0),
+                transform: Transform::IDENTITY,
+            }],
+            &[],
+        )
+        .unwrap();
+
+        assert_eq!(extract_thumbnail(&path), None);
     }
 }

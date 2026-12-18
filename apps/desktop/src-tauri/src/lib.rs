@@ -93,6 +93,7 @@ pub fn run() {
             catalog_commands::inspect_catalog_file,
             catalog_commands::get_preview_mesh,
             catalog_commands::estimate_catalog_file,
+            catalog_commands::get_recent_thumbnail,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"));
