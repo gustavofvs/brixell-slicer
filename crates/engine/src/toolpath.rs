@@ -5,6 +5,7 @@
 use crate::config::{Config, Pattern};
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
 use crate::infill;
+use crate::overhang::{self, Support};
 use crate::regions::{Island, LayerRegions, Widths};
 use crate::slicer::Layer;
 use rayon::prelude::*;
@@ -18,6 +19,10 @@ pub enum Role {
     SolidInfill,
     TopSurface,
     BottomSurface,
+    /// A wall that hangs over air (more than half a line width).
+    OverhangWall,
+    /// Skin printed over air, from one support to another.
+    Bridge,
 }
 
 impl Role {
@@ -30,6 +35,8 @@ impl Role {
             Self::SolidInfill => "Internal solid infill",
             Self::TopSurface => "Top surface",
             Self::BottomSurface => "Bottom surface",
+            Self::OverhangWall => "Overhang wall",
+            Self::Bridge => "Bridge",
         }
     }
 }
@@ -40,6 +47,8 @@ pub struct Path {
     /// Line width in mm.
     pub width: f64,
     pub points: Vec<Point>,
+    /// For walls: 0 when held by the layer below, 2–4 by quarter widths of overhang.
+    pub overhang: u8,
     /// The move to this path stays over printed plastic, so no retraction.
     pub travel_inside: bool,
 }
@@ -51,21 +60,46 @@ pub struct LayerPaths {
     pub paths: Vec<Path>,
 }
 
-pub fn plan(cfg: &Config, layers: &[Layer], regions: &[LayerRegions]) -> Vec<LayerPaths> {
+/// `slices` are the layer outlines, used to find what hangs over air.
+pub fn plan(
+    cfg: &Config,
+    layers: &[Layer],
+    regions: &[LayerRegions],
+    slices: &[Shapes],
+) -> Vec<LayerPaths> {
     layers
         .par_iter()
         .zip(regions.par_iter())
         .enumerate()
-        .map(|(index, (layer, region))| LayerPaths {
-            layer: *layer,
-            index,
-            paths: plan_layer(cfg, layer, index, region),
+        .map(|(index, (layer, region))| {
+            let below = index.checked_sub(1).map(|i| &slices[i]);
+            LayerPaths {
+                layer: *layer,
+                index,
+                paths: plan_layer(cfg, layer, index, region, below),
+            }
         })
         .collect()
 }
 
-fn plan_layer(cfg: &Config, layer: &Layer, index: usize, region: &LayerRegions) -> Vec<Path> {
+/// What the layer below offers, built once per layer.
+struct Below<'a> {
+    shapes: &'a Shapes,
+    support: Support,
+}
+
+fn plan_layer(
+    cfg: &Config,
+    layer: &Layer,
+    index: usize,
+    region: &LayerRegions,
+    below: Option<&Shapes>,
+) -> Vec<Path> {
     let w = Widths::for_layer(cfg, index);
+    let below = below.filter(|_| cfg.detect_overhangs).map(|shapes| Below {
+        shapes,
+        support: Support::new(shapes, w.outer),
+    });
     let mut paths = Vec::new();
     let mut pos = geom::point_mm(cfg.bed_min.0, cfg.bed_min.1);
     let mut left: Vec<&Island> = region.islands.iter().collect();
@@ -86,7 +120,7 @@ fn plan_layer(cfg: &Config, layer: &Layer, index: usize, region: &LayerRegions) 
             .min_by_key(|&(_, d)| d)
             .expect("islands left");
         let island = left.swap_remove(k);
-        island_paths(cfg, layer, index, island, w, &mut paths);
+        island_paths(cfg, layer, index, island, w, below.as_ref(), &mut paths);
         if let Some(p) = paths.last().and_then(|p| p.points.last()) {
             pos = *p;
         }
@@ -100,6 +134,7 @@ fn island_paths(
     index: usize,
     island: &Island,
     w: Widths,
+    below: Option<&Below<'_>>,
     out: &mut Vec<Path>,
 ) {
     let seam_target = seam_target(island);
@@ -124,12 +159,24 @@ fn island_paths(
                 .copied()
                 .collect();
             points.push(points[0]);
-            out.push(Path {
-                role,
-                width,
-                points,
-                travel_inside: false,
-            });
+            let runs = match below {
+                Some(b) => overhang::split(&points, &b.support, to_units(1.0)),
+                None => vec![(0, points)],
+            };
+            for (k, (degree, points)) in runs.into_iter().enumerate() {
+                out.push(Path {
+                    role: if degree >= 2 {
+                        Role::OverhangWall
+                    } else {
+                        role
+                    },
+                    width,
+                    points,
+                    overhang: degree,
+                    // Runs after the first continue the same loop.
+                    travel_inside: k > 0,
+                });
+            }
         }
     }
 
@@ -160,6 +207,7 @@ fn island_paths(
                 role,
                 width,
                 points,
+                overhang: 0,
                 travel_inside: inside,
             });
         }
@@ -199,6 +247,22 @@ fn island_paths(
             }
         };
         fill(&island.sparse, Role::SparseInfill, ws, &sets, ws * 1.5);
+    }
+    if !island.bridge.is_empty() {
+        let s = Config::spacing(w.solid, h);
+        let angle = match below {
+            Some(b) => {
+                overhang::bridge_angle(&island.bridge, b.shapes, to_units(s), to_units(w.solid))
+            }
+            None => solid_angle,
+        };
+        fill(
+            &island.bridge,
+            Role::Bridge,
+            w.solid,
+            &[(angle, s)],
+            s * 1.9,
+        );
     }
     let st = Config::spacing(w.top, h);
     fill(
@@ -295,7 +359,7 @@ mod tests {
         let layers = plan_layers(&cfg, 5.0);
         let slices = slice_mesh(&mesh, &layers, 12);
         let reg = regions::build(&cfg, &layers, &slices);
-        let paths = plan(&cfg, &layers, &reg);
+        let paths = plan(&cfg, &layers, &reg, &slices);
         let mid = &paths[12].paths;
         assert_eq!(mid[0].role, Role::InnerWall);
         assert_eq!(mid[1].role, Role::OuterWall);

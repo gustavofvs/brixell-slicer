@@ -4,7 +4,7 @@
 
 use crate::config::Config;
 use crate::geom::{Point, to_mm};
-use crate::toolpath::{LayerPaths, Role};
+use crate::toolpath::{LayerPaths, Path, Role};
 use std::fmt::Write as _;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,19 +52,29 @@ pub struct Start {
     pub retracted: bool,
 }
 
-fn speed_for(cfg: &Config, role: Role, first: bool) -> f64 {
+fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
+    let wall = |base: f64| {
+        let d = usize::from(path.overhang.clamp(1, 4)) - 1;
+        let slow = cfg.overhang_speeds[d];
+        if path.overhang > 0 && slow > 0.0 {
+            slow.min(base)
+        } else {
+            base
+        }
+    };
     if first {
-        return match role {
-            Role::OuterWall | Role::InnerWall => cfg.first_layer_speed,
+        return match path.role {
+            Role::OuterWall | Role::InnerWall | Role::OverhangWall => wall(cfg.first_layer_speed),
             _ => cfg.first_layer_infill_speed,
         };
     }
-    match role {
-        Role::OuterWall => cfg.outer_wall_speed,
-        Role::InnerWall => cfg.inner_wall_speed,
+    match path.role {
+        Role::OuterWall | Role::OverhangWall => wall(cfg.outer_wall_speed),
+        Role::InnerWall => wall(cfg.inner_wall_speed),
         Role::SparseInfill => cfg.sparse_speed,
         Role::SolidInfill | Role::BottomSurface => cfg.solid_speed,
         Role::TopSurface => cfg.top_speed,
+        Role::Bridge => cfg.bridge_speed,
     }
 }
 
@@ -73,11 +83,12 @@ fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
         cfg.first_layer_accel
     } else {
         match role {
-            Role::OuterWall => cfg.outer_wall_accel,
+            Role::OuterWall | Role::OverhangWall => cfg.outer_wall_accel,
             Role::InnerWall => cfg.inner_wall_accel,
             Role::SparseInfill => cfg.sparse_accel,
             Role::SolidInfill | Role::BottomSurface => cfg.solid_accel,
             Role::TopSurface => cfg.top_accel,
+            Role::Bridge => cfg.bridge_accel,
         }
     };
     a.min(cfg.max_accel).max(100.0)
@@ -180,8 +191,13 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
             });
             retracted = false;
         }
-        let e_per_mm = cfg.e_per_mm(path.width, h);
-        let speed = cfg.limit_flow(speed_for(cfg, path.role, first), path.width, h);
+        let flow = if path.role == Role::Bridge {
+            cfg.bridge_flow
+        } else {
+            1.0
+        };
+        let e_per_mm = cfg.e_per_mm(path.width, h) * flow;
+        let speed = cfg.limit_flow(speed_for(cfg, path, first), path.width, h);
         let accel = accel_for(cfg, path.role, first);
         for &p in &path.points[1..] {
             let (nx, ny) = (to_mm(p.x), to_mm(p.y));
@@ -426,6 +442,19 @@ pub fn write_layer(
             }
             Kind::Extrude(r) => {
                 if role != Some(r) {
+                    let hangs =
+                        |r: Option<Role>| matches!(r, Some(Role::OverhangWall | Role::Bridge));
+                    if let Some(fan) = cfg
+                        .overhang_fan
+                        .filter(|_| layer.index >= cfg.fan_off_layers)
+                    {
+                        let boosted = ((fan * 2.55).round() as u8).max(layer.fan);
+                        if hangs(Some(r)) && !hangs(role) && boosted != layer.fan {
+                            let _ = writeln!(out, "M106 S{boosted}");
+                        } else if !hangs(Some(r)) && hangs(role) && boosted != layer.fan {
+                            let _ = writeln!(out, "M106 S{}", layer.fan);
+                        }
+                    }
                     role = Some(r);
                     let _ = writeln!(out, ";TYPE:{}", r.type_name());
                     let _ = writeln!(out, ";WIDTH:{}", trim(width_of(cfg, r, layer.index), 3));
@@ -441,10 +470,10 @@ pub fn write_layer(
 fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
     let w = crate::regions::Widths::for_layer(cfg, index);
     match role {
-        Role::OuterWall => w.outer,
+        Role::OuterWall | Role::OverhangWall => w.outer,
         Role::InnerWall => w.inner,
         Role::SparseInfill => w.sparse,
-        Role::SolidInfill | Role::BottomSurface => w.solid,
+        Role::SolidInfill | Role::BottomSurface | Role::Bridge => w.solid,
         Role::TopSurface => w.top,
     }
 }

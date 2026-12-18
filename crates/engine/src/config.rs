@@ -66,6 +66,14 @@ pub struct Config {
     pub travel_speed: f64,
     pub first_layer_travel_speed: f64,
     pub max_volumetric: f64,
+    pub detect_overhangs: bool,
+    /// Wall speed by overhang, ¼ to 4/4 of the width in the air (0 = normal).
+    pub overhang_speeds: [f64; 4],
+    pub bridge_speed: f64,
+    pub bridge_flow: f64,
+    pub bridge_accel: f64,
+    /// Fan (%) while printing overhangs and bridges.
+    pub overhang_fan: Option<f64>,
     // Accelerations (mm/s²)
     pub outer_wall_accel: f64,
     pub inner_wall_accel: f64,
@@ -297,6 +305,23 @@ impl Config {
                 travel_speed,
             ),
             max_volumetric: l.num("filament_max_volumetric_speed", 0.0),
+            detect_overhangs: l.flag("detect_overhang_wall", true),
+            overhang_speeds: if l.flag("enable_overhang_speed", true) {
+                [
+                    l.num("overhang_1_4_speed", 0.0),
+                    l.num("overhang_2_4_speed", 0.0),
+                    l.num("overhang_3_4_speed", 0.0),
+                    l.num("overhang_4_4_speed", 0.0),
+                ]
+            } else {
+                [0.0; 4]
+            },
+            bridge_speed: l.num("bridge_speed", 25.0),
+            bridge_flow: l.num("bridge_flow", 1.0),
+            bridge_accel: accel("bridge_acceleration"),
+            overhang_fan: l
+                .flag("enable_overhang_bridge_fan", true)
+                .then(|| l.num("overhang_fan_speed", 100.0)),
             outer_wall_accel: accel("outer_wall_acceleration"),
             inner_wall_accel: accel("inner_wall_acceleration"),
             sparse_accel: accel("sparse_infill_acceleration"),

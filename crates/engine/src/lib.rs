@@ -15,6 +15,7 @@ mod config;
 mod gcode;
 mod geom;
 mod infill;
+mod overhang;
 mod regions;
 mod slicer;
 mod template;
@@ -123,7 +124,7 @@ impl BrixellEngine {
         check()?;
 
         // 3. Printing order.
-        let paths = toolpath::plan(&cfg, &layers, &regions);
+        let paths = toolpath::plan(&cfg, &layers, &regions, &slices);
         lap(&mut stats, "toolpaths");
         check()?;
 

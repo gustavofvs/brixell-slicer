@@ -18,6 +18,8 @@ pub struct Island {
     pub fill_area: Shapes,
     pub top: Shapes,
     pub bottom: Shapes,
+    /// Skin over air (bottom surfaces above the first layer).
+    pub bridge: Shapes,
     pub solid: Shapes,
     pub sparse: Shapes,
 }
@@ -189,7 +191,11 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
                 solid = geom::union(&solid, &small);
             }
             island.top = top;
-            island.bottom = bottom;
+            if i == 0 {
+                island.bottom = bottom;
+            } else {
+                island.bridge = bottom;
+            }
             island.solid = solid;
             island.sparse = if cfg.density > 0.0 { keep } else { Vec::new() };
         }
@@ -217,6 +223,7 @@ mod tests {
         assert!(geom::area_mm2(&mid.sparse) > 300.0);
 
         // First layer: all bottom skin. Last layer: all top skin.
+        assert!(regions.iter().all(|r| r.islands[0].bridge.is_empty()));
         let first = &regions[0].islands[0];
         assert!(geom::area_mm2(&first.bottom) > 300.0);
         assert!(first.sparse.is_empty());
