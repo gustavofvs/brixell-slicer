@@ -73,7 +73,7 @@ A web fica "limitada" por design: o que pesa (fatiamento, IA, controle direto da
 - **Motor próprio em Rust ("motor Brixell"), extremamente rápido e leve em qualquer PC.** É a meta final do fatiador (decisão D9).
   - Rápido: cada camada é fatiada em paralelo em todos os núcleos (rayon), geometria em Rust puro, sem cópias desnecessárias, com cache por hash (mesma peça + mesmo perfil = resultado instantâneo).
   - Leve: um executável só, dentro do app, sem instalar nada à parte; roda bem em notebook simples. Pré-visualização do G-code na GPU, só das camadas visíveis.
-  - Pode reaproveitar algoritmos do OrcaSlicer (e do PrusaSlicer/Slic3r, de onde ele vem), portados para Rust. Os dois são AGPL, compatível com o nosso código; o código portado mantém os créditos e a origem anotada no arquivo (§8).
+  - **Código nosso, ideias aproveitadas.** Não copiamos código do OrcaSlicer. Estudamos o que dá certo nele (e no PrusaSlicer, Cura e em artigos sobre fatiamento): as funções, a lógica e os esquemas que funcionam, e reimplementamos do nosso jeito em Rust, pensando em velocidade desde o início.
 - **Ponte: OrcaSlicer pela linha de comando** enquanto o motor Brixell não cobre um recurso. Os dois ficam atrás da mesma interface (`SlicerEngine` em `crates/core`), então a tela e o resto do app não sabem qual motor fatiou.
   - O motor Brixell substitui o Orca **perfil por perfil e recurso por recurso**, só quando empata ou ganha num banco de testes fixo (peças de referência da Kobra 4 Combo): tempo, gramas, rotas, e impressão real de conferência.
   - Quando cobrir tudo, o Orca sai e deixa de ser preciso instalá-lo.
@@ -361,7 +361,7 @@ Toda tabela com `empresa_id` e RLS (Row Level Security) no Supabase.
 
 ## 8. Segurança, licenças e legal
 
-- **AGPL-3.0:** o repositório inteiro é AGPL. O motor Brixell pode portar algoritmos do OrcaSlicer, PrusaSlicer e Slic3r (todos AGPL ou compatíveis): cada arquivo portado diz de onde veio e mantém os créditos, e o `NOTICE` lista os projetos de origem. Os perfis da Anycubic são AGPL e ficam com os créditos.
+- **AGPL-3.0:** o repositório inteiro é AGPL. O motor Brixell é código próprio: aproveita ideias e lógica de outros fatiadores, sem copiar código. Enquanto for ponte, o OrcaSlicer é chamado como executável separado, sem misturar código. Os perfis da Anycubic são AGPL e ficam com os créditos.
 - **Engenharia reversa do protocolo Anycubic:** feita só para interoperar com a impressora que você comprou. Não redistribuímos certificados, chaves nem firmware da Anycubic.
 - **Tokens das lojas:** só no servidor, criptografados. O app desktop nunca recebe o token da Shopee/ML/TikTok.
 - **LGPD:** dados de clientes (nome, endereço) só pelo tempo necessário para enviar e emitir nota. Acesso só por quem precisa.
@@ -388,7 +388,7 @@ Não é MVP: cada bloco entra **completo e polido** antes do próximo, e o conju
 
 Os blocos 2 (impressora) e 4 (ERP) podem andar em paralelo depois do bloco 1.
 
-**Custo realista do motor Brixell:** é o maior pedaço do projeto. Um fatiador do nível do Orca levou anos de muita gente. Portando os algoritmos dele, o motor cabe em cerca de **4 a 6 blocos de trabalho** (fases A a E), mais semanas de impressão de teste na Kobra. Por isso ele anda ao lado dos outros blocos, e o Orca garante que o app fatia certo desde o bloco 1. A fase A já mostra a velocidade; a troca completa vem no fim.
+**Custo realista do motor Brixell:** é o maior pedaço do projeto. Um fatiador do nível do Orca levou anos de muita gente. Reimplementando as ideias que dão certo nele, o motor cabe em cerca de **4 a 6 blocos de trabalho** (fases A a E), mais semanas de impressão de teste na Kobra. Por isso ele anda ao lado dos outros blocos, e o Orca garante que o app fatia certo desde o bloco 1. A fase A já mostra a velocidade; a troca completa vem no fim.
 
 **Por que os papéis estão no bloco 0:** papel é parte do login e do banco. Se entrar depois, toda tabela e toda regra RLS precisa ser refeita. Entrando junto com o schema base, cada bloco seguinte já nasce sabendo quem pode o quê.
 

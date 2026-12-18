@@ -14,7 +14,7 @@ Referência do produto: `docs/plano-mestre.md`. Decisões: `docs/decisoes.md`.
 - **Produto final, não MVP:** entregue cada bloco do plano completo (estados de erro, vazio e carregando, testes, acessibilidade), nunca um esqueleto "para depois".
 - **macOS e Windows:** toda mudança precisa funcionar nos dois. Veja a skill `brixell-plataformas`.
 - **Git:** commits pequenos direto na `main` (decisão D7), no padrão Conventional Commits. Autor: Gustavo; Claude como coautor. O CI em macOS e Windows roda em cada push.
-- **Licença:** AGPL-3.0. O motor Brixell (Rust) pode portar algoritmos do OrcaSlicer, PrusaSlicer e Slic3r (AGPL): cada arquivo portado diz a origem e mantém os créditos. Enquanto for ponte, o Orca é chamado como executável. Perfis da Anycubic mantêm os créditos.
+- **Licença:** AGPL-3.0. O motor Brixell (Rust) é código próprio: aproveita ideias e lógica do OrcaSlicer, sem copiar código. Enquanto for ponte, o Orca é chamado como executável. Perfis da Anycubic mantêm os créditos.
 - **Segredos:** tokens de marketplace só no servidor (Supabase, criptografados). No desktop, credenciais vão no `keyring`. Nunca em `.env` commitado, nunca no front-end.
 - **Anycubic:** não extraia nem distribua certificados, chaves ou firmware da Anycubic. O driver LAN usa só o que a impressora expõe para o dono.
 - **Tokens:** responda curto, não releia arquivos que já leu, use subagentes só quando pedirem.
