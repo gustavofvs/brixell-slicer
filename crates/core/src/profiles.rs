@@ -1,0 +1,352 @@
+//! Printer, process and filament profiles in OrcaSlicer's JSON format.
+//!
+//! The JSON files are kept as they come from the vendor so the command-line
+//! bridge can hand them over untouched. This module reads the few values the
+//! app itself needs (bed size, layer height, filament density...) and finds
+//! which profiles belong together.
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProfileKind {
+    Machine,
+    Process,
+    Filament,
+}
+
+impl ProfileKind {
+    fn from_type(s: &str) -> Option<Self> {
+        match s {
+            "machine" => Some(Self::Machine),
+            "process" => Some(Self::Process),
+            "filament" => Some(Self::Filament),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProfileError {
+    #[error("could not read {path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("invalid profile {path}: {reason}")]
+    Invalid { path: PathBuf, reason: String },
+    #[error("profile not found: {0}")]
+    NotFound(String),
+}
+
+/// One profile file. `values` holds every key exactly as in the file.
+#[derive(Debug, Clone)]
+pub struct Profile {
+    pub name: String,
+    pub kind: ProfileKind,
+    pub path: PathBuf,
+    pub values: Map<String, Value>,
+}
+
+impl Profile {
+    pub fn from_json(path: &Path, text: &str) -> Result<Option<Self>, ProfileError> {
+        let invalid = |reason: &str| ProfileError::Invalid {
+            path: path.to_owned(),
+            reason: reason.to_owned(),
+        };
+        let values: Map<String, Value> =
+            serde_json::from_str(text).map_err(|e| invalid(&e.to_string()))?;
+        let Some(kind) = values
+            .get("type")
+            .and_then(Value::as_str)
+            .and_then(ProfileKind::from_type)
+        else {
+            // Vendor index files such as `machine_model` are not profiles.
+            return Ok(None);
+        };
+        if values
+            .get("inherits")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty())
+        {
+            return Err(invalid("profiles must be flattened (no `inherits`)"));
+        }
+        let name = values
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("missing `name`"))?
+            .to_owned();
+        Ok(Some(Self {
+            name,
+            kind,
+            path: path.to_owned(),
+            values,
+        }))
+    }
+
+    /// Reads a value as text. Orca stores per-extruder values as one-element
+    /// arrays, so arrays give their first element.
+    pub fn get_str(&self, key: &str) -> Option<&str> {
+        match self.values.get(key)? {
+            Value::String(s) => Some(s),
+            Value::Array(a) => a.first()?.as_str(),
+            _ => None,
+        }
+    }
+
+    /// Reads a number. Accepts "15%" as 15.
+    pub fn get_f64(&self, key: &str) -> Option<f64> {
+        let s = self.get_str(key)?;
+        s.trim().trim_end_matches('%').parse().ok()
+    }
+
+    /// Names of the machines this profile is meant for (empty means any).
+    pub fn compatible_printers(&self) -> Vec<&str> {
+        self.values
+            .get("compatible_printers")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn is_compatible_with(&self, machine: &str) -> bool {
+        let list = self.compatible_printers();
+        list.is_empty() || list.contains(&machine)
+    }
+}
+
+/// Facts about a printer that the 3D view, the bed check and the cost need.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineInfo {
+    pub name: String,
+    pub model: String,
+    /// Bed corners in mm, as listed in `printable_area`.
+    pub bed_polygon: Vec<[f64; 2]>,
+    pub bed_size: [f64; 2],
+    pub max_height: f64,
+    pub nozzle_diameter: f64,
+    /// Feeds several filaments through one nozzle (Anycubic ACE, Bambu AMS).
+    pub multi_material: bool,
+}
+
+impl MachineInfo {
+    pub fn from_profile(p: &Profile) -> Result<Self, ProfileError> {
+        let invalid = |reason: &str| ProfileError::Invalid {
+            path: p.path.clone(),
+            reason: reason.to_owned(),
+        };
+        let bed_polygon: Vec<[f64; 2]> = p
+            .values
+            .get("printable_area")
+            .and_then(Value::as_array)
+            .ok_or_else(|| invalid("missing printable_area"))?
+            .iter()
+            .map(|v| {
+                let (x, y) = v.as_str()?.split_once('x')?;
+                Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
+            })
+            .collect::<Option<_>>()
+            .ok_or_else(|| invalid("bad printable_area"))?;
+        if bed_polygon.len() < 3 {
+            return Err(invalid("printable_area needs at least 3 corners"));
+        }
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for c in &bed_polygon {
+            for i in 0..2 {
+                lo[i] = lo[i].min(c[i]);
+                hi[i] = hi[i].max(c[i]);
+            }
+        }
+        Ok(Self {
+            name: p.name.clone(),
+            model: p.get_str("printer_model").unwrap_or(&p.name).to_owned(),
+            bed_size: [hi[0] - lo[0], hi[1] - lo[1]],
+            bed_polygon,
+            max_height: p
+                .get_f64("printable_height")
+                .ok_or_else(|| invalid("missing printable_height"))?,
+            nozzle_diameter: p
+                .get_f64("nozzle_diameter")
+                .ok_or_else(|| invalid("missing nozzle_diameter"))?,
+            multi_material: p.get_str("single_extruder_multi_material") == Some("1"),
+        })
+    }
+}
+
+/// A filament as the cost and the ACE map see it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilamentInfo {
+    pub name: String,
+    pub material: String,
+    pub vendor: String,
+    /// g/cm³
+    pub density: f64,
+    pub diameter_mm: f64,
+    /// Price per kg from the profile, in the profile's currency. The app's
+    /// own roll prices (in R$) replace it once the user registers rolls.
+    pub cost_per_kg: f64,
+    pub nozzle_temp: f64,
+    pub bed_temp: f64,
+}
+
+impl FilamentInfo {
+    pub fn from_profile(p: &Profile) -> Self {
+        Self {
+            name: p.name.clone(),
+            material: p.get_str("filament_type").unwrap_or("PLA").to_owned(),
+            vendor: p.get_str("filament_vendor").unwrap_or("").to_owned(),
+            density: p.get_f64("filament_density").unwrap_or(1.24),
+            diameter_mm: p.get_f64("filament_diameter").unwrap_or(1.75),
+            cost_per_kg: p.get_f64("filament_cost").unwrap_or(0.0),
+            nozzle_temp: p.get_f64("nozzle_temperature").unwrap_or(0.0),
+            bed_temp: p.get_f64("hot_plate_temp").unwrap_or(0.0),
+        }
+    }
+}
+
+/// All profiles found in a folder tree.
+#[derive(Debug, Default, Clone)]
+pub struct ProfileLibrary {
+    profiles: Vec<Profile>,
+}
+
+impl ProfileLibrary {
+    /// Loads every `*.json` under `dir`, recursively.
+    pub fn load_dir(dir: &Path) -> Result<Self, ProfileError> {
+        let mut lib = Self::default();
+        lib.load_into(dir)?;
+        lib.profiles.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(lib)
+    }
+
+    fn load_into(&mut self, dir: &Path) -> Result<(), ProfileError> {
+        let io = |source| ProfileError::Io {
+            path: dir.to_owned(),
+            source,
+        };
+        for entry in std::fs::read_dir(dir).map_err(io)? {
+            let path = entry.map_err(io)?.path();
+            if path.is_dir() {
+                self.load_into(&path)?;
+            } else if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+            {
+                let text = std::fs::read_to_string(&path).map_err(|source| ProfileError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                if let Some(p) = Profile::from_json(&path, &text)? {
+                    self.profiles.push(p);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn all(&self) -> &[Profile] {
+        &self.profiles
+    }
+
+    pub fn of_kind(&self, kind: ProfileKind) -> impl Iterator<Item = &Profile> {
+        self.profiles.iter().filter(move |p| p.kind == kind)
+    }
+
+    pub fn get(&self, kind: ProfileKind, name: &str) -> Result<&Profile, ProfileError> {
+        self.of_kind(kind)
+            .find(|p| p.name == name)
+            .ok_or_else(|| ProfileError::NotFound(name.to_owned()))
+    }
+
+    /// Process or filament profiles made for `machine`.
+    pub fn compatible(&self, kind: ProfileKind, machine: &str) -> impl Iterator<Item = &Profile> {
+        let machine = machine.to_owned();
+        self.of_kind(kind)
+            .filter(move |p| p.is_compatible_with(&machine))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub fn bundled_dir() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/profiles")
+    }
+
+    pub fn bundled() -> ProfileLibrary {
+        ProfileLibrary::load_dir(&bundled_dir()).expect("bundled profiles load")
+    }
+
+    const KOBRA4: &str = "Anycubic Kobra 4 0.4 nozzle";
+
+    #[test]
+    fn bundled_kobra_4_profiles_are_complete() {
+        let lib = bundled();
+        let machine = lib.get(ProfileKind::Machine, KOBRA4).unwrap();
+        let info = MachineInfo::from_profile(machine).unwrap();
+        assert_eq!(info.bed_size, [260.0, 260.0]);
+        assert_eq!(info.max_height, 260.0);
+        assert_eq!(info.nozzle_diameter, 0.4);
+        assert!(
+            info.multi_material,
+            "Kobra 4 feeds the ACE through one nozzle"
+        );
+
+        assert_eq!(lib.compatible(ProfileKind::Process, KOBRA4).count(), 9);
+        let pla = lib
+            .get(
+                ProfileKind::Filament,
+                "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle",
+            )
+            .unwrap();
+        let f = FilamentInfo::from_profile(pla);
+        assert_eq!(f.material, "PLA");
+        assert!(f.density > 1.0 && f.density < 1.5);
+    }
+
+    #[test]
+    fn every_process_has_the_values_the_app_reads() {
+        let lib = bundled();
+        for p in lib.of_kind(ProfileKind::Process) {
+            for key in [
+                "layer_height",
+                "wall_loops",
+                "sparse_infill_density",
+                "top_shell_layers",
+            ] {
+                assert!(p.get_f64(key).is_some(), "{} lacks {key}", p.name);
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_unflattened_profiles() {
+        let text = r#"{"type":"process","name":"x","inherits":"base"}"#;
+        assert!(Profile::from_json(Path::new("x.json"), text).is_err());
+    }
+
+    #[test]
+    fn skips_vendor_index_files() {
+        let text = r#"{"type":"machine_model","name":"Anycubic Kobra 4"}"#;
+        assert!(
+            Profile::from_json(Path::new("x.json"), text)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn reads_percentages_and_arrays() {
+        let text = r#"{"type":"filament","name":"f","nozzle_temperature":["210"],"sparse_infill_density":"15%"}"#;
+        let p = Profile::from_json(Path::new("f.json"), text)
+            .unwrap()
+            .unwrap();
+        assert_eq!(p.get_f64("nozzle_temperature"), Some(210.0));
+        assert_eq!(p.get_f64("sparse_infill_density"), Some(15.0));
+    }
+}
