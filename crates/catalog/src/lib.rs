@@ -220,4 +220,52 @@ mod tests {
         let stats_empty = cache.clear_ephemeral(&HashSet::new()).unwrap();
         assert_eq!(stats_empty.cached_model_count, 0);
     }
+
+    #[tokio::test]
+    async fn popular_pagination_signals_has_more_until_empty_page() {
+        let base = start_mock_server(|req_line| {
+            if req_line.contains("/popular?page=1&per_page=20") {
+                let body = serde_json::json!([
+                    {
+                        "id": 201,
+                        "name": "Suporte 1",
+                        "creator": { "name": "maker" },
+                        "like_count": 5,
+                        "make_count": 1,
+                        "file_count": 1,
+                        "license": "cc-by"
+                    }
+                ])
+                .to_string()
+                .into_bytes();
+                return (
+                    200,
+                    vec![("Content-Type", "application/json".to_owned())],
+                    body,
+                );
+            }
+            if req_line.contains("/popular?page=2&per_page=20") {
+                return (
+                    200,
+                    vec![("Content-Type", "application/json".to_owned())],
+                    b"[]".to_vec(),
+                );
+            }
+            (404, vec![], Vec::new())
+        })
+        .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Arc::new(DiskCache::with_default_limits(dir.path().to_path_buf()).unwrap());
+        let client =
+            ThingiverseClient::with_base_url(&base, SecretToken::new("tok"), cache).unwrap();
+
+        let p1 = client.popular(1, 20).await.unwrap();
+        assert!(p1.has_more);
+        assert_eq!(p1.items.len(), 1);
+
+        let p2 = client.popular(2, 20).await.unwrap();
+        assert!(!p2.has_more);
+        assert!(p2.items.is_empty());
+    }
 }

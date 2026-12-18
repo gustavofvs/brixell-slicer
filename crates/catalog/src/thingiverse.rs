@@ -1,7 +1,7 @@
 use crate::cache::{DiskCache, write_atomic};
 use crate::provider::{
     CatalogDetail, CatalogError, CatalogFile, CatalogSummary, DetailPart, LicenseInfo,
-    PartCountFilter, SearchFilters, SearchPage, SearchQuery, SecretToken,
+    PartCountFilter, SearchFilters, SearchPage, SearchQuery, SecretToken, SortOrder,
 };
 use brixell_core::engine::CancelToken;
 use brixell_core::product;
@@ -81,7 +81,7 @@ impl ThingiverseClient {
         let page = query.page.max(1);
         let per_page = query.per_page.clamp(1, 30);
         let cache_key = format!(
-            "search:{}:{page}:{per_page}:{}",
+            "search:v2:{}:{page}:{per_page}:{}",
             query.term.trim(),
             serde_json::to_string(&query.filters).unwrap_or_default()
         );
@@ -96,7 +96,14 @@ impl ThingiverseClient {
 
         let term = query.term.trim();
         let url = if term.is_empty() {
-            format!("{}/popular?page={page}&per_page={per_page}", self.base_url)
+            let endpoint = match query.filters.sort {
+                SortOrder::Newest => "newest",
+                _ => "popular",
+            };
+            format!(
+                "{}/{endpoint}?page={page}&per_page={per_page}",
+                self.base_url
+            )
         } else {
             let encoded = utf8_percent_encode(term, NON_ALPHANUMERIC).to_string();
             format!(
@@ -109,15 +116,25 @@ impl ThingiverseClient {
         let result = if term.is_empty() {
             self.get_json::<Vec<RawThingSummary>>(&url)
                 .await
-                .map(|hits| (hits.len() as u32 * page, hits))
+                .map(|hits| {
+                    let raw_count = hits.len() as u32;
+                    let has_more = raw_count > 0 && page < 200;
+                    let total = if has_more {
+                        page * per_page + per_page
+                    } else {
+                        (page - 1) * per_page + raw_count
+                    };
+                    (total, has_more, hits)
+                })
         } else {
-            self.get_json::<RawSearchEnvelope>(&url)
-                .await
-                .map(|env| (env.total, env.hits))
+            self.get_json::<RawSearchEnvelope>(&url).await.map(|env| {
+                let has_more = !env.hits.is_empty() && (page * per_page) < env.total;
+                (env.total, has_more, env.hits)
+            })
         };
 
         match result {
-            Ok((total, hits)) => {
+            Ok((total, has_more, hits)) => {
                 let mut items: Vec<CatalogSummary> = hits
                     .into_iter()
                     .map(|raw| raw.into_summary(&self.cache))
@@ -125,11 +142,10 @@ impl ThingiverseClient {
                     .collect();
 
                 // If `sort == Makes` on popular listing, sort locally as well.
-                if term.is_empty() && query.filters.sort == crate::provider::SortOrder::Makes {
+                if term.is_empty() && query.filters.sort == SortOrder::Makes {
                     items.sort_by_key(|a| std::cmp::Reverse(a.make_count));
                 }
 
-                let has_more = (page * per_page) < total;
                 let page_result = SearchPage {
                     items,
                     total,

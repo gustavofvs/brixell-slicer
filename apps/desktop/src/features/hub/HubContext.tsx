@@ -112,6 +112,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [batchIds, setBatchIds] = useState<number[]>([]);
 
   const seqRef = useRef(0);
+  const loadingMoreRef = useRef(false);
 
   const refreshLibrary = useCallback(async () => {
     if (!desktop) return;
@@ -166,11 +167,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const runSearch = useCallback(
     async (pageNum = 1, overrideFilters?: SearchFilters, overrideTerm?: string) => {
+      if (pageNum > 1 && loadingMoreRef.current) return;
       const activeTerm = overrideTerm ?? term;
       const activeFilters = overrideFilters ?? filters;
       const reqSeq = ++seqRef.current;
+      loadingMoreRef.current = pageNum > 1;
       setLoading(true);
-      setSearchError(null);
+      if (pageNum === 1) setSearchError(null);
       try {
         const res = await hubApi.search({
           term: activeTerm,
@@ -179,19 +182,29 @@ export function HubProvider({ children }: { children: ReactNode }) {
           filters: activeFilters,
         });
         if (reqSeq !== seqRef.current) return;
-        setPage((prev) =>
-          pageNum > 1 && prev
-            ? {
-                ...res,
-                items: [...prev.items, ...res.items.filter((it) => !prev.items.some((p) => p.id === it.id))],
-              }
-            : res,
-        );
+        setPage((prev) => {
+          if (pageNum > 1 && prev) {
+            const existing = new Set(prev.items.map((p) => p.id));
+            const fresh = res.items.filter((it) => !existing.has(it.id));
+            const stuckDuplicates = res.items.length > 0 && fresh.length === 0;
+            return {
+              ...res,
+              hasMore: stuckDuplicates ? false : res.hasMore,
+              items: [...prev.items, ...fresh],
+            };
+          }
+          return res;
+        });
       } catch (err) {
         if (reqSeq !== seqRef.current) return;
-        setSearchError(asAppError(err));
+        const appErr = asAppError(err);
+        if (pageNum > 1) toast.error(errorMessage(appErr));
+        else setSearchError(appErr);
       } finally {
-        if (reqSeq === seqRef.current) setLoading(false);
+        if (reqSeq === seqRef.current) {
+          loadingMoreRef.current = false;
+          setLoading(false);
+        }
       }
     },
     [term, filters],

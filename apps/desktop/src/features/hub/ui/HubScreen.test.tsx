@@ -225,4 +225,49 @@ describe("HubScreen", () => {
     await user.click(screen.getByRole("tab", { name: t.hub.tabs.library }));
     await waitFor(() => expect(screen.getByText("Caixa organizadora")).toBeInTheDocument());
   });
+
+  it("appends subsequent pages cleanly when hasMore is true", async () => {
+    isDesktop = true;
+    const item = (id: number, title: string) => ({
+      provider: "thingiverse",
+      id,
+      title,
+      creator: "maker",
+      thumbnailUrl: "",
+      likeCount: 10,
+      makeCount: 2,
+      fileCount: 1,
+      license: { raw: "cc-by", commercialAllowed: true, attributionRequired: true },
+      tags: [],
+      isCachedOffline: false,
+      isFavorite: false,
+    });
+
+    invokeMock.mockImplementation(async (cmd: string, payload?: { query?: { page?: number } }) => {
+      switch (cmd) {
+        case "get_printer_setup":
+          return setup;
+        case "list_printers":
+          return [setup.machine];
+        case "catalog_token_status":
+          return { configured: true, source: "builtin" };
+        case "catalog_library_get":
+          return { version: 1, savedThings: [], collections: [], journal: [], variants: [] };
+        case "catalog_search":
+          return payload?.query?.page === 2
+            ? { items: [item(202, "Modelo Página 2")], total: 40, page: 2, perPage: 20, hasMore: false, fromCache: false }
+            : { items: [item(101, "Modelo Página 1")], total: 40, page: 1, perPage: 20, hasMore: true, fromCache: false };
+        default:
+          return null;
+      }
+    });
+
+    const user = userEvent.setup();
+    renderHub();
+
+    await waitFor(() => expect(screen.getByText("Modelo Página 1")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: t.hub.loadMore }));
+    await waitFor(() => expect(screen.getByText("Modelo Página 2")).toBeInTheDocument());
+    expect(screen.getByText("Modelo Página 1")).toBeInTheDocument();
+  });
 });

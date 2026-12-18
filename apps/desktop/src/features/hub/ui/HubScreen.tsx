@@ -1,5 +1,5 @@
 import { BookmarkCheck, Compass, Hammer, Library, Loader2, Search, ShieldCheck, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -39,6 +39,24 @@ export function HubScreen() {
   } = useHub();
 
   const [batchBusy, setBatchBusy] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (tab !== "explore" || !page?.hasMore || loading || typeof IntersectionObserver === "undefined") return;
+    const node = sentinelRef.current;
+    if (!node) return;
+    const root = node.closest("[data-radix-scroll-area-viewport]");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void runSearch(page.page + 1);
+        }
+      },
+      { root, rootMargin: "420px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [tab, page?.hasMore, page?.page, loading, runSearch]);
 
   const queueIds = new Set(library.savedThings.filter((s) => s.inPrintQueue).map((s) => s.summary.id));
 
@@ -179,7 +197,7 @@ export function HubScreen() {
                 <div className="rounded-2xl border border-destructive/30 bg-destructive/8 p-5 text-sm text-destructive">
                   <p className="font-medium">{errorMessage(searchError)}</p>
                 </div>
-              ) : page && page.items.length === 0 ? (
+              ) : page && page.items.length === 0 && !page.hasMore ? (
                 <p className="rounded-2xl border border-dashed border-border-strong px-6 py-12 text-center text-sm text-muted-foreground">
                   {t.hub.emptySearch}
                 </p>
@@ -201,11 +219,17 @@ export function HubScreen() {
                     ))}
                   </div>
                   {page?.hasMore && (
-                    <div className="mt-5 flex justify-center">
-                      <Button variant="outline" size="sm" disabled={loading} onClick={() => void runSearch(page.page + 1)}>
-                        {loading && <Loader2 className="size-4 animate-spin" />}
-                        {t.hub.loadMore}
-                      </Button>
+                    <div ref={sentinelRef} className="mt-5 flex justify-center py-2">
+                      {loading ? (
+                        <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                          <Loader2 className="size-4 animate-spin text-primary" />
+                          {t.hub.loading}
+                        </span>
+                      ) : (
+                        <Button variant="outline" size="sm" onClick={() => void runSearch(page.page + 1)}>
+                          {t.hub.loadMore}
+                        </Button>
+                      )}
                     </div>
                   )}
                 </>
