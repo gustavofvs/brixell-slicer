@@ -4,20 +4,24 @@
 //! Everything here is plain Rust with no GPU or UI dependency, so the slicer,
 //! the desktop app and the MCP server share the same code.
 
+mod analyze;
 mod cut;
 mod geometry;
 mod mesh;
 mod obj;
 mod primitives;
+mod repair;
 mod stl;
 mod threemf;
 
 use std::path::Path;
 
+pub use analyze::{PrintabilityReport, Severity, analyze_printability};
 pub use cut::{CutParts, cut_at_z};
 pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
 pub use primitives::Primitive;
+pub use repair::{RepairReport, repair_mesh};
 pub use stl::write_binary as write_stl;
 pub use threemf::{WriteItem, read_extra as read_3mf_extra, write as write_3mf};
 
