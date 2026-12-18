@@ -253,6 +253,8 @@ fn write_gcode(
 
     let start = fill(&cfg.start_gcode, None)?;
     let end = fill(&cfg.end_gcode, None)?;
+    let filament_start = fill(&cfg.filament_start_gcode, None)?;
+    let filament_end = fill(&cfg.filament_end_gcode, None)?;
     // Check the layer templates once before writing in parallel.
     if let Some(l) = layers.first() {
         fill(&cfg.before_layer_gcode, Some(l))?;
@@ -304,6 +306,9 @@ fn write_gcode(
     if cfg.emit_m73 {
         let _ = writeln!(out, "M73 P0 R{}", (total / 60.0).ceil());
     }
+    if let Some(limits) = &cfg.machine_limits {
+        out.push_str(limits);
+    }
     out.push_str("G90\nG21\nM83\n");
     out.push_str(start.trim_end());
     out.push('\n');
@@ -313,6 +318,18 @@ fn write_gcode(
         bed = cfg.first_layer_bed_temp.round(),
         noz = cfg.first_layer_nozzle_temp.round(),
     );
+    push_block(&mut out, &filament_start);
+    if let Some(k) = cfg.pressure_advance {
+        let _ = writeln!(out, "M900 K{} ; pressure advance", gcode::trim(k, 4));
+    }
+    if cfg.klipper {
+        let _ = writeln!(
+            out,
+            "SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY={}",
+            gcode::trim(cfg.square_corner_velocity, 2)
+        );
+    }
+    out.push_str("M106 S0\n");
     for b in &bodies {
         out.push_str(b);
     }
@@ -333,6 +350,7 @@ fn write_gcode(
         (cfg.z_speed * 60.0).round()
     );
     out.push_str("M106 S0\n");
+    push_block(&mut out, &filament_end);
     if cfg.emit_m73 {
         out.push_str("M73 P100 R0\n");
     }
@@ -358,6 +376,14 @@ fn write_gcode(
         layers.len(),
     );
     Ok(out)
+}
+
+fn push_block(out: &mut String, text: &str) {
+    let t = text.trim_end();
+    if !t.is_empty() {
+        out.push_str(t);
+        out.push('\n');
+    }
 }
 
 impl SlicerEngine for BrixellEngine {

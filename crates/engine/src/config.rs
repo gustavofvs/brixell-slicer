@@ -109,6 +109,12 @@ pub struct Config {
     pub before_layer_gcode: String,
     pub layer_gcode: String,
     pub emit_m73: bool,
+    pub klipper: bool,
+    /// `M201`…`M205` lines with the printer's limits, when the profile asks.
+    pub machine_limits: Option<String>,
+    pub pressure_advance: Option<f64>,
+    pub filament_start_gcode: String,
+    pub filament_end_gcode: String,
 }
 
 /// One profile value as text: the first item when it is a list.
@@ -299,7 +305,8 @@ impl Config {
             travel_accel: accel("travel_acceleration"),
             first_layer_accel: accel("initial_layer_acceleration"),
             max_accel: l.num("machine_max_acceleration_extruding", 20000.0),
-            square_corner_velocity: l.num("machine_max_jerk_x", 5.0).clamp(1.0, 20.0),
+            // Klipper's cornering limit; Orca sends the default jerk as it.
+            square_corner_velocity: l.num("default_jerk", 5.0).clamp(1.0, 20.0),
             retract_length: filament_override(filament, "filament_retraction_length")
                 .unwrap_or_else(|| number(&job.machine, "retraction_length").unwrap_or(0.8)),
             retract_speed: filament_override(filament, "filament_retraction_speed")
@@ -352,6 +359,16 @@ impl Config {
             before_layer_gcode: l.str("before_layer_change_gcode").unwrap_or("").to_owned(),
             layer_gcode: l.str("layer_change_gcode").unwrap_or("").to_owned(),
             emit_m73: !l.flag("disable_m73", false),
+            klipper: l.str("gcode_flavor").is_some_and(|f| f == "klipper"),
+            machine_limits: l
+                .flag("emit_machine_limits_to_gcode", false)
+                .then(|| machine_limits(&l)),
+            pressure_advance: l
+                .flag("enable_pressure_advance", false)
+                .then(|| l.num("pressure_advance", 0.0))
+                .filter(|k| *k > 0.0),
+            filament_start_gcode: l.str("filament_start_gcode").unwrap_or("").to_owned(),
+            filament_end_gcode: l.str("filament_end_gcode").unwrap_or("").to_owned(),
         }
     }
 
@@ -380,6 +397,28 @@ impl Config {
         }
         speed.min(self.max_volumetric / Self::line_area(width, height))
     }
+}
+
+fn machine_limits(l: &Lookup<'_>) -> String {
+    let n = |k: &str| crate::gcode::trim(l.num(k, 0.0), 2);
+    format!(
+        "M201 X{} Y{} Z{} E{}\nM203 X{} Y{} Z{} E{}\nM204 P{} R{} T{}\nM205 X{} Y{} Z{} E{}\n",
+        n("machine_max_acceleration_x"),
+        n("machine_max_acceleration_y"),
+        n("machine_max_acceleration_z"),
+        n("machine_max_acceleration_e"),
+        n("machine_max_speed_x"),
+        n("machine_max_speed_y"),
+        n("machine_max_speed_z"),
+        n("machine_max_speed_e"),
+        n("machine_max_acceleration_extruding"),
+        n("machine_max_acceleration_retracting"),
+        n("machine_max_acceleration_travel"),
+        n("machine_max_jerk_x"),
+        n("machine_max_jerk_y"),
+        n("machine_max_jerk_z"),
+        n("machine_max_jerk_e"),
+    )
 }
 
 /// Orca bed type name → the filament key with its temperature.
