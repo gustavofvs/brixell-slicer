@@ -3,7 +3,7 @@
 //! infill.
 
 use crate::anchor;
-use crate::config::{Config, Pattern, Seam};
+use crate::config::{Config, IronWhere, Pattern, Seam};
 use crate::gapfill;
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
 use crate::infill;
@@ -41,6 +41,8 @@ pub enum Role {
     SupportInterface,
     /// Where a new colour primes after a filament change.
     PrimeTower,
+    /// A second, nearly dry pass that smooths a top surface.
+    Ironing,
 }
 
 impl Role {
@@ -62,6 +64,7 @@ impl Role {
             Self::Support => "Support",
             Self::SupportInterface => "Support interface",
             Self::PrimeTower => "Prime tower",
+            Self::Ironing => "Ironing",
         }
     }
 }
@@ -101,18 +104,19 @@ pub fn plan(
     slices: &[Shapes],
     supports: &[SupportLayer],
 ) -> Vec<LayerPaths> {
+    // Height of each object: its last layer is its topmost surface.
+    let mut heights: Vec<f64> = Vec::new();
+    for (layer, region) in layers.iter().zip(regions) {
+        for isl in &region.islands {
+            if heights.len() <= isl.object {
+                heights.resize(isl.object + 1, 0.0);
+            }
+            heights[isl.object] = heights[isl.object].max(layer.print_z);
+        }
+    }
     // Skirt and brim come from the first layer and print before it.
     let (brim, skirt) = match regions.first() {
         Some(first) => {
-            let mut heights: Vec<f64> = Vec::new();
-            for (layer, region) in layers.iter().zip(regions) {
-                for isl in &region.islands {
-                    if heights.len() <= isl.object {
-                        heights.resize(isl.object + 1, 0.0);
-                    }
-                    heights[isl.object] = heights[isl.object].max(layer.print_z);
-                }
-            }
             let brim = skirt::brim(cfg, first, &heights);
             let skirt = skirt::skirt(cfg, first, &brim);
             (brim, skirt)
@@ -132,7 +136,7 @@ pub fn plan(
             if index == 0 {
                 paths.extend(brim.iter().cloned());
             }
-            paths.extend(plan_layer(cfg, layer, index, region, below));
+            paths.extend(plan_layer(cfg, layer, index, region, below, &heights));
             if let Some(sup) = supports.get(index) {
                 let at = paths
                     .last()
@@ -161,6 +165,7 @@ fn plan_layer(
     index: usize,
     region: &LayerRegions,
     below: Option<&Shapes>,
+    heights: &[f64],
 ) -> Vec<Path> {
     let w = Widths::for_layer(cfg, index);
     let below = below.filter(|_| cfg.detect_overhangs).map(|shapes| Below {
@@ -188,7 +193,18 @@ fn plan_layer(
             .expect("islands left");
         let island = left.swap_remove(k);
         let first = paths.len();
-        island_paths(cfg, layer, index, island, w, below.as_ref(), &mut paths);
+        let topmost = heights
+            .get(island.object)
+            .is_some_and(|&h| layer.print_z >= h - 1e-6);
+        island_paths(
+            cfg,
+            layer,
+            index,
+            island,
+            (w, topmost),
+            below.as_ref(),
+            &mut paths,
+        );
         for p in &mut paths[first..] {
             p.object = island.object;
         }
@@ -204,7 +220,7 @@ fn island_paths(
     layer: &Layer,
     index: usize,
     island: &Island,
-    w: Widths,
+    (w, topmost): (Widths, bool),
     below: Option<&Below<'_>>,
     out: &mut Vec<Path>,
 ) {
@@ -389,6 +405,30 @@ fn island_paths(
         &solid_sets(w.top),
         st * 1.9,
     );
+
+    // Ironing goes last, over the finished surface.
+    if let Some(iron) = &cfg.ironing {
+        let area: Shapes = match iron.surfaces {
+            IronWhere::Top => island.top.clone(),
+            IronWhere::Topmost if topmost => island.top.clone(),
+            IronWhere::Topmost => Vec::new(),
+            IronWhere::Solid => geom::union(&island.top, &island.solid),
+        };
+        let inset = if iron.inset > 0.0 {
+            iron.inset
+        } else {
+            w.top / 2.0
+        };
+        let area = geom::offset(&area, -to_units(inset));
+        let angle = iron.angle.unwrap_or(solid_angle + 90.0);
+        fill(
+            &area,
+            Role::Ironing,
+            iron.spacing,
+            &[(angle, iron.spacing)],
+            iron.spacing * 1.9,
+        );
+    }
 }
 
 /// A point behind the island: seams gather at the back, lined up layer to layer.

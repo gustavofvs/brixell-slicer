@@ -113,6 +113,7 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
             | Role::Support
             | Role::SupportInterface
             | Role::PrimeTower => wall(cfg.first_layer_speed),
+            Role::Ironing => cfg.ironing.as_ref().map_or(cfg.top_speed, |i| i.speed),
             _ => cfg.first_layer_infill_speed,
         };
     }
@@ -128,6 +129,7 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
         Role::Skirt | Role::Brim => cfg.first_layer_speed,
         // Only without support settings, which never happens.
         Role::Support | Role::SupportInterface => cfg.sparse_speed,
+        Role::Ironing => cfg.ironing.as_ref().map_or(cfg.top_speed, |i| i.speed),
         Role::PrimeTower => cfg
             .prime_tower
             .as_ref()
@@ -144,7 +146,7 @@ fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
             Role::InnerWall => cfg.inner_wall_accel,
             Role::SparseInfill => cfg.sparse_accel,
             Role::SolidInfill | Role::BottomSurface => cfg.solid_accel,
-            Role::TopSurface => cfg.top_accel,
+            Role::TopSurface | Role::Ironing => cfg.top_accel,
             Role::Bridge | Role::InternalBridge => cfg.bridge_accel,
             Role::GapFill => cfg.solid_accel,
             Role::Skirt | Role::Brim => cfg.first_layer_accel,
@@ -311,7 +313,15 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             Role::InternalBridge => cfg.internal_bridge_flow,
             _ => 1.0,
         };
-        let e_per_mm = cfg.e_per_mm(path.width, h) * flow;
+        let e_per_mm = match (path.role, &cfg.ironing) {
+            // A thin film: the flow share of a layer-high strip one
+            // spacing wide.
+            (Role::Ironing, Some(iron)) => {
+                let r = cfg.filament_diameter / 2.0;
+                iron.flow * iron.spacing * h * cfg.flow_ratio / (std::f64::consts::PI * r * r)
+            }
+            _ => cfg.e_per_mm(path.width, h) * flow,
+        };
         let speed = cfg.limit_flow(speed_for(cfg, path, first), path.width, h);
         let accel = accel_for(cfg, path.role, first);
         for (i, &p) in path.points.iter().enumerate().skip(1) {
@@ -772,6 +782,7 @@ fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
         Role::SolidInfill | Role::BottomSurface | Role::Bridge | Role::InternalBridge => w.solid,
         Role::GapFill | Role::PrimeTower => w.inner,
         Role::TopSurface => w.top,
+        Role::Ironing => cfg.ironing.as_ref().map_or(w.top, |i| i.spacing),
         Role::Skirt | Role::Brim => w.outer,
         Role::Support | Role::SupportInterface => {
             if index == 0 {

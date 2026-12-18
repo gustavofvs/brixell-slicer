@@ -818,6 +818,25 @@ mod tests {
     }
 
     #[test]
+    fn irons_only_the_top_of_the_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.process
+            .insert("ironing_type".into(), Value::String("topmost".into()));
+        let (text, _) = BrixellEngine
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap();
+        let layers: Vec<&str> = text.split(";LAYER_CHANGE").skip(1).collect();
+        let ironed: Vec<usize> = layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.contains(";TYPE:Ironing"))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(ironed, vec![layers.len() - 1]);
+    }
+
+    #[test]
     fn stops_when_cancelled() {
         let dir = tempfile::tempdir().unwrap();
         let cancel = CancelToken::default();

@@ -95,6 +95,31 @@ pub struct PrimeTower {
     pub speed: f64,
 }
 
+/// Which surfaces get ironed: the nozzle passes again over them with a
+/// trickle of plastic to smooth them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IronWhere {
+    /// Every top surface.
+    Top,
+    /// Only the top of each part.
+    Topmost,
+    /// Every solid surface.
+    Solid,
+}
+
+#[derive(Debug, Clone)]
+pub struct Ironing {
+    pub surfaces: IronWhere,
+    /// Share of a normal line's plastic (0–1).
+    pub flow: f64,
+    pub spacing: f64,
+    pub speed: f64,
+    /// Kept away from the edges by this much; 0 means half a top line.
+    pub inset: f64,
+    /// Fixed direction, or `None` for across the top lines.
+    pub angle: Option<f64>,
+}
+
 /// Where wall loops start (`seam_position`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seam {
@@ -239,6 +264,7 @@ pub struct Config {
     // Several colours
     pub change_filament_gcode: String,
     pub prime_tower: Option<PrimeTower>,
+    pub ironing: Option<Ironing>,
     /// Purge between filaments, mm³, row = from, column = to.
     pub flush_volumes: Vec<f64>,
     pub flush_multiplier: f64,
@@ -646,6 +672,22 @@ impl Config {
                 brim_width: l.num("prime_tower_brim_width", 3.0).max(0.0),
                 speed: l.num("wipe_tower_max_purge_speed", 90.0).max(5.0),
             }),
+            ironing: {
+                let surfaces = match l.str("ironing_type").unwrap_or("no ironing") {
+                    "top" => Some(IronWhere::Top),
+                    "topmost" => Some(IronWhere::Topmost),
+                    "solid" => Some(IronWhere::Solid),
+                    _ => None,
+                };
+                surfaces.map(|surfaces| Ironing {
+                    surfaces,
+                    flow: (l.num("ironing_flow", 10.0) / 100.0).clamp(0.0, 1.0),
+                    spacing: l.num("ironing_spacing", 0.1).max(0.02),
+                    speed: l.num("ironing_speed", 20.0).max(1.0),
+                    inset: l.num("ironing_inset", 0.0).max(0.0),
+                    angle: Some(l.num("ironing_angle", -1.0)).filter(|a| *a >= 0.0),
+                })
+            },
             flush_volumes: l.list("flush_volumes_matrix"),
             flush_multiplier: l.num("flush_multiplier", 1.0).max(0.0),
         }
