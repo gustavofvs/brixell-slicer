@@ -218,7 +218,11 @@ impl FilamentInfo {
             density: p.get_f64("filament_density").unwrap_or(1.24),
             diameter_mm: p.get_f64("filament_diameter").unwrap_or(1.75),
             cost_per_kg: p.get_f64("filament_cost").unwrap_or(0.0),
-            nozzle_temp: p.get_f64("nozzle_temperature").unwrap_or(0.0),
+            // Anycubic keeps the value it prints with in the nozzle copy.
+            nozzle_temp: p
+                .get_f64("nozzle_temperature_HS")
+                .or_else(|| p.get_f64("nozzle_temperature"))
+                .unwrap_or(0.0),
             bed_temp: p.get_f64("hot_plate_temp").unwrap_or(0.0),
             user: p.user,
         }

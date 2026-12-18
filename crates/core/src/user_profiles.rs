@@ -198,7 +198,12 @@ pub fn read_fields(p: &Profile) -> Map<String, Value> {
                 (BED_WIDTH, _) => number(bed.as_ref()?.bed_size[0]),
                 (BED_DEPTH, _) => number(bed.as_ref()?.bed_size[1]),
                 (_, FieldKind::Number { .. } | FieldKind::Integer { .. }) => {
-                    number(p.get_f64(f.id)?)
+                    // Show what the slicer will use: the nozzle copy wins when the
+                    // vendor left the plain key different (215 there, 220 in `_HS`).
+                    let used = nozzle_variants(&p.values, f.id)
+                        .iter()
+                        .find_map(|k| p.get_f64(k));
+                    number(used.or_else(|| p.get_f64(f.id))?)
                 }
                 (_, FieldKind::Text { .. } | FieldKind::Choice { .. }) => {
                     Value::String(p.get_str(f.id)?.to_owned())
@@ -207,6 +212,22 @@ pub fn read_fields(p: &Profile) -> Map<String, Value> {
             Some((f.id.to_owned(), v))
         })
         .collect()
+}
+
+/// The per-nozzle copies of a key (`key_HS`, `key_BRASS`…), hardened steel first:
+/// that is the Kobra 4's nozzle.
+fn nozzle_variants(values: &Map<String, Value>, key: &str) -> Vec<String> {
+    let mut found: Vec<String> = values
+        .keys()
+        .filter(|k| {
+            k.strip_prefix(key)
+                .and_then(|rest| rest.strip_prefix('_'))
+                .is_some_and(|tag| !tag.is_empty() && tag.chars().all(|c| c.is_ascii_uppercase()))
+        })
+        .cloned()
+        .collect();
+    found.sort_by_key(|k| !k.ends_with("_HS"));
+    found
 }
 
 fn number(n: f64) -> Value {
@@ -230,17 +251,7 @@ pub fn apply_fields(
             key => {
                 // Anycubic profiles keep one copy per nozzle kind (`_BRASS`, `_HS`)
                 // and the slicer reads those: the user's value goes in all of them.
-                let variants: Vec<String> = values
-                    .keys()
-                    .filter(|k| {
-                        k.strip_prefix(key)
-                            .and_then(|rest| rest.strip_prefix('_'))
-                            .is_some_and(|tag| {
-                                !tag.is_empty() && tag.chars().all(|c| c.is_ascii_uppercase())
-                            })
-                    })
-                    .cloned()
-                    .collect();
+                let variants = nozzle_variants(values, key);
                 for v in variants {
                     set_keeping_shape(values, &v, text.clone());
                 }
@@ -424,7 +435,9 @@ mod tests {
             assert!(read.contains_key(f.id), "{} not read", f.id);
         }
         assert_eq!(machine[BED_WIDTH], json!(260.0));
-        assert_eq!(filament["nozzle_temperature"], json!(205.0));
+        // The slicer prints with the Kobra 4 nozzle copy (220), not the plain 205.
+        assert_eq!(filament["nozzle_temperature"], json!(220.0));
+        assert_eq!(filament["nozzle_temperature_initial_layer"], json!(220.0));
         assert_eq!(filament["filament_type"], json!("PLA"));
     }
 
