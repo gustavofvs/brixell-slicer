@@ -49,6 +49,7 @@ pub fn run() {
             commands::remove_model,
             commands::add_primitive,
             commands::duplicate_model,
+            commands::cut_model,
             commands::list_printers,
             commands::save_gcode,
             commands::find_slicers,

@@ -4,6 +4,7 @@
 //! Everything here is plain Rust with no GPU or UI dependency, so the slicer,
 //! the desktop app and the MCP server share the same code.
 
+mod cut;
 mod geometry;
 mod mesh;
 mod primitives;
@@ -12,6 +13,7 @@ mod threemf;
 
 use std::path::Path;
 
+pub use cut::{CutParts, cut_at_z};
 pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
 pub use primitives::Primitive;

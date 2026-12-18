@@ -107,6 +107,18 @@ pub fn duplicate_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo,
     lock(&state.workspace).duplicate(id)
 }
 
+/// Cuts a part in two at height `z`; see `Workspace::cut`.
+#[tauri::command]
+pub fn cut_model(
+    state: State<'_, AppState>,
+    id: u32,
+    matrix: [f32; 16],
+    z: f32,
+    flip_upper: bool,
+) -> Result<Vec<ModelInfo>, AppError> {
+    lock(&state.workspace).cut(id, &matrix, z, flip_upper)
+}
+
 #[tauri::command]
 pub fn list_printers(state: State<'_, AppState>) -> Vec<MachineInfo> {
     lock(&state.workspace).printers()

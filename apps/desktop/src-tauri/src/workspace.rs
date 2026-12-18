@@ -390,6 +390,53 @@ impl Workspace {
         Ok(self.insert(copy))
     }
 
+    /// Cuts a part where it sits on the plate (`matrix`, as the slicer gets
+    /// it) with a horizontal plane at height `z`. Returns the new parts, below
+    /// first, in plate coordinates; the original stays for undo. With
+    /// `flip_upper` the top part turns over so its cut face rests on the bed.
+    pub fn cut(
+        &mut self,
+        id: u32,
+        matrix: &[f32; 16],
+        z: f32,
+        flip_upper: bool,
+    ) -> Result<Vec<ModelInfo>, AppError> {
+        let model = self.model(id)?;
+        let placed = model.mesh.transformed(&from_three(matrix));
+        let parts = brixell_mesh::cut_at_z(&placed, z);
+        let (Some(below), Some(mut above)) = (parts.below, parts.above) else {
+            return Err(AppError::new("cutMissed", model.name.clone()));
+        };
+        if flip_upper {
+            // Half a turn around X: a rotation, so the surface keeps facing out.
+            above = above.transformed(&Transform {
+                m: [
+                    [1.0, 0.0, 0.0, 0.0],
+                    [0.0, -1.0, 0.0, 0.0],
+                    [0.0, 0.0, -1.0, 0.0],
+                ],
+            });
+        }
+        let stem = model
+            .name
+            .rsplit_once('.')
+            .map_or(model.name.as_str(), |(s, _)| s)
+            .to_owned();
+        let source = model.source.clone();
+        Ok([(below, "A"), (above, "B")]
+            .into_iter()
+            .map(|(mesh, part)| {
+                let report = mesh.report();
+                self.insert(Model {
+                    name: format!("{stem} ({part})"),
+                    source: source.clone(),
+                    mesh,
+                    report,
+                })
+            })
+            .collect())
+    }
+
     /// Printers the user can pick: machine profiles meant to be used directly.
     pub fn printers(&self) -> Vec<MachineInfo> {
         self.library
@@ -794,6 +841,31 @@ mod tests {
             &42u32.to_le_bytes()
         );
         assert_eq!(&bytes[bytes.len() - 4..], &0.5f32.to_le_bytes());
+    }
+
+    #[test]
+    fn cuts_a_placed_part_in_two() {
+        let mut ws = Workspace::new(library());
+        let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+        // Lifted 5 mm: the cut at z = 15 is 10 mm up the cube.
+        let parts = ws
+            .cut(cube.id, &translate(0.0, 0.0, 5.0), 15.0, true)
+            .unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].name, "Cubo (A)");
+        for p in &parts {
+            assert!(p.report.is_watertight);
+            assert!(
+                (p.report.volume_mm3 - 4000.0).abs() < 0.1,
+                "{}",
+                p.report.volume_mm3
+            );
+        }
+        assert!(ws.model(cube.id).is_ok(), "the original stays for undo");
+        assert!(
+            ws.cut(cube.id, &translate(0.0, 0.0, 0.0), 50.0, false)
+                .is_err()
+        );
     }
 
     #[test]
