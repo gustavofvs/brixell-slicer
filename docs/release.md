@@ -33,3 +33,7 @@ depois troque o `pubkey` no `tauri.conf.json` pelo conteúdo de `~/.tauri/brixel
    - os arquivos `.sig` e o `latest.json` do updater.
 5. Baixe, teste no Mac (e no Windows, se tiver) e publique o rascunho no GitHub.
    Só depois de publicado o updater dos apps instalados enxerga a versão nova.
+
+## Versão de teste
+
+Para gerar instaladores de teste sem mudar a versão, crie a tag `v<versão>-test.N` (ex.: `v0.1.0-test.1`) e envie com `git push origin <tag>`. O workflow publica na hora como **pré-lançamento**, com o aviso "versão de teste". O updater do app ignora pré-lançamentos, então ninguém recebe a versão de teste como atualização.

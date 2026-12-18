@@ -46,10 +46,14 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml."
-            exit 1
-          fi
+          # Test builds: v<version>-test.N goes out as a pre-release of that same version.
+          case "$GITHUB_REF_NAME" in
+            "v$version" | "v$version"-test.*) ;;
+            *)
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml."
+              exit 1
+              ;;
+          esac
 
       - name: Check the updater signing key
         env:
@@ -90,9 +94,12 @@ jobs:
           tauriScript: pnpm tauri
           args: ${{ matrix.args }}
           tagName: ${{ github.ref_name }}
-          releaseName: "v__VERSION__"
+          releaseName: ${{ contains(github.ref_name, '-test.') && format('{0} (versão de teste)', github.ref_name) || 'v__VERSION__' }}
           releaseBody: |
+            ${{ contains(github.ref_name, '-test.') && 'Versão de teste: pode ter erros. Não é a versão final.' || '' }}
+
             Como instalar: https://github.com/${{ github.repository }}/blob/main/docs/instalar.md
-          releaseDraft: true
-          prerelease: false
+          # A test build is published straight away as a pre-release; a real one waits as a draft.
+          releaseDraft: ${{ !contains(github.ref_name, '-test.') }}
+          prerelease: ${{ contains(github.ref_name, '-test.') }}
           uploadUpdaterJson: true
