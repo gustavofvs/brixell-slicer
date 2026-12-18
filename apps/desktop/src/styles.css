@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Neutral surfaces with a single accent, light and dark,
+ * system fonts only (the app must look right offline on macOS and Windows).
+ */
+@theme {
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+
+  --color-surface: oklch(0.985 0.002 250);
+  --color-surface-raised: oklch(1 0 0);
+  --color-surface-sunken: oklch(0.94 0.004 250);
+  --color-border: oklch(0.9 0.005 250);
+  --color-fg: oklch(0.22 0.01 250);
+  --color-muted: oklch(0.5 0.012 250);
+  --color-accent: oklch(0.62 0.17 45);
+  --color-accent-fg: oklch(0.99 0 0);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-surface: oklch(0.18 0.006 250);
+    --color-surface-raised: oklch(0.22 0.007 250);
+    --color-surface-sunken: oklch(0.15 0.006 250);
+    --color-border: oklch(0.3 0.008 250);
+    --color-fg: oklch(0.95 0.004 250);
+    --color-muted: oklch(0.7 0.01 250);
+    --color-accent: oklch(0.72 0.16 50);
+    --color-accent-fg: oklch(0.18 0.01 50);
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-surface);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    /* Desktop app: no rubber-band scroll, no text selection on chrome by accident. */
+    overscroll-behavior: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-border bg-surface-raised p-5;
+  }
+
+  .card-title {
+    @apply mb-3 text-sm font-medium text-muted;
+  }
+
+  .btn {
+    @apply inline-flex h-8 items-center rounded-md border border-border bg-surface-raised px-3 text-sm font-medium
+      transition-[background-color,transform] duration-150 ease-out
+      hover:bg-surface-sunken active:scale-[0.97]
+      disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply border-transparent bg-accent text-accent-fg hover:bg-accent/90;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
