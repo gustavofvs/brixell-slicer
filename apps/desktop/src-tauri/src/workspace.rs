@@ -508,6 +508,37 @@ impl Workspace {
         Ok(self.insert(copy))
     }
 
+    /// Splits a part into its loose pieces where it sits on the plate
+    /// (`matrix`, as the slicer gets it). Pieces come in plate coordinates,
+    /// biggest first, named "{name} 1", "{name} 2"…; the original stays for undo.
+    pub fn split(&mut self, id: u32, matrix: &[f32; 16]) -> Result<Vec<ModelInfo>, AppError> {
+        let model = self.model(id)?;
+        let placed = model.mesh.transformed(&from_three(matrix));
+        let parts = brixell_mesh::split_parts(&placed);
+        if parts.len() < 2 {
+            return Err(AppError::new("splitOnePiece", model.name.clone()));
+        }
+        let stem = model
+            .name
+            .rsplit_once('.')
+            .map_or(model.name.as_str(), |(s, _)| s)
+            .to_owned();
+        let source = model.source.clone();
+        Ok(parts
+            .into_iter()
+            .enumerate()
+            .map(|(i, mesh)| {
+                let report = mesh.report();
+                self.insert(Model {
+                    name: format!("{stem} {}", i + 1),
+                    source: source.clone(),
+                    mesh,
+                    report,
+                })
+            })
+            .collect())
+    }
+
     /// Cuts a part where it sits on the plate (`matrix`, as the slicer gets
     /// it) with a horizontal plane at height `z`. Returns the new parts, below
     /// first, in plate coordinates; the original stays for undo. With
@@ -1136,6 +1167,38 @@ mod tests {
             "filament temperature not used"
         );
         assert!(out.summary.print_seconds > 0);
+    }
+
+    #[test]
+    fn splits_loose_pieces_into_parts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dois.stl");
+        let mut both = brixell_mesh::Primitive::Cube.mesh(10.0);
+        let far = both.transformed(&Transform {
+            m: [
+                [1.0, 0.0, 0.0, 30.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ],
+        });
+        both.append(&far);
+        brixell_mesh::write_stl(&both, std::fs::File::create(&path).unwrap()).unwrap();
+        let mut ws = Workspace::new(library());
+        let id = ws.open(&path).unwrap()[0].id;
+        let parts = ws.split(id, &translate(100.0, 100.0, 0.0)).unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].name, "dois 1");
+        assert!(parts.iter().all(|p| p.report.is_watertight));
+        // The cube is centred on x = 0, so in plate coordinates it starts at 95.
+        assert!((parts[0].report.bounds.min.x - 95.0).abs() < 1e-3);
+
+        let single = ws.open(&write_cube(dir.path(), "um.stl", 10.0)).unwrap()[0].id;
+        assert_eq!(
+            ws.split(single, &translate(0.0, 0.0, 0.0))
+                .unwrap_err()
+                .code,
+            "splitOnePiece"
+        );
     }
 
     #[test]

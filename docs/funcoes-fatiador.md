@@ -56,7 +56,7 @@ Atualizado em 2026-12-18.
 | Centralizar | O B A | ✅ |
 | Espelhar | O B A | ✅ |
 | Cortar (C), com conectores | O B A | 🟡 (corte horizontal com tampa e virar a parte de cima; faltam conectores e corte inclinado) |
-| Dividir em objetos / em partes | O B A | ⬜ |
+| Dividir em objetos / em partes | O B A | 🟡 (dividir em objetos pronto, cavidades ficam na peça; em partes falta) |
 | Booleano (unir, subtrair, interseção) | O B | ⬜ |
 | Texto 3D em relevo (T) | O B | ⬜ |
 | Medir (U) | O B | ⬜ |

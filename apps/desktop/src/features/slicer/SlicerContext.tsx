@@ -45,6 +45,9 @@ export function setSlicerPath(path: string | null) {
   else localStorage.removeItem(SLICER_PATH_KEY);
 }
 
+/** Where a part sits on the plate, as the Rust side takes it. */
+const placedMatrix = (o: PlateObject) => placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray();
+
 const MODEL_FILTER = [{ name: "STL, 3MF, OBJ", extensions: ["stl", "3mf", "obj", "STL", "3MF", "OBJ"] }];
 
 export interface Actions {
@@ -58,6 +61,8 @@ export interface Actions {
   clearPlate: () => void;
   /** Cuts a part at `height` mm above the bed; with `flipUpper` the top lands on its cut face. */
   cut: (id: number, height: number, flipUpper: boolean) => Promise<void>;
+  /** Splits a part into its loose pieces, each where it was. Returns how many. */
+  split: (id: number) => Promise<number>;
   /** Empty plate and no file: the next save asks where. Undo brings the old plate back. */
   newProject: () => void;
   slice: () => Promise<void>;
@@ -198,12 +203,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
   }, []);
 
-  const cut = useCallback(async (id: number, height: number, flipUpper: boolean) => {
+  /** Puts new parts (in plate coordinates) in place of a part. Only the first `stay` keep their spot. */
+  const replaceWithParts = useCallback(async (object: PlateObject, models: ModelInfo[], stay: number) => {
     const s = stateRef.current;
-    const object = s.objects.find((o) => o.id === id);
-    if (!object || !s.setup) return;
-    const matrix = placementMatrix(orientMatrix(object.report, object.placement), object.placement, object.footprint).toArray();
-    const models = await api.cutModel(id, matrix, height, flipUpper);
+    if (!s.setup) return;
+    const id = object.id;
     const taken = s.objects
       .filter((o) => o.id !== id)
       .map((o) => ({
@@ -219,13 +223,34 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
       const { min, max } = model.report.bounds;
-      // The part below stays where it was; the top one moves to a free spot beside it.
-      const spot = i === 0 ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, s.setup.machine.bedSize);
+      const spot = i < stay ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, s.setup.machine.bedSize);
       taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
       parts.push({ ...model, filament: object.filament, placement: { ...base, ...spot }, footprint: fp, addedAt: performance.now() });
     }
     dispatch({ type: "cutDone", id, parts });
   }, []);
+
+  const cut = useCallback(
+    async (id: number, height: number, flipUpper: boolean) => {
+      const object = stateRef.current.objects.find((o) => o.id === id);
+      if (!object) return;
+      const models = await api.cutModel(id, placedMatrix(object), height, flipUpper);
+      // The part below stays where it was; the top one moves to a free spot beside it.
+      await replaceWithParts(object, models, 1);
+    },
+    [replaceWithParts],
+  );
+
+  const split = useCallback(
+    async (id: number) => {
+      const object = stateRef.current.objects.find((o) => o.id === id);
+      if (!object) return 0;
+      const models = await api.splitModel(id, placedMatrix(object));
+      await replaceWithParts(object, models, models.length);
+      return models.length;
+    },
+    [replaceWithParts],
+  );
 
   const [projectPath, setProjectPath] = useState<string | null>(null);
   // choosePrinter is defined further down; loading a project reaches it through this.
@@ -628,6 +653,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       remove,
       clearPlate,
       cut,
+      split,
       newProject,
       slice,
       sliceAll,
@@ -657,6 +683,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       remove,
       clearPlate,
       cut,
+      split,
       newProject,
       slice,
       sliceAll,

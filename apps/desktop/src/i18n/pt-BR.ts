@@ -165,6 +165,13 @@ export const ptBR = {
     done: (name: string) => `${name} cortada em duas partes`,
     failed: "Não foi possível cortar",
   },
+  split: {
+    run: "Dividir em peças",
+    hint: "Separa as partes soltas que vieram num arquivo só",
+    done: (name: string, n: number) => `${name} dividida em ${n} peças`,
+    onePiece: "Essa peça já é uma só: não há partes soltas para separar.",
+    failed: "Não foi possível dividir",
+  },
   profiles: {
     title: "Perfis",
     description: "Copie um perfil, mude o que precisar e salve com o seu nome. Os perfis do fabricante nunca são alterados.",

@@ -1,4 +1,4 @@
-import { Crosshair, FlipHorizontal2, Link, RotateCcw, Unlink } from "lucide-react";
+import { Crosshair, FlipHorizontal2, Link, RotateCcw, Shapes, Unlink } from "lucide-react";
 import { useState } from "react";
 import { motion } from "motion/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
@@ -13,6 +13,7 @@ import { useSlicer } from "../SlicerContext";
 import type { PlateObject } from "../state";
 import type { MeshReport } from "../types";
 import { NumberField } from "./NumberField";
+import { splitWithToast } from "./splitWithToast";
 
 const AXES = ["X", "Y", "Z"] as const;
 
@@ -102,7 +103,16 @@ export function TransformPanel({ object }: { object: PlateObject }) {
           </Group>
 
           <Group title={t.object.scale}>
-            <NumberField label={t.object.scale} unit="%" digits={1} min={1} max={2000} value={p.scale * 100} onCommit={(v) => set({ scale: v / 100 })} hideLabel />
+            <NumberField
+              label={t.object.scale}
+              unit="%"
+              digits={1}
+              min={1}
+              max={2000}
+              value={p.scale * 100}
+              onCommit={(v) => set({ scale: v / 100 })}
+              hideLabel
+            />
             <div className="flex items-end gap-1.5">
               <div className="grid flex-1 grid-cols-3 gap-1.5">
                 {AXES.map((axis, i) => (
@@ -127,7 +137,14 @@ export function TransformPanel({ object }: { object: PlateObject }) {
                 {t.object.mirror}
               </span>
               {AXES.map((axis, i) => (
-                <Button key={axis} variant={axes[i]! < 0 ? "secondary" : "outline"} size="xs" aria-label={t.object.mirrorAxis(axis)} aria-pressed={axes[i]! < 0} onClick={() => mirror(i)}>
+                <Button
+                  key={axis}
+                  variant={axes[i]! < 0 ? "secondary" : "outline"}
+                  size="xs"
+                  aria-label={t.object.mirrorAxis(axis)}
+                  aria-pressed={axes[i]! < 0}
+                  onClick={() => mirror(i)}
+                >
                   {axis}
                 </Button>
               ))}
@@ -162,6 +179,12 @@ export function TransformPanel({ object }: { object: PlateObject }) {
           </Group>
 
           <MeshHealth report={object.report} />
+          <Hint label={t.split.hint}>
+            <Button variant="outline" size="sm" className="self-start" onClick={() => void splitWithToast(object, actions.split)}>
+              <Shapes />
+              {t.split.run}
+            </Button>
+          </Hint>
         </div>
       </ScrollArea>
     </motion.aside>

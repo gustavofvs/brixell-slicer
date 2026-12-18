@@ -34,6 +34,7 @@ import {
   type LucideIcon,
   SlidersHorizontal,
   Minus,
+  Shapes,
   Plus,
 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -46,6 +47,7 @@ import { modKeyLabel } from "@/lib/platform";
 import { useTheme } from "@/lib/theme";
 import { allSlices } from "../state";
 import { useSlicer } from "../SlicerContext";
+import { splitWithToast } from "./splitWithToast";
 import { saveWithToast } from "./saveWithToast";
 import { PRIMITIVES } from "../types";
 import { useShell } from "./ShellContext";
@@ -92,6 +94,7 @@ function useActions(): LauncherAction[] {
   const ready = state.setup !== null;
   const has = state.objects.length > 0;
   const any = state.selection.length > 0;
+  const selected = state.objects.find((o) => o.id === state.selectedId);
   const plateCount = state.plates.length;
   const anySliced = allSlices(state).some((sl) => sl.status === "done" && !sl.stale);
   const plateIndex = state.plate;
@@ -236,6 +239,15 @@ function useActions(): LauncherAction[] {
         keys: `${mod}D`,
         disabled: !any,
         run: () => void actions.duplicateMany(),
+      },
+      {
+        id: "split",
+        group: "plate",
+        label: t.split.run,
+        icon: Shapes,
+        keywords: ["dividir", "separar", "partes", "objetos", "soltas"],
+        disabled: !selected,
+        run: () => selected && void splitWithToast(selected, actions.split),
       },
       {
         id: "instance:add",

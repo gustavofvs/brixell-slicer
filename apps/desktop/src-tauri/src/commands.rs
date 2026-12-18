@@ -157,6 +157,15 @@ pub fn cut_model(
 }
 
 #[tauri::command]
+pub fn split_model(
+    state: State<'_, AppState>,
+    id: u32,
+    matrix: [f32; 16],
+) -> Result<Vec<ModelInfo>, AppError> {
+    lock(&state.workspace).split(id, &matrix)
+}
+
+#[tauri::command]
 pub fn list_printers(state: State<'_, AppState>) -> Vec<MachineInfo> {
     lock(&state.workspace).printers()
 }
