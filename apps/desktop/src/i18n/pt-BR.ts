@@ -227,11 +227,6 @@ export const ptBR = {
       close_fan_the_first_x_layers: { label: "Sem ventoinha nas primeiras camadas", help: "Deixa as primeiras camadas mais quentes para grudar melhor." },
     } as Record<string, { label: string; help: string }>,
   },
-  splash: {
-    tagline: "Fatiador 3D · Motor de produção",
-    footer: "Brixell Slicer · macOS e Windows",
-    layer: "CAMADA",
-  },
   plates: {
     label: "Placas do projeto",
     add: "Nova placa",

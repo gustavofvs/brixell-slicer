@@ -160,6 +160,8 @@
   --shadow-pop: var(--shadow-pop);
 
   --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
   --animate-blink: blink 5s infinite;
   --animate-bob: bob 3.2s ease-in-out infinite;
@@ -271,6 +273,26 @@
 @utility drag-region {
   app-region: drag;
   -webkit-app-region: drag;
+}
+
+@keyframes splash-trace {
+  0% {
+    stroke-dashoffset: 1.02;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.splash-trace-path {
+  stroke-dasharray: 1.02;
+  stroke-dashoffset: 1.02;
+  animation: splash-trace var(--trace-duration, 900ms) var(--ease-in-out) var(--trace-delay, 0ms) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

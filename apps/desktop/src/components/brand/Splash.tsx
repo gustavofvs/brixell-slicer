@@ -1,55 +1,58 @@
-import "@fontsource-variable/geist/wght.css";
-import "@fontsource-variable/geist-mono/wght.css";
 import { animate, motion, useMotionTemplate, useMotionValue, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
-import { t } from "@/i18n/pt-BR";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { MARK_PIECES, MARK_VIEWBOX } from "./markPaths";
 
-/** Brand navy from the identity board (#011627). */
-const NAVY = "#011627";
-const INK = "#eaf1f8";
-/** The nozzle light: the app's primary blue, brightened for the dark backdrop. */
-const GLOW = "#6ea0ff";
-const EASE = [0.2, 0.8, 0.2, 1] as const;
-const DISPLAY = '"Geist Variable", var(--font-sans)';
-const MONO = '"Geist Mono Variable", var(--font-mono)';
+const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const EASE_IN_OUT = [0.77, 0, 0.175, 1] as const;
 
-/** Seconds of each stage. */
-const DRAW = 1.15;
-const PRINT_AT = 0.85;
-const PRINT = 1.05;
-const SHINE_AT = 1.95;
-const WORD_AT = 1.65;
-const EXPAND_AT = 2.9;
-const EXPAND = 0.75;
-
-/** Mark bounds in its 512 grid: the "print" fills from the bed (bottom) up. */
 const BED_Y = 480;
 const TOP_Y = 32;
 
-/** Side edges of the four layer bricks (y in the mark's 512 grid). */
-const LAYERS = [
-  { y: 172, label: "04" },
-  { y: 257, label: "03" },
-  { y: 343, label: "02" },
-  { y: 429, label: "01" },
-];
+const FILL_AT_S = 0.82;
+const FILL_DURATION_S = 0.8;
+const SHINE_AT_S = 1.5;
+const SHINE_DURATION_S = 0.65;
+const EXPAND_AT_MS = 2220;
+const EXPAND_DURATION_S = 0.7;
+const EXPAND_DELAY_S = 0.06;
+
+const REDUCED_HOLD_MS = 450;
+const REDUCED_EXIT_S = 0.22;
+
+const TRACE_TIMING: Record<string, { delayMs: number; durationMs: number }> = {
+  front: { delayMs: 0, durationMs: 920 },
+  top: { delayMs: 60, durationMs: 620 },
+  "upper-tab": { delayMs: 150, durationMs: 560 },
+  "lower-tab": { delayMs: 210, durationMs: 560 },
+  "front-brick": { delayMs: 265, durationMs: 420 },
+  "brick-4": { delayMs: 310, durationMs: 400 },
+  "brick-3": { delayMs: 350, durationMs: 380 },
+  "brick-2": { delayMs: 385, durationMs: 360 },
+  "brick-1": { delayMs: 410, durationMs: 340 },
+};
 
 /**
- * Opening of the app, after the identity board. The mark is traced in thin
- * glowing lines like a toolpath, then printed from the bed up behind a
- * nozzle-light scan line, catches a shine while the name types in letter by
- * letter, and finally rushes toward the viewer as a hole opens onto the app.
- * Any key or click skips it; with reduced motion it only fades.
+ * Opening splash overlay over the app's default background: traces the Brixell
+ * mark outline smoothly, fills it from the bottom up with a rising glow band,
+ * sweeps an upward brilliance across the filled mark, and expands open into the
+ * workspace. Any key or click skips it; reduced motion fades gently.
  */
 export function Splash({ onDone }: { onDone: () => void }) {
-  const reduced = useReducedMotion();
+  const reduced = Boolean(useReducedMotion());
   const [leaving, setLeaving] = useState(false);
+  const doneRef = useRef(false);
   const hole = useMotionValue(0);
-  const mask = useMotionTemplate`radial-gradient(circle at 50% 44%, transparent ${hole}vmax, #000 calc(${hole}vmax + 0.6vmax))`;
+  const mask = useMotionTemplate`radial-gradient(circle at 50% 50%, transparent ${hole}vmax, #000 calc(${hole}vmax + 2vmax))`;
+
+  const finish = useCallback(() => {
+    if (!doneRef.current) {
+      doneRef.current = true;
+      onDone();
+    }
+  }, [onDone]);
 
   useEffect(() => {
-    const timer = setTimeout(() => setLeaving(true), (reduced ? 0.7 : EXPAND_AT) * 1000);
+    const timer = setTimeout(() => setLeaving(true), reduced ? REDUCED_HOLD_MS : EXPAND_AT_MS);
     const skip = () => setLeaving(true);
     window.addEventListener("keydown", skip);
     window.addEventListener("pointerdown", skip);
@@ -63,221 +66,177 @@ export function Splash({ onDone }: { onDone: () => void }) {
   useEffect(() => {
     if (!leaving) return;
     if (reduced) {
-      const timer = setTimeout(onDone, 250);
+      const timer = setTimeout(finish, REDUCED_EXIT_S * 1000);
       return () => clearTimeout(timer);
     }
-    const run = animate(hole, 130, { duration: EXPAND, delay: 0.08, ease: [0.7, 0, 0.3, 1], onComplete: onDone });
-    return () => run.stop();
-  }, [leaving, reduced, hole, onDone]);
-
-  const at = (s: number) => (reduced ? 0 : s);
+    const controls = animate(hole, 135, {
+      duration: EXPAND_DURATION_S,
+      delay: EXPAND_DELAY_S,
+      ease: EASE_IN_OUT,
+      onComplete: finish,
+    });
+    const timer = setTimeout(finish, (EXPAND_DURATION_S + EXPAND_DELAY_S + 0.08) * 1000);
+    return () => {
+      controls.stop();
+      clearTimeout(timer);
+    };
+  }, [leaving, reduced, hole, finish]);
 
   return (
     <motion.div
       role="presentation"
       aria-hidden="true"
-      className="fixed inset-0 z-[100] flex cursor-default flex-col items-center justify-center overflow-hidden select-none"
-      style={{ background: NAVY, maskImage: reduced || !leaving ? undefined : mask, WebkitMaskImage: reduced || !leaving ? undefined : mask }}
+      className="fixed inset-0 z-[100] flex cursor-default items-center justify-center overflow-hidden bg-background text-foreground select-none"
+      style={{
+        maskImage: reduced || !leaving ? undefined : mask,
+        WebkitMaskImage: reduced || !leaving ? undefined : mask,
+      }}
+      initial={{ opacity: 1 }}
       animate={reduced && leaving ? { opacity: 0 } : { opacity: 1 }}
-      transition={{ duration: 0.25 }}
+      transition={{ duration: REDUCED_EXIT_S, ease: EASE_OUT }}
     >
-      <Backdrop at={at} />
-
       <motion.div
-        className="relative flex flex-col items-center"
-        animate={leaving && !reduced ? { scale: 2.4, opacity: 0, filter: "blur(10px)" } : { scale: 1, opacity: 1, filter: "blur(0px)" }}
-        transition={{ duration: EXPAND, ease: [0.7, 0, 0.3, 1] }}
+        className="flex items-center justify-center"
+        initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+        animate={
+          leaving
+            ? reduced
+              ? { opacity: 0 }
+              : { scale: 2.6, opacity: 0, filter: "blur(8px)" }
+            : { opacity: 1, scale: 1, filter: "blur(0px)" }
+        }
+        transition={{
+          duration: leaving ? (reduced ? REDUCED_EXIT_S : 0.65) : 0.35,
+          ease: leaving && !reduced ? EASE_IN_OUT : EASE_OUT,
+        }}
       >
-        <svg viewBox={MARK_VIEWBOX} overflow="visible" className="size-[min(36vh,260px)]">
+        <svg viewBox={MARK_VIEWBOX} className="size-[min(30vh,200px)]" fill="none">
           <defs>
-            <filter id="splash-glow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="5" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <linearGradient id="splash-shine" x1="0" y1="0" x2="1" y2="0.4">
-              <stop offset="0" stopColor="#fff" stopOpacity="0" />
-              <stop offset="0.5" stopColor="#fff" stopOpacity="0.95" />
-              <stop offset="1" stopColor="#fff" stopOpacity="0" />
-            </linearGradient>
             <clipPath id="splash-mark">
-              {MARK_PIECES.map((p) => (
-                <path key={p.id} d={p.d} fillRule="evenodd" />
+              {MARK_PIECES.map((piece) => (
+                <path key={piece.id} d={piece.d} fillRule="evenodd" />
               ))}
             </clipPath>
-            {/* What has been "printed" so far: grows from the bed up. */}
-            <clipPath id="splash-printed">
+            <clipPath id="splash-fill-clip">
               <motion.rect
-                x={-40}
-                width={600}
-                initial={{ y: reduced ? TOP_Y : BED_Y, height: reduced ? BED_Y - TOP_Y : 0 }}
-                animate={{ y: TOP_Y, height: BED_Y - TOP_Y }}
-                transition={{ delay: at(PRINT_AT), duration: at(PRINT), ease: [0.45, 0, 0.25, 1] }}
-              />
-            </clipPath>
-          </defs>
-
-          {/* Soft halo that swells once the print is done. */}
-          {!reduced && (
-            <motion.ellipse
-              cx={256}
-              cy={270}
-              rx={230}
-              ry={230}
-              fill={GLOW}
-              filter="url(#splash-glow)"
-              initial={{ opacity: 0, scale: 0.6 }}
-              animate={{ opacity: [0, 0.16, 0.07], scale: [0.6, 1.05, 1] }}
-              transition={{ delay: SHINE_AT - 0.15, duration: 1.1, ease: EASE }}
-              style={{ transformOrigin: "256px 270px", filter: "blur(40px)" }}
-            />
-          )}
-
-          {/* Layer labels by the bricks, like the construction sheet. */}
-          {LAYERS.map(({ y, label }, i) => (
-            <motion.g
-              key={label}
-              initial={{ opacity: 0, x: 14 }}
-              animate={{ opacity: 0.5, x: 0 }}
-              transition={{ delay: at(0.3 + (3 - i) * 0.1), duration: 0.45, ease: EASE }}
-            >
-              <line x1={-10} x2={58} y1={y} y2={y} stroke={INK} strokeWidth={1} strokeDasharray="2 5" vectorEffect="non-scaling-stroke" />
-              <text x={-20} y={y + 4} textAnchor="end" fill={INK} fontSize={13} fontFamily={MONO} fontWeight={500} letterSpacing={2.5}>
-                {`${t.splash.layer} ${label}`}
-              </text>
-            </motion.g>
-          ))}
-
-          {/* 1. Toolpath: thin glowing outlines trace every piece. */}
-          <g filter={reduced ? undefined : "url(#splash-glow)"}>
-            {MARK_PIECES.map((p, i) => (
-              <motion.path
-                key={p.id}
-                d={p.d}
-                fill="none"
-                stroke={GLOW}
-                strokeWidth={1.3}
-                vectorEffect="non-scaling-stroke"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                initial={{ pathLength: reduced ? 1 : 0, opacity: reduced ? 0 : 1 }}
-                animate={{ pathLength: 1, opacity: [1, 1, 0] }}
+                x={-20}
+                width={552}
+                initial={{
+                  y: reduced ? TOP_Y - 4 : BED_Y + 4,
+                  height: reduced ? BED_Y - TOP_Y + 8 : 0,
+                }}
+                animate={{ y: TOP_Y - 4, height: BED_Y - TOP_Y + 8 }}
                 transition={{
-                  pathLength: { delay: at(i * 0.06), duration: at(DRAW - i * 0.04), ease: [0.6, 0, 0.3, 1] },
-                  opacity: { delay: at(PRINT_AT + PRINT - 0.2), duration: at(0.5), times: [0, 0.2, 1] },
+                  delay: reduced ? 0 : FILL_AT_S,
+                  duration: reduced ? 0 : FILL_DURATION_S,
+                  ease: EASE_IN_OUT,
                 }}
               />
-            ))}
-          </g>
+            </clipPath>
+            <linearGradient id="splash-rise-glow" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
+              <stop offset="0.22" stopColor="#ffffff" stopOpacity="0.92" />
+              <stop offset="0.52" stopColor="var(--primary)" stopOpacity="0.55" />
+              <stop offset="1" stopColor="var(--primary)" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="splash-shine-up" x1="0.2" y1="1" x2="0.8" y2="0">
+              <stop offset="0" stopColor="var(--primary)" stopOpacity="0" />
+              <stop offset="0.32" stopColor="var(--primary)" stopOpacity="0.48" />
+              <stop offset="0.5" stopColor="#ffffff" stopOpacity="0.9" />
+              <stop offset="0.68" stopColor="var(--primary)" stopOpacity="0.48" />
+              <stop offset="1" stopColor="var(--primary)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
 
-          {/* 2. Print: the solid mark rises from the bed. */}
-          <g clipPath="url(#splash-printed)">
-            {MARK_PIECES.map((p) => (
-              <path key={p.id} d={p.d} fillRule="evenodd" fill={INK} />
+          {!reduced &&
+            MARK_PIECES.map((piece) => (
+              <path
+                key={`anchor-${piece.id}`}
+                d={piece.d}
+                stroke="currentColor"
+                strokeWidth={1.25}
+                vectorEffect="non-scaling-stroke"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={0.07}
+              />
             ))}
-          </g>
 
-          {/* The nozzle line riding the top of the print. */}
           {!reduced && (
             <motion.g
-              initial={{ y: BED_Y, opacity: 0 }}
-              animate={{ y: TOP_Y, opacity: [0, 1, 1, 0] }}
-              transition={{
-                y: { delay: PRINT_AT, duration: PRINT, ease: [0.45, 0, 0.25, 1] },
-                opacity: { delay: PRINT_AT, duration: PRINT + 0.15, times: [0, 0.08, 0.85, 1] },
-              }}
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 0 }}
+              transition={{ delay: 1.42, duration: 0.3, ease: EASE_OUT }}
             >
-              <line x1={40} x2={472} y1={0} y2={0} stroke={GLOW} strokeWidth={2} vectorEffect="non-scaling-stroke" filter="url(#splash-glow)" />
-              <line x1={40} x2={472} y1={0} y2={0} stroke="#fff" strokeWidth={0.8} vectorEffect="non-scaling-stroke" />
+              {MARK_PIECES.map((piece) => {
+                const timing = TRACE_TIMING[piece.id] ?? { delayMs: 0, durationMs: 900 };
+                const traceStyle = {
+                  ["--trace-delay" as string]: `${timing.delayMs}ms`,
+                  ["--trace-duration" as string]: `${timing.durationMs}ms`,
+                } as CSSProperties;
+
+                return (
+                  <path
+                    key={piece.id}
+                    d={piece.d}
+                    pathLength={1}
+                    stroke="currentColor"
+                    strokeWidth={1.75}
+                    vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="splash-trace-path"
+                    style={traceStyle}
+                  />
+                );
+              })}
             </motion.g>
           )}
 
-          {/* 3. Shine across the finished mark. */}
+          <g clipPath="url(#splash-fill-clip)">
+            {MARK_PIECES.map((piece) => (
+              <path key={`fill-${piece.id}`} d={piece.d} fill="currentColor" fillRule="evenodd" />
+            ))}
+          </g>
+
           {!reduced && (
             <g clipPath="url(#splash-mark)">
               <motion.rect
-                y={0}
-                width={150}
-                height={512}
-                fill="url(#splash-shine)"
-                initial={{ x: -240 }}
-                animate={{ x: 600 }}
-                transition={{ delay: SHINE_AT, duration: 0.8, ease: [0.4, 0, 0.2, 1] }}
-                style={{ mixBlendMode: "soft-light" }}
+                x={0}
+                width={512}
+                height={76}
+                fill="url(#splash-rise-glow)"
+                initial={{ y: BED_Y - 12, opacity: 0 }}
+                animate={{ y: TOP_Y - 22, opacity: [0, 1, 1, 0] }}
+                transition={{
+                  y: { delay: FILL_AT_S, duration: FILL_DURATION_S, ease: EASE_IN_OUT },
+                  opacity: {
+                    delay: FILL_AT_S,
+                    duration: FILL_DURATION_S,
+                    times: [0, 0.14, 0.84, 1],
+                  },
+                }}
+              />
+              <motion.rect
+                x={-40}
+                width={592}
+                height={190}
+                fill="url(#splash-shine-up)"
+                initial={{ y: 540, opacity: 0 }}
+                animate={{ y: -230, opacity: [0, 1, 1, 0] }}
+                transition={{
+                  y: { delay: SHINE_AT_S, duration: SHINE_DURATION_S, ease: EASE_OUT },
+                  opacity: {
+                    delay: SHINE_AT_S,
+                    duration: SHINE_DURATION_S,
+                    times: [0, 0.15, 0.85, 1],
+                  },
+                }}
               />
             </g>
           )}
         </svg>
-
-        <Wordmark at={at} />
       </motion.div>
-    </motion.div>
-  );
-}
-
-/** "Brixell" typed in letter by letter, then the tagline. */
-function Wordmark({ at }: { at: (s: number) => number }) {
-  return (
-    <div className="mt-8 flex flex-col items-center gap-3">
-      <span
-        className="flex text-[clamp(2.6rem,7.4vh,4rem)] leading-none"
-        style={{ fontFamily: DISPLAY, fontWeight: 720, letterSpacing: "-0.055em", color: INK, fontFeatureSettings: '"ss01", "cv11"' }}
-      >
-        {"Brixell".split("").map((ch, i) => (
-          <motion.span
-            key={i}
-            className="inline-block"
-            initial={{ opacity: 0, y: "0.35em", filter: "blur(8px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            transition={{ delay: at(WORD_AT + i * 0.045), duration: at(0.55), ease: EASE }}
-          >
-            {ch}
-          </motion.span>
-        ))}
-      </span>
-      <motion.span
-        className="text-[11px] uppercase"
-        style={{ fontFamily: MONO, fontWeight: 450, color: INK }}
-        initial={{ opacity: 0, letterSpacing: "0.5em" }}
-        animate={{ opacity: 0.58, letterSpacing: "0.26em" }}
-        transition={{ delay: at(WORD_AT + 0.35), duration: at(0.8), ease: EASE }}
-      >
-        {t.splash.tagline}
-      </motion.span>
-    </div>
-  );
-}
-
-/** Isometric build-plate grid, corner marks and footer, as on the dark identity sheet. */
-function Backdrop({ at }: { at: (s: number) => number }) {
-  const corner = "absolute size-5 opacity-35";
-  const cross = (
-    <svg viewBox="0 0 20 20" className="size-full" fill="none" stroke={INK} strokeWidth={1}>
-      <path d="M10 0v20M0 10h20" />
-    </svg>
-  );
-  return (
-    <motion.div className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: at(0.7) }}>
-      <motion.div
-        className="absolute inset-0"
-        initial={{ opacity: 0, scale: 1.08 }}
-        animate={{ opacity: 0.07, scale: 1 }}
-        transition={{ duration: at(1.6), ease: EASE }}
-        style={{
-          backgroundImage: `repeating-linear-gradient(30deg, ${INK} 0 1px, transparent 1px 44px), repeating-linear-gradient(150deg, ${INK} 0 1px, transparent 1px 44px)`,
-          maskImage: "radial-gradient(ellipse 58% 52% at 50% 44%, #000 15%, transparent 72%)",
-          WebkitMaskImage: "radial-gradient(ellipse 58% 52% at 50% 44%, #000 15%, transparent 72%)",
-        }}
-      />
-      <span className={`${corner} top-6 left-6`}>{cross}</span>
-      <span className={`${corner} top-6 right-6`}>{cross}</span>
-      <span className={`${corner} bottom-6 left-6`}>{cross}</span>
-      <span className={`${corner} right-6 bottom-6`}>{cross}</span>
-      <span className="absolute bottom-7 left-14 text-[10px] uppercase" style={{ fontFamily: MONO, letterSpacing: "0.2em", color: INK, opacity: 0.4 }}>
-        {t.splash.footer}
-      </span>
     </motion.div>
   );
 }
