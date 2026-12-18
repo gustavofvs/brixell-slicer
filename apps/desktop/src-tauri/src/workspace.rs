@@ -282,6 +282,38 @@ impl Workspace {
         })
     }
 
+    /// Exports the parts as they sit on the plate: one merged STL, or a plain
+    /// 3MF (no Brixell settings) when the path ends in `.3mf`.
+    pub fn export_plate(&self, path: &Path, objects: &[ProjectObject]) -> Result<(), AppError> {
+        if objects.is_empty() {
+            return Err(AppError::new("emptyPlate", "nothing to export"));
+        }
+        let is_3mf = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("3mf"));
+        let file = std::fs::File::create(path).map_err(|e| AppError::new("saveFailed", e))?;
+        let out = std::io::BufWriter::new(file);
+        let result = if is_3mf {
+            let mut items = Vec::with_capacity(objects.len());
+            for o in objects {
+                let model = self.model(o.id)?;
+                items.push(WriteItem {
+                    name: &model.name,
+                    mesh: &model.mesh,
+                    transform: from_three(&o.matrix),
+                });
+            }
+            brixell_mesh::write_3mf(out, &items, &[])
+        } else {
+            let mut merged = Mesh::default();
+            for o in objects {
+                merged.append(&self.model(o.id)?.mesh.transformed(&from_three(&o.matrix)));
+            }
+            brixell_mesh::write_stl(&merged, out)
+        };
+        result.map_err(|e| AppError::new("saveFailed", e))
+    }
+
     /// Opens a project saved by Brixell. `Ok(None)` when the 3MF has no Brixell
     /// settings, so the caller can open it as plain models instead.
     pub fn open_project(&mut self, path: &Path) -> Result<Option<OpenedProject>, AppError> {
@@ -795,6 +827,25 @@ mod tests {
         )
         .unwrap();
         assert!(ws.open_project(&plain).unwrap().is_none());
+
+        // Exporting as STL merges the parts where they sit.
+        let stl = dir.path().join("plate.stl");
+        ws.export_plate(
+            &stl,
+            &[ProjectObject {
+                id: cube.id,
+                matrix: translate(100.0, 0.0, 0.0),
+            }],
+        )
+        .unwrap();
+        let loaded = brixell_mesh::load(&stl).unwrap();
+        let b = loaded[0].mesh.bounds().unwrap();
+        assert!(
+            (b.center().x - 100.0 - ws.model(cube.id).unwrap().mesh.bounds().unwrap().center().x)
+                .abs()
+                < 1e-3
+        );
+        assert!(ws.export_plate(&stl, &[]).is_err());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Box, BoxSelect, Boxes, Copy, Eraser, FilePlus2, FolderOpen, House, Layers, Layers2, LayoutGrid, Maximize, Monitor, Moon, MousePointer2, Move, Printer, Redo2, Rotate3d, Save, SaveAll, Scaling, Settings, Square, SquareArrowDown, Sun, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, Box, BoxSelect, Boxes, Copy, Eraser, FileOutput, FilePlus2, FolderOpen, House, Layers, Layers2, LayoutGrid, Maximize, Monitor, Moon, MousePointer2, Move, Printer, Redo2, Rotate3d, Save, SaveAll, Scaling, Settings, Square, SquareArrowDown, Sun, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useMemo, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -78,6 +78,15 @@ function useActions(): LauncherAction[] {
         keywords: ["3mf", "guardar", "projeto"],
         disabled: !has,
         run: () => void saveWithToast(actions.saveProject),
+      },
+      {
+        id: "exportPlate",
+        group: "file",
+        label: t.launcher.exportPlate,
+        icon: FileOutput,
+        keywords: ["stl", "3mf", "exportar", "malha"],
+        disabled: !has,
+        run: () => void saveWithToast(actions.exportPlate, t.launcher.plateExported),
       },
       {
         id: "saveProjectAs",

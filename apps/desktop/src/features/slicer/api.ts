@@ -11,6 +11,7 @@ export const api = {
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
   saveGcode: (dest: string) => invoke<void>("save_gcode", { dest }),
   saveProject: (path: string, objects: { id: number; matrix: number[] }[], app: ProjectFile) => invoke<void>("save_project", { path, objects, app }),
+  exportPlate: (path: string, objects: { id: number; matrix: number[] }[]) => invoke<void>("export_plate", { path, objects }),
   /** null when the 3MF has no Brixell settings (open it as models instead). */
   openProject: (path: string) => invoke<{ app: ProjectFile; models: ModelInfo[] } | null>("open_project", { path }),
   findSlicers: (customPath?: string | null) => invoke<SlicerInstall[]>("find_slicers", { customPath }),

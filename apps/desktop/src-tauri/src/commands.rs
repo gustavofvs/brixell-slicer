@@ -135,6 +135,15 @@ pub async fn save_project(
     lock(&state.workspace).save_project(Path::new(&path), &objects, app)
 }
 
+#[tauri::command]
+pub async fn export_plate(
+    state: State<'_, AppState>,
+    path: String,
+    objects: Vec<ProjectObject>,
+) -> Result<(), AppError> {
+    lock(&state.workspace).export_plate(Path::new(&path), &objects)
+}
+
 /// `None` when the file is a plain 3MF without Brixell settings.
 #[tauri::command]
 pub async fn open_project(

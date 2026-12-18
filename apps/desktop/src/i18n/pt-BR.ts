@@ -255,6 +255,8 @@ export const ptBR = {
     saveProject: "Salvar projeto",
     saveProjectAs: "Salvar projeto como…",
     projectSaved: "Projeto salvo",
+    exportPlate: "Exportar placa como STL ou 3MF",
+    plateExported: "Placa exportada",
     projectSaveFailed: "Não deu para salvar o projeto",
     newProject: "Novo projeto",
     addShape: (name: string) => `Adicionar ${name.toLowerCase()}`,

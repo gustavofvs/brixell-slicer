@@ -58,6 +58,7 @@ pub fn run() {
             commands::get_gcode_lines,
             commands::save_project,
             commands::open_project,
+            commands::export_plate,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"));

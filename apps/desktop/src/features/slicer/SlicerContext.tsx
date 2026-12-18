@@ -55,6 +55,8 @@ export interface Actions {
   removeSelected: () => void;
   /** Saves the plate and settings as a .3mf project; asks where when `as` or never saved. */
   saveProject: (as?: boolean) => Promise<boolean>;
+  /** Exports the parts where they sit, as one STL or a plain 3MF. */
+  exportPlate: () => Promise<boolean>;
 }
 
 interface ContextValue {
@@ -203,6 +205,26 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     },
     [projectPath],
   );
+
+  const exportPlate = useCallback(async () => {
+    const s = stateRef.current;
+    if (s.objects.length === 0) return false;
+    const first = s.objects[0]?.name.replace(/\.(stl|3mf)$/i, "") ?? "placa";
+    const path = await save({
+      defaultPath: `${first}-placa.stl`,
+      filters: [
+        { name: "STL", extensions: ["stl"] },
+        { name: "3MF", extensions: ["3mf"] },
+      ],
+    });
+    if (!path) return false;
+    const objects = s.objects.map((o) => ({
+      id: o.id,
+      matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
+    }));
+    await api.exportPlate(path, objects);
+    return true;
+  }, []);
 
   const openFiles = useCallback(
     async (paths?: string[]) => {
@@ -411,6 +433,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       duplicateMany,
       removeSelected,
       saveProject,
+      exportPlate,
     }),
     [
       openFiles,
@@ -432,6 +455,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       duplicateMany,
       removeSelected,
       saveProject,
+      exportPlate,
     ],
   );
 
