@@ -10,12 +10,14 @@ interface Props {
   /** Moves drawn in the top layer, or null for the whole layer. */
   moves: number | null;
   colorBy: "feature" | "filament";
+  /** Line types ("f3") and slots ("t1") left out of the drawing. */
+  hidden: ReadonlySet<string>;
   slotColors: string[];
   nozzleColor: string;
 }
 
 /** All layers in one line buffer; the slider only changes how much is drawn. */
-export function Toolpaths({ layers, upTo, moves, colorBy, slotColors, nozzleColor }: Props) {
+export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, nozzleColor }: Props) {
   const { geometry, ends } = useMemo(() => {
     const total = layers.reduce((n, l) => n + l.features.length, 0);
     const positions = new Float32Array(total * 6);
@@ -27,7 +29,11 @@ export function Toolpaths({ layers, upTo, moves, colorBy, slotColors, nozzleColo
     for (const layer of layers) {
       for (let i = 0; i < layer.features.length; i++, s++) {
         const o = s * 6;
-        positions.set([layer.segments[i * 4]!, layer.segments[i * 4 + 1]!, layer.z, layer.segments[i * 4 + 2]!, layer.segments[i * 4 + 3]!, layer.z], o);
+        const x1 = layer.segments[i * 4]!;
+        const y1 = layer.segments[i * 4 + 1]!;
+        // A hidden segment collapses to a point, so the draw counts stay the same.
+        const off = hidden.size > 0 && (hidden.has(`f${layer.features[i]}`) || hidden.has(`t${layer.tools[i]}`));
+        positions.set(off ? [x1, y1, layer.z, x1, y1, layer.z] : [x1, y1, layer.z, layer.segments[i * 4 + 2]!, layer.segments[i * 4 + 3]!, layer.z], o);
         const c = colorBy === "feature" ? (featureRgb[layer.features[i]!] ?? featureRgb[15]!) : (slotRgb[layer.tools[i]!] ?? slotRgb[0] ?? featureRgb[15]!);
         colors.set([c.r, c.g, c.b, c.r, c.g, c.b], o);
       }
@@ -37,7 +43,7 @@ export function Toolpaths({ layers, upTo, moves, colorBy, slotColors, nozzleColo
     g.setAttribute("position", new BufferAttribute(positions, 3));
     g.setAttribute("color", new BufferAttribute(colors, 3));
     return { geometry: g, ends };
-  }, [layers, colorBy, slotColors]);
+  }, [layers, colorBy, hidden, slotColors]);
 
   const top = Math.min(upTo, ends.length - 1);
   const layer = layers[top];

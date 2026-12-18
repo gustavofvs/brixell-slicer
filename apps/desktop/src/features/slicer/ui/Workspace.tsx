@@ -94,6 +94,7 @@ export function Workspace() {
                       upTo: preview.upTo,
                       moves: preview.moves,
                       colorBy: preview.colorBy,
+                      hidden: preview.hidden,
                     }
                   : null
               }
@@ -121,6 +122,8 @@ export function Workspace() {
               onMoves={preview.setMoves}
               colorBy={preview.colorBy}
               onColorBy={preview.setColorBy}
+              hidden={preview.hidden}
+              onToggle={preview.toggle}
               result={result}
             />
           )}
@@ -237,6 +240,14 @@ function usePreview(result: SliceResult | null) {
     setMoves(null);
   };
   const [colorBy, setColorBy] = useState<"feature" | "filament">("feature");
+  // Line types ("f3") and ACE slots ("t1") hidden in the preview.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) =>
+    setHidden((h) => {
+      const next = new Set(h);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
 
   useEffect(() => {
     if (!result || loaded?.for === result) return;
@@ -265,5 +276,7 @@ function usePreview(result: SliceResult | null) {
     setMoves,
     colorBy,
     setColorBy,
+    hidden,
+    toggle,
   };
 }

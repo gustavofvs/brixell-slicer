@@ -111,7 +111,7 @@ Os que faltam entram aba por aba, cada um com o texto do que faz, quando mexer e
 | Ver o G-code do movimento atual | O B A | ✅ |
 | Cores por tipo de linha e por filamento | O B A | ✅ |
 | Cores por altura, largura, velocidade, ventilação, temperatura, fluxo | O B A | ⬜ |
-| Esconder/mostrar cada tipo de linha | O B A | ⬜ |
+| Esconder/mostrar cada tipo de linha | O B A | ✅ (e cada filamento) |
 | Simular a impressão (bico andando) | O B | 🟡 (bico segue a barra; falta o botão de tocar) |
 | Tempo, filamento, camadas | O B A | ✅ |
 | Custo real por peça | Brixell | ✅ |

@@ -1,4 +1,4 @@
-import { ChevronDown, FileCode2 } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, FileCode2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -20,11 +20,13 @@ interface Props {
   onMoves: (moves: number | null) => void;
   colorBy: "feature" | "filament";
   onColorBy: (by: "feature" | "filament") => void;
+  hidden: ReadonlySet<string>;
+  onToggle: (key: string) => void;
   result: SliceResult;
 }
 
 /** Legend with the totals (top right) and the layer slider (right edge), as in Anycubic Slicer Next. */
-export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, onColorBy, result }: Props) {
+export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, onColorBy, hidden, onToggle, result }: Props) {
   const { state } = useSlicer();
   const total = layers.length;
   const current = Math.min(upTo, total - 1);
@@ -66,21 +68,19 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
             </Tabs>
           </div>
           <ScrollArea className="flex-1">
-            <ul className="flex flex-col px-3 py-2 text-sm">
+            <ul className="flex flex-col px-1.5 py-1.5 text-sm" aria-label={t.preview.legendHint}>
               {colorBy === "feature"
                 ? FEATURES.map((f, i) =>
                     present.has(i) && f !== "travel" ? (
-                      <li key={f} className="flex h-6 items-center gap-2">
+                      <LegendItem key={f} id={`f${i}`} hidden={hidden} onToggle={onToggle} label={t.preview.features[f] ?? f}>
                         <span aria-hidden="true" className="size-2.5 rounded-sm" style={{ background: FEATURE_COLORS[f] }} />
-                        {t.preview.features[f] ?? f}
-                      </li>
+                      </LegendItem>
                     ) : null,
                   )
                 : [...tools].sort().map((tool) => (
-                    <li key={tool} className="flex h-6 items-center gap-2">
+                    <LegendItem key={tool} id={`t${tool}`} hidden={hidden} onToggle={onToggle} label={t.sidebar.slot(tool + 1)}>
                       <span aria-hidden="true" className="size-2.5 rounded-full ring-1 ring-border-strong" style={{ background: slotColors[tool] }} />
-                      {t.sidebar.slot(tool + 1)}
-                    </li>
+                    </LegendItem>
                   ))}
             </ul>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border px-3 py-3">
@@ -259,4 +259,35 @@ function usePreviewKeys({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [current, total, move, layerMoves, onUpTo, onMoves]);
+}
+
+/** A legend line that hides or shows its lines in the 3D view when clicked. */
+function LegendItem({
+  id,
+  label,
+  hidden,
+  onToggle,
+  children,
+}: {
+  id: string;
+  label: string;
+  hidden: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+  children: React.ReactNode;
+}) {
+  const off = hidden.has(id);
+  return (
+    <li>
+      <button
+        type="button"
+        aria-pressed={!off}
+        onClick={() => onToggle(id)}
+        className="group flex h-7 w-full items-center gap-2 rounded-lg px-1.5 text-left transition-colors duration-100 outline-none hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring aria-[pressed=false]:text-muted-foreground"
+      >
+        <span className="flex group-aria-[pressed=false]:opacity-35">{children}</span>
+        <span className="flex-1 group-aria-[pressed=false]:line-through">{label}</span>
+        {off ? <EyeOff aria-hidden="true" className="size-3.5" /> : <Eye aria-hidden="true" className="size-3.5 opacity-0 group-hover:opacity-60" />}
+      </button>
+    </li>
+  );
 }

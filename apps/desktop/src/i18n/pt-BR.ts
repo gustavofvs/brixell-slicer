@@ -186,6 +186,7 @@ export const ptBR = {
     loading: "Lendo as camadas…",
     summary: "Resumo",
     layerSlider: "Camada",
+    legendHint: "Clique num item para esconder ou mostrar essas linhas",
     moves: "Movimentos da camada",
     move: (n: number, total: number) => `${n} / ${total}`,
     wholeLayer: "Camada inteira",
