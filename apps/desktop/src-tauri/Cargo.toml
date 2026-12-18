@@ -1,0 +1,28 @@
+[package]
+name = "brixell-desktop"
+description = "Desktop app: slicer, local agent and MCP server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+# The `_lib` suffix avoids a name clash with the binary on Windows.
+name = "brixell_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+brixell-core = { workspace = true }
+serde = { workspace = true }
+tauri = { workspace = true }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-process = { workspace = true }
+tauri-plugin-updater = { workspace = true }
+
+[lints]
+workspace = true
