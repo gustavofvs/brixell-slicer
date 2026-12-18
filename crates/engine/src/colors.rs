@@ -124,7 +124,7 @@ struct TowerShape {
 }
 
 /// Lines farther apart than this in the light (sparse) part of the tower.
-const SPARSE_PITCH: f64 = 6.0;
+const SPARSE_PITCH: f64 = 9.0;
 /// The tower is never thinner than this, so it stands up on its own.
 const MIN_DEPTH: f64 = 10.0;
 
