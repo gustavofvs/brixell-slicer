@@ -49,6 +49,10 @@ A mais nova fica embaixo. Para mudar uma decisão, escreva uma nova que substitu
 - **Decisão:** as operações de polígonos do motor Brixell (união, diferença, interseção e offset das paredes) usam a biblioteca `i_overlay`, em Rust puro, com coordenadas inteiras em micrômetros.
 - **Por quê:** é rápida, não precisa de compilador C++ no Mac nem no Windows e dá o mesmo resultado em qualquer computador. O Orca usa o Clipper (C++) para o mesmo papel. O resto do motor (corte das camadas, preenchimento, ordem, tempo, G-code) é código nosso.
 
+## D11 — Hub de modelos 3D com `brixell-catalog`, token no `keyring` e proxy em Rust (2026-12-18)
+- **Decisão:** toda a comunicação com a API REST do Thingiverse (`App Token` somente leitura), cache em disco, fila de download em streaming, parser de configurações e biblioteca local-first vivem na crate `crates/catalog`. O token fica no cofre do sistema (`keyring`, com fallback de ambiente `THINGIVERSE_APP_TOKEN`) e todas as miniaturas e arquivos trafegam do Rust para a UI via IPC binário/arquivo local.
+- **Por quê:** preserva a CSP estrita da janela Tauri (`img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost`), impede vazamento do token para o front-end, funciona offline com cache e desacopla o provedor de modelos da UI e do motor de geometria.
+
 ## Pendências
 - **P1 — Repositório público?** O app instalado não consegue baixar atualizações de releases de um repositório privado. Opções: deixar o repositório público (o código já é AGPL) ou hospedar as releases em outro lugar. Decidir antes da primeira versão para outras pessoas.
 - **P2 — Nuvem (Supabase, login, schema):** parte do bloco 0 adiada enquanto não usamos serviços externos.
