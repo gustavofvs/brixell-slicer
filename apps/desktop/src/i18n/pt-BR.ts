@@ -181,6 +181,13 @@ export const ptBR = {
     byFilament: "Filamento",
     loading: "Lendo as camadas…",
     summary: "Resumo",
+    layerSlider: "Camada",
+    moves: "Movimentos da camada",
+    move: (n: number, total: number) => `${n} / ${total}`,
+    wholeLayer: "Camada inteira",
+    gcode: "G-code",
+    gcodeHint: "Linhas do movimento atual. Use ← → para andar pelos movimentos e ↑ ↓ para trocar de camada.",
+    gcodeLoading: "Lendo o G-code…",
     features: {
       outerWall: "Parede externa",
       innerWall: "Parede interna",

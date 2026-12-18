@@ -19,7 +19,7 @@ Atualizado em 2026-12-18.
 | Várias placas no mesmo projeto | O B A | ⬜ |
 | Assistente na tela (Brix) | Brixell | ✅ |
 | Barra de título própria, sem cara de site | Brixell | ✅ |
-| Tema claro e escuro | O B A | 🟡 (escuro pronto; claro segue o sistema, falta revisar) |
+| Tema claro e escuro | O B A | ✅ (claro, escuro ou sistema, salvo) |
 | Desfazer / refazer (Ctrl+Z / Ctrl+Y) | O B A | ⬜ |
 | Copiar / colar peças | O B A | ⬜ |
 | Selecionar várias peças (Shift, caixa) | O B A | ⬜ |
@@ -107,11 +107,12 @@ Os que faltam entram aba por aba, cada um com o texto do que faz, quando mexer e
 | Função | Origem | Situação |
 |---|---|---|
 | Camadas com barra vertical | O B A | ✅ |
-| Barra horizontal para andar dentro da camada | O B A | ⬜ |
+| Barra horizontal para andar dentro da camada | O B A | ✅ (bico no ponto atual; ← → e ↑ ↓ no teclado) |
+| Ver o G-code do movimento atual | O B A | ✅ |
 | Cores por tipo de linha e por filamento | O B A | ✅ |
 | Cores por altura, largura, velocidade, ventilação, temperatura, fluxo | O B A | ⬜ |
 | Esconder/mostrar cada tipo de linha | O B A | ⬜ |
-| Simular a impressão (bico andando) | O B | ⬜ |
+| Simular a impressão (bico andando) | O B | 🟡 (bico segue a barra; falta o botão de tocar) |
 | Tempo, filamento, camadas | O B A | ✅ |
 | Custo real por peça | Brixell | ✅ |
 | Tempo por tipo de linha e por camada | O B A | ⬜ |

@@ -7,7 +7,9 @@ describe("binary decoding", () => {
     const v = new DataView(buf);
     v.setUint32(0, 3, true);
     v.setUint32(4, 1, true);
-    [0, 0, 0, 10, 0, 0, 0, 10, 0].forEach((f, i) => v.setFloat32(8 + i * 4, f, true));
+    [0, 0, 0, 10, 0, 0, 0, 10, 0].forEach((f, i) =>
+      v.setFloat32(8 + i * 4, f, true),
+    );
     [0, 1, 2].forEach((n, i) => v.setUint32(8 + 36 + i * 4, n, true));
     const mesh = decodeMesh(buf);
     expect(Array.from(mesh.positions)).toEqual([0, 0, 0, 10, 0, 0, 0, 10, 0]);
@@ -21,8 +23,8 @@ describe("binary decoding", () => {
   });
 
   it("decodes padded tool path layers", () => {
-    // Two layers with one segment each, 4 + (8 + 16 + 2 + pad 2) * 2 bytes.
-    const buf = new ArrayBuffer(4 + 28 * 2);
+    // Two layers with one segment each, 4 + (8 + 16 + 2 + pad 2 + line 4) * 2 bytes.
+    const buf = new ArrayBuffer(4 + 32 * 2);
     const v = new DataView(buf);
     v.setUint32(0, 2, true);
     let at = 4;
@@ -32,7 +34,8 @@ describe("binary decoding", () => {
       [1, 2, 3, 4].forEach((f, i) => v.setFloat32(at + 8 + i * 4, f, true));
       v.setUint8(at + 24, 5);
       v.setUint8(at + 25, 1);
-      at += 28;
+      v.setUint32(at + 28, z > 0.3 ? 99 : 12, true);
+      at += 32;
     }
     const layers = decodeToolpaths(buf);
     expect(layers).toHaveLength(2);
@@ -40,10 +43,14 @@ describe("binary decoding", () => {
     expect(Array.from(layers[0]!.segments)).toEqual([1, 2, 3, 4]);
     expect(layers[0]!.features[0]).toBe(5);
     expect(layers[0]!.tools[0]).toBe(1);
+    expect(layers[1]!.lines[0]).toBe(99);
   });
 
   it("normalizes errors", () => {
-    expect(asAppError({ code: "outsideBed", detail: "cubo" })).toEqual({ code: "outsideBed", detail: "cubo" });
+    expect(asAppError({ code: "outsideBed", detail: "cubo" })).toEqual({
+      code: "outsideBed",
+      detail: "cubo",
+    });
     expect(asAppError("boom").code).toBe("unknown");
   });
 });

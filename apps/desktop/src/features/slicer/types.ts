@@ -179,6 +179,8 @@ export interface LayerPaths {
   segments: Float32Array;
   features: Uint8Array;
   tools: Uint8Array;
+  /** G-code line (from 1) of each segment. */
+  lines: Uint32Array;
 }
 
 export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus"] as const;

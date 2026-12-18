@@ -26,7 +26,7 @@ interface Props {
   onSelect: (id: number | null) => void;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
-  preview: { layers: LayerPaths[]; upTo: number; colorBy: "feature" | "filament" } | null;
+  preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: "feature" | "filament" } | null;
   slicingSince: number | null;
   view: ViewRequest;
   /** View cube faces in the order +X, -X, +Y, -Y, +Z, -Z. */
@@ -85,7 +85,7 @@ export function Viewport(props: Props) {
       <directionalLight position={[-w, d * 1.5, 260]} intensity={0.5} />
       <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} />
       {preview ? (
-        <Toolpaths layers={preview.layers} upTo={preview.upTo} colorBy={preview.colorBy} slotColors={slotColors} />
+        <Toolpaths layers={preview.layers} upTo={preview.upTo} moves={preview.moves} colorBy={preview.colorBy} slotColors={slotColors} nozzleColor={scene.accent} />
       ) : (
         <>
           {objects.map((o) => (
