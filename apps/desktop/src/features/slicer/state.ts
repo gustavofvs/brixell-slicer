@@ -8,6 +8,8 @@ export interface PlateObject extends ModelInfo {
   footprint: Footprint;
   /** When it arrived on the plate (performance.now), for the drop-in animation. */
   addedAt: number;
+  /** The part this one is a copy of (instances share it), if any. */
+  instanceOf?: number;
 }
 
 export interface AceSlot {

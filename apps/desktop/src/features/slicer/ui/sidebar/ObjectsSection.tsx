@@ -11,6 +11,8 @@ export function ObjectsSection() {
   const { state, dispatch, actions } = useSlicer();
   const bed = state.setup?.machine.bedSize ?? [0, 0];
   const maxHeight = state.setup?.machine.maxHeight ?? 0;
+  const group = (o: { id: number; instanceOf?: number }) => o.instanceOf ?? o.id;
+  const copies = (o: { id: number; instanceOf?: number }) => state.objects.filter((x) => group(x) === group(o)).length;
 
   return (
     <Section
@@ -43,8 +45,17 @@ export function ObjectsSection() {
                     onClick={(e) => dispatch({ type: "select", id: o.id, additive: e.shiftKey || e.metaKey || e.ctrlKey })}
                     className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left outline-none transition-colors duration-100 hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary/12 aria-pressed:text-foreground"
                   >
-                    <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full ring-1 ring-border-strong" style={{ background: state.slots[o.filament - 1]?.color }} />
+                    <span
+                      aria-hidden="true"
+                      className="size-2.5 shrink-0 rounded-full ring-1 ring-border-strong"
+                      style={{ background: state.slots[o.filament - 1]?.color }}
+                    />
                     <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                    {copies(o) > 1 && (
+                      <span aria-label={t.toolbar.instances(copies(o))} className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                        ×{copies(o)}
+                      </span>
+                    )}
                     {(problem || meshIssue) && (
                       <span
                         role="img"

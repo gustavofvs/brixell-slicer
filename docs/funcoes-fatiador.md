@@ -51,7 +51,7 @@ Atualizado em 2026-12-18.
 | Organizar (A) | O B A | ✅ (sem girar; falta girar para caber) |
 | Orientação automática | O B A | ✅ (lado plano maior; falta pesar balanços) |
 | Formas prontas (cubo, cilindro, esfera, cone, rosca) | O B A | ✅ |
-| Duplicar (Ctrl+D) e instâncias (+/−) | O B A | 🟡 (duplicar pronto; instâncias faltam) |
+| Duplicar (Ctrl+D) e instâncias (+/−) | O B A | ✅ (cópias mantêm giro, tamanho e filamento) |
 | Excluir, limpar mesa | O B A | ✅ |
 | Centralizar | O B A | ✅ |
 | Espelhar | O B A | ✅ |

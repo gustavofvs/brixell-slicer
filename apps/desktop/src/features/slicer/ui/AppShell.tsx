@@ -134,6 +134,11 @@ export function AppShell() {
       } else if (mod && key === "d" && any) {
         e.preventDefault();
         void actions.duplicateMany();
+      } else if (!mod && (e.key === "+" || e.key === "=") && any) {
+        // Orca's instance keys: + adds a copy, − takes the newest away.
+        void actions.duplicateMany();
+      } else if (!mod && e.key === "-" && any) {
+        actions.removeInstance();
       } else if (!mod && !e.altKey && TOOL_KEYS[key]) {
         dispatch({ type: "setTool", tool: TOOL_KEYS[key] });
       } else if (!mod && key === "a") {

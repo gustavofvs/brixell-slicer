@@ -33,6 +33,8 @@ import {
   Wand2,
   type LucideIcon,
   SlidersHorizontal,
+  Minus,
+  Plus,
 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useMemo, useState } from "react";
@@ -234,6 +236,26 @@ function useActions(): LauncherAction[] {
         keys: `${mod}D`,
         disabled: !any,
         run: () => void actions.duplicateMany(),
+      },
+      {
+        id: "instance:add",
+        group: "plate",
+        label: t.toolbar.addInstance,
+        icon: Plus,
+        keys: "+",
+        keywords: ["instância", "cópia", "mais"],
+        disabled: !any,
+        run: () => void actions.duplicateMany(),
+      },
+      {
+        id: "instance:remove",
+        group: "plate",
+        label: t.toolbar.removeInstance,
+        icon: Minus,
+        keys: "−",
+        keywords: ["instância", "cópia", "menos"],
+        disabled: !any,
+        run: actions.removeInstance,
       },
       {
         id: "remove",

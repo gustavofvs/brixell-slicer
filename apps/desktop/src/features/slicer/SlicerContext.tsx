@@ -76,6 +76,8 @@ export interface Actions {
   redo: () => void;
   /** Copies every selected part (or the given ones). */
   duplicateMany: (ids?: number[]) => Promise<void>;
+  /** Takes away one copy of the selected part (the "−" of instances). */
+  removeInstance: () => void;
   removeSelected: () => void;
   /** Saves the plate and settings as a .3mf project; asks where when `as` or never saved. */
   saveProject: (as?: boolean) => Promise<boolean>;
@@ -405,15 +407,48 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     dispatch({ type: "placeMany", places });
   }, []);
 
-  const duplicate = useCallback(
-    async (id: number) => {
-      const object = stateRef.current.objects.find((o) => o.id === id);
-      if (!object) return;
-      const copy = await api.duplicateModel(id);
-      await addModels([copy], object.filament);
-    },
-    [addModels],
-  );
+  /** A copy keeps the part's turn, size and filament and lands in a free spot (an instance, as Orca calls it). */
+  const duplicate = useCallback(async (id: number) => {
+    const s = stateRef.current;
+    const object = s.objects.find((o) => o.id === id);
+    if (!object || !s.setup) return;
+    const copy = await api.duplicateModel(id);
+    const mesh = meshCache.get(id) ?? (await api.mesh(copy.id));
+    meshCache.set(copy.id, mesh);
+    const taken = stateRef.current.objects.map((o) => ({
+      minX: o.placement.x + o.footprint.minX,
+      maxX: o.placement.x + o.footprint.maxX,
+      minY: o.placement.y + o.footprint.minY,
+      maxY: o.placement.y + o.footprint.maxY,
+    }));
+    const spot = findFreeSpot(object.footprint, taken, s.setup.machine.bedSize);
+    dispatch({
+      type: "objectsAdded",
+      objects: [
+        {
+          ...copy,
+          filament: object.filament,
+          placement: { ...object.placement, ...spot },
+          footprint: object.footprint,
+          addedAt: performance.now(),
+          instanceOf: object.instanceOf ?? object.id,
+        },
+      ],
+    });
+  }, []);
+
+  /** "−": takes away the newest copy of the selected part, never the last one. */
+  const removeInstance = useCallback(() => {
+    const s = stateRef.current;
+    const object = s.objects.find((o) => o.id === s.selectedId);
+    if (!object) return;
+    const group = object.instanceOf ?? object.id;
+    const members = s.objects.filter((o) => (o.instanceOf ?? o.id) === group);
+    if (members.length < 2) return;
+    const newest = members.at(-1)!;
+    dispatch({ type: "remove", id: newest.id });
+    if (newest.id === object.id) dispatch({ type: "select", id: members.at(-2)!.id });
+  }, []);
 
   // A removed part stays loaded while undo can still bring it back.
   const remove = useCallback((id: number) => dispatch({ type: "remove", id }), []);
@@ -606,6 +641,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       undo,
       redo,
       duplicateMany,
+      removeInstance,
       removeSelected,
       saveProject,
       exportPlate,
@@ -634,6 +670,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       undo,
       redo,
       duplicateMany,
+      removeInstance,
       removeSelected,
       saveProject,
       exportPlate,
