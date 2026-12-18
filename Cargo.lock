@@ -192,6 +192,7 @@ dependencies = [
  "brixell-core",
  "futures-util",
  "percent-encoding",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

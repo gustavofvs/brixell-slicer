@@ -2,15 +2,27 @@
 //! settings parser, background download queue and local-first library.
 
 pub mod cache;
+pub mod library;
+pub mod parser;
 pub mod provider;
+pub mod queue;
 pub mod thingiverse;
 
 pub use cache::{DEFAULT_MAX_THUMB_BYTES, DiskCache, sha256_file};
+pub use library::{
+    Collection, JournalSlot, LibrarySnapshot, LibraryStore, LocalVariant, PrintJournalEntry,
+    PrintOutcome, SavedThing,
+};
+pub use parser::{
+    Confidence, ParsedRecommendations, SuggestedSetting, has_no_supports_hint,
+    parse_recommendations,
+};
 pub use provider::{
     CacheStats, CatalogDetail, CatalogError, CatalogFile, CatalogSummary, DetailPart, LicenseInfo,
     PartCountFilter, SearchFilters, SearchPage, SearchQuery, SecretToken, SortOrder, TokenSource,
     TokenStatus,
 };
+pub use queue::{DownloadProgress, DownloadQueue, DownloadStatus};
 pub use thingiverse::{ThingiverseClient, matches_summary_filters};
 
 #[cfg(test)]

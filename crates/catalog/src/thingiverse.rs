@@ -428,7 +428,8 @@ pub fn matches_summary_filters(summary: &CatalogSummary, filters: &SearchFilters
             }
         }
     }
-    true
+    !filters.no_supports_only
+        || crate::parser::has_no_supports_hint(&summary.title, &summary.tags, None)
 }
 
 fn map_status(status: StatusCode, headers: &reqwest::header::HeaderMap) -> CatalogError {
@@ -485,6 +486,8 @@ struct RawThingSummary {
     file_count: u32,
     #[serde(default)]
     license: String,
+    #[serde(default)]
+    tags: Vec<RawTag>,
     creator: Option<RawCreator>,
 }
 
@@ -500,6 +503,7 @@ impl RawThingSummary {
             make_count: self.make_count,
             file_count: self.file_count,
             license: LicenseInfo::from_raw(&self.license),
+            tags: self.tags.into_iter().map(|t| t.name).collect(),
             is_cached_offline: cache.has_cached_files(self.id),
             is_favorite: false,
         }
@@ -580,6 +584,7 @@ impl RawThingDetail {
             })
             .collect();
 
+        let tags: Vec<String> = self.tags.into_iter().map(|t| t.name).collect();
         CatalogDetail {
             summary: CatalogSummary {
                 provider: "thingiverse".to_owned(),
@@ -595,12 +600,13 @@ impl RawThingDetail {
                 make_count: self.make_count,
                 file_count,
                 license: LicenseInfo::from_raw(&self.license),
+                tags: tags.clone(),
                 is_cached_offline: cache.has_cached_files(self.id),
                 is_favorite: false,
             },
             description: self.description,
             instructions: self.instructions,
-            tags: self.tags.into_iter().map(|t| t.name).collect(),
+            tags,
             details_parts,
             preview_image: self.preview_image,
             public_url: self.public_url,

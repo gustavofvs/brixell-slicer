@@ -83,6 +83,8 @@ pub struct CatalogSummary {
     pub make_count: u32,
     pub file_count: u32,
     pub license: LicenseInfo,
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub is_cached_offline: bool,
     pub is_favorite: bool,
 }
