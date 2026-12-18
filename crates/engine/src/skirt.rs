@@ -2,7 +2,7 @@
 //! (skirt) or hold the part down (brim).
 
 use crate::config::{Brim, Config};
-use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
+use crate::geom::{self, Contour, Point, Shapes, to_units};
 use crate::regions::{LayerRegions, Widths};
 use crate::toolpath::{Path, Role};
 
@@ -22,10 +22,11 @@ fn outlines(cfg: &Config, first: &LayerRegions) -> Vec<(Shapes, usize)> {
         .collect()
 }
 
-/// How tall a part is for its footprint decides the automatic brim.
-fn wants_auto_brim(height: f64, footprint: &[Shape]) -> bool {
-    let area = geom::area_mm2(footprint);
-    area > 0.0 && height / area.sqrt() > 2.0
+/// How tall a part is for its footprint decides the automatic brim: over
+/// three times the side of a square of the same area. A Benchy (2.5) gets
+/// none, as in Orca; a 10 × 10 × 40 mm pillar (4) gets one.
+fn wants_auto_brim(height: f64, area: f64) -> bool {
+    area > 0.0 && height / area.sqrt() > 3.0
 }
 
 /// Brim loops for the first layer, innermost first, so each loop presses
@@ -38,13 +39,23 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
     let spacing = Config::spacing(w, cfg.first_layer_height);
     let loops = (cfg.brim_width / spacing).floor().max(1.0) as usize;
     let mut out = Vec::new();
-    for (outline, object) in outlines(cfg, first) {
+    let all = outlines(cfg, first);
+    // The automatic brim looks at each object's whole footprint: a small
+    // island inside a big part is held by the rest.
+    let mut footprint: Vec<f64> = Vec::new();
+    for (outline, object) in &all {
+        if footprint.len() <= *object {
+            footprint.resize(object + 1, 0.0);
+        }
+        footprint[*object] += geom::area_mm2(outline);
+    }
+    for (outline, object) in all {
         let height = object_heights.get(object).copied().unwrap_or(0.0);
         let (outer, inner) = match cfg.brim {
             Brim::Outer => (true, false),
             Brim::Inner => (false, true),
             Brim::Both => (true, true),
-            Brim::Auto => (wants_auto_brim(height, &outline), false),
+            Brim::Auto => (wants_auto_brim(height, footprint[object]), false),
             Brim::None => (false, false),
         };
         for k in 0..loops {
@@ -160,7 +171,7 @@ mod tests {
         let cfg = config();
         let first = first_layer(&cfg);
         assert!(brim(&cfg, &first, &[5.0]).is_empty());
-        assert!(!brim(&cfg, &first, &[60.0]).is_empty());
+        assert!(!brim(&cfg, &first, &[70.0]).is_empty());
     }
 
     #[test]

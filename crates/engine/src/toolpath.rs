@@ -3,7 +3,7 @@
 //! infill.
 
 use crate::anchor;
-use crate::config::{Config, Pattern};
+use crate::config::{Config, Pattern, Seam};
 use crate::gapfill;
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
 use crate::infill;
@@ -217,7 +217,7 @@ fn island_paths(
             if contour.len() < 3 {
                 continue;
             }
-            let (start, _) = nearest_vertex(contour, seam_target);
+            let start = seam_vertex(cfg, contour, seam_target, index);
             let mut points: Vec<Point> = contour[start..]
                 .iter()
                 .chain(&contour[..start])
@@ -386,10 +386,57 @@ fn island_paths(
 fn seam_target(island: &Island) -> Point {
     let outline: &[Shape] = island.walls.first().map_or(&[], Vec::as_slice);
     match geom::bounds(outline) {
-        Some((lo, hi)) => Point::new(lo.x / 2 + hi.x / 2, hi.y.saturating_add(1_000_000)),
+        Some((lo, hi)) => Point::new(lo.x / 2 + hi.x / 2, hi.y),
         None => Point::new(0, 0),
     }
 }
+
+/// Where a wall loop starts. Aligned seams take the vertex closest to the
+/// island's back, pulled toward corners, concave ones most: a seam there
+/// hides in the corner, and the same rule picks the same spot each layer.
+fn seam_vertex(cfg: &Config, c: &Contour, target: Point, layer: usize) -> usize {
+    let n = c.len();
+    match cfg.seam {
+        Seam::Back => nearest_vertex(c, Point::new(target.x, target.y.saturating_add(1_000_000))).0,
+        Seam::Random => {
+            // A fixed hash of the layer, so the output is reproducible.
+            let h = (layer as u64 ^ n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+            (h as usize) % n.max(1)
+        }
+        Seam::Aligned => {
+            // Bounded target: the top edge of the island, not far away, so
+            // a corner a little lower can still win.
+            let ccw = geom::signed_area2(c) > 0;
+            let mut best = (0, f64::MAX);
+            for i in 0..n {
+                let (a, b, d) = (c[(i + n - 1) % n], c[i], c[(i + 1) % n]);
+                let (ux, uy) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
+                let (vx, vy) = (f64::from(d.x - b.x), f64::from(d.y - b.y));
+                let turn = (ux * vy - uy * vx).atan2(ux * vx + uy * vy);
+                // Material is on the left of a CCW loop: a right turn is a
+                // concave corner.
+                let concave = if ccw { turn < 0.0 } else { turn > 0.0 };
+                let sharp = turn.abs() / std::f64::consts::PI;
+                let bonus = if sharp < 0.17 {
+                    0.0
+                } else if concave {
+                    SEAM_CONCAVE_PULL * sharp
+                } else {
+                    SEAM_CONVEX_PULL * sharp
+                };
+                let score = (geom::dist2(b, target) as f64).sqrt() / geom::SCALE - bonus;
+                if score < best.1 {
+                    best = (i, score);
+                }
+            }
+            best.0
+        }
+    }
+}
+
+/// How many mm closer a fully folded corner counts for the aligned seam.
+const SEAM_CONCAVE_PULL: f64 = 12.0;
+const SEAM_CONVEX_PULL: f64 = 5.0;
 
 fn nearest_vertex(c: &Contour, p: Point) -> (usize, i64) {
     c.iter()

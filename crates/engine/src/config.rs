@@ -68,6 +68,17 @@ pub struct Support {
     pub remove_small: bool,
 }
 
+/// Where wall loops start (`seam_position`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seam {
+    /// Hidden in corners, lined up layer after layer.
+    Aligned,
+    /// At the back of each part.
+    Back,
+    /// Somewhere different on every layer.
+    Random,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     // Layers
@@ -94,6 +105,7 @@ pub struct Config {
     pub elephant_foot: f64,
     pub resolution: f64,
     pub outer_wall_first: bool,
+    pub seam: Seam,
     // Infill
     pub density: f64,
     pub sparse_pattern: Pattern,
@@ -364,6 +376,11 @@ impl Config {
             infill_overlap: l.num_or_percent("infill_wall_overlap", inner_wall_width, 15.0),
             elephant_foot: l.num("elefant_foot_compensation", 0.0).max(0.0),
             resolution: l.num("resolution", 0.012).max(0.001),
+            seam: match l.str("seam_position").unwrap_or("aligned") {
+                "back" => Seam::Back,
+                "random" => Seam::Random,
+                _ => Seam::Aligned,
+            },
             outer_wall_first: l
                 .str("wall_sequence")
                 .is_some_and(|s| s.starts_with("outer")),
