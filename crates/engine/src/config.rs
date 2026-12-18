@@ -47,6 +47,27 @@ pub enum Brim {
     Auto,
 }
 
+/// Support settings; `None` in [`Config::support`] when supports are off.
+#[derive(Debug, Clone)]
+pub struct Support {
+    /// Surfaces flatter than this (degrees from horizontal) get support.
+    pub threshold_angle: f64,
+    pub top_z_distance: f64,
+    pub bottom_z_distance: f64,
+    pub xy_distance: f64,
+    pub top_interface_layers: usize,
+    pub bottom_interface_layers: usize,
+    pub base_spacing: f64,
+    pub interface_spacing: f64,
+    pub width: f64,
+    pub speed: f64,
+    pub interface_speed: f64,
+    pub angle: f64,
+    pub expansion: f64,
+    pub plate_only: bool,
+    pub remove_small: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     // Layers
@@ -92,6 +113,7 @@ pub struct Config {
     pub max_volumetric: f64,
     pub detect_overhangs: bool,
     pub gap_fill: GapFill,
+    pub support: Option<Support>,
     // Skirt and brim
     pub skirt_loops: usize,
     pub skirt_distance: f64,
@@ -118,6 +140,8 @@ pub struct Config {
     pub solid_accel: f64,
     pub top_accel: f64,
     pub travel_accel: f64,
+    /// For lines without their own setting (supports).
+    pub default_accel: f64,
     pub first_layer_accel: f64,
     pub max_accel: f64,
     pub square_corner_velocity: f64,
@@ -318,6 +342,7 @@ impl Config {
         let travel_speed = l.num("travel_speed", 200.0);
 
         Self {
+            default_accel,
             layer_height,
             first_layer_height,
             max_height: l.num("printable_height", 250.0),
@@ -362,6 +387,40 @@ impl Config {
             ),
             max_volumetric: l.num("filament_max_volumetric_speed", 0.0),
             detect_overhangs: l.flag("detect_overhang_wall", true),
+            support: {
+                // "manual" types only support painted areas, and nothing is
+                // painted yet.
+                let kind = l.str("support_type").unwrap_or("normal(auto)");
+                let on = l.flag("enable_support", false) && !kind.contains("manual");
+                on.then(|| {
+                    let top_layers = l.num("support_interface_top_layers", 2.0).max(0.0) as usize;
+                    let bottom = l.num("support_interface_bottom_layers", -1.0);
+                    Support {
+                        threshold_angle: {
+                            let a = l.num("support_threshold_angle", 30.0);
+                            if a > 0.0 { a.min(89.0) } else { 30.0 }
+                        },
+                        top_z_distance: l.num("support_top_z_distance", 0.2).max(0.0),
+                        bottom_z_distance: l.num("support_bottom_z_distance", 0.2).max(0.0),
+                        xy_distance: l.num("support_object_xy_distance", 0.35).max(0.0),
+                        top_interface_layers: top_layers,
+                        bottom_interface_layers: if bottom < 0.0 {
+                            top_layers
+                        } else {
+                            bottom as usize
+                        },
+                        base_spacing: l.num("support_base_pattern_spacing", 2.5).max(0.1),
+                        interface_spacing: l.num("support_interface_spacing", 0.5).max(0.0),
+                        width: width("support_line_width"),
+                        speed: l.num("support_speed", 150.0).max(1.0),
+                        interface_speed: l.num("support_interface_speed", 80.0).max(1.0),
+                        angle: l.num("support_angle", 0.0),
+                        expansion: l.num("support_expansion", 0.0),
+                        plate_only: l.flag("support_on_build_plate_only", false),
+                        remove_small: l.flag("support_remove_small_overhang", true),
+                    }
+                })
+            },
             skirt_loops: l.count("skirt_loops", 0),
             skirt_distance: l.num("skirt_distance", 2.0).max(0.0),
             skirt_height: l.count("skirt_height", 1).max(1),

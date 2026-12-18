@@ -11,6 +11,7 @@ use crate::overhang::{self, Support};
 use crate::regions::{Island, LayerRegions, Widths};
 use crate::skirt;
 use crate::slicer::Layer;
+use crate::support::{self, SupportLayer};
 use rayon::prelude::*;
 
 /// What a line is, which decides speed, width and the preview colour.
@@ -34,6 +35,10 @@ pub enum Role {
     Skirt,
     /// Loops stuck to the first layer that hold the part down.
     Brim,
+    /// Columns under overhangs.
+    Support,
+    /// Dense top (or bottom) layers of a support column.
+    SupportInterface,
 }
 
 impl Role {
@@ -52,6 +57,8 @@ impl Role {
             Self::GapFill => "Gap infill",
             Self::Skirt => "Skirt",
             Self::Brim => "Brim",
+            Self::Support => "Support",
+            Self::SupportInterface => "Support interface",
         }
     }
 }
@@ -86,6 +93,7 @@ pub fn plan(
     layers: &[Layer],
     regions: &[LayerRegions],
     slices: &[Shapes],
+    supports: &[SupportLayer],
 ) -> Vec<LayerPaths> {
     // Skirt and brim come from the first layer and print before it.
     let (brim, skirt) = match regions.first() {
@@ -119,6 +127,13 @@ pub fn plan(
                 paths.extend(brim.iter().cloned());
             }
             paths.extend(plan_layer(cfg, layer, index, region, below));
+            if let Some(sup) = supports.get(index) {
+                let at = paths
+                    .last()
+                    .and_then(|p| p.points.last().copied())
+                    .unwrap_or_else(|| geom::point_mm(cfg.bed_min.0, cfg.bed_min.1));
+                paths.extend(support::paths(cfg, sup, index, at));
+            }
             LayerPaths {
                 layer: *layer,
                 index,
@@ -452,7 +467,7 @@ mod tests {
         let layers = plan_layers(&cfg, 5.0);
         let slices = slice_mesh(&mesh, &layers, 12);
         let reg = regions::build(&cfg, &layers, &slices);
-        let paths = plan(&cfg, &layers, &reg, &slices);
+        let paths = plan(&cfg, &layers, &reg, &slices, &[]);
         let mid = &paths[12].paths;
         assert_eq!(mid[0].role, Role::InnerWall);
         assert_eq!(mid[1].role, Role::OuterWall);

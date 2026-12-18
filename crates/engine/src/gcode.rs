@@ -69,11 +69,22 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
     if path.role == Role::Skirt && cfg.skirt_speed > 0.0 {
         return cfg.skirt_speed;
     }
+    if let Some(sup) = cfg.support.as_ref().filter(|_| !first) {
+        match path.role {
+            Role::Support => return sup.speed,
+            Role::SupportInterface => return sup.interface_speed,
+            _ => {}
+        }
+    }
     if first {
         return match path.role {
-            Role::OuterWall | Role::InnerWall | Role::OverhangWall | Role::Skirt | Role::Brim => {
-                wall(cfg.first_layer_speed)
-            }
+            Role::OuterWall
+            | Role::InnerWall
+            | Role::OverhangWall
+            | Role::Skirt
+            | Role::Brim
+            | Role::Support
+            | Role::SupportInterface => wall(cfg.first_layer_speed),
             _ => cfg.first_layer_infill_speed,
         };
     }
@@ -87,6 +98,8 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
         Role::InternalBridge => cfg.internal_bridge_speed,
         Role::GapFill => cfg.gap_speed,
         Role::Skirt | Role::Brim => cfg.first_layer_speed,
+        // Only without support settings, which never happens.
+        Role::Support | Role::SupportInterface => cfg.sparse_speed,
     }
 }
 
@@ -103,6 +116,7 @@ fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
             Role::Bridge | Role::InternalBridge => cfg.bridge_accel,
             Role::GapFill => cfg.solid_accel,
             Role::Skirt | Role::Brim => cfg.first_layer_accel,
+            Role::Support | Role::SupportInterface => cfg.default_accel,
         }
     };
     a.min(cfg.max_accel).max(100.0)
@@ -588,10 +602,11 @@ pub fn write_layer(
                 }
             }
             Kind::Object(o) => {
+                // Lines of no object (skirt, supports) close the open label.
+                if let Some(prev) = label.take() {
+                    let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
+                }
                 if let Some(name) = labels.get(o) {
-                    if let Some(prev) = label {
-                        let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
-                    }
                     let _ = writeln!(out, "EXCLUDE_OBJECT_START NAME={name}");
                     label = Some(name);
                 }
@@ -662,6 +677,13 @@ fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
         Role::GapFill => w.inner,
         Role::TopSurface => w.top,
         Role::Skirt | Role::Brim => w.outer,
+        Role::Support | Role::SupportInterface => {
+            if index == 0 {
+                w.outer
+            } else {
+                cfg.support.as_ref().map_or(w.inner, |s| s.width)
+            }
+        }
     }
 }
 

@@ -21,6 +21,7 @@ mod overhang;
 mod regions;
 mod skirt;
 mod slicer;
+mod support;
 mod template;
 mod toolpath;
 
@@ -137,8 +138,11 @@ impl BrixellEngine {
         lap(&mut stats, "regions");
         check()?;
 
-        // 3. Printing order.
-        let paths = toolpath::plan(&cfg, &layers, &regions, &slices);
+        // 3. Supports, then printing order.
+        let supports = support::generate(&cfg, &layers, &slices);
+        lap(&mut stats, "supports");
+        check()?;
+        let paths = toolpath::plan(&cfg, &layers, &regions, &slices, &supports);
         lap(&mut stats, "toolpaths");
         check()?;
 
