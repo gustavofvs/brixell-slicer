@@ -1089,6 +1089,55 @@ mod tests {
         );
     }
 
+    /// Slices with the OrcaSlicer or Anycubic Slicer Next installed on this
+    /// computer, using a printer and a filament the user saved: the CLI must
+    /// accept them. Run on the Mac with `cargo test -p brixell-desktop -- --ignored`.
+    #[test]
+    #[ignore = "needs OrcaSlicer or Anycubic Slicer Next installed"]
+    fn installed_slicer_accepts_user_profiles() {
+        use brixell_core::engine::{CancelToken, SlicerEngine};
+        use serde_json::json;
+        let install = brixell_orca_bridge::find_installations(None)
+            .into_iter()
+            .next()
+            .expect("no slicer installed");
+        let dir = tempfile::tempdir().unwrap();
+        let (mut ws, _) = Workspace::new(library()).with_user_profiles(dir.path().join("profiles"));
+        let changes = |v: Value| v.as_object().unwrap().clone();
+        ws.save_user_profile(
+            ProfileKind::Machine,
+            DEFAULT_MACHINE,
+            "Minha Kobra",
+            &changes(json!({"z_hop": 0.2})),
+        )
+        .unwrap();
+        ws.save_user_profile(
+            ProfileKind::Filament,
+            DEFAULT_FILAMENT,
+            "Meu PLA",
+            &changes(json!({"nozzle_temperature": 211})),
+        )
+        .unwrap();
+        let id = ws.open(&write_cube(dir.path(), "cubo.stl", 20.0)).unwrap()[0].id;
+        let mut req = request(vec![PlacedRequest {
+            id,
+            matrix: translate(120.0, 120.0, 0.0),
+            filament: 1,
+        }]);
+        req.machine = "Minha Kobra".into();
+        req.filaments = vec!["Meu PLA".into()];
+        let job = ws.build_job(&req, dir.path().join("w")).unwrap();
+        let out = brixell_orca_bridge::OrcaEngine::new(install)
+            .slice(&job, &CancelToken::default())
+            .expect("the slicer refused the user's profiles");
+        let gcode = std::fs::read_to_string(&out.gcode_path).unwrap();
+        assert!(
+            gcode.contains("M104 S211") || gcode.contains("M109 S211"),
+            "filament temperature not used"
+        );
+        assert!(out.summary.print_seconds > 0);
+    }
+
     #[test]
     fn cuts_a_placed_part_in_two() {
         let mut ws = Workspace::new(library());
