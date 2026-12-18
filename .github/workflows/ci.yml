@@ -20,6 +20,10 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Test builds skip the slow release tuning (LTO, one codegen unit); the
+  # release workflow keeps it. Cuts the Windows build time roughly in half.
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 jobs:
   build:
