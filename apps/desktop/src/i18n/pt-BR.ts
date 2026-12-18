@@ -58,6 +58,7 @@ export const ptBR = {
     remove: "Excluir",
     clear: "Limpar mesa",
     select: "Selecionar",
+    selectHint: "Selecionar. Shift + clique soma peças; Shift + arrastar faz uma caixa",
     undo: "Desfazer",
     redo: "Refazer",
     selectAll: "Selecionar todas as peças",
@@ -297,8 +298,7 @@ export const ptBR = {
     lifetime: "Vida útil esperada (horas)",
     failureRate: "Impressões que falham (%)",
     slicerTitle: "Programa de fatiamento",
-    slicerHint:
-      "Enquanto o motor próprio do Brixell não fica pronto, o fatiamento usa o OrcaSlicer ou o Anycubic Slicer Next instalado neste computador.",
+    slicerHint: "Enquanto o motor próprio do Brixell não fica pronto, o fatiamento usa o OrcaSlicer ou o Anycubic Slicer Next instalado neste computador.",
     slicerFound: (name: string, version: string | null) => `Usando ${name}${version ? ` ${version}` : ""}`,
     slicerMissing: "Nenhum encontrado. Instale o OrcaSlicer ou o Anycubic Slicer Next, ou escolha o programa abaixo.",
     choose: "Escolher programa…",
@@ -311,8 +311,7 @@ export const ptBR = {
     invalidModel: "O arquivo está corrompido ou num formato que não reconhecemos.",
     outsideBed: (name: string) => `A peça “${name}” está fora da mesa. Arraste para dentro e fatie de novo.`,
     tooTall: (name: string) => `A peça “${name}” é mais alta que a impressora. Diminua o tamanho ou deite a peça.`,
-    slicerNotFound:
-      "Não achamos o OrcaSlicer nem o Anycubic Slicer Next. Instale um deles ou escolha o programa em Ajustes.",
+    slicerNotFound: "Não achamos o OrcaSlicer nem o Anycubic Slicer Next. Instale um deles ou escolha o programa em Ajustes.",
     sliceFailed: "O fatiamento falhou. Veja os detalhes abaixo.",
     emptyPlate: "Coloque pelo menos uma peça na mesa.",
     invalidSetting: "Uma configuração está fora do limite permitido.",
@@ -340,8 +339,7 @@ export const ptBR = {
     upToDate: "Você está na versão mais recente.",
     available: (version: string) => `Versão ${version} disponível.`,
     install: "Baixar e instalar",
-    downloading: (percent: number | null) =>
-      percent === null ? "Baixando…" : `Baixando… ${percent}%`,
+    downloading: (percent: number | null) => (percent === null ? "Baixando…" : `Baixando… ${percent}%`),
     ready: "Atualização instalada. Reinicie para usar a nova versão.",
     restart: "Reiniciar agora",
     error: "Não foi possível procurar atualizações. Confira a internet e tente de novo.",

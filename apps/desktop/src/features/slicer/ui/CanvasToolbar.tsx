@@ -79,7 +79,7 @@ export function CanvasToolbar() {
         className="flex items-center gap-0.5"
       >
         {TOOLS.map(({ tool, label, key, Icon }) => (
-          <Hint key={tool} label={tool === "layFace" ? t.toolbar.layFaceHint : label} keys={key}>
+          <Hint key={tool} label={tool === "layFace" ? t.toolbar.layFaceHint : tool === "select" ? t.toolbar.selectHint : label} keys={key}>
             <ToolbarPrimitive.ToggleItem value={tool} aria-label={label} className={item}>
               <Icon />
             </ToolbarPrimitive.ToggleItem>
@@ -88,22 +88,12 @@ export function CanvasToolbar() {
       </ToolbarPrimitive.ToggleGroup>
       <Divider />
       <Hint label={t.toolbar.duplicate} keys={`${mod}D`}>
-        <ToolbarPrimitive.Button
-          aria-label={t.toolbar.duplicate}
-          disabled={!any}
-          onClick={() => void actions.duplicateMany()}
-          className={item}
-        >
+        <ToolbarPrimitive.Button aria-label={t.toolbar.duplicate} disabled={!any} onClick={() => void actions.duplicateMany()} className={item}>
           <Copy />
         </ToolbarPrimitive.Button>
       </Hint>
       <Hint label={t.toolbar.remove} keys="⌫">
-        <ToolbarPrimitive.Button
-          aria-label={t.toolbar.remove}
-          disabled={!any}
-          onClick={actions.removeSelected}
-          className={cn(item, "hover:text-destructive")}
-        >
+        <ToolbarPrimitive.Button aria-label={t.toolbar.remove} disabled={!any} onClick={actions.removeSelected} className={cn(item, "hover:text-destructive")}>
           <Trash2 />
         </ToolbarPrimitive.Button>
       </Hint>

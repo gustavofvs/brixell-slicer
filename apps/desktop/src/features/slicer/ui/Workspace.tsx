@@ -83,6 +83,7 @@ export function Workspace() {
               primaryId={state.selectedId}
               tool={state.tool}
               onSelect={(id, additive) => dispatch({ type: "select", id, additive })}
+              onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
               onPlace={actions.place}
               onLayFace={(id, normal) => {
                 actions.layOnFace(id, normal);

@@ -7,6 +7,7 @@ import type { Placement } from "../geometry";
 import type { PlateObject, Tool } from "../state";
 import type { LayerPaths } from "../types";
 import { Bed } from "./Bed";
+import { BoxSelect } from "./BoxSelect";
 import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
 import { PlateMesh } from "./PlateMesh";
 import { readSceneTheme } from "./sceneTheme";
@@ -25,6 +26,8 @@ interface Props {
   primaryId: number | null;
   tool: Tool;
   onSelect: (id: number | null, additive?: boolean) => void;
+  /** Shift + drag box: the parts whose centre is inside it. */
+  onBox: (ids: number[]) => void;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
   preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: "feature" | "filament"; hidden: ReadonlySet<string> } | null;
@@ -40,14 +43,37 @@ interface Props {
  * moves, so an idle plate costs nothing.
  */
 export function Viewport(props: Props) {
-  const { theme, bed, maxHeight, plateName, plateText, objects, slotColors, selection, primaryId, tool, onSelect, onPlace, onLayFace, preview, slicingSince, view, cubeLabels } = props;
+  const {
+    theme,
+    bed,
+    maxHeight,
+    plateName,
+    plateText,
+    objects,
+    slotColors,
+    selection,
+    primaryId,
+    tool,
+    onSelect,
+    onBox,
+    onPlace,
+    onLayFace,
+    preview,
+    slicingSince,
+    view,
+    cubeLabels,
+  } = props;
   const [w, d] = bed;
   const scene = useMemo(() => readSceneTheme(theme), [theme]);
   const focus = useMemo(() => {
     const sel = objects.filter((o) => selection.length === 0 || selection.includes(o.id));
     if (sel.length === 0) return null;
     return {
-      min: [Math.min(...sel.map((o) => o.placement.x + o.footprint.minX)), Math.min(...sel.map((o) => o.placement.y + o.footprint.minY)), 0] as [number, number, number],
+      min: [Math.min(...sel.map((o) => o.placement.x + o.footprint.minX)), Math.min(...sel.map((o) => o.placement.y + o.footprint.minY)), 0] as [
+        number,
+        number,
+        number,
+      ],
       max: [
         Math.max(...sel.map((o) => o.placement.x + o.footprint.maxX)),
         Math.max(...sel.map((o) => o.placement.y + o.footprint.maxY)),
@@ -86,7 +112,15 @@ export function Viewport(props: Props) {
       <directionalLight position={[-w, d * 1.5, 260]} intensity={0.5} />
       <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} />
       {preview ? (
-        <Toolpaths layers={preview.layers} upTo={preview.upTo} moves={preview.moves} colorBy={preview.colorBy} hidden={preview.hidden} slotColors={slotColors} nozzleColor={scene.accent} />
+        <Toolpaths
+          layers={preview.layers}
+          upTo={preview.upTo}
+          moves={preview.moves}
+          colorBy={preview.colorBy}
+          hidden={preview.hidden}
+          slotColors={slotColors}
+          nozzleColor={scene.accent}
+        />
       ) : (
         <>
           {objects.map((o) => (
@@ -106,6 +140,7 @@ export function Viewport(props: Props) {
               onLayFace={onLayFace}
             />
           ))}
+          {slicingSince === null && <BoxSelect objects={objects} onBox={onBox} />}
           {slicingSince !== null && objects.length > 0 && <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} />}
         </>
       )}

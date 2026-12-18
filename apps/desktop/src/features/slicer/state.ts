@@ -104,6 +104,8 @@ export type Action =
   | { type: "objectsAdded"; objects: PlateObject[] }
   | { type: "select"; id: number | null; additive?: boolean }
   | { type: "selectAll" }
+  /** Box selection: replaces the selection, or adds to it when additive. */
+  | { type: "selectMany"; ids: number[]; additive?: boolean }
   | { type: "removeMany"; ids: number[] }
   | { type: "place"; id: number; placement: Placement; footprint: Footprint }
   | { type: "setObjectFilament"; id: number; filament: number }
@@ -254,6 +256,11 @@ function apply(state: SlicerState, action: Action): SlicerState {
         return { ...state, selection, selectedId: selection.at(-1) ?? null };
       }
       return { ...state, selectedId: action.id, selection: [...state.selection, action.id] };
+    }
+    case "selectMany": {
+      const base = action.additive ? state.selection : [];
+      const selection = [...base, ...action.ids.filter((id) => !base.includes(id))];
+      return { ...state, selection, selectedId: selection.at(-1) ?? null };
     }
     case "selectAll": {
       const selection = state.objects.map((o) => o.id);
