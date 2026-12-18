@@ -1,0 +1,20 @@
+[package]
+name = "brixell-orca-bridge"
+description = "Runs OrcaSlicer or Anycubic Slicer Next from the command line as a temporary slicing engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brixell-core = { workspace = true }
+brixell-mesh = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

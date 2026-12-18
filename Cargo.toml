@@ -12,6 +12,7 @@ rust-version = "1.85"
 [workspace.dependencies]
 brixell-core = { path = "crates/core" }
 brixell-mesh = { path = "crates/mesh" }
+brixell-orca-bridge = { path = "crates/orca-bridge" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"

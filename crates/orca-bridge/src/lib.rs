@@ -1,0 +1,393 @@
+//! Temporary slicing engine: runs OrcaSlicer (or Anycubic Slicer Next, which
+//! is built on it and ships the Kobra 4 profiles) as a separate program.
+//!
+//! Nothing from those programs is linked or copied; we only write input files,
+//! call their command line and read the G-code they produce (decision D9).
+
+mod locate;
+
+pub use locate::{Flavor, Installation, find_installations};
+
+use brixell_core::engine::{
+    CancelToken, EngineInfo, SliceError, SliceJob, SliceOutput, SlicerEngine,
+};
+use brixell_core::gcode;
+use brixell_mesh::{Transform, write_stl};
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{BufWriter, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Slicing a big plate can take minutes, but never this long.
+const TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+pub struct OrcaEngine {
+    install: Installation,
+}
+
+impl OrcaEngine {
+    pub fn new(install: Installation) -> Self {
+        Self { install }
+    }
+}
+
+/// Files written for one run, and the arguments that point at them.
+#[derive(Debug)]
+pub(crate) struct Prepared {
+    pub args: Vec<String>,
+    pub output_dir: PathBuf,
+}
+
+/// Writes the meshes, profiles and assemble list for the slicer's command line.
+///
+/// Each object goes in its own STL, centered on the origin, and the assemble
+/// list places its center where the user put it and picks its filament slot.
+pub(crate) fn prepare(job: &SliceJob) -> Result<Prepared, SliceError> {
+    job.validate()?;
+    let dir = &job.work_dir;
+    let models = dir.join("models");
+    let output_dir = dir.join("output");
+    fs::create_dir_all(&models)?;
+    fs::create_dir_all(&output_dir)?;
+
+    let mut objects = Vec::with_capacity(job.objects.len());
+    for (i, object) in job.objects.iter().enumerate() {
+        let Some(bounds) = object.mesh.bounds() else {
+            return Err(SliceError::Engine(format!(
+                "{} has no triangles",
+                object.name
+            )));
+        };
+        let center = bounds.center();
+        let to_origin = Transform {
+            m: [
+                [1.0, 0.0, 0.0, -center.x],
+                [0.0, 1.0, 0.0, -center.y],
+                [0.0, 0.0, 1.0, -bounds.min.z],
+            ],
+        };
+        let path = models.join(format!("object_{}.stl", i + 1));
+        let file = BufWriter::new(fs::File::create(&path)?);
+        write_stl(&object.mesh.transformed(&to_origin), file)?;
+        objects.push(json!({
+            "path": path.to_string_lossy(),
+            "count": 1,
+            "filaments": [object.filament],
+            "pos_x": [center.x],
+            "pos_y": [center.y],
+            "pos_z": [0.0],
+        }));
+    }
+    let assemble = json!({
+        "plates": [{ "plate_name": "", "need_arrange": false, "objects": objects }]
+    });
+    let assemble_path = dir.join("assemble.json");
+    fs::write(
+        &assemble_path,
+        serde_json::to_vec_pretty(&assemble).map_err(io_err)?,
+    )?;
+
+    let write_profile =
+        |name: &str, values: &serde_json::Map<String, Value>| -> Result<PathBuf, SliceError> {
+            let path = dir.join(name);
+            fs::write(&path, serde_json::to_vec_pretty(values).map_err(io_err)?)?;
+            Ok(path)
+        };
+    let machine = write_profile("machine.json", &job.machine)?;
+    let process = write_profile("process.json", &job.process)?;
+    let filaments = job
+        .filaments
+        .iter()
+        .enumerate()
+        .map(|(i, f)| write_profile(&format!("filament_{}.json", i + 1), f))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let join = |paths: &[PathBuf]| {
+        paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(";")
+    };
+    let args = vec![
+        "--load-settings".into(),
+        join(&[machine, process]),
+        "--load-filaments".into(),
+        join(&filaments),
+        "--load-assemble-list".into(),
+        assemble_path.to_string_lossy().into_owned(),
+        "--arrange".into(),
+        "0".into(),
+        "--orient".into(),
+        "0".into(),
+        "--slice".into(),
+        "0".into(),
+        "--outputdir".into(),
+        output_dir.to_string_lossy().into_owned(),
+    ];
+    Ok(Prepared { args, output_dir })
+}
+
+fn io_err(e: serde_json::Error) -> std::io::Error {
+    std::io::Error::other(e)
+}
+
+/// The first `.gcode` the slicer wrote (it names it `plate_1.gcode`).
+fn find_gcode(dir: &Path) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("gcode"))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+fn tail(text: &str, lines: usize) -> String {
+    let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+impl SlicerEngine for OrcaEngine {
+    fn info(&self) -> EngineInfo {
+        EngineInfo {
+            id: self.install.flavor.id().into(),
+            name: self.install.flavor.display_name().into(),
+            version: self.install.version.clone(),
+        }
+    }
+
+    fn slice(&self, job: &SliceJob, cancel: &CancelToken) -> Result<SliceOutput, SliceError> {
+        let prepared = prepare(job)?;
+        let mut command = Command::new(&self.install.exe);
+        command
+            .args(&prepared.args)
+            .current_dir(&job.work_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW: no console window pops up.
+            command.creation_flags(0x0800_0000);
+        }
+
+        let mut child = command.spawn().map_err(|e| {
+            SliceError::Engine(format!(
+                "could not start {}: {e}",
+                self.install.exe.display()
+            ))
+        })?;
+        let mut stderr = child.stderr.take();
+        let reader = std::thread::spawn(move || {
+            let mut s = String::new();
+            if let Some(err) = stderr.as_mut() {
+                let _ = err.read_to_string(&mut s);
+            }
+            s
+        });
+
+        let started = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if cancel.is_cancelled() || started.elapsed() > TIMEOUT {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(if cancel.is_cancelled() {
+                    SliceError::Cancelled
+                } else {
+                    SliceError::Engine("the slicer took too long and was stopped".into())
+                });
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let log = reader.join().unwrap_or_default();
+
+        let gcode_path = find_gcode(&prepared.output_dir).ok_or_else(|| {
+            SliceError::Engine(format!(
+                "no G-code was produced (exit {status}). {}",
+                tail(&log, 8)
+            ))
+        })?;
+        let text = fs::read_to_string(&gcode_path)?;
+        Ok(SliceOutput {
+            summary: gcode::summarize(&text),
+            gcode_path,
+            engine: self.info(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use brixell_core::engine::PlacedObject;
+    use brixell_mesh::{Mesh, Vec3};
+    use serde_json::Map;
+
+    fn cube_at(x: f32, y: f32) -> Mesh {
+        let s = 10.0;
+        let v = |a: f32, b: f32, c: f32| Vec3::new(x + a, y + b, c);
+        Mesh {
+            vertices: vec![
+                v(0.0, 0.0, 0.0),
+                v(s, 0.0, 0.0),
+                v(s, s, 0.0),
+                v(0.0, s, 0.0),
+                v(0.0, 0.0, s),
+                v(s, 0.0, s),
+                v(s, s, s),
+                v(0.0, s, s),
+            ],
+            triangles: vec![
+                [0, 2, 1],
+                [0, 3, 2],
+                [4, 5, 6],
+                [4, 6, 7],
+                [0, 1, 5],
+                [0, 5, 4],
+                [1, 2, 6],
+                [1, 6, 5],
+                [2, 3, 7],
+                [2, 7, 6],
+                [3, 0, 4],
+                [3, 4, 7],
+            ],
+        }
+    }
+
+    fn job(dir: &Path) -> SliceJob {
+        SliceJob {
+            objects: vec![
+                PlacedObject {
+                    name: "a".into(),
+                    mesh: cube_at(100.0, 120.0),
+                    filament: 1,
+                },
+                PlacedObject {
+                    name: "b".into(),
+                    mesh: cube_at(10.0, 10.0),
+                    filament: 2,
+                },
+            ],
+            machine: Map::from_iter([("name".into(), json!("m"))]),
+            process: Map::from_iter([("layer_height".into(), json!("0.2"))]),
+            filaments: vec![Map::new(), Map::new()],
+            work_dir: dir.to_owned(),
+        }
+    }
+
+    #[test]
+    fn writes_the_assemble_list_with_positions_and_slots() {
+        let dir = tempfile::tempdir().unwrap();
+        let prepared = prepare(&job(dir.path())).unwrap();
+
+        let list: Value =
+            serde_json::from_slice(&fs::read(dir.path().join("assemble.json")).unwrap()).unwrap();
+        let objects = list["plates"][0]["objects"].as_array().unwrap();
+        assert_eq!(objects.len(), 2);
+        assert_eq!(objects[0]["pos_x"][0], 105.0);
+        assert_eq!(objects[0]["pos_y"][0], 125.0);
+        assert_eq!(objects[1]["filaments"][0], 2);
+        assert_eq!(list["plates"][0]["need_arrange"], false);
+
+        // STLs are centered so the position above is the object's center.
+        let stl = fs::read(objects[0]["path"].as_str().unwrap()).unwrap();
+        let mesh = brixell_mesh::load(Path::new(objects[0]["path"].as_str().unwrap()))
+            .unwrap()
+            .remove(0)
+            .mesh;
+        assert!(!stl.is_empty());
+        let b = mesh.bounds().unwrap();
+        assert_eq!(b.center().x, 0.0);
+        assert_eq!(b.min.z, 0.0);
+
+        let args = prepared.args.join(" ");
+        assert!(args.contains("--load-assemble-list"));
+        assert!(args.contains("filament_1.json;"));
+        assert!(args.contains("--slice 0"));
+        assert!(dir.path().join("process.json").exists());
+    }
+
+    #[test]
+    fn refuses_an_invalid_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = job(dir.path());
+        j.filaments.pop();
+        assert!(matches!(prepare(&j), Err(SliceError::MissingFilament(..))));
+    }
+
+    #[test]
+    fn reports_a_missing_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = OrcaEngine::new(Installation {
+            flavor: Flavor::OrcaSlicer,
+            exe: dir.path().join("does-not-exist"),
+            version: None,
+        });
+        let err = engine
+            .slice(&job(dir.path()), &CancelToken::default())
+            .unwrap_err();
+        assert!(err.to_string().contains("could not start"));
+    }
+
+    /// Fake slicer: a script that writes a G-code file, to test the whole run.
+    #[cfg(unix)]
+    #[test]
+    fn runs_the_program_and_reads_its_gcode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("fake-orca");
+        fs::write(
+            &exe,
+            "#!/bin/sh\nwhile [ \"$1\" != \"--outputdir\" ]; do shift; done\nprintf ';LAYER_CHANGE\\n;Z:0.2\\n; filament used [g] = 4.2, 1.0\\n; estimated printing time (normal mode) = 10m 5s\\n' > \"$2/plate_1.gcode\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        let work = dir.path().join("work");
+        let engine = OrcaEngine::new(Installation {
+            flavor: Flavor::OrcaSlicer,
+            exe,
+            version: Some("2.3.0".into()),
+        });
+        let out = engine.slice(&job(&work), &CancelToken::default()).unwrap();
+        assert_eq!(out.summary.print_seconds, 605);
+        assert_eq!(out.summary.grams_per_filament, vec![4.2, 1.0]);
+        assert_eq!(out.engine.id, "orca");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancels_a_running_slice() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("slow-orca");
+        fs::write(&exe, "#!/bin/sh\nsleep 30\n").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        let engine = OrcaEngine::new(Installation {
+            flavor: Flavor::OrcaSlicer,
+            exe,
+            version: None,
+        });
+        let cancel = CancelToken::default();
+        let c2 = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            c2.cancel();
+        });
+        let started = Instant::now();
+        let err = engine
+            .slice(&job(&dir.path().join("w")), &cancel)
+            .unwrap_err();
+        assert!(matches!(err, SliceError::Cancelled));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+}

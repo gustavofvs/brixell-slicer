@@ -166,3 +166,50 @@ mod tests {
         assert!(matches!(parse(text.as_bytes()), Err(LoadError::Stl(_))));
     }
 }
+
+/// Writes a binary STL. Normals are computed from the winding.
+pub fn write_binary<W: std::io::Write>(mesh: &Mesh, mut out: W) -> std::io::Result<()> {
+    let count = u32::try_from(mesh.triangles.len()).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "too many triangles for STL",
+        )
+    })?;
+    let mut header = [0u8; HEADER_LEN];
+    let tag = b"binary STL";
+    header[..tag.len()].copy_from_slice(tag);
+    out.write_all(&header)?;
+    out.write_all(&count.to_le_bytes())?;
+    let mut buf = Vec::with_capacity(TRIANGLE_LEN);
+    for i in 0..mesh.triangles.len() {
+        let [a, b, c] = mesh.triangle(i);
+        let n = (b - a).cross(c - a);
+        let len = n.length();
+        let n = if len > 0.0 { n * (1.0 / len) } else { n };
+        buf.clear();
+        for v in [n, a, b, c] {
+            for f in [v.x, v.y, v.z] {
+                buf.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        buf.extend_from_slice(&[0, 0]);
+        out.write_all(&buf)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod write_tests {
+    use super::*;
+    use crate::mesh::tests::cube;
+
+    #[test]
+    fn round_trips_through_binary() {
+        let mut bytes = Vec::new();
+        write_binary(&cube(7.0), &mut bytes).unwrap();
+        let back = parse(&bytes).unwrap().report();
+        assert_eq!(back.triangle_count, 12);
+        assert!(back.is_watertight);
+        assert!((back.volume_mm3 - 343.0).abs() < 1e-3);
+    }
+}
