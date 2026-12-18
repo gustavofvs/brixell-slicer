@@ -21,6 +21,9 @@ pub struct Layer {
 }
 
 /// Layer heights from the bed to the top of the tallest object.
+/// Less of the part than this above the last layer gets no layer of its own.
+const LAST_LAYER_MIN: f64 = 0.002;
+
 pub fn plan_layers(cfg: &Config, top: f64) -> Vec<Layer> {
     let mut layers = Vec::new();
     if top <= 0.0 {
@@ -36,10 +39,12 @@ pub fn plan_layers(cfg: &Config, top: f64) -> Vec<Layer> {
     let mut i = 1u32;
     loop {
         let print_z = first + f64::from(i) * h;
-        let slice_z = print_z - h / 2.0;
-        if slice_z >= top {
+        // Like Orca, a last layer covers what is left of the part even when
+        // that is less than half a layer; it is cut just under the top.
+        if print_z - h >= top - LAST_LAYER_MIN {
             break;
         }
+        let slice_z = (print_z - h / 2.0).min(top - LAST_LAYER_MIN / 2.0);
         layers.push(Layer {
             print_z,
             height: h,
