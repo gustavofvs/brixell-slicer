@@ -103,6 +103,40 @@ A web fica "limitada" por design: o que pesa (fatiamento, IA, controle direto da
   - Um dos projetos só funciona com o certificado TLS embutido no Slicer Next. **Não vamos extrair nem distribuir o certificado da Anycubic**: o caminho é a credencial que a própria impressora fornece pela API HTTP local. Se não houver caminho limpo, ficamos com o modo nuvem e com o envio de G-code.
   - Firmware nova pode quebrar o driver. Por isso o driver vai ter testes gravados (respostas reais da impressora) e uma tela de diagnóstico.
 
+**Como o Slicer Next e a comunidade conectam (pesquisa de 2026-12-18):**
+
+A Kobra 4 Combo tem **dois modos exclusivos**, escolhidos no painel (Configurações → Rede → Modo LAN). Ligado um, o outro para.
+
+*Modo local (LAN), sem conta:*
+- **Descoberta:** não há broadcast documentado. O app pergunta `GET http://<ip>:18910/info` (HTTP, sem senha). Para achar o IP: varrer a sub-rede nessa porta, olhar mDNS e o prefixo de MAC `A4:E8:8D`, ou o usuário digita o IP.
+- **Resposta do `/info`:** `ctrlType` (`lan` ou `cloud`), `modelId`, `modelName`, `deviceType`, `token` (32 caracteres), `ctrlInfoUrl` e `fileUploadurl`. Com `ctrlType: cloud` a impressora não entrega credencial.
+- **Autenticação:** assinatura MD5 com a primeira metade do `token` (`POST ctrlInfoUrl?ts=&nonce=&sign=&did=`). A resposta vem cifrada em AES-128-CBC com a segunda metade e traz `broker` (`mqtts://<ip>:9883`), usuário, senha e `deviceId`. As credenciais mudam quando a impressora reinicia, então não guardamos. **Não precisa do certificado do Slicer Next:** cada impressora tem certificado próprio autoassinado, que o app fixa (pin) na primeira conexão em vez de desligar a verificação.
+- **MQTT:** assinar `anycubic/anycubicCloud/v1/printer/public/<modelId>/<deviceId>/#` e publicar em `anycubic/anycubicCloud/v1/web/printer/<modelId>/<deviceId>/<tipo>`. Envelope `type`, `action`, `msgid`, `code`, `data`. A impressora só responde a consultas: pedir tudo ao conectar e a cada ~15 s.
+- **Status:** `info` (estado, temperaturas, ventoinhas) e `project` (`task_id`, progresso, camada atual/total, tempo restante, `print_status`).
+- **ACE:** `multiColorBox` / `getInfo` devolve cada slot com material, cor RGB, `status` e `edit_status` (0 = RFID, 1 = manual, 2 = vazio), mais secagem.
+- **Enviar G-code:** upload HTTP para `fileUploadurl` (`:18910/gcode_upload?s=...`) e depois `print` / `start` com o mapeamento de slots (`ams_settings`); sem ele a impressora recusa (erro 10115). Outra forma: `start` com `url`, `md5` e tamanho, e a impressora baixa do nosso app. O formato exato do upload só se confirma no spike.
+- **Controle:** `print` / `pause`, `resume`, `stop` com `taskid`; temperatura, ventoinha e luz.
+- **Câmera:** HTTP-FLV em `http://<ip>:18088/flv`, ligada com `video` / `startCapture`.
+- **Confirmado pela comunidade:** Kobra S1, Kobra X e Kobra 3. Kobra 4 com ACE 2 Pro tem só relato de usuário. Por isso o spike na sua Combo continua sendo a primeira tarefa.
+- **Referências** (só para ler; não copiamos código): `Nino6689/anycubic-lan` (docs/PROTOCOL.md), `chrisfore/anycubic_ha_local` (AGPL), `Nino6689/hass-anycubic` (GPL).
+
+*Modo nuvem (conta Anycubic):*
+- O Slicer Next entra com a conta e recebe um **token JWT (RS256, cerca de 90 dias)**. Com ele lista as impressoras da conta, sobe o arquivo para a nuvem, manda imprimir e recebe status por MQTT da nuvem. Câmera remota por WebRTC (Agora).
+- A Anycubic **não publica essa API** e já tentou bloquear acesso de terceiros ao MQTT. Os projetos da comunidade dependem de copiar o token do Slicer Next ou do site, o que quebra a cada versão.
+- Por isso a nuvem fica **para depois** (APIs externas adiadas) e, quando entrar, será por login do próprio usuário na tela do app, nunca extraindo token de outro programa.
+
+**Tarefa do bloco 2: seletor de impressora local ou nuvem**
+
+1. **Tela "Adicionar impressora"** (na tela inicial e no seletor do fatiador): escolher **Local (mesma rede)** ou **Nuvem Anycubic**, cada uma com uma frase explicando a diferença e o aviso de que o modo LAN desliga a nuvem.
+2. **Local, descoberta:** varrer a sub-rede na porta 18910 e mostrar as impressoras achadas com nome, modelo e modo atual. Campo para digitar o IP à mão.
+3. **Local, modo errado:** se o `/info` disser `cloud`, mostrar o passo a passo com imagem para ligar o modo LAN no painel e um botão "Tentar de novo".
+4. **Local, conexão:** crate `crates/printer-anycubic` (Rust) com o handshake, MQTT com TLS fixado e reconexão. Implementa a interface `PrinterDriver`.
+5. **Local, painel:** estado, temperaturas, progresso, camada, tempo, câmera e os 4 slots do ACE com cor e material reais (alimenta o mapa do ACE do fatiador).
+6. **Local, imprimir:** botão "Enviar para a impressora" depois de fatiar, com o mapeamento de slot do ACE; pausar, retomar e cancelar com confirmação.
+7. **Testes:** respostas reais gravadas no spike viram testes automáticos do driver; tela de diagnóstico mostra o que a impressora respondeu.
+8. **Nuvem (depois, quando liberarmos APIs externas):** login com a conta Anycubic, lista de impressoras da conta, envio e status pela nuvem, atrás da mesma interface `PrinterDriver`. No bloco 2 a opção aparece no seletor como "em breve".
+9. Cada impressora salva guarda o modo escolhido; o usuário troca de modo a qualquer momento em Configurações da impressora.
+
 **O que fazemos que o Slicer Next não faz:**
 - A impressão está ligada a um **pedido** e a um **produto**: ao terminar, o pedido avança sozinho para "embalar".
 - **Estoque de filamento automático:** cada impressão baixa os gramas do rolo que estava naquele slot do ACE.
@@ -376,7 +410,7 @@ Não é MVP: cada bloco entra **completo e polido** antes do próximo, e o conju
 | **0. Fundação** | Monorepo, CI em macOS + Windows, empacotamento sem assinatura paga, updater, Supabase, login com papéis admin/suporte/usuário, schema base, design system | — |
 | **1. Fatiador** | Interface própria (simples e avançada, cada opção explicada), abrir, posicionar, interface `SlicerEngine` com o Orca como ponte, perfis da Kobra 4 Combo, mapa do ACE, custo real | 0 |
 | **1B. Motor Brixell (Rust)** | Em fases, ao lado dos outros blocos: **A** fatiar malha, perímetros, preenchimento, topo/fundo e G-code para PLA de uma cor; **B** velocidade, aceleração, resfriamento, retração e banco de testes contra o Orca; **C** suportes (normal e árvore), brim, costura; **D** multicor com o ACE (troca, purga, torre); **E** paredes de largura variável, ironing, ajuste fino. Cada fase troca o Orca no que já cobre | 1 |
-| **2. Impressora** | Spike do protocolo LAN, driver Anycubic, envio, controle, câmera, ACE, agente na bandeja | 1 |
+| **2. Impressora** | Spike do protocolo LAN, seletor de impressora local ou nuvem (nuvem como "em breve"), driver Anycubic local, envio, controle, câmera, ACE, agente na bandeja | 1 |
 | **3. Nuvem e painel ao vivo** | Agente → Supabase Realtime, "dono" por impressora entre Mac e PC, sincronização de arquivos, painel web, avisos no Telegram | 2 |
 | **4. Catálogo e ERP** | Produtos/SKUs ligados a arquivo e perfil, estoque, rolos, financeiro | 0, 1 |
 | **5. Shopee** | Pedidos por webhook, fila de produção, sincronização de estoque, criação de anúncios | 4 |
