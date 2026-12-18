@@ -2,6 +2,7 @@
 //! (inner walls, then the outer wall, unless set otherwise), then skins and
 //! infill.
 
+use crate::anchor;
 use crate::config::{Config, Pattern};
 use crate::gapfill;
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
@@ -219,6 +220,7 @@ fn island_paths(
         .last()
         .and_then(|p| p.points.last().copied())
         .unwrap_or(seam_target);
+    // `join` < 0: join sparse lines along the outline with anchors.
     let mut fill = |shapes: &Shapes, role: Role, width: f64, sets: &[(f64, f64)], join: f64| {
         if shapes.is_empty() {
             return;
@@ -233,7 +235,20 @@ fn island_paths(
                 set as u8,
             ));
         }
-        for points in infill::connect(lines, to_units(join), pos) {
+        let paths = if join < 0.0 {
+            // Orca's output joins neighbours about two anchors apart and
+            // leaves farther ones to anchors; `infill_anchor_max` caps both.
+            anchor::connect(
+                lines,
+                shapes,
+                cfg.infill_anchor * geom::SCALE,
+                cfg.infill_anchor_max.min(cfg.infill_anchor * 2.0) * geom::SCALE,
+                pos,
+            )
+        } else {
+            infill::connect(lines, to_units(join), pos)
+        };
+        for points in paths {
             let inside = point_inside_travel(&island.fill_area, pos, points[0]);
             pos = *points.last().expect("paths have points");
             out.push(Path {
@@ -281,7 +296,7 @@ fn island_paths(
                 vec![(a, Config::spacing(ws, h) / cfg.density)]
             }
         };
-        fill(&island.sparse, Role::SparseInfill, ws, &sets, ws * 1.5);
+        fill(&island.sparse, Role::SparseInfill, ws, &sets, -1.0);
     }
     if !island.bridge.is_empty() {
         let s = Config::spacing(w.solid, h);

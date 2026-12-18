@@ -47,6 +47,11 @@ pub struct Config {
     pub outer_wall_width: f64,
     pub inner_wall_width: f64,
     pub sparse_width: f64,
+    /// Sparse infill ends follow the wall this far (mm) when they cannot
+    /// join a neighbour (`infill_anchor`).
+    pub infill_anchor: f64,
+    /// Longest stretch of wall (mm) used to join two sparse lines.
+    pub infill_anchor_max: f64,
     pub solid_width: f64,
     pub top_width: f64,
     // Walls and shells
@@ -292,6 +297,12 @@ impl Config {
             outer_wall_width: width("outer_wall_line_width"),
             inner_wall_width,
             sparse_width: width("sparse_infill_line_width"),
+            infill_anchor: {
+                let base = width("sparse_infill_line_width");
+                let v = l.num_or_percent("infill_anchor", base, -1.0);
+                if v < 0.0 { base * 4.0 } else { v }
+            },
+            infill_anchor_max: l.num("infill_anchor_max", 20.0).max(0.0),
             solid_width: width("internal_solid_infill_line_width"),
             top_width: width("top_surface_line_width"),
             wall_loops: l.count("wall_loops", 2).max(1),

@@ -15,6 +15,17 @@ pub struct Line {
     pub row: i64,
     /// Which direction set it belongs to (grid infill has two).
     pub set: u8,
+    /// Where each end sits on the area's outline.
+    pub at_a: OnOutline,
+    pub at_b: OnOutline,
+}
+
+/// A spot on the outline: which contour (counted over all shapes) and how
+/// far along it, in µm from its first point.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OnOutline {
+    pub contour: u32,
+    pub s: f64,
 }
 
 /// Lines `spacing` µm apart at `angle_deg`, clipped to `shapes`. Lines shorter
@@ -37,16 +48,19 @@ pub fn lines(shapes: &[Shape], angle_deg: f64, spacing: i32, min_len: i32, set: 
     };
 
     let spacing_f = f64::from(spacing);
-    let mut hits: Vec<(i64, f64)> = Vec::new();
-    for contour in shapes.iter().flatten() {
+    let mut hits: Vec<(i64, f64, OnOutline)> = Vec::new();
+    for (ci, contour) in shapes.iter().flatten().enumerate() {
         let n = contour.len();
         if n < 3 {
             continue;
         }
         let pts: Vec<(f64, f64)> = contour.iter().map(|&p| rot(p)).collect();
+        let mut along = 0.0;
         for i in 0..n {
             let (x0, y0) = pts[i];
             let (x1, y1) = pts[(i + 1) % n];
+            let start = along;
+            along += (x1 - x0).hypot(y1 - y0);
             if y0 == y1 {
                 continue;
             }
@@ -57,7 +71,11 @@ pub fn lines(shapes: &[Shape], angle_deg: f64, spacing: i32, min_len: i32, set: 
             for row in first..=last {
                 let y = row as f64 * spacing_f;
                 let t = (y - y0) / (y1 - y0);
-                hits.push((row, x0 + t * (x1 - x0)));
+                let at = OnOutline {
+                    contour: ci as u32,
+                    s: start + t * (along - start),
+                };
+                hits.push((row, x0 + t * (x1 - x0), at));
             }
         }
     }
@@ -67,8 +85,8 @@ pub fn lines(shapes: &[Shape], angle_deg: f64, spacing: i32, min_len: i32, set: 
     let min_len = f64::from(min_len);
     let mut i = 0;
     while i + 1 < hits.len() {
-        let (row, xa) = hits[i];
-        let (row_b, xb) = hits[i + 1];
+        let (row, xa, at_a) = hits[i];
+        let (row_b, xb, at_b) = hits[i + 1];
         if row != row_b {
             // An odd crossing count only happens with broken loops; skip it.
             i += 1;
@@ -81,6 +99,8 @@ pub fn lines(shapes: &[Shape], angle_deg: f64, spacing: i32, min_len: i32, set: 
                 b: unrot(xb, y),
                 row,
                 set,
+                at_a,
+                at_b,
             });
         }
         i += 2;

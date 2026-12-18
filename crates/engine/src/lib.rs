@@ -11,6 +11,7 @@
 //! own. It sits behind [`SlicerEngine`], so the app swaps it for Orca profile
 //! by profile once it matches Orca on time, grams and quality.
 
+mod anchor;
 mod config;
 mod gapfill;
 mod gcode;
