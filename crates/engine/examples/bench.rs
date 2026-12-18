@@ -3,7 +3,9 @@
 //!
 //! cargo run --release -p brixell-engine --example bench -- out_dir model1.stl [model2.stl …]
 //!
-//! Set `BRIXELL_PROCESS` to pick another process profile ("0.16mm Standard").
+//! Set `BRIXELL_PROCESS` to pick another process profile ("0.16mm Standard"),
+//! and `BRIXELL_SET="enable_support=1 support_type=tree(auto)"` to change
+//! settings for both engines.
 
 use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SlicerEngine};
 use brixell_engine::BrixellEngine;
@@ -40,7 +42,7 @@ fn job(model: &Path, work_dir: PathBuf, process: &str) -> SliceJob {
             }
         })
         .collect();
-    SliceJob {
+    let mut job = SliceJob {
         objects,
         machine: profile("machine", "Anycubic Kobra 4 0.4 nozzle"),
         process: profile(
@@ -52,7 +54,15 @@ fn job(model: &Path, work_dir: PathBuf, process: &str) -> SliceJob {
             "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle",
         )],
         work_dir,
+    };
+    // BRIXELL_SET="key=value key=value" overrides the process for both.
+    if let Ok(set) = std::env::var("BRIXELL_SET") {
+        for (k, v) in set.split_whitespace().filter_map(|a| a.split_once('=')) {
+            job.process
+                .insert(k.to_owned(), Value::String(v.to_owned()));
+        }
     }
+    job
 }
 
 fn run(engine: &dyn SlicerEngine, job: &SliceJob) -> String {
