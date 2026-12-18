@@ -146,7 +146,7 @@ export const ptBR = {
     setupError: "Não foi possível carregar os perfis da impressora.",
     desktopOnly: "O fatiador funciona no app instalado. Rode pnpm dev para abrir a janela do app.",
     empty: "Arraste peças para cá",
-    emptyHint: "ou use o botão + na barra da esquerda",
+    emptyHint: "ou use o botão Adicionar na barra de cima",
     name: (n: number) => `Placa ${n}`,
     drop: "Solte para colocar na mesa",
     openErrors: "Alguns arquivos não abriram",

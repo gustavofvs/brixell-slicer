@@ -59,7 +59,7 @@ export function Viewport(props: Props) {
     <Canvas
       frameloop="demand"
       dpr={[1, 2]}
-      shadows="soft"
+      shadows="percentage"
       gl={{ alpha: true, antialias: true, localClippingEnabled: true }}
       camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
       onPointerMissed={() => onSelect(null)}

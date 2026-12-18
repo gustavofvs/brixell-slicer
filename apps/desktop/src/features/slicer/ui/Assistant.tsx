@@ -15,10 +15,10 @@ function useTip(): string {
   const s = state.slice;
   if (s.status === "slicing") return tips.slicing;
   if (s.status === "error") return tips.error;
+  if (state.objects.length === 0) return tips.empty;
   if (s.status === "done" && s.stale) return tips.stale;
   if (s.status === "done" && state.view === "preview")
     return tips.done(formatDuration(s.result.summary.printSeconds), formatMoney(s.result.cost.total));
-  if (state.objects.length === 0) return tips.empty;
   const selected = state.objects.find((o) => o.id === state.selectedId);
   if (selected) {
     const { bedSize, maxHeight } = state.setup.machine;
