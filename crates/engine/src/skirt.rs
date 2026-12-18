@@ -127,6 +127,7 @@ fn loop_path(mut contour: Contour, role: Role, width: f64, object: usize) -> Pat
         widths: Vec::new(),
         object,
         travel_inside: false,
+        tool: None,
     }
 }
 

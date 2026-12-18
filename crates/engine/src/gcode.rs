@@ -19,6 +19,11 @@ pub enum Kind {
     Z,
     /// From here on the moves print this object (Klipper exclude object).
     Object(usize),
+    /// Swap to another filament (the printer's change G-code goes here).
+    ToolChange {
+        from: u8,
+        to: u8,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -45,7 +50,27 @@ pub struct LayerMoves {
     pub seconds: f64,
     /// Fan, 0–255.
     pub fan: u8,
+    /// Everything pushed, purges included.
     pub filament_mm: f64,
+    /// The same, per filament (ACE slot from 0).
+    pub per_tool: Vec<f64>,
+}
+
+/// The settings of every filament on the plate and what each change costs.
+pub struct Tools {
+    pub cfgs: Vec<Config>,
+    /// Seconds and purged filament (mm) for a change, `[from * n + to]`.
+    pub costs: Vec<(f64, f64)>,
+}
+
+impl Tools {
+    pub fn cost(&self, from: u8, to: u8) -> (f64, f64) {
+        let n = self.cfgs.len();
+        self.costs
+            .get(usize::from(from) * n + usize::from(to))
+            .copied()
+            .unwrap_or((0.0, 0.0))
+    }
 }
 
 /// Where the head is when a layer starts.
@@ -54,6 +79,8 @@ pub struct Start {
     pub x: f64,
     pub y: f64,
     pub retracted: bool,
+    /// Filament loaded when the layer starts.
+    pub tool: u8,
 }
 
 fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
@@ -84,7 +111,8 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
             | Role::Skirt
             | Role::Brim
             | Role::Support
-            | Role::SupportInterface => wall(cfg.first_layer_speed),
+            | Role::SupportInterface
+            | Role::PrimeTower => wall(cfg.first_layer_speed),
             _ => cfg.first_layer_infill_speed,
         };
     }
@@ -100,6 +128,10 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
         Role::Skirt | Role::Brim => cfg.first_layer_speed,
         // Only without support settings, which never happens.
         Role::Support | Role::SupportInterface => cfg.sparse_speed,
+        Role::PrimeTower => cfg
+            .prime_tower
+            .as_ref()
+            .map_or(cfg.sparse_speed, |t| t.speed),
     }
 }
 
@@ -117,13 +149,18 @@ fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
             Role::GapFill => cfg.solid_accel,
             Role::Skirt | Role::Brim => cfg.first_layer_accel,
             Role::Support | Role::SupportInterface => cfg.default_accel,
+            Role::PrimeTower => cfg.inner_wall_accel,
         }
     };
     a.min(cfg.max_accel).max(100.0)
 }
 
 /// Builds the moves of one layer.
-pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
+pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) -> LayerMoves {
+    let mut tool = start.tool;
+    let mut cfg = tools.cfgs.get(usize::from(tool)).unwrap_or(base);
+    let mut per_tool = vec![0.0; tools.cfgs.len().max(usize::from(tool) + 1)];
+    let mut change_seconds = 0.0;
     let first = lp.index == 0;
     let z = lp.layer.print_z;
     let h = lp.layer.height;
@@ -149,7 +186,7 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
             y,
             z: nz,
             e: 0.0,
-            speed: cfg.z_speed,
+            speed: base.z_speed,
             accel: travel_accel,
         });
     };
@@ -175,6 +212,34 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
         let Some(&p0) = path.points.first() else {
             continue;
         };
+        if let Some(t) = path.tool.filter(|&t| t != tool) {
+            if !retracted && cfg.retract_length > 0.0 {
+                (x, y) = retract_with_wipe(cfg, &mut moves, last, (x, y, z), travel_accel);
+            }
+            moves.push(Move {
+                kind: Kind::ToolChange { from: tool, to: t },
+                x,
+                y,
+                z,
+                e: 0.0,
+                speed: 0.0,
+                accel: 0.0,
+            });
+            let (secs, purge) = tools.cost(tool, t);
+            change_seconds += secs;
+            if let Some(slot) = per_tool.get_mut(usize::from(t)) {
+                *slot += purge;
+            }
+            filament += purge;
+            tool = t;
+            cfg = tools.cfgs.get(usize::from(t)).unwrap_or(base);
+            // The change ends with the filament pulled back; no wipe over
+            // lines of the old colour.
+            retracted = cfg.retract_length > 0.0;
+            last = None;
+            // The writer closed the object label for the change.
+            object = None;
+        }
         if object != Some(path.object) {
             object = Some(path.object);
             moves.push(Move {
@@ -264,6 +329,9 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
             };
             let e = len * e_per_mm;
             filament += e;
+            if let Some(slot) = per_tool.get_mut(usize::from(tool)) {
+                *slot += e;
+            }
             moves.push(Move {
                 kind: Kind::Extrude(path.role),
                 x: nx,
@@ -290,9 +358,11 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
         seconds: 0.0,
         fan: 0,
         filament_mm: filament,
+        per_tool,
     };
-    layer.seconds = estimate(cfg, &layer.moves, start.x, start.y);
-    cool(cfg, &mut layer, start);
+    layer.seconds = estimate(base, &layer.moves, start.x, start.y);
+    cool(base, &mut layer, start);
+    layer.seconds += change_seconds;
     layer
 }
 
@@ -448,6 +518,7 @@ pub fn estimate(cfg: &Config, moves: &[Move], x0: f64, y0: f64) -> f64 {
                 total += m.e.abs() / m.speed.max(1e-3);
             }
             Kind::Object(_) => {}
+            Kind::ToolChange { .. } => flush(&mut run, &mut total),
             Kind::Z => {
                 flush(&mut run, &mut total);
                 let dz = z.map_or(cfg.layer_height, |z| (m.z - z).abs());
@@ -537,8 +608,12 @@ pub fn end_point(cfg: &Config, lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f
     (to_mm(p.x), to_mm(p.y))
 }
 
+/// The G-code of one filament change: from, to, the move where it happens.
+pub type ChangeText<'a> = dyn Fn(u8, u8, &Move) -> String + Sync + 'a;
+
 /// Writes the moves of one layer. `before` and `after` are the printer's
 /// custom layer-change G-code, already filled in.
+#[allow(clippy::too_many_arguments)]
 pub fn write_layer(
     cfg: &Config,
     layer: &LayerMoves,
@@ -546,6 +621,7 @@ pub fn write_layer(
     after: &str,
     progress: Option<(u32, u32)>,
     labels: &[String],
+    change: &ChangeText,
     out: &mut String,
 ) {
     let mut label: Option<&str> = None;
@@ -563,7 +639,9 @@ pub fn write_layer(
     let mut wiping = false;
     let mut z_now = f64::NAN;
     for m in &layer.moves {
-        if (m.accel - accel).abs() > 0.5 && !matches!(m.kind, Kind::Z | Kind::Object(_)) {
+        if (m.accel - accel).abs() > 0.5
+            && !matches!(m.kind, Kind::Z | Kind::Object(_) | Kind::ToolChange { .. })
+        {
             accel = m.accel;
             let _ = writeln!(out, "M204 S{}", accel.round());
         }
@@ -609,6 +687,24 @@ pub fn write_layer(
                 if let Some(name) = labels.get(o) {
                     let _ = writeln!(out, "EXCLUDE_OBJECT_START NAME={name}");
                     label = Some(name);
+                }
+            }
+            Kind::ToolChange { from, to } => {
+                // Never inside an object: skipping it would skip the change.
+                if let Some(prev) = label.take() {
+                    let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
+                }
+                push_block(out, &change(from, to, m));
+                // The change code may move and set its own speeds and fan.
+                feed = -1.0;
+                accel = -1.0;
+                role = None;
+                // Unknown height: the next travel writes its Z.
+                z_now = -1.0;
+                if layer.fan == 0 {
+                    out.push_str("M106 S0\n");
+                } else {
+                    let _ = writeln!(out, "M106 S{}", layer.fan);
                 }
             }
             Kind::Retract | Kind::Unretract => {
@@ -674,7 +770,7 @@ fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
         Role::InnerWall => w.inner,
         Role::SparseInfill => w.sparse,
         Role::SolidInfill | Role::BottomSurface | Role::Bridge | Role::InternalBridge => w.solid,
-        Role::GapFill => w.inner,
+        Role::GapFill | Role::PrimeTower => w.inner,
         Role::TopSurface => w.top,
         Role::Skirt | Role::Brim => w.outer,
         Role::Support | Role::SupportInterface => {

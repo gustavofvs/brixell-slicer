@@ -81,6 +81,20 @@ pub struct Tree {
     pub diameter_angle: f64,
 }
 
+/// The tower beside the print where a new colour primes after a change.
+#[derive(Debug, Clone)]
+pub struct PrimeTower {
+    /// Front-left corner on the bed.
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    /// Filament primed into the tower after each change, mm³.
+    pub volume: f64,
+    pub brim_width: f64,
+    /// mm/s.
+    pub speed: f64,
+}
+
 /// Where wall loops start (`seam_position`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seam {
@@ -222,6 +236,12 @@ pub struct Config {
     pub pressure_advance: Option<f64>,
     pub filament_start_gcode: String,
     pub filament_end_gcode: String,
+    // Several colours
+    pub change_filament_gcode: String,
+    pub prime_tower: Option<PrimeTower>,
+    /// Purge between filaments, mm³, row = from, column = to.
+    pub flush_volumes: Vec<f64>,
+    pub flush_multiplier: f64,
 }
 
 /// One profile value as text: the first item when it is a list.
@@ -278,6 +298,23 @@ impl Lookup<'_> {
             base * v / 100.0
         } else {
             v
+        }
+    }
+
+    /// Every number of a list value, such as a matrix.
+    fn list(&self, key: &str) -> Vec<f64> {
+        let Some(v) = self.maps().find_map(|m| m.get(key)) else {
+            return Vec::new();
+        };
+        let item = |v: &Value| match v {
+            Value::Number(n) => n.as_f64(),
+            Value::String(s) => s.trim().parse().ok(),
+            _ => None,
+        };
+        match v {
+            Value::Array(items) => items.iter().filter_map(item).collect(),
+            Value::String(s) => s.split(',').filter_map(|p| p.trim().parse().ok()).collect(),
+            _ => Vec::new(),
         }
     }
 
@@ -600,6 +637,17 @@ impl Config {
                 .filter(|k| *k > 0.0),
             filament_start_gcode: l.str("filament_start_gcode").unwrap_or("").to_owned(),
             filament_end_gcode: l.str("filament_end_gcode").unwrap_or("").to_owned(),
+            change_filament_gcode: l.str("change_filament_gcode").unwrap_or("").to_owned(),
+            prime_tower: l.flag("enable_prime_tower", false).then(|| PrimeTower {
+                x: l.num("wipe_tower_x", 15.0),
+                y: l.num("wipe_tower_y", 220.0),
+                width: l.num("prime_tower_width", 35.0).max(5.0),
+                volume: l.num("prime_volume", 45.0).max(0.0),
+                brim_width: l.num("prime_tower_brim_width", 3.0).max(0.0),
+                speed: l.num("wipe_tower_max_purge_speed", 90.0).max(5.0),
+            }),
+            flush_volumes: l.list("flush_volumes_matrix"),
+            flush_multiplier: l.num("flush_multiplier", 1.0).max(0.0),
         }
     }
 

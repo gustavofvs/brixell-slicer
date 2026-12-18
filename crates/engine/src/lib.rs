@@ -12,6 +12,7 @@
 //! by profile once it matches Orca on time, grams and quality.
 
 mod anchor;
+mod colors;
 mod config;
 mod gapfill;
 mod gcode;
@@ -66,16 +67,25 @@ impl BrixellEngine {
         cancel: &CancelToken,
     ) -> Result<(String, Stats), SliceError> {
         job.validate()?;
-        let slot = job.objects[0].filament;
-        if job.objects.iter().any(|o| o.filament != slot) {
-            return Err(SliceError::Engine(
-                "the Brixell engine does not print several colours yet".into(),
-            ));
-        }
-        let mut job_one = job.clone();
-        // Only the filament in use matters; put it first.
-        job_one.filaments = vec![job.filaments[usize::from(slot) - 1].clone()];
-        let cfg = Config::from_job(&job_one);
+        // Each object's filament, as an ACE slot from 0.
+        let object_tool: Vec<u8> = job
+            .objects
+            .iter()
+            .map(|o| o.filament.saturating_sub(1))
+            .collect();
+        let several = object_tool.iter().any(|&t| t != object_tool[0]);
+        // The settings with each filament; the shape settings are the same.
+        let cfgs: Vec<Config> = job
+            .filaments
+            .iter()
+            .map(|f| {
+                let mut one = job.clone();
+                one.objects.clear();
+                one.filaments = vec![f.clone()];
+                Config::from_job(&one)
+            })
+            .collect();
+        let mut cfg = cfgs[usize::from(object_tool[0])].clone();
         let mut stats = Stats::default();
         let mut clock = Instant::now();
         let mut lap = |stats: &mut Stats, name: &'static str| {
@@ -143,13 +153,29 @@ impl BrixellEngine {
         let supports = support::generate(&cfg, &layers, &slices);
         lap(&mut stats, "supports");
         check()?;
-        let paths = toolpath::plan(&cfg, &layers, &regions, &slices, &supports);
+        let mut paths = toolpath::plan(&cfg, &layers, &regions, &slices, &supports);
+        let plan = if several {
+            colors::assign(&cfg, &mut paths, &object_tool)
+        } else {
+            colors::Plan {
+                first_tool: object_tool[0],
+                ..Default::default()
+            }
+        };
+        cfg = cfgs[usize::from(plan.first_tool)].clone();
+        let costs = if several {
+            change_costs(&cfg, job, &cfgs, &object_tool)?
+        } else {
+            Vec::new()
+        };
+        let tools = gcode::Tools { cfgs, costs };
         lap(&mut stats, "toolpaths");
         check()?;
 
         // 4. Moves, time and text.
         let mut starts = Vec::with_capacity(paths.len());
         let mut at = (cfg.bed_min.0, cfg.bed_min.1);
+        let mut tool = plan.first_tool;
         // Every layer but the first starts retracted when the layer change
         // retracts (the layer before ends with it).
         let ends_retracted = cfg.retract_on_layer_change && cfg.retract_length > 0.0;
@@ -158,24 +184,107 @@ impl BrixellEngine {
                 x: at.0,
                 y: at.1,
                 retracted: i > 0 && ends_retracted,
+                tool,
             });
             at = gcode::end_point(&cfg, lp, at);
+            if let Some(t) = lp.paths.iter().rev().find_map(|p| p.tool) {
+                tool = t;
+            }
         }
         let moves: Vec<gcode::LayerMoves> = paths
             .par_iter()
             .zip(starts.par_iter())
-            .map(|(lp, &s)| gcode::layer_moves(&cfg, lp, s))
+            .map(|(lp, &s)| gcode::layer_moves(&cfg, &tools, lp, s))
             .collect();
-        let text = write_gcode(&cfg, job, &slices, &moves)?;
+        let text = write_gcode(&cfg, job, &slices, &moves, &tools, &plan)?;
         drop(per_object);
         lap(&mut stats, "gcode");
 
         stats.layers = moves.len();
         stats.print_seconds = moves.iter().map(|m| m.seconds).sum();
         stats.filament_mm = moves.iter().map(|m| m.filament_mm).sum();
-        stats.grams = grams(&cfg, stats.filament_mm);
+        stats.grams = per_tool_mm(&tools, &moves)
+            .iter()
+            .zip(&tools.cfgs)
+            .map(|(&mm, c)| grams(c, mm))
+            .sum();
         Ok((text, stats))
     }
+}
+
+/// Filament per slot over the whole print, purges included.
+fn per_tool_mm(tools: &gcode::Tools, layers: &[gcode::LayerMoves]) -> Vec<f64> {
+    let mut out = vec![0.0; tools.cfgs.len()];
+    for l in layers {
+        for (o, v) in out.iter_mut().zip(&l.per_tool) {
+            *o += v;
+        }
+    }
+    out
+}
+
+/// Purge volume (mm³) from one filament to another: the plate's flush
+/// matrix when it has one, else what the Anycubic profiles use.
+const DEFAULT_FLUSH: f64 = 280.0;
+
+/// Time and purged filament of every change between the plate's colours.
+fn change_costs(
+    cfg: &Config,
+    job: &SliceJob,
+    cfgs: &[Config],
+    object_tool: &[u8],
+) -> Result<Vec<(f64, f64)>, SliceError> {
+    let n = cfgs.len();
+    let m = (cfg.flush_volumes.len() as f64).sqrt() as usize;
+    let mut used: Vec<u8> = object_tool.to_vec();
+    used.sort_unstable();
+    used.dedup();
+    let mut costs = vec![(0.0, 0.0); n * n];
+    for &from in &used {
+        for &to in &used {
+            if from == to {
+                continue;
+            }
+            let (f, t) = (usize::from(from), usize::from(to));
+            let volume = if f < m && t < m {
+                cfg.flush_volumes[f * m + t]
+            } else {
+                DEFAULT_FLUSH
+            } * cfg.flush_multiplier;
+            let r = cfgs[t].filament_diameter / 2.0;
+            let purge = volume / (std::f64::consts::PI * r * r);
+            let text = change_text(cfg, job, from, to, purge, (cfg.bed_max.0 / 2.0, 0.0, 0.2))?;
+            costs[f * n + t] = (colors::change_seconds(&text, 0.2), purge);
+        }
+    }
+    Ok(costs)
+}
+
+/// The printer's filament change G-code filled in for one change.
+fn change_text(
+    cfg: &Config,
+    job: &SliceJob,
+    from: u8,
+    to: u8,
+    purge: f64,
+    (x, y, z): (f64, f64, f64),
+) -> Result<String, SliceError> {
+    template::expand(
+        &cfg.change_filament_gcode,
+        &|name: &str, index: Option<usize>| {
+            let v = match name {
+                "next_extruder" | "current_extruder" | "new_filament" => to.to_string(),
+                "previous_extruder" | "old_filament" => from.to_string(),
+                "flush_length" => gcode::trim(purge, 4),
+                "toolchange_z" | "layer_z" => gcode::trim(z, 3),
+                "x_after_toolchange" => gcode::trim(x, 3),
+                "y_after_toolchange" => gcode::trim(y, 3),
+                _ => return profile_value(job, name, index),
+            };
+            Some(v)
+        },
+    )
+    .map_err(SliceError::Engine)
 }
 
 /// Tells each island which object it came from, for exclude-object labels.
@@ -281,6 +390,20 @@ fn grams(cfg: &Config, filament_mm: f64) -> f64 {
 
 /// Looks up a template value: computed ones first, then the profiles.
 fn profile_value(job: &SliceJob, name: &str, index: Option<usize>) -> Option<String> {
+    // `nozzle_temperature[1]`: the value of the plate's second filament.
+    if let Some(f) = index.and_then(|i| job.filaments.get(i))
+        && let Some(v) = f.get(name)
+    {
+        let first = match v {
+            Value::Array(items) => items.first(),
+            other => Some(other),
+        };
+        match first {
+            Some(Value::String(s)) => return Some(s.clone()),
+            Some(Value::Number(n)) => return Some(n.to_string()),
+            _ => {}
+        }
+    }
     let maps = job
         .filaments
         .iter()
@@ -311,10 +434,17 @@ fn write_gcode(
     job: &SliceJob,
     slices: &[geom::Shapes],
     layers: &[gcode::LayerMoves],
+    tools: &gcode::Tools,
+    plan: &colors::Plan,
 ) -> Result<String, SliceError> {
     let total: f64 = layers.iter().map(|l| l.seconds).sum();
-    let filament_mm: f64 = layers.iter().map(|l| l.filament_mm).sum();
-    let grams = grams(cfg, filament_mm);
+    let per_tool = per_tool_mm(tools, layers);
+    let per_tool_g: Vec<f64> = per_tool
+        .iter()
+        .zip(&tools.cfgs)
+        .map(|(&mm, c)| grams(c, mm))
+        .collect();
+    let grams: f64 = per_tool_g.iter().sum();
     let first_box = slices
         .first()
         .and_then(|s| geom::bounds(s))
@@ -323,6 +453,14 @@ fn write_gcode(
                 (geom::to_mm(lo.x), geom::to_mm(lo.y)),
                 (geom::to_mm(hi.x), geom::to_mm(hi.y)),
             )
+        })
+        .map(|b| match plan.tower {
+            // The tower prints on the first layer too.
+            Some((lo, hi)) => (
+                (b.0.0.min(lo.0), b.0.1.min(lo.1)),
+                (b.1.0.max(hi.0), b.1.1.max(hi.1)),
+            ),
+            None => b,
         })
         .unwrap_or(((0.0, 0.0), (0.0, 0.0)));
     let max_z = layers.last().map_or(0.0, |l| l.print_z);
@@ -333,7 +471,7 @@ fn write_gcode(
             _ => gcode::trim(a.0, 3),
         };
         let v = match name {
-            "initial_tool" | "initial_extruder" | "current_extruder" => "0".into(),
+            "initial_tool" | "initial_extruder" | "current_extruder" => plan.first_tool.to_string(),
             "bed_temperature_initial_layer_single" | "bed_temperature_initial_layer" => {
                 gcode::trim(cfg.first_layer_bed_temp, 0)
             }
@@ -404,6 +542,26 @@ fn write_gcode(
         })
         .collect();
 
+    let change = |from: u8, to: u8, m: &gcode::Move| -> String {
+        let (old, new) = (&tools.cfgs[usize::from(from)], &tools.cfgs[usize::from(to)]);
+        let mut s = String::new();
+        let block = fill(&old.filament_end_gcode, None).unwrap_or_default();
+        push_block(&mut s, &block);
+        // Checked when the costs were worked out, so it fills in.
+        let purge = tools.cost(from, to).1;
+        let text = change_text(cfg, job, from, to, purge, (m.x, m.y, m.z)).unwrap_or_default();
+        // The macro leaves an empty line for every `{local ...}`.
+        for line in text.lines().filter(|l| !l.trim().is_empty()) {
+            s.push_str(line);
+            s.push('\n');
+        }
+        if (new.nozzle_temp - old.nozzle_temp).abs() > 0.5 {
+            let _ = writeln!(s, "M104 S{}", new.nozzle_temp.round());
+        }
+        let block = fill(&new.filament_start_gcode, None).unwrap_or_default();
+        push_block(&mut s, &block);
+        s
+    };
     let bodies: Vec<String> = layers
         .par_iter()
         .zip(progress.par_iter())
@@ -411,7 +569,7 @@ fn write_gcode(
             let before = fill(&cfg.before_layer_gcode, Some(l)).unwrap_or_default();
             let after = fill(&cfg.layer_gcode, Some(l)).unwrap_or_default();
             let mut s = String::with_capacity(l.moves.len() * 32 + 256);
-            gcode::write_layer(cfg, l, &before, &after, *p, &labels, &mut s);
+            gcode::write_layer(cfg, l, &before, &after, *p, &labels, &change, &mut s);
             s
         })
         .collect();
@@ -447,6 +605,9 @@ fn write_gcode(
         noz = cfg.first_layer_nozzle_temp.round(),
     );
     push_block(&mut out, &filament_start);
+    if plan.changes > 0 {
+        let _ = writeln!(out, "T{}", plan.first_tool);
+    }
     if let Some(k) = cfg.pressure_advance {
         let _ = writeln!(out, "M900 K{} ; pressure advance", gcode::trim(k, 4));
     }
@@ -485,23 +646,54 @@ fn write_gcode(
     }
     out.push_str(end.trim_end());
     out.push('\n');
-    let cost = profile_value(job, "filament_cost", None)
-        .and_then(|c| c.parse::<f64>().ok())
-        .unwrap_or(0.0)
-        * grams
-        / 1000.0;
+    // One value per filament on a plate with several colours (the way Orca
+    // lists them), else just the one in use.
+    let shown: Vec<usize> = if plan.changes > 0 {
+        (0..tools.cfgs.len()).collect()
+    } else {
+        vec![usize::from(plan.first_tool)]
+    };
+    let list = |f: &dyn Fn(usize) -> f64| {
+        shown
+            .iter()
+            .map(|&i| format!("{:.2}", f(i)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let cost: f64 = shown
+        .iter()
+        .map(|&i| {
+            let price = job
+                .filaments
+                .get(i)
+                .and_then(|f| f.get("filament_cost"))
+                .and_then(|v| match v {
+                    Value::Array(items) => items.first().cloned(),
+                    other => Some(other.clone()),
+                })
+                .and_then(|v| match v {
+                    Value::String(s) => s.trim().parse().ok(),
+                    Value::Number(n) => n.as_f64(),
+                    _ => None,
+                })
+                .unwrap_or(0.0);
+            price * per_tool_g[i] / 1000.0
+        })
+        .sum();
     let _ = write!(
         out,
-        "\n; filament used [mm] = {:.2}\n\
-         ; filament used [cm3] = {:.2}\n\
-         ; filament used [g] = {:.2}\n\
-         ; filament cost = {:.2}\n\
+        "\n; filament used [mm] = {}\n\
+         ; filament used [cm3] = {}\n\
+         ; filament used [g] = {}\n\
+         ; total filament used [g] = {grams:.2}\n\
+         ; filament cost = {cost:.2}\n\
+         ; total filament change = {}\n\
          ; total layers count = {}\n\
          ; estimated printing time (normal mode) = {time}\n",
-        filament_mm,
-        grams / cfg.density_g_cm3,
-        grams,
-        cost,
+        list(&|i| per_tool[i]),
+        list(&|i| per_tool_g[i] / tools.cfgs[i].density_g_cm3),
+        list(&|i| per_tool_g[i]),
+        plan.changes,
         layers.len(),
     );
     Ok(out)
@@ -596,19 +788,33 @@ mod tests {
     }
 
     #[test]
-    fn refuses_several_colours() {
+    fn prints_several_colours() {
         let dir = tempfile::tempdir().unwrap();
         let mut j = one_cube(dir.path());
         j.objects.push(PlacedObject {
             name: "outro".into(),
-            mesh: cube(10.0, 10.0, 10.0, 10.0),
+            mesh: cube(160.0, 120.0, 20.0, 10.0),
             filament: 2,
         });
         j.filaments.push(j.filaments[0].clone());
-        let err = BrixellEngine
-            .slice(&j, &CancelToken::default())
-            .unwrap_err();
-        assert!(err.to_string().contains("colours"));
+        let (text, stats) = BrixellEngine
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap();
+        // Up to 10 mm both colours print on every layer: one change each.
+        let changes = text.lines().filter(|l| *l == "T0" || *l == "T1").count();
+        assert_eq!(changes, 1 + 50, "first T0, then one change per layer");
+        assert!(text.contains("; total filament change = 50"));
+        assert!(text.contains(";TYPE:Prime tower"));
+        assert!(!text.contains("{") && !text.contains("[next_extruder"));
+        let summary = brixell_core::gcode::summarize(&text);
+        assert_eq!(summary.grams_per_filament.len(), 2);
+        assert!(summary.grams_per_filament.iter().all(|&g| g > 1.0));
+        assert!((summary.total_grams() - stats.grams).abs() < 0.05);
+        // The ACE purge takes over a minute per change on the Kobra.
+        assert!(stats.print_seconds > 50.0 * 60.0, "{}", stats.print_seconds);
+        // The preview sees both slots.
+        let paths = brixell_core::gcode::toolpaths(&text);
+        assert!(paths.iter().any(|l| l.tools.contains(&1)));
     }
 
     #[test]

@@ -215,6 +215,7 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
             widths: Vec::new(),
             object: crate::skirt::NO_OBJECT,
             travel_inside: false,
+            tool: None,
         });
     };
 

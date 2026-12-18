@@ -1,0 +1,437 @@
+//! Several colours on one plate (Anycubic ACE and other filament changers).
+//!
+//! Each object prints with its own filament. On every layer the colours go
+//! in an order that starts with the one already loaded, so a layer needs at
+//! most one change per extra colour. After each change the new colour primes
+//! a strip of a small tower beside the print, so the first lines on the
+//! parts come out clean; layers without a change still get a light tower
+//! layer so it keeps growing straight up to the last change.
+
+use crate::config::{Config, PrimeTower};
+use crate::geom::{Point, point_mm};
+use crate::regions::Widths;
+use crate::skirt::NO_OBJECT;
+use crate::toolpath::{LayerPaths, Path, Role};
+use rayon::prelude::*;
+
+/// What the colour pass decided, for the G-code writer.
+#[derive(Debug, Clone, Default)]
+pub struct Plan {
+    /// Filament loaded for the first layer.
+    pub first_tool: u8,
+    pub changes: usize,
+    /// Front-left and back-right corners of the tower, mm.
+    pub tower: Option<((f64, f64), (f64, f64))>,
+}
+
+/// Gives every path its filament, puts each layer in colour order and adds
+/// the prime tower. `object_tool[o]` is the filament of object `o`.
+pub fn assign(cfg: &Config, paths: &mut [LayerPaths], object_tool: &[u8]) -> Plan {
+    paths.par_iter_mut().for_each(|lp| {
+        for p in &mut lp.paths {
+            if p.object != NO_OBJECT {
+                p.tool = object_tool.get(p.object).copied();
+            }
+        }
+    });
+
+    // Colour order, layer by layer, starting with the loaded one.
+    let mut current: Option<u8> = None;
+    let mut orders: Vec<Vec<u8>> = Vec::with_capacity(paths.len());
+    let mut starts: Vec<Option<u8>> = Vec::with_capacity(paths.len());
+    for lp in paths.iter_mut() {
+        let mut used: Vec<u8> = lp.paths.iter().filter_map(|p| p.tool).collect();
+        used.sort_unstable();
+        used.dedup();
+        if let Some(c) = current
+            && let Some(i) = used.iter().position(|&t| t == c)
+        {
+            used.remove(i);
+            used.insert(0, c);
+        }
+        let rank = |t: Option<u8>| {
+            t.and_then(|t| used.iter().position(|&u| u == t))
+                .unwrap_or(0)
+        };
+        lp.paths.sort_by_key(|p| rank(p.tool));
+        starts.push(current);
+        if let Some(&last) = used.last() {
+            current = Some(last);
+        }
+        orders.push(used);
+    }
+
+    // Changes per layer: every colour of the order that is not loaded yet.
+    let changes: Vec<Vec<u8>> = orders
+        .iter()
+        .zip(&starts)
+        .map(|(order, &start)| {
+            let mut loaded = start;
+            let mut out = Vec::new();
+            for &t in order {
+                if loaded.is_some_and(|l| l != t) {
+                    out.push(t);
+                }
+                loaded = Some(t);
+            }
+            out
+        })
+        .collect();
+    let first_tool = orders.iter().find_map(|o| o.first().copied()).unwrap_or(0);
+    let total: usize = changes.iter().map(Vec::len).sum();
+    let mut plan = Plan {
+        first_tool,
+        changes: total,
+        tower: None,
+    };
+
+    if let (Some(tower), Some(last)) = (
+        cfg.prime_tower.as_ref(),
+        changes.iter().rposition(|c| !c.is_empty()),
+    ) {
+        let most = changes.iter().map(Vec::len).max().unwrap_or(1).max(1);
+        let shape = TowerShape::new(cfg, tower, most);
+        plan.tower = Some(((shape.x0, shape.y0), (shape.x1, shape.y1)));
+        paths[..=last]
+            .par_iter_mut()
+            .zip(changes[..=last].par_iter())
+            .for_each(|(lp, layer_changes)| add_tower(cfg, &shape, lp, layer_changes));
+    }
+
+    // Lines of no object (skirt, supports) print with the loaded colour.
+    let mut loaded = first_tool;
+    for lp in paths.iter_mut() {
+        for p in &mut lp.paths {
+            match p.tool {
+                Some(t) => loaded = t,
+                None => p.tool = Some(loaded),
+            }
+        }
+    }
+    plan
+}
+
+/// The tower's size: one strip per change of the busiest layer, each strip
+/// holding the prime volume.
+struct TowerShape {
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    /// Depth of one strip, mm.
+    strip: f64,
+    brim: f64,
+}
+
+/// Lines farther apart than this in the light (sparse) part of the tower.
+const SPARSE_PITCH: f64 = 6.0;
+/// The tower is never thinner than this, so it stands up on its own.
+const MIN_DEPTH: f64 = 10.0;
+
+impl TowerShape {
+    fn new(cfg: &Config, t: &PrimeTower, strips: usize) -> Self {
+        let w = Widths::for_layer(cfg, 1).inner;
+        let h = cfg.layer_height;
+        let s = Config::spacing(w, h);
+        let inner_len = (t.width - 2.0 * (w + s)).max(s);
+        let per_line = inner_len * Config::line_area(w, h);
+        let lines = (t.volume / per_line.max(1e-6)).ceil().max(1.0);
+        let strip = lines * s;
+        let depth = (strip * strips as f64 + 2.0 * (w + s)).max(MIN_DEPTH);
+        let brim = t.brim_width;
+        // Keep it, brim included, on the bed.
+        let x0 = t.x.clamp(
+            cfg.bed_min.0 + brim,
+            (cfg.bed_max.0 - t.width - brim).max(cfg.bed_min.0),
+        );
+        let y0 = t.y.clamp(
+            cfg.bed_min.1 + brim,
+            (cfg.bed_max.1 - depth - brim).max(cfg.bed_min.1),
+        );
+        Self {
+            x0,
+            y0,
+            x1: x0 + t.width,
+            y1: y0 + depth,
+            strip,
+            brim,
+        }
+    }
+}
+
+fn tower_path(points: Vec<Point>, width: f64, tool: Option<u8>, inside: bool) -> Path {
+    Path {
+        role: Role::PrimeTower,
+        width,
+        points,
+        overhang: 0,
+        widths: Vec::new(),
+        object: NO_OBJECT,
+        travel_inside: inside,
+        tool,
+    }
+}
+
+fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Point> {
+    vec![
+        point_mm(x0, y0),
+        point_mm(x1, y0),
+        point_mm(x1, y1),
+        point_mm(x0, y1),
+        point_mm(x0, y0),
+    ]
+}
+
+/// Back-and-forth lines along X filling `y0..y1` inside `x0..x1`.
+fn zigzag(x0: f64, x1: f64, y0: f64, y1: f64, pitch: f64) -> Vec<Point> {
+    let mut pts = Vec::new();
+    let mut y = y0;
+    let mut forward = true;
+    while y <= y1 + 1e-6 {
+        let (a, b) = if forward { (x0, x1) } else { (x1, x0) };
+        pts.push(point_mm(a, y));
+        pts.push(point_mm(b, y));
+        forward = !forward;
+        y += pitch;
+    }
+    pts
+}
+
+/// Puts this layer's tower lines in front of the colour they prime.
+fn add_tower(cfg: &Config, shape: &TowerShape, lp: &mut LayerPaths, changes: &[u8]) {
+    let w = Widths::for_layer(cfg, lp.index).inner;
+    let s = Config::spacing(w, lp.layer.height);
+    let first = lp.index == 0;
+    let (xi0, xi1) = (shape.x0 + w / 2.0 + s, shape.x1 - w / 2.0 - s);
+    let (yi0, yi1) = (shape.y0 + w / 2.0 + s, shape.y1 - w / 2.0 - s);
+
+    // The outline, the brim on the first layer and the light part go with
+    // the first colour that reaches the tower.
+    let mut base = Vec::new();
+    if first && shape.brim > 0.0 {
+        let loops = (shape.brim / s).floor() as usize;
+        for k in 1..=loops {
+            let d = k as f64 * s;
+            base.push(tower_path(
+                rectangle(shape.x0 - d, shape.y0 - d, shape.x1 + d, shape.y1 + d),
+                w,
+                None,
+                true,
+            ));
+        }
+    }
+    base.push(tower_path(
+        rectangle(
+            shape.x0 + w / 2.0,
+            shape.y0 + w / 2.0,
+            shape.x1 - w / 2.0,
+            shape.y1 - w / 2.0,
+        ),
+        w,
+        None,
+        true,
+    ));
+    let used_to = (yi0 + shape.strip * changes.len() as f64).min(yi1);
+    if yi1 - used_to > s {
+        if first {
+            base.push(tower_path(
+                zigzag(xi0, xi1, used_to + s, yi1, s),
+                w,
+                None,
+                true,
+            ));
+        } else {
+            let mut x = xi0;
+            let mut up = true;
+            while x <= xi1 + 1e-6 {
+                let (a, b) = if up { (used_to, yi1) } else { (yi1, used_to) };
+                base.push(tower_path(
+                    vec![point_mm(x, a), point_mm(x, b)],
+                    w,
+                    None,
+                    true,
+                ));
+                up = !up;
+                x += SPARSE_PITCH;
+            }
+        }
+    }
+
+    if changes.is_empty() {
+        let mut paths = base;
+        paths.append(&mut lp.paths);
+        lp.paths = paths;
+        return;
+    }
+    let mut out = Vec::with_capacity(lp.paths.len() + base.len() + changes.len());
+    let mut rest = std::mem::take(&mut lp.paths).into_iter().peekable();
+    for (j, &tool) in changes.iter().enumerate() {
+        // Everything before the first path of the new colour stays first.
+        while let Some(p) = rest.next_if(|p| p.tool != Some(tool)) {
+            out.push(p);
+        }
+        let y0 = yi0 + shape.strip * j as f64;
+        let y1 = (y0 + shape.strip - s).min(yi1);
+        out.push(tower_path(
+            zigzag(xi0, xi1, y0, y1, s),
+            w,
+            Some(tool),
+            false,
+        ));
+        if j == 0 {
+            out.extend(base.drain(..).map(|mut p| {
+                p.tool = Some(tool);
+                p
+            }));
+        }
+    }
+    out.extend(rest);
+    lp.paths = out;
+}
+
+/// Time a filament change takes and the filament it pushes out, from the
+/// filled-in change G-code. Lines written as `;;; G1 ...` are moves the
+/// printer makes on its own (the ACE purge); they count for time too.
+pub fn change_seconds(text: &str, start_z: f64) -> f64 {
+    let (mut x, mut y, mut z) = (0.0f64, 0.0f64, start_z);
+    let mut known_xy = false;
+    let mut feed = 3000.0f64;
+    let mut t = 0.0;
+    for raw in text.lines() {
+        let line = raw.trim();
+        let line = match line.strip_prefix(";;;") {
+            Some(ghost) => ghost.trim(),
+            None if line.starts_with(';') => continue,
+            None => line,
+        };
+        let code = line.split(';').next().unwrap_or("").trim();
+        let mut words = code.split_whitespace();
+        let Some(cmd) = words.next() else {
+            continue;
+        };
+        let arg = |letter: char| {
+            code.split_whitespace()
+                .skip(1)
+                .find_map(|w| w.strip_prefix(letter).and_then(|v| v.parse::<f64>().ok()))
+        };
+        match cmd {
+            "G0" | "G1" => {
+                if let Some(f) = arg('F') {
+                    feed = f.max(1.0);
+                }
+                let (nx, ny, nz) = (arg('X'), arg('Y'), arg('Z'));
+                let mut dist = 0.0f64;
+                if nx.is_some() || ny.is_some() {
+                    let tx = nx.unwrap_or(x);
+                    let ty = ny.unwrap_or(y);
+                    if known_xy {
+                        dist += (tx - x).hypot(ty - y);
+                    }
+                    (x, y) = (tx, ty);
+                    known_xy = true;
+                }
+                if let Some(nz) = nz {
+                    dist = dist.hypot(nz - z);
+                    z = nz;
+                }
+                if dist == 0.0 {
+                    dist = arg('E').map_or(0.0, f64::abs);
+                }
+                t += dist / (feed / 60.0);
+            }
+            "M400" | "G4" => {
+                t += arg('P').map_or(0.0, |ms| ms / 1000.0) + arg('S').unwrap_or(0.0);
+            }
+            _ => {}
+        }
+    }
+    t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::slicer::Layer;
+    use crate::testing::config;
+
+    fn path(object: usize) -> Path {
+        tower_path(
+            vec![point_mm(0.0, 0.0), point_mm(1.0, 0.0)],
+            0.4,
+            None,
+            false,
+        )
+        .with_object(object)
+    }
+
+    impl Path {
+        fn with_object(mut self, object: usize) -> Self {
+            self.object = object;
+            self.role = Role::OuterWall;
+            self
+        }
+    }
+
+    fn layers(n: usize) -> Vec<LayerPaths> {
+        (0..n)
+            .map(|index| LayerPaths {
+                layer: Layer {
+                    print_z: 0.2 * (index + 1) as f64,
+                    height: 0.2,
+                    slice_z: 0.1 + 0.2 * index as f64,
+                },
+                index,
+                paths: vec![path(0), path(1), path(0)],
+            })
+            .collect()
+    }
+
+    #[test]
+    fn one_change_per_layer_starting_with_the_loaded_colour() {
+        let mut cfg = config();
+        cfg.prime_tower = None;
+        let mut paths = layers(3);
+        let plan = assign(&cfg, &mut paths, &[0, 1]);
+        assert_eq!(plan.first_tool, 0);
+        let tools = |lp: &LayerPaths| lp.paths.iter().map(|p| p.tool.unwrap()).collect::<Vec<_>>();
+        assert_eq!(tools(&paths[0]), vec![0, 0, 1]);
+        assert_eq!(tools(&paths[1]), vec![1, 0, 0]);
+        assert_eq!(tools(&paths[2]), vec![0, 0, 1]);
+        assert_eq!(plan.changes, 3);
+    }
+
+    #[test]
+    fn the_tower_primes_after_each_change() {
+        let mut cfg = config();
+        cfg.prime_tower = Some(PrimeTower {
+            x: 15.0,
+            y: 220.0,
+            width: 30.0,
+            volume: 30.0,
+            brim_width: 5.0,
+            speed: 90.0,
+        });
+        let mut paths = layers(2);
+        let plan = assign(&cfg, &mut paths, &[0, 1]);
+        let ((x0, y0), (x1, y1)) = plan.tower.unwrap();
+        assert!((x1 - x0 - 30.0).abs() < 1e-9 && y1 - y0 >= MIN_DEPTH);
+        for lp in &paths {
+            // The dense strip comes right after the switch, in the new colour.
+            let first_tower = lp
+                .paths
+                .iter()
+                .position(|p| p.role == Role::PrimeTower)
+                .unwrap();
+            let before = lp.paths[first_tower - 1].tool;
+            assert_ne!(before, lp.paths[first_tower].tool);
+            assert_eq!(lp.paths[first_tower].tool, lp.paths.last().unwrap().tool);
+        }
+    }
+
+    #[test]
+    fn counts_the_printer_purge_time() {
+        let text = "T1\n;;; G1 E30 F300\n;;; M400 P3000\n; G1 X10 F60\nG1 X10 F600\nG1 X20\n";
+        // 6 s pushing, 3 s waiting, 1 s moving 10 mm (the first XY sets the start).
+        assert!((change_seconds(text, 0.2) - 10.0).abs() < 1e-9);
+    }
+}

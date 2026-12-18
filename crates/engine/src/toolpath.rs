@@ -39,6 +39,8 @@ pub enum Role {
     Support,
     /// Dense top (or bottom) layers of a support column.
     SupportInterface,
+    /// Where a new colour primes after a filament change.
+    PrimeTower,
 }
 
 impl Role {
@@ -59,6 +61,7 @@ impl Role {
             Self::Brim => "Brim",
             Self::Support => "Support",
             Self::SupportInterface => "Support interface",
+            Self::PrimeTower => "Prime tower",
         }
     }
 }
@@ -78,6 +81,9 @@ pub struct Path {
     pub object: usize,
     /// The move to this path stays over printed plastic, so no retraction.
     pub travel_inside: bool,
+    /// Filament that prints it (ACE slot from 0); `None` until colours
+    /// are assigned, which keeps whichever is loaded.
+    pub tool: Option<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -241,6 +247,7 @@ fn island_paths(
                     widths: Vec::new(),
                     // Runs after the first continue the same loop.
                     travel_inside: k > 0,
+                    tool: None,
                     object: 0,
                 });
             }
@@ -257,6 +264,7 @@ fn island_paths(
                 overhang: 0,
                 widths,
                 travel_inside: false,
+                tool: None,
                 object: 0,
             });
         }
@@ -306,6 +314,7 @@ fn island_paths(
                 overhang: 0,
                 widths: Vec::new(),
                 travel_inside: inside,
+                tool: None,
                 object: 0,
             });
         }
