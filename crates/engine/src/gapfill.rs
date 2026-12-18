@@ -67,6 +67,9 @@ pub fn centerlines(gap: &Shape, min_width: f64, max_width: f64) -> Vec<Bead> {
     if !cur.0.is_empty() {
         out.push(cur);
     }
+    for bead in &mut out {
+        *bead = merge_short(bead);
+    }
     out.retain(|(pts, _)| {
         pts.len() >= 2
             && pts
@@ -75,6 +78,38 @@ pub fn centerlines(gap: &Shape, min_width: f64, max_width: f64) -> Vec<Bead> {
                 .sum::<f64>()
                 >= 500.0
     });
+    out
+}
+
+/// Shortest segment kept in a bead: shorter ones bloat the G-code without
+/// changing the print, so they merge into the next one.
+const MIN_SEGMENT: f64 = 100.0;
+
+/// Joins segments shorter than [`MIN_SEGMENT`]; a merged segment takes the
+/// length-weighted width of its parts.
+fn merge_short((points, widths): &Bead) -> Bead {
+    let mut out: Bead = (
+        Vec::with_capacity(points.len()),
+        Vec::with_capacity(points.len()),
+    );
+    let Some(&first) = points.first() else {
+        return out;
+    };
+    out.0.push(first);
+    out.1.push(0.0);
+    let (mut len, mut area) = (0.0, 0.0);
+    for i in 1..points.len() {
+        let seg = (geom::dist2(points[i - 1], points[i]) as f64).sqrt();
+        len += seg;
+        area += seg * widths[i];
+        let last = out.0[out.0.len() - 1];
+        let span = (geom::dist2(last, points[i]) as f64).sqrt();
+        if span >= MIN_SEGMENT || i + 1 == points.len() {
+            out.0.push(points[i]);
+            out.1.push(if len > 0.0 { area / len } else { widths[i] });
+            (len, area) = (0.0, 0.0);
+        }
+    }
     out
 }
 

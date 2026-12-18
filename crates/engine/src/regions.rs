@@ -76,7 +76,11 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths) -> Island {
     let so = Config::spacing(w.outer, h);
     let si = Config::spacing(w.inner, h);
     let mut walls: Vec<Shapes> = Vec::new();
-    let mut current = geom::offset(std::slice::from_ref(shape), -to_units(w.outer / 2.0));
+    let tol = to_units(cfg.resolution);
+    let mut current = geom::clean(
+        geom::offset(std::slice::from_ref(shape), -to_units(w.outer / 2.0)),
+        tol,
+    );
     let mut last_spacing = so;
     for k in 0..cfg.wall_loops {
         if current.is_empty() {
@@ -85,7 +89,7 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths) -> Island {
         walls.push(current.clone());
         if k + 1 < cfg.wall_loops {
             let step = if k == 0 { (so + si) / 2.0 } else { si };
-            current = geom::offset(&current, -to_units(step));
+            current = geom::clean(geom::offset(&current, -to_units(step)), tol);
             last_spacing = si;
         }
     }

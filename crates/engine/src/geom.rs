@@ -71,6 +71,27 @@ pub fn offset(shapes: &[Shape], delta: i32) -> Shapes {
     shapes.outline(&style).unwrap_or_default()
 }
 
+/// Drops points closer than `tolerance` µm to the line through their
+/// neighbours. Offsets leave such near-duplicates, and each would become a
+/// tiny G-code move.
+pub fn clean(shapes: Shapes, tolerance: i32) -> Shapes {
+    shapes
+        .into_iter()
+        .filter_map(|shape| {
+            let mut out: Shape = Vec::with_capacity(shape.len());
+            for (k, c) in shape.iter().enumerate() {
+                let c = simplify_loop(c, tolerance);
+                if c.len() >= 3 {
+                    out.push(c);
+                } else if k == 0 {
+                    return None;
+                }
+            }
+            Some(out)
+        })
+        .collect()
+}
+
 /// Shrinks then grows back: removes every part thinner than `2 × width`.
 pub fn open(shapes: &[Shape], width: i32) -> Shapes {
     offset(&offset(shapes, -width), width)
