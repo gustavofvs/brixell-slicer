@@ -49,7 +49,7 @@ Atualizado em 2026-12-18.
 | Escalar por eixo e por medida em mm | O B A | ✅ (com cadeado de proporção) |
 | Deitar na face (F) | O B A | ✅ |
 | Organizar (A) | O B A | ✅ (sem girar; falta girar para caber) |
-| Orientação automática | O B A | ⬜ |
+| Orientação automática | O B A | ✅ (lado plano maior; falta pesar balanços) |
 | Formas prontas (cubo, cilindro, esfera, cone, rosca) | O B A | ✅ |
 | Duplicar (Ctrl+D) e instâncias (+/−) | O B A | 🟡 (duplicar pronto; instâncias faltam) |
 | Excluir, limpar mesa | O B A | ✅ |

@@ -143,6 +143,39 @@ export function layOnFace(rotation: Placement["rotation"], localNormal: Vector3)
 }
 
 /**
+ * Picks the part's own direction that should face the bed: the flat side with
+ * the most area (summed over triangles that share a normal), like the simple
+ * "auto orient" of other slicers. Returns null for an empty mesh.
+ */
+export function bestBaseNormal(positions: Float32Array, indices: Uint32Array): Vector3 | null {
+  const groups = new Map<string, { area: number; n: Vector3 }>();
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    a.fromArray(positions, indices[i]! * 3);
+    b.fromArray(positions, indices[i + 1]! * 3);
+    c.fromArray(positions, indices[i + 2]! * 3);
+    const n = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a));
+    const area = n.length() / 2;
+    if (area < 1e-9) continue;
+    n.normalize();
+    // Normals within about 1° land in the same group.
+    const key = `${Math.round(n.x * 60)},${Math.round(n.y * 60)},${Math.round(n.z * 60)}`;
+    const g = groups.get(key);
+    if (g) {
+      g.area += area;
+      g.n.addScaledVector(n, area);
+    } else {
+      groups.set(key, { area, n: n.clone().multiplyScalar(area) });
+    }
+  }
+  let best: { area: number; n: Vector3 } | null = null;
+  for (const g of groups.values()) if (!best || g.area > best.area) best = g;
+  return best ? best.n.normalize() : null;
+}
+
+/**
  * Packs every part on the bed again, biggest first, from the center outward.
  * Like the "Arrange" button (A) of other slicers, without rotating parts.
  */

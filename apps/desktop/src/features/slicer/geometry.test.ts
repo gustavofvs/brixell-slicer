@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Euler, Matrix4, Vector3 } from "three";
-import { arrange, checkFit, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
+import { arrange, bestBaseNormal, checkFit, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
 import type { MeshReport } from "./types";
 
 // 20 × 10 × 4 mm box with one corner at the origin.
@@ -102,5 +102,16 @@ describe("arrange", () => {
         const overlap = a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
         expect(overlap).toBe(false);
       }
+  });
+});
+
+describe("auto orient", () => {
+  it("picks the side with the most flat area", () => {
+    // A thin 20 x 10 x 2 plate standing on its 10 x 2 end: the big 20 x 10 faces face ±X.
+    const p = new Float32Array([0, 0, 0, 2, 0, 0, 2, 10, 0, 0, 10, 0, 0, 0, 20, 2, 0, 20, 2, 10, 20, 0, 10, 20]);
+    const idx = new Uint32Array([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
+    const n = bestBaseNormal(p, idx)!;
+    expect(Math.abs(n.x)).toBeCloseTo(1);
+    expect(bestBaseNormal(new Float32Array(), new Uint32Array())).toBeNull();
   });
 });

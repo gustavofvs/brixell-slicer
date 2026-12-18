@@ -3,7 +3,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useReducer, useRef
 import { forgetFile, loadRecent, rememberFiles, type RecentFile } from "../../lib/recent";
 import { inDesktopApp } from "../../lib/tauri";
 import { api, asAppError } from "./api";
-import { arrange, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
+import { arrange, bestBaseNormal, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
 import { meshCache } from "./meshCache";
 import { changedOverrides, DEFAULT_COST, idsInHistory, initialState, reducer, usedSlotCount, type Action, type PlateObject, type SlicerState } from "./state";
 import type { AppError, CostInputs, MachineInfo, ModelInfo, PrimitiveKind, PrinterSetup, ProjectFile } from "./types";
@@ -57,6 +57,8 @@ export interface Actions {
   saveProject: (as?: boolean) => Promise<boolean>;
   /** Exports the parts where they sit, as one STL or a plain 3MF. */
   exportPlate: () => Promise<boolean>;
+  /** Turns each selected part (or the given ones) so its biggest flat side rests on the bed. */
+  autoOrient: (ids?: number[]) => void;
 }
 
 interface ContextValue {
@@ -298,6 +300,20 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     [place],
   );
 
+  const autoOrient = useCallback(
+    (ids?: number[]) => {
+      for (const id of ids ?? stateRef.current.selection) {
+        const object = stateRef.current.objects.find((o) => o.id === id);
+        const mesh = meshCache.get(id);
+        if (!object || !mesh) continue;
+        const normal = bestBaseNormal(mesh.positions, mesh.indices);
+        if (!normal) continue;
+        place(id, { ...object.placement, rotation: layOnFace([0, 0, 0], normal) });
+      }
+    },
+    [place],
+  );
+
   const arrangeAll = useCallback(() => {
     const s = stateRef.current;
     if (!s.setup) return;
@@ -434,6 +450,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       removeSelected,
       saveProject,
       exportPlate,
+      autoOrient,
     }),
     [
       openFiles,
@@ -456,6 +473,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       removeSelected,
       saveProject,
       exportPlate,
+      autoOrient,
     ],
   );
 

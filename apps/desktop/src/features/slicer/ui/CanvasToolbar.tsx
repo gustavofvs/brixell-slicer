@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Copy, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2 } from "lucide-react";
+import { ArrowDownToLine, Copy, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "lucide-react";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
@@ -63,6 +63,11 @@ export function CanvasToolbar() {
       <Hint label={t.toolbar.arrangeHint} keys="A">
         <ToolbarPrimitive.Button aria-label={t.toolbar.arrange} disabled={!has} onClick={actions.arrangeAll} className={item}>
           <LayoutGrid />
+        </ToolbarPrimitive.Button>
+      </Hint>
+      <Hint label={t.toolbar.autoOrientHint}>
+        <ToolbarPrimitive.Button aria-label={t.toolbar.autoOrient} disabled={!any} onClick={() => actions.autoOrient()} className={item}>
+          <Wand2 />
         </ToolbarPrimitive.Button>
       </Hint>
       <Divider />

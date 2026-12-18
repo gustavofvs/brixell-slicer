@@ -49,6 +49,8 @@ export const ptBR = {
     arrangeHint: "Espalha as peças na mesa sem encostar",
     layFace: "Deitar na face",
     layFaceHint: "Clique numa face da peça para ela ficar apoiada nela",
+    autoOrient: "Orientar sozinho",
+    autoOrientHint: "Deita a peça no lado plano maior, o mais firme para imprimir",
     move: "Mover",
     rotate: "Girar",
     scale: "Escalar",
