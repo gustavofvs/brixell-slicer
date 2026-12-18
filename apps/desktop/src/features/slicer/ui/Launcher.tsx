@@ -40,6 +40,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { t } from "@/i18n/pt-BR";
 import { modKeyLabel } from "@/lib/platform";
 import { useTheme } from "@/lib/theme";
+import { allSlices } from "../state";
 import { useSlicer } from "../SlicerContext";
 import { saveWithToast } from "./saveWithToast";
 import { PRIMITIVES } from "../types";
@@ -88,6 +89,7 @@ function useActions(): LauncherAction[] {
   const has = state.objects.length > 0;
   const any = state.selection.length > 0;
   const plateCount = state.plates.length;
+  const anySliced = allSlices(state).some((sl) => sl.status === "done" && !sl.stale);
   const plateIndex = state.plate;
   const sliced = state.slice.status === "done";
   const toPrepare = () => state.view === "home" && dispatch({ type: "setView", view: "prepare" });
@@ -340,6 +342,24 @@ function useActions(): LauncherAction[] {
           icon: Printer,
           run: () => void actions.choosePrinter(p.name),
         })),
+      {
+        id: "sliceAll",
+        group: "slice",
+        label: t.plates.sliceAll,
+        icon: Layers,
+        keywords: ["fatiar", "placas", "todas", "gcode"],
+        disabled: !ready || plateCount < 2 || state.slice.status === "slicing",
+        run: () => void actions.sliceAll(),
+      },
+      {
+        id: "exportAll",
+        group: "slice",
+        label: t.plates.exportAllLong,
+        icon: SquareArrowDown,
+        keywords: ["exportar", "salvar", "gcode", "placas", "todas"],
+        disabled: !anySliced,
+        run: () => void saveWithToast(actions.saveAllGcode, t.plates.exportedAll),
+      },
       {
         id: "addPlate",
         group: "plate",

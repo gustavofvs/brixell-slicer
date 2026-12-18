@@ -110,7 +110,7 @@ export function Workspace() {
 
         <div className="pointer-events-none absolute inset-0">
           {state.view === "prepare" && setup && <CanvasToolbar />}
-          {state.view === "prepare" && setup && slicingSince === null && <PlateBar />}
+          {state.view !== "home" && setup && (state.view === "prepare" || state.plates.length > 1) && <PlateBar />}
 
           <AnimatePresence>{selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />}</AnimatePresence>
 
@@ -257,7 +257,7 @@ function usePreview(result: SliceResult | null) {
     if (!result || loaded?.for === result) return;
     let live = true;
     api
-      .toolpaths()
+      .toolpaths(result.gcodePath)
       .then((layers) => {
         if (!live) return;
         setLoaded({ for: result, layers });

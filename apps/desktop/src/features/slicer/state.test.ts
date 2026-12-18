@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { allPlates, changedOverrides, currentStrength, effectiveValues, idsInHistory, initialState, reducer, usedSlotCount, type PlateObject } from "./state";
+import {
+  allPlates,
+  allSlices,
+  changedOverrides,
+  currentStrength,
+  effectiveValues,
+  idsInHistory,
+  initialState,
+  reducer,
+  usedSlotCount,
+  type PlateObject,
+} from "./state";
 import type { PrinterSetup, SliceResult } from "./types";
 
 const setup = {
@@ -254,6 +265,20 @@ describe("several plates", () => {
     const s = reducer(start(), { type: "moveToPlate", ids: [1], plate: 1 });
     expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[2], [1]]);
     expect(s.plate).toBe(0);
+  });
+
+  it("keeps each plate's slice when switching, and slices plates in the background", () => {
+    let s = reducer(start(), { type: "sliceDone", result });
+    s = reducer(s, { type: "addPlate" });
+    expect(s.slice.status).toBe("idle");
+    s = reducer(s, { type: "objectsAdded", objects: [obj(3)] });
+    s = reducer(s, { type: "selectPlate", index: 0 });
+    expect(s.slice).toEqual({ status: "done", result, stale: false });
+    s = reducer(s, { type: "plateSliceStarted", plate: 1, at: 1 });
+    expect(allSlices(s)[1]!.status).toBe("slicing");
+    s = reducer(s, { type: "plateSliced", plate: 1, result });
+    s = reducer(s, { type: "moveToPlate", ids: [1], plate: 1 });
+    expect(allSlices(s).map((sl) => sl.status === "done" && sl.stale)).toEqual([true, true]);
   });
 
   it("empties the last plate instead of removing it", () => {

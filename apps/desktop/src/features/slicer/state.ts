@@ -39,6 +39,8 @@ export interface SlicerState {
   plates: PlateObject[][];
   /** Index of the plate being edited. */
   plate: number;
+  /** Each plate's slice, like `plates`: the open plate's entry is out of date (`slice` is the truth). */
+  plateSlices: SliceState[];
   /** The part the transform panel shows: the last one picked. */
   selectedId: number | null;
   /** Every picked part (Shift or ⌘ click, ⌘A); holds selectedId when there is one. */
@@ -97,6 +99,7 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
     objects: [],
     plates: [[]],
     plate: 0,
+    plateSlices: [{ status: "idle" }],
     selectedId: null,
     selection: [],
     process: "",
@@ -145,6 +148,10 @@ export type Action =
   | { type: "removePlate"; index: number }
   /** `plate` equal to the plate count puts them on a new plate. */
   | { type: "moveToPlate"; ids: number[]; plate: number }
+  /** Slicing a plate that is not open ("Fatiar todas"); the open one uses sliceStarted/sliceDone. */
+  | { type: "plateSliceStarted"; plate: number; at: number }
+  | { type: "plateSliced"; plate: number; result: SliceResult }
+  | { type: "plateSliceFailed"; plate: number; error: AppError }
   | { type: "projectLoaded"; plates: PlateObject[][]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[] }
   | { type: "undo" }
   | { type: "redo" };
@@ -159,18 +166,26 @@ export function allPlates(s: Pick<SlicerState, "objects" | "plates" | "plate">):
   return s.plates.map((p, i) => (i === s.plate ? s.objects : p));
 }
 
-/** Opens plate `index`, keeping the parts of the one being left. */
-function openPlate(state: SlicerState, plates: PlateObject[][], index: number): SlicerState {
+/** Every plate's slice, the open one included. */
+export function allSlices(s: Pick<SlicerState, "slice" | "plateSlices" | "plate">): SliceState[] {
+  return s.plateSlices.map((p, i) => (i === s.plate ? s.slice : p));
+}
+
+const IDLE: SliceState = { status: "idle" };
+
+/** Opens plate `index`, keeping the parts and the slice of the one being left. */
+function openPlate(state: SlicerState, plates: PlateObject[][], slices: SliceState[], index: number): SlicerState {
   const plate = Math.min(Math.max(index, 0), plates.length - 1);
   return {
     ...state,
     plates,
     plate,
+    plateSlices: slices,
     objects: plates[plate] ?? [],
     selectedId: null,
     selection: [],
-    slice: { status: "idle" },
-    view: state.view === "home" ? "home" : "prepare",
+    slice: slices[plate] ?? IDLE,
+    view: state.view === "home" ? "home" : state.view === "preview" && slices[plate]?.status === "done" ? "preview" : "prepare",
   };
 }
 
@@ -190,7 +205,17 @@ function snapshot(s: SlicerState): Snapshot {
 function restore(state: SlicerState, snap: Snapshot): SlicerState {
   const ids = new Set(snap.objects.map((o) => o.id));
   const selectedId = snap.selectedId !== null && ids.has(snap.selectedId) ? snap.selectedId : null;
-  return { ...state, ...snap, selectedId, selection: snap.selection.filter((id) => ids.has(id)), slice: stale(state) };
+  // Same plates: every slice is just out of date. Plates added or removed: start the slices over.
+  const samePlates = snap.plates.length === state.plates.length && snap.plate === state.plate;
+  const old = (sl: SliceState): SliceState => (sl.status === "done" ? { ...sl, stale: true } : sl);
+  return {
+    ...state,
+    ...snap,
+    selectedId,
+    selection: snap.selection.filter((id) => ids.has(id)),
+    slice: samePlates ? stale(state) : IDLE,
+    plateSlices: samePlates ? state.plateSlices.map(old) : snap.plates.map(() => IDLE),
+  };
 }
 
 /** Undo key of an action that changes the plate or the settings; null for the rest. */
@@ -410,16 +435,21 @@ function apply(state: SlicerState, action: Action): SlicerState {
       };
     }
     case "addPlate":
-      return openPlate(state, [...allPlates(state), []], state.plates.length);
+      return openPlate(state, [...allPlates(state), []], [...allSlices(state), IDLE], state.plates.length);
     case "selectPlate":
       if (action.index === state.plate || action.index < 0 || action.index >= state.plates.length) return state;
-      return openPlate(state, allPlates(state), action.index);
+      return openPlate(state, allPlates(state), allSlices(state), action.index);
     case "removePlate": {
       const plates = allPlates(state);
       if (action.index < 0 || action.index >= plates.length) return state;
-      if (plates.length === 1) return openPlate(state, [[]], 0);
-      const rest = plates.filter((_, i) => i !== action.index);
-      return openPlate(state, rest, action.index < state.plate ? state.plate - 1 : Math.min(state.plate, rest.length - 1));
+      if (plates.length === 1) return openPlate(state, [[]], [IDLE], 0);
+      const keep = (_: unknown, i: number) => i !== action.index;
+      return openPlate(
+        state,
+        plates.filter(keep),
+        allSlices(state).filter(keep),
+        action.index < state.plate ? state.plate - 1 : Math.min(state.plate, plates.length - 2),
+      );
     }
     case "moveToPlate": {
       const ids = new Set(action.ids);
@@ -430,7 +460,22 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const plates = [...allPlates(state), ...(action.plate === state.plates.length ? [[]] : [])].map((p, i) =>
         i === action.plate ? [...p, ...moving] : i === state.plate ? objects : p,
       );
-      return { ...state, plates, objects, selectedId: null, selection: [], slice: stale(state) };
+      const plateSlices = [...state.plateSlices, ...(action.plate === state.plates.length ? [IDLE] : [])].map((sl, i) =>
+        i === action.plate && sl.status === "done" ? { ...sl, stale: true } : sl,
+      );
+      return { ...state, plates, plateSlices, objects, selectedId: null, selection: [], slice: stale(state) };
+    }
+    case "plateSliceStarted":
+    case "plateSliced":
+    case "plateSliceFailed": {
+      if (action.plate === state.plate || action.plate < 0 || action.plate >= state.plates.length) return state;
+      const next: SliceState =
+        action.type === "plateSliceStarted"
+          ? { status: "slicing", startedAt: action.at }
+          : action.type === "plateSliced"
+            ? { status: "done", result: action.result, stale: false }
+            : { status: "error", error: action.error };
+      return { ...state, plateSlices: state.plateSlices.map((sl, i) => (i === action.plate ? next : sl)) };
     }
     case "projectLoaded": {
       // Opening a project replaces the plates and the print settings (undo brings the old ones back).
@@ -439,6 +484,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
         ...state,
         plates,
         plate: 0,
+        plateSlices: plates.map(() => IDLE),
         objects: plates[0] ?? [],
         selectedId: null,
         selection: [],

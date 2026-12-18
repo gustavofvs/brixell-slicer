@@ -21,7 +21,8 @@ export const api = {
   addPrimitive: (kind: PrimitiveKind, size: number) => invoke<ModelInfo>("add_primitive", { kind, size }),
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
-  saveGcode: (dest: string) => invoke<void>("save_gcode", { dest }),
+  /** Copies a slice's G-code (by its result's path; the last slice when left out) to `dest`. */
+  saveGcode: (dest: string, gcode?: string) => invoke<void>("save_gcode", { dest, gcode }),
   saveProject: (path: string, objects: { id: number; matrix: number[] }[], app: ProjectFile) => invoke<void>("save_project", { path, objects, app }),
   exportPlate: (path: string, objects: { id: number; matrix: number[] }[]) => invoke<void>("export_plate", { path, objects }),
   /** null when the 3MF has no Brixell settings (open it as models instead). */
@@ -29,9 +30,9 @@ export const api = {
   findSlicers: (customPath?: string | null) => invoke<SlicerInstall[]>("find_slicers", { customPath }),
   slice: (request: SliceRequest, slicerPath?: string | null) => invoke<SliceResult>("slice", { args: { request, slicerPath } }),
   cancelSlice: () => invoke<void>("cancel_slice"),
-  toolpaths: async () => decodeToolpaths(await invoke<ArrayBuffer>("get_toolpaths")),
+  toolpaths: async (gcode?: string) => decodeToolpaths(await invoke<ArrayBuffer>("get_toolpaths", { gcode })),
   /** G-code lines `from..from+count` (from 1) of the last slice. */
-  gcodeLines: (from: number, count: number) => invoke<string[]>("get_gcode_lines", { from, count }),
+  gcodeLines: (from: number, count: number, gcode?: string) => invoke<string[]>("get_gcode_lines", { from, count, gcode }),
 };
 
 /** Errors from Rust arrive as `{ code, detail }`; anything else becomes "unknown". */

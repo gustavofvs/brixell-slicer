@@ -10,7 +10,7 @@ use brixell_core::profiles::{
 use brixell_core::settings::{self, Overrides, SettingDef, SettingValue, Strength};
 use brixell_mesh::{Mesh, MeshReport, Primitive, Transform, WriteItem};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Error sent to the interface: a stable code for the translated message,
@@ -157,6 +157,9 @@ pub struct Workspace {
     models: HashMap<u32, Model>,
     next_id: u32,
     last_gcode: Option<PathBuf>,
+    /// Every G-code sliced this session (one per plate), the only files the
+    /// preview and export may read.
+    sliced: HashSet<PathBuf>,
 }
 
 impl Workspace {
@@ -488,6 +491,7 @@ impl Workspace {
         )
         .map_err(|e| AppError::new("invalidCost", e))?;
         self.last_gcode = Some(out.gcode_path.clone());
+        self.sliced.insert(out.gcode_path.clone());
         Ok(SliceResult {
             engine: out.engine,
             summary: out.summary,
@@ -496,8 +500,21 @@ impl Workspace {
         })
     }
 
-    pub fn last_gcode(&self) -> Option<&Path> {
-        self.last_gcode.as_deref()
+    /// The G-code of one plate's slice (by the path its result gave), or the
+    /// last slice. Only files this session sliced, so the frontend can't read
+    /// anything else through it.
+    pub fn gcode(&self, requested: Option<&str>) -> Result<PathBuf, AppError> {
+        match requested {
+            None => self
+                .last_gcode
+                .clone()
+                .ok_or_else(|| AppError::new("noSlice", "nothing sliced yet")),
+            Some(p) => self
+                .sliced
+                .get(Path::new(p))
+                .cloned()
+                .ok_or_else(|| AppError::new("noSlice", "unknown slice")),
+        }
     }
 }
 
@@ -777,6 +794,36 @@ mod tests {
             &42u32.to_le_bytes()
         );
         assert_eq!(&bytes[bytes.len() - 4..], &0.5f32.to_le_bytes());
+    }
+
+    #[test]
+    fn reads_only_gcode_it_sliced() {
+        use brixell_core::cost::CostInputs;
+        use brixell_core::engine::EngineInfo;
+        let mut ws = Workspace::new(library());
+        assert!(ws.gcode(None).is_err());
+        let out = |p: &str| SliceOutput {
+            gcode_path: PathBuf::from(p),
+            summary: Default::default(),
+            engine: EngineInfo {
+                id: "test".into(),
+                name: "Test".into(),
+                version: None,
+            },
+        };
+        ws.finish_slice(out("/slices/1/plate_1.gcode"), &CostInputs::default())
+            .unwrap();
+        ws.finish_slice(out("/slices/2/plate_1.gcode"), &CostInputs::default())
+            .unwrap();
+        assert_eq!(
+            ws.gcode(None).unwrap(),
+            Path::new("/slices/2/plate_1.gcode")
+        );
+        assert_eq!(
+            ws.gcode(Some("/slices/1/plate_1.gcode")).unwrap(),
+            Path::new("/slices/1/plate_1.gcode")
+        );
+        assert!(ws.gcode(Some("/etc/passwd")).is_err());
     }
 
     #[test]

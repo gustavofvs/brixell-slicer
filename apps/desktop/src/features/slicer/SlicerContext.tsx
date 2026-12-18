@@ -9,6 +9,7 @@ import { arrange, bestBaseNormal, findFreeSpot, footprint, layOnFace, orientMatr
 import { meshCache } from "./meshCache";
 import {
   allPlates,
+  allSlices,
   changedOverrides,
   DEFAULT_COST,
   idsInHistory,
@@ -58,6 +59,10 @@ export interface Actions {
   /** Empty plate and no file: the next save asks where. Undo brings the old plate back. */
   newProject: () => void;
   slice: () => Promise<void>;
+  /** Slices every plate with parts, one after the other. */
+  sliceAll: () => Promise<void>;
+  /** Saves the G-code of every sliced plate in a folder the user picks. */
+  saveAllGcode: () => Promise<boolean>;
   cancelSlice: () => void;
   saveGcode: () => Promise<boolean>;
   setCost: (cost: CostInputs) => void;
@@ -101,6 +106,27 @@ interface ProviderProps {
   setup?: PrinterSetup;
   /** Start on another screen than home (tests). */
   initialView?: SlicerState["view"];
+}
+
+/** Sends `objects` to the slicer with the settings in `s`. */
+function sliceObjects(s: SlicerState, objects: PlateObject[]) {
+  if (!s.setup) return Promise.reject(new Error("no printer"));
+  const slots = usedSlotCount(objects);
+  return api.slice(
+    {
+      machine: s.setup.machine.name,
+      process: s.process,
+      overrides: changedOverrides(s),
+      filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
+      objects: objects.map((o) => ({
+        id: o.id,
+        filament: o.filament,
+        matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
+      })),
+      cost: { ...s.cost, pricePerKg: s.cost.pricePerKg.slice(0, slots) },
+    },
+    getSlicerPath(),
+  );
 }
 
 export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
@@ -406,25 +432,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const slice = useCallback(async () => {
     const s = stateRef.current;
-    if (!s.setup || s.objects.length === 0 || s.slice.status === "slicing") return;
-    const slots = usedSlotCount(s.objects);
+    if (!s.setup || s.objects.length === 0 || allSlices(s).some((sl) => sl.status === "slicing")) return;
     dispatch({ type: "sliceStarted", at: performance.now() });
     try {
-      const result = await api.slice(
-        {
-          machine: s.setup.machine.name,
-          process: s.process,
-          overrides: changedOverrides(s),
-          filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
-          objects: s.objects.map((o) => ({
-            id: o.id,
-            filament: o.filament,
-            matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
-          })),
-          cost: { ...s.cost, pricePerKg: s.cost.pricePerKg.slice(0, slots) },
-        },
-        getSlicerPath(),
-      );
+      const result = await sliceObjects(s, s.objects);
       dispatch({ type: "sliceDone", result });
     } catch (err) {
       const error = asAppError(err);
@@ -433,17 +444,66 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
   }, []);
 
+  const saveAllGcode = useCallback(async () => {
+    const s = stateRef.current;
+    const ready = allSlices(s).flatMap((sl, i) => (sl.status === "done" && !sl.stale ? [{ plate: i, path: sl.result.gcodePath }] : []));
+    if (ready.length === 0) return false;
+    const dir = await open({ directory: true, title: t.plates.exportFolder });
+    if (typeof dir !== "string") return false;
+    const sep = dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
+    const first =
+      allPlates(s)
+        .flat()[0]
+        ?.name.replace(/\.(stl|3mf)$/i, "") ?? "projeto";
+    for (const { plate, path } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.gcode`, path);
+    return true;
+  }, []);
+
+  const sliceAll = useCallback(async () => {
+    const s = stateRef.current;
+    if (!s.setup || allSlices(s).some((sl) => sl.status === "slicing")) return;
+    const todo = allPlates(s).flatMap((objects, plate) => (objects.length > 0 ? [{ objects, plate }] : []));
+    if (todo.length === 0) return;
+    const id = toast.loading(t.plates.slicing(1, todo.length));
+    let done = 0;
+    for (const [n, { objects, plate }] of todo.entries()) {
+      toast.loading(t.plates.slicing(n + 1, todo.length), { id });
+      // The open plate shows its own slicing animation; the others slice quietly.
+      const isOpen = stateRef.current.plate === plate;
+      dispatch(isOpen ? { type: "sliceStarted", at: performance.now() } : { type: "plateSliceStarted", plate, at: performance.now() });
+      try {
+        const result = await sliceObjects(stateRef.current, isOpen ? stateRef.current.objects : objects);
+        dispatch(isOpen ? { type: "sliceDone", result } : { type: "plateSliced", plate, result });
+        done += 1;
+      } catch (err) {
+        const error = asAppError(err);
+        dispatch(
+          isOpen ? (error.code === "cancelled" ? { type: "sliceCancelled" } : { type: "sliceFailed", error }) : { type: "plateSliceFailed", plate, error },
+        );
+        if (error.code === "cancelled") break;
+      }
+    }
+    if (done === todo.length) {
+      toast.success(t.plates.sliced(done), {
+        id,
+        action: { label: t.plates.exportAll, onClick: () => void saveAllGcode().catch((e: unknown) => toast.error(asAppError(e).detail)) },
+      });
+    } else {
+      toast.error(t.plates.slicedSome(done, todo.length), { id });
+    }
+  }, [saveAllGcode]);
+
   const cancelSlice = useCallback(() => void api.cancelSlice(), []);
 
   const saveGcode = useCallback(async () => {
     const s = stateRef.current;
     const first = s.objects[0]?.name.replace(/\.(stl|3mf)$/i, "") ?? "placa";
     const dest = await save({
-      defaultPath: `${first}.gcode`,
+      defaultPath: s.plates.length > 1 ? `${first}-placa-${s.plate + 1}.gcode` : `${first}.gcode`,
       filters: [{ name: "G-code", extensions: ["gcode"] }],
     });
     if (!dest) return false;
-    await api.saveGcode(dest);
+    await api.saveGcode(dest, s.slice.status === "done" ? s.slice.result.gcodePath : undefined);
     return true;
   }, []);
 
@@ -480,6 +540,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       clearPlate,
       newProject,
       slice,
+      sliceAll,
+      saveAllGcode,
       cancelSlice,
       saveGcode,
       setCost,
@@ -504,6 +566,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       clearPlate,
       newProject,
       slice,
+      sliceAll,
+      saveAllGcode,
       cancelSlice,
       saveGcode,
       setCost,

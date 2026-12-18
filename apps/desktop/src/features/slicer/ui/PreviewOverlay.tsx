@@ -140,7 +140,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
             </Collapsible>
           </ScrollArea>
         </motion.section>
-        {gcodeLine > 0 && <GcodePanel line={gcodeLine} />}
+        {gcodeLine > 0 && <GcodePanel line={gcodeLine} gcode={result.gcodePath} />}
       </div>
 
       <div className="glass pointer-events-auto absolute right-16 bottom-4 left-[300px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
@@ -225,7 +225,7 @@ const GCODE_BEFORE = 6;
 const GCODE_COUNT = 16;
 
 /** The G-code around the current move, highlighted, as in Anycubic Slicer Next. */
-function GcodePanel({ line }: { line: number }) {
+function GcodePanel({ line, gcode }: { line: number; gcode: string }) {
   const from = Math.max(1, line - GCODE_BEFORE);
   const [loaded, setLoaded] = useState<{
     from: number;
@@ -237,7 +237,7 @@ function GcodePanel({ line }: { line: number }) {
     // A short wait keeps dragging the slider from asking for every move.
     const timer = setTimeout(() => {
       api
-        .gcodeLines(from, GCODE_COUNT)
+        .gcodeLines(from, GCODE_COUNT, gcode)
         .then((lines) => live && setLoaded({ from, lines }))
         .catch(() => live && setLoaded({ from, lines: [] }));
     }, 60);
@@ -245,7 +245,7 @@ function GcodePanel({ line }: { line: number }) {
       live = false;
       clearTimeout(timer);
     };
-  }, [from]);
+  }, [from, gcode]);
 
   return (
     <section aria-label={t.preview.gcode} className="glass pointer-events-auto flex min-h-0 shrink flex-col overflow-hidden rounded-2xl">

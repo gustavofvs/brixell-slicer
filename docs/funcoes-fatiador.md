@@ -34,7 +34,7 @@ Atualizado em 2026-12-18.
 | Salvar / abrir projeto `.3mf` com placas e ajustes | O B A | ✅ (⌘S; abre no Orca também; uma placa por enquanto) |
 | Exportar G-code | O B A | ✅ |
 | Exportar placa como STL / 3MF | O B A | ✅ (no ⌘K) |
-| Exportar G-code de todas as placas | O B A | ⬜ |
+| Exportar G-code de todas as placas | O B A | ✅ (uma pasta, um arquivo por placa) |
 | Enviar para a impressora pela rede | O B A | ⬜ bloco 2 |
 | Importar perfis do Orca / Bambu | O B | ⬜ |
 
@@ -125,6 +125,6 @@ Os que faltam entram aba por aba, cada um com o texto do que faz, quando mexer e
 |---|---|---|
 | Fatiar a placa | O B A | ✅ (via Anycubic Slicer Next / Orca) |
 | Cancelar | O B A | ✅ |
-| Fatiar todas as placas | O B A | ⬜ |
+| Fatiar todas as placas | O B A | ✅ (uma depois da outra; cada placa guarda a sua prévia) |
 | Motor próprio Brixell em Rust | Brixell | ⬜ bloco 1B (fases A–E) |
 | Cache: mesma peça + mesmo perfil = resultado na hora | Brixell | ⬜ bloco 1B |

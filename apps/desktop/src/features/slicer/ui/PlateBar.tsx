@@ -1,10 +1,10 @@
-import { Plus, X } from "lucide-react";
+import { Check, Layers, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
 import { useSlicer } from "../SlicerContext";
-import { allPlates } from "../state";
+import { allPlates, allSlices } from "../state";
 
 /**
  * The project's plates, bottom right of the plate view, as in Orca and
@@ -12,8 +12,10 @@ import { allPlates } from "../state";
  * the open one (undo brings it back).
  */
 export function PlateBar() {
-  const { state, dispatch } = useSlicer();
+  const { state, dispatch, actions } = useSlicer();
   const plates = allPlates(state);
+  const slices = allSlices(state);
+  const busy = slices.some((sl) => sl.status === "slicing");
 
   const removeOpen = () => {
     const count = plates[state.plate]?.length ?? 0;
@@ -22,14 +24,23 @@ export function PlateBar() {
   };
 
   return (
-    <nav aria-label={t.plates.label} className="glass pointer-events-auto absolute right-3 bottom-3 z-10 flex max-w-[50%] items-center gap-0.5 rounded-2xl p-1">
+    <nav
+      aria-label={t.plates.label}
+      className={cn(
+        "glass pointer-events-auto absolute z-10 flex max-w-[50%] items-center gap-0.5 rounded-2xl p-1",
+        state.view === "preview" ? "top-3 left-3" : "right-3 bottom-3",
+      )}
+    >
       <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
         {plates.map((objects, i) => {
           const open = i === state.plate;
+          const sl = slices[i];
+          const fresh = sl?.status === "done" && !sl.stale;
           return (
             <button
               key={i}
               type="button"
+              disabled={busy}
               aria-current={open ? "true" : undefined}
               onClick={() => dispatch({ type: "selectPlate", index: i })}
               className={cn(
@@ -37,13 +48,31 @@ export function PlateBar() {
                 open ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
             >
+              {sl?.status === "slicing" ? (
+                <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-current" />
+              ) : (
+                fresh && <Check aria-label={t.plates.slicedMark} className="size-3.5" />
+              )}
               {t.plate.name(i + 1)}
               <span className={cn("rounded-full px-1.5 text-2xs tabular-nums", open ? "bg-primary-foreground/20" : "bg-muted")}>{objects.length}</span>
             </button>
           );
         })}
       </div>
-      {(plates.length > 1 || state.objects.length > 0) && (
+      {plates.length > 1 && (
+        <Hint label={t.plates.sliceAll}>
+          <button
+            type="button"
+            aria-label={t.plates.sliceAll}
+            disabled={busy || plates.every((p) => p.length === 0)}
+            onClick={() => void actions.sliceAll()}
+            className="flex size-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [&_svg]:size-4"
+          >
+            <Layers />
+          </button>
+        </Hint>
+      )}
+      {(plates.length > 1 || state.objects.length > 0) && !busy && (
         <Hint label={t.plates.remove(state.plate + 1)}>
           <button
             type="button"

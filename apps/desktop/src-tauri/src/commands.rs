@@ -114,11 +114,12 @@ pub fn list_printers(state: State<'_, AppState>) -> Vec<MachineInfo> {
 
 /// Copies the last sliced G-code to where the user chose to save it.
 #[tauri::command]
-pub async fn save_gcode(state: State<'_, AppState>, dest: String) -> Result<(), AppError> {
-    let src = lock(&state.workspace)
-        .last_gcode()
-        .map(Path::to_owned)
-        .ok_or_else(|| AppError::new("noSlice", "nothing sliced yet"))?;
+pub async fn save_gcode(
+    state: State<'_, AppState>,
+    dest: String,
+    gcode: Option<String>,
+) -> Result<(), AppError> {
+    let src = lock(&state.workspace).gcode(gcode.as_deref())?;
     tauri::async_runtime::spawn_blocking(move || std::fs::copy(&src, &dest))
         .await
         .map_err(|e| AppError::new("saveFailed", e))?
@@ -256,11 +257,11 @@ pub fn cancel_slice(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-pub async fn get_toolpaths(state: State<'_, AppState>) -> Result<Response, AppError> {
-    let path = lock(&state.workspace)
-        .last_gcode()
-        .map(Path::to_owned)
-        .ok_or_else(|| AppError::new("noSlice", "nothing sliced yet"))?;
+pub async fn get_toolpaths(
+    state: State<'_, AppState>,
+    gcode: Option<String>,
+) -> Result<Response, AppError> {
+    let path = lock(&state.workspace).gcode(gcode.as_deref())?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         let text = std::fs::read_to_string(&path).map_err(|e| AppError::new("readFailed", e))?;
         Ok::<_, AppError>(pack_toolpaths(&brixell_core::gcode::toolpaths(&text)))
@@ -276,11 +277,9 @@ pub async fn get_gcode_lines(
     state: State<'_, AppState>,
     from: u32,
     count: u32,
+    gcode: Option<String>,
 ) -> Result<Vec<String>, AppError> {
-    let path = lock(&state.workspace)
-        .last_gcode()
-        .map(Path::to_owned)
-        .ok_or_else(|| AppError::new("noSlice", "nothing sliced yet"))?;
+    let path = lock(&state.workspace).gcode(gcode.as_deref())?;
     let cached = lock(&state.gcode_lines)
         .as_ref()
         .filter(|(p, _)| *p == path)
