@@ -13,6 +13,8 @@ export function ObjectsSection() {
   const maxHeight = state.setup?.machine.maxHeight ?? 0;
   const group = (o: { id: number; instanceOf?: number }) => o.instanceOf ?? o.id;
   const copies = (o: { id: number; instanceOf?: number }) => state.objects.filter((x) => group(x) === group(o)).length;
+  /** The count goes on the first row of a group only, so ten copies don't all say ×10. */
+  const leads = (o: { id: number; instanceOf?: number }) => state.objects.find((x) => group(x) === group(o))?.id === o.id;
 
   return (
     <Section
@@ -51,7 +53,7 @@ export function ObjectsSection() {
                       style={{ background: state.slots[o.filament - 1]?.color }}
                     />
                     <span className="min-w-0 flex-1 truncate">{o.name}</span>
-                    {copies(o) > 1 && (
+                    {leads(o) && copies(o) > 1 && (
                       <span aria-label={t.toolbar.instances(copies(o))} className="shrink-0 text-xs text-muted-foreground tabular-nums">
                         ×{copies(o)}
                       </span>
