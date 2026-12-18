@@ -72,6 +72,8 @@ pub struct Config {
     pub bridge_speed: f64,
     pub bridge_flow: f64,
     pub bridge_accel: f64,
+    pub internal_bridge_speed: f64,
+    pub internal_bridge_flow: f64,
     /// Fan (%) while printing overhangs and bridges.
     pub overhang_fan: Option<f64>,
     // Accelerations (mm/s²)
@@ -319,6 +321,12 @@ impl Config {
             bridge_speed: l.num("bridge_speed", 25.0),
             bridge_flow: l.num("bridge_flow", 1.0),
             bridge_accel: accel("bridge_acceleration"),
+            internal_bridge_speed: l.num_or_percent(
+                "internal_bridge_speed",
+                l.num("bridge_speed", 25.0),
+                l.num("bridge_speed", 25.0),
+            ),
+            internal_bridge_flow: l.num("internal_bridge_flow", 1.0),
             overhang_fan: l
                 .flag("enable_overhang_bridge_fan", true)
                 .then(|| l.num("overhang_fan_speed", 100.0)),

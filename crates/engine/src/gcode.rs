@@ -75,6 +75,7 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
         Role::SolidInfill | Role::BottomSurface => cfg.solid_speed,
         Role::TopSurface => cfg.top_speed,
         Role::Bridge => cfg.bridge_speed,
+        Role::InternalBridge => cfg.internal_bridge_speed,
     }
 }
 
@@ -88,7 +89,7 @@ fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
             Role::SparseInfill => cfg.sparse_accel,
             Role::SolidInfill | Role::BottomSurface => cfg.solid_accel,
             Role::TopSurface => cfg.top_accel,
-            Role::Bridge => cfg.bridge_accel,
+            Role::Bridge | Role::InternalBridge => cfg.bridge_accel,
         }
     };
     a.min(cfg.max_accel).max(100.0)
@@ -191,10 +192,10 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
             });
             retracted = false;
         }
-        let flow = if path.role == Role::Bridge {
-            cfg.bridge_flow
-        } else {
-            1.0
+        let flow = match path.role {
+            Role::Bridge => cfg.bridge_flow,
+            Role::InternalBridge => cfg.internal_bridge_flow,
+            _ => 1.0,
         };
         let e_per_mm = cfg.e_per_mm(path.width, h) * flow;
         let speed = cfg.limit_flow(speed_for(cfg, path, first), path.width, h);
@@ -473,7 +474,7 @@ fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
         Role::OuterWall | Role::OverhangWall => w.outer,
         Role::InnerWall => w.inner,
         Role::SparseInfill => w.sparse,
-        Role::SolidInfill | Role::BottomSurface | Role::Bridge => w.solid,
+        Role::SolidInfill | Role::BottomSurface | Role::Bridge | Role::InternalBridge => w.solid,
         Role::TopSurface => w.top,
     }
 }

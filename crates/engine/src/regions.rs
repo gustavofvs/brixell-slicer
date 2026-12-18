@@ -20,6 +20,9 @@ pub struct Island {
     pub bottom: Shapes,
     /// Skin over air (bottom surfaces above the first layer).
     pub bridge: Shapes,
+    /// Solid skin over the sparse infill below: printed like a bridge
+    /// because the grid under it holds it only every few millimetres.
+    pub internal_bridge: Shapes,
     pub solid: Shapes,
     pub sparse: Shapes,
 }
@@ -121,7 +124,41 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
         })
         .collect();
     classify(cfg, slices, &mut regions);
+    internal_bridges(cfg, &mut regions);
     regions
+}
+
+/// The first solid layer over sparse infill becomes an internal bridge.
+fn internal_bridges(cfg: &Config, regions: &mut [LayerRegions]) {
+    let sparse_below: Vec<Shapes> = regions
+        .par_iter()
+        .map(|r| {
+            let all: Shapes = r.islands.iter().flat_map(|i| i.sparse.clone()).collect();
+            all
+        })
+        .collect();
+    regions
+        .par_iter_mut()
+        .enumerate()
+        .skip(1)
+        .for_each(|(i, layer)| {
+            let below = &sparse_below[i - 1];
+            if below.is_empty() {
+                return;
+            }
+            let w = Widths::for_layer(cfg, i);
+            let sliver = to_units(Config::spacing(w.solid, 0.2) / 2.0);
+            for island in &mut layer.islands {
+                if island.solid.is_empty() {
+                    continue;
+                }
+                let over = geom::open(&geom::intersect(&island.solid, below), sliver);
+                if !over.is_empty() {
+                    island.solid = geom::difference(&island.solid, &over);
+                    island.internal_bridge = over;
+                }
+            }
+        });
 }
 
 /// Splits fill areas into top, bottom, solid and sparse.

@@ -23,6 +23,8 @@ pub enum Role {
     OverhangWall,
     /// Skin printed over air, from one support to another.
     Bridge,
+    /// First solid layer over sparse infill.
+    InternalBridge,
 }
 
 impl Role {
@@ -37,6 +39,7 @@ impl Role {
             Self::BottomSurface => "Bottom surface",
             Self::OverhangWall => "Overhang wall",
             Self::Bridge => "Bridge",
+            Self::InternalBridge => "Internal Bridge",
         }
     }
 }
@@ -238,12 +241,12 @@ fn island_paths(
         let angle = cfg.infill_angle;
         let sets: Vec<(f64, f64)> = match cfg.sparse_pattern {
             Pattern::Grid => {
-                let s = 2.0 * ws / cfg.density;
+                let s = 2.0 * Config::spacing(ws, h) / cfg.density;
                 vec![(angle, s), (angle + 90.0, s)]
             }
             Pattern::Lines | Pattern::Monotonic => {
                 let a = angle + if index % 2 == 1 { 90.0 } else { 0.0 };
-                vec![(a, ws / cfg.density)]
+                vec![(a, Config::spacing(ws, h) / cfg.density)]
             }
         };
         fill(&island.sparse, Role::SparseInfill, ws, &sets, ws * 1.5);
@@ -261,6 +264,16 @@ fn island_paths(
             Role::Bridge,
             w.solid,
             &[(angle, s)],
+            s * 1.9,
+        );
+    }
+    if !island.internal_bridge.is_empty() {
+        let s = Config::spacing(w.solid, h);
+        fill(
+            &island.internal_bridge,
+            Role::InternalBridge,
+            w.solid,
+            &[(solid_angle, s)],
             s * 1.9,
         );
     }
