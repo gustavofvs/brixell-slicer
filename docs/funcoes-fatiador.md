@@ -29,7 +29,7 @@ Atualizado em 2026-12-18.
 | Função | Origem | Situação |
 |---|---|---|
 | Abrir STL e 3MF | O B A | ✅ |
-| Abrir OBJ, STEP, AMF, SVG | O B A | ⬜ |
+| Abrir OBJ, STEP, AMF, SVG | O B A | 🟡 (OBJ pronto; STEP, AMF e SVG faltam) |
 | Arrastar e soltar arquivos | O B A | ✅ |
 | Salvar / abrir projeto `.3mf` com placas e ajustes | O B A | ✅ (⌘S; abre no Orca também; uma placa por enquanto) |
 | Exportar G-code | O B A | ✅ |

@@ -45,7 +45,7 @@ export function setSlicerPath(path: string | null) {
   else localStorage.removeItem(SLICER_PATH_KEY);
 }
 
-const MODEL_FILTER = [{ name: "STL, 3MF", extensions: ["stl", "3mf", "STL", "3MF"] }];
+const MODEL_FILTER = [{ name: "STL, 3MF, OBJ", extensions: ["stl", "3mf", "obj", "STL", "3MF", "OBJ"] }];
 
 export interface Actions {
   openFiles: (paths?: string[]) => Promise<void>;
@@ -260,7 +260,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (!s.setup || every.length === 0) return false;
       let path = as ? null : projectPath;
       if (!path) {
-        const first = every[0]?.o.name.replace(/\.(stl|3mf)$/i, "") ?? "projeto";
+        const first = every[0]?.o.name.replace(/\.(stl|3mf|obj)$/i, "") ?? "projeto";
         path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: "Projeto Brixell (3MF)", extensions: ["3mf"] }] });
         if (!path) return false;
       }
@@ -291,7 +291,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const exportPlate = useCallback(async () => {
     const s = stateRef.current;
     if (s.objects.length === 0) return false;
-    const first = s.objects[0]?.name.replace(/\.(stl|3mf)$/i, "") ?? "placa";
+    const first = s.objects[0]?.name.replace(/\.(stl|3mf|obj)$/i, "") ?? "placa";
     const path = await save({
       defaultPath: `${first}-placa.stl`,
       filters: [
@@ -487,7 +487,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const first =
       allPlates(s)
         .flat()[0]
-        ?.name.replace(/\.(stl|3mf)$/i, "") ?? "projeto";
+        ?.name.replace(/\.(stl|3mf|obj)$/i, "") ?? "projeto";
     for (const { plate, path } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.gcode`, path);
     return true;
   }, []);
@@ -530,7 +530,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const saveGcode = useCallback(async () => {
     const s = stateRef.current;
-    const first = s.objects[0]?.name.replace(/\.(stl|3mf)$/i, "") ?? "placa";
+    const first = s.objects[0]?.name.replace(/\.(stl|3mf|obj)$/i, "") ?? "placa";
     const dest = await save({
       defaultPath: s.plates.length > 1 ? `${first}-placa-${s.plate + 1}.gcode` : `${first}.gcode`,
       filters: [{ name: "G-code", extensions: ["gcode"] }],

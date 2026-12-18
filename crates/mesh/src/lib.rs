@@ -1,4 +1,4 @@
-//! Loads 3D models (STL and 3MF) into indexed triangle meshes, measures them
+//! Loads 3D models (STL, 3MF and OBJ) into indexed triangle meshes, measures them
 //! and checks them for problems that would break slicing.
 //!
 //! Everything here is plain Rust with no GPU or UI dependency, so the slicer,
@@ -7,6 +7,7 @@
 mod cut;
 mod geometry;
 mod mesh;
+mod obj;
 mod primitives;
 mod stl;
 mod threemf;
@@ -39,12 +40,14 @@ pub enum LoadError {
     Stl(String),
     #[error("invalid 3MF: {0}")]
     ThreeMf(String),
+    #[error("invalid OBJ: {0}")]
+    Obj(String),
     #[error("the file has no triangles")]
     Empty,
 }
 
 /// Supported file extensions, lower case, without the dot.
-pub const SUPPORTED_EXTENSIONS: &[&str] = &["stl", "3mf"];
+pub const SUPPORTED_EXTENSIONS: &[&str] = &["stl", "3mf", "obj"];
 
 /// Reads a model file, choosing the format by its extension.
 pub fn load(path: &Path) -> Result<Vec<LoadedObject>, LoadError> {
@@ -70,6 +73,11 @@ pub fn load(path: &Path) -> Result<Vec<LoadedObject>, LoadError> {
         "3mf" => {
             let file = std::fs::File::open(path)?;
             threemf::parse(file, &fallback_name)?
+        }
+        "obj" => {
+            let bytes = std::fs::read(path)?;
+            // Some exporters write Latin-1 names; the numbers are ASCII either way.
+            obj::parse(&String::from_utf8_lossy(&bytes), &fallback_name)?
         }
         other => return Err(LoadError::UnsupportedFormat(other.to_owned())),
     };
@@ -106,9 +114,13 @@ mod tests {
     #[test]
     fn rejects_unknown_extensions_and_empty_files() {
         let dir = tempfile::tempdir().unwrap();
-        let obj = dir.path().join("a.obj");
+        let ply = dir.path().join("a.ply");
+        std::fs::write(&ply, b"ply").unwrap();
+        assert!(matches!(load(&ply), Err(LoadError::UnsupportedFormat(_))));
+
+        let obj = dir.path().join("so-vertices.obj");
         std::fs::write(&obj, b"v 0 0 0").unwrap();
-        assert!(matches!(load(&obj), Err(LoadError::UnsupportedFormat(_))));
+        assert!(matches!(load(&obj), Err(LoadError::Empty)));
 
         let empty = dir.path().join("vazio.stl");
         std::fs::write(&empty, b"solid x\nendsolid x\n").unwrap();
