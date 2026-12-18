@@ -10,7 +10,7 @@ use brixell_mesh::Primitive;
 use brixell_orca_bridge::{OrcaEngine, find_installations};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
@@ -18,6 +18,9 @@ use tauri::{AppHandle, Manager, State};
 pub struct AppState {
     pub workspace: Mutex<Workspace>,
     pub cancel: Mutex<Option<CancelToken>>,
+    /// Lines of the last G-code read for the preview panel, kept so scrolling
+    /// through moves does not read the file again.
+    pub gcode_lines: Mutex<Option<(PathBuf, Arc<Vec<String>>)>>,
 }
 
 impl AppState {
@@ -31,6 +34,7 @@ impl AppState {
         Self {
             workspace: Mutex::new(Workspace::new(library)),
             cancel: Mutex::new(None),
+            gcode_lines: Mutex::new(None),
         }
     }
 }
@@ -221,4 +225,57 @@ pub async fn get_toolpaths(state: State<'_, AppState>) -> Result<Response, AppEr
     .await
     .map_err(|e| AppError::new("readFailed", e))??;
     Ok(Response::new(bytes))
+}
+
+/// G-code lines `from..from+count` (from 1) of the last slice, for the preview panel.
+#[tauri::command]
+pub async fn get_gcode_lines(
+    state: State<'_, AppState>,
+    from: u32,
+    count: u32,
+) -> Result<Vec<String>, AppError> {
+    let path = lock(&state.workspace)
+        .last_gcode()
+        .map(Path::to_owned)
+        .ok_or_else(|| AppError::new("noSlice", "nothing sliced yet"))?;
+    let cached = lock(&state.gcode_lines)
+        .as_ref()
+        .filter(|(p, _)| *p == path)
+        .map(|(_, l)| Arc::clone(l));
+    let lines = match cached {
+        Some(l) => l,
+        None => {
+            let read = path.clone();
+            let lines = tauri::async_runtime::spawn_blocking(move || {
+                std::fs::read_to_string(&read)
+                    .map(|t| Arc::new(t.lines().map(str::to_owned).collect::<Vec<_>>()))
+                    .map_err(|e| AppError::new("readFailed", e))
+            })
+            .await
+            .map_err(|e| AppError::new("readFailed", e))??;
+            *lock(&state.gcode_lines) = Some((path, Arc::clone(&lines)));
+            lines
+        }
+    };
+    Ok(gcode_window(&lines, from, count))
+}
+
+fn gcode_window(lines: &[String], from: u32, count: u32) -> Vec<String> {
+    let start = (from.max(1) - 1) as usize;
+    let count = count.min(500) as usize;
+    lines.iter().skip(start).take(count).cloned().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gcode_window;
+
+    #[test]
+    fn gcode_window_is_one_based_and_capped() {
+        let lines: Vec<String> = (1..=10).map(|n| format!("L{n}")).collect();
+        assert_eq!(gcode_window(&lines, 1, 2), vec!["L1", "L2"]);
+        assert_eq!(gcode_window(&lines, 0, 1), vec!["L1"]);
+        assert_eq!(gcode_window(&lines, 9, 5), vec!["L9", "L10"]);
+        assert!(gcode_window(&lines, 20, 5).is_empty());
+    }
 }

@@ -417,7 +417,7 @@ fn check_fits(name: &str, mesh: &Mesh, machine: &MachineInfo) -> Result<(), AppE
 
 /// Packs tool paths for the preview: layer count (u32), then per layer
 /// z (f32), segment count (u32), segments (f32 × 4 each), features (u8 each),
-/// tools (u8 each), zero-padded to 4 bytes.
+/// tools (u8 each), zero-padded to 4 bytes, then G-code lines (u32 each).
 pub fn pack_toolpaths(layers: &[LayerPaths]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&(layers.len() as u32).to_le_bytes());
@@ -431,6 +431,9 @@ pub fn pack_toolpaths(layers: &[LayerPaths]) -> Vec<u8> {
         out.extend_from_slice(&l.tools);
         while out.len() % 4 != 0 {
             out.push(0);
+        }
+        for n in &l.lines {
+            out.extend_from_slice(&n.to_le_bytes());
         }
     }
     out
@@ -612,11 +615,13 @@ mod tests {
             segments: vec![0.0, 0.0, 1.0, 1.0],
             features: vec![3],
             tools: vec![1],
+            lines: vec![42],
         }];
         let bytes = pack_toolpaths(&layers);
         assert_eq!(bytes.len() % 4, 0);
         assert_eq!(&bytes[..4], &1u32.to_le_bytes());
-        assert_eq!(bytes.len(), 4 + 4 + 4 + 16 + 2 + 2);
+        assert_eq!(bytes.len(), 4 + 4 + 4 + 16 + 2 + 2 + 4);
+        assert_eq!(&bytes[bytes.len() - 4..], &42u32.to_le_bytes());
     }
 
     #[test]

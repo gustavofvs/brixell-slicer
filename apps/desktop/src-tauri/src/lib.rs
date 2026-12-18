@@ -55,6 +55,7 @@ pub fn run() {
             commands::slice,
             commands::cancel_slice,
             commands::get_toolpaths,
+            commands::get_gcode_lines,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"));

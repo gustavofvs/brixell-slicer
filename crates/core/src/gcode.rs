@@ -164,6 +164,8 @@ pub struct LayerPaths {
     pub features: Vec<u8>,
     /// One tool (ACE slot, from 0) per segment.
     pub tools: Vec<u8>,
+    /// G-code line (from 1) of each segment, so the preview can show the code.
+    pub lines: Vec<u32>,
 }
 
 /// Walks the moves and groups extrusions by layer. Travel moves are left
@@ -177,7 +179,7 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
     let mut tool = 0u8;
     let mut pending_layer = false;
 
-    for raw in gcode.lines() {
+    for (index, raw) in gcode.lines().enumerate() {
         let line = raw.trim();
         if let Some(comment) = line.strip_prefix(';') {
             let comment = comment.trim();
@@ -248,6 +250,9 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                     layer.segments.extend_from_slice(&[x, y, nx, ny]);
                     layer.features.push(feature as u8);
                     layer.tools.push(tool);
+                    layer
+                        .lines
+                        .push(u32::try_from(index + 1).unwrap_or(u32::MAX));
                 }
                 (x, y, z) = (nx, ny, nz);
             }
@@ -333,6 +338,7 @@ T0
             ]
         );
         assert_eq!(&first.segments[..4], &[10.0, 0.0, 20.0, 0.0]);
+        assert_eq!(first.lines, vec![12, 13, 15]);
         let second = &layers[1];
         assert_eq!(second.features, vec![Feature::PrimeTower as u8]);
         assert_eq!(second.tools, vec![1]);
