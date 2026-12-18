@@ -4,6 +4,8 @@
 //! cargo run --release -p brixell-engine --example slice -- model.stl out.gcode [process]
 //!
 //! `process` is a profile name such as "0.20mm Standard" (the default).
+//! Settings after it, as `key=value`, override the process profile, e.g.
+//! `brim_type=outer_only skirt_loops=2`.
 
 use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SlicerEngine};
 use brixell_engine::BrixellEngine;
@@ -27,7 +29,11 @@ fn main() {
         eprintln!("usage: slice <model.stl|3mf> <out.gcode> [process]");
         std::process::exit(2);
     }
-    let process = args.get(3).map_or("0.20mm Standard", String::as_str);
+    let process = args
+        .get(3)
+        .filter(|a| !a.contains('='))
+        .map_or("0.20mm Standard", String::as_str);
+    let overrides: Vec<(&str, &str)> = args[3..].iter().filter_map(|a| a.split_once('=')).collect();
     let t0 = Instant::now();
     let loaded = brixell_mesh::load(Path::new(&args[1])).expect("model loads");
     let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -63,6 +69,11 @@ fn main() {
         )],
         work_dir: out.parent().map(Path::to_owned).unwrap_or_default(),
     };
+    let mut job = job;
+    for (k, v) in overrides {
+        job.process
+            .insert(k.to_owned(), Value::String(v.to_owned()));
+    }
     let engine = BrixellEngine::new();
     let t1 = Instant::now();
     let (text, stats) = engine

@@ -36,6 +36,17 @@ pub enum GapFill {
     Nowhere,
 }
 
+/// Which brim loops go around the first layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Brim {
+    None,
+    Outer,
+    Inner,
+    Both,
+    /// Outer brim only on parts tall for their footprint.
+    Auto,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     // Layers
@@ -81,6 +92,15 @@ pub struct Config {
     pub max_volumetric: f64,
     pub detect_overhangs: bool,
     pub gap_fill: GapFill,
+    // Skirt and brim
+    pub skirt_loops: usize,
+    pub skirt_distance: f64,
+    pub skirt_height: usize,
+    pub skirt_speed: f64,
+    pub min_skirt_length: f64,
+    pub brim: Brim,
+    pub brim_width: f64,
+    pub brim_gap: f64,
     pub gap_speed: f64,
     /// Wall speed by overhang, ¼ to 4/4 of the width in the air (0 = normal).
     pub overhang_speeds: [f64; 4],
@@ -342,6 +362,20 @@ impl Config {
             ),
             max_volumetric: l.num("filament_max_volumetric_speed", 0.0),
             detect_overhangs: l.flag("detect_overhang_wall", true),
+            skirt_loops: l.count("skirt_loops", 0),
+            skirt_distance: l.num("skirt_distance", 2.0).max(0.0),
+            skirt_height: l.count("skirt_height", 1).max(1),
+            skirt_speed: l.num("skirt_speed", 0.0).max(0.0),
+            min_skirt_length: l.num("min_skirt_length", 0.0).max(0.0),
+            brim: match l.str("brim_type").unwrap_or("auto_brim") {
+                "no_brim" => Brim::None,
+                "outer_only" => Brim::Outer,
+                "inner_only" => Brim::Inner,
+                "outer_and_inner" => Brim::Both,
+                _ => Brim::Auto,
+            },
+            brim_width: l.num("brim_width", 5.0).max(0.0),
+            brim_gap: l.num("brim_object_gap", 0.1).max(0.0),
             gap_fill: match l.str("gap_fill_target").unwrap_or("everywhere") {
                 "nowhere" => GapFill::Nowhere,
                 "topbottom" => GapFill::TopBottom,

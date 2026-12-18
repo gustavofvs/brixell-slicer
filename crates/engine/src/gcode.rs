@@ -66,9 +66,14 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
             base
         }
     };
+    if path.role == Role::Skirt && cfg.skirt_speed > 0.0 {
+        return cfg.skirt_speed;
+    }
     if first {
         return match path.role {
-            Role::OuterWall | Role::InnerWall | Role::OverhangWall => wall(cfg.first_layer_speed),
+            Role::OuterWall | Role::InnerWall | Role::OverhangWall | Role::Skirt | Role::Brim => {
+                wall(cfg.first_layer_speed)
+            }
             _ => cfg.first_layer_infill_speed,
         };
     }
@@ -81,6 +86,7 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
         Role::Bridge => cfg.bridge_speed,
         Role::InternalBridge => cfg.internal_bridge_speed,
         Role::GapFill => cfg.gap_speed,
+        Role::Skirt | Role::Brim => cfg.first_layer_speed,
     }
 }
 
@@ -96,6 +102,7 @@ fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
             Role::TopSurface => cfg.top_accel,
             Role::Bridge | Role::InternalBridge => cfg.bridge_accel,
             Role::GapFill => cfg.solid_accel,
+            Role::Skirt | Role::Brim => cfg.first_layer_accel,
         }
     };
     a.min(cfg.max_accel).max(100.0)
@@ -654,6 +661,7 @@ fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
         Role::SolidInfill | Role::BottomSurface | Role::Bridge | Role::InternalBridge => w.solid,
         Role::GapFill => w.inner,
         Role::TopSurface => w.top,
+        Role::Skirt | Role::Brim => w.outer,
     }
 }
 

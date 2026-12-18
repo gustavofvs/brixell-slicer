@@ -78,7 +78,9 @@ fn main() {
         eprintln!("usage: bench <out_dir> <model> [model …]");
         std::process::exit(2);
     }
-    let out = PathBuf::from(&args[1]);
+    // Orca and Anycubic Slicer Next only find files by absolute path.
+    let absolute = |p: &str| std::path::absolute(p).unwrap_or_else(|_| PathBuf::from(p));
+    let out = absolute(&args[1]);
     let process = std::env::var("BRIXELL_PROCESS").unwrap_or_else(|_| "0.20mm Standard".into());
     let orca = find_installations(None)
         .into_iter()
@@ -88,14 +90,15 @@ fn main() {
         println!("(no Orca or Anycubic Slicer Next found: Brixell only)");
     }
     for model in &args[2..] {
-        let name = Path::new(model)
+        let model = &absolute(model);
+        let name = model
             .file_stem()
             .map_or("model".into(), |s| s.to_string_lossy().into_owned());
         println!("== {name} ({process})");
-        let j = job(Path::new(model), out.join(&name).join("brixell"), &process);
+        let j = job(model, out.join(&name).join("brixell"), &process);
         println!("{}", run(&BrixellEngine::new(), &j));
         if let Some(orca) = &orca {
-            let j = job(Path::new(model), out.join(&name).join("orca"), &process);
+            let j = job(model, out.join(&name).join("orca"), &process);
             println!("{}", run(orca, &j));
         }
     }

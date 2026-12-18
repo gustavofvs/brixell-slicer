@@ -19,6 +19,7 @@ mod geom;
 mod infill;
 mod overhang;
 mod regions;
+mod skirt;
 mod slicer;
 mod template;
 mod toolpath;

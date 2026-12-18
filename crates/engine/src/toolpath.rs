@@ -9,6 +9,7 @@ use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
 use crate::infill;
 use crate::overhang::{self, Support};
 use crate::regions::{Island, LayerRegions, Widths};
+use crate::skirt;
 use crate::slicer::Layer;
 use rayon::prelude::*;
 
@@ -29,6 +30,10 @@ pub enum Role {
     InternalBridge,
     /// One line of varying width in a thin gap.
     GapFill,
+    /// Loops around the print that prime the nozzle.
+    Skirt,
+    /// Loops stuck to the first layer that hold the part down.
+    Brim,
 }
 
 impl Role {
@@ -45,6 +50,8 @@ impl Role {
             Self::Bridge => "Bridge",
             Self::InternalBridge => "Internal Bridge",
             Self::GapFill => "Gap infill",
+            Self::Skirt => "Skirt",
+            Self::Brim => "Brim",
         }
     }
 }
@@ -80,16 +87,42 @@ pub fn plan(
     regions: &[LayerRegions],
     slices: &[Shapes],
 ) -> Vec<LayerPaths> {
+    // Skirt and brim come from the first layer and print before it.
+    let (brim, skirt) = match regions.first() {
+        Some(first) => {
+            let mut heights: Vec<f64> = Vec::new();
+            for (layer, region) in layers.iter().zip(regions) {
+                for isl in &region.islands {
+                    if heights.len() <= isl.object {
+                        heights.resize(isl.object + 1, 0.0);
+                    }
+                    heights[isl.object] = heights[isl.object].max(layer.print_z);
+                }
+            }
+            let brim = skirt::brim(cfg, first, &heights);
+            let skirt = skirt::skirt(cfg, first, &brim);
+            (brim, skirt)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
     layers
         .par_iter()
         .zip(regions.par_iter())
         .enumerate()
         .map(|(index, (layer, region))| {
             let below = index.checked_sub(1).map(|i| &slices[i]);
+            let mut paths = Vec::new();
+            if index < cfg.skirt_height {
+                paths.extend(skirt.iter().cloned());
+            }
+            if index == 0 {
+                paths.extend(brim.iter().cloned());
+            }
+            paths.extend(plan_layer(cfg, layer, index, region, below));
             LayerPaths {
                 layer: *layer,
                 index,
-                paths: plan_layer(cfg, layer, index, region, below),
+                paths,
             }
         })
         .collect()

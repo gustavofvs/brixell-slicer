@@ -92,6 +92,38 @@ pub fn clean(shapes: Shapes, tolerance: i32) -> Shapes {
         .collect()
 }
 
+/// Convex hull of `points`, counter-clockwise (monotone chain).
+pub fn convex_hull(points: impl IntoIterator<Item = Point>) -> Contour {
+    let mut pts: Vec<Point> = points.into_iter().collect();
+    pts.sort_unstable_by_key(|p| (p.x, p.y));
+    pts.dedup();
+    if pts.len() < 3 {
+        return pts;
+    }
+    let cross = |o: Point, a: Point, b: Point| {
+        i64::from(a.x - o.x) * i64::from(b.y - o.y) - i64::from(a.y - o.y) * i64::from(b.x - o.x)
+    };
+    let mut hull: Contour = Vec::with_capacity(pts.len() + 1);
+    for pass in 0..2 {
+        let start = hull.len();
+        let iter: Box<dyn Iterator<Item = &Point>> = if pass == 0 {
+            Box::new(pts.iter())
+        } else {
+            Box::new(pts.iter().rev())
+        };
+        for &p in iter {
+            while hull.len() >= start + 2
+                && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0
+            {
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+    }
+    hull
+}
+
 /// Shrinks then grows back: removes every part thinner than `2 × width`.
 pub fn open(shapes: &[Shape], width: i32) -> Shapes {
     offset(&offset(shapes, -width), width)
