@@ -268,6 +268,7 @@ export const ptBR = {
     plateExported: "Placa exportada",
     projectSaveFailed: "Não deu para salvar o projeto",
     newProject: "Novo projeto",
+    newProjectDone: "Novo projeto: a mesa foi esvaziada",
     addShape: (name: string) => `Adicionar ${name.toLowerCase()}`,
     clear: "Limpar a mesa",
     settings: "Abrir ajustes",

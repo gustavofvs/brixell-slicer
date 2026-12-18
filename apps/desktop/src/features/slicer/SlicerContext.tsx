@@ -1,6 +1,8 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { createContext, use, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { forgetFile, loadRecent, rememberFiles, type RecentFile } from "../../lib/recent";
+import { toast } from "sonner";
+import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "../../lib/tauri";
 import { api, asAppError } from "./api";
 import { arrange, bestBaseNormal, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
@@ -42,6 +44,8 @@ export interface Actions {
   duplicate: (id: number) => Promise<void>;
   remove: (id: number) => void;
   clearPlate: () => void;
+  /** Empty plate and no file: the next save asks where. Undo brings the old plate back. */
+  newProject: () => void;
   slice: () => Promise<void>;
   cancelSlice: () => void;
   saveGcode: () => Promise<boolean>;
@@ -155,29 +159,26 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   // choosePrinter is defined further down; loading a project reaches it through this.
   const choosePrinterRef = useRef<(name: string) => Promise<void>>(async () => {});
 
-  const loadProject = useCallback(
-    async (path: string, app: ProjectFile, models: ModelInfo[]) => {
-      if (app.printer && app.printer !== stateRef.current.setup?.machine.name) await choosePrinterRef.current(app.printer);
-      const objects: PlateObject[] = [];
-      for (const [i, model] of models.entries()) {
-        const saved = app.objects[i];
-        const mesh = await api.mesh(model.id);
-        meshCache.set(model.id, mesh);
-        const placement: Placement = saved?.placement ?? { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
-        objects.push({
-          ...model,
-          filament: saved?.filament ?? 1,
-          placement,
-          footprint: footprint(mesh.positions, orientMatrix(model.report, placement)),
-          addedAt: performance.now(),
-        });
-      }
-      dispatch({ type: "projectLoaded", objects, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [] });
-      setProjectPath(path);
-      setRecent(rememberFiles([path]));
-    },
-    [],
-  );
+  const loadProject = useCallback(async (path: string, app: ProjectFile, models: ModelInfo[]) => {
+    if (app.printer && app.printer !== stateRef.current.setup?.machine.name) await choosePrinterRef.current(app.printer);
+    const objects: PlateObject[] = [];
+    for (const [i, model] of models.entries()) {
+      const saved = app.objects[i];
+      const mesh = await api.mesh(model.id);
+      meshCache.set(model.id, mesh);
+      const placement: Placement = saved?.placement ?? { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
+      objects.push({
+        ...model,
+        filament: saved?.filament ?? 1,
+        placement,
+        footprint: footprint(mesh.positions, orientMatrix(model.report, placement)),
+        addedAt: performance.now(),
+      });
+    }
+    dispatch({ type: "projectLoaded", objects, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [] });
+    setProjectPath(path);
+    setRecent(rememberFiles([path]));
+  }, []);
 
   const saveProject = useCallback(
     async (as = false) => {
@@ -364,6 +365,24 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     for (const o of stateRef.current.objects) remove(o.id);
   }, [remove]);
 
+  const newProject = useCallback(() => {
+    const ids = stateRef.current.objects.map((o) => o.id);
+    const previousPath = projectPath;
+    setProjectPath(null);
+    dispatch({ type: "setView", view: "prepare" });
+    if (ids.length === 0) return;
+    dispatch({ type: "removeMany", ids });
+    toast(t.launcher.newProjectDone, {
+      action: {
+        label: t.toolbar.undo,
+        onClick: () => {
+          dispatch({ type: "undo" });
+          setProjectPath(previousPath);
+        },
+      },
+    });
+  }, [projectPath]);
+
   const slice = useCallback(async () => {
     const s = stateRef.current;
     if (!s.setup || s.objects.length === 0 || s.slice.status === "slicing") return;
@@ -438,6 +457,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       duplicate,
       remove,
       clearPlate,
+      newProject,
       slice,
       cancelSlice,
       saveGcode,
@@ -461,6 +481,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       duplicate,
       remove,
       clearPlate,
+      newProject,
       slice,
       cancelSlice,
       saveGcode,

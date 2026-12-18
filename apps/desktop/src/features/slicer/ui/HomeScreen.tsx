@@ -38,10 +38,7 @@ export function HomeScreen() {
   const mod = modKeyLabel();
   const toPrepare = () => dispatch({ type: "setView", view: "prepare" });
 
-  const newProject = () => {
-    actions.clearPlate();
-    toPrepare();
-  };
+  const newProject = actions.newProject;
 
   return (
     <ScrollArea className="h-full">
