@@ -22,7 +22,7 @@ Atualizado em 2026-12-18.
 | Tema claro e escuro | O B A | ✅ (claro, escuro ou sistema, salvo) |
 | Desfazer / refazer (Ctrl+Z / Ctrl+Y) | O B A | ✅ (100 passos; peças, ajustes e filamentos) |
 | Copiar / colar peças | O B A | ✅ |
-| Selecionar várias peças (Shift, caixa) | O B A | ⬜ |
+| Selecionar várias peças (Shift, caixa) | O B A | 🟡 (Shift/⌘ clique e ⌘A; falta a caixa) |
 
 ## Projeto e arquivos
 

@@ -58,6 +58,7 @@ export const ptBR = {
     select: "Selecionar",
     undo: "Desfazer",
     redo: "Refazer",
+    selectAll: "Selecionar todas as peças",
     copy: "Copiar peça",
     paste: "Colar peça",
   },

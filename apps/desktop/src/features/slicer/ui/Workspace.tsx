@@ -79,9 +79,10 @@ export function Workspace() {
               plateText={t.sidebar.plateText}
               objects={state.objects}
               slotColors={state.slots.map((s) => s.color)}
-              selectedId={state.selectedId}
+              selection={state.selection}
+              primaryId={state.selectedId}
               tool={state.tool}
-              onSelect={(id) => dispatch({ type: "select", id })}
+              onSelect={(id, additive) => dispatch({ type: "select", id, additive })}
               onPlace={actions.place}
               onLayFace={(id, normal) => {
                 actions.layOnFace(id, normal);

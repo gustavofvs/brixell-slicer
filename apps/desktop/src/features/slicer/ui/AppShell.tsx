@@ -74,8 +74,8 @@ export function AppShell() {
     return () => void unlisten.then((stop) => stop());
   }, [desktop, actions, dispatch, state.view]);
 
-  // Part copied with Cmd/Ctrl+C; paste adds a copy of it.
-  const copied = useRef<number | null>(null);
+  // Parts copied with Cmd/Ctrl+C; paste adds copies of them.
+  const copied = useRef<number[]>([]);
 
   // Keyboard shortcuts, the same keys Orca uses where it has them.
   useEffect(() => {
@@ -105,7 +105,7 @@ export function AppShell() {
         return;
       }
       if (state.view !== "prepare") return;
-      const sel = state.selectedId;
+      const any = state.selection.length > 0;
       if (mod && key === "z") {
         e.preventDefault();
         if (e.shiftKey) actions.redo();
@@ -113,28 +113,31 @@ export function AppShell() {
       } else if (mod && key === "y") {
         e.preventDefault();
         actions.redo();
-      } else if (mod && key === "c" && sel !== null) {
-        copied.current = sel;
-      } else if (mod && key === "v" && copied.current !== null) {
+      } else if (mod && key === "a") {
         e.preventDefault();
-        void actions.duplicate(copied.current);
-      } else if (mod && key === "d" && sel !== null) {
+        dispatch({ type: "selectAll" });
+      } else if (mod && key === "c" && any) {
+        copied.current = state.selection;
+      } else if (mod && key === "v" && copied.current.length > 0) {
         e.preventDefault();
-        void actions.duplicate(sel);
+        void actions.duplicateMany(copied.current);
+      } else if (mod && key === "d" && any) {
+        e.preventDefault();
+        void actions.duplicateMany();
       } else if (!mod && !e.altKey && TOOL_KEYS[key]) {
         dispatch({ type: "setTool", tool: TOOL_KEYS[key] });
       } else if (!mod && key === "a") {
         actions.arrangeAll();
-      } else if ((e.key === "Delete" || e.key === "Backspace") && sel !== null) {
+      } else if ((e.key === "Delete" || e.key === "Backspace") && any) {
         e.preventDefault();
-        actions.remove(sel);
+        actions.removeSelected();
       } else if (e.key === "Escape") {
         dispatch({ type: "select", id: null });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.view, state.selectedId, actions, dispatch]);
+  }, [state.view, state.selection, actions, dispatch]);
 
   return (
     <ShellContext.Provider value={shell}>

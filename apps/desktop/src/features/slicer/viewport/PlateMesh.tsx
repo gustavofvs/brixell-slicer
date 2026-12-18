@@ -11,12 +11,14 @@ interface Props {
   object: PlateObject;
   color: string;
   selected: boolean;
+  /** Only the part the transform panel shows gets the move/rotate/scale handles. */
+  primary: boolean;
   tool: Tool;
   bed: [number, number];
   maxHeight: number;
   clip: Plane | null;
   scene: SceneTheme;
-  onSelect: (id: number) => void;
+  onSelect: (id: number, additive: boolean) => void;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
 }
@@ -28,7 +30,7 @@ const DROP_MS = 650;
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
-export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace }: Props) {
+export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace }: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
@@ -108,7 +110,9 @@ export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip,
           castShadow
           onPointerDown={(e) => {
             e.stopPropagation();
-            onSelect(object.id);
+            const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+            onSelect(object.id, additive);
+            if (additive) return;
             if (tool === "layFace") {
               if (e.face) onLayFace(object.id, e.face.normal.clone());
               return;
@@ -161,7 +165,7 @@ export function PlateMesh({ object, color, selected, tool, bed, maxHeight, clip,
         <meshBasicMaterial color={accent} transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {selected && gizmoMode && (
+      {primary && gizmoMode && (
         <TransformControls
           object={group as React.RefObject<Group>}
           mode={gizmoMode}

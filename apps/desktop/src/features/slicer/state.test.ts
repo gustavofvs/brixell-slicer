@@ -159,3 +159,33 @@ describe("undo and redo", () => {
     expect(reducer(s, { type: "redo" })).toBe(s);
   });
 });
+
+describe("selecting several parts", () => {
+  const plate = () => reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1), obj(2), obj(3)] });
+
+  it("adds and removes parts with a modifier click, and selects all", () => {
+    let s = reducer(plate(), { type: "select", id: 1 });
+    expect(s.selection).toEqual([1]);
+    s = reducer(s, { type: "select", id: 3, additive: true });
+    expect(s.selection).toEqual([1, 3]);
+    expect(s.selectedId).toBe(3);
+    s = reducer(s, { type: "select", id: 3, additive: true });
+    expect(s.selection).toEqual([1]);
+    expect(s.selectedId).toBe(1);
+    s = reducer(s, { type: "selectAll" });
+    expect(s.selection).toEqual([1, 2, 3]);
+    s = reducer(s, { type: "select", id: null });
+    expect(s.selection).toEqual([]);
+  });
+
+  it("removes every selected part in one undo step", () => {
+    let s = reducer(plate(), { type: "select", id: 1 });
+    s = reducer(s, { type: "select", id: 2, additive: true });
+    s = reducer(s, { type: "removeMany", ids: s.selection });
+    expect(s.objects.map((o) => o.id)).toEqual([3]);
+    expect(s.selection).toEqual([]);
+    s = reducer(s, { type: "undo" });
+    expect(s.objects.map((o) => o.id)).toEqual([1, 2, 3]);
+    expect(s.selection).toEqual([1, 2]);
+  });
+});

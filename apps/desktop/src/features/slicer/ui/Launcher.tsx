@@ -1,32 +1,4 @@
-import {
-  ArrowDownToLine,
-  Box,
-  Boxes,
-  Copy,
-  Eraser,
-  FilePlus2,
-  FolderOpen,
-  House,
-  Layers,
-  Layers2,
-  LayoutGrid,
-  Maximize,
-  Monitor,
-  Moon,
-  MousePointer2,
-  Move,
-  Printer,
-  Redo2,
-  Rotate3d,
-  Scaling,
-  Settings,
-  Square,
-  SquareArrowDown,
-  Sun,
-  Trash2,
-  Undo2,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowDownToLine, Box, BoxSelect, Boxes, Copy, Eraser, FilePlus2, FolderOpen, House, Layers, Layers2, LayoutGrid, Maximize, Monitor, Moon, MousePointer2, Move, Printer, Redo2, Rotate3d, Scaling, Settings, Square, SquareArrowDown, Sun, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useMemo, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -80,7 +52,7 @@ function useActions(): LauncherAction[] {
   const mod = modKeyLabel();
   const ready = state.setup !== null;
   const has = state.objects.length > 0;
-  const sel = state.selectedId;
+  const any = state.selection.length > 0;
   const sliced = state.slice.status === "done";
   const toPrepare = () => state.view === "home" && dispatch({ type: "setView", view: "prepare" });
 
@@ -169,13 +141,23 @@ function useActions(): LauncherAction[] {
         run: actions.arrangeAll,
       },
       {
+        id: "selectAll",
+        group: "plate",
+        label: t.toolbar.selectAll,
+        icon: BoxSelect,
+        keys: `${mod}A`,
+        keywords: ["tudo", "todas"],
+        disabled: !has,
+        run: () => dispatch({ type: "selectAll" }),
+      },
+      {
         id: "duplicate",
         group: "plate",
         label: t.toolbar.duplicate,
         icon: Copy,
         keys: `${mod}D`,
-        disabled: sel === null,
-        run: () => sel !== null && void actions.duplicate(sel),
+        disabled: !any,
+        run: () => void actions.duplicateMany(),
       },
       {
         id: "remove",
@@ -183,8 +165,8 @@ function useActions(): LauncherAction[] {
         label: t.toolbar.remove,
         icon: Trash2,
         keys: "⌫",
-        disabled: sel === null,
-        run: () => sel !== null && actions.remove(sel),
+        disabled: !any,
+        run: actions.removeSelected,
       },
       {
         id: "clear",
@@ -290,7 +272,7 @@ function useActions(): LauncherAction[] {
     return list;
     // toPrepare only reads state.view, already a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.view, state.setup, state.slice.status, has, sel, sliced, ready, actions, dispatch, shell, theme, printers, mod]);
+  }, [state.view, state.setup, state.slice.status, has, any, sliced, ready, actions, dispatch, shell, theme, printers, mod]);
 }
 
 /** Cmd/Ctrl+K: find and run anything in the app with the keyboard. */

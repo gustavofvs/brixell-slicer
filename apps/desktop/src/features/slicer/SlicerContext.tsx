@@ -50,6 +50,9 @@ export interface Actions {
   forgetRecent: (path: string) => void;
   undo: () => void;
   redo: () => void;
+  /** Copies every selected part (or the given ones). */
+  duplicateMany: (ids?: number[]) => Promise<void>;
+  removeSelected: () => void;
 }
 
 interface ContextValue {
@@ -221,6 +224,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   // A removed part stays loaded while undo can still bring it back.
   const remove = useCallback((id: number) => dispatch({ type: "remove", id }), []);
   const undo = useCallback(() => dispatch({ type: "undo" }), []);
+  const removeSelected = useCallback(() => dispatch({ type: "removeMany", ids: stateRef.current.selection }), []);
+  const duplicateMany = useCallback(
+    async (ids?: number[]) => {
+      for (const id of ids ?? stateRef.current.selection) await duplicate(id);
+    },
+    [duplicate],
+  );
   const redo = useCallback(() => dispatch({ type: "redo" }), []);
 
   // Frees the models that neither the plate nor the undo history uses any more.
@@ -319,6 +329,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       forgetRecent,
       undo,
       redo,
+      duplicateMany,
+      removeSelected,
     }),
     [
       openFiles,
@@ -337,6 +349,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       forgetRecent,
       undo,
       redo,
+      duplicateMany,
+      removeSelected,
     ],
   );
 

@@ -21,9 +21,10 @@ interface Props {
   plateText: string;
   objects: PlateObject[];
   slotColors: string[];
-  selectedId: number | null;
+  selection: number[];
+  primaryId: number | null;
   tool: Tool;
-  onSelect: (id: number | null) => void;
+  onSelect: (id: number | null, additive?: boolean) => void;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
   preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: "feature" | "filament"; hidden: ReadonlySet<string> } | null;
@@ -39,11 +40,11 @@ interface Props {
  * moves, so an idle plate costs nothing.
  */
 export function Viewport(props: Props) {
-  const { theme, bed, maxHeight, plateName, plateText, objects, slotColors, selectedId, tool, onSelect, onPlace, onLayFace, preview, slicingSince, view, cubeLabels } = props;
+  const { theme, bed, maxHeight, plateName, plateText, objects, slotColors, selection, primaryId, tool, onSelect, onPlace, onLayFace, preview, slicingSince, view, cubeLabels } = props;
   const [w, d] = bed;
   const scene = useMemo(() => readSceneTheme(theme), [theme]);
   const focus = useMemo(() => {
-    const sel = objects.filter((o) => selectedId === null || o.id === selectedId);
+    const sel = objects.filter((o) => selection.length === 0 || selection.includes(o.id));
     if (sel.length === 0) return null;
     return {
       min: [Math.min(...sel.map((o) => o.placement.x + o.footprint.minX)), Math.min(...sel.map((o) => o.placement.y + o.footprint.minY)), 0] as [number, number, number],
@@ -53,7 +54,7 @@ export function Viewport(props: Props) {
         Math.max(...sel.map((o) => o.footprint.height)),
       ] as [number, number, number],
     };
-  }, [objects, selectedId]);
+  }, [objects, selection]);
 
   return (
     <Canvas
@@ -93,7 +94,8 @@ export function Viewport(props: Props) {
               key={o.id}
               object={o}
               color={slotColors[o.filament - 1] ?? "#cccccc"}
-              selected={o.id === selectedId}
+              selected={selection.includes(o.id)}
+              primary={o.id === primaryId}
               tool={slicingSince === null ? tool : "select"}
               bed={bed}
               maxHeight={maxHeight}

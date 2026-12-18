@@ -34,7 +34,7 @@ const item =
 export function CanvasToolbar() {
   const { state, dispatch, actions } = useSlicer();
   const has = state.objects.length > 0;
-  const sel = state.selectedId;
+  const any = state.selection.length > 0;
   const mod = modKeyLabel();
 
   return (
@@ -85,8 +85,8 @@ export function CanvasToolbar() {
       <Hint label={t.toolbar.duplicate} keys={`${mod}D`}>
         <ToolbarPrimitive.Button
           aria-label={t.toolbar.duplicate}
-          disabled={sel === null}
-          onClick={() => sel !== null && void actions.duplicate(sel)}
+          disabled={!any}
+          onClick={() => void actions.duplicateMany()}
           className={item}
         >
           <Copy />
@@ -95,8 +95,8 @@ export function CanvasToolbar() {
       <Hint label={t.toolbar.remove} keys="⌫">
         <ToolbarPrimitive.Button
           aria-label={t.toolbar.remove}
-          disabled={sel === null}
-          onClick={() => sel !== null && actions.remove(sel)}
+          disabled={!any}
+          onClick={actions.removeSelected}
           className={cn(item, "hover:text-destructive")}
         >
           <Trash2 />

@@ -26,7 +26,7 @@ export function ObjectsSection() {
             {state.objects.map((o) => {
               const problem = checkFit(o.placement, o.footprint, bed, maxHeight);
               const meshIssue = o.report.openEdges > 0 || o.report.nonManifoldEdges > 0;
-              const selected = o.id === state.selectedId;
+              const selected = state.selection.includes(o.id);
               return (
                 <motion.li
                   key={o.id}
@@ -40,7 +40,7 @@ export function ObjectsSection() {
                   <button
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => dispatch({ type: "select", id: o.id })}
+                    onClick={(e) => dispatch({ type: "select", id: o.id, additive: e.shiftKey || e.metaKey || e.ctrlKey })}
                     className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left outline-none transition-colors duration-100 hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary/12 aria-pressed:text-foreground"
                   >
                     <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full ring-1 ring-border-strong" style={{ background: state.slots[o.filament - 1]?.color }} />

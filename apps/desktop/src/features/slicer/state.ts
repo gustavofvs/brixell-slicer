@@ -31,7 +31,10 @@ export type Tool = "select" | "move" | "rotate" | "scale" | "layFace";
 export interface SlicerState {
   setup: PrinterSetup | null;
   objects: PlateObject[];
+  /** The part the transform panel shows: the last one picked. */
   selectedId: number | null;
+  /** Every picked part (Shift or ⌘ click, ⌘A); holds selectedId when there is one. */
+  selection: number[];
   process: string;
   overrides: Record<string, SettingValue>;
   level: Level;
@@ -47,6 +50,7 @@ export interface SlicerState {
 export interface Snapshot {
   objects: PlateObject[];
   selectedId: number | null;
+  selection: number[];
   process: string;
   overrides: Record<string, SettingValue>;
   slots: AceSlot[];
@@ -82,6 +86,7 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
     setup: null,
     objects: [],
     selectedId: null,
+    selection: [],
     process: "",
     overrides: {},
     level: "simple",
@@ -97,7 +102,9 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
 export type Action =
   | { type: "setupLoaded"; setup: PrinterSetup }
   | { type: "objectsAdded"; objects: PlateObject[] }
-  | { type: "select"; id: number | null }
+  | { type: "select"; id: number | null; additive?: boolean }
+  | { type: "selectAll" }
+  | { type: "removeMany"; ids: number[] }
   | { type: "place"; id: number; placement: Placement; footprint: Footprint }
   | { type: "setObjectFilament"; id: number; filament: number }
   | { type: "remove"; id: number }
@@ -130,6 +137,7 @@ function snapshot(s: SlicerState): Snapshot {
   return {
     objects: s.objects,
     selectedId: s.selectedId,
+    selection: s.selection,
     process: s.process,
     overrides: s.overrides,
     slots: s.slots,
@@ -137,8 +145,9 @@ function snapshot(s: SlicerState): Snapshot {
 }
 
 function restore(state: SlicerState, snap: Snapshot): SlicerState {
-  const selectedId = snap.objects.some((o) => o.id === snap.selectedId) ? snap.selectedId : null;
-  return { ...state, ...snap, selectedId, slice: stale(state) };
+  const ids = new Set(snap.objects.map((o) => o.id));
+  const selectedId = snap.selectedId !== null && ids.has(snap.selectedId) ? snap.selectedId : null;
+  return { ...state, ...snap, selectedId, selection: snap.selection.filter((id) => ids.has(id)), slice: stale(state) };
 }
 
 /** Undo key of an action that changes the plate or the settings; null for the rest. */
@@ -146,6 +155,7 @@ function undoKey(action: Action): string | null {
   switch (action.type) {
     case "objectsAdded":
     case "remove":
+    case "removeMany":
     case "placeMany":
     case "setProcess":
     case "setOverrides":
@@ -230,11 +240,35 @@ function apply(state: SlicerState, action: Action): SlicerState {
         ...state,
         objects: [...state.objects, ...action.objects],
         selectedId: action.objects.at(-1)?.id ?? state.selectedId,
+        selection: action.objects.length > 0 ? action.objects.map((o) => o.id) : state.selection,
         slice: stale(state),
         view: "prepare",
       };
-    case "select":
-      return { ...state, selectedId: action.id };
+    case "select": {
+      if (action.id === null) return { ...state, selectedId: null, selection: [] };
+      if (!action.additive) return { ...state, selectedId: action.id, selection: [action.id] };
+      if (state.selection.includes(action.id)) {
+        const selection = state.selection.filter((id) => id !== action.id);
+        return { ...state, selection, selectedId: selection.at(-1) ?? null };
+      }
+      return { ...state, selectedId: action.id, selection: [...state.selection, action.id] };
+    }
+    case "selectAll": {
+      const selection = state.objects.map((o) => o.id);
+      return { ...state, selection, selectedId: selection.at(-1) ?? null };
+    }
+    case "removeMany": {
+      const gone = new Set(action.ids);
+      if (!state.objects.some((o) => gone.has(o.id))) return state;
+      const selection = state.selection.filter((id) => !gone.has(id));
+      return {
+        ...state,
+        objects: state.objects.filter((o) => !gone.has(o.id)),
+        selection,
+        selectedId: state.selectedId !== null && gone.has(state.selectedId) ? (selection.at(-1) ?? null) : state.selectedId,
+        slice: stale(state),
+      };
+    }
     case "place":
       return {
         ...state,
@@ -253,6 +287,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
         ...state,
         objects,
         selectedId: state.selectedId === action.id ? null : state.selectedId,
+        selection: state.selection.filter((id) => id !== action.id),
         slice: stale(state),
       };
     }
