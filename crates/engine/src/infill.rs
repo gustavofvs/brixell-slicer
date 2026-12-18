@@ -31,19 +31,33 @@ pub struct OnOutline {
 /// Lines `spacing` µm apart at `angle_deg`, clipped to `shapes`. Lines shorter
 /// than `min_len` µm are dropped.
 pub fn lines(shapes: &[Shape], angle_deg: f64, spacing: i32, min_len: i32, set: u8) -> Vec<Line> {
+    lines_from(shapes, angle_deg, spacing, min_len, set, Point::new(0, 0))
+}
+
+/// Like [`lines`], with the rows laid out from `origin` instead of the bed's
+/// corner. Orca lays sparse infill out from each object's centre, so where
+/// the lines fall in a small part (and how many there are) follows that.
+pub fn lines_from(
+    shapes: &[Shape],
+    angle_deg: f64,
+    spacing: i32,
+    min_len: i32,
+    set: u8,
+    origin: Point,
+) -> Vec<Line> {
     if shapes.is_empty() || spacing <= 0 {
         return Vec::new();
     }
     let (sin, cos) = (-angle_deg.to_radians()).sin_cos();
     let rot = |p: Point| -> (f64, f64) {
-        let (x, y) = (f64::from(p.x), f64::from(p.y));
+        let (x, y) = (f64::from(p.x - origin.x), f64::from(p.y - origin.y));
         (x * cos - y * sin, x * sin + y * cos)
     };
     // Back to bed coordinates: rotate by +angle.
     let unrot = |x: f64, y: f64| -> Point {
         Point::new(
-            (x * cos + y * sin).round() as i32,
-            (-x * sin + y * cos).round() as i32,
+            (x * cos + y * sin).round() as i32 + origin.x,
+            (-x * sin + y * cos).round() as i32 + origin.y,
         )
     };
 

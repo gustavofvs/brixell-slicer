@@ -114,6 +114,7 @@ pub fn plan(
             heights[isl.object] = heights[isl.object].max(layer.print_z);
         }
     }
+    let centers = object_centers(regions, heights.len());
     // Skirt and brim come from the first layer and print before it.
     let (brim, skirt) = match regions.first() {
         Some(first) => {
@@ -136,7 +137,14 @@ pub fn plan(
             if index == 0 {
                 paths.extend(brim.iter().cloned());
             }
-            paths.extend(plan_layer(cfg, layer, index, region, below, &heights));
+            paths.extend(plan_layer(
+                cfg,
+                layer,
+                index,
+                region,
+                below,
+                (&heights, &centers),
+            ));
             if let Some(sup) = supports.get(index) {
                 let at = paths
                     .last()
@@ -148,6 +156,33 @@ pub fn plan(
                 layer: *layer,
                 index,
                 paths,
+            }
+        })
+        .collect()
+}
+
+/// Centre of each object's outline over all its layers: sparse infill is
+/// laid out from it, as Orca does, so the lines land where Orca's land.
+fn object_centers(regions: &[LayerRegions], objects: usize) -> Vec<Point> {
+    let mut boxes = vec![(i32::MAX, i32::MAX, i32::MIN, i32::MIN); objects];
+    for region in regions {
+        for isl in &region.islands {
+            let b = &mut boxes[isl.object];
+            for p in isl.walls.iter().take(1).flatten().flatten().flatten() {
+                *b = (b.0.min(p.x), b.1.min(p.y), b.2.max(p.x), b.3.max(p.y));
+            }
+        }
+    }
+    boxes
+        .into_iter()
+        .map(|(x0, y0, x1, y1)| {
+            if x0 > x1 {
+                Point::new(0, 0)
+            } else {
+                Point::new(
+                    ((i64::from(x0) + i64::from(x1)) / 2) as i32,
+                    ((i64::from(y0) + i64::from(y1)) / 2) as i32,
+                )
             }
         })
         .collect()
@@ -165,7 +200,7 @@ fn plan_layer(
     index: usize,
     region: &LayerRegions,
     below: Option<&Shapes>,
-    heights: &[f64],
+    (heights, centers): (&[f64], &[Point]),
 ) -> Vec<Path> {
     let w = Widths::for_layer(cfg, index);
     let below = below.filter(|_| cfg.detect_overhangs).map(|shapes| Below {
@@ -201,7 +236,11 @@ fn plan_layer(
             layer,
             index,
             island,
-            (w, topmost),
+            (
+                w,
+                topmost,
+                centers.get(island.object).copied().unwrap_or_default(),
+            ),
             below.as_ref(),
             &mut paths,
         );
@@ -221,7 +260,7 @@ fn island_paths(
     layer: &Layer,
     index: usize,
     island: &Island,
-    (w, topmost): (Widths, bool),
+    (w, topmost, origin): (Widths, bool, Point),
     below: Option<&Below<'_>>,
     out: &mut Vec<Path>,
 ) {
@@ -366,12 +405,13 @@ fn island_paths(
         }
         let mut lines = Vec::new();
         for (set, &(angle, spacing)) in sets.iter().enumerate() {
-            lines.extend(infill::lines(
+            lines.extend(infill::lines_from(
                 shapes,
                 angle,
                 to_units(spacing),
                 to_units(width),
                 set as u8,
+                if join < 0.0 { origin } else { Point::new(0, 0) },
             ));
         }
         let paths = if join < 0.0 {
@@ -437,7 +477,12 @@ fn island_paths(
                 vec![(a, Config::spacing(ws, h) / cfg.density)]
             }
         };
-        fill(&island.sparse, Role::SparseInfill, ws, &sets, -1.0);
+        // Orca stops sparse lines half a line further from the walls than
+        // the solid fill, and counts the overlap from the wall's spacing.
+        let si = Config::spacing(w.inner, h);
+        let extra = Config::spacing(ws, h) / 2.0 + cfg.infill_overlap * (1.0 - si / w.inner);
+        let sparse = geom::offset(&island.sparse, -to_units(extra));
+        fill(&sparse, Role::SparseInfill, ws, &sets, -1.0);
     }
     if !island.bridge.is_empty() {
         let s = Config::spacing(w.solid, h);
