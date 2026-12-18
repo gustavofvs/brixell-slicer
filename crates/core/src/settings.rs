@@ -389,6 +389,8 @@ pub enum Strength {
 }
 
 impl Strength {
+    pub const ALL: [Self; 4] = [Self::Light, Self::Standard, Self::Strong, Self::Maximum];
+
     /// Walls, infill and top/bottom layers for this level.
     pub fn overrides(self) -> Overrides {
         let (walls, infill, pattern, shells) = match self {

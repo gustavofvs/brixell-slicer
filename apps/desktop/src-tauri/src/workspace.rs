@@ -7,7 +7,7 @@ use brixell_core::gcode::{self, LayerPaths};
 use brixell_core::profiles::{
     FilamentInfo, MachineInfo, ProfileError, ProfileKind, ProfileLibrary,
 };
-use brixell_core::settings::{self, Overrides, SettingDef, SettingValue};
+use brixell_core::settings::{self, Overrides, SettingDef, SettingValue, Strength};
 use brixell_mesh::{Mesh, MeshReport, Transform};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -75,6 +75,15 @@ pub struct PrinterSetup {
     pub filaments: Vec<FilamentInfo>,
     pub default_filament: String,
     pub settings: &'static [SettingDef],
+    /// Values behind the simple-mode strength picker, lightest first.
+    pub strengths: Vec<StrengthPreset>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StrengthPreset {
+    pub id: Strength,
+    pub values: Overrides,
 }
 
 /// One object as placed by the interface.
@@ -169,6 +178,13 @@ impl Workspace {
             processes,
             filaments,
             settings: settings::SETTINGS,
+            strengths: Strength::ALL
+                .iter()
+                .map(|&id| StrengthPreset {
+                    id,
+                    values: id.overrides(),
+                })
+                .collect(),
         })
     }
 
