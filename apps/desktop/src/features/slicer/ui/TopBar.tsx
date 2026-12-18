@@ -51,7 +51,7 @@ export function TopBar() {
   return (
     <header
       data-tauri-drag-region
-      className={`relative z-30 grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-border bg-sidebar/85 pr-2.5 backdrop-blur-xl ${isMac() ? "pl-21" : "pl-3"}`}
+      className={`relative z-30 grid h-12 shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(160px,360px)_minmax(max-content,1fr)] items-center gap-3 border-b border-border bg-sidebar/85 pr-2.5 backdrop-blur-xl ${isMac() ? "pl-21" : "pl-3"}`}
     >
       <div data-tauri-drag-region className="flex min-w-0 items-center gap-3">
         <span data-tauri-drag-region className="flex items-center gap-2 text-sm font-semibold tracking-tight">
@@ -83,7 +83,8 @@ export function TopBar() {
       <button
         type="button"
         onClick={shell.openLauncher}
-        className="group flex h-8 w-[clamp(200px,28vw,360px)] items-center gap-2 rounded-full border border-border bg-muted/70 px-3 text-sm text-muted-foreground shadow-card transition-[border-color,background-color,color] duration-150 hover:border-border-strong hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        // Its column gives way first, so the tabs never slide under it in a narrow window.
+        className="group flex h-8 w-full min-w-0 items-center gap-2 rounded-full border border-border bg-muted/70 px-3 text-sm text-muted-foreground shadow-card transition-[border-color,background-color,color] duration-150 hover:border-border-strong hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
         <Search className="size-4" />
         <span className="flex-1 truncate text-left">{t.launcher.open}</span>
