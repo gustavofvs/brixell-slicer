@@ -12,6 +12,7 @@ brixell-core = { workspace = true }
 brixell-mesh = { workspace = true }
 i_overlay = { workspace = true }
 rayon = { workspace = true }
+miniz_oxide = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]

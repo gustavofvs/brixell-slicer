@@ -245,6 +245,7 @@ dependencies = [
  "brixell-mesh",
  "brixell-orca-bridge",
  "i_overlay",
+ "miniz_oxide 0.8.9",
  "rayon",
  "serde_json",
  "tempfile",

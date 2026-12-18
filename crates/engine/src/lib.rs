@@ -24,6 +24,7 @@ mod skirt;
 mod slicer;
 mod support;
 mod template;
+mod thumbnail;
 mod toolpath;
 mod tree;
 
@@ -586,6 +587,7 @@ fn write_gcode(
         version = env!("CARGO_PKG_VERSION"),
         n = layers.len(),
     );
+    out.push_str(&thumbnail::block(job, &cfg.thumbnails));
     if cfg.emit_m73 {
         let _ = writeln!(out, "M73 P0 R{}", (total / 60.0).ceil());
     }

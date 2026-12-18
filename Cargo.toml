@@ -21,6 +21,7 @@ thiserror = "2.0"
 approx = "0.7"
 quick-xml = "0.42"
 rayon = "1.12"
+miniz_oxide = "0.8"
 earcutr = "0.5"
 i_overlay = { version = "9.3", default-features = false }
 tempfile = "3.27"

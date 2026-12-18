@@ -276,6 +276,8 @@ pub struct Config {
     pub change_filament_gcode: String,
     pub prime_tower: Option<PrimeTower>,
     pub ironing: Option<Ironing>,
+    /// Pictures for the printer's screen, such as `230x110/PNG`.
+    pub thumbnails: String,
     /// Purge between filaments, mm³, row = from, column = to.
     pub flush_volumes: Vec<f64>,
     pub flush_multiplier: f64,
@@ -703,6 +705,7 @@ impl Config {
                     angle: Some(l.num("ironing_angle", -1.0)).filter(|a| *a >= 0.0),
                 })
             },
+            thumbnails: l.str("thumbnails").unwrap_or("").to_owned(),
             flush_volumes: l.list("flush_volumes_matrix"),
             flush_multiplier: l.num("flush_multiplier", 1.0).max(0.0),
         }
