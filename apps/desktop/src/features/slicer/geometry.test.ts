@@ -32,6 +32,15 @@ describe("placement geometry", () => {
     expect(fp.maxX - fp.minX).toBeCloseTo(40);
   });
 
+  it("scales each axis and mirrors with a negative factor", () => {
+    const fp = footprint(positions, orientMatrix(report, place({ axes: [1.5, 1, 2] })));
+    expect(fp.maxX - fp.minX).toBeCloseTo(30);
+    expect(fp.height).toBeCloseTo(8);
+    const mirrored = orientMatrix(report, place({ axes: [-1, 1, 1] }));
+    expect(mirrored.determinant()).toBeLessThan(0);
+    expect(footprint(positions, mirrored).maxX - footprint(positions, mirrored).minX).toBeCloseTo(20);
+  });
+
   it("builds a matrix that puts the lowest point on z = 0 at the chosen spot", () => {
     const p = place({ x: 50, y: 60 });
     const orient = orientMatrix(report, p);

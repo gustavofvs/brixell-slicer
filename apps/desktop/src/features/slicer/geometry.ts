@@ -10,6 +10,8 @@ export interface Placement {
   rotation: [number, number, number];
   /** Uniform scale, 1 = 100%. */
   scale: number;
+  /** Extra scale along the part's own X, Y and Z; a negative value mirrors. Missing = 1, 1, 1. */
+  axes?: [number, number, number];
 }
 
 /** Size of the placed object, relative to its placement point. */
@@ -32,7 +34,7 @@ export function orientMatrix(report: MeshReport, placement: Placement): Matrix4 
   const [rx, ry, rz] = placement.rotation;
   return new Matrix4()
     .makeRotationFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, "XYZ"))
-    .multiply(new Matrix4().makeScale(placement.scale, placement.scale, placement.scale))
+    .multiply(new Matrix4().makeScale(placement.scale * (placement.axes?.[0] ?? 1), placement.scale * (placement.axes?.[1] ?? 1), placement.scale * (placement.axes?.[2] ?? 1)))
     .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z));
 }
 

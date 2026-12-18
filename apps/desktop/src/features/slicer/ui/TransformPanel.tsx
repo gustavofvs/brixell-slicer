@@ -1,8 +1,10 @@
-import { Crosshair, RotateCcw } from "lucide-react";
+import { Crosshair, FlipHorizontal2, Link, RotateCcw, Unlink } from "lucide-react";
+import { useState } from "react";
 import { motion } from "motion/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
 import { formatMm, formatNumber } from "@/lib/format";
@@ -20,6 +22,27 @@ export function TransformPanel({ object }: { object: PlateObject }) {
   const { placement: p, footprint: fp } = object;
   const bed = state.setup?.machine.bedSize ?? [0, 0];
   const set = (patch: Partial<Placement>) => actions.place(object.id, { ...p, ...patch });
+  const [keepRatio, setKeepRatio] = useState(true);
+  const axes = p.axes ?? [1, 1, 1];
+  const { min, max } = object.report.bounds;
+  const base = [max.x - min.x, max.y - min.y, max.z - min.z];
+  // Size along the part's own axes, as Orca shows it.
+  const size = base.map((b, i) => b * p.scale * Math.abs(axes[i]!));
+  const setSize = (i: number, mm: number) => {
+    if (!(mm > 0) || !(base[i]! > 0)) return;
+    if (keepRatio) {
+      set({ scale: (p.scale * mm) / size[i]! });
+    } else {
+      const next = [...axes] as [number, number, number];
+      next[i] = Math.sign(axes[i]!) * (mm / (base[i]! * p.scale));
+      set({ axes: next });
+    }
+  };
+  const mirror = (i: number) => {
+    const next = [...axes] as [number, number, number];
+    next[i] = -next[i]!;
+    set({ axes: next });
+  };
   const rotate = (axis: number, by: number) => {
     const rotation = [...p.rotation] as Placement["rotation"];
     rotation[axis] = ((((rotation[axis] ?? 0) + by) % 360) + 360) % 360;
@@ -80,6 +103,35 @@ export function TransformPanel({ object }: { object: PlateObject }) {
 
           <Group title={t.object.scale}>
             <NumberField label={t.object.scale} unit="%" digits={1} min={1} max={2000} value={p.scale * 100} onCommit={(v) => set({ scale: v / 100 })} hideLabel />
+            <div className="flex items-end gap-1.5">
+              <div className="grid flex-1 grid-cols-3 gap-1.5">
+                {AXES.map((axis, i) => (
+                  <NumberField key={axis} label={`${axis} mm`} digits={1} min={0.1} max={5000} value={size[i]!} onCommit={(v) => setSize(i, v)} />
+                ))}
+              </div>
+              <Hint label={t.object.keepRatioHint}>
+                <Button
+                  variant={keepRatio ? "secondary" : "ghost"}
+                  size="icon-sm"
+                  aria-label={t.object.keepRatio}
+                  aria-pressed={keepRatio}
+                  onClick={() => setKeepRatio((k) => !k)}
+                >
+                  {keepRatio ? <Link /> : <Unlink />}
+                </Button>
+              </Hint>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="mr-auto flex items-center gap-1 text-xs text-muted-foreground">
+                <FlipHorizontal2 aria-hidden="true" className="size-3.5" />
+                {t.object.mirror}
+              </span>
+              {AXES.map((axis, i) => (
+                <Button key={axis} variant={axes[i]! < 0 ? "secondary" : "outline"} size="xs" aria-label={t.object.mirrorAxis(axis)} aria-pressed={axes[i]! < 0} onClick={() => mirror(i)}>
+                  {axis}
+                </Button>
+              ))}
+            </div>
             <dl className="flex flex-col text-xs">
               <Measure label={t.object.width} value={fp.maxX - fp.minX} />
               <Measure label={t.object.depth} value={fp.maxY - fp.minY} />

@@ -46,7 +46,7 @@ Atualizado em 2026-12-18.
 | Mover (M) com setas e arrastando na mesa | O B A | ✅ |
 | Girar (R) | O B A | ✅ (passo de 5°) |
 | Escalar (S), proporcional | O B A | ✅ |
-| Escalar por eixo e por medida em mm | O B A | ⬜ |
+| Escalar por eixo e por medida em mm | O B A | ✅ (com cadeado de proporção) |
 | Deitar na face (F) | O B A | ✅ |
 | Organizar (A) | O B A | ✅ (sem girar; falta girar para caber) |
 | Orientação automática | O B A | ⬜ |
@@ -54,7 +54,7 @@ Atualizado em 2026-12-18.
 | Duplicar (Ctrl+D) e instâncias (+/−) | O B A | 🟡 (duplicar pronto; instâncias faltam) |
 | Excluir, limpar mesa | O B A | ✅ |
 | Centralizar | O B A | ✅ |
-| Espelhar | O B A | ⬜ |
+| Espelhar | O B A | ✅ |
 | Cortar (C), com conectores | O B A | ⬜ |
 | Dividir em objetos / em partes | O B A | ⬜ |
 | Booleano (unir, subtrair, interseção) | O B | ⬜ |
