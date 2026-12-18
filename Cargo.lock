@@ -180,6 +180,7 @@ name = "brixell-desktop"
 version = "0.1.0"
 dependencies = [
  "brixell-core",
+ "brixell-engine",
  "brixell-mesh",
  "brixell-orca-bridge",
  "serde",

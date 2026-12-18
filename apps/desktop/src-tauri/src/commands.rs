@@ -7,6 +7,7 @@ use crate::workspace::{
 };
 use brixell_core::engine::{CancelToken, SliceError, SlicerEngine};
 use brixell_core::profiles::{MachineInfo, ProfileLibrary};
+use brixell_engine::{BrixellEngine, ENGINE_ID};
 use brixell_mesh::Primitive;
 use brixell_orca_bridge::{OrcaEngine, find_installations};
 use serde::{Deserialize, Serialize};
@@ -202,26 +203,39 @@ fn work_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(dir)
 }
 
+/// Which engine slices. `BRIXELL_ENGINE=brixell` or `=orca` forces one (for
+/// tests and the benchmark). Otherwise Orca (or Anycubic Slicer Next) while
+/// the Brixell engine is still catching up, and the Brixell engine when no
+/// Orca is installed, so slicing always works.
+fn pick_engine(slicer_path: Option<&str>) -> Result<Box<dyn SlicerEngine>, AppError> {
+    let forced = std::env::var("BRIXELL_ENGINE").unwrap_or_default();
+    if forced == ENGINE_ID {
+        return Ok(Box::new(BrixellEngine::new()));
+    }
+    match find_installations(slicer_path.map(Path::new))
+        .into_iter()
+        .next()
+    {
+        Some(install) => Ok(Box::new(OrcaEngine::new(install))),
+        None if forced == "orca" => Err(AppError::new(
+            "slicerNotFound",
+            "no OrcaSlicer or Anycubic Slicer Next found",
+        )),
+        None => Ok(Box::new(BrixellEngine::new())),
+    }
+}
+
 #[tauri::command]
 pub async fn slice(
     app: AppHandle,
     state: State<'_, AppState>,
     args: SliceArgs,
 ) -> Result<SliceResult, AppError> {
-    let install = find_installations(args.slicer_path.as_deref().map(Path::new))
-        .into_iter()
-        .next()
-        .ok_or_else(|| {
-            AppError::new(
-                "slicerNotFound",
-                "no OrcaSlicer or Anycubic Slicer Next found",
-            )
-        })?;
+    let engine = pick_engine(args.slicer_path.as_deref())?;
     let job = lock(&state.workspace).build_job(&args.request, work_dir(&app)?)?;
 
     let cancel = CancelToken::default();
     *lock(&state.cancel) = Some(cancel.clone());
-    let engine = OrcaEngine::new(install);
     let run = tauri::async_runtime::spawn_blocking(move || engine.slice(&job, &cancel)).await;
     *lock(&state.cancel) = None;
 
