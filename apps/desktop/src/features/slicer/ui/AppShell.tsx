@@ -12,6 +12,8 @@ import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import type { Tool } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
+import { HubProvider } from "../../hub/HubContext";
+import { HubScreen } from "../../hub/ui/HubScreen";
 import { AppSettingsDialog } from "./AppSettingsDialog";
 import { ProfileEditor, type ProfileTarget } from "./ProfileEditor";
 import { HomeScreen } from "./HomeScreen";
@@ -156,25 +158,26 @@ export function AppShell() {
   }, [state.view, state.selection, state.objects.length, actions, dispatch]);
 
   return (
-    <ShellContext.Provider value={shell}>
-      <TooltipProvider>
-        <div className="flex h-dvh flex-col overflow-hidden bg-background">
-          <TopBar />
-          <div className="relative min-h-0 flex-1">
-            {/* No mode="wait": the next screen must mount even when the window is in the
-                background and animation frames are paused (macOS stops them). */}
-            <AnimatePresence initial={false}>
-              <motion.div
-                key={state.view === "home" ? "home" : "workspace"}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
-                transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
-                className="absolute inset-0"
-              >
-                {state.view === "home" ? <HomeScreen /> : <Workspace />}
-              </motion.div>
-            </AnimatePresence>
+    <HubProvider>
+      <ShellContext.Provider value={shell}>
+        <TooltipProvider>
+          <div className="flex h-dvh flex-col overflow-hidden bg-background">
+            <TopBar />
+            <div className="relative min-h-0 flex-1">
+              {/* No mode="wait": the next screen must mount even when the window is in the
+                  background and animation frames are paused (macOS stops them). */}
+              <AnimatePresence initial={false}>
+                <motion.div
+                  key={state.view === "home" ? "home" : state.view === "hub" ? "hub" : "workspace"}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
+                  transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
+                  className="absolute inset-0"
+                >
+                  {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : <Workspace />}
+                </motion.div>
+              </AnimatePresence>
 
             <AnimatePresence>
               {dragging && (
@@ -202,7 +205,8 @@ export function AppShell() {
         <AppSettingsDialog section={settings} onSectionChange={setSettings} />
         <ProfileEditor target={profiles} onTargetChange={setProfiles} />
         <Toaster />
-      </TooltipProvider>
-    </ShellContext.Provider>
+        </TooltipProvider>
+      </ShellContext.Provider>
+    </HubProvider>
   );
 }

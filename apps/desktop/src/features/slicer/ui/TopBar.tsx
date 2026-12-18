@@ -1,4 +1,4 @@
-import { Box, Download, House, Layers, Layers2, Loader2, RefreshCw, Search, Settings } from "lucide-react";
+import { Box, Compass, Download, House, Layers, Layers2, Loader2, RefreshCw, Search, Settings } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand/BrandMark";
@@ -8,12 +8,14 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { isMac, modKeyLabel } from "@/lib/platform";
+import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
 import { useSlicer } from "../SlicerContext";
 import type { View } from "../state";
 import { useShell } from "./ShellContext";
 
 const TABS: { view: View; Icon: typeof House }[] = [
   { view: "home", Icon: House },
+  { view: "hub", Icon: Compass },
   { view: "prepare", Icon: Box },
   { view: "preview", Icon: Layers },
 ];
@@ -37,7 +39,14 @@ export function TopBar() {
       if (ok) toast.success(t.slice.exported);
     });
 
-  const mode = state.view === "home" ? null : state.slice.status === "slicing" ? "slicing" : state.view === "preview" && sliced ? "export" : "slice";
+  const mode =
+    state.view === "home" || state.view === "hub"
+      ? null
+      : state.slice.status === "slicing"
+        ? "slicing"
+        : state.view === "preview" && sliced
+          ? "export"
+          : "slice";
 
   return (
     <header
@@ -82,6 +91,7 @@ export function TopBar() {
       </button>
 
       <div data-tauri-drag-region className="flex min-w-0 items-center justify-end gap-1.5">
+        <DownloadQueuePopover />
         <AnimatePresence mode="popLayout" initial={false}>
           {mode === "slicing" && (
             <motion.div key="slicing" {...swap} className="flex items-center gap-2">

@@ -1,9 +1,11 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Calculator, Cpu, Info, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { Calculator, Compass, Cpu, Info, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { t } from "@/i18n/pt-BR";
@@ -11,8 +13,12 @@ import { inDesktopApp } from "@/lib/tauri";
 import { useTheme, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { AboutCard } from "../../about/AboutCard";
+import { hubApi } from "../../hub/api";
+import { useHub } from "../../hub/HubContext";
+import type { CacheStats } from "../../hub/types";
 import { UpdatesCard } from "../../updates/UpdatesCard";
-import { api } from "../api";
+import { api, asAppError } from "../api";
+import { errorMessage } from "../errors";
 import { getSlicerPath, setSlicerPath, useSlicer } from "../SlicerContext";
 import { ACE_SLOTS } from "../state";
 import type { CostInputs, SlicerInstall } from "../types";
@@ -21,7 +27,7 @@ import type { SettingsSection } from "./ShellContext";
 
 const NAV: { group: string; items: { id: SettingsSection; Icon: typeof Palette }[] }[] = [
   { group: t.appSettings.groupApp, items: [{ id: "appearance", Icon: Palette }, { id: "about", Icon: Info }] },
-  { group: t.appSettings.groupWorkshop, items: [{ id: "costs", Icon: Calculator }, { id: "slicer", Icon: Cpu }] },
+  { group: t.appSettings.groupWorkshop, items: [{ id: "costs", Icon: Calculator }, { id: "slicer", Icon: Cpu }, { id: "hub", Icon: Compass }] },
 ];
 
 /** Settings window: left navigation, grouped rows on the right (OpenWork / OpenBot layout). */
@@ -65,6 +71,9 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="slicer" className="outline-none">
                 <SlicerSection />
+              </TabsPrimitive.Content>
+              <TabsPrimitive.Content value="hub" className="outline-none">
+                <HubSection />
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="about" className="flex flex-col gap-4 outline-none">
                 <PageTitle title={t.appSettings.sections.about} />
@@ -249,6 +258,136 @@ function SlicerSection() {
             {t.appSettings.choose}
           </Button>
         </Row>
+      </div>
+    </>
+  );
+}
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function HubSection() {
+  const { tokenStatus, refreshTokenStatus } = useHub();
+  const [tokenInput, setTokenInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
+  const desktop = inDesktopApp();
+
+  useEffect(() => {
+    if (!desktop) return;
+    let live = true;
+    void hubApi.cacheStats().then((stats) => live && setCacheStats(stats)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [desktop]);
+
+  const sourceLabel =
+    tokenStatus.source === "keyring"
+      ? t.appSettings.hubSourceKeyring
+      : tokenStatus.source === "env"
+        ? t.appSettings.hubSourceEnv
+        : t.appSettings.hubSourceNone;
+
+  const saveToken = async () => {
+    if (!tokenInput.trim()) return;
+    setBusy(true);
+    try {
+      await hubApi.setToken(tokenInput.trim());
+      setTokenInput("");
+      await refreshTokenStatus();
+      toast.success(t.appSettings.hubTokenSaved);
+    } catch (err) {
+      toast.error(errorMessage(asAppError(err)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const testToken = async () => {
+    setBusy(true);
+    try {
+      await hubApi.testToken();
+      toast.success(t.appSettings.hubTokenValid);
+    } catch (err) {
+      toast.error(errorMessage(asAppError(err)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearToken = async () => {
+    setBusy(true);
+    try {
+      await hubApi.clearToken();
+      await refreshTokenStatus();
+      toast.success(t.appSettings.hubTokenRemoved);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearCache = async () => {
+    setBusy(true);
+    try {
+      setCacheStats(await hubApi.clearCache());
+      toast.success(t.appSettings.hubCacheCleared);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <PageTitle title={t.appSettings.hubTitle} hint={t.appSettings.hubHint} />
+      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+        <Row>
+          <div className="flex w-full flex-col gap-2 py-1">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium">{t.appSettings.hubTokenLabel}</span>
+              <span className={tokenStatus.configured ? "font-medium text-success" : "text-muted-foreground"}>{sourceLabel}</span>
+            </div>
+            <Input
+              type="password"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              placeholder={t.appSettings.hubTokenPlaceholder}
+              disabled={!desktop || busy}
+            />
+          </div>
+        </Row>
+        <Row className="justify-end gap-2">
+          {tokenStatus.source === "keyring" && (
+            <Button variant="ghost" size="sm" disabled={!desktop || busy} onClick={() => void clearToken()}>
+              {t.appSettings.hubClearToken}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" disabled={!desktop || busy || !tokenStatus.configured} onClick={() => void testToken()}>
+            {t.appSettings.hubTestToken}
+          </Button>
+          <Button size="sm" disabled={!desktop || busy || !tokenInput.trim()} onClick={() => void saveToken()}>
+            {t.appSettings.hubSaveToken}
+          </Button>
+        </Row>
+      </div>
+
+      <div className="mt-6">
+        <PageTitle title={t.appSettings.hubCacheTitle} hint={t.appSettings.hubCacheHint} />
+        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+          <Row>
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {cacheStats
+                ? `${cacheStats.cachedModelCount} modelos · ${formatMb(cacheStats.fileBytes + cacheStats.thumbBytes + cacheStats.metaBytes)}`
+                : desktop
+                  ? t.about.loading
+                  : t.about.unavailable}
+            </span>
+            <Button variant="outline" size="sm" disabled={!desktop || busy} onClick={() => void clearCache()}>
+              {t.appSettings.hubClearCache}
+            </Button>
+          </Row>
+        </div>
       </div>
     </>
   );

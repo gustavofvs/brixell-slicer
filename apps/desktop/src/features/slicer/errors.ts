@@ -37,10 +37,35 @@ export function errorMessage(error: AppError): string {
       return e.profileDelete;
     case "profile":
       return e.profile;
+    case "thingiverseNoToken":
+      return e.thingiverseNoToken;
+    case "thingiverseAuth":
+      return e.thingiverseAuth;
+    case "thingiverseRateLimit":
+      return e.thingiverseRateLimit;
+    case "thingiverseOffline":
+      return e.thingiverseOffline;
+    case "downloadCancelled":
+      return e.downloadCancelled;
+    case "catalogFailed":
+      return e.catalogFailed;
     default:
       return e.unknown;
   }
 }
 
 /** Codes whose message already says everything; the rest show the technical detail too. */
-export const SELF_EXPLAINING = new Set(["outsideBed", "tooTall", "emptyPlate", "noFilament", "unsupportedFormat", "profileName", "profileNameTaken"]);
+export const SELF_EXPLAINING = new Set([
+  "outsideBed",
+  "tooTall",
+  "emptyPlate",
+  "noFilament",
+  "unsupportedFormat",
+  "profileName",
+  "profileNameTaken",
+  "thingiverseNoToken",
+  "thingiverseAuth",
+  "thingiverseRateLimit",
+  "thingiverseOffline",
+  "downloadCancelled",
+]);
