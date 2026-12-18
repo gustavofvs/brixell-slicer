@@ -1,25 +1,68 @@
-# Publishes a draft GitHub release when a `v*` tag is pushed:
+# Publishes a GitHub release, and with it an update for every installed app:
 #   macOS: universal .dmg (Apple Silicon + Intel), ad-hoc signed (no Apple account)
 #   Windows: NSIS installer, unsigned
 #   latest.json + .sig files for the in-app updater, signed with our own minisign key
-# Steps to cut a release are in docs/release.md.
+# Two ways in (docs/release.md):
+#   - Actions › Release › Run workflow with a version: bumps it, tags and builds.
+#   - Push a `v*` tag yourself. `v<version>-test.N` is a test pre-release the updater skips.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Nova versão, ex.: 0.2.0"
+        required: true
+      notes:
+        description: "O que mudou (aparece no aviso de atualização). Vazio = lista dos commits."
+        required: false
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event.inputs.version || github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  prepare:
+    name: Version and tag
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # commit the version bump and push the tag
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - id: tag
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          tag="v$VERSION"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag already exists."
+            exit 1
+          fi
+          node scripts/bump-version.mjs "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): $tag"
+          git tag -a "$tag" -m "$tag"
+          git push origin HEAD:main "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   publish:
     name: ${{ matrix.name }}
+    needs: prepare
+    # Runs after `prepare` on a manual run, and on its own for a pushed tag.
+    if: ${{ !cancelled() && (needs.prepare.result == 'success' || needs.prepare.result == 'skipped') }}
     permissions:
       contents: write # create the release and upload assets
     strategy:
@@ -41,16 +84,33 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Release tag and notes
+        id: release
+        env:
+          TAG: ${{ needs.prepare.outputs.tag || github.ref_name }}
+          NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ -z "$NOTES" ]; then
+            previous=$(git describe --tags --abbrev=0 --exclude '*-test.*' "$TAG^" 2>/dev/null || true)
+            NOTES=$(git log --no-merges --format='- %s' ${previous:+$previous..}"$TAG" | grep -E '^- (feat|fix|perf)' | head -40 || true)
+          fi
+          { echo "notes<<BRIXELL_EOF"; echo "$NOTES"; echo "BRIXELL_EOF"; } >> "$GITHUB_OUTPUT"
 
       - name: Check the tag matches the app version
-        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
           # Test builds: v<version>-test.N goes out as a pre-release of that same version.
-          case "$GITHUB_REF_NAME" in
+          case "$TAG" in
             "v$version" | "v$version"-test.*) ;;
             *)
-              echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml."
+              echo "::error::Tag $TAG does not match version $version in Cargo.toml."
               exit 1
               ;;
           esac
@@ -93,13 +153,16 @@ jobs:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
           args: ${{ matrix.args }}
-          tagName: ${{ github.ref_name }}
-          releaseName: ${{ contains(github.ref_name, '-test.') && format('{0} (versão de teste)', github.ref_name) || 'v__VERSION__' }}
+          tagName: ${{ steps.release.outputs.tag }}
+          releaseName: ${{ contains(steps.release.outputs.tag, '-test.') && format('{0} (versão de teste)', steps.release.outputs.tag) || 'v__VERSION__' }}
+          # The body becomes the update's notes in latest.json, shown in the app's update prompt.
           releaseBody: |
-            ${{ contains(github.ref_name, '-test.') && 'Versão de teste: pode ter erros. Não é a versão final.' || '' }}
+            ${{ contains(steps.release.outputs.tag, '-test.') && 'Versão de teste: pode ter erros. Não é a versão final.' || '' }}
+            ${{ steps.release.outputs.notes }}
 
             Como instalar: https://github.com/${{ github.repository }}/blob/main/docs/instalar.md
-          # A test build is published straight away as a pre-release; a real one waits as a draft.
-          releaseDraft: ${{ !contains(github.ref_name, '-test.') }}
-          prerelease: ${{ contains(github.ref_name, '-test.') }}
+          # Published straight away: the updater only sees published, non-pre-release releases,
+          # so every real release becomes an update prompt in the installed apps.
+          releaseDraft: false
+          prerelease: ${{ contains(steps.release.outputs.tag, '-test.') }}
           uploadUpdaterJson: true
