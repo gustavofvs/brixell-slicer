@@ -27,6 +27,17 @@ fn allow_printer(values: &mut Map<String, Value>, machine: &str) {
     }
 }
 
+/// For a user profile (`"from": "User"`) the CLI checks compatibility
+/// against the printer named in `inherits`, which our flattened copies leave
+/// empty, and refuses the job. Handed over as system profiles, the CLI checks
+/// against the printer's own name, which `allow_printer` adds to the lists.
+fn as_system(mut values: Map<String, Value>) -> Map<String, Value> {
+    if values.get("from").and_then(Value::as_str) == Some("User") {
+        values.insert("from".to_owned(), Value::String("system".to_owned()));
+    }
+    values
+}
+
 /// Error sent to the interface: a stable code for the translated message,
 /// plus technical detail for the log.
 #[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
@@ -633,6 +644,7 @@ impl Workspace {
         let mut process_values = settings::apply(process, &req.overrides)
             .map_err(|e| AppError::new("invalidSetting", e))?;
         allow_printer(&mut process_values, &req.machine);
+        let process_values = as_system(process_values);
         if req.filaments.is_empty() {
             return Err(AppError::new("noFilament", "no filament selected"));
         }
@@ -646,7 +658,7 @@ impl Workspace {
                     .values
                     .clone();
                 allow_printer(&mut values, &req.machine);
-                Ok(values)
+                Ok(as_system(values))
             })
             .collect::<Result<Vec<_>, AppError>>()?;
 
@@ -668,7 +680,7 @@ impl Workspace {
 
         let job = SliceJob {
             objects,
-            machine: machine_profile.values.clone(),
+            machine: as_system(machine_profile.values.clone()),
             process: process_values,
             filaments,
             work_dir,
@@ -1076,6 +1088,25 @@ mod tests {
         allow_printer(&mut values, &req.machine);
         assert!(
             values["compatible_printers"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("Minha Kobra"))
+        );
+
+        // The engine gets them as system profiles listing the user's printer.
+        let dir2 = tempfile::tempdir().unwrap();
+        let id = ws.open(&write_cube(dir2.path(), "c.stl", 10.0)).unwrap()[0].id;
+        let mut req = req;
+        req.objects = vec![PlacedRequest {
+            id,
+            matrix: translate(100.0, 100.0, 0.0),
+            filament: 1,
+        }];
+        let job = ws.build_job(&req, dir2.path().join("w")).unwrap();
+        assert_eq!(job.machine["from"], json!("system"));
+        assert_eq!(job.filaments[0]["from"], json!("system"));
+        assert!(
+            job.process["compatible_printers"]
                 .as_array()
                 .unwrap()
                 .contains(&json!("Minha Kobra"))
