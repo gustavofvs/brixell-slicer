@@ -23,6 +23,8 @@ export default defineConfig({
     target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari13",
     minify: process.env.TAURI_ENV_DEBUG ? false : "oxc",
     sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
+    // Files load from disk inside the app, not over the network; three.js alone is ~600 kB.
+    chunkSizeWarningLimit: 1500,
   },
   test: {
     environment: "jsdom",

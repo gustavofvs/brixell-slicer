@@ -1,0 +1,203 @@
+import type { Footprint, Placement } from "./geometry";
+import type {
+  AppError,
+  CostInputs,
+  ModelInfo,
+  PrinterSetup,
+  SettingValue,
+  SliceResult,
+  StrengthId,
+  StrengthPreset,
+} from "./types";
+
+export interface PlateObject extends ModelInfo {
+  /** ACE slot that prints it, from 1. */
+  filament: number;
+  placement: Placement;
+  footprint: Footprint;
+}
+
+export interface AceSlot {
+  /** Filament profile name. */
+  filament: string;
+  /** Color shown in the 3D view, as #rrggbb. */
+  color: string;
+}
+
+export type SliceState =
+  | { status: "idle" }
+  | { status: "slicing" }
+  | { status: "done"; result: SliceResult; stale: boolean }
+  | { status: "error"; error: AppError };
+
+export type Level = "simple" | "advanced";
+export type View = "prepare" | "preview";
+
+export interface SlicerState {
+  setup: PrinterSetup | null;
+  objects: PlateObject[];
+  selectedId: number | null;
+  process: string;
+  overrides: Record<string, SettingValue>;
+  level: Level;
+  slots: AceSlot[];
+  cost: CostInputs;
+  slice: SliceState;
+  view: View;
+}
+
+/** The Kobra 4 Combo's ACE holds four spools. */
+export const ACE_SLOTS = 4;
+export const SLOT_COLORS = ["#f2f2f2", "#d9480f", "#1c7ed6", "#2b8a3e"];
+
+export const DEFAULT_COST: CostInputs = {
+  pricePerKg: [100, 100, 100, 100],
+  printerWatts: 150,
+  energyPriceKwh: 0.9,
+  printerPrice: 3500,
+  printerLifetimeHours: 5000,
+  failureRate: 0.05,
+};
+
+export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
+  return {
+    setup: null,
+    objects: [],
+    selectedId: null,
+    process: "",
+    overrides: {},
+    level: "simple",
+    slots: [],
+    cost,
+    slice: { status: "idle" },
+    view: "prepare",
+  };
+}
+
+export type Action =
+  | { type: "setupLoaded"; setup: PrinterSetup }
+  | { type: "objectsAdded"; objects: PlateObject[] }
+  | { type: "select"; id: number | null }
+  | { type: "place"; id: number; placement: Placement; footprint: Footprint }
+  | { type: "setObjectFilament"; id: number; filament: number }
+  | { type: "remove"; id: number }
+  | { type: "setProcess"; process: string }
+  | { type: "setOverride"; id: string; value: SettingValue }
+  | { type: "setOverrides"; values: Record<string, SettingValue> }
+  | { type: "clearOverride"; id: string }
+  | { type: "setLevel"; level: Level }
+  | { type: "setSlot"; slot: number; patch: Partial<AceSlot> }
+  | { type: "setCost"; cost: CostInputs }
+  | { type: "sliceStarted" }
+  | { type: "sliceDone"; result: SliceResult }
+  | { type: "sliceFailed"; error: AppError }
+  | { type: "sliceCancelled" }
+  | { type: "setView"; view: View };
+
+/** Anything that changes what would be printed makes the last slice out of date. */
+function stale(state: SlicerState): SliceState {
+  return state.slice.status === "done" ? { ...state.slice, stale: true } : state.slice;
+}
+
+export function reducer(state: SlicerState, action: Action): SlicerState {
+  switch (action.type) {
+    case "setupLoaded": {
+      const { setup } = action;
+      const slots = Array.from({ length: ACE_SLOTS }, (_, i) => ({
+        filament: state.slots[i]?.filament ?? setup.defaultFilament,
+        color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
+      }));
+      return { ...state, setup, process: state.process || setup.defaultProcess, slots };
+    }
+    case "objectsAdded":
+      return {
+        ...state,
+        objects: [...state.objects, ...action.objects],
+        selectedId: action.objects.at(-1)?.id ?? state.selectedId,
+        slice: stale(state),
+        view: "prepare",
+      };
+    case "select":
+      return { ...state, selectedId: action.id };
+    case "place":
+      return {
+        ...state,
+        objects: state.objects.map((o) =>
+          o.id === action.id ? { ...o, placement: action.placement, footprint: action.footprint } : o,
+        ),
+        slice: stale(state),
+      };
+    case "setObjectFilament":
+      return {
+        ...state,
+        objects: state.objects.map((o) => (o.id === action.id ? { ...o, filament: action.filament } : o)),
+        slice: stale(state),
+      };
+    case "remove": {
+      const objects = state.objects.filter((o) => o.id !== action.id);
+      return {
+        ...state,
+        objects,
+        selectedId: state.selectedId === action.id ? null : state.selectedId,
+        slice: stale(state),
+      };
+    }
+    case "setProcess":
+      // A new quality preset keeps the user's own changes.
+      return { ...state, process: action.process, slice: stale(state) };
+    case "setOverride":
+      return { ...state, overrides: { ...state.overrides, [action.id]: action.value }, slice: stale(state) };
+    case "setOverrides":
+      return { ...state, overrides: { ...state.overrides, ...action.values }, slice: stale(state) };
+    case "clearOverride": {
+      const overrides = { ...state.overrides };
+      delete overrides[action.id];
+      return { ...state, overrides, slice: stale(state) };
+    }
+    case "setLevel":
+      return { ...state, level: action.level };
+    case "setSlot":
+      return {
+        ...state,
+        slots: state.slots.map((s, i) => (i === action.slot ? { ...s, ...action.patch } : s)),
+        slice: action.patch.filament ? stale(state) : state.slice,
+      };
+    case "setCost":
+      return { ...state, cost: action.cost };
+    case "sliceStarted":
+      return { ...state, slice: { status: "slicing" } };
+    case "sliceDone":
+      return { ...state, slice: { status: "done", result: action.result, stale: false } };
+    case "sliceFailed":
+      return { ...state, slice: { status: "error", error: action.error }, view: "prepare" };
+    case "sliceCancelled":
+      return { ...state, slice: { status: "idle" } };
+    case "setView":
+      return { ...state, view: action.view };
+  }
+}
+
+/** Preset values with the user's changes on top. */
+export function effectiveValues(state: SlicerState): Record<string, SettingValue> {
+  const preset = state.setup?.processes.find((p) => p.name === state.process);
+  return { ...(preset?.values ?? {}), ...state.overrides };
+}
+
+/** Only the overrides that differ from the chosen preset. */
+export function changedOverrides(state: SlicerState): Record<string, SettingValue> {
+  const preset = state.setup?.processes.find((p) => p.name === state.process);
+  return Object.fromEntries(Object.entries(state.overrides).filter(([id, v]) => preset?.values[id] !== v));
+}
+
+/** Slots used by objects on the plate, so the slicer only gets those filaments. */
+export function usedSlotCount(objects: PlateObject[]): number {
+  return objects.reduce((max, o) => Math.max(max, o.filament), 1);
+}
+
+/** The strength level whose values all match, or null when the user mixed them. */
+export function currentStrength(
+  values: Record<string, SettingValue>,
+  strengths: StrengthPreset[],
+): StrengthId | null {
+  return strengths.find((s) => Object.entries(s.values).every(([id, v]) => values[id] === v))?.id ?? null;
+}

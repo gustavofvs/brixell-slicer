@@ -1,0 +1,72 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AppError,
+  LayerPaths,
+  OpenResult,
+  PrinterSetup,
+  SlicerInstall,
+  SliceRequest,
+  SliceResult,
+} from "./types";
+
+export const api = {
+  printerSetup: (machine?: string) => invoke<PrinterSetup>("get_printer_setup", { machine }),
+  openModels: (paths: string[]) => invoke<OpenResult>("open_models", { paths }),
+  mesh: async (id: number) => decodeMesh(await invoke<ArrayBuffer>("get_mesh", { id })),
+  removeModel: (id: number) => invoke<void>("remove_model", { id }),
+  findSlicers: (customPath?: string | null) => invoke<SlicerInstall[]>("find_slicers", { customPath }),
+  slice: (request: SliceRequest, slicerPath?: string | null) =>
+    invoke<SliceResult>("slice", { args: { request, slicerPath } }),
+  cancelSlice: () => invoke<void>("cancel_slice"),
+  toolpaths: async () => decodeToolpaths(await invoke<ArrayBuffer>("get_toolpaths")),
+};
+
+/** Errors from Rust arrive as `{ code, detail }`; anything else becomes "unknown". */
+export function asAppError(err: unknown): AppError {
+  if (err && typeof err === "object" && "code" in err && typeof (err as AppError).code === "string") {
+    return err as AppError;
+  }
+  return { code: "unknown", detail: String(err) };
+}
+
+export interface MeshData {
+  positions: Float32Array;
+  indices: Uint32Array;
+}
+
+/** Layout from `Workspace::mesh_bytes`: u32 vertices, u32 triangles, f32 xyz…, u32 abc…. */
+export function decodeMesh(buffer: ArrayBuffer): MeshData {
+  const view = new DataView(buffer);
+  const vertices = view.getUint32(0, true);
+  const triangles = view.getUint32(4, true);
+  const expected = 8 + vertices * 12 + triangles * 12;
+  if (buffer.byteLength !== expected) {
+    throw new Error(`mesh buffer is ${buffer.byteLength} bytes, expected ${expected}`);
+  }
+  return {
+    positions: new Float32Array(buffer.slice(8, 8 + vertices * 12)),
+    indices: new Uint32Array(buffer.slice(8 + vertices * 12)),
+  };
+}
+
+/** Layout from `pack_toolpaths`: see apps/desktop/src-tauri/src/workspace.rs. */
+export function decodeToolpaths(buffer: ArrayBuffer): LayerPaths[] {
+  const view = new DataView(buffer);
+  const count = view.getUint32(0, true);
+  const layers: LayerPaths[] = [];
+  let at = 4;
+  for (let i = 0; i < count; i++) {
+    const z = view.getFloat32(at, true);
+    const n = view.getUint32(at + 4, true);
+    at += 8;
+    const segments = new Float32Array(buffer.slice(at, at + n * 16));
+    at += n * 16;
+    const features = new Uint8Array(buffer.slice(at, at + n));
+    at += n;
+    const tools = new Uint8Array(buffer.slice(at, at + n));
+    at += n;
+    at = Math.ceil(at / 4) * 4;
+    layers.push({ z, segments, features, tools });
+  }
+  return layers;
+}

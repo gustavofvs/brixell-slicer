@@ -1,0 +1,182 @@
+/** Types mirrored from the Rust side (apps/desktop/src-tauri/src/workspace.rs and crates/core). */
+
+export type SettingValue = boolean | number | string;
+
+export type SettingKind =
+  | { type: "number"; min: number; max: number; step: number; unit: string; percent: boolean }
+  | { type: "integer"; min: number; max: number }
+  | { type: "toggle" }
+  | { type: "choice"; options: string[] };
+
+export type SettingGroup = "quality" | "strength" | "speed" | "support" | "adhesion" | "multiColor" | "special";
+
+export interface SettingDef {
+  id: string;
+  group: SettingGroup;
+  level: "simple" | "advanced";
+  kind: SettingKind;
+}
+
+export interface MachineInfo {
+  name: string;
+  model: string;
+  bedPolygon: [number, number][];
+  bedSize: [number, number];
+  maxHeight: number;
+  nozzleDiameter: number;
+  multiMaterial: boolean;
+}
+
+export interface FilamentInfo {
+  name: string;
+  material: string;
+  vendor: string;
+  density: number;
+  diameterMm: number;
+  costPerKg: number;
+  nozzleTemp: number;
+  bedTemp: number;
+}
+
+export interface ProcessInfo {
+  name: string;
+  layerHeight: number;
+  values: Record<string, SettingValue>;
+}
+
+export interface PrinterSetup {
+  machine: MachineInfo;
+  processes: ProcessInfo[];
+  defaultProcess: string;
+  filaments: FilamentInfo[];
+  defaultFilament: string;
+  settings: SettingDef[];
+  strengths: StrengthPreset[];
+}
+
+export type StrengthId = "light" | "standard" | "strong" | "maximum";
+
+export interface StrengthPreset {
+  id: StrengthId;
+  values: Record<string, SettingValue>;
+}
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface MeshReport {
+  triangleCount: number;
+  vertexCount: number;
+  bounds: { min: Vec3; max: Vec3 };
+  volumeMm3: number;
+  surfaceAreaMm2: number;
+  openEdges: number;
+  nonManifoldEdges: number;
+  degenerateTriangles: number;
+  isWatertight: boolean;
+  isInverted: boolean;
+}
+
+export interface ModelInfo {
+  id: number;
+  name: string;
+  source: string;
+  report: MeshReport;
+}
+
+export interface AppError {
+  code: string;
+  detail: string;
+}
+
+export interface OpenResult {
+  models: ModelInfo[];
+  errors: { path: string; error: AppError }[];
+}
+
+export interface SlicerInstall {
+  id: string;
+  name: string;
+  version: string | null;
+  path: string;
+}
+
+export interface CostInputs {
+  pricePerKg: number[];
+  printerWatts: number;
+  energyPriceKwh: number;
+  printerPrice: number;
+  printerLifetimeHours: number;
+  failureRate: number;
+}
+
+export interface GcodeSummary {
+  printSeconds: number;
+  gramsPerFilament: number[];
+  mmPerFilament: number[];
+  layerCount: number;
+  filamentChanges: number;
+  maxZ: number;
+}
+
+export interface CostBreakdown {
+  filament: number;
+  energy: number;
+  machineWear: number;
+  failures: number;
+  total: number;
+}
+
+export interface SliceResult {
+  engine: { id: string; name: string; version: string | null };
+  summary: GcodeSummary;
+  cost: CostBreakdown;
+  gcodePath: string;
+}
+
+export interface PlacedRequest {
+  id: number;
+  matrix: number[];
+  filament: number;
+}
+
+export interface SliceRequest {
+  machine: string;
+  process: string;
+  overrides: Record<string, SettingValue>;
+  filaments: string[];
+  objects: PlacedRequest[];
+  cost: CostInputs;
+}
+
+/** Feature ids from crates/core/src/gcode.rs (`Feature`). */
+export const FEATURES = [
+  "outerWall",
+  "innerWall",
+  "overhangWall",
+  "sparseInfill",
+  "solidInfill",
+  "topSurface",
+  "bottomSurface",
+  "bridge",
+  "gapFill",
+  "skirtBrim",
+  "support",
+  "supportInterface",
+  "primeTower",
+  "ironing",
+  "travel",
+  "other",
+] as const;
+export type Feature = (typeof FEATURES)[number];
+
+export interface LayerPaths {
+  z: number;
+  /** x1, y1, x2, y2 per segment. */
+  segments: Float32Array;
+  features: Uint8Array;
+  tools: Uint8Array;
+}

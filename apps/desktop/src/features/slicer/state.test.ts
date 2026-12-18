@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import { changedOverrides, currentStrength, effectiveValues, initialState, reducer, usedSlotCount, type PlateObject } from "./state";
+import type { PrinterSetup, SliceResult } from "./types";
+
+const setup = {
+  machine: { name: "m", bedSize: [260, 260], maxHeight: 260 },
+  processes: [
+    { name: "0.20", layerHeight: 0.2, values: { wall_loops: 2, layer_height: 0.2 } },
+    { name: "0.12", layerHeight: 0.12, values: { wall_loops: 3, layer_height: 0.12 } },
+  ],
+  defaultProcess: "0.20",
+  filaments: [],
+  defaultFilament: "PLA",
+  settings: [],
+  strengths: [],
+} as unknown as PrinterSetup;
+
+const obj = (id: number, filament = 1): PlateObject =>
+  ({
+    id,
+    name: `o${id}`,
+    filament,
+    placement: { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 },
+    footprint: { minX: 0, maxX: 0, minY: 0, maxY: 0, lift: 0, height: 0 },
+  }) as unknown as PlateObject;
+
+const result = {} as SliceResult;
+
+describe("slicer state", () => {
+  it("fills four ACE slots and the default preset on setup", () => {
+    const s = reducer(initialState(), { type: "setupLoaded", setup });
+    expect(s.process).toBe("0.20");
+    expect(s.slots).toHaveLength(4);
+    expect(s.slots.every((slot) => slot.filament === "PLA")).toBe(true);
+  });
+
+  it("marks the slice stale when the plate or settings change", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup });
+    s = reducer(s, { type: "objectsAdded", objects: [obj(1)] });
+    s = reducer(s, { type: "sliceDone", result });
+    expect(s.slice).toEqual({ status: "done", result, stale: false });
+    s = reducer(s, { type: "setOverride", id: "wall_loops", value: 4 });
+    expect(s.slice).toMatchObject({ stale: true });
+  });
+
+  it("does not mark stale for selection or view changes", () => {
+    let s = reducer(initialState(), { type: "sliceDone", result });
+    s = reducer(s, { type: "select", id: 1 });
+    s = reducer(s, { type: "setView", view: "preview" });
+    expect(s.slice).toMatchObject({ stale: false });
+  });
+
+  it("merges preset values and overrides, and reports real changes only", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup });
+    s = reducer(s, { type: "setOverrides", values: { wall_loops: 2, layer_height: 0.16 } });
+    expect(effectiveValues(s)).toEqual({ wall_loops: 2, layer_height: 0.16 });
+    expect(changedOverrides(s)).toEqual({ layer_height: 0.16 });
+    s = reducer(s, { type: "clearOverride", id: "layer_height" });
+    expect(effectiveValues(s).layer_height).toBe(0.2);
+  });
+
+  it("removes objects and clears the selection", () => {
+    let s = reducer(initialState(), { type: "objectsAdded", objects: [obj(1), obj(2, 3)] });
+    expect(s.selectedId).toBe(2);
+    expect(usedSlotCount(s.objects)).toBe(3);
+    s = reducer(s, { type: "remove", id: 2 });
+    expect(s.selectedId).toBeNull();
+    expect(s.objects.map((o) => o.id)).toEqual([1]);
+  });
+
+  it("goes back to preparing when slicing fails", () => {
+    let s = reducer(initialState(), { type: "setView", view: "preview" });
+    s = reducer(s, { type: "sliceFailed", error: { code: "outsideBed", detail: "x" } });
+    expect(s.view).toBe("prepare");
+    expect(s.slice.status).toBe("error");
+  });
+});
+
+describe("currentStrength", () => {
+  const strengths = [
+    { id: "light" as const, values: { wall_loops: 2, sparse_infill_density: 10 } },
+    { id: "strong" as const, values: { wall_loops: 4, sparse_infill_density: 30 } },
+  ];
+  it("finds the level whose values all match", () => {
+    expect(currentStrength({ wall_loops: 4, sparse_infill_density: 30, x: 1 }, strengths)).toBe("strong");
+  });
+  it("returns null when the values are mixed", () => {
+    expect(currentStrength({ wall_loops: 4, sparse_infill_density: 10 }, strengths)).toBeNull();
+  });
+});

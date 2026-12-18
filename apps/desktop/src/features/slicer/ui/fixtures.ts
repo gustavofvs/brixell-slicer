@@ -1,0 +1,50 @@
+import type { PrinterSetup } from "../types";
+
+/** A small printer setup for component tests. */
+export const testSetup: PrinterSetup = {
+  machine: {
+    name: "Test printer",
+    model: "Test",
+    bedPolygon: [
+      [0, 0],
+      [200, 0],
+      [200, 200],
+      [0, 200],
+    ],
+    bedSize: [200, 200],
+    maxHeight: 200,
+    nozzleDiameter: 0.4,
+    multiMaterial: true,
+  },
+  processes: [
+    { name: "0.20mm Standard", layerHeight: 0.2, values: { wall_loops: 2, sparse_infill_density: 15, ironing_type: "no ironing" } },
+    { name: "0.12mm High Quality", layerHeight: 0.12, values: { wall_loops: 3, sparse_infill_density: 15, ironing_type: "no ironing" } },
+  ],
+  defaultProcess: "0.20mm Standard",
+  filaments: [
+    { name: "PLA Basic", material: "PLA", vendor: "Test", density: 1.24, diameterMm: 1.75, costPerKg: 100, nozzleTemp: 210, bedTemp: 60 },
+    { name: "PETG", material: "PETG", vendor: "Test", density: 1.27, diameterMm: 1.75, costPerKg: 110, nozzleTemp: 240, bedTemp: 80 },
+  ],
+  defaultFilament: "PLA Basic",
+  settings: [
+    { id: "wall_loops", group: "strength", level: "simple", kind: { type: "integer", min: 1, max: 10 } },
+    {
+      id: "sparse_infill_density",
+      group: "strength",
+      level: "simple",
+      kind: { type: "number", min: 0, max: 100, step: 5, unit: "%", percent: true },
+    },
+    {
+      id: "ironing_type",
+      group: "quality",
+      level: "advanced",
+      kind: { type: "choice", options: ["no ironing", "top", "topmost", "solid"] },
+    },
+  ],
+  strengths: [
+    { id: "light", values: { wall_loops: 2, sparse_infill_density: 10 } },
+    { id: "standard", values: { wall_loops: 2, sparse_infill_density: 15 } },
+    { id: "strong", values: { wall_loops: 4, sparse_infill_density: 30 } },
+    { id: "maximum", values: { wall_loops: 6, sparse_infill_density: 60 } },
+  ],
+};

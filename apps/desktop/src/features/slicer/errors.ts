@@ -1,0 +1,36 @@
+import { t } from "../../i18n/pt-BR";
+import type { AppError } from "./types";
+
+/** Turns an error from Rust into a sentence for the user. */
+export function errorMessage(error: AppError): string {
+  const e = t.errors;
+  switch (error.code) {
+    case "unsupportedFormat":
+      return e.unsupportedFormat;
+    case "emptyModel":
+      return e.emptyModel;
+    case "readFailed":
+      return e.readFailed;
+    case "invalidModel":
+      return e.invalidModel;
+    case "outsideBed":
+      return e.outsideBed(error.detail);
+    case "tooTall":
+      return e.tooTall(error.detail);
+    case "slicerNotFound":
+      return e.slicerNotFound;
+    case "sliceFailed":
+      return e.sliceFailed;
+    case "emptyPlate":
+      return e.emptyPlate;
+    case "invalidSetting":
+      return e.invalidSetting;
+    case "noFilament":
+      return e.noFilament;
+    default:
+      return e.unknown;
+  }
+}
+
+/** Codes whose message already says everything; the rest show the technical detail too. */
+export const SELF_EXPLAINING = new Set(["outsideBed", "tooTall", "emptyPlate", "noFilament", "unsupportedFormat"]);
