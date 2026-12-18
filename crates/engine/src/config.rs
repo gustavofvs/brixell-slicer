@@ -66,6 +66,19 @@ pub struct Support {
     pub expansion: f64,
     pub plate_only: bool,
     pub remove_small: bool,
+    /// Branches instead of columns (`tree(auto)`).
+    pub tree: Option<Tree>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Tree {
+    pub tip_diameter: f64,
+    /// Branches farther apart than this do not merge.
+    pub branch_distance: f64,
+    /// Steepest lean of a branch from vertical (degrees).
+    pub branch_angle: f64,
+    /// How fast a branch thickens going down (degrees).
+    pub diameter_angle: f64,
 }
 
 /// Where wall loops start (`seam_position`).
@@ -435,6 +448,14 @@ impl Config {
                         expansion: l.num("support_expansion", 0.0),
                         plate_only: l.flag("support_on_build_plate_only", false),
                         remove_small: l.flag("support_remove_small_overhang", true),
+                        tree: kind.starts_with("tree").then(|| Tree {
+                            tip_diameter: l.num("tree_support_tip_diameter", 0.8).max(0.2),
+                            branch_distance: l.num("tree_support_branch_distance", 5.0).max(1.0),
+                            branch_angle: l.num("tree_support_branch_angle", 45.0).clamp(0.0, 75.0),
+                            diameter_angle: l
+                                .num("tree_support_branch_diameter_angle", 5.0)
+                                .clamp(0.0, 15.0),
+                        }),
                     }
                 })
             },

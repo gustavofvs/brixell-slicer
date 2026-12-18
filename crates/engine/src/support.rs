@@ -33,34 +33,10 @@ pub fn generate(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<Suppor
     if n < 2 {
         return vec![SupportLayer::default(); n];
     }
-
-    // 1. Overhangs, and the layer whose top they need support from.
-    let overhangs: Vec<Shapes> = (0..n)
-        .into_par_iter()
-        .map(|i| {
-            if i == 0 || slices[i].is_empty() {
-                return Vec::new();
-            }
-            overhang(cfg, sup, &layers[i], &slices[i], &slices[i - 1])
-        })
-        .collect();
-    let mut contact: Vec<Shapes> = vec![Vec::new(); n];
-    for (i, ov) in overhangs.into_iter().enumerate() {
-        if ov.is_empty() {
-            continue;
-        }
-        // The support's top must stay `top_z_distance` under the overhang.
-        let bottom_of_overhang = layers[i].print_z - layers[i].height;
-        let limit = bottom_of_overhang - sup.top_z_distance + 1e-6;
-        if let Some(j) = layers[..i].iter().rposition(|l| l.print_z <= limit) {
-            contact[j].extend(ov);
-        }
+    let contact = contacts(cfg, sup, layers, slices);
+    if let Some(tree) = &sup.tree {
+        return crate::tree::generate(cfg, sup, tree, layers, slices, &contact);
     }
-    let contact: Vec<Shapes> = contact
-        .into_par_iter()
-        .map(|c| if c.is_empty() { c } else { geom::union_all(&c) })
-        .collect();
-
     // Model areas to keep clear of, with the XY gap.
     let clear: Vec<Shapes> = slices
         .par_iter()
@@ -140,8 +116,39 @@ pub fn generate(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<Suppor
         .collect()
 }
 
+/// Overhang areas, filed under the layer whose top must hold them (a
+/// `top_z_distance` gap below).
+pub fn contacts(cfg: &Config, sup: &Support, layers: &[Layer], slices: &[Shapes]) -> Vec<Shapes> {
+    let n = layers.len();
+    let overhangs: Vec<Shapes> = (0..n)
+        .into_par_iter()
+        .map(|i| {
+            if i == 0 || slices[i].is_empty() {
+                return Vec::new();
+            }
+            overhang(cfg, sup, &layers[i], &slices[i], &slices[i - 1])
+        })
+        .collect();
+    let mut contact: Vec<Shapes> = vec![Vec::new(); n];
+    for (i, ov) in overhangs.into_iter().enumerate() {
+        if ov.is_empty() {
+            continue;
+        }
+        // The support's top must stay `top_z_distance` under the overhang.
+        let bottom_of_overhang = layers[i].print_z - layers[i].height;
+        let limit = bottom_of_overhang - sup.top_z_distance + 1e-6;
+        if let Some(j) = layers[..i].iter().rposition(|l| l.print_z <= limit) {
+            contact[j].extend(ov);
+        }
+    }
+    contact
+        .into_par_iter()
+        .map(|c| if c.is_empty() { c } else { geom::union_all(&c) })
+        .collect()
+}
+
 /// Whole layers in a Z distance (at least one when the distance is set).
-fn layers_in(distance: f64, layer_height: f64) -> usize {
+pub fn layers_in(distance: f64, layer_height: f64) -> usize {
     if distance <= 0.0 {
         0
     } else {
@@ -277,6 +284,7 @@ mod tests {
             expansion: 0.0,
             plate_only: false,
             remove_small: true,
+            tree: None,
         });
         cfg
     }

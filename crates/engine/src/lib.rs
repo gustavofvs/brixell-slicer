@@ -24,6 +24,7 @@ mod slicer;
 mod support;
 mod template;
 mod toolpath;
+mod tree;
 
 #[cfg(test)]
 mod testing;
