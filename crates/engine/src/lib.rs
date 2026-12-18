@@ -108,19 +108,30 @@ impl BrixellEngine {
 
         // 1. Cut every object, then merge them layer by layer.
         let mut slices: Vec<geom::Shapes> = vec![Vec::new(); layers.len()];
+        let mut per_object: Vec<Vec<geom::Shapes>> = Vec::new();
         for object in &job.objects {
             let cut = slicer::slice_mesh(&object.mesh, &layers, tolerance);
             slices = slices
                 .into_par_iter()
-                .zip(cut)
-                .map(|(a, b)| if a.is_empty() { b } else { geom::union(&a, &b) })
+                .zip(cut.par_iter())
+                .map(|(a, b)| {
+                    if a.is_empty() {
+                        b.clone()
+                    } else {
+                        geom::union(&a, b)
+                    }
+                })
                 .collect();
+            per_object.push(cut);
         }
         lap(&mut stats, "slice");
         check()?;
 
         // 2. Walls and fill areas.
-        let regions = regions::build(&cfg, &layers, &slices);
+        let mut regions = regions::build(&cfg, &layers, &slices);
+        if per_object.len() > 1 {
+            assign_objects(&mut regions, &per_object);
+        }
         lap(&mut stats, "regions");
         check()?;
 
@@ -146,6 +157,7 @@ impl BrixellEngine {
             .map(|(lp, &s)| gcode::layer_moves(&cfg, lp, s))
             .collect();
         let text = write_gcode(&cfg, job, &slices, &moves)?;
+        drop(per_object);
         lap(&mut stats, "gcode");
 
         stats.layers = moves.len();
@@ -154,6 +166,102 @@ impl BrixellEngine {
         stats.grams = grams(&cfg, stats.filament_mm);
         Ok((text, stats))
     }
+}
+
+/// Tells each island which object it came from, for exclude-object labels.
+fn assign_objects(regions: &mut [regions::LayerRegions], per_object: &[Vec<geom::Shapes>]) {
+    regions.par_iter_mut().enumerate().for_each(|(i, layer)| {
+        let indexes: Vec<overhang::ShapeIndex> = per_object
+            .iter()
+            .map(|o| overhang::ShapeIndex::new(&o[i]))
+            .collect();
+        for island in &mut layer.islands {
+            let probe = island
+                .walls
+                .first()
+                .and_then(|w| w.first())
+                .and_then(|s| s.first())
+                .and_then(|c| c.first())
+                .copied();
+            if let Some(p) = probe {
+                island.object = indexes.iter().position(|ix| ix.contains(p)).unwrap_or(0);
+            }
+        }
+    });
+}
+
+/// Klipper object names: letters, digits and `_`, unique on the plate.
+fn object_labels(job: &SliceJob) -> Vec<String> {
+    job.objects
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            let clean: String = o
+                .name
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            format!("{}_id_{i}", clean.trim_matches('_'))
+        })
+        .collect()
+}
+
+/// `EXCLUDE_OBJECT_DEFINE` lines: each object's footprint as a convex hull.
+fn object_defines(job: &SliceJob, labels: &[String]) -> String {
+    let mut out = String::new();
+    for (o, name) in job.objects.iter().zip(labels) {
+        let mut pts: Vec<(f64, f64)> = o
+            .mesh
+            .vertices
+            .iter()
+            .map(|v| (f64::from(v.x), f64::from(v.y)))
+            .collect();
+        let hull = convex_hull(&mut pts);
+        if hull.is_empty() {
+            continue;
+        }
+        let (cx, cy) = hull.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
+        let n = hull.len() as f64;
+        let poly: Vec<String> = hull
+            .iter()
+            .map(|p| format!("[{},{}]", gcode::trim(p.0, 3), gcode::trim(p.1, 3)))
+            .collect();
+        let _ = writeln!(
+            out,
+            "EXCLUDE_OBJECT_DEFINE NAME={name} CENTER={},{} POLYGON=[{}]",
+            gcode::trim(cx / n, 3),
+            gcode::trim(cy / n, 3),
+            poly.join(",")
+        );
+    }
+    out
+}
+
+/// Monotone-chain convex hull, counter-clockwise.
+fn convex_hull(pts: &mut [(f64, f64)]) -> Vec<(f64, f64)> {
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let cross = |o: (f64, f64), a: (f64, f64), b: (f64, f64)| {
+        (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
+    };
+    let mut hull: Vec<(f64, f64)> = Vec::with_capacity(pts.len());
+    for pass in 0..2 {
+        let start = hull.len();
+        let iter: Box<dyn Iterator<Item = &(f64, f64)>> = if pass == 0 {
+            Box::new(pts.iter())
+        } else {
+            Box::new(pts.iter().rev())
+        };
+        for &p in iter {
+            while hull.len() >= start + 2
+                && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0
+            {
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+    }
+    hull
 }
 
 fn grams(cfg: &Config, filament_mm: f64) -> f64 {
@@ -253,6 +361,11 @@ fn write_gcode(
         .map_err(SliceError::Engine)
     };
 
+    let labels = if cfg.exclude_object {
+        object_labels(job)
+    } else {
+        Vec::new()
+    };
     let start = fill(&cfg.start_gcode, None)?;
     let end = fill(&cfg.end_gcode, None)?;
     let filament_start = fill(&cfg.filament_start_gcode, None)?;
@@ -288,7 +401,7 @@ fn write_gcode(
             let before = fill(&cfg.before_layer_gcode, Some(l)).unwrap_or_default();
             let after = fill(&cfg.layer_gcode, Some(l)).unwrap_or_default();
             let mut s = String::with_capacity(l.moves.len() * 32 + 256);
-            gcode::write_layer(cfg, l, &before, &after, *p, &mut s);
+            gcode::write_layer(cfg, l, &before, &after, *p, &labels, &mut s);
             s
         })
         .collect();
@@ -307,6 +420,9 @@ fn write_gcode(
     );
     if cfg.emit_m73 {
         let _ = writeln!(out, "M73 P0 R{}", (total / 60.0).ceil());
+    }
+    if !labels.is_empty() {
+        out.push_str(&object_defines(job, &labels));
     }
     if let Some(limits) = &cfg.machine_limits {
         out.push_str(limits);
@@ -440,7 +556,9 @@ mod tests {
         assert!(text.contains(";TYPE:Outer wall"));
         assert!(text.contains(";TYPE:Sparse infill"));
         assert!(text.contains(";TYPE:Top surface"));
-        assert!(!text.contains('{') && !text.contains("[layer"));
+        assert!(!text.contains("{") && !text.contains("[layer"));
+        assert!(text.contains("EXCLUDE_OBJECT_DEFINE NAME=cubo_id_0 CENTER=130,130"));
+        assert!(text.contains("EXCLUDE_OBJECT_START NAME=cubo_id_0"));
         assert_eq!(out.summary.layer_count, 100);
         assert!((out.summary.max_z - 20.0).abs() < 1e-6);
         // A 20 mm cube with 15 % infill weighs a few grams and takes minutes.

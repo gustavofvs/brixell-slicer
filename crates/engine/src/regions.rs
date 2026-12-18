@@ -17,6 +17,8 @@ pub struct Island {
     pub walls: Vec<Shapes>,
     /// Inside the innermost wall, overlapping it a little so infill sticks.
     pub fill_area: Shapes,
+    /// Which object of the plate it belongs to.
+    pub object: usize,
     /// Thin strips no wall or infill reaches.
     pub gaps: Shapes,
     pub top: Shapes,

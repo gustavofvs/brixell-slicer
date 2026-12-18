@@ -15,6 +15,8 @@ pub enum Kind {
     Unretract,
     /// Z move: layer change or the hop over the part.
     Z,
+    /// From here on the moves print this object (Klipper exclude object).
+    Object(usize),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -144,10 +146,23 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
     }
     push_z(&mut moves, x, y, z);
 
+    let mut object: Option<usize> = None;
     for path in &lp.paths {
         let Some(&p0) = path.points.first() else {
             continue;
         };
+        if object != Some(path.object) {
+            object = Some(path.object);
+            moves.push(Move {
+                kind: Kind::Object(path.object),
+                x,
+                y,
+                z,
+                e: 0.0,
+                speed: 0.0,
+                accel: 0.0,
+            });
+        }
         let (sx, sy) = (to_mm(p0.x), to_mm(p0.y));
         let dist = (sx - x).hypot(sy - y);
         if dist > 1e-6 {
@@ -312,6 +327,7 @@ pub fn estimate(cfg: &Config, moves: &[Move], x0: f64, y0: f64) -> f64 {
                 flush(&mut run, &mut total);
                 total += m.e.abs() / m.speed.max(1e-3);
             }
+            Kind::Object(_) => {}
             Kind::Z => {
                 flush(&mut run, &mut total);
                 let dz = z.map_or(cfg.layer_height, |z| (m.z - z).abs());
@@ -401,8 +417,10 @@ pub fn write_layer(
     before: &str,
     after: &str,
     progress: Option<(u32, u32)>,
+    labels: &[String],
     out: &mut String,
 ) {
+    let mut label: Option<&str> = None;
     let _ = write!(
         out,
         ";LAYER_CHANGE\n;Z:{}\n;HEIGHT:{}\n",
@@ -415,7 +433,7 @@ pub fn write_layer(
     let mut accel = -1.0f64;
     let mut z_written = false;
     for m in &layer.moves {
-        if (m.accel - accel).abs() > 0.5 && !matches!(m.kind, Kind::Z) {
+        if (m.accel - accel).abs() > 0.5 && !matches!(m.kind, Kind::Z | Kind::Object(_)) {
             accel = m.accel;
             let _ = writeln!(out, "M204 S{}", accel.round());
         }
@@ -446,6 +464,15 @@ pub fn write_layer(
                         let _ = writeln!(out, "M104 S{}", cfg.nozzle_temp.round());
                         let _ = writeln!(out, "M140 S{}", cfg.bed_temp.round());
                     }
+                }
+            }
+            Kind::Object(o) => {
+                if let Some(name) = labels.get(o) {
+                    if let Some(prev) = label {
+                        let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
+                    }
+                    let _ = writeln!(out, "EXCLUDE_OBJECT_START NAME={name}");
+                    label = Some(name);
                 }
             }
             Kind::Retract | Kind::Unretract => {
@@ -482,6 +509,9 @@ pub fn write_layer(
                 out.push('\n');
             }
         }
+    }
+    if let Some(prev) = label {
+        let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
     }
 }
 

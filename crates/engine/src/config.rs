@@ -133,6 +133,8 @@ pub struct Config {
     pub layer_gcode: String,
     pub emit_m73: bool,
     pub klipper: bool,
+    /// Label objects so Klipper can skip one mid-print.
+    pub exclude_object: bool,
     /// `M201`…`M205` lines with the printer's limits, when the profile asks.
     pub machine_limits: Option<String>,
     pub pressure_advance: Option<f64>,
@@ -417,6 +419,8 @@ impl Config {
             layer_gcode: l.str("layer_change_gcode").unwrap_or("").to_owned(),
             emit_m73: !l.flag("disable_m73", false),
             klipper: l.str("gcode_flavor").is_some_and(|f| f == "klipper"),
+            exclude_object: l.str("gcode_flavor").is_some_and(|f| f == "klipper")
+                && l.flag("exclude_object", false),
             machine_limits: l
                 .flag("emit_machine_limits_to_gcode", false)
                 .then(|| machine_limits(&l)),

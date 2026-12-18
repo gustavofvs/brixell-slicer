@@ -59,6 +59,8 @@ pub struct Path {
     /// Width of the segment ending at each point (gap fill); empty when all
     /// segments use `width`.
     pub widths: Vec<f64>,
+    /// Object of the plate (for skipping one object mid-print).
+    pub object: usize,
     /// The move to this path stays over printed plastic, so no retraction.
     pub travel_inside: bool,
 }
@@ -130,7 +132,11 @@ fn plan_layer(
             .min_by_key(|&(_, d)| d)
             .expect("islands left");
         let island = left.swap_remove(k);
+        let first = paths.len();
         island_paths(cfg, layer, index, island, w, below.as_ref(), &mut paths);
+        for p in &mut paths[first..] {
+            p.object = island.object;
+        }
         if let Some(p) = paths.last().and_then(|p| p.points.last()) {
             pos = *p;
         }
@@ -186,6 +192,7 @@ fn island_paths(
                     widths: Vec::new(),
                     // Runs after the first continue the same loop.
                     travel_inside: k > 0,
+                    object: 0,
                 });
             }
         }
@@ -201,6 +208,7 @@ fn island_paths(
                 overhang: 0,
                 widths,
                 travel_inside: false,
+                object: 0,
             });
         }
     }
@@ -235,6 +243,7 @@ fn island_paths(
                 overhang: 0,
                 widths: Vec::new(),
                 travel_inside: inside,
+                object: 0,
             });
         }
     };
