@@ -1,31 +1,165 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 /*
- * Brixell look: deep ink surfaces, glassy panels over the 3D view, one violet
- * accent and a mint "ready" color. System fonts only (offline on macOS and
- * Windows). Dark first, because the 3D view reads best on dark; a light
- * variant keeps the same structure.
+ * Brixell design tokens. Every color in the app comes from a variable here,
+ * so the light and dark themes are the same layout with different values.
+ * Neutral grays with one blue accent (structure and proportions follow the
+ * OpenWork app, MIT). "Liquid glass" is reserved for surfaces that float
+ * over the 3D plate: bars, toolbars, menus, the launcher and dialogs.
+ *
+ * The theme is a class on <html>: "dark" or nothing (light). The choice
+ * (light, dark or follow the system) is applied by src/lib/theme.ts.
  */
-@theme {
-  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --background: #f4f4f6;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --secondary: #e9e9ed;
+  --secondary-foreground: #18181b;
+  --muted: #eeeef1;
+  --muted-foreground: #5c5c66;
+  --accent: #e6e6eb;
+  --accent-foreground: #18181b;
+  --destructive: #c62828;
+  --destructive-foreground: #ffffff;
+  --success: #12784a;
+  --warning: #965400;
+  --border: rgb(0 0 0 / 0.09);
+  --border-strong: rgb(0 0 0 / 0.16);
+  --input: rgb(0 0 0 / 0.14);
+  --ring: #2563eb;
+  --sidebar: #fafafb;
+  --selection: rgb(37 99 235 / 0.12);
+
+  /* The 3D stage behind the transparent canvas (Bambu-like studio gray). */
+  --stage-top: #f3f4f7;
+  --stage-bottom: #d9dce3;
+
+  /* Liquid glass */
+  --glass-bg: rgb(255 255 255 / 0.68);
+  --glass-border: rgb(0 0 0 / 0.08);
+  --glass-highlight: rgb(255 255 255 / 0.9);
+  --glass-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px rgb(15 23 42 / 0.08), 0 24px 48px -16px rgb(15 23 42 / 0.12);
+
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 12px rgb(15 23 42 / 0.04);
+
+  /* Brix, the assistant: always a dark screen with glowing eyes. */
+  --brix-body: #2563eb;
+  --brix-body-2: #60a5fa;
+  --brix-screen: #0f172a;
+  --brix-eye: #5eead4;
+  --shadow-pop: 0 1px 2px rgb(15 23 42 / 0.08), 0 12px 32px rgb(15 23 42 / 0.14);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #121214;
+  --foreground: #ededef;
+  --card: #1a1a1d;
+  --card-foreground: #ededef;
+  --popover: #1d1d21;
+  --popover-foreground: #ededef;
+  --primary: #2563eb;
+  --primary-hover: #3b74f0;
+  --primary-foreground: #ffffff;
+  --secondary: #26262b;
+  --secondary-foreground: #ededef;
+  --muted: #212125;
+  --muted-foreground: #a1a1aa;
+  --accent: #2a2a30;
+  --accent-foreground: #ededef;
+  --destructive: #ef5350;
+  --destructive-foreground: #ffffff;
+  --success: #4ade80;
+  --warning: #f5b544;
+  --border: rgb(255 255 255 / 0.08);
+  --border-strong: rgb(255 255 255 / 0.14);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: #60a5fa;
+  --sidebar: #1c1c1f;
+  --selection: rgb(96 165 250 / 0.16);
+
+  --stage-top: #26272c;
+  --stage-bottom: #121214;
+
+  --glass-bg: rgb(30 30 34 / 0.62);
+  --glass-border: rgb(255 255 255 / 0.09);
+  --glass-highlight: rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.32), 0 24px 48px -16px rgb(0 0 0 / 0.45);
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 16px 40px rgb(0 0 0 / 0.45);
+}
+
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, ui-sans-serif, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 
-  --color-ink: oklch(0.15 0.022 275);
-  --color-surface: oklch(0.185 0.024 275);
-  --color-surface-raised: oklch(0.225 0.026 275);
-  --color-surface-sunken: oklch(0.13 0.02 275);
-  --color-border: oklch(0.3 0.025 275);
-  --color-fg: oklch(0.96 0.006 275);
-  --color-muted: oklch(0.7 0.02 275);
-  --color-faint: oklch(0.52 0.02 275);
-  --color-accent: oklch(0.7 0.19 292);
-  --color-accent-strong: oklch(0.62 0.22 292);
-  --color-accent-fg: oklch(0.99 0 0);
-  --color-mint: oklch(0.84 0.13 168);
-  --color-warn: oklch(0.82 0.15 80);
-  --color-danger: oklch(0.7 0.19 22);
+  /* Type scale: 13px body, headings up to 20px (hierarchy from weight). */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.05rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.35rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
 
-  --radius-panel: 14px;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-selection: var(--selection);
+  --color-glass: var(--glass-bg);
+  --color-glass-border: var(--glass-border);
+
+  /* Radii: 0.45rem base, 16px cards/shells, 24px windows. */
+  --radius-sm: 0.3rem;
+  --radius-md: 0.45rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.5rem;
+
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   --animate-blink: blink 5s infinite;
   --animate-bob: bob 3.2s ease-in-out infinite;
@@ -35,27 +169,15 @@
   }
   @keyframes bob {
     0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-4px); }
-  }
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    --color-ink: oklch(0.95 0.008 275);
-    --color-surface: oklch(0.975 0.006 275);
-    --color-surface-raised: oklch(1 0 0);
-    --color-surface-sunken: oklch(0.93 0.01 275);
-    --color-border: oklch(0.88 0.012 275);
-    --color-fg: oklch(0.2 0.02 275);
-    --color-muted: oklch(0.46 0.02 275);
-    --color-faint: oklch(0.6 0.02 275);
-    --color-accent: oklch(0.56 0.22 292);
-    --color-accent-strong: oklch(0.5 0.23 292);
-    --color-mint: oklch(0.6 0.13 168);
+    50% { transform: translateY(-3px); }
   }
 }
 
 @layer base {
+  * {
+    border-color: var(--border);
+  }
+
   html,
   body,
   #root {
@@ -64,12 +186,19 @@
   }
 
   html {
-    background: var(--color-ink);
-    color: var(--color-fg);
-    font-family: var(--font-sans);
-    font-size: 13px;
-    -webkit-font-smoothing: antialiased;
+    background: var(--background);
     overscroll-behavior: none;
+  }
+
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     /* A desktop app: nothing gets selected by a stray drag. */
     user-select: none;
     -webkit-user-select: none;
@@ -84,9 +213,9 @@
   }
 
   button,
-  select,
-  summary,
-  [role="tab"] {
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"] {
     cursor: default;
   }
 
@@ -95,75 +224,53 @@
     -webkit-user-drag: none;
   }
 
+  /* One visible focus style everywhere, only for keyboard users. */
   :focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 1px;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--selection);
   }
 
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
   }
   ::-webkit-scrollbar-thumb {
-    background: color-mix(in oklch, var(--color-fg) 18%, transparent);
-    border-radius: 8px;
+    background: color-mix(in srgb, var(--foreground) 16%, transparent);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 10px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
 }
 
-@layer components {
-  .panel {
-    @apply rounded-(--radius-panel) border border-border bg-surface;
-  }
+/*
+ * Liquid glass: blurred and saturated backdrop, a specular line on the top
+ * edge and a layered shadow. Only for surfaces that float.
+ */
+@utility glass {
+  background-color: var(--glass-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 0 var(--glass-highlight), var(--glass-shadow);
+}
 
-  .glass {
-    @apply border border-white/10 bg-surface/80 shadow-lg shadow-black/30 backdrop-blur-xl;
-  }
+/* The studio behind the 3D plate: a soft light from above fading into the floor. */
+@utility stage {
+  background:
+    radial-gradient(90% 70% at 50% 35%, color-mix(in srgb, var(--stage-top) 85%, var(--primary) 15%), transparent 75%),
+    linear-gradient(180deg, var(--stage-top), var(--stage-bottom));
+}
 
-  .section-title {
-    @apply text-[11px] font-semibold tracking-[0.08em] text-faint uppercase;
-  }
-
-  .btn {
-    @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-raised px-3 text-[13px] font-medium
-      transition-[background-color,transform,border-color] duration-150 ease-out
-      hover:border-faint/60 hover:bg-surface-sunken active:scale-[0.97]
-      disabled:pointer-events-none disabled:opacity-45;
-  }
-
-  .btn-primary {
-    @apply border-transparent bg-accent text-accent-fg shadow-[0_0_0_1px_oklch(1_0_0/0.08)_inset,0_6px_20px_-6px_var(--color-accent)] hover:border-transparent hover:bg-accent-strong;
-  }
-
-  .btn-ghost {
-    @apply border-transparent bg-transparent hover:bg-white/6;
-  }
-
-  .field {
-    @apply h-8 rounded-lg border border-border bg-surface-sunken px-2.5 text-[13px] text-fg outline-none focus:border-accent;
-  }
-
-  .card {
-    @apply rounded-(--radius-panel) border border-border bg-surface-raised p-5;
-  }
-
-  .card-title {
-    @apply mb-3 text-sm font-medium text-muted;
-  }
-
-  .kbd {
-    @apply rounded border border-border bg-surface-sunken px-1 font-mono text-[10px] text-muted;
-  }
-
-  /* Gradient stage behind the transparent 3D canvas. */
-  .stage {
-    background:
-      radial-gradient(1200px 600px at 70% -10%, oklch(0.42 0.16 292 / 0.35), transparent 60%),
-      radial-gradient(900px 500px at 10% 110%, oklch(0.55 0.12 168 / 0.18), transparent 60%),
-      linear-gradient(180deg, oklch(0.2 0.03 275), oklch(0.12 0.02 275));
-  }
+@utility drag-region {
+  app-region: drag;
+  -webkit-app-region: drag;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -172,5 +279,11 @@
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background-color: var(--popover);
   }
 }

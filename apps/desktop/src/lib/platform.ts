@@ -5,7 +5,7 @@ export function isMac(): boolean {
   return /mac/i.test(platform);
 }
 
-/** Label for the primary modifier key: ⌘ on macOS, Ctrl on Windows. */
+/** Prefix for a shortcut with the primary modifier: "⌘" on macOS ("⌘K"), "Ctrl+" on Windows ("Ctrl+K"). */
 export function modKeyLabel(): string {
-  return isMac() ? "⌘" : "Ctrl";
+  return isMac() ? "⌘" : "Ctrl+";
 }
