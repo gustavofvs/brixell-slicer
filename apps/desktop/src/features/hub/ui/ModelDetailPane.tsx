@@ -141,6 +141,9 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
     void inspect();
     return () => {
       live = false;
+      setPreviewMesh(null);
+      setPrintability(null);
+      setEstimate(null);
     };
   }, [desktop, activeFile?.id, activeFile?.cachedPath, previewScale, slicerState.process, slicerState.overrides, activeFilament, slicerState.cost]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -256,14 +259,14 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                   overflows={previewFit?.overflows ?? false}
                 />
                 {previewFit?.overflows ? (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+                  <div className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
                     <span className="flex items-center gap-1.5 font-medium text-warning">
                       <AlertTriangle className="size-3.5 shrink-0" />
                       {t.hub.detail.overflowsBed}
                     </span>
-                    <Button size="xs" variant="outline" onClick={() => setPreviewScale(previewFit.fitScale)}>
+                    <Button size="xs" variant="outline" className="w-full" onClick={() => setPreviewScale(previewFit.fitScale)}>
                       <Scaling className="size-3.5" />
-                      {t.hub.detail.scaleToFit}
+                      <span className="truncate">{t.hub.detail.scaleToFit}</span>
                     </Button>
                   </div>
                 ) : (
@@ -333,14 +336,14 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                   <Switch checked={autoRepair} onCheckedChange={setAutoRepair} />
                 </label>
 
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <Button size="sm" disabled={importing || selectedFileIds.length === 0} onClick={() => void runImport(false)}>
+                <div className="mt-3 flex flex-col gap-2">
+                  <Button size="sm" className="w-full" disabled={importing || selectedFileIds.length === 0} onClick={() => void runImport(false)}>
                     <Box className="size-4" />
-                    {importing ? t.hub.detail.importing : t.hub.detail.addToPlate}
+                    <span className="truncate">{importing ? t.hub.detail.importing : t.hub.detail.addToPlate}</span>
                   </Button>
-                  <Button variant="outline" size="sm" disabled={importing || selectedFileIds.length === 0} onClick={() => void runImport(true)}>
+                  <Button variant="outline" size="sm" className="w-full" disabled={importing || selectedFileIds.length === 0} onClick={() => void runImport(true)}>
                     <Layers className="size-4" />
-                    {t.hub.detail.importAllArrange}
+                    <span className="truncate">{t.hub.detail.importAllArrange}</span>
                   </Button>
                 </div>
               </>
@@ -376,18 +379,23 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
           {/* Printability analysis */}
           {printability && (
             <section className="rounded-2xl border border-border bg-card p-3.5 shadow-card">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="flex items-center gap-1.5 text-sm font-semibold">
                   <Wrench className="size-4 text-primary" />
                   {t.hub.detail.printabilityTitle}
                 </h4>
-                {printability.overhangReductionPercent > 10 && (
-                  <Button size="xs" variant="outline" onClick={() => setPreviewRotation(printability.suggestedRotationDeg)}>
-                    <RotateCw className="size-3.5" />
-                    {t.hub.detail.applyOrientation}
-                  </Button>
-                )}
               </div>
+              {printability.overhangReductionPercent > 10 && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="mt-2 w-full"
+                  onClick={() => setPreviewRotation(printability.suggestedRotationDeg)}
+                >
+                  <RotateCw className="size-3.5" />
+                  <span className="truncate">{t.hub.detail.applyOrientation}</span>
+                </Button>
+              )}
               <ul className="mt-2.5 flex flex-col gap-1.5 text-xs">
                 <li className={cn("flex items-center gap-2", printability.needsRepair ? "text-warning" : "text-success")}>
                   {printability.needsRepair ? <AlertTriangle className="size-3.5 shrink-0" /> : <CheckCircle2 className="size-3.5 shrink-0" />}
@@ -452,9 +460,9 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
               <NotebookPen className="size-4 text-primary" />
               {t.hub.detail.journalTitle}
             </h4>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Select value={journalOutcome} onValueChange={(v) => setJournalOutcome(v as PrintOutcome)}>
-                <SelectTrigger className="w-36">
+                <SelectTrigger className="w-32 shrink-0">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -467,30 +475,31 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                 value={journalNotes}
                 onChange={(e) => setJournalNotes(e.target.value)}
                 placeholder={t.hub.detail.journalPlaceholder}
+                className="min-w-0 flex-1"
               />
             </div>
             <Button
               size="xs"
-              className="mt-2"
+              className="mt-2 w-full"
               onClick={() => {
                 void addJournalEntry(summary, journalOutcome, journalNotes);
                 setJournalNotes("");
               }}
             >
-              {t.hub.detail.journalSave}
+              <span className="truncate">{t.hub.detail.journalSave}</span>
             </Button>
 
             {journalEntries.length > 0 && (
               <ul className="mt-3 flex flex-col gap-2">
                 {journalEntries.map((entry) => (
                   <li key={entry.id} className="rounded-xl border border-border bg-muted/30 p-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 flex-1 truncate font-semibold">
                         {t.hub.detail.journalOutcomes[entry.outcome]} · {entry.printerName || "—"}
                       </span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-1">
                         <Button size="xs" variant="outline" onClick={() => void reprintFromJournal(entry)}>
-                          {t.hub.detail.journalReprint}
+                          <span className="truncate">{t.hub.detail.journalReprint}</span>
                         </Button>
                         <Button
                           size="icon-xs"
@@ -512,7 +521,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
           {/* Local Variants */}
           <section className="rounded-2xl border border-border bg-card p-3.5 shadow-card">
             <h4 className="mb-2 text-sm font-semibold">{t.hub.detail.variantsTitle}</h4>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2">
               <Input
                 value={variantName}
                 onChange={(e) => setVariantName(e.target.value)}
@@ -521,6 +530,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
               <Button
                 size="sm"
                 variant="outline"
+                className="w-full"
                 disabled={!variantName.trim() || slicerState.objects.length === 0}
                 onClick={() => {
                   void savePlateVariant(summary, variantName, "").then(() => {
@@ -529,7 +539,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                   });
                 }}
               >
-                {t.hub.detail.variantSavePlate}
+                <span className="truncate">{t.hub.detail.variantSavePlate}</span>
               </Button>
             </div>
             {variants.length > 0 && (

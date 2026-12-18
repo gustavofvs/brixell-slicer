@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 /** shadcn/ui button, with OpenWork's proportions (pill-ish 12px radius, 1px press). */
 export const buttonVariants = cva(
-  "relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-transparent text-sm font-medium whitespace-nowrap outline-none select-none " +
+  "relative inline-flex max-w-full min-w-0 shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-transparent text-sm font-medium whitespace-nowrap outline-none select-none " +
     "transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-150 ease-out-soft " +
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:not-disabled:translate-y-px active:not-disabled:scale-[0.98] " +
     "disabled:pointer-events-none disabled:opacity-40 disabled:saturate-0 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",

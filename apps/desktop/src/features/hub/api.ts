@@ -20,10 +20,44 @@ import type {
   TokenStatus,
 } from "./types";
 
+const MAX_THUMB_CACHE = 48;
+const MAX_CONCURRENT_THUMBS = 4;
 const thumbUrlCache = new Map<string, string>();
 const thumbInFlight = new Map<string, Promise<string | null>>();
 const recentThumbCache = new Map<string, string | null>();
 const recentThumbInFlight = new Map<string, Promise<string | null>>();
+
+let activeThumbs = 0;
+const thumbWaiters: Array<() => void> = [];
+
+async function withThumbSlot<T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T | null> {
+  if (signal?.aborted) return null;
+  if (activeThumbs >= MAX_CONCURRENT_THUMBS) {
+    await new Promise<void>((resolve) => {
+      const onAbort = () => {
+        const idx = thumbWaiters.indexOf(wake);
+        if (idx !== -1) thumbWaiters.splice(idx, 1);
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const wake = () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      thumbWaiters.push(wake);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  if (signal?.aborted) return null;
+  activeThumbs++;
+  try {
+    return await work();
+  } finally {
+    activeThumbs--;
+    const next = thumbWaiters.shift();
+    if (next) next();
+  }
+}
 
 export const hubApi = {
   tokenStatus: () => invoke<TokenStatus>("catalog_token_status"),
@@ -33,19 +67,22 @@ export const hubApi = {
   popular: (page: number, perPage: number) => invoke<SearchPage>("catalog_popular", { page, perPage }),
   detail: (thingId: number) => invoke<CatalogDetailResponse>("catalog_detail", { thingId }),
 
-  async thumbnailUrl(thingId: number, url: string): Promise<string | null> {
-    if (!url) return null;
+  async thumbnailUrl(thingId: number, url: string, signal?: AbortSignal): Promise<string | null> {
+    if (!url || signal?.aborted) return null;
     const key = `${thingId}:${url}`;
     const existing = thumbUrlCache.get(key);
-    if (existing) return existing;
-    const pending = thumbInFlight.get(key);
-    if (pending) return pending;
+    if (existing) {
+      thumbUrlCache.delete(key);
+      thumbUrlCache.set(key, existing);
+      return existing;
+    }
 
-    const task = invoke<ArrayBuffer>("catalog_thumbnail", { thingId, url })
-      .then((buffer) => {
-        const blob = new Blob([buffer]);
-        const objectUrl = URL.createObjectURL(blob);
-        if (thumbUrlCache.size >= 160) {
+    let task = thumbInFlight.get(key);
+    if (!task) {
+      task = withThumbSlot(signal, async () => {
+        const buffer = await invoke<ArrayBuffer>("catalog_thumbnail", { thingId, url });
+        const objectUrl = URL.createObjectURL(new Blob([buffer]));
+        if (thumbUrlCache.size >= MAX_THUMB_CACHE) {
           const oldest = thumbUrlCache.keys().next().value;
           if (oldest) {
             const oldUrl = thumbUrlCache.get(oldest);
@@ -56,13 +93,22 @@ export const hubApi = {
         thumbUrlCache.set(key, objectUrl);
         return objectUrl;
       })
-      .catch(() => null)
-      .finally(() => {
-        thumbInFlight.delete(key);
-      });
+        .catch(() => null)
+        .finally(() => {
+          thumbInFlight.delete(key);
+        });
+      thumbInFlight.set(key, task);
+    }
 
-    thumbInFlight.set(key, task);
     return task;
+  },
+
+  releaseThumbnails() {
+    for (const url of thumbUrlCache.values()) {
+      URL.revokeObjectURL(url);
+    }
+    thumbUrlCache.clear();
+    thumbInFlight.clear();
   },
 
   downloadFile: (thingId: number, file: CatalogFile) => invoke<string>("catalog_download_file", { thingId, file }),

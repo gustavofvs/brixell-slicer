@@ -123,10 +123,10 @@ export function LibraryView({ queueOnly = false }: { queueOnly?: boolean }) {
               selected={selectedId === saved.summary.id}
               batchSelected={batchIds.includes(saved.summary.id)}
               inQueue={saved.inPrintQueue}
-              onOpen={() => void openModel(saved.summary.id)}
-              onToggleBatch={() => toggleBatch(saved.summary.id)}
-              onToggleFavorite={() => void toggleFavorite(saved.summary)}
-              onToggleQueue={() => void toggleQueue(saved.summary)}
+              onOpen={(id) => void openModel(id)}
+              onToggleBatch={toggleBatch}
+              onToggleFavorite={(s) => void toggleFavorite(s)}
+              onToggleQueue={(s) => void toggleQueue(s)}
             />
           ))}
         </div>

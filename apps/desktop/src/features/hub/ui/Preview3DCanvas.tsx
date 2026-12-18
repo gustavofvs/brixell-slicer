@@ -1,11 +1,11 @@
 import { OrbitControls } from "@react-three/drei";
-import { Canvas } from "@react-three/fiber";
+import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { BufferAttribute, BufferGeometry, Euler, Vector3 } from "three";
 import { useTheme } from "@/lib/theme";
 import type { MeshData } from "../../slicer/api";
-import { readSceneTheme } from "../../slicer/viewport/sceneTheme";
 import type { MeshReport } from "../../slicer/types";
+import { readSceneTheme } from "../../slicer/viewport/sceneTheme";
 
 interface Preview3DCanvasProps {
   mesh: MeshData;
@@ -15,6 +15,25 @@ interface Preview3DCanvasProps {
   bedSize: [number, number];
   maxHeight: number;
   overflows: boolean;
+}
+
+function CameraFramer({ maxDim }: { maxDim: number }) {
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
+  const camDist = maxDim * 1.9;
+
+  useEffect(() => {
+    camera.position.set(camDist, -camDist * 0.9, camDist * 0.8);
+    camera.up.set(0, 0, 1);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [camera, camDist, invalidate]);
+
+  useEffect(() => () => gl.renderLists.dispose(), [gl]);
+
+  return null;
 }
 
 function PreviewMesh({
@@ -84,9 +103,11 @@ export function Preview3DCanvas({
     <div className="stage relative h-52 w-full overflow-hidden rounded-xl border border-border">
       <Canvas
         frameloop="demand"
-        dpr={[1, 2]}
-        camera={{ position: [camDist, -camDist * 0.9, camDist * 0.8], fov: 38, up: [0, 0, 1], near: 0.5, far: 4000 }}
+        dpr={[1, 1.5]}
+        gl={{ antialias: true, powerPreference: "low-power", preserveDrawingBuffer: false }}
+        camera={{ position: [camDist, -camDist * 0.9, camDist * 0.8], fov: 38, up: [0, 0, 1], near: 0.5, far: 10000 }}
       >
+        <CameraFramer maxDim={maxDim} />
         <ambientLight intensity={0.7} />
         <hemisphereLight args={[theme.hemiSky, theme.hemiGround, 0.7]} position={[0, 0, 200]} />
         <directionalLight position={[120, -90, 200]} intensity={1.0} />
@@ -104,7 +125,7 @@ export function Preview3DCanvas({
           </mesh>
         )}
         <gridHelper args={[Math.max(bedSize[0], bedSize[1]), 12, theme.volume, theme.border]} rotation={[Math.PI / 2, 0, 0]} />
-        <OrbitControls makeDefault enablePan={false} />
+        <OrbitControls makeDefault enablePan={false} target={[0, 0, 0]} />
       </Canvas>
     </div>
   );

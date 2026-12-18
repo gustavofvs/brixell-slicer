@@ -1,7 +1,6 @@
 import { BookmarkCheck, Box, Check, Hammer, Heart, Layers, ShieldCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -14,11 +13,13 @@ export function HubThumbnail({ thingId, url, alt }: { thingId: number; url: stri
   useEffect(() => {
     if (!inDesktopApp() || !url) return;
     let live = true;
-    void hubApi.thumbnailUrl(thingId, url).then((resolved) => {
+    const controller = new AbortController();
+    void hubApi.thumbnailUrl(thingId, url, controller.signal).then((resolved) => {
       if (live) setSrc(resolved);
     });
     return () => {
       live = false;
+      controller.abort();
     };
   }, [thingId, url]);
 
@@ -30,7 +31,7 @@ export function HubThumbnail({ thingId, url, alt }: { thingId: number; url: stri
     );
   }
 
-  return <img src={src} alt={alt} draggable={false} className="h-full w-full object-cover" />;
+  return <img src={src} alt={alt} decoding="async" loading="lazy" draggable={false} className="h-full w-full object-cover" />;
 }
 
 interface ModelCardProps {
@@ -38,17 +39,19 @@ interface ModelCardProps {
   selected: boolean;
   batchSelected: boolean;
   inQueue: boolean;
-  onOpen: () => void;
-  onToggleBatch: () => void;
-  onToggleFavorite: () => void;
-  onToggleQueue: () => void;
+  height?: number;
+  onOpen: (id: number) => void;
+  onToggleBatch: (id: number) => void;
+  onToggleFavorite: (summary: CatalogSummary) => void;
+  onToggleQueue: (summary: CatalogSummary) => void;
 }
 
-export function ModelCard({
+export const ModelCard = memo(function ModelCard({
   summary,
   selected,
   batchSelected,
   inQueue,
+  height,
   onOpen,
   onToggleBatch,
   onToggleFavorite,
@@ -56,15 +59,16 @@ export function ModelCard({
 }: ModelCardProps) {
   return (
     <article
+      style={height ? { height } : undefined}
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-card transition-[border-color,box-shadow] duration-150",
+        "group relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-card transition-[border-color] duration-150",
         selected ? "border-primary ring-2 ring-primary/25" : "border-border hover:border-border-strong",
       )}
     >
-      <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-border bg-muted/40">
+      <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden border-b border-border bg-muted/40">
         <button
           type="button"
-          onClick={onOpen}
+          onClick={() => onOpen(summary.id)}
           className="block h-full w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           aria-label={summary.title}
         >
@@ -73,51 +77,49 @@ export function ModelCard({
 
         <button
           type="button"
-          onClick={onToggleBatch}
+          onClick={() => onToggleBatch(summary.id)}
           aria-pressed={batchSelected}
           aria-label={`${t.toolbar.select}: ${summary.title}`}
           className={cn(
             "absolute top-2.5 left-2.5 flex size-6 items-center justify-center rounded-md border text-xs transition-[opacity,background-color,border-color] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
             batchSelected
               ? "border-primary bg-primary text-primary-foreground opacity-100"
-              : "border-border-strong bg-card/85 text-transparent opacity-0 backdrop-blur-sm group-hover:opacity-100 focus-visible:opacity-100",
+              : "border-border-strong bg-card/95 text-transparent opacity-0 shadow-xs group-hover:opacity-100 focus-visible:opacity-100",
           )}
         >
           <Check className="size-3.5" />
         </button>
 
         <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
-          <Hint label={t.hub.detail.favorite}>
-            <Button
-              variant="secondary"
-              size="icon-xs"
-              aria-label={t.hub.detail.favorite}
-              aria-pressed={summary.isFavorite}
-              onClick={onToggleFavorite}
-              className="bg-card/85 backdrop-blur-sm"
-            >
-              <Heart className={cn("size-3.5", summary.isFavorite && "fill-destructive text-destructive")} />
-            </Button>
-          </Hint>
-          <Hint label={t.hub.detail.queue}>
-            <Button
-              variant="secondary"
-              size="icon-xs"
-              aria-label={t.hub.detail.queue}
-              aria-pressed={inQueue}
-              onClick={onToggleQueue}
-              className="bg-card/85 backdrop-blur-sm"
-            >
-              <BookmarkCheck className={cn("size-3.5", inQueue && "text-primary")} />
-            </Button>
-          </Hint>
+          <Button
+            variant="secondary"
+            size="icon-xs"
+            title={t.hub.detail.favorite}
+            aria-label={t.hub.detail.favorite}
+            aria-pressed={summary.isFavorite}
+            onClick={() => onToggleFavorite(summary)}
+            className="border border-border/80 bg-card/95 shadow-xs"
+          >
+            <Heart className={cn("size-3.5", summary.isFavorite && "fill-destructive text-destructive")} />
+          </Button>
+          <Button
+            variant="secondary"
+            size="icon-xs"
+            title={t.hub.detail.queue}
+            aria-label={t.hub.detail.queue}
+            aria-pressed={inQueue}
+            onClick={() => onToggleQueue(summary)}
+            className="border border-border/80 bg-card/95 shadow-xs"
+          >
+            <BookmarkCheck className={cn("size-3.5", inQueue && "text-primary")} />
+          </Button>
         </div>
       </div>
 
       <button
         type="button"
-        onClick={onOpen}
-        className="flex flex-1 flex-col gap-2 p-3 text-left outline-none focus-visible:bg-accent/40"
+        onClick={() => onOpen(summary.id)}
+        className="flex min-h-0 flex-1 flex-col gap-2 p-3 text-left outline-none focus-visible:bg-accent/40"
       >
         <div className="min-w-0">
           <h3 className="line-clamp-1 text-sm font-semibold text-foreground">{summary.title}</h3>
@@ -148,4 +150,4 @@ export function ModelCard({
       </button>
     </article>
   );
-}
+});

@@ -1,5 +1,5 @@
 import { BookmarkCheck, Compass, Hammer, Library, Loader2, Search, ShieldCheck, Sparkles } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -8,11 +8,15 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
 import { errorMessage } from "../../slicer/errors";
 import { useHub, type HubTab } from "../HubContext";
-import type { PartCountFilter, SortOrder } from "../types";
+import type { CatalogSummary, PartCountFilter, SortOrder } from "../types";
 import { BatchDock } from "./BatchDock";
 import { LibraryView } from "./LibraryView";
 import { ModelCard } from "./ModelCard";
 import { ModelDetailPane } from "./ModelDetailPane";
+
+const MIN_CARD_WIDTH = 210;
+const GRID_GAP = 12;
+const OVERSCAN_ROWS = 2;
 
 export function HubScreen() {
   const {
@@ -39,7 +43,54 @@ export function HubScreen() {
   } = useHub();
 
   const [batchBusy, setBatchBusy] = useState(false);
+  const [viewport, setViewport] = useState({ width: 0, height: 0, scrollTop: 0 });
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const gridHostRef = useRef<HTMLDivElement | null>(null);
+  const queueIds = useMemo(
+    () => new Set(library.savedThings.filter((s) => s.inPrintQueue).map((s) => s.summary.id)),
+    [library.savedThings],
+  );
+  const batchSet = useMemo(() => new Set(batchIds), [batchIds]);
+
+  const handleOpen = useCallback((id: number) => void openModel(id), [openModel]);
+  const handleFavorite = useCallback((s: CatalogSummary) => void toggleFavorite(s), [toggleFavorite]);
+  const handleQueue = useCallback((s: CatalogSummary) => void toggleQueue(s), [toggleQueue]);
+
+  useEffect(() => {
+    if (tab !== "explore") return;
+    const host = gridHostRef.current;
+    if (!host) return;
+    const scroller = host.closest("[data-radix-scroll-area-viewport]");
+    if (!(scroller instanceof HTMLElement)) return;
+
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const w = host.clientWidth;
+      const h = scroller.clientHeight;
+      const st = scroller.scrollTop;
+      setViewport((prev) => (prev.width === w && prev.height === h && prev.scrollTop === st ? prev : { width: w, height: h, scrollTop: st }));
+    };
+
+    const schedule = () => {
+      if (!raf) raf = window.requestAnimationFrame(measure);
+    };
+
+    schedule();
+    scroller.addEventListener("scroll", schedule, { passive: true });
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(schedule);
+      ro.observe(host);
+      ro.observe(scroller);
+    }
+
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      scroller.removeEventListener("scroll", schedule);
+      ro?.disconnect();
+    };
+  }, [tab, page?.items.length]);
 
   useEffect(() => {
     if (tab !== "explore" || !page?.hasMore || loading || typeof IntersectionObserver === "undefined") return;
@@ -57,8 +108,6 @@ export function HubScreen() {
     observer.observe(node);
     return () => observer.disconnect();
   }, [tab, page?.hasMore, page?.page, loading, runSearch]);
-
-  const queueIds = new Set(library.savedThings.filter((s) => s.inPrintQueue).map((s) => s.summary.id));
 
   const handleBatchImport = async () => {
     setBatchBusy(true);
@@ -202,22 +251,69 @@ export function HubScreen() {
                   {t.hub.emptySearch}
                 </p>
               ) : (
-                <>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3">
-                    {(page?.items ?? []).map((item) => (
-                      <ModelCard
-                        key={item.id}
-                        summary={item}
-                        selected={selectedId === item.id}
-                        batchSelected={batchIds.includes(item.id)}
-                        inQueue={queueIds.has(item.id)}
-                        onOpen={() => void openModel(item.id)}
-                        onToggleBatch={() => toggleBatch(item.id)}
-                        onToggleFavorite={() => void toggleFavorite(item)}
-                        onToggleQueue={() => void toggleQueue(item)}
-                      />
-                    ))}
-                  </div>
+                <div ref={gridHostRef}>
+                  {(() => {
+                    const items = page?.items ?? [];
+                    const canVirtualize = viewport.width > 0 && viewport.height > 0 && items.length > 0;
+                    if (!canVirtualize) {
+                      return (
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3">
+                          {items.map((item) => (
+                            <ModelCard
+                              key={item.id}
+                              summary={item}
+                              selected={selectedId === item.id}
+                              batchSelected={batchSet.has(item.id)}
+                              inQueue={queueIds.has(item.id)}
+                              onOpen={handleOpen}
+                              onToggleBatch={toggleBatch}
+                              onToggleFavorite={handleFavorite}
+                              onToggleQueue={handleQueue}
+                            />
+                          ))}
+                        </div>
+                      );
+                    }
+
+                    const cols = Math.max(1, Math.floor((viewport.width + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP)));
+                    const cardWidth = (viewport.width - GRID_GAP * (cols - 1)) / cols;
+                    const cardHeight = Math.ceil(cardWidth * 0.75) + 106;
+                    const rowStride = cardHeight + GRID_GAP;
+                    const totalRows = Math.ceil(items.length / cols);
+                    const totalHeight = Math.max(0, totalRows * rowStride - GRID_GAP);
+                    const startRow = Math.max(0, Math.floor(viewport.scrollTop / rowStride) - OVERSCAN_ROWS);
+                    const visibleRows = Math.ceil(viewport.height / rowStride) + OVERSCAN_ROWS * 2 + 1;
+                    const endRow = Math.min(totalRows, startRow + visibleRows);
+                    const visibleItems = items.slice(startRow * cols, endRow * cols);
+
+                    return (
+                      <div style={{ height: totalHeight, position: "relative" }}>
+                        <div
+                          style={{
+                            transform: `translateY(${startRow * rowStride}px)`,
+                            display: "grid",
+                            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                            gap: GRID_GAP,
+                          }}
+                        >
+                          {visibleItems.map((item) => (
+                            <ModelCard
+                              key={item.id}
+                              summary={item}
+                              height={cardHeight}
+                              selected={selectedId === item.id}
+                              batchSelected={batchSet.has(item.id)}
+                              inQueue={queueIds.has(item.id)}
+                              onOpen={handleOpen}
+                              onToggleBatch={toggleBatch}
+                              onToggleFavorite={handleFavorite}
+                              onToggleQueue={handleQueue}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {page?.hasMore && (
                     <div ref={sentinelRef} className="mt-5 flex justify-center py-2">
                       {loading ? (
@@ -232,7 +328,7 @@ export function HubScreen() {
                       )}
                     </div>
                   )}
-                </>
+                </div>
               )
             ) : (
               <LibraryView queueOnly={tab === "queue"} />

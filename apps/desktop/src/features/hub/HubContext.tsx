@@ -210,6 +210,21 @@ export function HubProvider({ children }: { children: ReactNode }) {
     [term, filters],
   );
 
+  // Free decoded thumbnail Blobs, detail WebGL preview and extra pages when leaving the Hub.
+  useEffect(() => {
+    if (slicerState.view !== "hub") return;
+    return () => {
+      hubApi.releaseThumbnails();
+      setSelectedId(null);
+      setDetail(null);
+      setPage((prev) =>
+        prev && prev.items.length > 20
+          ? { ...prev, page: 1, hasMore: true, items: prev.items.slice(0, 20) }
+          : prev,
+      );
+    };
+  }, [slicerState.view]);
+
   // Initial load when user opens the Hub tab and token is configured.
   useEffect(() => {
     if (!desktop || slicerState.view !== "hub" || !tokenStatus.configured || page !== null || searchError) return;

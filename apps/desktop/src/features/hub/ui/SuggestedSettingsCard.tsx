@@ -32,7 +32,7 @@ export function SuggestedSettingsCard({ recommendations, currentValues, onApply 
 
   return (
     <section className="rounded-2xl border border-border bg-card p-3.5 shadow-card">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="size-4 text-primary" />
           <h4 className="text-sm font-semibold">{t.hub.detail.settingsTitle}</h4>
@@ -40,7 +40,7 @@ export function SuggestedSettingsCard({ recommendations, currentValues, onApply 
         {recommendations.settings.length > 0 && (
           <Button size="xs" onClick={() => onApply(patch)}>
             <Check className="size-3.5" />
-            {t.hub.detail.applySettings}
+            <span className="truncate">{t.hub.detail.applySettings}</span>
           </Button>
         )}
       </div>
