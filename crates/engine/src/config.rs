@@ -28,6 +28,14 @@ impl Pattern {
     }
 }
 
+/// Where thin gaps get a filling line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GapFill {
+    Everywhere,
+    TopBottom,
+    Nowhere,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     // Layers
@@ -67,6 +75,8 @@ pub struct Config {
     pub first_layer_travel_speed: f64,
     pub max_volumetric: f64,
     pub detect_overhangs: bool,
+    pub gap_fill: GapFill,
+    pub gap_speed: f64,
     /// Wall speed by overhang, ¼ to 4/4 of the width in the air (0 = normal).
     pub overhang_speeds: [f64; 4],
     pub bridge_speed: f64,
@@ -308,6 +318,12 @@ impl Config {
             ),
             max_volumetric: l.num("filament_max_volumetric_speed", 0.0),
             detect_overhangs: l.flag("detect_overhang_wall", true),
+            gap_fill: match l.str("gap_fill_target").unwrap_or("everywhere") {
+                "nowhere" => GapFill::Nowhere,
+                "topbottom" => GapFill::TopBottom,
+                _ => GapFill::Everywhere,
+            },
+            gap_speed: l.num("gap_infill_speed", 30.0),
             overhang_speeds: if l.flag("enable_overhang_speed", true) {
                 [
                     l.num("overhang_1_4_speed", 0.0),

@@ -3,6 +3,7 @@
 //! infill.
 
 use crate::config::{Config, Pattern};
+use crate::gapfill;
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
 use crate::infill;
 use crate::overhang::{self, Support};
@@ -25,6 +26,8 @@ pub enum Role {
     Bridge,
     /// First solid layer over sparse infill.
     InternalBridge,
+    /// One line of varying width in a thin gap.
+    GapFill,
 }
 
 impl Role {
@@ -40,6 +43,7 @@ impl Role {
             Self::OverhangWall => "Overhang wall",
             Self::Bridge => "Bridge",
             Self::InternalBridge => "Internal Bridge",
+            Self::GapFill => "Gap infill",
         }
     }
 }
@@ -52,6 +56,9 @@ pub struct Path {
     pub points: Vec<Point>,
     /// For walls: 0 when held by the layer below, 2–4 by quarter widths of overhang.
     pub overhang: u8,
+    /// Width of the segment ending at each point (gap fill); empty when all
+    /// segments use `width`.
+    pub widths: Vec<f64>,
     /// The move to this path stays over printed plastic, so no retraction.
     pub travel_inside: bool,
 }
@@ -176,10 +183,25 @@ fn island_paths(
                     width,
                     points,
                     overhang: degree,
+                    widths: Vec::new(),
                     // Runs after the first continue the same loop.
                     travel_inside: k > 0,
                 });
             }
+        }
+    }
+
+    // Gaps between the walls, right after them.
+    for gap in &island.gaps {
+        for (points, widths) in gapfill::centerlines(gap, cfg.layer_height * 0.6, w.inner * 1.6) {
+            out.push(Path {
+                role: Role::GapFill,
+                width: w.inner,
+                points,
+                overhang: 0,
+                widths,
+                travel_inside: false,
+            });
         }
     }
 
@@ -211,6 +233,7 @@ fn island_paths(
                 width,
                 points,
                 overhang: 0,
+                widths: Vec::new(),
                 travel_inside: inside,
             });
         }

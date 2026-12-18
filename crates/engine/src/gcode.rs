@@ -76,6 +76,7 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
         Role::TopSurface => cfg.top_speed,
         Role::Bridge => cfg.bridge_speed,
         Role::InternalBridge => cfg.internal_bridge_speed,
+        Role::GapFill => cfg.gap_speed,
     }
 }
 
@@ -90,6 +91,7 @@ fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
             Role::SolidInfill | Role::BottomSurface => cfg.solid_accel,
             Role::TopSurface => cfg.top_accel,
             Role::Bridge | Role::InternalBridge => cfg.bridge_accel,
+            Role::GapFill => cfg.solid_accel,
         }
     };
     a.min(cfg.max_accel).max(100.0)
@@ -200,12 +202,19 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
         let e_per_mm = cfg.e_per_mm(path.width, h) * flow;
         let speed = cfg.limit_flow(speed_for(cfg, path, first), path.width, h);
         let accel = accel_for(cfg, path.role, first);
-        for &p in &path.points[1..] {
+        for (i, &p) in path.points.iter().enumerate().skip(1) {
             let (nx, ny) = (to_mm(p.x), to_mm(p.y));
             let len = (nx - x).hypot(ny - y);
             if len < 1e-4 {
                 continue;
             }
+            let (e_per_mm, speed) = match path.widths.get(i) {
+                Some(&w) if w > 0.0 => (
+                    crate::gapfill::e_per_mm(cfg, w, h),
+                    cfg.limit_flow(speed_for(cfg, path, first), w, h),
+                ),
+                _ => (e_per_mm, speed),
+            };
             let e = len * e_per_mm;
             filament += e;
             moves.push(Move {
@@ -475,6 +484,7 @@ fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
         Role::InnerWall => w.inner,
         Role::SparseInfill => w.sparse,
         Role::SolidInfill | Role::BottomSurface | Role::Bridge | Role::InternalBridge => w.solid,
+        Role::GapFill => w.inner,
         Role::TopSurface => w.top,
     }
 }

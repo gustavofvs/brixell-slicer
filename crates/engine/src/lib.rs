@@ -12,6 +12,7 @@
 //! by profile once it matches Orca on time, grams and quality.
 
 mod config;
+mod gapfill;
 mod gcode;
 mod geom;
 mod infill;

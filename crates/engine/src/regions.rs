@@ -4,7 +4,8 @@
 //! inside is split into solid skin (near the top and bottom of the model) and
 //! sparse infill (the inside), by looking at the layers above and below.
 
-use crate::config::Config;
+use crate::config::{Config, GapFill};
+use crate::gapfill;
 use crate::geom::{self, Shape, Shapes, to_units};
 use crate::slicer::Layer;
 use rayon::prelude::*;
@@ -16,6 +17,8 @@ pub struct Island {
     pub walls: Vec<Shapes>,
     /// Inside the innermost wall, overlapping it a little so infill sticks.
     pub fill_area: Shapes,
+    /// Thin strips no wall or infill reaches.
+    pub gaps: Shapes,
     pub top: Shapes,
     pub bottom: Shapes,
     /// Skin over air (bottom surfaces above the first layer).
@@ -84,16 +87,30 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths) -> Island {
             last_spacing = si;
         }
     }
+    // Inside the innermost wall. Parts too narrow for infill lines are left
+    // to gap fill; the rest grows a little into the wall so infill sticks.
     let fill_area = match walls.last() {
-        Some(inner) => geom::offset(
-            inner,
-            -to_units(last_spacing / 2.0 - cfg.infill_overlap.min(last_spacing / 2.0)),
-        ),
+        Some(inner) => {
+            let inside = geom::offset(inner, -to_units(last_spacing / 2.0));
+            let (wide, _thin) = split_thin(&inside, to_units(si * 0.9));
+            geom::offset(&wide, to_units(cfg.infill_overlap.min(last_spacing / 2.0)))
+        }
         None => Vec::new(),
+    };
+    // Gaps between walls are always filled, as in Orca; `gap_fill_target`
+    // only decides about gaps inside the infill ("nowhere" turns all off).
+    let gaps = if cfg.gap_fill == GapFill::Nowhere || walls.is_empty() {
+        Vec::new()
+    } else {
+        let spacings: Vec<f64> = (0..walls.len())
+            .map(|k| if k == 0 { so } else { si })
+            .collect();
+        gapfill::find(&walls, &spacings, &fill_area, w.inner)
     };
     Island {
         walls,
         fill_area,
+        gaps,
         ..Island::default()
     }
 }
@@ -161,6 +178,16 @@ fn internal_bridges(cfg: &Config, regions: &mut [LayerRegions]) {
         });
 }
 
+/// (wide enough for straight lines, the thin rest)
+fn split_thin(area: &Shapes, half_width: i32) -> (Shapes, Shapes) {
+    if area.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let wide = geom::open(area, half_width);
+    let thin = geom::difference(area, &wide);
+    (wide, thin)
+}
+
 /// Splits fill areas into top, bottom, solid and sparse.
 fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
     let n = slices.len();
@@ -197,7 +224,8 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
         let covered = covered.unwrap_or_else(|| slice_at(i).clone());
         let above = slice_at(i + 1);
         let below = slice_at(i - 1);
-        let sliver = to_units(Config::spacing(w.solid, 0.2) / 2.0);
+        // Strips narrower than 1.5 lines are too thin for straight skin lines.
+        let sliver = to_units(Config::spacing(w.solid, 0.2) * 0.75);
 
         for island in &mut layer.islands {
             let fill = &island.fill_area;
@@ -212,12 +240,24 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
             let (top, bottom) = if i == 0 {
                 (Vec::new(), fill.clone())
             } else {
-                let top = geom::open(&geom::difference(fill, above), sliver);
+                let top = geom::difference(fill, above);
                 let bottom = geom::difference(&geom::difference(fill, below), &top);
-                (top, geom::open(&bottom, sliver))
+                (top, bottom)
             };
+            // Skin strips too thin for straight lines get a gap-fill line.
+            let (top, thin_top) = split_thin(&top, sliver);
+            let (bottom, thin_bottom) = split_thin(&bottom, sliver);
             let mut solid = geom::difference(&solid_all, &geom::union(&top, &bottom));
-            solid = geom::open(&solid, sliver);
+            solid = geom::difference(&solid, &geom::union(&thin_top, &thin_bottom));
+            let (kept_solid, thin_solid) = split_thin(&solid, sliver);
+            solid = kept_solid;
+            if cfg.gap_fill != GapFill::Nowhere {
+                let mut thin = geom::union(&thin_top, &thin_bottom);
+                if cfg.gap_fill == GapFill::Everywhere {
+                    thin = geom::union(&thin, &thin_solid);
+                }
+                island.gaps = geom::union(&island.gaps, &thin);
+            }
             let mut sparse = geom::difference(fill, &geom::union(&solid_all, &top));
             sparse = geom::difference(&sparse, &bottom);
             // Tiny sparse pockets print better as solid.
