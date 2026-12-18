@@ -1,6 +1,10 @@
 //! Desktop entry point. `main.rs` stays thin; all app wiring lives here.
 
+mod commands;
+mod workspace;
+
 use serde::Serialize;
+use tauri::Manager;
 
 /// Basic facts about the running build, shown in the About area.
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -31,7 +35,23 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![get_app_info])
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let state = commands::AppState::load(app.handle());
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            commands::get_printer_setup,
+            commands::open_models,
+            commands::get_mesh,
+            commands::remove_model,
+            commands::find_slicers,
+            commands::slice,
+            commands::cancel_slice,
+            commands::get_toolpaths,
+        ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"));
 }

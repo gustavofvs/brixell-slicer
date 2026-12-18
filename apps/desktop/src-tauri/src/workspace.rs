@@ -1,0 +1,568 @@
+//! The slicer screen's state, kept apart from Tauri so it can be tested
+//! like plain Rust: loaded models, profiles and the last slice.
+
+use brixell_core::cost::{self, CostBreakdown, CostInputs};
+use brixell_core::engine::{PlacedObject, SliceJob, SliceOutput};
+use brixell_core::gcode::{self, LayerPaths};
+use brixell_core::profiles::{
+    FilamentInfo, MachineInfo, ProfileError, ProfileKind, ProfileLibrary,
+};
+use brixell_core::settings::{self, Overrides, SettingDef, SettingValue};
+use brixell_mesh::{Mesh, MeshReport, Transform};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+/// Error sent to the interface: a stable code for the translated message,
+/// plus technical detail for the log.
+#[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
+#[serde(rename_all = "camelCase")]
+#[error("{code}: {detail}")]
+pub struct AppError {
+    pub code: &'static str,
+    pub detail: String,
+}
+
+impl AppError {
+    pub fn new(code: &'static str, detail: impl ToString) -> Self {
+        Self {
+            code,
+            detail: detail.to_string(),
+        }
+    }
+}
+
+impl From<ProfileError> for AppError {
+    fn from(e: ProfileError) -> Self {
+        Self::new("profile", e)
+    }
+}
+
+/// A model on the plate.
+#[derive(Debug, Clone)]
+struct Model {
+    name: String,
+    source: PathBuf,
+    mesh: Mesh,
+    report: MeshReport,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelInfo {
+    pub id: u32,
+    pub name: String,
+    pub source: String,
+    pub report: MeshReport,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessInfo {
+    pub name: String,
+    pub layer_height: f64,
+    /// Current values of every setting in this preset, for the settings panel.
+    pub values: BTreeMap<String, SettingValue>,
+}
+
+/// What the interface needs to draw the bed and fill the pickers.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterSetup {
+    pub machine: MachineInfo,
+    pub processes: Vec<ProcessInfo>,
+    pub default_process: String,
+    pub filaments: Vec<FilamentInfo>,
+    pub default_filament: String,
+    pub settings: &'static [SettingDef],
+}
+
+/// One object as placed by the interface.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacedRequest {
+    pub id: u32,
+    /// three.js `Matrix4.elements` (column-major), bed coordinates, Z up.
+    pub matrix: [f32; 16],
+    /// ACE slot, from 1.
+    pub filament: u8,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SliceRequest {
+    pub machine: String,
+    pub process: String,
+    #[serde(default)]
+    pub overrides: Overrides,
+    /// Filament profile per ACE slot, slot 1 first.
+    pub filaments: Vec<String>,
+    pub objects: Vec<PlacedRequest>,
+    pub cost: CostInputs,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SliceResult {
+    pub engine: brixell_core::engine::EngineInfo,
+    pub summary: gcode::GcodeSummary,
+    pub cost: CostBreakdown,
+    pub gcode_path: String,
+}
+
+pub const DEFAULT_MACHINE: &str = "Anycubic Kobra 4 0.4 nozzle";
+const DEFAULT_PROCESS: &str = "0.20mm Standard @Anycubic Kobra 4 0.4 nozzle";
+const DEFAULT_FILAMENT: &str = "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle";
+
+#[derive(Debug, Default)]
+pub struct Workspace {
+    library: ProfileLibrary,
+    models: HashMap<u32, Model>,
+    next_id: u32,
+    last_gcode: Option<PathBuf>,
+}
+
+impl Workspace {
+    pub fn new(library: ProfileLibrary) -> Self {
+        Self {
+            library,
+            ..Default::default()
+        }
+    }
+
+    pub fn printer_setup(&self, machine: &str) -> Result<PrinterSetup, AppError> {
+        let machine_profile = self.library.get(ProfileKind::Machine, machine)?;
+        let processes = self
+            .library
+            .compatible(ProfileKind::Process, machine)
+            .map(|p| ProcessInfo {
+                name: p.name.clone(),
+                layer_height: p.get_f64("layer_height").unwrap_or(0.2),
+                values: settings::SETTINGS
+                    .iter()
+                    .filter_map(|d| Some((d.id.to_owned(), d.read(p)?)))
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        let filaments: Vec<FilamentInfo> = self
+            .library
+            .compatible(ProfileKind::Filament, machine)
+            .map(FilamentInfo::from_profile)
+            .collect();
+        let pick = |list: Vec<&str>, preferred: &str| {
+            if list.contains(&preferred) {
+                preferred.to_owned()
+            } else {
+                list.first().map(|s| (*s).to_owned()).unwrap_or_default()
+            }
+        };
+        Ok(PrinterSetup {
+            machine: MachineInfo::from_profile(machine_profile)?,
+            default_process: pick(
+                processes.iter().map(|p| p.name.as_str()).collect(),
+                DEFAULT_PROCESS,
+            ),
+            default_filament: pick(
+                filaments.iter().map(|f| f.name.as_str()).collect(),
+                DEFAULT_FILAMENT,
+            ),
+            processes,
+            filaments,
+            settings: settings::SETTINGS,
+        })
+    }
+
+    /// Loads a model file. A 3MF may hold several objects.
+    pub fn open(&mut self, path: &Path) -> Result<Vec<ModelInfo>, AppError> {
+        let objects = brixell_mesh::load(path).map_err(|e| {
+            let code = match e {
+                brixell_mesh::LoadError::UnsupportedFormat(_) => "unsupportedFormat",
+                brixell_mesh::LoadError::Empty => "emptyModel",
+                brixell_mesh::LoadError::Io(_) => "readFailed",
+                _ => "invalidModel",
+            };
+            AppError::new(code, e)
+        })?;
+        let mut infos = Vec::with_capacity(objects.len());
+        for object in objects {
+            self.next_id += 1;
+            let id = self.next_id;
+            let report = object.mesh.report();
+            let model = Model {
+                name: object.name,
+                source: path.to_owned(),
+                mesh: object.mesh,
+                report,
+            };
+            infos.push(model.info(id));
+            self.models.insert(id, model);
+        }
+        Ok(infos)
+    }
+
+    pub fn remove(&mut self, id: u32) {
+        self.models.remove(&id);
+    }
+
+    /// Packs a mesh for the 3D view: vertex count, triangle count (u32),
+    /// positions (f32 x, y, z) and indices (u32), little-endian.
+    pub fn mesh_bytes(&self, id: u32) -> Result<Vec<u8>, AppError> {
+        let m = &self.model(id)?.mesh;
+        let mut out = Vec::with_capacity(8 + m.vertices.len() * 12 + m.triangles.len() * 12);
+        out.extend_from_slice(&(m.vertices.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(m.triangles.len() as u32).to_le_bytes());
+        for v in &m.vertices {
+            for f in [v.x, v.y, v.z] {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        for t in &m.triangles {
+            for i in t {
+                out.extend_from_slice(&i.to_le_bytes());
+            }
+        }
+        Ok(out)
+    }
+
+    fn model(&self, id: u32) -> Result<&Model, AppError> {
+        self.models
+            .get(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))
+    }
+
+    /// Turns the interface's request into a job the engine can run.
+    pub fn build_job(&self, req: &SliceRequest, work_dir: PathBuf) -> Result<SliceJob, AppError> {
+        let machine_profile = self.library.get(ProfileKind::Machine, &req.machine)?;
+        let machine = MachineInfo::from_profile(machine_profile)?;
+        let process = self.library.get(ProfileKind::Process, &req.process)?;
+        let process_values = settings::apply(process, &req.overrides)
+            .map_err(|e| AppError::new("invalidSetting", e))?;
+        if req.filaments.is_empty() {
+            return Err(AppError::new("noFilament", "no filament selected"));
+        }
+        let filaments = req
+            .filaments
+            .iter()
+            .map(|name| {
+                Ok(self
+                    .library
+                    .get(ProfileKind::Filament, name)?
+                    .values
+                    .clone())
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+
+        let mut objects = Vec::with_capacity(req.objects.len());
+        for placed in &req.objects {
+            let model = self.model(placed.id)?;
+            let mesh = model.mesh.transformed(&from_three(&placed.matrix));
+            let mesh = drop_to_bed(mesh);
+            check_fits(&model.name, &mesh, &machine)?;
+            objects.push(PlacedObject {
+                name: model.name.clone(),
+                mesh,
+                filament: placed.filament,
+            });
+        }
+        if objects.is_empty() {
+            return Err(AppError::new("emptyPlate", "nothing on the plate"));
+        }
+
+        let job = SliceJob {
+            objects,
+            machine: machine_profile.values.clone(),
+            process: process_values,
+            filaments,
+            work_dir,
+        };
+        job.validate().map_err(|e| AppError::new("invalidJob", e))?;
+        Ok(job)
+    }
+
+    /// Prices the slice with the user's numbers and keeps the G-code for the preview.
+    pub fn finish_slice(
+        &mut self,
+        out: SliceOutput,
+        inputs: &CostInputs,
+    ) -> Result<SliceResult, AppError> {
+        let cost = cost::compute(
+            &out.summary.grams_per_filament,
+            out.summary.print_seconds,
+            inputs,
+        )
+        .map_err(|e| AppError::new("invalidCost", e))?;
+        self.last_gcode = Some(out.gcode_path.clone());
+        Ok(SliceResult {
+            engine: out.engine,
+            summary: out.summary,
+            cost,
+            gcode_path: out.gcode_path.to_string_lossy().into_owned(),
+        })
+    }
+
+    pub fn last_gcode(&self) -> Option<&Path> {
+        self.last_gcode.as_deref()
+    }
+}
+
+impl Model {
+    fn info(&self, id: u32) -> ModelInfo {
+        ModelInfo {
+            id,
+            name: self.name.clone(),
+            source: self.source.to_string_lossy().into_owned(),
+            report: self.report.clone(),
+        }
+    }
+}
+
+/// three.js matrices are column-major: element 12 is the x translation.
+fn from_three(e: &[f32; 16]) -> Transform {
+    Transform {
+        m: [
+            [e[0], e[4], e[8], e[12]],
+            [e[1], e[5], e[9], e[13]],
+            [e[2], e[6], e[10], e[14]],
+        ],
+    }
+}
+
+/// Moves the mesh so its lowest point touches the bed.
+fn drop_to_bed(mesh: Mesh) -> Mesh {
+    let Some(b) = mesh.bounds() else { return mesh };
+    if b.min.z == 0.0 {
+        return mesh;
+    }
+    let lift = Transform {
+        m: [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, -b.min.z],
+        ],
+    };
+    mesh.transformed(&lift)
+}
+
+/// Half a millimetre of slack for rounding at the bed edges.
+const FIT_TOLERANCE: f32 = 0.5;
+
+fn check_fits(name: &str, mesh: &Mesh, machine: &MachineInfo) -> Result<(), AppError> {
+    let b = mesh
+        .bounds()
+        .ok_or_else(|| AppError::new("emptyModel", name.to_owned()))?;
+    let [w, d] = machine.bed_size;
+    let (w, d, h) = (w as f32, d as f32, machine.max_height as f32);
+    let t = FIT_TOLERANCE;
+    if b.min.x < -t || b.min.y < -t || b.max.x > w + t || b.max.y > d + t {
+        return Err(AppError::new("outsideBed", name.to_owned()));
+    }
+    if b.max.z > h + t {
+        return Err(AppError::new("tooTall", name.to_owned()));
+    }
+    Ok(())
+}
+
+/// Packs tool paths for the preview: layer count (u32), then per layer
+/// z (f32), segment count (u32), segments (f32 × 4 each), features (u8 each),
+/// tools (u8 each), zero-padded to 4 bytes.
+pub fn pack_toolpaths(layers: &[LayerPaths]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&(layers.len() as u32).to_le_bytes());
+    for l in layers {
+        out.extend_from_slice(&l.z.to_le_bytes());
+        out.extend_from_slice(&(l.features.len() as u32).to_le_bytes());
+        for f in &l.segments {
+            out.extend_from_slice(&f.to_le_bytes());
+        }
+        out.extend_from_slice(&l.features);
+        out.extend_from_slice(&l.tools);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use brixell_core::settings::SettingValue;
+
+    fn library() -> ProfileLibrary {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../resources/profiles");
+        ProfileLibrary::load_dir(&dir).unwrap()
+    }
+
+    fn write_cube(dir: &Path, name: &str, size: f32) -> PathBuf {
+        use brixell_mesh::Vec3;
+        let s = size;
+        let v = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let mesh = Mesh {
+            vertices: vec![
+                v(0.0, 0.0, 0.0),
+                v(s, 0.0, 0.0),
+                v(s, s, 0.0),
+                v(0.0, s, 0.0),
+                v(0.0, 0.0, s),
+                v(s, 0.0, s),
+                v(s, s, s),
+                v(0.0, s, s),
+            ],
+            triangles: vec![
+                [0, 2, 1],
+                [0, 3, 2],
+                [4, 5, 6],
+                [4, 6, 7],
+                [0, 1, 5],
+                [0, 5, 4],
+                [1, 2, 6],
+                [1, 6, 5],
+                [2, 3, 7],
+                [2, 7, 6],
+                [3, 0, 4],
+                [3, 4, 7],
+            ],
+        };
+        let path = dir.join(name);
+        brixell_mesh::write_stl(&mesh, std::fs::File::create(&path).unwrap()).unwrap();
+        path
+    }
+
+    fn translate(x: f32, y: f32, z: f32) -> [f32; 16] {
+        [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0,
+        ]
+    }
+
+    fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
+        SliceRequest {
+            machine: DEFAULT_MACHINE.into(),
+            process: DEFAULT_PROCESS.into(),
+            overrides: Overrides::from([("wall_loops".into(), SettingValue::Number(3.0))]),
+            filaments: vec![DEFAULT_FILAMENT.into()],
+            objects,
+            cost: CostInputs::default(),
+        }
+    }
+
+    #[test]
+    fn setup_lists_kobra_presets_and_defaults() {
+        let ws = Workspace::new(library());
+        let setup = ws.printer_setup(DEFAULT_MACHINE).unwrap();
+        assert_eq!(setup.processes.len(), 9);
+        assert_eq!(setup.default_process, DEFAULT_PROCESS);
+        assert_eq!(setup.default_filament, DEFAULT_FILAMENT);
+        let p = setup
+            .processes
+            .iter()
+            .find(|p| p.name == DEFAULT_PROCESS)
+            .unwrap();
+        assert_eq!(p.values["wall_loops"], SettingValue::Number(2.0));
+        assert_eq!(p.values.len(), settings::SETTINGS.len());
+    }
+
+    #[test]
+    fn opens_models_and_packs_meshes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::new(library());
+        let infos = ws.open(&write_cube(dir.path(), "cubo.stl", 20.0)).unwrap();
+        assert_eq!(infos.len(), 1);
+        assert_eq!(infos[0].name, "cubo");
+        assert!(infos[0].report.is_watertight);
+        let bytes = ws.mesh_bytes(infos[0].id).unwrap();
+        assert_eq!(&bytes[..4], &8u32.to_le_bytes());
+        assert_eq!(bytes.len(), 8 + 8 * 12 + 12 * 12);
+    }
+
+    #[test]
+    fn builds_a_job_with_positions_and_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::new(library());
+        let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
+        // Placed in the middle of the bed and lifted 5 mm: it must drop to the bed.
+        let job = ws
+            .build_job(
+                &request(vec![PlacedRequest {
+                    id,
+                    matrix: translate(120.0, 120.0, 5.0),
+                    filament: 1,
+                }]),
+                dir.path().join("w"),
+            )
+            .unwrap();
+        let b = job.objects[0].mesh.bounds().unwrap();
+        assert_eq!((b.min.x, b.min.y, b.min.z), (120.0, 120.0, 0.0));
+        assert_eq!(job.process["wall_loops"], "3");
+        assert_eq!(job.filaments.len(), 1);
+    }
+
+    #[test]
+    fn refuses_objects_outside_the_bed_or_too_tall() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::new(library());
+        let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
+        let err = ws
+            .build_job(
+                &request(vec![PlacedRequest {
+                    id,
+                    matrix: translate(250.0, 10.0, 0.0),
+                    filament: 1,
+                }]),
+                dir.path().into(),
+            )
+            .unwrap_err();
+        assert_eq!(err.code, "outsideBed");
+
+        let tall = ws.open(&write_cube(dir.path(), "t.stl", 270.0)).unwrap()[0].id;
+        let err = ws
+            .build_job(
+                &request(vec![PlacedRequest {
+                    id: tall,
+                    matrix: translate(0.0, 0.0, 0.0),
+                    filament: 1,
+                }]),
+                dir.path().into(),
+            )
+            .unwrap_err();
+        assert!(err.code == "tooTall" || err.code == "outsideBed");
+    }
+
+    #[test]
+    fn refuses_bad_settings_and_unknown_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::new(library());
+        let err = ws
+            .build_job(
+                &request(vec![PlacedRequest {
+                    id: 99,
+                    matrix: translate(0.0, 0.0, 0.0),
+                    filament: 1,
+                }]),
+                dir.path().into(),
+            )
+            .unwrap_err();
+        assert_eq!(err.code, "modelNotFound");
+
+        let mut req = request(vec![]);
+        req.overrides
+            .insert("layer_height".into(), SettingValue::Number(3.0));
+        assert_eq!(
+            ws.build_job(&req, dir.path().into()).unwrap_err().code,
+            "invalidSetting"
+        );
+    }
+
+    #[test]
+    fn packs_toolpaths_aligned() {
+        let layers = vec![LayerPaths {
+            z: 0.2,
+            segments: vec![0.0, 0.0, 1.0, 1.0],
+            features: vec![3],
+            tools: vec![1],
+        }];
+        let bytes = pack_toolpaths(&layers);
+        assert_eq!(bytes.len() % 4, 0);
+        assert_eq!(&bytes[..4], &1u32.to_le_bytes());
+        assert_eq!(bytes.len(), 4 + 4 + 4 + 16 + 2 + 2);
+    }
+}
