@@ -21,7 +21,9 @@ import { FilamentSection } from "./sidebar/FilamentSection";
 import { ObjectsSection } from "./sidebar/ObjectsSection";
 import { PrinterSection } from "./sidebar/PrinterSection";
 import { ProcessSection } from "./sidebar/ProcessSection";
+import { addPoint, type MeasurePoint } from "../measure";
 import { CutPanel } from "./CutPanel";
+import { MeasurePanel } from "./MeasurePanel";
 import { TransformPanel } from "./TransformPanel";
 
 // three.js and its helpers are the heaviest part of the app; load them after the first paint.
@@ -41,6 +43,8 @@ export function Workspace() {
   const [cutHeight, setCutHeight] = useState<{ id: number; h: number } | null>(null);
   const cutAt = cutting ? (cutHeight?.id === cutting.id ? cutHeight.h : cutting.footprint.height / 2) : 0;
   const slicingSince = state.slice.status === "slicing" ? state.slice.startedAt : null;
+  const measuring = state.tool === "measure" && state.view === "prepare" && slicingSince === null;
+  const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
   const previewing = state.view === "preview";
 
   // Camera shortcuts, as in Orca: 0 3D, 1 top, 3 front, Z fit.
@@ -91,6 +95,7 @@ export function Workspace() {
               onSelect={(id, additive) => dispatch({ type: "select", id, additive })}
               onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
               cut={cutting ? { id: cutting.id, height: cutAt } : null}
+              measure={measuring ? { points: measurePoints, onPoint: (p) => setMeasurePoints((pts) => addPoint(pts, p)) } : null}
               onPlace={actions.place}
               onLayFace={(id, normal) => {
                 actions.layOnFace(id, normal);
@@ -119,7 +124,9 @@ export function Workspace() {
           {state.view !== "home" && setup && (state.view === "prepare" || state.plates.length > 1) && <PlateBar />}
 
           <AnimatePresence>
-            {cutting ? (
+            {measuring ? (
+              <MeasurePanel key="measure" points={measurePoints} onClear={() => setMeasurePoints([])} />
+            ) : cutting ? (
               <CutPanel key={`cut-${cutting.id}`} object={cutting} height={cutAt} onHeight={(h) => setCutHeight({ id: cutting.id, h })} />
             ) : (
               selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />

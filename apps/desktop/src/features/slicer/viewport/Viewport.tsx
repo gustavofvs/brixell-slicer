@@ -10,6 +10,8 @@ import { Bed } from "./Bed";
 import { CutPlane } from "./CutPlane";
 import { BoxSelect } from "./BoxSelect";
 import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
+import type { MeasurePoint } from "../measure";
+import { MeasureLine } from "./MeasureLine";
 import { PlateMesh } from "./PlateMesh";
 import { readSceneTheme } from "./sceneTheme";
 import { SLICE_CLIP, SliceAnimation } from "./SliceAnimation";
@@ -33,6 +35,8 @@ interface Props {
   cut: { id: number; height: number } | null;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
+  /** Measure tool: the points clicked so far and where a new click goes. */
+  measure: { points: MeasurePoint[]; onPoint: (p: MeasurePoint) => void } | null;
   preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: "feature" | "filament"; hidden: ReadonlySet<string> } | null;
   slicingSince: number | null;
   view: ViewRequest;
@@ -62,6 +66,7 @@ export function Viewport(props: Props) {
     cut,
     onPlace,
     onLayFace,
+    measure,
     preview,
     slicingSince,
     view,
@@ -95,7 +100,7 @@ export function Viewport(props: Props) {
       camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
       onPointerMissed={() => onSelect(null)}
       aria-label="Mesa da impressora em 3D"
-      className={tool === "layFace" ? "cursor-crosshair" : undefined}
+      className={tool === "layFace" || tool === "measure" ? "cursor-crosshair" : undefined}
     >
       <hemisphereLight args={[scene.hemiSky, scene.hemiGround, 1.1]} />
       <directionalLight
@@ -142,6 +147,7 @@ export function Viewport(props: Props) {
               onSelect={onSelect}
               onPlace={onPlace}
               onLayFace={onLayFace}
+              onMeasure={measure?.onPoint}
             />
           ))}
           {slicingSince === null && <BoxSelect objects={objects} onBox={onBox} />}
@@ -150,6 +156,7 @@ export function Viewport(props: Props) {
               const o = objects.find((x) => x.id === cut.id);
               return o ? <CutPlane object={o} height={cut.height} color={scene.accent} /> : null;
             })()}
+          {measure && measure.points.length > 0 && <MeasureLine points={measure.points} color={scene.accent} />}
           {slicingSince !== null && objects.length > 0 && <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} />}
         </>
       )}

@@ -28,7 +28,7 @@ export type SliceState =
 export type Level = "simple" | "advanced";
 export type View = "home" | "prepare" | "preview";
 /** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
-export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut";
+export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure";
 
 export interface SlicerState {
   setup: PrinterSetup | null;

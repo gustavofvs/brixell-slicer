@@ -59,7 +59,7 @@ Atualizado em 2026-12-18.
 | Dividir em objetos / em partes | O B A | 🟡 (dividir em objetos pronto, cavidades ficam na peça; em partes falta) |
 | Booleano (unir, subtrair, interseção) | O B | ⬜ |
 | Texto 3D em relevo (T) | O B | ⬜ |
-| Medir (U) | O B | ⬜ |
+| Medir (U) | O B | ✅ (dois cliques: distância e ΔX ΔY ΔZ) |
 | Modificadores (cubo/cilindro com ajustes próprios) | O B A | ⬜ |
 | Bloqueador de suporte / aplicador de suporte | O B A | ⬜ |
 | Ajustes por objeto e por faixa de altura | O B A | ⬜ |

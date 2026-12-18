@@ -28,6 +28,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   s: "scale",
   f: "layFace",
   c: "cut",
+  u: "measure",
 };
 
 export function AppShell() {

@@ -63,6 +63,8 @@ export const ptBR = {
     select: "Selecionar",
     cut: "Cortar",
     cutHint: "Cortar a peça em duas, com um plano na altura que você escolher",
+    measure: "Medir",
+    measureHint: "Clique em dois pontos das peças para ver a distância entre eles",
     selectHint: "Selecionar. Shift + clique soma peças; Shift + arrastar faz uma caixa",
     undo: "Desfazer",
     redo: "Refazer",
@@ -164,6 +166,13 @@ export const ptBR = {
     run: "Cortar",
     done: (name: string) => `${name} cortada em duas partes`,
     failed: "Não foi possível cortar",
+  },
+  measure: {
+    title: "Medir",
+    pick: (n: number) => (n === 0 ? "Clique no primeiro ponto de uma peça." : "Agora clique no segundo ponto."),
+    distance: "Distância",
+    again: "Clique de novo para começar outra medida.",
+    clear: "Limpar",
   },
   split: {
     run: "Dividir em peças",

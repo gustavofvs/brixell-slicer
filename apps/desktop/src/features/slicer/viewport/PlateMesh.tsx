@@ -21,6 +21,8 @@ interface Props {
   onSelect: (id: number, additive: boolean) => void;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
+  /** Measure tool: a clicked point on the surface, in plate mm. */
+  onMeasure?: (point: [number, number, number]) => void;
 }
 
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
@@ -30,7 +32,7 @@ const DROP_MS = 650;
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
-export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace }: Props) {
+export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace, onMeasure }: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
@@ -110,6 +112,10 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
           castShadow
           onPointerDown={(e) => {
             e.stopPropagation();
+            if (tool === "measure") {
+              onMeasure?.([e.point.x, e.point.y, e.point.z]);
+              return;
+            }
             const additive = e.shiftKey || e.metaKey || e.ctrlKey;
             onSelect(object.id, additive);
             if (additive) return;
