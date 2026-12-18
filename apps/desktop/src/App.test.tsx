@@ -9,6 +9,27 @@ const { PRODUCT } = await import("./config/product");
 const { t } = await import("./i18n/pt-BR");
 
 describe("App outside the desktop shell", () => {
+  it("opens the launcher with Ctrl+K and switches the theme from it", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.keyboard("{Control>}k{/Control}");
+    const input = screen.getByPlaceholderText(t.launcher.placeholder);
+    await user.type(input, "tema escuro");
+    await user.keyboard("{Enter}");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(localStorage.getItem("brixell.theme")).toBe("dark");
+    expect(screen.queryByPlaceholderText(t.launcher.placeholder)).not.toBeInTheDocument();
+  });
+
+  it("keeps the theme choice from the settings", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: t.nav.settings }));
+    await user.click(screen.getByRole("radio", { name: new RegExp(t.theme.light) }));
+    expect(localStorage.getItem("brixell.theme")).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+
   beforeEach(() => {
     localStorage.clear();
   });
@@ -40,6 +61,7 @@ describe("App outside the desktop shell", () => {
     render(<App />);
     await user.click(screen.getByRole("button", { name: t.nav.settings }));
     expect(screen.getByRole("dialog", { name: t.appSettings.title })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: t.appSettings.sections.about }));
     expect(screen.getByText(t.about.unavailable)).toBeInTheDocument();
     expect(screen.getByText(t.updates.devOnly)).toBeInTheDocument();
     await user.keyboard("{Escape}");
