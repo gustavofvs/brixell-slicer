@@ -5,7 +5,8 @@
 //!
 //! Set `BRIXELL_PROCESS` to pick another process profile ("0.16mm Standard"),
 //! and `BRIXELL_SET="enable_support=1 support_type=tree(auto)"` to change
-//! settings for both engines.
+//! settings for both engines. `BRIXELL_PLATE=1` slices all models on one
+//! plate; `BRIXELL_PLATE=colours` gives each model its own filament slot.
 
 use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SlicerEngine};
 use brixell_engine::BrixellEngine;
@@ -24,24 +25,43 @@ fn profile(kind: &str, name: &str) -> Map<String, Value> {
     serde_json::from_str(&text).expect("profile is JSON")
 }
 
-fn job(model: &Path, work_dir: PathBuf, process: &str) -> SliceJob {
-    let objects = brixell_mesh::load(model)
-        .expect("model loads")
-        .into_iter()
+/// One plate with `models` side by side along X; with `colours`, model k
+/// prints with filament slot k + 1.
+fn job(models: &[PathBuf], work_dir: PathBuf, process: &str, colours: bool) -> SliceJob {
+    let loaded: Vec<_> = models
+        .iter()
+        .flat_map(|m| brixell_mesh::load(m).expect("model loads"))
+        .collect();
+    let widths: Vec<f32> = loaded
+        .iter()
         .map(|o| {
+            let b = o.mesh.bounds().expect("mesh has points");
+            b.max.x - b.min.x
+        })
+        .collect();
+    let gap = 10.0;
+    let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len().saturating_sub(1)) as f32;
+    let mut left = 130.0 - total / 2.0;
+    let objects: Vec<PlacedObject> = loaded
+        .into_iter()
+        .zip(&widths)
+        .enumerate()
+        .map(|(k, (o, &w))| {
             let b = o.mesh.bounds().expect("mesh has points");
             let c = b.center();
             let mut t = Transform::IDENTITY;
-            t.m[0][3] = 130.0 - c.x;
+            t.m[0][3] = left + w / 2.0 - c.x;
             t.m[1][3] = 130.0 - c.y;
             t.m[2][3] = -b.min.z;
+            left += w + gap;
             PlacedObject {
                 name: o.name,
                 mesh: o.mesh.transformed(&t),
-                filament: 1,
+                filament: if colours { (k + 1).min(4) as u8 } else { 1 },
             }
         })
         .collect();
+    let slots = usize::from(objects.iter().map(|o| o.filament).max().unwrap_or(1));
     let mut job = SliceJob {
         objects,
         machine: profile("machine", "Anycubic Kobra 4 0.4 nozzle"),
@@ -49,10 +69,7 @@ fn job(model: &Path, work_dir: PathBuf, process: &str) -> SliceJob {
             "process",
             &format!("{process} @Anycubic Kobra 4 0.4 nozzle"),
         ),
-        filaments: vec![profile(
-            "filament",
-            "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle",
-        )],
+        filaments: vec![profile("filament", "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle"); slots],
         work_dir,
     };
     // BRIXELL_SET="key=value key=value" overrides the process for both.
@@ -99,16 +116,30 @@ fn main() {
     if orca.is_none() {
         println!("(no Orca or Anycubic Slicer Next found: Brixell only)");
     }
-    for model in &args[2..] {
-        let model = &absolute(model);
-        let name = model
-            .file_stem()
-            .map_or("model".into(), |s| s.to_string_lossy().into_owned());
+    // BRIXELL_PLATE=1 puts all models on one plate; BRIXELL_PLATE=colours
+    // also gives each its own filament slot (tool changes).
+    let plate = std::env::var("BRIXELL_PLATE").ok();
+    let models: Vec<PathBuf> = args[2..].iter().map(|m| absolute(m)).collect();
+    let runs: Vec<(String, Vec<PathBuf>)> = if plate.is_some() {
+        vec![("plate".into(), models)]
+    } else {
+        models
+            .into_iter()
+            .map(|m| {
+                let name = m
+                    .file_stem()
+                    .map_or("model".into(), |s| s.to_string_lossy().into_owned());
+                (name, vec![m])
+            })
+            .collect()
+    };
+    let colours = plate.as_deref() == Some("colours");
+    for (name, models) in &runs {
         println!("== {name} ({process})");
-        let j = job(model, out.join(&name).join("brixell"), &process);
+        let j = job(models, out.join(name).join("brixell"), &process, colours);
         println!("{}", run(&BrixellEngine::new(), &j));
         if let Some(orca) = &orca {
-            let j = job(model, out.join(&name).join("orca"), &process);
+            let j = job(models, out.join(name).join("orca"), &process, colours);
             println!("{}", run(orca, &j));
         }
     }
