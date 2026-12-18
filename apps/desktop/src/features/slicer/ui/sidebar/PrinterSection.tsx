@@ -15,7 +15,7 @@ export function PrinterSection() {
   const machine = state.setup?.machine;
   if (!machine) return null;
   const list = printers.length > 0 ? printers : [machine];
-  const photo = printerPhoto(machine.name);
+  const photo = printerPhoto(machine.model);
   return (
     <Section title={t.sidebar.printer} icon={Printer}>
       <div className="flex items-center gap-2.5">

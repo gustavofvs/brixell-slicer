@@ -34,7 +34,7 @@ export function HomeScreen() {
   const { state, dispatch, actions, recent, printers } = useSlicer();
   const ready = state.setup !== null;
   const machine = state.setup?.machine;
-  const photo = printerPhoto(machine?.name);
+  const photo = printerPhoto(machine?.model);
   const hour = new Date().getHours();
   const mod = modKeyLabel();
   const toPrepare = () => dispatch({ type: "setView", view: "prepare" });
