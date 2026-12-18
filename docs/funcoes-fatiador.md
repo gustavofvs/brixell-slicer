@@ -22,7 +22,7 @@ Atualizado em 2026-12-18.
 | Tema claro e escuro | O B A | ✅ (claro, escuro ou sistema, salvo) |
 | Desfazer / refazer (Ctrl+Z / Ctrl+Y) | O B A | ✅ (100 passos; peças, ajustes e filamentos) |
 | Copiar / colar peças | O B A | ✅ |
-| Selecionar várias peças (Shift, caixa) | O B A | 🟡 (Shift/⌘ clique e ⌘A; falta a caixa) |
+| Selecionar várias peças (Shift, caixa) | O B A | ✅ (Shift/⌘ clique, ⌘A e Shift + arrastar) |
 
 ## Projeto e arquivos
 
@@ -112,7 +112,7 @@ Os que faltam entram aba por aba, cada um com o texto do que faz, quando mexer e
 | Cores por tipo de linha e por filamento | O B A | ✅ |
 | Cores por altura, largura, velocidade, ventilação, temperatura, fluxo | O B A | ⬜ |
 | Esconder/mostrar cada tipo de linha | O B A | ✅ (e cada filamento) |
-| Simular a impressão (bico andando) | O B | 🟡 (bico segue a barra; falta o botão de tocar) |
+| Simular a impressão (bico andando) | O B | ✅ (tocar/pausar com Espaço, velocidades 1× a 64×) |
 | Tempo, filamento, camadas | O B A | ✅ |
 | Custo real por peça | Brixell | ✅ |
 | Tempo por tipo de linha e por camada | O B A | ⬜ |

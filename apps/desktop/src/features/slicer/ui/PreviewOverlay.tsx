@@ -1,6 +1,7 @@
-import { ChevronDown, Eye, EyeOff, FileCode2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronDown, Eye, EyeOff, FileCode2, Pause, Play } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
+import { Hint } from "@/components/ui/tooltip";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
@@ -33,7 +34,16 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
   const layerMoves = layers[current]?.features.length ?? 0;
   const move = moves === null ? layerMoves - 1 : Math.min(moves, layerMoves - 1);
   const gcodeLine = layers[current]?.lines[Math.max(move, 0)] ?? 0;
-  usePreviewKeys({ current, total, move, layerMoves, onUpTo, onMoves });
+  const play = usePlayback({ layers, current, move, onUpTo, onMoves });
+  const userUpTo = (layer: number) => {
+    play.stop();
+    onUpTo(layer);
+  };
+  const userMoves = (m: number | null) => {
+    play.stop();
+    onMoves(m);
+  };
+  usePreviewKeys({ current, total, move, layerMoves, onUpTo: userUpTo, onMoves: userMoves, onPlay: play.toggle });
   const present = new Set<number>();
   const tools = new Set<number>();
   for (const l of layers) {
@@ -114,17 +124,38 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
       </div>
 
       <div className="glass pointer-events-auto absolute right-16 bottom-4 left-[300px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
+        <Hint label={play.playing ? t.preview.pause : t.preview.play} keys="Espaço">
+          <button
+            type="button"
+            aria-label={play.playing ? t.preview.pause : t.preview.play}
+            aria-pressed={play.playing}
+            onClick={play.toggle}
+            className="-ml-2 flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none transition-[background-color,transform] duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-90 [&_svg]:size-4"
+          >
+            {play.playing ? <Pause /> : <Play className="translate-x-px" />}
+          </button>
+        </Hint>
         <span className="shrink-0 text-xs text-muted-foreground">{t.preview.moves}</span>
         <Slider
           className="flex-1"
           min={0}
           max={Math.max(0, layerMoves - 1)}
           value={[Math.max(move, 0)]}
-          onValueChange={([v]) => onMoves(v ?? 0)}
+          onValueChange={([v]) => userMoves(v ?? 0)}
           aria-label={t.preview.moves}
           thumbLabel={`${t.preview.moves} ${t.preview.move(move + 1, layerMoves)}`}
         />
         <span className="w-20 shrink-0 text-right text-2xs tabular-nums text-muted-foreground">{t.preview.move(move + 1, layerMoves)}</span>
+        <Hint label={t.preview.speed}>
+          <button
+            type="button"
+            aria-label={`${t.preview.speed}: ${play.speed}×`}
+            onClick={play.nextSpeed}
+            className="-mr-2 h-7 w-11 shrink-0 rounded-full text-xs font-medium tabular-nums outline-none transition-colors duration-100 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {play.speed}×
+          </button>
+        </Hint>
       </div>
 
       <div className="pointer-events-auto absolute top-3 right-3 bottom-3 z-10 flex w-11 flex-col items-center gap-2">
@@ -135,7 +166,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
             min={0}
             max={Math.max(0, total - 1)}
             value={[current]}
-            onValueChange={([v]) => onUpTo(v ?? 0)}
+            onValueChange={([v]) => userUpTo(v ?? 0)}
             aria-label={t.preview.layerSlider}
             thumbLabel={`${t.preview.layerSlider} ${t.preview.layer(current + 1, total)}`}
           />
@@ -224,7 +255,82 @@ function GcodePanel({ line }: { line: number }) {
   );
 }
 
-/** ← → walk the moves of the layer, ↑ ↓ change layer (skipped while typing or on a slider). */
+/** Playback speeds, in moves per second. */
+const SPEEDS = [1, 4, 16, 64] as const;
+const BASE_MOVES_PER_SECOND = 20;
+
+/**
+ * The play button: walks the nozzle through every move, layer after layer,
+ * like watching the print. Starts over when pressed at the very end.
+ */
+function usePlayback({
+  layers,
+  current,
+  move,
+  onUpTo,
+  onMoves,
+}: {
+  layers: LayerPaths[];
+  current: number;
+  move: number;
+  onUpTo: (layer: number) => void;
+  onMoves: (moves: number | null) => void;
+}) {
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(SPEEDS[1]);
+  const latest = useRef({ layers, current, move, onUpTo, onMoves, speed });
+  useLayoutEffect(() => {
+    latest.current = { layers, current, move, onUpTo, onMoves, speed };
+  });
+
+  useEffect(() => {
+    if (!playing) return;
+    const { layers: all, current: from, move: at } = latest.current;
+    const count = (l: number) => all[l]?.features.length ?? 0;
+    let layer = from;
+    let m = Math.max(at, 0);
+    if (layer >= all.length - 1 && m >= count(layer) - 1) {
+      layer = 0;
+      m = 0;
+      latest.current.onUpTo(0);
+    }
+    let last = performance.now();
+    let carry = 0;
+    let raf = 0;
+    const tick = (now: number) => {
+      carry += ((now - last) / 1000) * BASE_MOVES_PER_SECOND * latest.current.speed;
+      last = now;
+      const steps = Math.floor(carry);
+      carry -= steps;
+      m += steps;
+      const startLayer = layer;
+      while (m >= count(layer) && layer < all.length - 1) {
+        m -= count(layer);
+        layer += 1;
+      }
+      if (layer !== startLayer) latest.current.onUpTo(layer);
+      if (m >= count(layer) - 1 && layer >= all.length - 1) {
+        latest.current.onMoves(null);
+        setPlaying(false);
+        return;
+      }
+      if (steps > 0 || layer !== startLayer) latest.current.onMoves(m);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+
+  return {
+    playing,
+    speed,
+    toggle: () => setPlaying((p) => !p),
+    stop: () => setPlaying(false),
+    nextSpeed: () => setSpeed((s) => SPEEDS[(SPEEDS.indexOf(s) + 1) % SPEEDS.length] ?? SPEEDS[0]),
+  };
+}
+
+/** ← → walk the moves of the layer, ↑ ↓ change layer, Space plays (skipped while typing or on a slider). */
 function usePreviewKeys({
   current,
   total,
@@ -232,6 +338,7 @@ function usePreviewKeys({
   layerMoves,
   onUpTo,
   onMoves,
+  onPlay,
 }: {
   current: number;
   total: number;
@@ -239,12 +346,18 @@ function usePreviewKeys({
   layerMoves: number;
   onUpTo: (layer: number) => void;
   onMoves: (moves: number | null) => void;
+  onPlay: () => void;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (el?.closest("input, textarea, select, [role=slider], [role=dialog], [role=menu], [role=listbox]")) return;
+      if (e.key === " " && !el?.closest("button, a")) {
+        e.preventDefault();
+        onPlay();
+        return;
+      }
       const step = e.shiftKey ? 10 : 1;
       if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         e.preventDefault();
@@ -258,7 +371,7 @@ function usePreviewKeys({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, total, move, layerMoves, onUpTo, onMoves]);
+  }, [current, total, move, layerMoves, onUpTo, onMoves, onPlay]);
 }
 
 /** A legend line that hides or shows its lines in the 3D view when clicked. */
