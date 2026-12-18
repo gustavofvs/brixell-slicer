@@ -75,7 +75,7 @@ export function ModelCard({
           type="button"
           onClick={onToggleBatch}
           aria-pressed={batchSelected}
-          aria-label={summary.title}
+          aria-label={`${t.toolbar.select}: ${summary.title}`}
           className={cn(
             "absolute top-2.5 left-2.5 flex size-6 items-center justify-center rounded-md border text-xs transition-[opacity,background-color,border-color] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
             batchSelected

@@ -3,6 +3,7 @@ import {
   Box,
   BoxSelect,
   Boxes,
+  Compass,
   Copy,
   Eraser,
   FileOutput,
@@ -12,6 +13,7 @@ import {
   Layers,
   Layers2,
   LayoutGrid,
+  Loader2,
   Maximize,
   Monitor,
   Moon,
@@ -38,13 +40,17 @@ import {
   Plus,
 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { t } from "@/i18n/pt-BR";
 import { modKeyLabel } from "@/lib/platform";
+import { inDesktopApp } from "@/lib/tauri";
 import { useTheme } from "@/lib/theme";
+import { hubApi } from "../../hub/api";
+import { DEFAULT_FILTERS, useHub } from "../../hub/HubContext";
+import type { CatalogSummary } from "../../hub/types";
 import { allSlices } from "../state";
 import { useSlicer } from "../SlicerContext";
 import { splitWithToast } from "./splitWithToast";
@@ -321,7 +327,7 @@ function useActions(): LauncherAction[] {
         icon,
         keys,
         keywords: ["câmera", "camera"],
-        disabled: state.view === "home",
+        disabled: state.view === "home" || state.view === "hub",
         run: () => shell.requestView(kind),
       })),
       {
@@ -330,6 +336,14 @@ function useActions(): LauncherAction[] {
         label: t.nav.home,
         icon: House,
         run: () => dispatch({ type: "setView", view: "home" }),
+      },
+      {
+        id: "go:hub",
+        group: "go",
+        label: t.nav.hub,
+        icon: Compass,
+        keywords: ["modelos", "thingiverse", "catalogo", "biblioteca"],
+        run: () => dispatch({ type: "setView", view: "hub" }),
       },
       {
         id: "go:prepare",
@@ -476,8 +490,60 @@ export function Launcher({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
 function LauncherBody({ onDone }: { onDone: () => void }) {
   const all = useActions();
+  const { dispatch } = useSlicer();
+  const { tokenStatus, library, openModel, quickImportThing } = useHub();
   const [recent] = useState(loadRecent);
   const [query, setQuery] = useState("");
+  const [remoteState, setRemoteState] = useState<{ query: string; items: CatalogSummary[]; loading: boolean }>({
+    query: "",
+    items: [],
+    loading: false,
+  });
+  const shiftHeld = useRef(false);
+  const remoteSeq = useRef(0);
+  const desktop = inDesktopApp();
+
+  const trimmed = query.trim();
+
+  useEffect(() => {
+    if (!desktop || !tokenStatus.configured || trimmed.length < 2) return;
+    const seq = ++remoteSeq.current;
+    const timer = window.setTimeout(() => {
+      setRemoteState((prev) => ({ query: trimmed, items: prev.query === trimmed ? prev.items : [], loading: true }));
+      hubApi
+        .search({ term: trimmed, page: 1, perPage: 5, filters: DEFAULT_FILTERS })
+        .then((res) => {
+          if (seq === remoteSeq.current) {
+            setRemoteState({ query: trimmed, items: res.items, loading: false });
+          }
+        })
+        .catch(() => {
+          if (seq === remoteSeq.current) {
+            setRemoteState({ query: trimmed, items: [], loading: false });
+          }
+        });
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [desktop, tokenStatus.configured, trimmed]);
+
+  const localMatches = useMemo(() => {
+    if (trimmed.length < 2) return [];
+    const words = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
+    return library.savedThings
+      .filter((s) => {
+        const hay = `${s.summary.title} ${s.summary.creator} ${s.summary.id}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      })
+      .slice(0, 4)
+      .map((s) => s.summary);
+  }, [library.savedThings, trimmed]);
+
+  const remoteMatches = useMemo(() => {
+    if (trimmed.length < 2 || remoteState.query !== trimmed) return [];
+    const localIds = new Set(localMatches.map((m) => m.id));
+    return remoteState.items.filter((m) => !localIds.has(m.id));
+  }, [trimmed, remoteState, localMatches]);
+
   const byId = new Map(all.map((a) => [a.id, a]));
   const recentActions = recent.map((id) => byId.get(id)).filter((a): a is LauncherAction => a !== undefined && !a.disabled);
   const groups = Object.keys(t.launcher.groups) as (keyof typeof t.launcher.groups)[];
@@ -489,6 +555,19 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
     window.setTimeout(a.run, 0);
   };
 
+  const selectModel = (model: CatalogSummary) => {
+    const directImport = shiftHeld.current;
+    onDone();
+    window.setTimeout(() => {
+      if (directImport) {
+        void quickImportThing(model);
+      } else {
+        dispatch({ type: "setView", view: "hub" });
+        void openModel(model.id);
+      }
+    }, 0);
+  };
+
   const item = (a: LauncherAction, prefix = "") => (
     <CommandItem key={prefix + a.id} value={prefix + a.id} keywords={[a.label, ...(a.keywords ?? [])]} disabled={a.disabled} onSelect={() => run(a)}>
       <a.icon />
@@ -497,9 +576,25 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
     </CommandItem>
   );
 
+  const modelItem = (model: CatalogSummary, prefix: string) => (
+    <CommandItem
+      key={`${prefix}:${model.id}`}
+      value={`${prefix}:${model.id}:${model.title}`}
+      keywords={[model.title, model.creator, String(model.id), trimmed]}
+      onSelect={() => selectModel(model)}
+    >
+      <Compass />
+      <span className="flex-1 truncate">{model.title}</span>
+      <span className="text-xs text-muted-foreground tabular-nums">{model.creator}</span>
+    </CommandItem>
+  );
+
   return (
     <Command
       loop
+      onKeyDown={(e) => {
+        shiftHeld.current = e.shiftKey;
+      }}
       filter={(_value, search, keywords) => {
         // Match on the visible label and keywords, not the internal id.
         const hay = (keywords ?? []).join(" ").toLowerCase();
@@ -516,6 +611,21 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
       <CommandList>
         <CommandEmpty>{t.launcher.empty}</CommandEmpty>
         {query === "" && recentActions.length > 0 && <CommandGroup heading={t.launcher.recent}>{recentActions.map((a) => item(a, "recent:"))}</CommandGroup>}
+        {localMatches.length > 0 && (
+          <CommandGroup heading={t.hub.launcherLocalGroup}>{localMatches.map((m) => modelItem(m, "local"))}</CommandGroup>
+        )}
+        {(remoteMatches.length > 0 || (remoteState.loading && remoteState.query === trimmed)) && (
+          <CommandGroup
+            heading={
+              <span className="inline-flex items-center gap-1.5">
+                {t.hub.launcherGroup}
+                {remoteState.loading && <Loader2 className="size-3 animate-spin text-primary" />}
+              </span>
+            }
+          >
+            {remoteMatches.map((m) => modelItem(m, "remote"))}
+          </CommandGroup>
+        )}
         {groups.map((g) => {
           const items = all.filter((a) => a.group === g);
           if (items.length === 0) return null;
@@ -540,6 +650,9 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
           <Kbd>esc</Kbd>
           {t.launcher.footerClose}
         </span>
+        {(localMatches.length > 0 || remoteMatches.length > 0) && (
+          <span className="ml-auto truncate text-2xs">{t.hub.launcherHint}</span>
+        )}
       </div>
     </Command>
   );
