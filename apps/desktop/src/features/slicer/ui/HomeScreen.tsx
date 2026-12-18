@@ -1,6 +1,6 @@
-import { ArrowRight, Box, ChevronRight, FilePlus2, FolderOpen, Shapes, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Box, ChevronRight, Compass, FilePlus2, FolderOpen, Shapes, X, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
-import { forwardRef } from "react";
+import { forwardRef, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -8,14 +8,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Hint } from "@/components/ui/tooltip";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { t } from "@/i18n/pt-BR";
-import { formatNumber } from "@/lib/format";
+import { formatDuration, formatGrams, formatNumber } from "@/lib/format";
 import { modKeyLabel } from "@/lib/platform";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
+import { hubApi } from "../../hub/api";
+import { HomeCatalogStrip } from "../../hub/ui/HomeCatalogStrip";
 import { useSlicer } from "../SlicerContext";
 import { PrinterArt } from "./PrinterArt";
 import { printerPhoto } from "./printerPhoto";
 import { ShapeMenu } from "./ShapeMenu";
+import { useShell } from "./ShellContext";
 
 const rise = {
   hidden: { opacity: 0, y: 8 },
@@ -32,14 +35,18 @@ const rise = {
 
 export function HomeScreen() {
   const { state, dispatch, actions, recent, printers } = useSlicer();
+  const shell = useShell();
   const ready = state.setup !== null;
   const machine = state.setup?.machine;
   const photo = printerPhoto(machine?.model);
   const hour = new Date().getHours();
   const mod = modKeyLabel();
   const toPrepare = () => dispatch({ type: "setView", view: "prepare" });
+  const toHub = () => dispatch({ type: "setView", view: "hub" });
 
   const newProject = actions.newProject;
+  const filamentsByName = new Map((state.setup?.filaments ?? []).map((f) => [f.name, f]));
+  const activeSlots = machine?.multiMaterial ? state.slots : state.slots.slice(0, 1);
 
   return (
     <ScrollArea className="h-full">
@@ -54,7 +61,7 @@ export function HomeScreen() {
             </div>
           </motion.header>
 
-          <div className="grid grid-cols-3 gap-3 max-[700px]:grid-cols-1">
+          <div className="grid grid-cols-4 gap-3 max-[860px]:grid-cols-2 max-[520px]:grid-cols-1">
             {state.objects.length > 0 ? (
               <motion.div variants={rise} initial="hidden" animate="show" custom={1}>
                 <ActionCard icon={Box} title={t.home.continue} hint={t.home.continueHint(state.objects.length)} onClick={toPrepare} primary />
@@ -84,6 +91,9 @@ export function HomeScreen() {
                 <ActionCard icon={Shapes} title={t.home.shapes} hint={t.home.shapesHint} disabled={!ready} />
               </ShapeMenu>
             </motion.div>
+            <motion.div variants={rise} initial="hidden" animate="show" custom={4}>
+              <ActionCard icon={Compass} title={t.home.exploreModels} hint={t.home.exploreModelsHint} onClick={toHub} />
+            </motion.div>
           </div>
 
           <motion.section variants={rise} initial="hidden" animate="show" custom={4} aria-labelledby="recent-title" className="flex flex-col gap-2">
@@ -105,14 +115,21 @@ export function HomeScreen() {
                       className="absolute inset-0 transition-colors duration-100 outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                       aria-label={`${t.home.reopen} ${r.name}`}
                     />
-                    <span className="pointer-events-none relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-                      <Box className="size-4.5" />
+                    <span className="pointer-events-none relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted text-muted-foreground">
+                      <RecentThumb path={r.path} name={r.name} />
                     </span>
                     <span className="pointer-events-none relative min-w-0 flex-1">
                       <span className="block truncate font-medium">{r.name}</span>
                       <span className="block truncate text-xs text-muted-foreground">{r.path}</span>
                     </span>
-                    <span className="pointer-events-none relative shrink-0 text-xs text-muted-foreground tabular-nums">{t.home.ago(new Date(r.openedAt))}</span>
+                    <span className="pointer-events-none relative shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+                      {r.lastSliceSeconds !== undefined && r.lastSliceGrams !== undefined && (
+                        <span className="mr-2 font-medium text-foreground/80">
+                          {formatDuration(r.lastSliceSeconds)} · {formatGrams(r.lastSliceGrams)} ·
+                        </span>
+                      )}
+                      {t.home.ago(new Date(r.openedAt))}
+                    </span>
                     <Hint label={t.home.forget}>
                       <Button
                         variant="ghost"
@@ -129,6 +146,10 @@ export function HomeScreen() {
               </ul>
             )}
           </motion.section>
+
+          <motion.div variants={rise} initial="hidden" animate="show" custom={5}>
+            <HomeCatalogStrip />
+          </motion.div>
         </div>
 
         <motion.aside variants={rise} initial="hidden" animate="show" custom={3} className="flex flex-col gap-3">
@@ -152,8 +173,32 @@ export function HomeScreen() {
                     value={`${formatNumber(machine.bedSize[0])} × ${formatNumber(machine.bedSize[1])} × ${formatNumber(machine.maxHeight)} mm`}
                   />
                   <Spec label="Bico" value={`${formatNumber(machine.nozzleDiameter, 1)} mm`} />
-                  {machine.multiMaterial && <Spec label="Filamentos" value="ACE, 4 cores" />}
+                  {state.process && <Spec label={t.home.qualityPreset} value={state.process.replace(/ @.*$/, "")} />}
                 </dl>
+                <div className="mt-2.5 flex flex-col gap-1.5">
+                  <span className="text-xs text-muted-foreground">{t.home.filaments}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeSlots.map((slot, i) => {
+                      const info = filamentsByName.get(slot.filament);
+                      const cleanName = slot.filament.replace(/ @.*$/, "");
+                      const shortMat = info?.material ?? cleanName;
+                      return (
+                        <Hint key={i} label={t.home.editFilamentHint(i + 1, cleanName)}>
+                          <button
+                            type="button"
+                            onClick={() => shell.openProfiles({ kind: "filament", name: slot.filament, slot: i })}
+                            aria-label={t.home.editFilamentHint(i + 1, cleanName)}
+                            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 text-xs transition-colors hover:border-border-strong hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            <span className="size-2.5 shrink-0 rounded-full ring-1 ring-border-strong" style={{ background: slot.color }} />
+                            <span className="font-medium tabular-nums">{i + 1}</span>
+                            <span className="max-w-20 truncate text-muted-foreground">{shortMat}</span>
+                          </button>
+                        </Hint>
+                      );
+                    })}
+                  </div>
+                </div>
                 <div className="mt-3 flex flex-col gap-1.5">
                   <span id="change-printer" className="text-xs text-muted-foreground">
                     {t.home.changePrinter}
@@ -189,6 +234,26 @@ export function HomeScreen() {
       </div>
     </ScrollArea>
   );
+}
+
+function RecentThumb({ path, name }: { path: string; name: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!inDesktopApp() || !path.toLowerCase().endsWith(".3mf")) return;
+    let live = true;
+    void hubApi.recentThumbnailUrl(path).then((url) => {
+      if (live) setSrc(url);
+    });
+    return () => {
+      live = false;
+    };
+  }, [path]);
+
+  if (src) {
+    return <img src={src} alt={name} draggable={false} className="size-full object-cover" />;
+  }
+  return <Box className="size-4.5" />;
 }
 
 function Spec({ label, value }: { label: string; value: string }) {
