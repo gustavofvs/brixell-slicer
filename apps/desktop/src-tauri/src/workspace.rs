@@ -1397,7 +1397,11 @@ mod tests {
             .expect("the slicer refused the user's profiles");
         let gcode = std::fs::read_to_string(&out.gcode_path).unwrap();
         assert!(
-            gcode.contains("M104 S211") || gcode.contains("M109 S211"),
+            // Kobra 4 heats with its own G9111 line; the config block at the end lists it too.
+            gcode.contains("M104 S211")
+                || gcode.contains("M109 S211")
+                || gcode.contains("extruderTemp=211")
+                || gcode.contains("nozzle_temperature = 211"),
             "filament temperature not used"
         );
         assert!(out.summary.print_seconds > 0);

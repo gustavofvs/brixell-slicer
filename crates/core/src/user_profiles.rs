@@ -227,7 +227,25 @@ pub fn apply_fields(
         let text = check(f, v)?;
         match f.id {
             BED_WIDTH | BED_DEPTH => set_bed(values, f.id == BED_WIDTH, &text)?,
-            key => set_keeping_shape(values, key, text),
+            key => {
+                // Anycubic profiles keep one copy per nozzle kind (`_BRASS`, `_HS`)
+                // and the slicer reads those: the user's value goes in all of them.
+                let variants: Vec<String> = values
+                    .keys()
+                    .filter(|k| {
+                        k.strip_prefix(key)
+                            .and_then(|rest| rest.strip_prefix('_'))
+                            .is_some_and(|tag| {
+                                !tag.is_empty() && tag.chars().all(|c| c.is_ascii_uppercase())
+                            })
+                    })
+                    .cloned()
+                    .collect();
+                for v in variants {
+                    set_keeping_shape(values, &v, text.clone());
+                }
+                set_keeping_shape(values, key, text)
+            }
         }
     }
     Ok(())
@@ -422,6 +440,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(values["nozzle_temperature"], json!(["212"]));
+        // Every nozzle kind's copy follows, the first-layer one is left alone.
+        for key in ["nozzle_temperature_BRASS", "nozzle_temperature_HS"] {
+            if values.contains_key(key) {
+                assert_eq!(values[key], json!(["212"]), "{key}");
+            }
+        }
+        assert_ne!(values["nozzle_temperature_initial_layer"], json!(["212"]));
         assert_eq!(values["filament_flow_ratio"], json!(["0.95"]));
     }
 
