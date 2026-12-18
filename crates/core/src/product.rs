@@ -17,7 +17,11 @@ mod tests {
     #[test]
     fn identifier_is_reverse_dns() {
         assert_eq!(IDENTIFIER.split('.').count(), 3);
-        assert!(IDENTIFIER.chars().all(|c| c.is_ascii_lowercase() || c == '.'));
+        assert!(
+            IDENTIFIER
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c == '.')
+        );
     }
 
     #[test]

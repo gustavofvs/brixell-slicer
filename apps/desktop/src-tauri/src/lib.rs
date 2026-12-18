@@ -47,4 +47,18 @@ mod tests {
         assert_eq!(info.os, std::env::consts::OS);
         assert!(!info.version.is_empty());
     }
+
+    /// `tauri.conf.json` has to repeat the name (the OS reads it at bundle time),
+    /// so this keeps it in step with `brixell_core::product`.
+    #[test]
+    fn tauri_config_matches_product_identity() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("valid tauri.conf.json");
+        assert_eq!(conf["productName"], brixell_core::product::NAME);
+        assert_eq!(conf["identifier"], brixell_core::product::IDENTIFIER);
+        assert_eq!(
+            conf["app"]["windows"][0]["title"],
+            brixell_core::product::NAME
+        );
+    }
 }
