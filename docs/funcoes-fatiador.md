@@ -31,7 +31,7 @@ Atualizado em 2026-12-18.
 | Abrir STL e 3MF | O B A | ✅ |
 | Abrir OBJ, STEP, AMF, SVG | O B A | ⬜ |
 | Arrastar e soltar arquivos | O B A | ✅ |
-| Salvar / abrir projeto `.3mf` com placas e ajustes | O B A | ⬜ |
+| Salvar / abrir projeto `.3mf` com placas e ajustes | O B A | ✅ (⌘S; abre no Orca também; uma placa por enquanto) |
 | Exportar G-code | O B A | ✅ |
 | Exportar placa como STL / 3MF | O B A | ⬜ |
 | Exportar G-code de todas as placas | O B A | ⬜ |

@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Box, BoxSelect, Boxes, Copy, Eraser, FilePlus2, FolderOpen, House, Layers, Layers2, LayoutGrid, Maximize, Monitor, Moon, MousePointer2, Move, Printer, Redo2, Rotate3d, Scaling, Settings, Square, SquareArrowDown, Sun, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, Box, BoxSelect, Boxes, Copy, Eraser, FilePlus2, FolderOpen, House, Layers, Layers2, LayoutGrid, Maximize, Monitor, Moon, MousePointer2, Move, Printer, Redo2, Rotate3d, Save, SaveAll, Scaling, Settings, Square, SquareArrowDown, Sun, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useMemo, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -8,6 +8,7 @@ import { t } from "@/i18n/pt-BR";
 import { modKeyLabel } from "@/lib/platform";
 import { useTheme } from "@/lib/theme";
 import { useSlicer } from "../SlicerContext";
+import { saveWithToast } from "./saveWithToast";
 import { PRIMITIVES } from "../types";
 import { useShell } from "./ShellContext";
 
@@ -67,6 +68,26 @@ function useActions(): LauncherAction[] {
         keywords: ["stl", "3mf", "importar"],
         disabled: !ready,
         run: () => void actions.openFiles().then(toPrepare),
+      },
+      {
+        id: "saveProject",
+        group: "file",
+        label: t.launcher.saveProject,
+        icon: Save,
+        keys: `${mod}S`,
+        keywords: ["3mf", "guardar", "projeto"],
+        disabled: !has,
+        run: () => void saveWithToast(actions.saveProject),
+      },
+      {
+        id: "saveProjectAs",
+        group: "file",
+        label: t.launcher.saveProjectAs,
+        icon: SaveAll,
+        keys: `${mod}⇧S`,
+        keywords: ["3mf", "guardar", "copia"],
+        disabled: !has,
+        run: () => void saveWithToast(() => actions.saveProject(true)),
       },
       {
         id: "new",

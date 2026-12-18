@@ -125,6 +125,7 @@ export type Action =
       type: "placeMany";
       places: { id: number; placement: Placement; footprint: Footprint }[];
     }
+  | { type: "projectLoaded"; objects: PlateObject[]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[] }
   | { type: "undo" }
   | { type: "redo" };
 
@@ -156,6 +157,7 @@ function undoKey(action: Action): string | null {
     case "objectsAdded":
     case "remove":
     case "removeMany":
+    case "projectLoaded":
     case "placeMany":
     case "setProcess":
     case "setOverrides":
@@ -352,6 +354,19 @@ function apply(state: SlicerState, action: Action): SlicerState {
         slice: stale(state),
       };
     }
+    case "projectLoaded":
+      // Opening a project replaces the plate and the print settings (undo brings the old ones back).
+      return {
+        ...state,
+        objects: action.objects,
+        selectedId: null,
+        selection: [],
+        process: action.process || state.process,
+        overrides: action.overrides,
+        slots: state.slots.map((s, i) => action.slots[i] ?? s),
+        slice: { status: "idle" },
+        view: "prepare",
+      };
     case "undo":
     case "redo":
       return state;

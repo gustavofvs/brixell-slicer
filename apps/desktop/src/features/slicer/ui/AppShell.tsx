@@ -3,6 +3,7 @@ import { FileDown } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { saveWithToast } from "./saveWithToast";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
@@ -94,6 +95,11 @@ export function AppShell() {
         return;
       }
       if (typing) return;
+      if (mod && key === "s") {
+        e.preventDefault();
+        if (state.objects.length > 0) void saveWithToast(() => actions.saveProject(e.shiftKey));
+        return;
+      }
       if (mod && key === "o") {
         e.preventDefault();
         void actions.openFiles();
@@ -137,7 +143,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.view, state.selection, actions, dispatch]);
+  }, [state.view, state.selection, state.objects.length, actions, dispatch]);
 
   return (
     <ShellContext.Provider value={shell}>

@@ -183,5 +183,15 @@ export interface LayerPaths {
   lines: Uint32Array;
 }
 
+/** Brixell settings saved inside a project 3MF (Metadata/brixell_project.json, under "app"). */
+export interface ProjectFile {
+  printer: string;
+  process: string;
+  overrides: Record<string, SettingValue>;
+  slots: { filament: string; color: string }[];
+  /** Same order as the parts in the file. */
+  objects: { filament: number; placement: import("./geometry").Placement }[];
+}
+
 export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus"] as const;
 export type PrimitiveKind = (typeof PRIMITIVES)[number];

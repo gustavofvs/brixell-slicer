@@ -189,3 +189,17 @@ describe("selecting several parts", () => {
     expect(s.selection).toEqual([1, 2]);
   });
 });
+
+describe("opening a project", () => {
+  it("replaces the plate and settings, and undo brings the old plate back", () => {
+    let s = reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1)] });
+    s = reducer(s, { type: "projectLoaded", objects: [obj(7, 2)], process: "0.12", overrides: { wall_loops: 4 }, slots: [{ filament: "PETG", color: "#000000" }] });
+    expect(s.objects.map((o) => o.id)).toEqual([7]);
+    expect(s.process).toBe("0.12");
+    expect(s.slots[0]).toEqual({ filament: "PETG", color: "#000000" });
+    expect(s.slots).toHaveLength(4);
+    s = reducer(s, { type: "undo" });
+    expect(s.objects.map((o) => o.id)).toEqual([1]);
+    expect(s.overrides).toEqual({});
+  });
+});

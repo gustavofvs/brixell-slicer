@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AppError, LayerPaths, MachineInfo, ModelInfo, PrimitiveKind, OpenResult, PrinterSetup, SlicerInstall, SliceRequest, SliceResult } from "./types";
+import type { AppError, LayerPaths, MachineInfo, ModelInfo, PrimitiveKind, OpenResult, PrinterSetup, ProjectFile, SlicerInstall, SliceRequest, SliceResult } from "./types";
 
 export const api = {
   printerSetup: (machine?: string) => invoke<PrinterSetup>("get_printer_setup", { machine }),
@@ -10,6 +10,9 @@ export const api = {
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
   saveGcode: (dest: string) => invoke<void>("save_gcode", { dest }),
+  saveProject: (path: string, objects: { id: number; matrix: number[] }[], app: ProjectFile) => invoke<void>("save_project", { path, objects, app }),
+  /** null when the 3MF has no Brixell settings (open it as models instead). */
+  openProject: (path: string) => invoke<{ app: ProjectFile; models: ModelInfo[] } | null>("open_project", { path }),
   findSlicers: (customPath?: string | null) => invoke<SlicerInstall[]>("find_slicers", { customPath }),
   slice: (request: SliceRequest, slicerPath?: string | null) => invoke<SliceResult>("slice", { args: { request, slicerPath } }),
   cancelSlice: () => invoke<void>("cancel_slice"),

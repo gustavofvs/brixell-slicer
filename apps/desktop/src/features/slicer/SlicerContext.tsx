@@ -6,7 +6,7 @@ import { api, asAppError } from "./api";
 import { arrange, findFreeSpot, footprint, layOnFace, orientMatrix, placementMatrix, type Placement } from "./geometry";
 import { meshCache } from "./meshCache";
 import { changedOverrides, DEFAULT_COST, idsInHistory, initialState, reducer, usedSlotCount, type Action, type PlateObject, type SlicerState } from "./state";
-import type { AppError, CostInputs, MachineInfo, ModelInfo, PrimitiveKind, PrinterSetup } from "./types";
+import type { AppError, CostInputs, MachineInfo, ModelInfo, PrimitiveKind, PrinterSetup, ProjectFile } from "./types";
 import type { Vector3 } from "three";
 
 const COST_KEY = "brixell.cost";
@@ -53,6 +53,8 @@ export interface Actions {
   /** Copies every selected part (or the given ones). */
   duplicateMany: (ids?: number[]) => Promise<void>;
   removeSelected: () => void;
+  /** Saves the plate and settings as a .3mf project; asks where when `as` or never saved. */
+  saveProject: (as?: boolean) => Promise<boolean>;
 }
 
 interface ContextValue {
@@ -145,6 +147,63 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
   }, []);
 
+  const [projectPath, setProjectPath] = useState<string | null>(null);
+  // choosePrinter is defined further down; loading a project reaches it through this.
+  const choosePrinterRef = useRef<(name: string) => Promise<void>>(async () => {});
+
+  const loadProject = useCallback(
+    async (path: string, app: ProjectFile, models: ModelInfo[]) => {
+      if (app.printer && app.printer !== stateRef.current.setup?.machine.name) await choosePrinterRef.current(app.printer);
+      const objects: PlateObject[] = [];
+      for (const [i, model] of models.entries()) {
+        const saved = app.objects[i];
+        const mesh = await api.mesh(model.id);
+        meshCache.set(model.id, mesh);
+        const placement: Placement = saved?.placement ?? { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
+        objects.push({
+          ...model,
+          filament: saved?.filament ?? 1,
+          placement,
+          footprint: footprint(mesh.positions, orientMatrix(model.report, placement)),
+          addedAt: performance.now(),
+        });
+      }
+      dispatch({ type: "projectLoaded", objects, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [] });
+      setProjectPath(path);
+      setRecent(rememberFiles([path]));
+    },
+    [],
+  );
+
+  const saveProject = useCallback(
+    async (as = false) => {
+      const s = stateRef.current;
+      if (!s.setup || s.objects.length === 0) return false;
+      let path = as ? null : projectPath;
+      if (!path) {
+        const first = s.objects[0]?.name.replace(/\.(stl|3mf)$/i, "") ?? "projeto";
+        path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: "Projeto Brixell (3MF)", extensions: ["3mf"] }] });
+        if (!path) return false;
+      }
+      const app: ProjectFile = {
+        printer: s.setup.machine.name,
+        process: s.process,
+        overrides: s.overrides,
+        slots: s.slots,
+        objects: s.objects.map((o) => ({ filament: o.filament, placement: o.placement })),
+      };
+      const objects = s.objects.map((o) => ({
+        id: o.id,
+        matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
+      }));
+      await api.saveProject(path, objects, app);
+      setProjectPath(path);
+      setRecent(rememberFiles([path]));
+      return true;
+    },
+    [projectPath],
+  );
+
   const openFiles = useCallback(
     async (paths?: string[]) => {
       let files = paths;
@@ -153,6 +212,23 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         if (!picked) return;
         files = Array.isArray(picked) ? picked : [picked];
       }
+      // Brixell projects open with their plate and settings; other 3MFs as plain parts.
+      const rest: string[] = [];
+      for (const path of files) {
+        if (!/\.3mf$/i.test(path)) {
+          rest.push(path);
+          continue;
+        }
+        try {
+          const project = await api.openProject(path);
+          if (project) await loadProject(path, project.app, project.models);
+          else rest.push(path);
+        } catch (err) {
+          setOpenErrors([{ path, error: asAppError(err) }]);
+        }
+      }
+      if (rest.length === 0) return;
+      files = rest;
       try {
         const result = await api.openModels(files);
         setOpenErrors(result.errors);
@@ -164,7 +240,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
       }
     },
-    [addModels],
+    [addModels, loadProject],
   );
 
   const addPrimitive = useCallback(
@@ -308,6 +384,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       setSetupError(asAppError(err));
     }
   }, []);
+  useEffect(() => {
+    choosePrinterRef.current = choosePrinter;
+  }, [choosePrinter]);
 
   const forgetRecent = useCallback((path: string) => setRecent(forgetFile(path)), []);
 
@@ -331,6 +410,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       redo,
       duplicateMany,
       removeSelected,
+      saveProject,
     }),
     [
       openFiles,
@@ -351,6 +431,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       redo,
       duplicateMany,
       removeSelected,
+      saveProject,
     ],
   );
 
