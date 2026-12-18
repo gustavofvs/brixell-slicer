@@ -1,0 +1,111 @@
+//! Loads 3D models (STL and 3MF) into indexed triangle meshes, measures them
+//! and checks them for problems that would break slicing.
+//!
+//! Everything here is plain Rust with no GPU or UI dependency, so the slicer,
+//! the desktop app and the MCP server share the same code.
+
+mod geometry;
+mod mesh;
+mod stl;
+mod threemf;
+
+use std::path::Path;
+
+pub use geometry::{Aabb, Transform, Vec3};
+pub use mesh::{Mesh, MeshReport};
+
+/// A model object read from a file. A 3MF can hold several; an STL holds one.
+#[derive(Debug, Clone)]
+pub struct LoadedObject {
+    /// Name from the file, or the file name when the format has none.
+    pub name: String,
+    /// Triangles in millimetres, with any transform from the file already applied.
+    pub mesh: Mesh,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    #[error("could not read the file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("unsupported file type: {0}")]
+    UnsupportedFormat(String),
+    #[error("invalid STL: {0}")]
+    Stl(String),
+    #[error("invalid 3MF: {0}")]
+    ThreeMf(String),
+    #[error("the file has no triangles")]
+    Empty,
+}
+
+/// Supported file extensions, lower case, without the dot.
+pub const SUPPORTED_EXTENSIONS: &[&str] = &["stl", "3mf"];
+
+/// Reads a model file, choosing the format by its extension.
+pub fn load(path: &Path) -> Result<Vec<LoadedObject>, LoadError> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let fallback_name = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("model")
+        .to_owned();
+
+    let objects = match ext.as_str() {
+        "stl" => {
+            let bytes = std::fs::read(path)?;
+            vec![LoadedObject {
+                name: fallback_name,
+                mesh: stl::parse(&bytes)?,
+            }]
+        }
+        "3mf" => {
+            let file = std::fs::File::open(path)?;
+            threemf::parse(file, &fallback_name)?
+        }
+        other => return Err(LoadError::UnsupportedFormat(other.to_owned())),
+    };
+
+    if objects.iter().all(|o| o.mesh.triangle_count() == 0) {
+        return Err(LoadError::Empty);
+    }
+    Ok(objects)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_stl_by_extension_and_names_it_after_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Suporte Celular.STL");
+        let mut bytes = vec![0u8; 80];
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&[0u8; 12]);
+        for f in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            bytes.extend_from_slice(&f.to_le_bytes());
+        }
+        bytes.extend_from_slice(&[0u8; 2]);
+        std::fs::write(&path, bytes).unwrap();
+
+        let objs = load(&path).unwrap();
+        assert_eq!(objs.len(), 1);
+        assert_eq!(objs[0].name, "Suporte Celular");
+        assert_eq!(objs[0].mesh.triangle_count(), 1);
+    }
+
+    #[test]
+    fn rejects_unknown_extensions_and_empty_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let obj = dir.path().join("a.obj");
+        std::fs::write(&obj, b"v 0 0 0").unwrap();
+        assert!(matches!(load(&obj), Err(LoadError::UnsupportedFormat(_))));
+
+        let empty = dir.path().join("vazio.stl");
+        std::fs::write(&empty, b"solid x\nendsolid x\n").unwrap();
+        assert!(matches!(load(&empty), Err(LoadError::Empty)));
+    }
+}
