@@ -70,6 +70,7 @@ A web fica "limitada" por design: o que pesa (fatiamento, IA, controle direto da
 
 ### 4.1 Fatiador
 
+- **Todas as funções do Orca, do Bambu Studio e do Anycubic Slicer Next**, nos mesmos lugares (abas e atalhos do Orca), com visual e animações próprios. A lista completa, com o que já está pronto, fica em [funcoes-fatiador.md](funcoes-fatiador.md).
 - **Motor próprio em Rust ("motor Brixell"), extremamente rápido e leve em qualquer PC.** É a meta final do fatiador (decisão D9).
   - Rápido: cada camada é fatiada em paralelo em todos os núcleos (rayon), geometria em Rust puro, sem cópias desnecessárias, com cache por hash (mesma peça + mesmo perfil = resultado instantâneo).
   - Leve: um executável só, dentro do app, sem instalar nada à parte; roda bem em notebook simples. Pré-visualização do G-code na GPU, só das camadas visíveis.
