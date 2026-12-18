@@ -144,13 +144,16 @@ impl BrixellEngine {
         // 4. Moves, time and text.
         let mut starts = Vec::with_capacity(paths.len());
         let mut at = (cfg.bed_min.0, cfg.bed_min.1);
-        for lp in &paths {
+        // Every layer but the first starts retracted when the layer change
+        // retracts (the layer before ends with it).
+        let ends_retracted = cfg.retract_on_layer_change && cfg.retract_length > 0.0;
+        for (i, lp) in paths.iter().enumerate() {
             starts.push(gcode::Start {
                 x: at.0,
                 y: at.1,
-                retracted: false,
+                retracted: i > 0 && ends_retracted,
             });
-            at = gcode::end_point(lp, at);
+            at = gcode::end_point(&cfg, lp, at);
         }
         let moves: Vec<gcode::LayerMoves> = paths
             .par_iter()
@@ -454,7 +457,8 @@ fn write_gcode(
     }
     // Lift away from the print before the printer's end code.
     let lift = (max_z + 2.0).min(cfg.max_height);
-    if cfg.retract_length > 0.0 {
+    // The last layer already retracted if layer changes retract.
+    if cfg.retract_length > 0.0 && !cfg.retract_on_layer_change {
         let _ = writeln!(
             out,
             "G1 E-{} F{}",

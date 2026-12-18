@@ -111,6 +111,14 @@ pub struct Config {
     pub retract_min_travel: f64,
     pub retract_on_layer_change: bool,
     pub z_hop: f64,
+    /// Slope of the lift when hopping (degrees); 0 lifts straight up.
+    pub travel_slope: f64,
+    /// Wipe: retract while moving back over the line just printed.
+    pub wipe: bool,
+    pub wipe_distance: f64,
+    pub wipe_speed: f64,
+    /// Share of the retraction done before the wipe starts (0–1).
+    pub retract_before_wipe: f64,
     pub z_speed: f64,
     // Filament
     pub filament_diameter: f64,
@@ -399,6 +407,26 @@ impl Config {
             z_hop: filament_override(filament, "filament_z_hop")
                 .unwrap_or_else(|| number(&job.machine, "z_hop").unwrap_or(0.0))
                 .max(0.0),
+            travel_slope: {
+                let slope = l
+                    .str("z_hop_types")
+                    .is_some_and(|t| t.contains("Slope") || t.contains("Spiral"));
+                if slope {
+                    l.num("travel_slope", 3.0).clamp(0.0, 90.0)
+                } else {
+                    0.0
+                }
+            },
+            wipe: filament_override(filament, "filament_wipe")
+                .map_or_else(|| l.flag("wipe", false), |v| v > 0.5),
+            wipe_distance: filament_override(filament, "filament_wipe_distance")
+                .unwrap_or_else(|| number(&job.machine, "wipe_distance").unwrap_or(1.0))
+                .max(0.0),
+            wipe_speed: l.num_or_percent("wipe_speed", travel_speed, 80.0).max(1.0),
+            retract_before_wipe: filament_override(filament, "filament_retract_before_wipe")
+                .unwrap_or_else(|| number(&job.machine, "retract_before_wipe").unwrap_or(0.0))
+                .clamp(0.0, 100.0)
+                / 100.0,
             z_speed: {
                 let z = l.num("travel_speed_z", 0.0);
                 let max_z = l.num("machine_max_speed_z", 12.0);

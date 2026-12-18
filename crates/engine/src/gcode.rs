@@ -3,7 +3,7 @@
 //! the G-code text.
 
 use crate::config::Config;
-use crate::geom::{Point, to_mm};
+use crate::geom::to_mm;
 use crate::toolpath::{LayerPaths, Path, Role};
 use std::fmt::Write as _;
 
@@ -13,6 +13,8 @@ pub enum Kind {
     Extrude(Role),
     Retract,
     Unretract,
+    /// Moving back over the last line while retracting.
+    Wipe,
     /// Z move: layer change or the hop over the part.
     Z,
     /// From here on the moves print this object (Klipper exclude object).
@@ -147,6 +149,7 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
     push_z(&mut moves, x, y, z);
 
     let mut object: Option<usize> = None;
+    let mut last: Option<&Path> = None;
     for path in &lp.paths {
         let Some(&p0) = path.points.first() else {
             continue;
@@ -168,19 +171,27 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
         if dist > 1e-6 {
             let retract = !path.travel_inside && dist >= cfg.retract_min_travel;
             if retract && !retracted && cfg.retract_length > 0.0 {
-                moves.push(Move {
-                    kind: Kind::Retract,
-                    x,
-                    y,
-                    z,
-                    e: -cfg.retract_length,
-                    speed: cfg.retract_speed,
-                    accel: travel_accel,
-                });
+                (x, y) = retract_with_wipe(cfg, &mut moves, last, (x, y, z), travel_accel);
                 retracted = true;
             }
             let hop = retracted && cfg.z_hop > 0.0;
-            if hop {
+            if hop && cfg.travel_slope > 0.0 {
+                // Rise along the first part of the travel instead of
+                // straight up; a short travel rises over its whole length.
+                let rise = cfg.z_hop / cfg.travel_slope.to_radians().tan();
+                if rise < dist {
+                    let t = rise / dist;
+                    moves.push(Move {
+                        kind: Kind::Travel,
+                        x: x + (sx - x) * t,
+                        y: y + (sy - y) * t,
+                        z: z + cfg.z_hop,
+                        e: 0.0,
+                        speed: travel_speed,
+                        accel: travel_accel,
+                    });
+                }
+            } else if hop {
                 push_z(&mut moves, x, y, z + cfg.z_hop);
             }
             moves.push(Move {
@@ -243,6 +254,11 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
             });
             (x, y) = (nx, ny);
         }
+        last = Some(path);
+    }
+    // Leave the layer retracted (and wiped), ready for the next one.
+    if cfg.retract_on_layer_change && !retracted && cfg.retract_length > 0.0 {
+        retract_with_wipe(cfg, &mut moves, last, (x, y, z), travel_accel);
     }
 
     let mut layer = LayerMoves {
@@ -257,6 +273,89 @@ pub fn layer_moves(cfg: &Config, lp: &LayerPaths, start: Start) -> LayerMoves {
     layer.seconds = estimate(cfg, &layer.moves, start.x, start.y);
     cool(cfg, &mut layer, start);
     layer
+}
+
+/// Where a wipe goes: back along the end of `path` for `wipe_distance`.
+/// Each point comes with the length of the step that reaches it.
+fn wipe_trail(cfg: &Config, path: Option<&Path>) -> Vec<(f64, f64, f64)> {
+    let Some(path) = path.filter(|_| cfg.wipe && cfg.wipe_distance > 0.0) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut left = cfg.wipe_distance;
+    let pts = &path.points;
+    let Some(&end) = pts.last() else {
+        return out;
+    };
+    let (mut x, mut y) = (to_mm(end.x), to_mm(end.y));
+    for p in pts.iter().rev().skip(1) {
+        let (nx, ny) = (to_mm(p.x), to_mm(p.y));
+        let len = (nx - x).hypot(ny - y);
+        if len < 1e-6 {
+            continue;
+        }
+        if len >= left {
+            let t = left / len;
+            out.push((x + (nx - x) * t, y + (ny - y) * t, left));
+            break;
+        }
+        out.push((nx, ny, len));
+        left -= len;
+        (x, y) = (nx, ny);
+    }
+    out
+}
+
+/// Retracts at `(x, y, z)`, wiping back over `last` when wipe is on, and
+/// returns where the head ends up.
+fn retract_with_wipe(
+    cfg: &Config,
+    moves: &mut Vec<Move>,
+    last: Option<&Path>,
+    (x, y, z): (f64, f64, f64),
+    accel: f64,
+) -> (f64, f64) {
+    let trail = wipe_trail(cfg, last);
+    let total = cfg.retract_length;
+    let before = if trail.is_empty() {
+        total
+    } else {
+        total * cfg.retract_before_wipe
+    };
+    let retract = |moves: &mut Vec<Move>, x: f64, y: f64, e: f64| {
+        moves.push(Move {
+            kind: Kind::Retract,
+            x,
+            y,
+            z,
+            e: -e,
+            speed: cfg.retract_speed,
+            accel,
+        });
+    };
+    if before > 1e-6 {
+        retract(moves, x, y, before);
+    }
+    let mut done = before;
+    let (mut hx, mut hy) = (x, y);
+    for &(wx, wy, len) in &trail {
+        let e = (total - before) * len / cfg.wipe_distance;
+        done += e;
+        moves.push(Move {
+            kind: Kind::Wipe,
+            x: wx,
+            y: wy,
+            z,
+            e: -e,
+            speed: cfg.wipe_speed,
+            accel,
+        });
+        (hx, hy) = (wx, wy);
+    }
+    if total - done > 1e-6 {
+        retract(moves, hx, hy, total - done);
+    }
+    (hx, hy)
 }
 
 /// Slows a quick layer so it has time to cool, and picks the fan speed.
@@ -293,7 +392,7 @@ fn extrude_seconds(moves: &[Move], x0: f64, y0: f64) -> f64 {
     let (mut x, mut y) = (x0, y0);
     let mut t = 0.0;
     for m in moves {
-        if matches!(m.kind, Kind::Travel | Kind::Extrude(_)) {
+        if matches!(m.kind, Kind::Travel | Kind::Extrude(_) | Kind::Wipe) {
             if matches!(m.kind, Kind::Extrude(_)) {
                 t += (m.x - x).hypot(m.y - y) / m.speed.max(1e-9);
             }
@@ -315,7 +414,7 @@ pub fn estimate(cfg: &Config, moves: &[Move], x0: f64, y0: f64) -> f64 {
     };
     for m in moves {
         match m.kind {
-            Kind::Travel | Kind::Extrude(_) => {
+            Kind::Travel | Kind::Extrude(_) | Kind::Wipe => {
                 let (dx, dy) = (m.x - x, m.y - y);
                 let len = dx.hypot(dy);
                 if len > 1e-9 {
@@ -401,12 +500,20 @@ fn trapezoid(len: f64, vi: f64, vf: f64, vmax: f64, a: f64) -> f64 {
 }
 
 /// Last point of a layer's paths, where the next layer starts.
-pub fn end_point(lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f64) {
-    lp.paths
-        .iter()
-        .rev()
-        .find_map(|p| p.points.last())
-        .map_or(fallback, |p: &Point| (to_mm(p.x), to_mm(p.y)))
+pub fn end_point(cfg: &Config, lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f64) {
+    let last = lp.paths.iter().rev().find(|p| !p.points.is_empty());
+    let Some(path) = last else {
+        return fallback;
+    };
+    // The layer ends with a wipe when it retracts for the layer change.
+    if cfg.retract_on_layer_change
+        && cfg.retract_length > 0.0
+        && let Some(&(x, y, _)) = wipe_trail(cfg, Some(path)).last()
+    {
+        return (x, y);
+    }
+    let p = path.points[path.points.len() - 1];
+    (to_mm(p.x), to_mm(p.y))
 }
 
 /// Writes the moves of one layer. `before` and `after` are the printer's
@@ -432,10 +539,16 @@ pub fn write_layer(
     let mut feed = -1.0f64;
     let mut accel = -1.0f64;
     let mut z_written = false;
+    let mut wiping = false;
+    let mut z_now = f64::NAN;
     for m in &layer.moves {
         if (m.accel - accel).abs() > 0.5 && !matches!(m.kind, Kind::Z | Kind::Object(_)) {
             accel = m.accel;
             let _ = writeln!(out, "M204 S{}", accel.round());
+        }
+        if wiping && m.kind != Kind::Wipe {
+            wiping = false;
+            out.push_str(";WIPE_END\n");
         }
         let f = (m.speed * 60.0).round();
         let feed_part = |out: &mut String, feed: &mut f64| {
@@ -446,6 +559,7 @@ pub fn write_layer(
         };
         match m.kind {
             Kind::Z => {
+                z_now = m.z;
                 let _ = write!(out, "G1 Z{}", trim(m.z, 3));
                 feed_part(out, &mut feed);
                 out.push('\n');
@@ -480,8 +594,21 @@ pub fn write_layer(
                 feed_part(out, &mut feed);
                 out.push('\n');
             }
+            Kind::Wipe => {
+                if !wiping {
+                    wiping = true;
+                    out.push_str(";WIPE_START\n");
+                }
+                let _ = write!(out, "G1 X{:.3} Y{:.3} E{:.5}", m.x, m.y, m.e);
+                feed_part(out, &mut feed);
+                out.push('\n');
+            }
             Kind::Travel => {
                 let _ = write!(out, "G1 X{:.3} Y{:.3}", m.x, m.y);
+                if (m.z - z_now).abs() > 1e-6 {
+                    z_now = m.z;
+                    let _ = write!(out, " Z{}", trim(m.z, 3));
+                }
                 feed_part(out, &mut feed);
                 out.push('\n');
             }
@@ -509,6 +636,9 @@ pub fn write_layer(
                 out.push('\n');
             }
         }
+    }
+    if wiping {
+        out.push_str(";WIPE_END\n");
     }
     if let Some(prev) = label {
         let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
