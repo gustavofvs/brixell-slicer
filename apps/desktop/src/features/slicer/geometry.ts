@@ -90,6 +90,22 @@ export function checkFit(placement: Placement, fp: Footprint, bed: [number, numb
   return null;
 }
 
+/**
+ * The parts that can be printed: inside the plate and not taller than the
+ * printer. A part left off the plate (or poking out) is simply not sliced,
+ * so a plate can be used as a shelf for parts waiting their turn.
+ */
+export function partsOnPlate<T extends { placement: Placement; footprint: Footprint }>(
+  parts: T[],
+  bed: [number, number],
+  maxHeight: number,
+): { inside: T[]; outside: T[] } {
+  const inside: T[] = [];
+  const outside: T[] = [];
+  for (const p of parts) (checkFit(p.placement, p.footprint, bed, maxHeight) ? outside : inside).push(p);
+  return { inside, outside };
+}
+
 interface Box {
   minX: number;
   maxX: number;

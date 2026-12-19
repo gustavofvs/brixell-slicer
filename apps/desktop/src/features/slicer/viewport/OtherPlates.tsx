@@ -1,6 +1,6 @@
 import type { ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useState } from "react";
-import { BufferAttribute, BufferGeometry } from "three";
+import { BufferAttribute, BufferGeometry, CanvasTexture, SRGBColorSpace } from "three";
 import { meshCache } from "../meshCache";
 import type { PlateObject } from "../state";
 import { Bed } from "./Bed";
@@ -35,13 +35,19 @@ interface Props {
   plateName: (n: number) => string;
   scene: SceneTheme;
   onOpen: (index: number) => void;
+  /** Adds an empty plate at the next spot of the grid; null hides the button. */
+  onAdd: (() => void) | null;
+  addLabel: string;
 }
 
 /** The plates that are not open: their sheet and parts, beside the open one. Click one to open it. */
-export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateText, plateName, scene, onOpen }: Props) {
-  const offsets = useMemo(() => plateOffsets(plates.length, open, bed), [plates.length, open, bed]);
+export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateText, plateName, scene, onOpen, onAdd, addLabel }: Props) {
+  // One spot more than there are plates: the last one holds the "new plate" button.
+  const offsets = useMemo(() => plateOffsets(plates.length + 1, open, bed), [plates.length, open, bed]);
+  const next = offsets[plates.length]!;
   return (
     <>
+      {onAdd && <AddPlate bed={bed} at={next} label={addLabel} accent={scene.accent} onAdd={onAdd} />}
       {plates.map((objects, i) =>
         i === open ? null : (
           <group key={i} position={[offsets[i]![0], offsets[i]![1], 0]}>
@@ -107,4 +113,86 @@ function StaticPart({ object, color }: { object: PlateObject; color: string }) {
       </mesh>
     </group>
   );
+}
+
+/** "+ New plate": a dashed empty sheet where the next plate will go, as a big button. */
+function AddPlate({
+  bed: [w, d],
+  at,
+  label,
+  accent,
+  onAdd,
+}: {
+  bed: [number, number];
+  at: [number, number];
+  label: string;
+  accent: string;
+  onAdd: () => void;
+}) {
+  const [hover, setHover] = useState(false);
+  const texture = useMemo(() => addTexture(w, d, label, hover ? accent : "rgba(255,255,255,0.55)"), [w, d, label, hover, accent]);
+  useEffect(() => () => texture?.dispose(), [texture]);
+  useEffect(() => () => void (document.body.style.cursor = ""), []);
+  if (!texture) return null;
+  return (
+    <mesh
+      position={[at[0] + w / 2, at[1] + d / 2, 0.1]}
+      onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+        e.stopPropagation();
+        setHover(true);
+        document.body.style.cursor = "pointer";
+      }}
+      onPointerOut={() => {
+        setHover(false);
+        document.body.style.cursor = "";
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onAdd();
+      }}
+    >
+      <planeGeometry args={[w, d]} />
+      <meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
+}
+
+function addTexture(w: number, d: number, label: string, color: string): CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const k = 2;
+  const c = document.createElement("canvas");
+  c.width = Math.round(w * k);
+  c.height = Math.round(d * k);
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  const W = c.width;
+  const H = c.height;
+  ctx.fillStyle = "rgba(255,255,255,0.04)";
+  ctx.beginPath();
+  ctx.roundRect(6, 6, W - 12, H - 12, 14 * k);
+  ctx.fill();
+  ctx.setLineDash([10 * k, 7 * k]);
+  ctx.lineWidth = 2 * k;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Plus sign.
+  const s = Math.min(W, H) * 0.16;
+  ctx.lineWidth = 5 * k;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - s / 2, H / 2 - s * 0.35);
+  ctx.lineTo(W / 2 + s / 2, H / 2 - s * 0.35);
+  ctx.moveTo(W / 2, H / 2 - s * 0.85);
+  ctx.lineTo(W / 2, H / 2 + s * 0.15);
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.font = `600 ${16 * k}px ui-sans-serif, -apple-system, "Segoe UI", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, W / 2, H / 2 + s * 0.75);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
 }

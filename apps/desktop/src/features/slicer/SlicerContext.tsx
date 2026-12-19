@@ -15,6 +15,7 @@ import {
   layOnFace,
   orientMatrix,
   packSpots,
+  partsOnPlate,
   placementMatrix,
   scaleToFit,
   volumeMatrix,
@@ -42,7 +43,21 @@ import {
   type SlicerState,
   type VolumeKind,
 } from "./state";
-import type { AppError, BoolOp, CostInputs, CutOptions, TextOptions, MachineInfo, ModelInfo, ModelOrigin, PrimitiveKind, PrinterSetup, ProjectFile, RepairReport, SettingValue } from "./types";
+import type {
+  AppError,
+  BoolOp,
+  CostInputs,
+  CutOptions,
+  TextOptions,
+  MachineInfo,
+  ModelInfo,
+  ModelOrigin,
+  PrimitiveKind,
+  PrinterSetup,
+  ProjectFile,
+  RepairReport,
+  SettingValue,
+} from "./types";
 import { Matrix4, type Vector3 } from "three";
 
 const COST_KEY = "brixell.cost";
@@ -189,7 +204,13 @@ interface ProviderProps {
 }
 
 function hasExtras(o: PlateObject): boolean {
-  return Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0 || (o.layerHeights?.length ?? 0) > 0 || !isEmptyPaint(o.paint);
+  return (
+    Object.keys(o.settings ?? {}).length > 0 ||
+    (o.ranges?.length ?? 0) > 0 ||
+    (o.volumes?.length ?? 0) > 0 ||
+    (o.layerHeights?.length ?? 0) > 0 ||
+    !isEmptyPaint(o.paint)
+  );
 }
 
 /** A part's own settings, height ranges and volumes as the slicer takes them. */
@@ -206,8 +227,14 @@ function extrasRequest(o: PlateObject) {
 /** Sends `objects` to the slicer with the settings in `s`. */
 function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[]) {
   if (!s.setup) return Promise.reject(new Error("no printer"));
-  // Parts marked not printable stay on the plate but out of the G-code.
-  const objects = all.filter((o) => o.printable !== false);
+  // Parts marked not printable stay on the plate but out of the G-code, and so
+  // do parts off the plate or too tall: only what fits gets sliced.
+  const { inside: objects } = partsOnPlate(
+    all.filter((o) => o.printable !== false),
+    s.setup.machine.bedSize,
+    s.setup.machine.maxHeight,
+  );
+  if (objects.length === 0) return Promise.reject({ code: "emptyPlate", detail: "" });
   const slots = usedSlotCount(objects, colors);
   return api.slice(
     {
@@ -350,7 +377,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       );
       const parts = await placeModels([model], 1, ids, first.filament);
       const [part] = parts;
-      if (part) dispatch({ type: "cutDone", id: first.id, also: rest.map((o) => o.id), parts: [{ ...part, settings: first.settings, ranges: first.ranges, layerHeights: first.layerHeights }] });
+      if (part)
+        dispatch({
+          type: "cutDone",
+          id: first.id,
+          also: rest.map((o) => o.id),
+          parts: [{ ...part, settings: first.settings, ranges: first.ranges, layerHeights: first.layerHeights }],
+        });
     },
     [placeModels],
   );
@@ -381,7 +414,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       dispatch({
         type: "cutDone",
         id,
-        parts: [{ ...part, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, ...(kept.length > 0 ? { volumes: kept } : {}) }],
+        parts: [
+          { ...part, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, ...(kept.length > 0 ? { volumes: kept } : {}) },
+        ],
       });
     },
     [placeModels],
@@ -550,7 +585,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
                     .multiply(volumeMatrix(o, v))
                     .toArray(),
                 });
-                return { item: every.length + volumeItems.length - 1, kind: v.kind, offset: v.offset, rotation: v.rotation, scale: v.scale, settings: v.settings };
+                return {
+                  item: every.length + volumeItems.length - 1,
+                  kind: v.kind,
+                  offset: v.offset,
+                  rotation: v.rotation,
+                  scale: v.scale,
+                  settings: v.settings,
+                };
               }),
             }
           : {}),
@@ -855,6 +897,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const slice = useCallback(async () => {
     const s = stateRef.current;
     if (!s.setup || s.objects.length === 0 || allSlices(s).some((sl) => sl.status === "slicing")) return;
+    const left = partsOnPlate(s.objects, s.setup.machine.bedSize, s.setup.machine.maxHeight).outside;
+    if (left.length > 0) toast(t.slice.leftOut(left.length), { description: t.slice.leftOutHint });
     dispatch({ type: "sliceStarted", at: performance.now() });
     try {
       const result = await sliceObjects(s, s.objects, colorsOf(s.slice));

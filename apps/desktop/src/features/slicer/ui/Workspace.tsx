@@ -179,7 +179,14 @@ export function Workspace() {
               plateButtons={state.view === "prepare" ? plateButtons : null}
               plates={
                 state.view === "prepare"
-                  ? { all: allPlates(state), open: state.plate, name: t.plate.name, onOpen: (index) => dispatch({ type: "selectPlate", index }) }
+                  ? {
+                      all: allPlates(state),
+                      open: state.plate,
+                      name: t.plate.name,
+                      onOpen: (index) => dispatch({ type: "selectPlate", index }),
+                      onAdd: () => dispatch({ type: "addPlate" }),
+                      addLabel: t.plates.add,
+                    }
                   : null
               }
             />

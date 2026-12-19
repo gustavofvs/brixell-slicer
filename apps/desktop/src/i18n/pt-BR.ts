@@ -527,6 +527,8 @@ export const ptBR = {
     details: "Detalhes técnicos",
     perSlot: (slot: number) => `Slot ${slot}`,
     empty: "Coloque uma peça na mesa para fatiar.",
+    leftOut: (n: number) => (n === 1 ? "1 peça fora da mesa ficou de fora" : `${n} peças fora da mesa ficaram de fora`),
+    leftOutHint: "Só o que está dentro da mesa foi fatiado. Arraste a peça para dentro para incluí-la.",
     failed: "O fatiamento não deu certo",
   },
   preview: {
@@ -804,7 +806,7 @@ export const ptBR = {
     tooTall: (name: string) => `A peça “${name}” é mais alta que a impressora. Diminua o tamanho ou deite a peça.`,
     slicerNotFound: "Não achamos o OrcaSlicer nem o Anycubic Slicer Next. Instale um deles ou escolha o programa em Ajustes.",
     sliceFailed: "O fatiamento falhou. Veja os detalhes abaixo.",
-    emptyPlate: "Coloque pelo menos uma peça na mesa.",
+    emptyPlate: "Coloque pelo menos uma peça dentro da mesa.",
     invalidSetting: "Uma configuração está fora do limite permitido.",
     noFilament: "Escolha o filamento do ACE.",
     profileName: 'Escolha outro nome: ele não pode ficar vazio nem ter / \\ : * ? " < > |.',

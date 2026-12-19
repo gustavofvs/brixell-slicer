@@ -16,7 +16,9 @@ export interface ObjectPaint {
 export const EMPTY_PAINT: ObjectPaint = { supportEnforce: [], supportBlock: [], seamEnforce: [], seamBlock: [], colors: [] };
 
 export function isEmptyPaint(p: ObjectPaint | undefined): boolean {
-  return !p || (p.supportEnforce.length === 0 && p.supportBlock.length === 0 && p.seamEnforce.length === 0 && p.seamBlock.length === 0 && p.colors.length === 0);
+  return (
+    !p || (p.supportEnforce.length === 0 && p.supportBlock.length === 0 && p.seamEnforce.length === 0 && p.seamBlock.length === 0 && p.colors.length === 0)
+  );
 }
 
 const centroidCache = new WeakMap<MeshData, Float32Array>();

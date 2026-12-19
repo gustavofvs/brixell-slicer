@@ -34,10 +34,10 @@ export function readSceneTheme(theme: ResolvedTheme): SceneTheme {
     muted: cssVar("--muted-foreground", "#a1a1aa"),
     card: cssVar("--card", dark ? "#1a1a1d" : "#ffffff"),
     border: cssVar("--muted", dark ? "#212125" : "#eeeef1"),
-    volume: dark ? "#9aa3b5" : "#5c6475",
+    volume: dark ? "#b4b6bd" : "#5c6475",
     hemiSky: "#ffffff",
-    hemiGround: dark ? "#3a3c44" : "#c9ccd4",
-    tile: dark ? "#2b2d34" : "#ffffff",
+    hemiGround: dark ? "#45464c" : "#c9ccd4",
+    tile: dark ? "#33343a" : "#ffffff",
     tileRim: dark ? "#8d93a3" : "#9aa0ad",
     // Lighter graphite than before, with a grid you can read from across the room.
     plate: dark

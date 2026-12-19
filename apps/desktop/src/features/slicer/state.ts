@@ -642,7 +642,9 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "modelRepaired": {
       // A new mesh has other triangles: its paint no longer fits.
       const patch = (o: PlateObject) =>
-        o.id === action.id ? { ...o, name: action.model.name, source: action.model.source, report: action.model.report, footprint: action.footprint, paint: undefined } : o;
+        o.id === action.id
+          ? { ...o, name: action.model.name, source: action.model.source, report: action.model.report, footprint: action.footprint, paint: undefined }
+          : o;
       return {
         ...state,
         objects: state.objects.map(patch),
@@ -670,7 +672,10 @@ export function changedOverrides(state: SlicerState): Record<string, SettingValu
 
 /** Slots used by objects on the plate, so the slicer only gets those filaments. */
 export function usedSlotCount(objects: PlateObject[], colors: ColorChange[] = []): number {
-  return colors.reduce((max, c) => Math.max(max, c.slot), objects.reduce((max, o) => Math.max(max, o.filament), 1));
+  return colors.reduce(
+    (max, c) => Math.max(max, c.slot),
+    objects.reduce((max, o) => Math.max(max, o.filament), 1),
+  );
 }
 
 /** Adds a filament change at this height, or replaces the one there; `slot` null takes it away. */

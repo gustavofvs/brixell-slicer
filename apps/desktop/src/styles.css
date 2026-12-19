@@ -90,8 +90,8 @@
   --sidebar: #1c1c1f;
   --selection: rgb(96 165 250 / 0.16);
 
-  --stage-top: #3b3e46;
-  --stage-bottom: #24262c;
+  --stage-top: #55565d;
+  --stage-bottom: #3f4046;
 
   --glass-bg: rgb(30 30 34 / 0.62);
   --glass-border: rgb(255 255 255 / 0.09);
@@ -266,7 +266,7 @@
 /* The studio behind the 3D plate: a soft light from above fading into the floor. */
 @utility stage {
   background:
-    radial-gradient(90% 70% at 50% 35%, color-mix(in srgb, var(--stage-top) 85%, var(--primary) 15%), transparent 75%),
+    /* Neutral studio gray, as Orca: nothing tints the filament colors. */
     linear-gradient(180deg, var(--stage-top), var(--stage-bottom));
 }
 

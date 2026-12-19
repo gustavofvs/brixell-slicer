@@ -3,6 +3,7 @@ import { Euler, Matrix4, Vector3 } from "three";
 import {
   arrange,
   arrangeAcrossPlates,
+  partsOnPlate,
   bestBaseNormal,
   checkFit,
   findFreeSpot,
@@ -176,5 +177,23 @@ describe("scaleToFit and arrangeAcrossPlates", () => {
     const packed = arrangeAcrossPlates([item(1, 140), item(2, 140), item(3, 140)], [200, 200], 6);
     const platesUsed = new Set(packed.map((p) => p.plate));
     expect(platesUsed.size).toBe(3);
+  });
+});
+
+describe("partsOnPlate", () => {
+  const fp = { minX: -10, maxX: 10, minY: -10, maxY: 10, lift: 0, height: 20 };
+  const at = (x: number, y: number, height = 20) => ({
+    placement: { x, y, rotation: [0, 0, 0] as [number, number, number], scale: 1 },
+    footprint: { ...fp, height },
+  });
+
+  it("slices only the parts that fit inside the plate", () => {
+    const inside = at(50, 50);
+    const off = at(400, 50);
+    const poking = at(5, 50);
+    const tall = at(100, 100, 300);
+    const r = partsOnPlate([inside, off, poking, tall], [200, 200], 250);
+    expect(r.inside).toEqual([inside]);
+    expect(r.outside).toEqual([off, poking, tall]);
   });
 });

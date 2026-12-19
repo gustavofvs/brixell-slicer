@@ -54,7 +54,14 @@ interface Props {
   /** Shortcuts drawn on the floor beside the plate (Prepare only). */
   plateButtons: PlateButton[] | null;
   /** Every plate of the project, laid out side by side as in Orca; null hides the others. */
-  plates: { all: PlateObject[][]; open: number; name: (n: number) => string; onOpen: (index: number) => void } | null;
+  plates: {
+    all: PlateObject[][];
+    open: number;
+    name: (n: number) => string;
+    onOpen: (index: number) => void;
+    onAdd: () => void;
+    addLabel: string;
+  } | null;
 }
 
 /**
@@ -151,7 +158,7 @@ export function Viewport(props: Props) {
       <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.15} />
       <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} />
       {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} scene={scene} />}
-      {plates && plates.all.length > 1 && !preview && slicingSince === null && (
+      {plates && !preview && slicingSince === null && (
         <OtherPlates
           bed={bed}
           maxHeight={maxHeight}
@@ -162,6 +169,8 @@ export function Viewport(props: Props) {
           plateName={plates.name}
           scene={scene}
           onOpen={plates.onOpen}
+          onAdd={plates.onAdd}
+          addLabel={plates.addLabel}
         />
       )}
       {preview ? (
