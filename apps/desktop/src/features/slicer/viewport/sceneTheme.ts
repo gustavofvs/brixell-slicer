@@ -15,7 +15,7 @@ export interface SceneTheme {
   /** Shortcut tiles beside the plate: face and rim. */
   tile: string;
   tileRim: string;
-  plate: { top: string; bottom: string; minor: string; major: string; text: string; edge: string; tab: string };
+  plate: { top: string; bottom: string; minor: string; major: string; text: string; edge: string; tab: string; heater: string };
 }
 
 function cssVar(name: string, fallback: string): string {
@@ -39,7 +39,7 @@ export function readSceneTheme(theme: ResolvedTheme): SceneTheme {
     hemiGround: dark ? "#45464c" : "#c9ccd4",
     tile: dark ? "#33343a" : "#ffffff",
     tileRim: dark ? "#8d93a3" : "#9aa0ad",
-    // Lighter graphite than before, with a grid you can read from across the room.
+    // Graphite sheet on a darker heated bed, a grid you can read from across the room.
     plate: dark
       ? {
           top: "#4a4d57",
@@ -49,6 +49,7 @@ export function readSceneTheme(theme: ResolvedTheme): SceneTheme {
           text: "rgba(255,255,255,0.55)",
           edge: "#575a65",
           tab: "#666a76",
+          heater: "#2a2b30",
         }
       : {
           top: "#3d4049",
@@ -58,6 +59,7 @@ export function readSceneTheme(theme: ResolvedTheme): SceneTheme {
           text: "rgba(255,255,255,0.55)",
           edge: "#4a4d57",
           tab: "#5a5e69",
+          heater: "#8c9099",
         },
   };
 }
