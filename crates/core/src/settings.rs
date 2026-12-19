@@ -59,6 +59,14 @@ pub struct SettingDef {
     pub group: Group,
     pub level: Level,
     pub kind: Kind,
+    /// Sub-heading inside the group's tab (Orca's "Walls", "Top/bottom", ...).
+    pub section: &'static str,
+}
+
+impl SettingDef {
+    const fn sec(self, section: &'static str) -> Self {
+        SettingDef { section, ..self }
+    }
 }
 
 const fn num(
@@ -81,6 +89,31 @@ const fn num(
             unit,
             percent: false,
         },
+        section: "",
+    }
+}
+
+/// A number Orca stores as "15%".
+const fn pct(
+    id: &'static str,
+    group: Group,
+    level: Level,
+    min: f64,
+    max: f64,
+    step: f64,
+) -> SettingDef {
+    SettingDef {
+        id,
+        group,
+        level,
+        kind: Kind::Number {
+            min,
+            max,
+            step,
+            unit: "%",
+            percent: true,
+        },
+        section: "",
     }
 }
 
@@ -90,6 +123,7 @@ const fn int(id: &'static str, group: Group, level: Level, min: i64, max: i64) -
         group,
         level,
         kind: Kind::Integer { min, max },
+        section: "",
     }
 }
 
@@ -99,6 +133,7 @@ const fn toggle(id: &'static str, group: Group, level: Level) -> SettingDef {
         group,
         level,
         kind: Kind::Toggle,
+        section: "",
     }
 }
 
@@ -113,6 +148,7 @@ const fn choice(
         group,
         level,
         kind: Kind::Choice { options },
+        section: "",
     }
 }
 
@@ -121,8 +157,7 @@ use Level::*;
 
 /// Every setting the interface offers, in display order.
 pub static SETTINGS: &[SettingDef] = &[
-    // Quality
-    num("layer_height", Quality, Simple, 0.04, 0.32, 0.01, "mm"),
+    num("layer_height", Quality, Simple, 0.04, 0.32, 0.01, "mm").sec("layers"),
     num(
         "initial_layer_print_height",
         Quality,
@@ -131,33 +166,233 @@ pub static SETTINGS: &[SettingDef] = &[
         0.32,
         0.01,
         "mm",
-    ),
+    )
+    .sec("layers"),
+    num("line_width", Quality, Advanced, 0.2, 1.2, 0.01, "mm").sec("lineWidth"),
+    num(
+        "initial_layer_line_width",
+        Quality,
+        Advanced,
+        0.2,
+        1.2,
+        0.01,
+        "mm",
+    )
+    .sec("lineWidth"),
+    num(
+        "outer_wall_line_width",
+        Quality,
+        Advanced,
+        0.2,
+        1.2,
+        0.01,
+        "mm",
+    )
+    .sec("lineWidth"),
+    num(
+        "inner_wall_line_width",
+        Quality,
+        Advanced,
+        0.2,
+        1.2,
+        0.01,
+        "mm",
+    )
+    .sec("lineWidth"),
+    num(
+        "top_surface_line_width",
+        Quality,
+        Advanced,
+        0.2,
+        1.2,
+        0.01,
+        "mm",
+    )
+    .sec("lineWidth"),
+    num(
+        "sparse_infill_line_width",
+        Quality,
+        Advanced,
+        0.2,
+        1.2,
+        0.01,
+        "mm",
+    )
+    .sec("lineWidth"),
+    num(
+        "internal_solid_infill_line_width",
+        Quality,
+        Advanced,
+        0.2,
+        1.2,
+        0.01,
+        "mm",
+    )
+    .sec("lineWidth"),
+    num(
+        "support_line_width",
+        Quality,
+        Advanced,
+        0.2,
+        1.2,
+        0.01,
+        "mm",
+    )
+    .sec("lineWidth"),
     choice(
         "seam_position",
         Quality,
         Advanced,
         &["aligned", "nearest", "back", "random"],
-    ),
+    )
+    .sec("seam"),
+    num("resolution", Quality, Advanced, 0.001, 0.1, 0.001, "mm").sec("precision"),
+    num(
+        "xy_hole_compensation",
+        Quality,
+        Advanced,
+        -2.0,
+        2.0,
+        0.01,
+        "mm",
+    )
+    .sec("precision"),
+    num(
+        "xy_contour_compensation",
+        Quality,
+        Advanced,
+        -2.0,
+        2.0,
+        0.01,
+        "mm",
+    )
+    .sec("precision"),
+    num(
+        "elefant_foot_compensation",
+        Quality,
+        Advanced,
+        0.0,
+        1.0,
+        0.01,
+        "mm",
+    )
+    .sec("precision"),
+    int("elefant_foot_compensation_layers", Quality, Advanced, 1, 10).sec("precision"),
     choice(
         "ironing_type",
         Quality,
         Advanced,
         &["no ironing", "top", "topmost", "solid"],
-    ),
-    // Strength
-    int("wall_loops", Strength, Simple, 1, 10),
-    SettingDef {
-        id: "sparse_infill_density",
-        group: Strength,
-        level: Simple,
-        kind: Kind::Number {
-            min: 0.0,
-            max: 100.0,
-            step: 1.0,
-            unit: "%",
-            percent: true,
-        },
-    },
+    )
+    .sec("ironing"),
+    pct("ironing_flow", Quality, Advanced, 1.0, 100.0, 1.0).sec("ironing"),
+    num("ironing_spacing", Quality, Advanced, 0.05, 1.0, 0.01, "mm").sec("ironing"),
+    num("ironing_inset", Quality, Advanced, 0.0, 5.0, 0.05, "mm").sec("ironing"),
+    num("ironing_speed", Quality, Advanced, 5.0, 300.0, 5.0, "mm/s").sec("ironing"),
+    num("ironing_angle", Quality, Advanced, -1.0, 359.0, 1.0, "°").sec("ironing"),
+    choice("wall_generator", Quality, Advanced, &["classic", "arachne"]).sec("wallGenerator"),
+    pct("min_bead_width", Quality, Advanced, 5.0, 100.0, 1.0).sec("wallGenerator"),
+    pct("min_feature_size", Quality, Advanced, 5.0, 100.0, 1.0).sec("wallGenerator"),
+    choice(
+        "wall_sequence",
+        Quality,
+        Advanced,
+        &["inner wall/outer wall", "outer wall/inner wall"],
+    )
+    .sec("walls"),
+    choice("wall_direction", Quality, Advanced, &["auto", "ccw", "cw"]).sec("walls"),
+    toggle("is_infill_first", Quality, Advanced).sec("walls"),
+    toggle("only_one_wall_first_layer", Quality, Advanced).sec("walls"),
+    toggle("detect_overhang_wall", Quality, Advanced).sec("walls"),
+    choice(
+        "gap_fill_target",
+        Quality,
+        Advanced,
+        &["everywhere", "topbottom", "nowhere"],
+    )
+    .sec("walls"),
+    num("print_flow_ratio", Quality, Advanced, 0.5, 1.5, 0.01, "").sec("flow"),
+    num(
+        "top_solid_infill_flow_ratio",
+        Quality,
+        Advanced,
+        0.5,
+        1.5,
+        0.01,
+        "",
+    )
+    .sec("flow"),
+    num(
+        "bottom_solid_infill_flow_ratio",
+        Quality,
+        Advanced,
+        0.5,
+        1.5,
+        0.01,
+        "",
+    )
+    .sec("flow"),
+    num("bridge_flow", Quality, Advanced, 0.5, 2.0, 0.01, "").sec("flow"),
+    num(
+        "internal_bridge_flow",
+        Quality,
+        Advanced,
+        0.5,
+        2.0,
+        0.01,
+        "",
+    )
+    .sec("flow"),
+    int("wall_loops", Strength, Simple, 1, 10).sec("walls"),
+    int("top_shell_layers", Strength, Advanced, 0, 20).sec("topBottom"),
+    num(
+        "top_shell_thickness",
+        Strength,
+        Advanced,
+        0.0,
+        10.0,
+        0.1,
+        "mm",
+    )
+    .sec("topBottom"),
+    choice(
+        "top_surface_pattern",
+        Strength,
+        Advanced,
+        &[
+            "monotonicline",
+            "monotonic",
+            "rectilinear",
+            "alignedrectilinear",
+            "concentric",
+        ],
+    )
+    .sec("topBottom"),
+    int("bottom_shell_layers", Strength, Advanced, 0, 20).sec("topBottom"),
+    num(
+        "bottom_shell_thickness",
+        Strength,
+        Advanced,
+        0.0,
+        10.0,
+        0.1,
+        "mm",
+    )
+    .sec("topBottom"),
+    choice(
+        "bottom_surface_pattern",
+        Strength,
+        Advanced,
+        &[
+            "monotonic",
+            "monotonicline",
+            "rectilinear",
+            "alignedrectilinear",
+            "concentric",
+        ],
+    )
+    .sec("topBottom"),
+    pct("sparse_infill_density", Strength, Simple, 0.0, 100.0, 1.0).sec("infill"),
     choice(
         "sparse_infill_pattern",
         Strength,
@@ -171,40 +406,82 @@ pub static SETTINGS: &[SettingDef] = &[
             "honeycomb",
             "3dhoneycomb",
             "triangles",
+            "tri-hexagon",
             "line",
+            "rectilinear",
+            "alignedrectilinear",
+            "concentric",
             "crosshatch",
         ],
-    ),
-    int("top_shell_layers", Strength, Advanced, 0, 20),
-    int("bottom_shell_layers", Strength, Advanced, 0, 20),
-    // Speed
+    )
+    .sec("infill"),
+    num("infill_direction", Strength, Advanced, 0.0, 359.0, 1.0, "°").sec("infill"),
+    pct("infill_wall_overlap", Strength, Advanced, 0.0, 100.0, 1.0).sec("infill"),
+    pct("infill_anchor", Strength, Advanced, 0.0, 1000.0, 10.0).sec("infill"),
     num(
-        "outer_wall_speed",
-        Speed,
+        "infill_anchor_max",
+        Strength,
+        Advanced,
+        0.0,
+        100.0,
+        1.0,
+        "mm",
+    )
+    .sec("infill"),
+    num(
+        "minimum_sparse_infill_area",
+        Strength,
+        Advanced,
+        0.0,
+        500.0,
+        1.0,
+        "mm²",
+    )
+    .sec("infill"),
+    choice(
+        "internal_solid_infill_pattern",
+        Strength,
+        Advanced,
+        &[
+            "monotonic",
+            "monotonicline",
+            "rectilinear",
+            "alignedrectilinear",
+            "concentric",
+        ],
+    )
+    .sec("solidInfill"),
+    num(
+        "solid_infill_direction",
+        Strength,
+        Advanced,
+        0.0,
+        359.0,
+        1.0,
+        "°",
+    )
+    .sec("solidInfill"),
+    num("bridge_angle", Strength, Advanced, 0.0, 359.0, 1.0, "°").sec("bridges"),
+    num(
+        "internal_bridge_angle",
+        Strength,
+        Advanced,
+        0.0,
+        359.0,
+        1.0,
+        "°",
+    )
+    .sec("bridges"),
+    pct("bridge_density", Strength, Advanced, 10.0, 200.0, 1.0).sec("bridges"),
+    pct(
+        "internal_bridge_density",
+        Strength,
         Advanced,
         10.0,
-        600.0,
-        5.0,
-        "mm/s",
-    ),
-    num(
-        "inner_wall_speed",
-        Speed,
-        Advanced,
-        10.0,
-        600.0,
-        5.0,
-        "mm/s",
-    ),
-    num(
-        "sparse_infill_speed",
-        Speed,
-        Advanced,
-        10.0,
-        600.0,
-        5.0,
-        "mm/s",
-    ),
+        200.0,
+        1.0,
+    )
+    .sec("bridges"),
     num(
         "initial_layer_speed",
         Speed,
@@ -213,16 +490,233 @@ pub static SETTINGS: &[SettingDef] = &[
         200.0,
         5.0,
         "mm/s",
-    ),
-    num("travel_speed", Speed, Advanced, 50.0, 600.0, 10.0, "mm/s"),
-    // Support
-    toggle("enable_support", Support, Simple),
+    )
+    .sec("firstLayer"),
+    num(
+        "initial_layer_infill_speed",
+        Speed,
+        Advanced,
+        10.0,
+        300.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("firstLayer"),
+    pct(
+        "initial_layer_travel_speed",
+        Speed,
+        Advanced,
+        10.0,
+        100.0,
+        5.0,
+    )
+    .sec("firstLayer"),
+    num(
+        "outer_wall_speed",
+        Speed,
+        Advanced,
+        10.0,
+        600.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("printSpeed"),
+    num(
+        "inner_wall_speed",
+        Speed,
+        Advanced,
+        10.0,
+        600.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("printSpeed"),
+    num(
+        "sparse_infill_speed",
+        Speed,
+        Advanced,
+        10.0,
+        600.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("printSpeed"),
+    num(
+        "internal_solid_infill_speed",
+        Speed,
+        Advanced,
+        10.0,
+        600.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("printSpeed"),
+    num(
+        "top_surface_speed",
+        Speed,
+        Advanced,
+        10.0,
+        600.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("printSpeed"),
+    num(
+        "gap_infill_speed",
+        Speed,
+        Advanced,
+        10.0,
+        600.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("printSpeed"),
+    num("bridge_speed", Speed, Advanced, 5.0, 300.0, 5.0, "mm/s").sec("printSpeed"),
+    pct("internal_bridge_speed", Speed, Advanced, 10.0, 300.0, 5.0).sec("printSpeed"),
+    toggle("enable_overhang_speed", Speed, Advanced).sec("overhangSpeed"),
+    num(
+        "overhang_1_4_speed",
+        Speed,
+        Advanced,
+        0.0,
+        300.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("overhangSpeed"),
+    num(
+        "overhang_2_4_speed",
+        Speed,
+        Advanced,
+        0.0,
+        300.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("overhangSpeed"),
+    num(
+        "overhang_3_4_speed",
+        Speed,
+        Advanced,
+        0.0,
+        300.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("overhangSpeed"),
+    num(
+        "overhang_4_4_speed",
+        Speed,
+        Advanced,
+        0.0,
+        300.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("overhangSpeed"),
+    num("travel_speed", Speed, Advanced, 50.0, 600.0, 10.0, "mm/s").sec("travel"),
+    num("travel_speed_z", Speed, Advanced, 0.0, 100.0, 1.0, "mm/s").sec("travel"),
+    num(
+        "default_acceleration",
+        Speed,
+        Advanced,
+        0.0,
+        20000.0,
+        100.0,
+        "mm/s²",
+    )
+    .sec("acceleration"),
+    num(
+        "outer_wall_acceleration",
+        Speed,
+        Advanced,
+        0.0,
+        20000.0,
+        100.0,
+        "mm/s²",
+    )
+    .sec("acceleration"),
+    num(
+        "inner_wall_acceleration",
+        Speed,
+        Advanced,
+        0.0,
+        20000.0,
+        100.0,
+        "mm/s²",
+    )
+    .sec("acceleration"),
+    num(
+        "top_surface_acceleration",
+        Speed,
+        Advanced,
+        0.0,
+        20000.0,
+        100.0,
+        "mm/s²",
+    )
+    .sec("acceleration"),
+    num(
+        "sparse_infill_acceleration",
+        Speed,
+        Advanced,
+        0.0,
+        20000.0,
+        100.0,
+        "mm/s²",
+    )
+    .sec("acceleration"),
+    num(
+        "internal_solid_infill_acceleration",
+        Speed,
+        Advanced,
+        0.0,
+        20000.0,
+        100.0,
+        "mm/s²",
+    )
+    .sec("acceleration"),
+    num(
+        "bridge_acceleration",
+        Speed,
+        Advanced,
+        0.0,
+        20000.0,
+        100.0,
+        "mm/s²",
+    )
+    .sec("acceleration"),
+    num(
+        "initial_layer_acceleration",
+        Speed,
+        Advanced,
+        0.0,
+        20000.0,
+        100.0,
+        "mm/s²",
+    )
+    .sec("acceleration"),
+    num(
+        "travel_acceleration",
+        Speed,
+        Advanced,
+        0.0,
+        20000.0,
+        100.0,
+        "mm/s²",
+    )
+    .sec("acceleration"),
+    toggle("accel_to_decel_enable", Speed, Advanced).sec("acceleration"),
+    pct("accel_to_decel_factor", Speed, Advanced, 10.0, 100.0, 1.0).sec("acceleration"),
+    num("default_jerk", Speed, Advanced, 0.0, 50.0, 0.5, "mm/s").sec("acceleration"),
+    toggle("enable_support", Support, Simple).sec("supportType"),
     choice(
         "support_type",
         Support,
         Simple,
         &["tree(auto)", "normal(auto)"],
-    ),
+    )
+    .sec("supportType"),
     num(
         "support_threshold_angle",
         Support,
@@ -231,19 +725,177 @@ pub static SETTINGS: &[SettingDef] = &[
         90.0,
         1.0,
         "°",
-    ),
-    toggle("support_on_build_plate_only", Support, Advanced),
-    // Adhesion
+    )
+    .sec("supportType"),
+    toggle("support_on_build_plate_only", Support, Advanced).sec("supportType"),
+    toggle("support_remove_small_overhang", Support, Advanced).sec("supportType"),
+    num("support_expansion", Support, Advanced, 0.0, 10.0, 0.1, "mm").sec("supportType"),
+    num(
+        "support_top_z_distance",
+        Support,
+        Advanced,
+        0.0,
+        1.0,
+        0.01,
+        "mm",
+    )
+    .sec("supportGaps"),
+    num(
+        "support_bottom_z_distance",
+        Support,
+        Advanced,
+        0.0,
+        1.0,
+        0.01,
+        "mm",
+    )
+    .sec("supportGaps"),
+    num(
+        "support_object_xy_distance",
+        Support,
+        Advanced,
+        0.0,
+        5.0,
+        0.05,
+        "mm",
+    )
+    .sec("supportGaps"),
+    num(
+        "support_base_pattern_spacing",
+        Support,
+        Advanced,
+        0.0,
+        10.0,
+        0.1,
+        "mm",
+    )
+    .sec("supportBase"),
+    num("support_angle", Support, Advanced, 0.0, 359.0, 1.0, "°").sec("supportBase"),
+    num("support_speed", Support, Advanced, 10.0, 600.0, 5.0, "mm/s").sec("supportBase"),
+    int("support_interface_top_layers", Support, Advanced, 0, 10).sec("supportInterface"),
+    int("support_interface_bottom_layers", Support, Advanced, -1, 10).sec("supportInterface"),
+    num(
+        "support_interface_spacing",
+        Support,
+        Advanced,
+        0.0,
+        5.0,
+        0.05,
+        "mm",
+    )
+    .sec("supportInterface"),
+    num(
+        "support_interface_speed",
+        Support,
+        Advanced,
+        10.0,
+        600.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("supportInterface"),
+    num(
+        "tree_support_branch_angle",
+        Support,
+        Advanced,
+        0.0,
+        75.0,
+        1.0,
+        "°",
+    )
+    .sec("tree"),
+    num(
+        "tree_support_branch_distance",
+        Support,
+        Advanced,
+        1.0,
+        20.0,
+        0.5,
+        "mm",
+    )
+    .sec("tree"),
+    num(
+        "tree_support_branch_diameter_angle",
+        Support,
+        Advanced,
+        0.0,
+        15.0,
+        0.5,
+        "°",
+    )
+    .sec("tree"),
+    num(
+        "tree_support_tip_diameter",
+        Support,
+        Advanced,
+        0.2,
+        5.0,
+        0.1,
+        "mm",
+    )
+    .sec("tree"),
     choice(
         "brim_type",
         Adhesion,
         Simple,
-        &["auto_brim", "no_brim", "outer_only", "brim_ears"],
-    ),
-    num("brim_width", Adhesion, Advanced, 0.0, 20.0, 0.5, "mm"),
-    int("skirt_loops", Adhesion, Advanced, 0, 10),
-    // Multi-color (ACE)
-    toggle("enable_prime_tower", MultiColor, Advanced),
+        &[
+            "auto_brim",
+            "no_brim",
+            "outer_only",
+            "inner_only",
+            "outer_and_inner",
+            "brim_ears",
+        ],
+    )
+    .sec("brim"),
+    num("brim_width", Adhesion, Advanced, 0.0, 20.0, 0.5, "mm").sec("brim"),
+    num("brim_object_gap", Adhesion, Advanced, 0.0, 2.0, 0.05, "mm").sec("brim"),
+    int("skirt_loops", Adhesion, Advanced, 0, 10).sec("skirt"),
+    num("skirt_distance", Adhesion, Advanced, 0.0, 20.0, 0.5, "mm").sec("skirt"),
+    int("skirt_height", Adhesion, Advanced, 1, 100).sec("skirt"),
+    num("skirt_speed", Adhesion, Advanced, 0.0, 300.0, 5.0, "mm/s").sec("skirt"),
+    num(
+        "min_skirt_length",
+        Adhesion,
+        Advanced,
+        0.0,
+        1000.0,
+        10.0,
+        "mm",
+    )
+    .sec("skirt"),
+    int("raft_layers", Adhesion, Advanced, 0, 10).sec("raft"),
+    num(
+        "raft_contact_distance",
+        Adhesion,
+        Advanced,
+        0.0,
+        1.0,
+        0.01,
+        "mm",
+    )
+    .sec("raft"),
+    num("raft_expansion", Adhesion, Advanced, 0.0, 10.0, 0.1, "mm").sec("raft"),
+    pct(
+        "raft_first_layer_density",
+        Adhesion,
+        Advanced,
+        10.0,
+        100.0,
+        1.0,
+    )
+    .sec("raft"),
+    num(
+        "raft_first_layer_expansion",
+        Adhesion,
+        Advanced,
+        0.0,
+        20.0,
+        0.5,
+        "mm",
+    )
+    .sec("raft"),
+    toggle("enable_prime_tower", MultiColor, Advanced).sec("primeTower"),
     num(
         "prime_tower_width",
         MultiColor,
@@ -252,16 +904,57 @@ pub static SETTINGS: &[SettingDef] = &[
         100.0,
         1.0,
         "mm",
-    ),
-    toggle("flush_into_infill", MultiColor, Advanced),
-    // Special modes
-    toggle("spiral_mode", Special, Advanced),
+    )
+    .sec("primeTower"),
+    num(
+        "prime_tower_brim_width",
+        MultiColor,
+        Advanced,
+        0.0,
+        20.0,
+        0.5,
+        "mm",
+    )
+    .sec("primeTower"),
+    num("prime_volume", MultiColor, Advanced, 0.0, 200.0, 1.0, "mm³").sec("primeTower"),
+    toggle("flush_into_infill", MultiColor, Advanced).sec("flush"),
+    toggle("spiral_mode", Special, Advanced).sec("specialModes"),
+    choice(
+        "print_sequence",
+        Special,
+        Advanced,
+        &["by layer", "by object"],
+    )
+    .sec("specialModes"),
     choice(
         "fuzzy_skin",
         Special,
         Advanced,
-        &["none", "external", "all"],
-    ),
+        &["none", "external", "all", "allwalls"],
+    )
+    .sec("fuzzySkin"),
+    num(
+        "fuzzy_skin_thickness",
+        Special,
+        Advanced,
+        0.0,
+        2.0,
+        0.05,
+        "mm",
+    )
+    .sec("fuzzySkin"),
+    num(
+        "fuzzy_skin_point_distance",
+        Special,
+        Advanced,
+        0.1,
+        5.0,
+        0.05,
+        "mm",
+    )
+    .sec("fuzzySkin"),
+    toggle("fuzzy_skin_first_layer", Special, Advanced).sec("fuzzySkin"),
+    toggle("exclude_object", Special, Advanced).sec("gcodeOutput"),
 ];
 
 pub fn find(id: &str) -> Option<&'static SettingDef> {
@@ -448,6 +1141,19 @@ mod tests {
                 .unwrap_or_else(|| panic!("{} missing from profile", def.id));
             def.validate(&value)
                 .unwrap_or_else(|e| panic!("profile value of {}: {e}", def.id));
+        }
+    }
+
+    #[test]
+    fn every_bundled_process_has_valid_values() {
+        let profiles = bundled();
+        for p in profiles.of_kind(ProfileKind::Process) {
+            for def in SETTINGS {
+                if let Some(value) = def.read(p) {
+                    def.validate(&value)
+                        .unwrap_or_else(|e| panic!("{}: {e}", p.name));
+                }
+            }
         }
     }
 

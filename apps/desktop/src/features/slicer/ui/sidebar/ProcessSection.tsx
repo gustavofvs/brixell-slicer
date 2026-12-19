@@ -1,4 +1,4 @@
-import { BookmarkPlus, Layers3 } from "lucide-react";
+import { BookmarkPlus, Layers3, Search } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
-import { groupLabels, strengthLabels } from "@/i18n/settings.pt-BR";
+import { groupLabels, sectionLabels, settingTexts, strengthLabels } from "@/i18n/settings.pt-BR";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isHighQuality, matchChoice, qualityLevels, ADHESION_CHOICES, SUPPORT_CHOICES, type Choice } from "../../simple";
@@ -17,7 +17,7 @@ import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { useSlicer } from "../../SlicerContext";
 import { currentStrength, effectiveValues } from "../../state";
-import type { SettingGroup, SettingValue } from "../../types";
+import type { SettingDef, SettingGroup, SettingValue } from "../../types";
 import { Section } from "./Section";
 import { SettingRow } from "./SettingRow";
 
@@ -182,6 +182,18 @@ function AdvancedProcess() {
   const preset = setup.processes.find((p) => p.name === state.process);
   const processes = [...setup.processes].sort((a, b) => b.layerHeight - a.layerHeight);
   const changed = Object.keys(state.overrides).filter((id) => preset?.values[id] !== state.overrides[id]).length;
+  const [query, setQuery] = useState("");
+  const found = searchSettings(setup.settings, query);
+  const row = (def: SettingDef) => (
+    <SettingRow
+      key={def.id}
+      def={def}
+      value={values[def.id]}
+      modified={def.id in state.overrides && preset?.values[def.id] !== state.overrides[def.id]}
+      onChange={(value) => dispatch({ type: "setOverride", id: def.id, value })}
+      onReset={() => dispatch({ type: "clearOverride", id: def.id })}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-3 pt-1">
@@ -207,33 +219,80 @@ function AdvancedProcess() {
         </div>
       </div>
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as SettingGroup)}>
-        <TabsList variant="line" aria-label={t.sidebar.process} className="flex w-full justify-start gap-3 overflow-x-auto [scrollbar-width:none]">
-          {groups.map((g) => (
-            <TabsTrigger key={g} value={g} className="shrink-0 text-xs">
-              {groupLabels[g]}
-            </TabsTrigger>
+      <div className="relative">
+        <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t.sidebar.searchSettings}
+          aria-label={t.sidebar.searchSettings}
+          className="h-8 pl-8 text-sm"
+        />
+      </div>
+
+      {query.trim() ? (
+        <div className="flex flex-col divide-y divide-border">
+          {found.length === 0 && <p className="py-3 text-xs text-muted-foreground">{t.sidebar.noSettingFound}</p>}
+          {found.map((def) => (
+            <div key={def.id}>
+              <p className="pt-2 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+                {groupLabels[def.group]} · {sectionLabels[def.section] ?? ""}
+              </p>
+              {row(def)}
+            </div>
           ))}
-        </TabsList>
-        {groups.map((g) => (
-          <TabsContent key={g} value={g} className="flex flex-col divide-y divide-border outline-none">
-            {setup.settings
-              .filter((s) => s.group === g)
-              .map((def) => (
-                <SettingRow
-                  key={def.id}
-                  def={def}
-                  value={values[def.id]}
-                  modified={def.id in state.overrides && preset?.values[def.id] !== state.overrides[def.id]}
-                  onChange={(value) => dispatch({ type: "setOverride", id: def.id, value })}
-                  onReset={() => dispatch({ type: "clearOverride", id: def.id })}
-                />
+        </div>
+      ) : (
+        <Tabs value={tab} onValueChange={(v) => setTab(v as SettingGroup)}>
+          <TabsList variant="line" aria-label={t.sidebar.process} className="flex w-full justify-start gap-3 overflow-x-auto [scrollbar-width:none]">
+            {groups.map((g) => (
+              <TabsTrigger key={g} value={g} className="shrink-0 text-xs">
+                {groupLabels[g]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {groups.map((g) => (
+            <TabsContent key={g} value={g} className="flex flex-col outline-none">
+              {sectionsOf(setup.settings.filter((s) => s.group === g)).map(([section, defs]) => (
+                <section key={section} aria-label={sectionLabels[section] ?? section} className="flex flex-col pt-3">
+                  {section && <h4 className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{sectionLabels[section] ?? section}</h4>}
+                  <div className="flex flex-col divide-y divide-border">{defs.map(row)}</div>
+                </section>
               ))}
-          </TabsContent>
-        ))}
-      </Tabs>
+            </TabsContent>
+          ))}
+        </Tabs>
+      )}
     </div>
   );
+}
+
+/** Settings in display order, grouped by sub-heading (first appearance wins the order). */
+export function sectionsOf(defs: SettingDef[]): [string, SettingDef[]][] {
+  const out = new Map<string, SettingDef[]>();
+  for (const d of defs) {
+    const list = out.get(d.section) ?? [];
+    list.push(d);
+    out.set(d.section, list);
+  }
+  return [...out];
+}
+
+/** Lowercase, without accents, so "aceleracao" finds "Aceleração". */
+function fold(s: string): string {
+  return s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+/** Settings whose name, explanation or Orca id contain every word typed. */
+export function searchSettings(defs: SettingDef[], query: string): SettingDef[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  return defs.filter((d) => {
+    const text = settingTexts[d.id];
+    const hay = fold(`${text?.label ?? ""} ${text?.what ?? ""} ${d.id.replace(/_/g, " ")} ${sectionLabels[d.section] ?? ""}`);
+    return words.every((w) => hay.includes(w));
+  });
 }
 
 /** Keeps the current settings as the user's own preset, to reuse in other projects. */

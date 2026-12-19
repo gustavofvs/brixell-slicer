@@ -32,6 +32,18 @@ describe("ProcessSection", () => {
     expect(screen.getByRole("radio", { name: new RegExp(strengthLabels.standard.label) })).toHaveAttribute("aria-checked", "true");
   });
 
+  it("search finds a setting in any tab, ignoring accents", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
+    await user.type(screen.getByRole("searchbox", { name: t.sidebar.searchSettings }), "paredes");
+    expect(screen.getByRole("textbox", { name: settingTexts.wall_loops!.label })).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    await user.clear(screen.getByRole("searchbox", { name: t.sidebar.searchSettings }));
+    await user.type(screen.getByRole("searchbox", { name: t.sidebar.searchSettings }), "zzz");
+    expect(screen.getByText(t.sidebar.noSettingFound)).toBeInTheDocument();
+  });
+
   it("shows the strength title once", () => {
     renderPanel();
     expect(screen.getAllByText(t.simple.strength)).toHaveLength(1);

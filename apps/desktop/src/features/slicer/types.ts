@@ -15,6 +15,8 @@ export interface SettingDef {
   group: SettingGroup;
   level: "simple" | "advanced";
   kind: SettingKind;
+  /** Sub-heading inside the group's tab; labels in sectionLabels. */
+  section: string;
 }
 
 export interface MachineInfo {

@@ -115,6 +115,8 @@ export const ptBR = {
     plateTypes: { texturedPei: "PEI texturizada" },
     plateText: "CHAPA PEI DUPLA FACE",
     advancedSwitch: "Avançado",
+    searchSettings: "Buscar ajuste (ex.: aceleração, costura)",
+    noSettingFound: "Nenhum ajuste com esse nome.",
     whatIs: (name: string) => `O que é ${name.toLowerCase()}?`,
   },
   simple: {
