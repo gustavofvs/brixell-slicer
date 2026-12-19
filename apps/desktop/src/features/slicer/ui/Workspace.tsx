@@ -15,6 +15,7 @@ import { allPlates, pausesOf } from "../state";
 import type { LayerPaths, SliceResult } from "../types";
 import type { ViewKind } from "../viewport/CameraRig";
 import type { PlateButton } from "../viewport/PlateControls";
+import { bedModelFor } from "../viewport/bedModels";
 import { Assistant } from "./Assistant";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { PlateBar } from "./PlateBar";
@@ -177,6 +178,7 @@ export function Workspace() {
               view={view}
               cubeLabels={t.view.cube}
               plateButtons={state.view === "prepare" ? plateButtons : null}
+              bedModel={bedModelFor(setup.machine.name)}
               plates={
                 state.view === "prepare"
                   ? {

@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
+import type { BedModel } from "./bedModels";
 import { BufferAttribute, BufferGeometry, CanvasTexture, ExtrudeGeometry, Shape, SRGBColorSpace } from "three";
 import type { SceneTheme } from "./sceneTheme";
 
@@ -13,6 +15,8 @@ interface Props {
   showVolume?: boolean;
   /** A plate that is not open: its accent labels fade. */
   dim?: boolean;
+  /** The printer's real plate (model + printed texture); null draws a generic sheet. */
+  model?: BedModel | null;
   /** Text printed along the front edge of the sheet. */
   plateText: string;
   scene: SceneTheme;
@@ -106,7 +110,8 @@ function plateTexture(w: number, d: number, text: string, look: SceneTheme["plat
     }
   }
 
-  // Printed text on the front edge, with a rule on each side.
+  // Printed text on the front edge, with a rule on each side (the real plate texture brings its own).
+  if (!text) return finish(canvas);
   const y = H - 5 * PX_PER_MM;
   ctx.font = `600 ${4.4 * PX_PER_MM}px ${FONT}`;
   ctx.textAlign = "center";
@@ -123,10 +128,65 @@ function plateTexture(w: number, d: number, text: string, look: SceneTheme["plat
   ctx.lineTo(W - 8 * PX_PER_MM, y);
   ctx.stroke();
 
+  return finish(canvas);
+}
+
+function finish(canvas: HTMLCanvasElement): CanvasTexture {
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
+}
+
+/** The printer's own plate: its STL, and its SVG texture laid over the model's footprint. */
+function RealPlate({ model, w, d, color }: { model: BedModel; w: number; d: number; color: string }) {
+  const [geometry, setGeometry] = useState<BufferGeometry | null>(null);
+  const [texture, setTexture] = useState<CanvasTexture | null>(null);
+  useEffect(() => {
+    let live = true;
+    void fetch(model.stl)
+      .then((r) => r.arrayBuffer())
+      .then((buf) => {
+        if (!live) return;
+        const g = new STLLoader().parse(buf);
+        g.computeVertexNormals();
+        g.computeBoundingBox();
+        setGeometry(g);
+      })
+      .catch(() => undefined);
+    const img = new Image();
+    img.onload = () => {
+      if (!live) return;
+      // The SVG is small; drawn 4x bigger so the printed marks stay sharp up close.
+      const c = document.createElement("canvas");
+      c.width = img.width * 4;
+      c.height = img.height * 4;
+      c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+      setTexture(finish(c));
+    };
+    img.src = model.texture;
+    return () => {
+      live = false;
+    };
+  }, [model]);
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+  useEffect(() => () => texture?.dispose(), [texture]);
+  const box = geometry?.boundingBox;
+  return (
+    <group position={[w / 2, d / 2, -0.1]}>
+      {geometry && (
+        <mesh geometry={geometry} receiveShadow>
+          <meshStandardMaterial color={color} roughness={0.6} metalness={0.25} />
+        </mesh>
+      )}
+      {box && texture && (
+        <mesh position={[(box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, 0.07]}>
+          <planeGeometry args={[box.max.x - box.min.x, box.max.y - box.min.y]} />
+          <meshBasicMaterial map={texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} toneMapped={false} />
+        </mesh>
+      )}
+    </group>
+  );
 }
 
 /** A text label as a texture (no web font needed). */
@@ -174,8 +234,8 @@ function OriginAxes({ length = 24 }: { length?: number }) {
   );
 }
 
-export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showVolume = true, dim = false, plateText, scene }: Props) {
-  const texture = useMemo(() => plateTexture(w, d, plateText, scene.plate), [w, d, plateText, scene.plate]);
+export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showVolume = true, dim = false, model = null, plateText, scene }: Props) {
+  const texture = useMemo(() => plateTexture(w, d, model ? "" : plateText, scene.plate), [w, d, model, plateText, scene.plate]);
   const name = useMemo(() => labelTexture(plateName, dim ? scene.muted : scene.accent), [plateName, dim, scene.accent, scene.muted]);
   const number = useMemo(
     () => labelTexture(String(plateNumber).padStart(2, "0"), dim ? scene.muted : scene.accent, 800),
@@ -235,15 +295,21 @@ export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showV
   const labelH = 10;
   return (
     <group>
-      <mesh geometry={heater} receiveShadow>
-        <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} />
-      </mesh>
-      <mesh geometry={sheet}>
-        <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} />
-      </mesh>
-      <mesh geometry={tab}>
-        <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} />
-      </mesh>
+      {model ? (
+        <RealPlate model={model} w={w} d={d} color={scene.plate.bottom} />
+      ) : (
+        <>
+          <mesh geometry={heater} receiveShadow>
+            <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} />
+          </mesh>
+          <mesh geometry={sheet}>
+            <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} />
+          </mesh>
+          <mesh geometry={tab}>
+            <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} />
+          </mesh>
+        </>
+      )}
       <mesh position={[w / 2, d / 2, -0.06]}>
         <planeGeometry args={[w, d]} />
         <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} envMapIntensity={0.35} polygonOffset polygonOffsetFactor={-1} />

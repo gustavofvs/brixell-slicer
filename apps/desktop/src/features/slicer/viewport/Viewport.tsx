@@ -8,6 +8,7 @@ import type { Placement } from "../geometry";
 import type { PlateObject, Tool } from "../state";
 import type { LayerPaths } from "../types";
 import { Bed } from "./Bed";
+import type { BedModel } from "./bedModels";
 import { CutPlane } from "./CutPlane";
 import { BoxSelect } from "./BoxSelect";
 import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
@@ -51,6 +52,8 @@ interface Props {
   view: ViewRequest;
   /** View cube faces in the order +X, -X, +Y, -Y, +Z, -Z. */
   cubeLabels: readonly string[];
+  /** The printer's real plate model, when we have it. */
+  bedModel: BedModel | null;
   /** Shortcuts drawn on the floor beside the plate (Prepare only). */
   plateButtons: PlateButton[] | null;
   /** Every plate of the project, laid out side by side as in Orca; null hides the others. */
@@ -95,6 +98,7 @@ export function Viewport(props: Props) {
     cubeLabels,
     plateButtons,
     plates,
+    bedModel,
   } = props;
   const [w, d] = bed;
   const scene = useMemo(() => readSceneTheme(theme), [theme]);
@@ -156,7 +160,7 @@ export function Viewport(props: Props) {
         target-position={[w / 2, d / 2, 0]}
       />
       <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.15} />
-      <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} />
+      <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} model={bedModel} />
       {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} scene={scene} />}
       {plates && !preview && slicingSince === null && (
         <OtherPlates
@@ -171,6 +175,7 @@ export function Viewport(props: Props) {
           onOpen={plates.onOpen}
           onAdd={plates.onAdd}
           addLabel={plates.addLabel}
+          bedModel={bedModel}
         />
       )}
       {preview ? (

@@ -4,6 +4,7 @@ import { BufferAttribute, BufferGeometry, CanvasTexture, SRGBColorSpace } from "
 import { meshCache } from "../meshCache";
 import type { PlateObject } from "../state";
 import { Bed } from "./Bed";
+import type { BedModel } from "./bedModels";
 import type { SceneTheme } from "./sceneTheme";
 
 const DEG = Math.PI / 180;
@@ -38,10 +39,11 @@ interface Props {
   /** Adds an empty plate at the next spot of the grid; null hides the button. */
   onAdd: (() => void) | null;
   addLabel: string;
+  bedModel: BedModel | null;
 }
 
 /** The plates that are not open: their sheet and parts, beside the open one. Click one to open it. */
-export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateText, plateName, scene, onOpen, onAdd, addLabel }: Props) {
+export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateText, plateName, scene, onOpen, onAdd, addLabel, bedModel }: Props) {
   // One spot more than there are plates: the last one holds the "new plate" button.
   const offsets = useMemo(() => plateOffsets(plates.length + 1, open, bed), [plates.length, open, bed]);
   const next = offsets[plates.length]!;
@@ -51,7 +53,17 @@ export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateTex
       {plates.map((objects, i) =>
         i === open ? null : (
           <group key={i} position={[offsets[i]![0], offsets[i]![1], 0]}>
-            <Bed size={bed} maxHeight={maxHeight} plateName={plateName(i + 1)} plateNumber={i + 1} showVolume={false} dim plateText={plateText} scene={scene} />
+            <Bed
+              size={bed}
+              maxHeight={maxHeight}
+              plateName={plateName(i + 1)}
+              plateNumber={i + 1}
+              showVolume={false}
+              dim
+              plateText={plateText}
+              scene={scene}
+              model={bedModel}
+            />
             <PickArea bed={bed} onPick={() => onOpen(i)} />
             {objects.map((o) => (
               <StaticPart key={o.id} object={o} color={slotColors[o.filament - 1] ?? "#cccccc"} />
