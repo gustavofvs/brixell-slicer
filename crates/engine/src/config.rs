@@ -6,24 +6,48 @@
 use brixell_core::engine::SliceJob;
 use serde_json::{Map, Value};
 
-/// Infill line patterns the engine draws.
+/// Infill patterns the engine draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pattern {
-    /// Parallel lines, turning 90° each layer.
+    /// Parallel lines, turning 90° each layer (Orca's zig-zag and line).
     Lines,
+    /// Parallel lines in the same direction on every layer.
+    Aligned,
     /// Two crossing directions on every layer.
     Grid,
+    /// Three directions 60° apart crossing at the same points.
+    Triangles,
+    /// Like triangles, with one direction moved half a pitch (stars).
+    Stars,
+    /// Three directions that slide with height, making cubes standing on
+    /// a corner.
+    Cubic,
+    /// Wavy lines of a gyroid surface, shifting with height.
+    Gyroid,
+    /// Zig-zags meeting into hexagons, the same on every layer.
+    Honeycomb,
+    /// Loops following the outline inward.
+    Concentric,
     /// Solid lines printed side by side in one direction.
     Monotonic,
+    /// A pattern the engine does not draw yet.
+    Unsupported,
 }
 
 impl Pattern {
-    fn parse(s: &str, solid: bool) -> Self {
+    fn parse(s: &str) -> Self {
         match s {
-            "grid" if !solid => Self::Grid,
+            "zig-zag" | "line" | "rectilinear" => Self::Lines,
+            "alignedrectilinear" => Self::Aligned,
+            "grid" => Self::Grid,
+            "triangles" => Self::Triangles,
+            "tri-hexagon" => Self::Stars,
+            "cubic" => Self::Cubic,
+            "gyroid" => Self::Gyroid,
+            "honeycomb" => Self::Honeycomb,
+            "concentric" => Self::Concentric,
             "monotonic" | "monotonicline" => Self::Monotonic,
-            _ if solid => Self::Monotonic,
-            _ => Self::Lines,
+            _ => Self::Unsupported,
         }
     }
 }
@@ -172,6 +196,8 @@ pub struct Config {
     // Infill
     pub density: f64,
     pub sparse_pattern: Pattern,
+    /// The profile's name for it, to say which one is not drawn yet.
+    pub sparse_pattern_name: String,
     pub infill_angle: f64,
     pub solid_angle: f64,
     pub min_sparse_area: f64,
@@ -478,7 +504,8 @@ impl Config {
                 .str("wall_sequence")
                 .is_some_and(|s| s.starts_with("outer")),
             density: (l.num("sparse_infill_density", 15.0) / 100.0).clamp(0.0, 1.0),
-            sparse_pattern: Pattern::parse(l.str("sparse_infill_pattern").unwrap_or("grid"), false),
+            sparse_pattern: Pattern::parse(l.str("sparse_infill_pattern").unwrap_or("grid")),
+            sparse_pattern_name: l.str("sparse_infill_pattern").unwrap_or("grid").to_string(),
             infill_angle: l.num("infill_direction", 45.0),
             solid_angle: l.num("solid_infill_direction", 45.0),
             min_sparse_area: l.num("minimum_sparse_infill_area", 15.0),

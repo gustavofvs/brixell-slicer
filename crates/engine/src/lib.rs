@@ -14,6 +14,7 @@
 mod anchor;
 mod colors;
 mod config;
+mod curves;
 mod gapfill;
 mod gcode;
 mod geom;
@@ -116,6 +117,13 @@ impl BrixellEngine {
             return Err(SliceError::Engine(format!(
                 "the objects are {top:.1} mm tall, more than the printer's {:.0} mm",
                 cfg.max_height
+            )));
+        }
+        if cfg.density > 0.0 && cfg.sparse_pattern == config::Pattern::Unsupported {
+            // The app slices with Orca instead when the engine says no.
+            return Err(SliceError::Engine(format!(
+                "the {} infill pattern is not drawn by this engine yet",
+                cfg.sparse_pattern_name
             )));
         }
         let layers = slicer::plan_layers(&cfg, top);

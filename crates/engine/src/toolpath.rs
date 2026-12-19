@@ -4,6 +4,7 @@
 
 use crate::anchor;
 use crate::config::{Config, IronWhere, Pattern, Seam};
+use crate::curves;
 use crate::gapfill;
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
 use crate::infill;
@@ -186,6 +187,26 @@ fn object_centers(regions: &[LayerRegions], objects: usize) -> Vec<Point> {
             }
         })
         .collect()
+}
+
+/// Where an infill fill gets its lines from.
+enum Source<'a> {
+    /// Straight sets: (angle, pitch, shift of the rows), mm and degrees.
+    Sets(&'a [(f64, f64, f64)]),
+    /// Curves to cut to the area and join with anchors.
+    Curves(Vec<Vec<Point>>),
+    /// Closed loops printed as they are.
+    Loops(Vec<Vec<Point>>),
+}
+
+/// `origin` moved `shift` mm across lines running at `angle_deg`, so their
+/// rows (laid out from it) move by that much.
+fn shifted(origin: Point, angle_deg: f64, shift: f64) -> Point {
+    let (sin, cos) = angle_deg.to_radians().sin_cos();
+    Point::new(
+        origin.x + (-sin * shift * geom::SCALE).round() as i32,
+        origin.y + (cos * shift * geom::SCALE).round() as i32,
+    )
 }
 
 /// What the layer below offers, built once per layer.
@@ -399,33 +420,51 @@ fn island_paths(
         .and_then(|p| p.points.last().copied())
         .unwrap_or(seam_target);
     // `join` < 0: join sparse lines along the outline with anchors.
-    let mut fill = |shapes: &Shapes, role: Role, width: f64, sets: &[(f64, f64)], join: f64| {
+    let mut fill = |shapes: &Shapes, role: Role, width: f64, src: Source, join: f64| {
         if shapes.is_empty() {
             return;
         }
-        let mut lines = Vec::new();
-        for (set, &(angle, spacing)) in sets.iter().enumerate() {
-            lines.extend(infill::lines_from(
-                shapes,
-                angle,
-                to_units(spacing),
-                to_units(width),
-                set as u8,
-                if join < 0.0 { origin } else { Point::new(0, 0) },
-            ));
-        }
-        let paths = if join < 0.0 {
+        let anchors = |lines, inner: &[Vec<Point>], pos| {
             // Orca's output joins neighbours about two anchors apart and
             // leaves farther ones to anchors; `infill_anchor_max` caps both.
             anchor::connect(
                 lines,
+                inner,
                 shapes,
                 cfg.infill_anchor * geom::SCALE,
                 cfg.infill_anchor_max.min(cfg.infill_anchor * 2.0) * geom::SCALE,
                 pos,
             )
-        } else {
-            infill::connect(lines, to_units(join), pos)
+        };
+        let paths = match src {
+            Source::Sets(sets) => {
+                let mut lines = Vec::new();
+                for (set, &(angle, spacing, shift)) in sets.iter().enumerate() {
+                    let from = if join < 0.0 {
+                        shifted(origin, angle, shift)
+                    } else {
+                        Point::new(0, 0)
+                    };
+                    lines.extend(infill::lines_from(
+                        shapes,
+                        angle,
+                        to_units(spacing),
+                        to_units(width),
+                        set as u8,
+                        from,
+                    ));
+                }
+                if join < 0.0 {
+                    anchors(lines, &[], pos)
+                } else {
+                    infill::connect(lines, to_units(join), pos)
+                }
+            }
+            Source::Curves(curves) => {
+                let cut = curves::clip(&curves, shapes, f64::from(to_units(width)), 0);
+                anchors(cut.lines, &cut.inner, pos)
+            }
+            Source::Loops(loops) => anchor::order(loops, pos),
         };
         for points in paths {
             let points = drop_tiny_steps(points);
@@ -446,7 +485,7 @@ fn island_paths(
 
     let solid_sets = |width: f64| {
         let s = Config::spacing(width, h);
-        [(solid_angle, s)]
+        [(solid_angle, s, 0.0)]
     };
     let bottom_role = Role::BottomSurface;
     let sb = Config::spacing(w.solid, h);
@@ -454,35 +493,76 @@ fn island_paths(
         &island.bottom,
         bottom_role,
         w.solid,
-        &solid_sets(w.solid),
+        Source::Sets(&solid_sets(w.solid)),
         sb * 1.9,
     );
     fill(
         &island.solid,
         Role::SolidInfill,
         w.solid,
-        &solid_sets(w.solid),
+        Source::Sets(&solid_sets(w.solid)),
         sb * 1.9,
     );
     if cfg.density > 0.0 && !island.sparse.is_empty() {
         let ws = w.sparse;
         let angle = cfg.infill_angle;
-        let sets: Vec<(f64, f64)> = match cfg.sparse_pattern {
-            Pattern::Grid => {
-                let s = 2.0 * Config::spacing(ws, h) / cfg.density;
-                vec![(angle, s), (angle + 90.0, s)]
+        let s = Config::spacing(ws, h);
+        let d = cfg.density;
+        let z = layer.print_z;
+        // Straight families: (angle, pitch, shift of the rows from the
+        // object's centre). Several sets cross on the same layer.
+        let sets: Vec<(f64, f64, f64)> = match cfg.sparse_pattern {
+            Pattern::Grid => vec![(angle, 2.0 * s / d, 0.0), (angle + 90.0, 2.0 * s / d, 0.0)],
+            Pattern::Triangles | Pattern::Stars | Pattern::Cubic => {
+                let pitch = 3.0 * s / d;
+                // Cubic slides its sets with height so the layers build
+                // cubes; stars move one set half a pitch.
+                let slide = if cfg.sparse_pattern == Pattern::Cubic {
+                    z * 0.5f64.sqrt()
+                } else {
+                    0.0
+                };
+                let third = if cfg.sparse_pattern == Pattern::Stars {
+                    pitch / 2.0
+                } else {
+                    slide
+                };
+                vec![
+                    (angle, pitch, slide),
+                    (angle + 60.0, pitch, -slide),
+                    (angle + 120.0, pitch, third),
+                ]
             }
+            Pattern::Aligned => vec![(angle, s / d, 0.0)],
             Pattern::Lines | Pattern::Monotonic => {
                 let a = angle + if index % 2 == 1 { 90.0 } else { 0.0 };
-                vec![(a, Config::spacing(ws, h) / cfg.density)]
+                vec![(a, s / d, 0.0)]
+            }
+            Pattern::Gyroid | Pattern::Honeycomb | Pattern::Concentric | Pattern::Unsupported => {
+                Vec::new()
             }
         };
         // Orca stops sparse lines half a line further from the walls than
         // the solid fill, and counts the overlap from the wall's spacing.
         let si = Config::spacing(w.inner, h);
-        let extra = Config::spacing(ws, h) / 2.0 + cfg.infill_overlap * (1.0 - si / w.inner);
+        let extra = s / 2.0 + cfg.infill_overlap * (1.0 - si / w.inner);
         let sparse = geom::offset(&island.sparse, -to_units(extra));
-        fill(&sparse, Role::SparseInfill, ws, &sets, -1.0);
+        let src = match cfg.sparse_pattern {
+            // Orca turns these 45° less than the straight patterns.
+            Pattern::Gyroid => {
+                Source::Curves(curves::gyroid(&sparse, origin, angle - 45.0, z, s, d))
+            }
+            Pattern::Honeycomb => {
+                Source::Curves(curves::honeycomb(&sparse, origin, angle - 45.0, s, d))
+            }
+            Pattern::Concentric => Source::Loops(curves::concentric(
+                &sparse,
+                to_units(s / d),
+                to_units(cfg.resolution).max(1),
+            )),
+            _ => Source::Sets(&sets),
+        };
+        fill(&sparse, Role::SparseInfill, ws, src, -1.0);
     }
     if !island.bridge.is_empty() {
         let s = Config::spacing(w.solid, h);
@@ -496,7 +576,7 @@ fn island_paths(
             &island.bridge,
             Role::Bridge,
             w.solid,
-            &[(angle, s)],
+            Source::Sets(&[(angle, s, 0.0)]),
             s * 1.9,
         );
     }
@@ -506,7 +586,7 @@ fn island_paths(
             &island.internal_bridge,
             Role::InternalBridge,
             w.solid,
-            &[(solid_angle, s)],
+            Source::Sets(&[(solid_angle, s, 0.0)]),
             s * 1.9,
         );
     }
@@ -515,7 +595,7 @@ fn island_paths(
         &island.top,
         Role::TopSurface,
         w.top,
-        &solid_sets(w.top),
+        Source::Sets(&solid_sets(w.top)),
         st * 1.9,
     );
 
@@ -538,7 +618,7 @@ fn island_paths(
             &area,
             Role::Ironing,
             iron.spacing,
-            &[(angle, iron.spacing)],
+            Source::Sets(&[(angle, iron.spacing, 0.0)]),
             iron.spacing * 1.9,
         );
     }

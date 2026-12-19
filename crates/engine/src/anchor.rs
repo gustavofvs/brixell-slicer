@@ -15,8 +15,11 @@ const STUB_CLEARANCE: f64 = 400.0;
 
 /// Joins `lines` (from [`crate::infill::lines`] on `shapes`) into polylines
 /// and orders them from `start`. `anchor` and `anchor_max` are in µm.
+/// `inner[k]`, when given, holds the points between line k's `a` and `b`
+/// (curved infill); straight lines leave it empty.
 pub fn connect(
     lines: Vec<Line>,
+    inner: &[Vec<Point>],
     shapes: &[Shape],
     anchor: f64,
     anchor_max: f64,
@@ -118,6 +121,13 @@ pub fn connect(
             done[e / 2] = true;
             let other = e ^ 1;
             path.push(point_of(e));
+            if let Some(mid) = inner.get(e / 2) {
+                if e % 2 == 0 {
+                    path.extend(mid.iter().copied());
+                } else {
+                    path.extend(mid.iter().rev().copied());
+                }
+            }
             path.push(point_of(other));
             match partner[other] {
                 Some((next, forward)) => {
@@ -157,7 +167,7 @@ fn root(chain: &mut [usize], mut i: usize) -> usize {
 }
 
 /// Nearest-neighbour order, flipping a piece when its far end is closer.
-fn order(mut pieces: Vec<Vec<Point>>, start: Point) -> Vec<Vec<Point>> {
+pub fn order(mut pieces: Vec<Vec<Point>>, start: Point) -> Vec<Vec<Point>> {
     let mut out = Vec::with_capacity(pieces.len());
     let mut pos = start;
     while !pieces.is_empty() {
@@ -298,7 +308,7 @@ mod tests {
         let sq = vec![rect(0.0, 0.0, 10.0, 10.0)];
         let l = infill::lines(&sq, 0.0, to_units(2.0), 0, 0);
         let n = l.len();
-        let paths = connect(l, &sq, 1_800.0, 20_000.0, point_mm(0.0, 0.0));
+        let paths = connect(l, &[], &sq, 1_800.0, 20_000.0, point_mm(0.0, 0.0));
         // One zig-zag through all rows, joined along the sides.
         assert_eq!(paths.len(), 1);
         assert!(paths[0].len() >= 2 * n);
@@ -311,7 +321,7 @@ mod tests {
         let sq = vec![rect(0.0, 0.3, 10.0, 1.0)];
         let l = infill::lines(&sq, 0.0, to_units(0.6), 0, 0);
         assert_eq!(l.len(), 1);
-        let paths = connect(l, &sq, 1_800.0, 0.0, point_mm(0.0, 0.0));
+        let paths = connect(l, &[], &sq, 1_800.0, 0.0, point_mm(0.0, 0.0));
         assert_eq!(paths.len(), 1);
         assert!(length(&paths[0]) > 10_000.0 + 1_000.0);
     }
