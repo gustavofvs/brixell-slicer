@@ -12,6 +12,9 @@ export interface SceneTheme {
   hemiSky: string;
   hemiGround: string;
   /** The steel sheet: base gradient, grid lines, printed text, edge and grab tab. */
+  /** Shortcut tiles beside the plate: face and rim. */
+  tile: string;
+  tileRim: string;
   plate: { top: string; bottom: string; minor: string; major: string; text: string; edge: string; tab: string };
 }
 
@@ -34,9 +37,27 @@ export function readSceneTheme(theme: ResolvedTheme): SceneTheme {
     volume: dark ? "#9aa3b5" : "#5c6475",
     hemiSky: "#ffffff",
     hemiGround: dark ? "#3a3c44" : "#c9ccd4",
+    tile: dark ? "#2b2d34" : "#ffffff",
+    tileRim: dark ? "#8d93a3" : "#9aa0ad",
     // Lighter graphite than before, with a grid you can read from across the room.
     plate: dark
-      ? { top: "#4a4d57", bottom: "#3e414a", minor: "rgba(255,255,255,0.09)", major: "rgba(255,255,255,0.22)", text: "rgba(255,255,255,0.55)", edge: "#575a65", tab: "#666a76" }
-      : { top: "#3d4049", bottom: "#33363e", minor: "rgba(255,255,255,0.08)", major: "rgba(255,255,255,0.2)", text: "rgba(255,255,255,0.55)", edge: "#4a4d57", tab: "#5a5e69" },
+      ? {
+          top: "#4a4d57",
+          bottom: "#3e414a",
+          minor: "rgba(255,255,255,0.09)",
+          major: "rgba(255,255,255,0.22)",
+          text: "rgba(255,255,255,0.55)",
+          edge: "#575a65",
+          tab: "#666a76",
+        }
+      : {
+          top: "#3d4049",
+          bottom: "#33363e",
+          minor: "rgba(255,255,255,0.08)",
+          major: "rgba(255,255,255,0.2)",
+          text: "rgba(255,255,255,0.55)",
+          edge: "#4a4d57",
+          tab: "#5a5e69",
+        },
   };
 }

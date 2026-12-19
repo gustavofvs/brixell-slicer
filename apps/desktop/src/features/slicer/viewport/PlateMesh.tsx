@@ -1,4 +1,4 @@
-import { Outlines, TransformControls } from "@react-three/drei";
+import { TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, Group, Mesh, Plane, Vector3 } from "three";
@@ -47,7 +47,25 @@ const DROP_MS = 650;
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
-export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace, onMeasure, onMenu, paint, slotColors = [], brush }: Props) {
+export function PlateMesh({
+  object,
+  color,
+  selected,
+  primary,
+  tool,
+  bed,
+  maxHeight,
+  clip,
+  scene,
+  onSelect,
+  onPlace,
+  onLayFace,
+  onMeasure,
+  onMenu,
+  paint,
+  slotColors = [],
+  brush,
+}: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
@@ -240,16 +258,15 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
               roughness={0.72}
               metalness={0}
               envMapIntensity={0.45}
-              emissive={selected ? accent : base}
-              emissiveIntensity={selected ? 0.1 : 0.03}
+              // Selection and hover light the part itself, as Orca does. An outline
+              // shell (drei Outlines) poked through thin walls and holes and drew
+              // streaks over the whole part.
+              emissive={selected || hovered ? accent : base}
+              emissiveIntensity={selected ? 0.32 : hovered ? 0.14 : 0.03}
               // Left out of the print: still on the plate, but see-through.
               transparent={object.printable === false}
               opacity={object.printable === false ? 0.35 : 1}
             />
-          )}
-          {!clip && (selected || hovered) && (
-            // Hover gets a faint outline, so you see what a click will pick.
-            <Outlines thickness={selected ? 2.2 : 1.6} color={accent} screenspace toneMapped={false} transparent opacity={selected ? 1 : 0.55} />
           )}
         </mesh>
         {!clip && paint && !isEmptyPaint(paint) && meshCache.get(object.id) && (

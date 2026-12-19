@@ -1,7 +1,7 @@
 import type { ColorBy } from "../colorModes";
 import { Environment, GizmoHelper, GizmoViewcube, Lightformer, OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { NeutralToneMapping, type Vector3 } from "three";
 import type { ResolvedTheme } from "@/lib/theme";
 import type { Placement } from "../geometry";
@@ -87,9 +87,6 @@ export function Viewport(props: Props) {
   } = props;
   const [w, d] = bed;
   const scene = useMemo(() => readSceneTheme(theme), [theme]);
-  // DOM laid out in 3D (plate shortcuts) goes into this fixed layer. Without it drei's Html
-  // moves to a new parent once the events connect, and the first buttons came up empty.
-  const htmlLayer = useRef<HTMLDivElement>(null);
   const focus = useMemo(() => {
     const sel = objects.filter((o) => selection.length === 0 || selection.includes(o.id));
     if (sel.length === 0) return null;
@@ -108,110 +105,107 @@ export function Viewport(props: Props) {
   }, [objects, selection]);
 
   return (
-    <div className="relative h-full w-full">
-      <Canvas
-        frameloop="demand"
-        dpr={[1, 2]}
-        shadows="percentage"
-        gl={{ alpha: true, antialias: true, localClippingEnabled: true }}
-        camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
-        onPointerMissed={(e) => e.button === 0 && onSelect(null)}
-        onContextMenu={(e) => e.preventDefault()}
-        // Neutral keeps filament colors as saturated as the spool; ACES washed them out.
-        onCreated={({ gl }) => {
-          gl.toneMapping = NeutralToneMapping;
-        }}
-        aria-label="Mesa da impressora em 3D"
-        className={tool === "layFace" || tool === "measure" || tool === "paint" ? "cursor-crosshair" : undefined}
-      >
-        {/* The room dims while slicing, so the neon carries the scene. */}
-        <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 0.9 : 0.35]} />
-        {/* A soft studio made of light panels (no image to download): gives the parts plastic highlights. */}
-        <Environment resolution={128} environmentIntensity={slicingSince === null ? 0.75 : 0.2}>
-          <Lightformer form="rect" intensity={2.4} color="#ffffff" position={[0, 0, 6]} scale={[10, 10, 1]} />
-          <Lightformer form="rect" intensity={1.2} color="#dfe8ff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
-          <Lightformer form="rect" intensity={1} color="#fff3e0" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
-          <Lightformer form="ring" intensity={0.8} color="#ffffff" position={[0, -6, 3]} rotation-x={Math.PI / 2} scale={3} />
-        </Environment>
-        <directionalLight
-          position={[w * 0.35, -d * 0.25, 520]}
-          intensity={slicingSince === null ? 1.8 : 0.5}
-          castShadow
-          shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-w * 0.6}
-          shadow-camera-right={w * 0.6}
-          shadow-camera-top={d * 0.6}
-          shadow-camera-bottom={-d * 0.6}
-          shadow-camera-near={100}
-          shadow-camera-far={1200}
-          shadow-normalBias={0.6}
-          shadow-radius={6}
-          target-position={[w / 2, d / 2, 0]}
+    <Canvas
+      frameloop="demand"
+      dpr={[1, 2]}
+      shadows="percentage"
+      gl={{ alpha: true, antialias: true, localClippingEnabled: true }}
+      camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
+      onPointerMissed={(e) => e.button === 0 && onSelect(null)}
+      onContextMenu={(e) => e.preventDefault()}
+      // Neutral keeps filament colors as saturated as the spool; ACES washed them out.
+      onCreated={({ gl }) => {
+        gl.toneMapping = NeutralToneMapping;
+      }}
+      aria-label="Mesa da impressora em 3D"
+      className={tool === "layFace" || tool === "measure" || tool === "paint" ? "cursor-crosshair" : undefined}
+    >
+      {/* The room dims while slicing, so the neon carries the scene. */}
+      <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 0.9 : 0.35]} />
+      {/* A soft studio made of light panels (no image to download): gives the parts plastic highlights. */}
+      <Environment resolution={128} environmentIntensity={slicingSince === null ? 0.75 : 0.2}>
+        <Lightformer form="rect" intensity={2.4} color="#ffffff" position={[0, 0, 6]} scale={[10, 10, 1]} />
+        <Lightformer form="rect" intensity={1.2} color="#dfe8ff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
+        <Lightformer form="rect" intensity={1} color="#fff3e0" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
+        <Lightformer form="ring" intensity={0.8} color="#ffffff" position={[0, -6, 3]} rotation-x={Math.PI / 2} scale={3} />
+      </Environment>
+      <directionalLight
+        position={[w * 0.35, -d * 0.25, 520]}
+        intensity={slicingSince === null ? 1.8 : 0.5}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-w * 0.6}
+        shadow-camera-right={w * 0.6}
+        shadow-camera-top={d * 0.6}
+        shadow-camera-bottom={-d * 0.6}
+        shadow-camera-near={100}
+        shadow-camera-far={1200}
+        shadow-normalBias={0.6}
+        shadow-radius={6}
+        target-position={[w / 2, d / 2, 0]}
+      />
+      <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.15} />
+      <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} />
+      {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} scene={scene} />}
+      {preview ? (
+        <Toolpaths
+          layers={preview.layers}
+          upTo={preview.upTo}
+          moves={preview.moves}
+          colorBy={preview.colorBy}
+          hidden={preview.hidden}
+          slotColors={slotColors}
+          nozzleColor={scene.accent}
         />
-        <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.15} />
-        <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} />
-        {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} layer={htmlLayer} />}
-        {preview ? (
-          <Toolpaths
-            layers={preview.layers}
-            upTo={preview.upTo}
-            moves={preview.moves}
-            colorBy={preview.colorBy}
-            hidden={preview.hidden}
-            slotColors={slotColors}
-            nozzleColor={scene.accent}
-          />
-        ) : (
-          <>
-            {objects.map((o) => (
-              <PlateMesh
-                key={o.id}
-                object={o}
-                color={slotColors[o.filament - 1] ?? "#cccccc"}
-                selected={selection.includes(o.id)}
-                primary={o.id === primaryId}
-                tool={slicingSince === null ? tool : "select"}
-                bed={bed}
-                maxHeight={maxHeight}
-                clip={slicingSince === null ? null : SLICE_CLIP}
-                scene={scene}
-                onSelect={onSelect}
-                onPlace={onPlace}
-                onLayFace={onLayFace}
-                onMeasure={measure?.onPoint}
-                onMenu={onMenu}
-                paint={paint?.draft?.id === o.id ? paint.draft.paint : o.paint}
-                slotColors={slotColors}
-                brush={slicingSince === null ? paint?.brush : null}
-              />
-            ))}
-            {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} /> : null))}
-            {slicingSince === null && <BoxSelect objects={objects} onBox={onBox} />}
-            {cut &&
-              (() => {
-                const o = objects.find((x) => x.id === cut.id);
-                return o ? <CutPlane object={o} height={cut.height} tilt={cut.tilt} color={scene.accent} /> : null;
-              })()}
-            {measure && measure.points.length > 0 && <MeasureLine points={measure.points} color={scene.accent} />}
-            {slicingSince !== null && objects.length > 0 && <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} />}
-          </>
-        )}
-        <OrbitControls makeDefault target={[w / 2, d / 2, 0]} enableDamping={false} maxPolarAngle={Math.PI * 0.495} />
-        <CameraRig bed={bed} request={view} focus={focus} />
-        {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}
-        <GizmoHelper alignment="bottom-left" margin={[72, 72]}>
-          <GizmoViewcube
-            faces={[...cubeLabels]}
-            color={scene.card}
-            textColor={scene.foreground}
-            strokeColor={scene.muted}
-            hoverColor={scene.accent}
-            opacity={0.92}
-            font="600 18px ui-sans-serif, -apple-system, sans-serif"
-          />
-        </GizmoHelper>
-      </Canvas>
-      <div ref={htmlLayer} className="pointer-events-none absolute inset-0 overflow-hidden" />
-    </div>
+      ) : (
+        <>
+          {objects.map((o) => (
+            <PlateMesh
+              key={o.id}
+              object={o}
+              color={slotColors[o.filament - 1] ?? "#cccccc"}
+              selected={selection.includes(o.id)}
+              primary={o.id === primaryId}
+              tool={slicingSince === null ? tool : "select"}
+              bed={bed}
+              maxHeight={maxHeight}
+              clip={slicingSince === null ? null : SLICE_CLIP}
+              scene={scene}
+              onSelect={onSelect}
+              onPlace={onPlace}
+              onLayFace={onLayFace}
+              onMeasure={measure?.onPoint}
+              onMenu={onMenu}
+              paint={paint?.draft?.id === o.id ? paint.draft.paint : o.paint}
+              slotColors={slotColors}
+              brush={slicingSince === null ? paint?.brush : null}
+            />
+          ))}
+          {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} /> : null))}
+          {slicingSince === null && <BoxSelect objects={objects} onBox={onBox} />}
+          {cut &&
+            (() => {
+              const o = objects.find((x) => x.id === cut.id);
+              return o ? <CutPlane object={o} height={cut.height} tilt={cut.tilt} color={scene.accent} /> : null;
+            })()}
+          {measure && measure.points.length > 0 && <MeasureLine points={measure.points} color={scene.accent} />}
+          {slicingSince !== null && objects.length > 0 && <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} />}
+        </>
+      )}
+      <OrbitControls makeDefault target={[w / 2, d / 2, 0]} enableDamping={false} maxPolarAngle={Math.PI * 0.495} />
+      <CameraRig bed={bed} request={view} focus={focus} />
+      {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}
+      <GizmoHelper alignment="bottom-left" margin={[72, 72]}>
+        <GizmoViewcube
+          faces={[...cubeLabels]}
+          color={scene.card}
+          textColor={scene.foreground}
+          strokeColor={scene.muted}
+          hoverColor={scene.accent}
+          opacity={0.92}
+          font="600 18px ui-sans-serif, -apple-system, sans-serif"
+        />
+      </GizmoHelper>
+    </Canvas>
   );
 }
