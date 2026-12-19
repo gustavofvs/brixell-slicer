@@ -2,7 +2,7 @@
 #   macOS: universal .dmg (Apple Silicon + Intel), ad-hoc signed (no Apple account)
 #   Windows: NSIS installer, unsigned
 #   latest.json + .sig files for the in-app updater, signed with our own minisign key
-# Two ways in (docs/release.md):
+# Two ways in:
 #   - Actions › Release › Run workflow with a version: bumps it, tags and builds.
 #   - Or push a `v*` tag yourself. `v<version>-test.N` is a test pre-release the updater skips.
 name: Release
@@ -129,7 +129,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is missing. See docs/release.md."
+            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is missing. Set it in the repository secrets (Settings › Secrets › Actions)."
             exit 1
           fi
 
