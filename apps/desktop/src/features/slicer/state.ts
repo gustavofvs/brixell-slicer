@@ -1,6 +1,7 @@
 import type { CalibrationExtras } from "./calibration";
 import type { ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
+import { DEFAULT_FLUSH, dropSlot, type FlushSettings } from "./flush";
 import type { Footprint, Placement } from "./geometry";
 import type { AppError, CostInputs, ModelInfo, ModelOrigin, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
 
@@ -103,6 +104,8 @@ export interface SlicerState {
   overrides: Record<string, SettingValue>;
   level: Level;
   slots: AceSlot[];
+  /** Purge between slots (Orca's "Flushing volumes"). */
+  flush: FlushSettings;
   cost: CostInputs;
   slice: SliceState;
   view: View;
@@ -136,7 +139,9 @@ const MERGE_MS = 700;
 
 /** The Kobra 4 Combo's ACE holds four spools. */
 export const ACE_SLOTS = 4;
-export const SLOT_COLORS = ["#f2f2f2", "#d9480f", "#1c7ed6", "#2b8a3e"];
+/** Two ACE boxes chained, as Anycubic Slicer Next allows. */
+export const MAX_SLOTS = 8;
+export const SLOT_COLORS = ["#f2f2f2", "#d9480f", "#1c7ed6", "#2b8a3e", "#f59f00", "#ae3ec9", "#212529", "#e64980"];
 
 export const DEFAULT_COST: CostInputs = {
   pricePerKg: [100, 100, 100, 100],
@@ -160,6 +165,7 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
     overrides: {},
     level: "simple",
     slots: [],
+    flush: DEFAULT_FLUSH,
     cost,
     slice: { status: "idle" },
     view: "home",
@@ -188,6 +194,13 @@ export type Action =
   | { type: "clearOverride"; id: string }
   | { type: "setLevel"; level: Level }
   | { type: "setSlot"; slot: number; patch: Partial<AceSlot> }
+  /** A new slot at the end; `copy` (from 0) starts it as that slot. */
+  | { type: "addSlot"; copy?: number }
+  /** Takes a slot (from 0) away; its parts move to slot 1. */
+  | { type: "removeSlot"; slot: number }
+  /** Slots read from the printer's ACE. */
+  | { type: "syncSlots"; slots: AceSlot[] }
+  | { type: "setFlush"; flush: FlushSettings }
   | { type: "setCost"; cost: CostInputs }
   | { type: "sliceStarted"; at: number }
   | { type: "sliceDone"; result: SliceResult }
@@ -215,7 +228,7 @@ export type Action =
   | { type: "plateSliceStarted"; plate: number; at: number }
   | { type: "plateSliced"; plate: number; result: SliceResult }
   | { type: "plateSliceFailed"; plate: number; error: AppError }
-  | { type: "projectLoaded"; plates: PlateObject[][]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[] }
+  | { type: "projectLoaded"; plates: PlateObject[][]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[]; flush?: FlushSettings }
   | { type: "platesImported"; plates: PlateObject[][] }
   | { type: "modelRepaired"; id: number; model: ModelInfo; footprint: Footprint }
   | { type: "undo" }
@@ -327,6 +340,10 @@ function undoKey(action: Action): string | null {
       return `override:${action.id}`;
     case "setSlot":
       return `slot:${action.slot}:${Object.keys(action.patch).join()}`;
+    case "addSlot":
+    case "removeSlot":
+    case "syncSlots":
+      return `${action.type}:${Date.now()}`;
     default:
       return null;
   }
@@ -393,7 +410,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const { setup } = action;
       // A filament or preset the user deleted, or one the new printer lacks, falls back to the default.
       const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
-      const slots = Array.from({ length: ACE_SLOTS }, (_, i) => ({
+      const slots = Array.from({ length: Math.min(MAX_SLOTS, Math.max(ACE_SLOTS, state.slots.length)) }, (_, i) => ({
         filament: known(state.slots[i]?.filament, setup.filaments) ?? setup.defaultFilament,
         color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
       }));
@@ -505,6 +522,38 @@ function apply(state: SlicerState, action: Action): SlicerState {
         slots: state.slots.map((s, i) => (i === action.slot ? { ...s, ...action.patch } : s)),
         slice: action.patch.filament ? stale(state) : state.slice,
       };
+    case "addSlot": {
+      if (!state.setup || state.slots.length >= MAX_SLOTS) return state;
+      const from = action.copy !== undefined ? state.slots[action.copy] : undefined;
+      const n = state.slots.length;
+      const slot: AceSlot = from ? { ...from } : { filament: state.slots[n - 1]?.filament ?? state.setup.defaultFilament, color: SLOT_COLORS[n] ?? "#cccccc" };
+      return { ...state, slots: [...state.slots, slot] };
+    }
+    case "removeSlot": {
+      const k = action.slot + 1;
+      if (state.slots.length <= 1 || action.slot < 0 || action.slot >= state.slots.length) return state;
+      const move = (f: number) => (f === k ? 1 : f > k ? f - 1 : f);
+      const fix = (o: PlateObject): PlateObject => {
+        const paint = o.paint && o.paint.colors.length > 0 ? { ...o.paint, colors: o.paint.colors.map(([t, c]) => [t, move(c)] as [number, number]) } : o.paint;
+        return o.filament === move(o.filament) && paint === o.paint ? o : { ...o, filament: move(o.filament), ...(paint ? { paint } : {}) };
+      };
+      return {
+        ...state,
+        slots: state.slots.filter((_, i) => i !== action.slot),
+        objects: state.objects.map(fix),
+        plates: state.plates.map((p) => p.map(fix)),
+        flush: dropSlot(state.flush, action.slot),
+        slice: stale(state),
+      };
+    }
+    case "syncSlots": {
+      if (action.slots.length === 0) return state;
+      const slots = action.slots.slice(0, MAX_SLOTS);
+      const changed = slots.length !== state.slots.length || slots.some((s, i) => s.filament !== state.slots[i]?.filament);
+      return { ...state, slots, slice: changed ? stale(state) : state.slice };
+    }
+    case "setFlush":
+      return { ...state, flush: action.flush, slice: stale(state) };
     case "setCost":
       return { ...state, cost: action.cost };
     case "sliceStarted":
@@ -620,7 +669,8 @@ function apply(state: SlicerState, action: Action): SlicerState {
         selection: [],
         process: action.process || state.process,
         overrides: action.overrides,
-        slots: state.slots.map((s, i) => action.slots[i] ?? s),
+        slots: projectSlots(action.slots, state.slots, plates),
+        flush: action.flush ?? DEFAULT_FLUSH,
         slice: { status: "idle" },
         view: "prepare",
       };
@@ -668,6 +718,16 @@ export function effectiveValues(state: SlicerState): Record<string, SettingValue
 export function changedOverrides(state: SlicerState): Record<string, SettingValue> {
   const preset = state.setup?.processes.find((p) => p.name === state.process);
   return Object.fromEntries(Object.entries(state.overrides).filter(([id, v]) => preset?.values[id] !== v));
+}
+
+/** The project's slots, with enough of the current ones after them for every part's slot. */
+function projectSlots(saved: AceSlot[], current: AceSlot[], plates: PlateObject[][]): AceSlot[] {
+  if (saved.length === 0) return current;
+  const need = Math.min(
+    MAX_SLOTS,
+    plates.flat().reduce((max, o) => Math.max(max, o.filament), saved.length),
+  );
+  return Array.from({ length: need }, (_, i) => saved[i] ?? current[i] ?? { filament: saved[0]!.filament, color: SLOT_COLORS[i] ?? "#cccccc" });
 }
 
 /** Slots used by objects on the plate, so the slicer only gets those filaments. */

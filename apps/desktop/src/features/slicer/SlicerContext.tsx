@@ -24,6 +24,7 @@ import {
 import { meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
 import { isEmptyPaint } from "./paint";
+import { flushRequest } from "./flush";
 import {
   allPlates,
   allSlices,
@@ -225,6 +226,14 @@ function extrasRequest(o: PlateObject) {
 }
 
 /** Sends `objects` to the slicer with the settings in `s`. */
+function flushFor(s: SlicerState, count: number) {
+  return flushRequest(
+    s.flush,
+    s.slots.map((x) => x.color),
+    count,
+  );
+}
+
 function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[]) {
   if (!s.setup) return Promise.reject(new Error("no printer"));
   // Parts marked not printable stay on the plate but out of the G-code, and so
@@ -248,9 +257,10 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
         matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
         ...(hasExtras(o) ? { extras: extrasRequest(o) } : {}),
       })),
-      cost: { ...s.cost, pricePerKg: s.cost.pricePerKg.slice(0, slots) },
+      cost: { ...s.cost, pricePerKg: Array.from({ length: slots }, (_, i) => s.cost.pricePerKg[i] ?? s.cost.pricePerKg[0] ?? 100) },
       colorChanges: colors.map((c) => [c.z, c.slot] as [number, number]),
       ...(plateCalibration(objects) ? { calibration: plateCalibration(objects) } : {}),
+      ...(flushFor(s, slots) ? { flush: flushFor(s, slots) } : {}),
     },
     getSlicerPath(),
   );
@@ -537,7 +547,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(volumes.length > 0 ? { volumes } : {}),
       });
     }
-    dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [] });
+    dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], flush: app.flush });
     setProjectPath(path);
     setRecent(rememberFiles([path]));
   }, []);
@@ -561,6 +571,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         process: s.process,
         overrides: s.overrides,
         slots: s.slots,
+        flush: s.flush,
         objects: [],
       };
       // Volumes go in the file after every part, each at its place on the plate.

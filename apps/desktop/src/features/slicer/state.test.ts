@@ -255,7 +255,8 @@ describe("opening a project", () => {
     expect(s.objects.map((o) => o.id)).toEqual([7]);
     expect(s.process).toBe("0.12");
     expect(s.slots[0]).toEqual({ filament: "PETG", color: "#000000" });
-    expect(s.slots).toHaveLength(4);
+    // The part prints with slot 2, so the plate keeps a second slot.
+    expect(s.slots).toHaveLength(2);
     s = reducer(s, { type: "undo" });
     expect(s.objects.map((o) => o.id)).toEqual([1]);
     expect(s.overrides).toEqual({});
@@ -370,5 +371,51 @@ describe("filament changes by layer", () => {
     expect(setColorChange(c, 2, null)).toEqual([{ z: 5.001, slot: 4 }]);
     // The slicer needs every slot up to the highest one used.
     expect(usedSlotCount([], c)).toBe(4);
+  });
+});
+
+describe("ACE slots", () => {
+  const ready = () => reducer(initialState(), { type: "setupLoaded", setup });
+
+  it("adds, copies and removes slots, moving parts off a removed one", () => {
+    let s = ready();
+    expect(s.slots).toHaveLength(4);
+    s = reducer(s, { type: "addSlot", copy: 1 });
+    expect(s.slots).toHaveLength(5);
+    expect(s.slots[4]).toEqual(s.slots[1]);
+    s = reducer(s, { type: "objectsAdded", objects: [obj(1, 2), obj(2, 3), obj(3, 5)] });
+    s = reducer(s, { type: "removeSlot", slot: 1 });
+    expect(s.slots).toHaveLength(4);
+    expect(s.objects.map((o) => o.filament)).toEqual([1, 2, 4]);
+  });
+
+  it("keeps between one and eight slots", () => {
+    let s = ready();
+    for (let i = 0; i < 10; i++) s = reducer(s, { type: "addSlot" });
+    expect(s.slots).toHaveLength(8);
+    for (let i = 0; i < 10; i++) s = reducer(s, { type: "removeSlot", slot: 0 });
+    expect(s.slots).toHaveLength(1);
+  });
+
+  it("takes the slots the ACE reports and drops a removed slot from the purge matrix", () => {
+    let s = ready();
+    s = reducer(s, {
+      type: "setFlush",
+      flush: {
+        volumes: [
+          [0, 1, 2],
+          [3, 0, 4],
+          [5, 6, 0],
+        ],
+        multiplier: 1.5,
+      },
+    });
+    s = reducer(s, { type: "removeSlot", slot: 1 });
+    expect(s.flush.volumes).toEqual([
+      [0, 2],
+      [5, 0],
+    ]);
+    s = reducer(s, { type: "syncSlots", slots: [{ filament: "PETG", color: "#000000" }] });
+    expect(s.slots).toEqual([{ filament: "PETG", color: "#000000" }]);
   });
 });

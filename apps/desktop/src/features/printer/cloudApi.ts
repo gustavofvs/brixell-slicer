@@ -59,6 +59,9 @@ export interface CloudJob {
 
 export type JobControl = "pause" | "resume" | "stop";
 
+/** The printer picked last, shared by sending and the ACE sync. */
+export const LAST_PRINTER_KEY = "brixell.cloud.lastPrinter";
+
 export const cloudApi = {
   status: () => invoke<CloudStatus>("cloud_status"),
   /** Opens the Anycubic sign-in window; `onLogin` hears when it is done. */

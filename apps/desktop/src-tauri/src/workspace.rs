@@ -256,6 +256,41 @@ pub struct SliceRequest {
     /// A calibration print: what changes along its height.
     #[serde(default)]
     pub calibration: Option<CalibrationRequest>,
+    /// Purge between filaments, set on the "Flushing volumes" window.
+    #[serde(default)]
+    pub flush: Option<FlushRequest>,
+}
+
+/// Orca's `flush_volumes_matrix` (mm³, row = from, column = to, one row per
+/// filament sent) and `flush_multiplier`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlushRequest {
+    pub volumes: Vec<f64>,
+    pub multiplier: f64,
+}
+
+/// Writes the purge volumes into the process values, in Orca's format
+/// (strings), when the matrix is square and matches the filaments sent.
+fn apply_flush(values: &mut Map<String, Value>, flush: &FlushRequest, filaments: usize) {
+    let n = filaments;
+    if n < 2
+        || flush.volumes.len() != n * n
+        || flush.volumes.iter().any(|v| !v.is_finite() || *v < 0.0)
+    {
+        return;
+    }
+    let text = |v: f64| Value::String(format!("{}", v.round()));
+    values.insert(
+        "flush_volumes_matrix".into(),
+        Value::Array(flush.volumes.iter().map(|v| text(*v)).collect()),
+    );
+    let m = if flush.multiplier.is_finite() {
+        flush.multiplier.clamp(0.0, 3.0)
+    } else {
+        1.0
+    };
+    values.insert("flush_multiplier".into(), Value::String(format!("{m}")));
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -1321,7 +1356,10 @@ impl Workspace {
         let mut process_values = settings::apply(process, &req.overrides)
             .map_err(|e| AppError::new("invalidSetting", e))?;
         allow_printer(&mut process_values, &req.machine);
-        let process_values = as_system(process_values);
+        let mut process_values = as_system(process_values);
+        if let Some(flush) = &req.flush {
+            apply_flush(&mut process_values, flush, req.filaments.len());
+        }
         if req.filaments.is_empty() {
             return Err(AppError::new("noFilament", "no filament selected"));
         }
@@ -1705,7 +1743,29 @@ mod tests {
             cost: CostInputs::default(),
             color_changes: Default::default(),
             calibration: Default::default(),
+            flush: None,
         }
+    }
+
+    #[test]
+    fn flush_volumes_go_into_the_process() {
+        let mut values = Map::new();
+        let flush = FlushRequest {
+            volumes: vec![0.0, 150.4, 320.0, 0.0],
+            multiplier: 1.2,
+        };
+        apply_flush(&mut values, &flush, 2);
+        assert_eq!(
+            values["flush_volumes_matrix"],
+            serde_json::json!(["0", "150", "320", "0"])
+        );
+        assert_eq!(values["flush_multiplier"], serde_json::json!("1.2"));
+
+        // A matrix that does not match the filaments sent is left out.
+        let mut values = Map::new();
+        apply_flush(&mut values, &flush, 3);
+        apply_flush(&mut values, &flush, 1);
+        assert!(values.is_empty());
     }
 
     #[test]
@@ -2033,6 +2093,7 @@ mod tests {
             cost: CostInputs::default(),
             color_changes: Default::default(),
             calibration: Default::default(),
+            flush: None,
         };
         let mut values = ws
             .library

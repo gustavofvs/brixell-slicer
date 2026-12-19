@@ -193,6 +193,8 @@ export interface SliceRequest {
   colorChanges?: [number, number][];
   /** A calibration print on the plate: what changes along its height. */
   calibration?: import("./calibration").CalibrationExtras;
+  /** Purge between filaments: row = from, column = to, one row per filament sent. */
+  flush?: { volumes: number[]; multiplier: number };
 }
 
 /** Feature ids from crates/core/src/gcode.rs (`Feature`). */
@@ -260,6 +262,7 @@ export interface ProjectFile {
   process: string;
   overrides: Record<string, SettingValue>;
   slots: { filament: string; color: string }[];
+  flush?: import("./flush").FlushSettings;
   /** Same order as the parts in the file. */
   objects: {
     filament: number;

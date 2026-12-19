@@ -8,10 +8,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { t } from "@/i18n/pt-BR";
 import { asAppError } from "../slicer/api";
 import type { AppError } from "../slicer/types";
-import { cloudApi, type CloudJob, type CloudPrinter, type CloudStatus, type JobControl, type PrinterDetail } from "./cloudApi";
+import { cloudApi, LAST_PRINTER_KEY, type CloudJob, type CloudPrinter, type CloudStatus, type JobControl, type PrinterDetail } from "./cloudApi";
 import { buildMapping, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
 
-const LAST_PRINTER = "brixell.cloud.lastPrinter";
 const JOB_POLL_MS = 10_000;
 
 export interface SendToPrinterProps {
@@ -30,7 +29,7 @@ export interface SendToPrinterProps {
   machine?: string;
 }
 
-function errorText(e: AppError): string {
+export function errorText(e: AppError): string {
   if (e.code === "cloudInvalid") return problemText(e.detail);
   if (e.code === "cloudRefused") return refusedText(e.detail);
   const known = (t.printer.errors as unknown as Record<string, unknown>)[e.code];
@@ -211,7 +210,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     void cloudApi.printers().then((list) => {
       setError(null);
       setPrinters(list);
-      const last = Number(localStorage.getItem(LAST_PRINTER));
+      const last = Number(localStorage.getItem(LAST_PRINTER_KEY));
       const pick = list.find((p) => p.id === last) ?? list.find((p) => p.online) ?? list[0];
       setPrinterId((cur) => cur ?? pick?.id ?? null);
     }, fail);
@@ -233,7 +232,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
 
   useEffect(() => {
     if (printerId === null) return;
-    localStorage.setItem(LAST_PRINTER, String(printerId));
+    localStorage.setItem(LAST_PRINTER_KEY, String(printerId));
     void loadDetail(printerId);
   }, [printerId, loadDetail]);
 

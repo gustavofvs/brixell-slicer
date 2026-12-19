@@ -1,70 +1,103 @@
-import { Disc3, FlaskConical, Pencil } from "lucide-react";
-import { useState } from "react";
+import {
+  CircleAlert,
+  CircleCheck,
+  Copy,
+  Disc3,
+  Droplets,
+  Ellipsis,
+  FlaskConical,
+  LoaderCircle,
+  Minus,
+  Palette,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
+import { slotsFromAce, useAceSync, type SyncState } from "../../../printer/aceSync";
+import { cloudApi, type PrinterDetail } from "../../../printer/cloudApi";
+import { errorText } from "../../../printer/SendToPrinterDialog";
 import { useSlicer } from "../../SlicerContext";
+import { MAX_SLOTS, type AceSlot } from "../../state";
 import { CalibrationDialog } from "../CalibrationDialog";
+import { FlushDialog } from "../FlushDialog";
 import { useShell } from "../ShellContext";
 import { Section } from "./Section";
 
-/** The four spools loaded in the ACE: which filament and which color to draw. */
+/**
+ * The spools of the ACE, laid out as Anycubic Slicer Next's Filament panel:
+ * a toolbar (add, remove, sync with the printer, flushing volumes) and one
+ * row per slot with its color, profile and a menu.
+ */
 export function FilamentSection() {
   const { state, dispatch } = useSlicer();
-  const shell = useShell();
   const [calibrating, setCalibrating] = useState(false);
-  const filaments = state.setup?.filaments ?? [];
+  const [flushing, setFlushing] = useState(false);
+  const { setup, slots: current } = state;
+  const apply = useCallback(
+    (detail: PrinterDetail) => {
+      if (!setup) return;
+      dispatch({ type: "syncSlots", slots: slotsFromAce(detail, setup.filaments, current, setup.defaultFilament) });
+    },
+    [dispatch, setup, current],
+  );
+  const sync = useAceSync(apply);
+
   if (!state.setup) return null;
-  const slots = state.setup.machine.multiMaterial ? state.slots : state.slots.slice(0, 1);
+  const multi = state.setup.machine.multiMaterial;
+  const slots = multi ? state.slots : state.slots.slice(0, 1);
+  const f = t.filamentPanel;
 
   return (
-    <Section title={t.sidebar.filaments} icon={Disc3}>
-      <p className="mb-2 text-xs text-muted-foreground">{t.sidebar.filamentsHint}</p>
+    <Section
+      title={t.sidebar.filaments}
+      icon={Disc3}
+      aside={
+        multi && (
+          <Button variant="secondary" size="xs" className="rounded-full" onClick={() => setFlushing(true)}>
+            <Droplets />
+            {f.flushing}
+          </Button>
+        )
+      }
+    >
+      {multi && (
+        <div className="mb-2 flex items-center gap-1">
+          <span className="mr-auto text-xs text-muted-foreground">{f.count(state.slots.length)}</span>
+          <Hint label={f.add}>
+            <Button variant="ghost" size="icon-sm" aria-label={f.add} disabled={state.slots.length >= MAX_SLOTS} onClick={() => dispatch({ type: "addSlot" })}>
+              <Plus />
+            </Button>
+          </Hint>
+          <Hint label={f.removeLast}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={f.removeLast}
+              disabled={state.slots.length <= 1}
+              onClick={() => dispatch({ type: "removeSlot", slot: state.slots.length - 1 })}
+            >
+              <Minus />
+            </Button>
+          </Hint>
+          <Hint label={f.sync}>
+            <Button variant="ghost" size="icon-sm" aria-label={f.sync} disabled={sync.state.status === "working"} onClick={() => void sync.run()}>
+              <RefreshCw className={sync.state.status === "working" ? "animate-spin" : undefined} />
+            </Button>
+          </Hint>
+        </div>
+      )}
+      {multi && <SyncStatus state={sync.state} onRetry={() => void sync.run()} />}
       <ul className="flex flex-col gap-1.5">
         {slots.map((slot, i) => (
-          <li key={i} className="flex items-center gap-2">
-            {/* Native color picker: the OS one is the best there is, no library needed. */}
-            <Hint label={`${t.sidebar.color} · ${t.sidebar.slot(i + 1)}`}>
-              <label
-                className="relative flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold shadow-card ring-1 ring-border-strong transition-transform duration-150 ring-inset focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:scale-105 active:scale-95"
-                style={{ background: slot.color, color: readableOn(slot.color) }}
-              >
-                {i + 1}
-                <input
-                  type="color"
-                  aria-label={`${t.sidebar.color} · ${t.sidebar.slot(i + 1)}`}
-                  value={slot.color}
-                  onChange={(e) => dispatch({ type: "setSlot", slot: i, patch: { color: e.target.value } })}
-                  className="absolute inset-0 cursor-default opacity-0"
-                />
-              </label>
-            </Hint>
-            <Select value={slot.filament} onValueChange={(v) => dispatch({ type: "setSlot", slot: i, patch: { filament: v } })}>
-              <SelectTrigger aria-label={`${t.object.filament} · ${t.sidebar.slot(i + 1)}`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {filaments.map((f) => (
-                  <SelectItem key={f.name} value={f.name}>
-                    {f.name.replace(/ @.*$/, "")}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Hint label={t.profiles.editFilament}>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="shrink-0"
-                aria-label={`${t.profiles.editFilament} · ${t.sidebar.slot(i + 1)}`}
-                onClick={() => shell.openProfiles({ kind: "filament", name: slot.filament, slot: i })}
-              >
-                <Pencil />
-              </Button>
-            </Hint>
-          </li>
+          <SlotRow key={i} index={i} slot={slot} canRemove={multi && state.slots.length > 1} canCopy={multi && state.slots.length < MAX_SLOTS} />
         ))}
       </ul>
       <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => setCalibrating(true)}>
@@ -72,6 +105,159 @@ export function FilamentSection() {
         {t.calibration.open}
       </Button>
       <CalibrationDialog open={calibrating} onClose={() => setCalibrating(false)} />
+      <FlushDialog open={flushing} onClose={() => setFlushing(false)} />
     </Section>
   );
+}
+
+function SlotRow({ index: i, slot, canRemove, canCopy }: { index: number; slot: AceSlot; canRemove: boolean; canCopy: boolean }) {
+  const { state, dispatch } = useSlicer();
+  const shell = useShell();
+  const colorRef = useRef<HTMLInputElement>(null);
+  const filaments = state.setup?.filaments ?? [];
+  const f = t.filamentPanel;
+  const name = t.sidebar.slot(i + 1);
+  const editProfile = () => shell.openProfiles({ kind: "filament", name: slot.filament, slot: i });
+
+  return (
+    <li className="flex items-center gap-2">
+      {/* Native color picker: the OS one is the best there is, no library needed. */}
+      <Hint label={`${t.sidebar.color} · ${name}`}>
+        <label
+          className="relative flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold shadow-card ring-1 ring-border-strong transition-transform duration-150 ring-inset focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:scale-105 active:scale-95"
+          style={{ background: slot.color, color: readableOn(slot.color) }}
+        >
+          {i + 1}
+          <input
+            ref={colorRef}
+            type="color"
+            aria-label={`${t.sidebar.color} · ${name}`}
+            value={slot.color}
+            onChange={(e) => dispatch({ type: "setSlot", slot: i, patch: { color: e.target.value } })}
+            className="absolute inset-0 cursor-default opacity-0"
+          />
+        </label>
+      </Hint>
+      <Select value={slot.filament} onValueChange={(v) => dispatch({ type: "setSlot", slot: i, patch: { filament: v } })}>
+        <SelectTrigger aria-label={`${t.object.filament} · ${name}`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {filaments.map((fl) => (
+            <SelectItem key={fl.name} value={fl.name}>
+              {fl.name.replace(/ @.*$/, "")}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <DropdownMenu>
+        <Hint label={f.menu(i + 1)}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={f.menu(i + 1)}>
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+        </Hint>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={editProfile}>
+            <Pencil />
+            {t.profiles.editFilament}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => colorRef.current?.click()}>
+            <Palette />
+            {f.changeColor}
+          </DropdownMenuItem>
+          {canCopy && (
+            <DropdownMenuItem onSelect={() => dispatch({ type: "addSlot", copy: i })}>
+              <Copy />
+              {f.duplicate}
+            </DropdownMenuItem>
+          )}
+          {canRemove && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-destructive" onSelect={() => dispatch({ type: "removeSlot", slot: i })}>
+                <Trash2 />
+                {f.remove}
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </li>
+  );
+}
+
+/** One line under the toolbar: whether the printer answered and what came from it. */
+function SyncStatus({ state, onRetry }: { state: SyncState; onRetry: () => void }) {
+  const f = t.filamentPanel;
+  const [waitingLogin, setWaitingLogin] = useState(false);
+
+  useEffect(() => {
+    if (!waitingLogin) return;
+    let stop: (() => void) | undefined;
+    void cloudApi
+      .onLogin((ok) => {
+        setWaitingLogin(false);
+        if (ok) onRetry();
+      })
+      .then((u) => (stop = u));
+    return () => stop?.();
+  }, [waitingLogin, onRetry]);
+
+  const line = (icon: React.ReactNode, text: string, tone: "ok" | "warn" | "muted", action?: React.ReactNode) => (
+    <div
+      role="status"
+      className={`mb-2 flex items-start gap-2 rounded-lg px-2 py-1.5 text-xs ${tone === "ok" ? "bg-success/10 text-foreground" : tone === "warn" ? "bg-warning/10 text-foreground" : "text-muted-foreground"}`}
+    >
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <span className="min-w-0 flex-1">{text}</span>
+      {action}
+    </div>
+  );
+  const warn = <CircleAlert className="size-3.5 text-warning" />;
+
+  switch (state.status) {
+    case "idle":
+      return null;
+    case "working":
+      return line(<LoaderCircle className="size-3.5 animate-spin" />, f.checking, "muted");
+    case "done": {
+      const time = state.at.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      const text = state.printer.online ? f.synced(state.printer.name, state.loaded, state.slots, time) : f.syncedOffline(state.printer.name, time);
+      return line(<CircleCheck className="size-3.5 text-success" />, text, state.printer.online ? "ok" : "warn");
+    }
+    case "signedOut":
+      return line(
+        warn,
+        waitingLogin ? t.printer.waitingLogin : f.signedOut,
+        "warn",
+        !waitingLogin && (
+          <Button
+            variant="link"
+            size="xs"
+            className="h-auto shrink-0"
+            onClick={() => {
+              setWaitingLogin(true);
+              void cloudApi.login().catch(() => setWaitingLogin(false));
+            }}
+          >
+            {f.signIn}
+          </Button>
+        ),
+      );
+    case "noPrinter":
+      return line(warn, t.printer.noPrinters, "warn");
+    case "noAce":
+      return line(warn, f.noAce(state.printer.name), "warn");
+    case "error":
+      return line(
+        warn,
+        errorText(state.error),
+        "warn",
+        <Button variant="link" size="xs" className="h-auto shrink-0" onClick={onRetry}>
+          {f.retry}
+        </Button>,
+      );
+  }
 }
