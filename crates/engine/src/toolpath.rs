@@ -358,6 +358,9 @@ fn plan_layer(
         for p in &mut paths[first..] {
             p.object = island.object;
             p.region = island.region;
+            if island.tool.is_some() {
+                p.tool = island.tool;
+            }
         }
         if cfg.infill_first {
             // Infill and skins go before the walls (ironing stays last).
@@ -396,20 +399,27 @@ fn island_paths(
     out: &mut Vec<Path>,
 ) {
     let seam_target = seam_target(island);
-    let mut wall_order: Vec<usize> = (0..island.walls.len()).rev().collect();
+    // Painted seams: the loops get a vertex right where the paint is.
+    let painted;
+    let walls: &[Shapes] = if island.seam_enforce.is_empty() {
+        &island.walls
+    } else {
+        painted = with_seam_points(&island.walls, &island.seam_enforce);
+        &painted
+    };
+    let mut wall_order: Vec<usize> = (0..walls.len()).rev().collect();
     if cfg.outer_wall_first {
         wall_order.reverse();
     }
     // The outer wall's seams; inner loops start right next to them, so
     // going from one loop to the next is a short move with no retraction.
-    let outer_seams: Vec<Point> = island
-        .walls
+    let outer_seams: Vec<Point> = walls
         .first()
         .into_iter()
         .flatten()
         .flatten()
         .filter(|c| c.len() >= 3)
-        .map(|c| c[seam_vertex(cfg, c, seam_target, index)])
+        .map(|c| c[pick_seam(cfg, c, seam_target, index, island)])
         .collect();
     for k in wall_order {
         let (role, width) = if k == 0 {
@@ -417,7 +427,7 @@ fn island_paths(
         } else {
             (Role::InnerWall, w.inner)
         };
-        for (hole, contour) in island.walls[k]
+        for (hole, contour) in walls[k]
             .iter()
             .flat_map(|shape| shape.iter().enumerate().map(|(i, c)| (i > 0, c)))
         {
@@ -430,7 +440,7 @@ fn island_paths(
                 .min_by_key(|&(_, d)| d)
             {
                 Some((i, _)) if k > 0 => i,
-                _ => seam_vertex(cfg, contour, seam_target, index),
+                _ => pick_seam(cfg, contour, seam_target, index, island),
             };
             let mut points: Vec<Point> = contour[start..]
                 .iter()
@@ -838,6 +848,95 @@ fn seam_target(island: &Island) -> Point {
         Some((lo, hi)) => Point::new(lo.x / 2 + hi.x / 2, hi.y),
         None => Point::new(0, 0),
     }
+}
+
+/// Paint farther than this from a loop does not move its seam.
+const SEAM_PAINT_REACH: i64 = 3000;
+
+/// The seam with the painted hints: next to painted-on spots when there are
+/// some, else the usual spot moved off painted-off ones.
+fn pick_seam(cfg: &Config, c: &Contour, target: Point, layer: usize, island: &Island) -> usize {
+    let reach = SEAM_PAINT_REACH * SEAM_PAINT_REACH;
+    if let Some((i, d)) = island
+        .seam_enforce
+        .iter()
+        .map(|&p| nearest_vertex(c, p))
+        .min_by_key(|&(_, d)| d)
+        && d <= reach
+    {
+        return i;
+    }
+    let i = seam_vertex(cfg, c, target, layer);
+    if island.seam_block.is_empty() {
+        return i;
+    }
+    let blocked = |v: Point| {
+        island
+            .seam_block
+            .iter()
+            .any(|&b| geom::dist2(v, b) <= reach)
+    };
+    let n = c.len();
+    if !blocked(c[i]) {
+        return i;
+    }
+    (1..n)
+        .flat_map(|k| [(i + k) % n, (i + n - k) % n])
+        .find(|&j| !blocked(c[j]))
+        .unwrap_or(i)
+}
+
+/// Copies of the wall loops with a vertex added on each loop at the spot
+/// nearest every painted seam point within reach.
+fn with_seam_points(walls: &[Shapes], hints: &[Point]) -> Vec<Shapes> {
+    let reach = (SEAM_PAINT_REACH * SEAM_PAINT_REACH) as f64;
+    walls
+        .iter()
+        .map(|shapes| {
+            shapes
+                .iter()
+                .map(|shape| {
+                    shape
+                        .iter()
+                        .map(|c| {
+                            let mut c = c.clone();
+                            for &h in hints {
+                                let n = c.len();
+                                let mut best: Option<(usize, Point, f64)> = None;
+                                for i in 0..n {
+                                    let (a, b) = (c[i], c[(i + 1) % n]);
+                                    let (dx, dy) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
+                                    let len2 = dx * dx + dy * dy;
+                                    if len2 <= 0.0 {
+                                        continue;
+                                    }
+                                    let t = ((f64::from(h.x - a.x) * dx
+                                        + f64::from(h.y - a.y) * dy)
+                                        / len2)
+                                        .clamp(0.0, 1.0);
+                                    let p = Point::new(
+                                        (f64::from(a.x) + dx * t).round() as i32,
+                                        (f64::from(a.y) + dy * t).round() as i32,
+                                    );
+                                    let d = geom::dist2(p, h) as f64;
+                                    if best.is_none_or(|bst| d < bst.2) {
+                                        best = Some((i, p, d));
+                                    }
+                                }
+                                if let Some((i, p, d)) = best
+                                    && d <= reach
+                                    && !c.contains(&p)
+                                {
+                                    c.insert(i + 1, p);
+                                }
+                            }
+                            c
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// Where a wall loop starts. Aligned seams take the vertex closest to the

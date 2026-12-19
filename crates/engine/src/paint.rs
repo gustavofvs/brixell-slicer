@@ -1,0 +1,266 @@
+//! What the user painted on a part's triangles: support to add or keep
+//! out, where seams should or should not go, and colours.
+//!
+//! Painted faces are found on every layer they cross. Support paint becomes
+//! the same masks as blocker and enforcer volumes. Seam paint becomes points
+//! the seam is drawn to or kept from. Colour paint splits each layer of the
+//! part: every spot takes the colour of the nearest painted (or unpainted)
+//! surface, grown inward from the outline like a wavefront, as Orca's
+//! multi-material segmentation does.
+
+use crate::geom::{self, Point, Shape, Shapes, to_units};
+use crate::slicer::Layer;
+use brixell_core::engine::Paint;
+use brixell_mesh::{Mesh, Vec3};
+use rayon::prelude::*;
+
+/// Seam paint on one layer: points the seam goes to and points it avoids.
+#[derive(Debug, Clone, Default)]
+pub struct SeamHints {
+    pub enforce: Vec<Point>,
+    pub block: Vec<Point>,
+}
+
+/// Where the plane `z` cuts a triangle, if it does.
+fn cut(a: Vec3, b: Vec3, c: Vec3, z: f32) -> Option<(Point, Point)> {
+    let mut pts = Vec::with_capacity(2);
+    for (p, q) in [(a, b), (b, c), (c, a)] {
+        if (p.z <= z) != (q.z <= z) {
+            let t = (z - p.z) / (q.z - p.z);
+            let x = p.x + (q.x - p.x) * t;
+            let y = p.y + (q.y - p.y) * t;
+            pts.push(geom::point_mm(f64::from(x), f64::from(y)));
+        }
+    }
+    (pts.len() == 2).then(|| (pts[0], pts[1]))
+}
+
+fn corners(mesh: &Mesh, t: u32) -> Option<[Vec3; 3]> {
+    let tri = mesh.triangles.get(t as usize)?;
+    Some(tri.map(|i| mesh.vertices[i as usize]))
+}
+
+/// Thin band around a segment, `half` µm each side, as a shape.
+fn band(p: Point, q: Point, half: i32) -> Option<Shape> {
+    let (dx, dy) = (f64::from(q.x - p.x), f64::from(q.y - p.y));
+    let len = dx.hypot(dy);
+    if len < 1.0 {
+        return None;
+    }
+    let (nx, ny) = (
+        (-dy / len * f64::from(half)) as i32,
+        (dx / len * f64::from(half)) as i32,
+    );
+    let (ex, ey) = (
+        (dx / len * f64::from(half)) as i32,
+        (dy / len * f64::from(half)) as i32,
+    );
+    let pt = |x: i32, y: i32| Point::new(x, y);
+    Some(vec![vec![
+        pt(p.x - ex - nx, p.y - ey - ny),
+        pt(q.x + ex - nx, q.y + ey - ny),
+        pt(q.x + ex + nx, q.y + ey + ny),
+        pt(p.x - ex + nx, p.y - ey + ny),
+    ]])
+}
+
+/// The area painted faces cover on each layer, seen from above, grown by
+/// `grow` mm: faces within a layer height of the cut count, so a nearly
+/// flat painted underside still shows.
+pub fn support_mask(mesh: &Mesh, tris: &[u32], layers: &[Layer], grow: f64) -> Vec<Shapes> {
+    if tris.is_empty() {
+        return vec![Vec::new(); layers.len()];
+    }
+    let faces: Vec<([Vec3; 3], f32, f32)> = tris
+        .iter()
+        .filter_map(|&t| corners(mesh, t))
+        .map(|c| {
+            let lo = c[0].z.min(c[1].z).min(c[2].z);
+            let hi = c[0].z.max(c[1].z).max(c[2].z);
+            (c, lo, hi)
+        })
+        .collect();
+    layers
+        .par_iter()
+        .map(|l| {
+            let (z0, z1) = ((l.slice_z - l.height) as f32, (l.slice_z + l.height) as f32);
+            let mut shapes: Shapes = Vec::new();
+            for (c, lo, hi) in &faces {
+                if *hi < z0 || *lo > z1 {
+                    continue;
+                }
+                let mut ring: Vec<Point> = c
+                    .iter()
+                    .map(|v| geom::point_mm(f64::from(v.x), f64::from(v.y)))
+                    .collect();
+                if geom::signed_area2(&ring) < 0 {
+                    ring.reverse();
+                }
+                if geom::signed_area2(&ring) != 0 {
+                    shapes.push(vec![ring]);
+                }
+            }
+            if shapes.is_empty() {
+                return shapes;
+            }
+            geom::offset(&geom::union_all(&shapes), to_units(grow))
+        })
+        .collect()
+}
+
+/// Seam paint of one mesh on every layer.
+pub fn seam_hints(mesh: &Mesh, paint: &Paint, layers: &[Layer]) -> Vec<SeamHints> {
+    let points = |tris: &[u32], z: f32| -> Vec<Point> {
+        tris.iter()
+            .filter_map(|&t| corners(mesh, t))
+            .filter_map(|[a, b, c]| cut(a, b, c, z))
+            .map(|(p, q)| Point::new(p.x / 2 + q.x / 2, p.y / 2 + q.y / 2))
+            .collect()
+    };
+    layers
+        .par_iter()
+        .map(|l| {
+            let z = l.slice_z as f32;
+            SeamHints {
+                enforce: points(&paint.seam_enforce, z),
+                block: points(&paint.seam_block, z),
+            }
+        })
+        .collect()
+}
+
+/// Splits each layer of a part by painted colour. `shape[l]` is the part on
+/// layer `l` and `default` its own filament (slot from 1). Returns, per
+/// layer, (slot from 1, area) pairs; an unpainted layer stays whole.
+pub fn split_colors(
+    mesh: &Mesh,
+    colors: &[(u32, u8)],
+    default: u8,
+    layers: &[Layer],
+    shape: &[Shapes],
+) -> Vec<Vec<(u8, Shapes)>> {
+    let size = mesh.bounds().map_or(10.0, |b| {
+        let s = b.size();
+        f64::from(s.x.max(s.y))
+    });
+    let step = (size / 40.0).max(0.8);
+    let seed = to_units(0.6);
+    layers
+        .par_iter()
+        .zip(shape.par_iter())
+        .map(|(l, area)| {
+            if area.is_empty() {
+                return Vec::new();
+            }
+            let z = l.slice_z as f32;
+            // Painted cuts on this layer, by colour.
+            let mut cuts: Vec<(u8, Vec<(Point, Point)>)> = Vec::new();
+            for &(t, slot) in colors {
+                let Some([a, b, c]) = corners(mesh, t) else {
+                    continue;
+                };
+                let Some(seg) = cut(a, b, c, z) else { continue };
+                match cuts.iter_mut().find(|(s, _)| *s == slot) {
+                    Some((_, v)) => v.push(seg),
+                    None => cuts.push((slot, vec![seg])),
+                }
+            }
+            if cuts.iter().all(|(s, _)| *s == default) {
+                return vec![(default, area.clone())];
+            }
+            // Seeds: a thin band along each painted cut, inside the part.
+            let mut grown: Vec<(u8, Shapes)> = cuts
+                .iter()
+                .map(|(slot, segs)| {
+                    let bands: Shapes =
+                        segs.iter().filter_map(|&(p, q)| band(p, q, seed)).collect();
+                    (*slot, geom::intersect(&geom::union_all(&bands), area))
+                })
+                .collect();
+            let painted: Shapes = grown.iter().flat_map(|(_, s)| s.clone()).collect();
+            let painted = geom::union_all(&painted);
+            // The rest of the outline seeds the part's own colour.
+            let rim = geom::difference(area, &geom::offset(area, -seed));
+            let own = geom::difference(&rim, &painted);
+            match grown.iter_mut().find(|(s, _)| *s == default) {
+                Some((_, s)) => *s = geom::union(s, &own),
+                None => grown.push((default, own)),
+            }
+            // Wavefront: every colour grows a step at a time into what is left.
+            let taken: Shapes = grown.iter().flat_map(|(_, s)| s.clone()).collect();
+            let mut left = geom::difference(area, &taken);
+            let mut rounds = 0;
+            while !left.is_empty() && rounds < 200 {
+                rounds += 1;
+                let mut moved = false;
+                for (_, s) in &mut grown {
+                    if s.is_empty() {
+                        continue;
+                    }
+                    let add = geom::intersect(&geom::offset(s, to_units(step)), &left);
+                    if add.is_empty() {
+                        continue;
+                    }
+                    left = geom::difference(&left, &add);
+                    *s = geom::union(s, &add);
+                    moved = true;
+                }
+                if !moved {
+                    break;
+                }
+            }
+            if !left.is_empty() {
+                match grown.iter_mut().find(|(s, _)| *s == default) {
+                    Some((_, s)) => *s = geom::union(s, &left),
+                    None => grown.push((default, left)),
+                }
+            }
+            // Slivers thinner than a line are not worth a colour of their own.
+            grown
+                .into_iter()
+                .map(|(slot, s)| (slot, geom::open(&s, to_units(0.15))))
+                .filter(|(_, s)| !s.is_empty())
+                .collect()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{config, cube};
+
+    #[test]
+    fn a_painted_side_takes_its_colour_inward() {
+        let mesh = cube(100.0, 100.0, 20.0, 10.0);
+        let cfg = config();
+        let layers = crate::slicer::plan_layers(&cfg, 10.0);
+        let shape = crate::slicer::slice_mesh(&mesh, &layers, 10);
+        // Triangles 4 and 5 are the side at y = 100 (front).
+        let parts = split_colors(&mesh, &[(4, 2), (5, 2)], 1, &layers, &shape);
+        let mid = &parts[layers.len() / 2];
+        let area = |slot: u8| {
+            mid.iter()
+                .find(|(s, _)| *s == slot)
+                .map_or(0.0, |(_, a)| geom::area_mm2(a))
+        };
+        assert!(area(2) > 40.0, "a band of the front: {}", area(2));
+        assert!(area(1) > area(2), "the rest stays the part's own colour");
+        assert!((area(1) + area(2) - 400.0).abs() < 8.0);
+    }
+
+    #[test]
+    fn painted_seams_and_supports_land_on_their_layers() {
+        let mesh = cube(100.0, 100.0, 20.0, 10.0);
+        let layers = crate::slicer::plan_layers(&config(), 10.0);
+        let paint = Paint {
+            seam_enforce: vec![4, 5],
+            ..Default::default()
+        };
+        let hints = seam_hints(&mesh, &paint, &layers);
+        assert!(hints[10].enforce.iter().all(|p| p.y == 100_000));
+        let mask = support_mask(&mesh, &[0, 1], &layers, 0.5);
+        assert!(!mask[0].is_empty(), "the bottom face is on the first layer");
+        assert!(mask[20].is_empty());
+    }
+}

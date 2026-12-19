@@ -21,6 +21,7 @@ mod geom;
 mod infill;
 mod objects;
 mod overhang;
+mod paint;
 mod regions;
 mod sequence;
 mod skirt;
@@ -86,7 +87,12 @@ impl BrixellEngine {
             .collect();
         color_changes.sort_by(|a, b| a.0.total_cmp(&b.0));
         let several = object_tool.iter().any(|&t| t != object_tool[0])
-            || color_changes.iter().any(|&(_, t)| t != object_tool[0]);
+            || color_changes.iter().any(|&(_, t)| t != object_tool[0])
+            || job
+                .objects
+                .iter()
+                .flat_map(|o| o.extras.paint.colors.iter())
+                .any(|&(_, s)| s.saturating_sub(1) != object_tool[0]);
         // The settings with each filament; the shape settings are the same.
         let cfgs: Vec<Config> = job
             .filaments
@@ -147,14 +153,18 @@ impl BrixellEngine {
                 cfg.sparse_pattern_name
             )));
         }
-        if let Some(o) = job
+        // Painted colours print with their slots.
+        let painted_tools: Vec<u8> = job
             .objects
             .iter()
-            .find(|o| o.extras.paint != Default::default())
+            .flat_map(|o| o.extras.paint.colors.iter().map(|&(_, s)| s))
+            .collect();
+        if let Some(&s) = painted_tools
+            .iter()
+            .find(|&&s| s == 0 || usize::from(s) > job.filaments.len())
         {
             return Err(SliceError::Engine(format!(
-                "{} has painting this engine does not follow yet",
-                o.name
+                "a part is painted with filament {s}, which is not loaded"
             )));
         }
         // Every object shares the plate's layers: a variable layer height
@@ -265,6 +275,7 @@ impl BrixellEngine {
         let costs = if several {
             let mut used = object_tool.clone();
             used.extend(color_changes.iter().map(|&(_, t)| t));
+            used.extend(painted_tools.iter().map(|s| s.saturating_sub(1)));
             change_costs(&cfg, job, &cfgs, &used)?
         } else {
             Vec::new()
@@ -1179,6 +1190,61 @@ mod tests {
         assert!(stats.layers > 120 && stats.layers < 140, "{}", stats.layers);
         assert!(text.contains(";HEIGHT:0.1\n"));
         assert!(text.contains(";HEIGHT:0.28\n"));
+    }
+
+    #[test]
+    fn prints_painted_colours_painted_seams_and_painted_support() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.filaments.push(j.filaments[0].clone());
+        // Triangles 4 and 5 are the side at y = 120.
+        j.objects[0].extras.paint.colors = vec![(4, 2), (5, 2)];
+        let (text, _) = run(&j);
+        let summary = brixell_core::gcode::summarize(&text);
+        assert!(
+            summary.filament_changes > 50,
+            "the side prints in slot 2 on every layer"
+        );
+
+        let mut seam = one_cube(dir.path());
+        seam.objects[0].extras.paint.seam_enforce = vec![4, 5];
+        let (text, _) = run(&seam);
+        // The outer wall starts on the painted side.
+        let wall = text.find(";TYPE:Outer wall").unwrap();
+        let first_move = text[wall..]
+            .lines()
+            .find(|l| l.starts_with("G1 X"))
+            .unwrap();
+        let y: f64 = first_move
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix('Y'))
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((y - 120.0).abs() < 1.0, "{first_move}");
+
+        // A plate on a post; its underside (triangles 0 and 1) painted.
+        let mut sup = job(
+            vec![PlacedObject {
+                name: "mesa".into(),
+                mesh: lifted(cube(125.0, 125.0, 26.0, 4.0), 20.0),
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        sup.objects[0].extras.volumes.push(volume(
+            brixell_core::engine::VolumeKind::Part,
+            cube(135.0, 135.0, 6.0, 20.0),
+        ));
+        assert!(!run(&sup).0.contains(";TYPE:Support"), "supports are off");
+        sup.objects[0].extras.paint.support_enforce = vec![0, 1];
+        assert!(run(&sup).0.contains(";TYPE:Support"), "painted support");
+        sup.process
+            .insert("enable_support".into(), Value::String("1".into()));
+        sup.objects[0].extras.paint.support_enforce.clear();
+        sup.objects[0].extras.paint.support_block = vec![0, 1];
+        assert!(!run(&sup).0.contains(";TYPE:Support"), "painted off");
     }
 
     #[test]

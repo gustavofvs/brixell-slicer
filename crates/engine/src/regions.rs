@@ -6,7 +6,7 @@
 
 use crate::config::{Config, GapFill};
 use crate::gapfill;
-use crate::geom::{self, Shape, Shapes, to_units};
+use crate::geom::{self, Point, Shape, Shapes, to_units};
 use crate::slicer::Layer;
 use rayon::prelude::*;
 
@@ -35,6 +35,11 @@ pub struct Island {
     pub sparse: Shapes,
     /// Settings it prints with (see `Path::region`).
     pub region: u16,
+    /// Painted colour (slot from 0); `None` prints with the object's.
+    pub tool: Option<u8>,
+    /// Painted seam spots on this layer: drawn to, and kept off.
+    pub seam_enforce: Vec<Point>,
+    pub seam_block: Vec<Point>,
 }
 
 #[derive(Debug, Clone, Default)]

@@ -43,7 +43,10 @@ pub fn assign(
             .map(|&(_, t)| t);
         for p in &mut lp.paths {
             if p.object != NO_OBJECT {
-                p.tool = forced.or_else(|| object_tool.get(p.object).copied());
+                // Painted colours come set; a change by height wins over them.
+                p.tool = forced
+                    .or(p.tool)
+                    .or_else(|| object_tool.get(p.object).copied());
             }
         }
     });

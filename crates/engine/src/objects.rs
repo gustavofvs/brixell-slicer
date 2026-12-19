@@ -7,6 +7,7 @@
 
 use crate::config::{self, Config};
 use crate::geom::{self, Shapes};
+use crate::paint::{self, SeamHints};
 use crate::regions::{self, Island, LayerRegions};
 use crate::slicer::{self, Layer};
 use crate::support::Masks;
@@ -19,6 +20,10 @@ use serde_json::{Map, Value};
 pub struct Cut {
     pub per_object: Vec<Vec<Shapes>>,
     pub masks: Masks,
+    /// Painted seam spots per layer, per object (empty when none).
+    pub seams: Vec<Vec<SeamHints>>,
+    /// Painted colours per object: per layer, (slot from 1, area) pairs.
+    pub colors: Vec<Option<Vec<Vec<(u8, Shapes)>>>>,
 }
 
 /// Slices the objects with their parts, negative parts and support volumes.
@@ -27,6 +32,8 @@ pub fn cut(job: &SliceJob, layers: &[Layer], tolerance: i32) -> Cut {
     let mut block: Vec<Shapes> = vec![Vec::new(); n];
     let mut enforce: Vec<Shapes> = vec![Vec::new(); n];
     let mut per_object = Vec::with_capacity(job.objects.len());
+    let mut seams = Vec::with_capacity(job.objects.len());
+    let mut colors = Vec::with_capacity(job.objects.len());
     for object in &job.objects {
         let mut shape = slicer::slice_mesh(&object.mesh, layers, tolerance);
         for v in &object.extras.volumes {
@@ -46,6 +53,30 @@ pub fn cut(job: &SliceJob, layers: &[Layer], tolerance: i32) -> Cut {
             };
             merge(target, &cut, Op::Union);
         }
+        let paint = &object.extras.paint;
+        // Painted support: the faces seen from above, a little wider.
+        for (tris, target) in [
+            (&paint.support_enforce, &mut enforce),
+            (&paint.support_block, &mut block),
+        ] {
+            if !tris.is_empty() {
+                merge(
+                    target,
+                    &paint::support_mask(&object.mesh, tris, layers, 0.5),
+                    Op::Union,
+                );
+            }
+        }
+        seams.push(
+            if paint.seam_enforce.is_empty() && paint.seam_block.is_empty() {
+                Vec::new()
+            } else {
+                paint::seam_hints(&object.mesh, paint, layers)
+            },
+        );
+        colors.push((!paint.colors.is_empty()).then(|| {
+            paint::split_colors(&object.mesh, &paint.colors, object.filament, layers, &shape)
+        }));
         per_object.push(shape);
     }
     Cut {
@@ -55,6 +86,8 @@ pub fn cut(job: &SliceJob, layers: &[Layer], tolerance: i32) -> Cut {
             enforce,
             only_enforced: false,
         },
+        seams,
+        colors,
     }
 }
 
@@ -227,11 +260,13 @@ struct Plan {
     ranges: Vec<(f64, f64, u16)>,
     /// (index into the object's volumes, region) of each modifier.
     modifiers: Vec<(usize, u16)>,
+    /// Painted colours or seams: its islands are built on their own.
+    painted: bool,
 }
 
 impl Plan {
     fn plain(&self) -> bool {
-        self.base == 0 && self.ranges.is_empty() && self.modifiers.is_empty()
+        self.base == 0 && self.ranges.is_empty() && self.modifiers.is_empty() && !self.painted
     }
 }
 
@@ -263,8 +298,16 @@ pub fn build(
         Ok((keys.len() - 1) as u16)
     };
     let mut plans = Vec::with_capacity(job.objects.len());
-    for o in &job.objects {
-        plans.push(plan_object(job, o, &mut region).map_err(|k| format!("{}: {k}", o.name))?);
+    for (i, o) in job.objects.iter().enumerate() {
+        let mut plan = plan_object(job, o, &mut region).map_err(|k| format!("{}: {k}", o.name))?;
+        plan.painted = cut.colors[i].is_some() || !cut.seams[i].is_empty();
+        if cut.colors[i].is_some() && (!plan.ranges.is_empty() || !plan.modifiers.is_empty()) {
+            return Err(format!(
+                "{}: painted colours together with height ranges or modifiers",
+                o.name
+            ));
+        }
+        plans.push(plan);
     }
 
     let n = layers.len();
@@ -293,6 +336,48 @@ pub fn build(
             continue;
         }
         let shape = &cut.per_object[i];
+        let seams = &cut.seams[i];
+        let hint = |isl: &mut Island, l: usize| {
+            if let Some(h) = seams.get(l) {
+                isl.seam_enforce.clone_from(&h.enforce);
+                isl.seam_block.clone_from(&h.block);
+            }
+        };
+        if let Some(colors) = &cut.colors[i] {
+            // One set of walls and fill per painted colour.
+            let mut slots: Vec<u8> = colors.iter().flatten().map(|(s, _)| *s).collect();
+            slots.sort_unstable();
+            slots.dedup();
+            let cfg_base = &cfgs[usize::from(plan.base)];
+            let built: Vec<(u8, Vec<LayerRegions>)> = slots
+                .par_iter()
+                .map(|&slot| {
+                    let part: Vec<Shapes> = colors
+                        .iter()
+                        .map(|layer| {
+                            layer
+                                .iter()
+                                .find(|(s, _)| *s == slot)
+                                .map(|(_, a)| a.clone())
+                                .unwrap_or_default()
+                        })
+                        .collect();
+                    (slot, regions::build(cfg_base, layers, &part))
+                })
+                .collect();
+            for (slot, r) in built {
+                for (l, (layer, add)) in out.iter_mut().zip(r).enumerate() {
+                    layer.islands.extend(add.islands.into_iter().map(|mut isl| {
+                        isl.object = i;
+                        isl.region = plan.base;
+                        isl.tool = Some(slot.saturating_sub(1));
+                        hint(&mut isl, l);
+                        isl
+                    }));
+                }
+            }
+            continue;
+        }
         let mut wanted: Vec<u16> = vec![plan.base];
         wanted.extend(plan.ranges.iter().map(|r| r.2));
         wanted.extend(plan.modifiers.iter().map(|m| m.1));
@@ -330,6 +415,7 @@ pub fn build(
                     .map(|mut isl| {
                         isl.object = i;
                         isl.region = active;
+                        hint(&mut isl, l);
                         isl
                     })
                     .collect();
@@ -398,6 +484,7 @@ fn plan_object(
         base,
         ranges,
         modifiers,
+        painted: false,
     })
 }
 
