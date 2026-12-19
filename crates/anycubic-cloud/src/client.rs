@@ -1,10 +1,10 @@
 //! HTTP calls to the Anycubic Cloud.
 
-use crate::CloudError;
 use crate::model::{
     self, CloudJob, CloudPrinter, CloudUser, JobControl, PrinterDetail, SlotMapping,
 };
 use crate::sign::{WebKeys, signature};
+use crate::{CloudError, Problem};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -25,6 +25,8 @@ pub struct CloudClient {
     base: String,
     token: String,
     keys: WebKeys,
+    read_attempts: u32,
+    read_poll: Duration,
 }
 
 impl std::fmt::Debug for CloudClient {
@@ -55,7 +57,16 @@ impl CloudClient {
             base: base.trim_end_matches('/').to_owned(),
             token,
             keys,
+            read_attempts: 40,
+            read_poll: Duration::from_secs(3),
         })
+    }
+
+    /// How long to wait for the cloud to read an upload (tests make it short).
+    pub fn with_read_wait(mut self, attempts: u32, poll: Duration) -> Self {
+        self.read_attempts = attempts.max(1);
+        self.read_poll = poll;
+        self
     }
 
     fn headers(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -84,7 +95,7 @@ impl CloudClient {
         body: Option<Value>,
     ) -> Result<Value, CloudError> {
         let url = reqwest::Url::parse_with_params(&format!("{}{}", self.base, path), query)
-            .map_err(|e| CloudError::Invalid(e.to_string()))?;
+            .map_err(|e| CloudError::Invalid(Problem::BadAddress(e.to_string())))?;
         let mut req = self.headers(self.http.request(method, url));
         if let Some(b) = body {
             req = req.json(&b);
@@ -162,10 +173,10 @@ impl CloudClient {
         temporary: bool,
     ) -> Result<i64, CloudError> {
         if bytes.is_empty() {
-            return Err(CloudError::Invalid("the G-code file is empty".into()));
+            return Err(CloudError::Invalid(Problem::EmptyFile));
         }
         if bytes.len() > MAX_UPLOAD_BYTES {
-            return Err(CloudError::Invalid("the G-code file is too big".into()));
+            return Err(CloudError::Invalid(Problem::FileTooBig));
         }
         let lock = self
             .call(
@@ -245,11 +256,11 @@ impl CloudClient {
         delete_after: bool,
     ) -> Result<String, CloudError> {
         let body = model::start_order(printer_id, file_id, file_name, mapping, delete_after);
-        // Right after the upload the cloud may not see the file yet: retry a few times.
-        let mut last = None;
-        for attempt in 0..3 {
+        // The cloud reads an uploaded file for some seconds and refuses the order
+        // meanwhile ("No slicer found" or "No file found"): keep asking.
+        for attempt in 0..self.read_attempts {
             if attempt > 0 {
-                tokio::time::sleep(Duration::from_secs(3)).await;
+                tokio::time::sleep(self.read_poll).await;
             }
             match self
                 .call(
@@ -261,13 +272,11 @@ impl CloudClient {
                 .await
             {
                 Ok(data) => return Ok(data["msgid"].as_str().unwrap_or_default().to_owned()),
-                Err(CloudError::Refused(m)) if m.contains("No file found") => {
-                    last = Some(CloudError::Refused(m));
-                }
+                Err(CloudError::Refused(m)) if file_not_read_yet(&m) => {}
                 Err(e) => return Err(e),
             }
         }
-        Err(last.unwrap_or_else(|| CloudError::Refused("file not found".into())))
+        Err(CloudError::Invalid(Problem::FileNotRead))
     }
 
     /// Uploads, checks the slots and starts the print in one go.
@@ -281,14 +290,13 @@ impl CloudClient {
     ) -> Result<String, CloudError> {
         let detail = self.printer_detail(printer_id).await?;
         if !detail.printer.online {
-            return Err(CloudError::Invalid("the printer is offline".into()));
+            return Err(CloudError::Invalid(Problem::Offline));
         }
         if detail.printer.busy {
-            return Err(CloudError::Invalid(
-                "the printer is already printing".into(),
-            ));
+            return Err(CloudError::Invalid(Problem::Busy));
         }
         model::check_mapping(&detail, filaments, mapping)?;
+        let bytes = crate::prepare::prepare_gcode(bytes, mapping);
         let file_id = self.upload_gcode(file_name, bytes, true).await?;
         self.start_print(printer_id, file_id, file_name, mapping, true)
             .await
@@ -331,6 +339,12 @@ impl CloudClient {
         .await
         .map(|_| ())
     }
+}
+
+/// The cloud's own words while it is still reading an uploaded file.
+fn file_not_read_yet(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    m.contains("no slicer found") || m.contains("no file found")
 }
 
 fn is_auth_failure(code: Option<i64>, msg: &str) -> bool {

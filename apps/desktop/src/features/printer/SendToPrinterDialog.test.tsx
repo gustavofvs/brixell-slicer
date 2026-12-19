@@ -110,3 +110,14 @@ describe("send to printer", () => {
     expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("error texts", () => {
+  it("never mixes the cloud's English into a known answer", async () => {
+    const { problemText, refusedText } = await import("./SendToPrinterDialog");
+    expect(refusedText("No slicer found")).toBe(t.printer.problems.fileNotRead);
+    expect(refusedText("Weird thing")).toBe(t.printer.errors.cloudRefusedWith("Weird thing"));
+    expect(problemText("emptySlot:3")).toBe(t.printer.problems.emptySlot(3));
+    expect(problemText("busy")).toBe(t.printer.problems.busy);
+    expect(problemText("???")).toBe(t.printer.errors.cloudInvalid);
+  });
+});

@@ -20,6 +20,7 @@
 
 mod client;
 mod model;
+mod prepare;
 mod sign;
 
 pub use client::{CloudClient, DEFAULT_BASE_URL, LOGIN_URL};
@@ -27,6 +28,7 @@ pub use model::{
     AceBox, AceSlot, CloudJob, CloudPrinter, CloudUser, JobControl, JobState, PrinterDetail,
     SlotMapping,
 };
+pub use prepare::prepare_gcode;
 pub use sign::{WebKeys, signature};
 
 /// What went wrong talking to the Anycubic Cloud. Messages never contain the token.
@@ -43,5 +45,52 @@ pub enum CloudError {
     #[error("unexpected answer from the Anycubic Cloud: {0}")]
     Parse(String),
     #[error("{0}")]
-    Invalid(String),
+    Invalid(Problem),
+}
+
+/// Why a print cannot be sent, found before talking to the printer. The app
+/// shows its own text for each one.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Problem {
+    #[error("the printer is offline")]
+    Offline,
+    #[error("the printer is already printing")]
+    Busy,
+    #[error("this printer has no ACE; send without choosing slots")]
+    NoAce,
+    #[error("choose one ACE slot for each filament ({needed} needed, {chosen} chosen)")]
+    SlotCount { needed: usize, chosen: usize },
+    #[error("filament {0} has two slots")]
+    FilamentTwice(u32),
+    #[error("ACE slot {0} does not exist")]
+    NoSuchSlot(u32),
+    #[error("ACE slot {0} is empty")]
+    EmptySlot(u32),
+    #[error("the G-code file is empty")]
+    EmptyFile,
+    #[error("the G-code file is too big")]
+    FileTooBig,
+    #[error("the Anycubic Cloud did not finish reading the file in time")]
+    FileNotRead,
+    #[error("bad address: {0}")]
+    BadAddress(String),
+}
+
+impl Problem {
+    /// Stable key for the app's texts, with the slot or filament number when there is one.
+    pub fn key(&self) -> String {
+        match self {
+            Self::Offline => "offline".into(),
+            Self::Busy => "busy".into(),
+            Self::NoAce => "noAce".into(),
+            Self::SlotCount { .. } => "slotCount".into(),
+            Self::FilamentTwice(n) => format!("filamentTwice:{n}"),
+            Self::NoSuchSlot(n) => format!("noSuchSlot:{n}"),
+            Self::EmptySlot(n) => format!("emptySlot:{n}"),
+            Self::EmptyFile => "emptyFile".into(),
+            Self::FileTooBig => "fileTooBig".into(),
+            Self::FileNotRead => "fileNotRead".into(),
+            Self::BadAddress(_) => "badAddress".into(),
+        }
+    }
 }

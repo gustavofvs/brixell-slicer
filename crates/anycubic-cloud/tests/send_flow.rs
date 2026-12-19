@@ -1,8 +1,10 @@
 //! Full "send to printer" flow against a fake cloud on localhost.
 
-use brixell_anycubic_cloud::{CloudClient, CloudError, JobState, SlotMapping, WebKeys};
+use brixell_anycubic_cloud::{CloudClient, CloudError, JobState, Problem, SlotMapping, WebKeys};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -153,7 +155,12 @@ async fn send_print_uploads_then_starts() {
     assert!(seen[0].headers.to_lowercase().contains("xx-token: tok"));
     assert!(seen[0].headers.to_lowercase().contains("xx-signature: "));
     assert!(!seen[2].headers.to_lowercase().contains("xx-token"));
-    assert_eq!(seen[2].body, b"G28\n");
+    let sent = String::from_utf8(seen[2].body.clone()).unwrap();
+    assert!(
+        sent.starts_with("; paint_info = "),
+        "ACE header added: {sent}"
+    );
+    assert!(sent.ends_with("G28\n"));
     let order: Value = serde_json::from_slice(&seen[5].body).unwrap();
     assert_eq!(order["data"]["file_id"], 77);
     assert_eq!(order["ams_info"]["ams_box_mapping"][0]["ams_index"], 1);
@@ -199,7 +206,7 @@ async fn busy_printer_is_refused_before_upload() {
         .send_print(42, "a.gcode", b"x".to_vec(), 1, &mapping())
         .await
         .unwrap_err();
-    assert!(matches!(err, CloudError::Invalid(_)));
+    assert!(matches!(err, CloudError::Invalid(Problem::Busy)));
     assert_eq!(seen.lock().unwrap().len(), 1);
 }
 
@@ -226,4 +233,54 @@ fn empty_token_is_rejected() {
         CloudClient::new("  ".into()),
         Err(CloudError::NoToken)
     ));
+}
+
+#[tokio::test]
+async fn waits_while_the_cloud_reads_the_file() {
+    let tries = Arc::new(AtomicUsize::new(0));
+    let t = Arc::clone(&tries);
+    let (base, _) = fake_cloud(move |method, path, _b, _| match (method, path) {
+        ("POST", "/api/work/operation/sendOrder") => {
+            if t.fetch_add(1, Ordering::SeqCst) < 2 {
+                (
+                    200,
+                    json!({"code": 0, "msg": "No slicer found", "data": null}),
+                )
+            } else {
+                ok(json!({"msgid": "m-2"}))
+            }
+        }
+        _ => (404, json!({})),
+    })
+    .await;
+    let client = CloudClient::with_base("tok".into(), &format!("{base}/api"), keys())
+        .unwrap()
+        .with_read_wait(5, Duration::from_millis(10));
+    assert_eq!(
+        client
+            .start_print(42, 77, "a.gcode", &[], true)
+            .await
+            .unwrap(),
+        "m-2"
+    );
+    assert_eq!(tries.load(Ordering::SeqCst), 3);
+
+    let (base, _) = fake_cloud(|_, _, _, _| {
+        (
+            200,
+            json!({"code": 0, "msg": "No slicer found", "data": null}),
+        )
+    })
+    .await;
+    let client = CloudClient::with_base("tok".into(), &format!("{base}/api"), keys())
+        .unwrap()
+        .with_read_wait(2, Duration::from_millis(10));
+    let err = client
+        .start_print(42, 77, "a.gcode", &[], true)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, CloudError::Invalid(Problem::FileNotRead)),
+        "{err:?}"
+    );
 }

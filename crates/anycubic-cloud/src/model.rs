@@ -2,7 +2,7 @@
 //! and renames fields between versions, so every field is optional and
 //! numbers may come as text.
 
-use crate::CloudError;
+use crate::{CloudError, Problem};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -316,34 +316,25 @@ pub(crate) fn check_mapping(
         return if mapping.is_empty() {
             Ok(())
         } else {
-            Err(CloudError::Invalid(
-                "this printer has no ACE; send without choosing slots".into(),
-            ))
+            Err(CloudError::Invalid(Problem::NoAce))
         };
     }
     if mapping.len() != filaments.max(1) {
-        return Err(CloudError::Invalid(format!(
-            "choose one ACE slot for each filament ({} needed, {} chosen)",
-            filaments.max(1),
-            mapping.len()
-        )));
+        return Err(CloudError::Invalid(Problem::SlotCount {
+            needed: filaments.max(1),
+            chosen: mapping.len(),
+        }));
     }
     let mut seen_filament = std::collections::HashSet::new();
     for m in mapping {
         if !seen_filament.insert(m.filament) {
-            return Err(CloudError::Invalid(format!(
-                "filament {} has two slots",
-                m.filament + 1
-            )));
+            return Err(CloudError::Invalid(Problem::FilamentTwice(m.filament + 1)));
         }
-        let slot = detail.slot(m.slot).ok_or_else(|| {
-            CloudError::Invalid(format!("ACE slot {} does not exist", m.slot + 1))
-        })?;
+        let slot = detail
+            .slot(m.slot)
+            .ok_or(CloudError::Invalid(Problem::NoSuchSlot(m.slot + 1)))?;
         if !slot.loaded {
-            return Err(CloudError::Invalid(format!(
-                "ACE slot {} is empty",
-                m.slot + 1
-            )));
+            return Err(CloudError::Invalid(Problem::EmptySlot(m.slot + 1)));
         }
     }
     Ok(())

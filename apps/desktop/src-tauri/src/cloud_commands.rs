@@ -104,7 +104,14 @@ fn map_err(e: CloudError) -> AppError {
         CloudError::Parse(_) => "cloudParse",
         CloudError::Invalid(_) => "cloudInvalid",
     };
-    AppError::new(code, e)
+    // The screen shows its own Portuguese text: the detail is the cloud's own
+    // reason (Refused) or a key for the problem (Invalid), never an English sentence.
+    let detail = match e {
+        CloudError::Refused(m) => m,
+        CloudError::Invalid(p) => p.key(),
+        other => other.to_string(),
+    };
+    AppError::new(code, detail)
 }
 
 #[derive(Debug, Serialize)]
@@ -335,7 +342,7 @@ mod tests {
         assert_eq!(map_err(CloudError::Expired).code, "cloudExpired");
         assert_eq!(map_err(CloudError::NoToken).code, "cloudNoToken");
         assert_eq!(
-            map_err(CloudError::Invalid("x".into())).code,
+            map_err(CloudError::Invalid(brixell_anycubic_cloud::Problem::Busy)).code,
             "cloudInvalid"
         );
     }
