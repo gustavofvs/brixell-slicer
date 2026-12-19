@@ -35,6 +35,27 @@ function roundedRect(x: number, y: number, w: number, h: number, r: number): Sha
   return s;
 }
 
+/** Rounded rectangle with two half-round locating notches cut into the back edge. */
+function sheetOutline(x: number, y: number, w: number, h: number, r: number): Shape {
+  const s = new Shape();
+  const top = y + h;
+  const notch = 4.5;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y);
+  s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, top - r);
+  s.quadraticCurveTo(x + w, top, x + w - r, top);
+  for (const cx of [x + w * 0.72, x + w * 0.28]) {
+    s.lineTo(cx + notch, top);
+    s.absarc(cx, top, notch, 0, Math.PI, true);
+  }
+  s.lineTo(x + r, top);
+  s.quadraticCurveTo(x, top, x, top - r);
+  s.lineTo(x, y + r);
+  s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+
 /**
  * Textured PEI sheet drawn once into a canvas: graphite base with fine
  * speckles, a grid every 10 mm (stronger every 50 mm) and a line of text
@@ -161,10 +182,11 @@ export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showV
     [plateNumber, dim, scene.accent, scene.muted],
   );
 
-  // The steel sheet: slightly larger than the printable area, rounded, with a grab tab at the front.
+  // The steel sheet: slightly larger than the printable area, rounded, with a grab tab at
+  // the front and the two locating notches at the back, like a real spring-steel sheet.
   const sheet = useMemo(() => {
     const m = 3;
-    const s = roundedRect(-m, -m, w + 2 * m, d + 2 * m, 7);
+    const s = sheetOutline(-m, -m, w + 2 * m, d + 2 * m, 7);
     const g = new ExtrudeGeometry(s, { depth: 1.2, bevelEnabled: true, bevelSize: 0.6, bevelThickness: 0.6, bevelSegments: 2, curveSegments: 12 });
     g.translate(0, 0, -1.9);
     return g;
@@ -175,6 +197,21 @@ export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showV
     g.translate(0, 0, -1.9);
     return g;
   }, [w]);
+
+  // The heated bed under the sheet: a thicker aluminium slab, a little larger.
+  const heater = useMemo(() => {
+    const m = 9;
+    const g = new ExtrudeGeometry(roundedRect(-m, -m, w + 2 * m, d + 2 * m, 10), {
+      depth: 5,
+      bevelEnabled: true,
+      bevelSize: 1.2,
+      bevelThickness: 1.2,
+      bevelSegments: 3,
+      curveSegments: 12,
+    });
+    g.translate(0, 0, -10);
+    return g;
+  }, [w, d]);
 
   const volume = useMemo(() => {
     const h = maxHeight;
@@ -198,6 +235,9 @@ export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showV
   const labelH = 10;
   return (
     <group>
+      <mesh geometry={heater} receiveShadow>
+        <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} />
+      </mesh>
       <mesh geometry={sheet}>
         <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} />
       </mesh>
