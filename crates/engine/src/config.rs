@@ -293,6 +293,9 @@ pub struct Config {
     pub detect_overhangs: bool,
     pub gap_fill: GapFill,
     pub support: Option<Support>,
+    /// Limits of a variable layer height (the machine's).
+    pub min_layer_height: f64,
+    pub max_layer_height: f64,
     /// The support settings even when supports are off (support enforcers
     /// still ask for them).
     pub support_rules: Support,
@@ -765,6 +768,8 @@ impl Config {
                 on.then(|| support_settings.clone())
             },
             support_rules: support_settings.clone(),
+            min_layer_height: l.num("min_layer_height", 0.07).max(0.02),
+            max_layer_height: l.num("max_layer_height", nozzle * 0.75).max(0.04),
             by_object: l.str("print_sequence") == Some("by object"),
             clearance_radius: l.num("extruder_clearance_radius", 40.0).max(0.0),
             clearance_height: l.num("extruder_clearance_height_to_rod", 40.0).max(0.0),

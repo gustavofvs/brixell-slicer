@@ -139,6 +139,9 @@ pub struct MachineInfo {
     pub bed_size: [f64; 2],
     pub max_height: f64,
     pub nozzle_diameter: f64,
+    /// Limits of a variable layer height.
+    pub min_layer_height: f64,
+    pub max_layer_height: f64,
     /// Feeds several filaments through one nozzle (Anycubic ACE, Bambu AMS).
     pub multi_material: bool,
     /// One the user saved.
@@ -184,6 +187,8 @@ impl MachineInfo {
             nozzle_diameter: p
                 .get_f64("nozzle_diameter")
                 .ok_or_else(|| invalid("missing nozzle_diameter"))?,
+            min_layer_height: p.get_f64("min_layer_height").unwrap_or(0.07),
+            max_layer_height: p.get_f64("max_layer_height").unwrap_or(0.3),
             multi_material: p.get_str("single_extruder_multi_material") == Some("1"),
             user: p.user,
         })

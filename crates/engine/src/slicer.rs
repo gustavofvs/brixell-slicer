@@ -24,7 +24,32 @@ pub struct Layer {
 /// Less of the part than this above the last layer gets no layer of its own.
 const LAST_LAYER_MIN: f64 = 0.002;
 
+#[cfg(test)]
 pub fn plan_layers(cfg: &Config, top: f64) -> Vec<Layer> {
+    plan_variable_layers(cfg, top, &[])
+}
+
+/// Layer height at `z` on a variable layer height profile: (z, height)
+/// points going up, straight lines between them, the end values past them.
+pub fn height_at(profile: &[(f64, f64)], z: f64) -> Option<f64> {
+    let first = profile.first()?;
+    if z <= first.0 {
+        return Some(first.1);
+    }
+    for w in profile.windows(2) {
+        let ((z0, h0), (z1, h1)) = (w[0], w[1]);
+        if z <= z1 {
+            let t = if z1 > z0 { (z - z0) / (z1 - z0) } else { 1.0 };
+            return Some(h0 + (h1 - h0) * t);
+        }
+    }
+    profile.last().map(|p| p.1)
+}
+
+/// [`plan_layers`] with the layer height following `profile` (empty: the
+/// process's layer height everywhere). The first layer keeps its height.
+pub fn plan_variable_layers(cfg: &Config, top: f64, profile: &[(f64, f64)]) -> Vec<Layer> {
+    // `h` below is the plain height; each layer asks the profile for its own.
     let mut layers = Vec::new();
     if top <= 0.0 {
         return layers;
@@ -54,6 +79,11 @@ pub fn plan_layers(cfg: &Config, top: f64) -> Vec<Layer> {
         slice_z: first_h / 2.0,
     });
     loop {
+        // The height asked for in the middle of the coming layer.
+        let h = match height_at(profile, print_z - lift + h / 2.0) {
+            Some(v) => v.clamp(cfg.min_layer_height, cfg.max_layer_height),
+            None => h,
+        };
         print_z += h;
         // Like Orca, a last layer covers what is left of the part even when
         // that is less than half a layer; it is cut just under the top.

@@ -59,6 +59,7 @@ pub fn run() {
             commands::duplicate_model,
             commands::repair_model,
             commands::simplify_model,
+            commands::adaptive_layers,
             commands::import_profiles,
             commands::reload_model,
             commands::replace_model,

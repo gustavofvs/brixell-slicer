@@ -25,6 +25,8 @@ export const api = {
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
   repairModel: (id: number) => invoke<{ model: ModelInfo; report: RepairReport }>("repair_model", { id }),
   /** Keeps `share` (0.01–1) of the part's triangles. */
+  adaptiveLayers: (id: number, matrix: number[], machine: string, quality: number) =>
+    invoke<[number, number][]>("adaptive_layers", { id, matrix, machine, quality }),
   simplifyModel: (id: number, share: number) => invoke<ModelInfo>("simplify_model", { id, share }),
   /** Reads the part's file again. */
   reloadModel: (id: number) => invoke<ModelInfo>("reload_model", { id }),

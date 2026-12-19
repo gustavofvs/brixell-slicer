@@ -11,6 +11,7 @@ import {
   Layers,
   PackagePlus,
   SlidersHorizontal,
+  Waves,
   Grid3x3,
   LayoutPanelLeft,
   Maximize2,
@@ -294,6 +295,10 @@ export function PartMenu({ at, onClose, onExtras }: { at: PartMenuAt | null; onC
           <DropdownMenuItem onSelect={() => onExtras({ id: object.id, tab: "ranges" })}>
             <Layers />
             {t.partMenu.heightRange}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onExtras({ id: object.id, tab: "layers" })}>
+            <Waves />
+            {t.partMenu.variableLayer}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onExtras({ id: object.id, tab: "settings" })}>
             <SlidersHorizontal />

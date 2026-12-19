@@ -177,7 +177,7 @@ interface ProviderProps {
 }
 
 function hasExtras(o: PlateObject): boolean {
-  return Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0;
+  return Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0 || (o.layerHeights?.length ?? 0) > 0;
 }
 
 /** A part's own settings, height ranges and volumes as the slicer takes them. */
@@ -186,6 +186,7 @@ function extrasRequest(o: PlateObject) {
     settings: o.settings ?? {},
     ranges: (o.ranges ?? []).map((r) => ({ fromZ: r.from, toZ: r.to, settings: r.settings })),
     volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings })),
+    layerHeights: o.layerHeights ?? [],
   };
 }
 
@@ -359,6 +360,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         origin: saved?.origin,
         ...(saved?.settings ? { settings: saved.settings } : {}),
         ...(saved?.ranges ? { ranges: saved.ranges } : {}),
+        ...(saved?.layerHeights ? { layerHeights: saved.layerHeights } : {}),
         ...(volumes.length > 0 ? { volumes } : {}),
       });
     }
@@ -397,6 +399,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(o.origin ? { origin: o.origin } : {}),
         ...(o.settings && Object.keys(o.settings).length > 0 ? { settings: o.settings } : {}),
         ...(o.ranges && o.ranges.length > 0 ? { ranges: o.ranges } : {}),
+        ...(o.layerHeights && o.layerHeights.length > 0 ? { layerHeights: o.layerHeights } : {}),
         ...(o.volumes && o.volumes.length > 0
           ? {
               volumes: o.volumes.map((v) => {

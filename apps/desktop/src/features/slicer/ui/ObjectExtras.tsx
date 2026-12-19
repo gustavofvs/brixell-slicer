@@ -1,4 +1,4 @@
-import { Box, Cone, Cylinder, FileInput, Layers, Plus, SlidersHorizontal, Torus, Trash2 } from "lucide-react";
+import { Box, Cone, Cylinder, FileInput, Layers, Plus, SlidersHorizontal, Torus, Trash2, Waves } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,10 +14,11 @@ import { useSlicer } from "../SlicerContext";
 import { VOLUME_KINDS, type HeightRange, type ObjectExtras, type ObjectVolume, type PlateObject, type VolumeKind } from "../state";
 import type { PrimitiveKind, SettingDef, SettingValue } from "../types";
 import { VOLUME_COLORS } from "../volumes";
+import { LayerHeights } from "./LayerHeights";
 import { NumberField } from "./NumberField";
 import { SettingRow } from "./sidebar/SettingRow";
 
-export type ExtrasTab = "settings" | "ranges" | "volumes";
+export type ExtrasTab = "settings" | "ranges" | "layers" | "volumes";
 
 export interface ExtrasTarget {
   id: number;
@@ -147,6 +148,10 @@ function Editor({ object, tab: firstTab }: { object: PlateObject; tab: ExtrasTab
             <Layers />
             {t.extras.tabs.ranges}
           </TabsTrigger>
+          <TabsTrigger value="layers" className="px-3">
+            <Waves />
+            {t.extras.tabs.layers}
+          </TabsTrigger>
           <TabsTrigger value="volumes" className="px-3">
             <Box />
             {t.extras.tabs.volumes}
@@ -162,6 +167,9 @@ function Editor({ object, tab: firstTab }: { object: PlateObject; tab: ExtrasTab
           </TabsContent>
           <TabsContent value="ranges">
             <Ranges object={object} defs={defs} base={(id) => object.settings?.[id] ?? plateValue(id)} onChange={(ranges) => set({ ranges })} />
+          </TabsContent>
+          <TabsContent value="layers">
+            <LayerHeights object={object} />
           </TabsContent>
           <TabsContent value="volumes">
             <Volumes object={object} defs={defs} base={(id) => object.settings?.[id] ?? plateValue(id)} onChange={(volumes) => set({ volumes })} />

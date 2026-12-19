@@ -21,6 +21,8 @@ export interface PlateObject extends ModelInfo {
   ranges?: HeightRange[];
   /** Shapes attached to the part: extra parts, negative parts, modifiers, support blockers and enforcers. */
   volumes?: ObjectVolume[];
+  /** Variable layer height: (z mm, layer height mm) going up; missing for the preset's height everywhere. */
+  layerHeights?: [number, number][];
 }
 
 /** What an attached volume does, as Orca's part types. */
@@ -48,7 +50,7 @@ export interface HeightRange {
 }
 
 /** What `setObjectExtras` can change on a part. */
-export type ObjectExtras = Pick<PlateObject, "settings" | "ranges" | "volumes">;
+export type ObjectExtras = Partial<Pick<PlateObject, "settings" | "ranges" | "volumes" | "layerHeights">>;
 
 export interface AceSlot {
   /** Filament profile name. */

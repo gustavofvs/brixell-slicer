@@ -156,6 +156,9 @@ pub struct ExtrasRequest {
     pub ranges: Vec<RangeRequest>,
     #[serde(default)]
     pub volumes: Vec<VolumeRequest>,
+    /// Variable layer height: (z, height) going up; empty for none.
+    #[serde(default)]
+    pub layer_heights: Vec<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1139,6 +1142,25 @@ impl Workspace {
         Ok(job)
     }
 
+    /// Adaptive layer heights for a part as it sits on the plate.
+    pub fn adaptive_layers(
+        &self,
+        id: u32,
+        matrix: &[f32; 16],
+        machine: &str,
+        quality: f64,
+    ) -> Result<Vec<(f64, f64)>, AppError> {
+        let m = MachineInfo::from_profile(self.library.get(ProfileKind::Machine, machine)?)?;
+        let model = self.model(id)?;
+        let mesh = drop_to_bed(model.mesh.transformed(&from_three(matrix)));
+        Ok(brixell_mesh::adaptive_layers(
+            &mesh,
+            m.min_layer_height,
+            m.max_layer_height,
+            quality,
+        ))
+    }
+
     /// An object's own settings, height ranges and volumes for the engine.
     /// `drop` is how far the object went down to the bed.
     fn object_extras(&self, req: &ExtrasRequest, drop: f32) -> Result<ObjectExtras, AppError> {
@@ -1185,6 +1207,7 @@ impl Workspace {
             settings: orca(&req.settings)?,
             ranges,
             volumes,
+            layer_heights: req.layer_heights.clone(),
             ..Default::default()
         })
     }
@@ -1527,6 +1550,7 @@ mod tests {
                 matrix: translate(125.0, 125.0, 7.0),
                 settings: Overrides::new(),
             }],
+            layer_heights: Default::default(),
         };
         let job = ws
             .build_job(
@@ -1546,6 +1570,19 @@ mod tests {
         // The object dropped 5 mm to the bed; its hole went with it.
         let b = e.volumes[0].mesh.bounds().unwrap();
         assert_eq!((b.min.x, b.min.z), (125.0, 2.0));
+    }
+
+    #[test]
+    fn suggests_adaptive_layers_for_a_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::new(library());
+        let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
+        let p = ws
+            .adaptive_layers(id, &translate(100.0, 100.0, 3.0), DEFAULT_MACHINE, 0.5)
+            .unwrap();
+        // A box has only flat faces and walls: thick layers all the way.
+        assert!(p.iter().all(|&(_, h)| h > 0.2), "{p:?}");
+        assert!((p.last().unwrap().0 - 20.0).abs() < 1e-3);
     }
 
     #[test]

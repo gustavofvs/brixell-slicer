@@ -162,6 +162,17 @@ pub fn import_profiles(
 }
 
 #[tauri::command]
+pub fn adaptive_layers(
+    state: State<'_, AppState>,
+    id: u32,
+    matrix: [f32; 16],
+    machine: String,
+    quality: f64,
+) -> Result<Vec<(f64, f64)>, AppError> {
+    lock(&state.workspace).adaptive_layers(id, &matrix, &machine, quality)
+}
+
+#[tauri::command]
 pub fn simplify_model(
     state: State<'_, AppState>,
     id: u32,

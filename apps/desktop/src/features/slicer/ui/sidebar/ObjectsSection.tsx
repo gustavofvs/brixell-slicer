@@ -1,4 +1,4 @@
-import { Box, Layers, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-react";
+import { Box, Layers, SlidersHorizontal, Trash2, TriangleAlert, Waves } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
@@ -84,12 +84,18 @@ export function ObjectsSection({ onExtras }: { onExtras: (target: ExtrasTarget) 
                       <Trash2 />
                     </Button>
                   </Hint>
-                  {(Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0) && (
+                  {(Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0 || o.layerHeights) && (
                     <div className="flex w-full flex-wrap gap-1 pb-1 pl-7">
                       {Object.keys(o.settings ?? {}).length > 0 && (
                         <button type="button" onClick={() => onExtras({ id: o.id, tab: "settings" })} className={CHIP}>
                           <SlidersHorizontal className="size-3" />
                           {t.extras.ownSettings}
+                        </button>
+                      )}
+                      {o.layerHeights && (
+                        <button type="button" onClick={() => onExtras({ id: o.id, tab: "layers" })} className={CHIP}>
+                          <Waves className="size-3" />
+                          {t.layers.chip}
                         </button>
                       )}
                       {(o.ranges ?? []).map((r, i) => (

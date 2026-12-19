@@ -26,6 +26,9 @@ export interface MachineInfo {
   bedSize: [number, number];
   maxHeight: number;
   nozzleDiameter: number;
+  /** Limits of a variable layer height (missing in old fixtures). */
+  minLayerHeight?: number;
+  maxLayerHeight?: number;
   multiMaterial: boolean;
   user: boolean;
 }
@@ -174,6 +177,7 @@ export interface PlacedRequest {
     settings: Record<string, SettingValue>;
     ranges: { fromZ: number; toZ: number; settings: Record<string, SettingValue> }[];
     volumes: { id: number; kind: string; matrix: number[]; settings: Record<string, SettingValue> }[];
+    layerHeights: [number, number][];
   };
 }
 
@@ -262,6 +266,7 @@ export interface ProjectFile {
     origin?: ModelOrigin;
     settings?: Record<string, SettingValue>;
     ranges?: { from: number; to: number; settings: Record<string, SettingValue> }[];
+    layerHeights?: [number, number][];
     /** Attached volumes; `item` is their place among the file's meshes, after every part. */
     volumes?: {
       item: number;

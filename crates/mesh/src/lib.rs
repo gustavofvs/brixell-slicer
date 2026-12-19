@@ -4,6 +4,7 @@
 //! Everything here is plain Rust with no GPU or UI dependency, so the slicer,
 //! the desktop app and the MCP server share the same code.
 
+mod adaptive;
 mod amf;
 mod analyze;
 mod cut;
@@ -21,6 +22,7 @@ mod threemf;
 
 use std::path::Path;
 
+pub use adaptive::{adaptive_layers, smooth as smooth_layers};
 pub use analyze::{PrintabilityReport, Severity, analyze_printability};
 pub use cut::{CutParts, cut_at_z};
 pub use extrude::{Outline, extrude};

@@ -150,12 +150,25 @@ impl BrixellEngine {
         if let Some(o) = job
             .objects
             .iter()
-            .find(|o| !o.extras.layer_heights.is_empty() || o.extras.paint != Default::default())
+            .find(|o| o.extras.paint != Default::default())
         {
             return Err(SliceError::Engine(format!(
-                "{} has a variable layer height or painting this engine does not follow yet",
+                "{} has painting this engine does not follow yet",
                 o.name
             )));
+        }
+        // Every object shares the plate's layers: a variable layer height
+        // is followed when the parts that have one agree on it.
+        let mut profiles = job
+            .objects
+            .iter()
+            .map(|o| &o.extras.layer_heights)
+            .filter(|p| !p.is_empty());
+        let profile: Vec<(f64, f64)> = profiles.next().cloned().unwrap_or_default();
+        if profiles.any(|p| *p != profile) {
+            return Err(SliceError::Engine(
+                "parts with different variable layer heights on one plate are not sliced by this engine yet".into(),
+            ));
         }
         if let Some(setting) = config::not_followed(job) {
             return Err(SliceError::Engine(format!(
@@ -175,7 +188,7 @@ impl BrixellEngine {
                 "the {key} setting asks for a pattern this engine does not draw yet"
             )));
         }
-        let layers = slicer::plan_layers(&cfg, top);
+        let layers = slicer::plan_variable_layers(&cfg, top, &profile);
         let tolerance = geom::to_units(cfg.resolution).max(1);
 
         // 1. Cut every object with its parts, then merge them layer by layer.
@@ -1153,6 +1166,19 @@ mod tests {
             cube(120.0, 120.0, 40.0, 30.0),
         ));
         assert!(!run(&blocked).0.contains(";TYPE:Support"));
+    }
+
+    #[test]
+    fn follows_a_variable_layer_height() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        // Fine at the bottom, coarse from 10 mm up.
+        j.objects[0].extras.layer_heights =
+            vec![(0.0, 0.1), (9.9, 0.1), (10.1, 0.28), (20.0, 0.28)];
+        let (text, stats) = run(&j);
+        assert!(stats.layers > 120 && stats.layers < 140, "{}", stats.layers);
+        assert!(text.contains(";HEIGHT:0.1\n"));
+        assert!(text.contains(";HEIGHT:0.28\n"));
     }
 
     #[test]
