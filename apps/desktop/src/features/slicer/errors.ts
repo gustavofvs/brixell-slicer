@@ -9,6 +9,8 @@ export function errorMessage(error: AppError): string {
       return e.unsupportedFormat;
     case "emptyModel":
       return e.emptyModel;
+    case "sourceMissing":
+      return e.sourceMissing(error.detail);
     case "readFailed":
       return e.readFailed;
     case "invalidModel":

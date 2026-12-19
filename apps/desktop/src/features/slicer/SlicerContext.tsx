@@ -133,6 +133,12 @@ export interface Actions {
   scaleObjectToFit: (id: number) => void;
   /** Repairs a loaded model's mesh deterministically in Rust. */
   repairModel: (id: number) => Promise<RepairReport | null>;
+  /** Keeps `share` of the part's triangles; resolves to the triangle count before and after. */
+  simplifyModel: (id: number, share: number) => Promise<[number, number] | null>;
+  /** Reads the part's file again, keeping its place. */
+  reloadModel: (id: number) => Promise<void>;
+  /** Asks for another file and puts its shape in the part's place; false when cancelled. */
+  replaceModel: (id: number) => Promise<boolean>;
   /** Applies suggested profile overrides with a 1-click undo toast. */
   applySuggestedProfile: (values: Record<string, SettingValue>, label?: string) => void;
 }
@@ -758,6 +764,39 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     return report;
   }, []);
 
+  /** A part's shape changed in Rust (same id): fetch it and keep it where it was. */
+  const meshChanged = useCallback(async (id: number, model: ModelInfo) => {
+    const obj = stateRef.current.objects.find((o) => o.id === id);
+    if (!obj) return;
+    const mesh = await api.mesh(id);
+    meshCache.set(id, mesh);
+    const fp = footprint(mesh.positions, orientMatrix(model.report, obj.placement));
+    dispatch({ type: "modelRepaired", id, model, footprint: fp });
+  }, []);
+
+  const simplifyModel = useCallback(
+    async (id: number, share: number): Promise<[number, number] | null> => {
+      const obj = stateRef.current.objects.find((o) => o.id === id);
+      if (!obj) return null;
+      const model = await api.simplifyModel(id, share);
+      await meshChanged(id, model);
+      return [obj.report.triangleCount, model.report.triangleCount];
+    },
+    [meshChanged],
+  );
+
+  const reloadModel = useCallback(async (id: number) => meshChanged(id, await api.reloadModel(id)), [meshChanged]);
+
+  const replaceModel = useCallback(
+    async (id: number) => {
+      const path = await open({ multiple: false, filters: MODEL_FILTER });
+      if (typeof path !== "string") return false;
+      await meshChanged(id, await api.replaceModel(id, path));
+      return true;
+    },
+    [meshChanged],
+  );
+
   const scaleObjectToFit = useCallback((id: number) => {
     const s = stateRef.current;
     const obj = s.objects.find((o) => o.id === id);
@@ -909,6 +948,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       importCatalogFiles,
       scaleObjectToFit,
       repairModel,
+      simplifyModel,
+      reloadModel,
+      replaceModel,
       applySuggestedProfile,
     }),
     [
@@ -946,6 +988,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       importCatalogFiles,
       scaleObjectToFit,
       repairModel,
+      simplifyModel,
+      reloadModel,
+      replaceModel,
       applySuggestedProfile,
     ],
   );

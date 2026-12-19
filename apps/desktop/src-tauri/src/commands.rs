@@ -153,6 +153,29 @@ pub fn repair_model(state: State<'_, AppState>, id: u32) -> Result<RepairResult,
 }
 
 #[tauri::command]
+pub fn simplify_model(
+    state: State<'_, AppState>,
+    id: u32,
+    share: f64,
+) -> Result<ModelInfo, AppError> {
+    lock(&state.workspace).simplify_model(id, share)
+}
+
+#[tauri::command]
+pub fn reload_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo, AppError> {
+    lock(&state.workspace).reload_model(id)
+}
+
+#[tauri::command]
+pub fn replace_model(
+    state: State<'_, AppState>,
+    id: u32,
+    path: String,
+) -> Result<ModelInfo, AppError> {
+    lock(&state.workspace).replace_model(id, Path::new(&path))
+}
+
+#[tauri::command]
 pub fn duplicate_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo, AppError> {
     lock(&state.workspace).duplicate(id)
 }

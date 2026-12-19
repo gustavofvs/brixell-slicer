@@ -664,25 +664,77 @@ impl Workspace {
         Ok((info, report))
     }
 
+    /// Fewer triangles for a part (Orca's "Simplify model"): `share` of
+    /// them is kept, 0.01 to 1.
+    pub fn simplify_model(&mut self, id: u32, share: f64) -> Result<ModelInfo, AppError> {
+        let model = self
+            .models
+            .get_mut(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+        // The simplifier works on shared vertices: weld a soup (STL) first.
+        let (welded, _) = repair_mesh(&model.mesh);
+        let target = (welded.triangles.len() as f64 * share.clamp(0.01, 1.0)).round() as usize;
+        model.mesh = brixell_mesh::simplify(&welded, target);
+        model.report = model.mesh.report();
+        Ok(model.info(id))
+    }
+
+    /// Reads the part's file again (Orca's "Reload from disk"), keeping its
+    /// place on the plate. From a file with several objects, the one with
+    /// the same name is taken, or all of them together.
+    pub fn reload_model(&mut self, id: u32) -> Result<ModelInfo, AppError> {
+        let (source, name) = {
+            let m = self.model(id)?;
+            (m.source.clone(), m.name.clone())
+        };
+        if source.as_os_str().is_empty() || !source.exists() {
+            return Err(AppError::new("sourceMissing", source.display().to_string()));
+        }
+        let objects = load_objects(&source)?;
+        let mesh = match objects.iter().find(|o| o.name == name) {
+            Some(o) if objects.len() > 1 => o.mesh.clone(),
+            _ => merge(objects),
+        };
+        self.put_mesh(id, None, mesh)
+    }
+
+    /// Swaps the part's shape for another file (Orca's "Replace with STL"),
+    /// keeping its place, turn, size and filament.
+    pub fn replace_model(&mut self, id: u32, path: &Path) -> Result<ModelInfo, AppError> {
+        let (name, mesh) = Self::load_merged_mesh(path)?;
+        let model = self
+            .models
+            .get_mut(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+        model.source = path.to_owned();
+        self.put_mesh(id, Some(name), mesh)
+    }
+
+    fn put_mesh(
+        &mut self,
+        id: u32,
+        name: Option<String>,
+        mesh: Mesh,
+    ) -> Result<ModelInfo, AppError> {
+        let model = self
+            .models
+            .get_mut(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+        if let Some(name) = name {
+            model.name = name;
+        }
+        model.mesh = mesh;
+        model.report = model.mesh.report();
+        Ok(model.info(id))
+    }
+
     pub fn load_merged_mesh(path: &Path) -> Result<(String, Mesh), AppError> {
-        let objects = brixell_mesh::load(path).map_err(|e| {
-            let code = match e {
-                brixell_mesh::LoadError::UnsupportedFormat(_) => "unsupportedFormat",
-                brixell_mesh::LoadError::Empty => "emptyModel",
-                brixell_mesh::LoadError::Io(_) => "readFailed",
-                _ => "invalidModel",
-            };
-            AppError::new(code, e)
-        })?;
+        let objects = load_objects(path)?;
         let name = objects
             .first()
             .map(|o| o.name.clone())
             .unwrap_or_else(|| "model".to_owned());
-        let mut merged = Mesh::default();
-        for obj in objects {
-            merged.append(&obj.mesh);
-        }
-        Ok((name, merged))
+        Ok((name, merge(objects)))
     }
 
     pub fn inspect_file(
@@ -965,6 +1017,26 @@ impl Model {
     }
 }
 
+fn load_objects(path: &Path) -> Result<Vec<brixell_mesh::LoadedObject>, AppError> {
+    brixell_mesh::load(path).map_err(|e| {
+        let code = match e {
+            brixell_mesh::LoadError::UnsupportedFormat(_) => "unsupportedFormat",
+            brixell_mesh::LoadError::Empty => "emptyModel",
+            brixell_mesh::LoadError::Io(_) => "readFailed",
+            _ => "invalidModel",
+        };
+        AppError::new(code, e)
+    })
+}
+
+fn merge(objects: Vec<brixell_mesh::LoadedObject>) -> Mesh {
+    let mut merged = Mesh::default();
+    for obj in objects {
+        merged.append(&obj.mesh);
+    }
+    merged
+}
+
 /// three.js matrices are column-major: element 12 is the x translation.
 fn from_three(e: &[f32; 16]) -> Transform {
     Transform {
@@ -1150,6 +1222,30 @@ mod tests {
         let bytes = ws.mesh_bytes(infos[0].id).unwrap();
         assert_eq!(&bytes[..4], &8u32.to_le_bytes());
         assert_eq!(bytes.len(), 8 + 8 * 12 + 12 * 12);
+    }
+
+    #[test]
+    fn reloads_replaces_and_simplifies_a_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::new(library());
+        let path = write_cube(dir.path(), "a.stl", 20.0);
+        let id = ws.open(&path).unwrap()[0].id;
+        // The file changes on disk: reload picks up the new size, same id.
+        write_cube(dir.path(), "a.stl", 30.0);
+        let info = ws.reload_model(id).unwrap();
+        assert_eq!(info.id, id);
+        assert!((info.report.bounds.size().x - 30.0).abs() < 1e-4);
+        // Replace with another file: new name and shape.
+        let other = write_cube(dir.path(), "b.stl", 5.0);
+        let info = ws.replace_model(id, &other).unwrap();
+        assert_eq!(info.name, "b");
+        assert!((info.report.bounds.size().x - 5.0).abs() < 1e-4);
+        // A gone file says so.
+        std::fs::remove_file(&other).unwrap();
+        assert_eq!(ws.reload_model(id).unwrap_err().code, "sourceMissing");
+        // A cube cannot get simpler than its 12 triangles' outline; it stays a closed box.
+        let info = ws.simplify_model(id, 0.5).unwrap();
+        assert!(info.report.triangle_count <= 12);
     }
 
     #[test]

@@ -24,6 +24,12 @@ export const api = {
   addPrimitive: (kind: PrimitiveKind, size: number) => invoke<ModelInfo>("add_primitive", { kind, size }),
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
   repairModel: (id: number) => invoke<{ model: ModelInfo; report: RepairReport }>("repair_model", { id }),
+  /** Keeps `share` (0.01–1) of the part's triangles. */
+  simplifyModel: (id: number, share: number) => invoke<ModelInfo>("simplify_model", { id, share }),
+  /** Reads the part's file again. */
+  reloadModel: (id: number) => invoke<ModelInfo>("reload_model", { id }),
+  /** Swaps the part's shape for another file. */
+  replaceModel: (id: number, path: string) => invoke<ModelInfo>("replace_model", { id, path }),
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
   profile: (kind: ProfileKind, name: string) => invoke<ProfileDetail>("get_profile", { kind, name }),
   /** Saves `base` plus `changes` as the user's profile `name` (same name as one of theirs updates it). */

@@ -11,6 +11,7 @@ mod mesh;
 mod obj;
 mod primitives;
 mod repair;
+mod simplify;
 mod split;
 mod stl;
 mod threemf;
@@ -23,6 +24,7 @@ pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
 pub use primitives::Primitive;
 pub use repair::{RepairReport, repair_mesh};
+pub use simplify::simplify;
 pub use split::split_parts;
 pub use stl::write_binary as write_stl;
 pub use threemf::{

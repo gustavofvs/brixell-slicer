@@ -582,7 +582,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       };
     }
     case "modelRepaired": {
-      const patch = (o: PlateObject) => (o.id === action.id ? { ...o, name: action.model.name, report: action.model.report, footprint: action.footprint } : o);
+      const patch = (o: PlateObject) => (o.id === action.id ? { ...o, name: action.model.name, source: action.model.source, report: action.model.report, footprint: action.footprint } : o);
       return {
         ...state,
         objects: state.objects.map(patch),

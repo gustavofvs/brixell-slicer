@@ -1,5 +1,8 @@
 import {
   ArrowDownToLine,
+  FileInput,
+  RefreshCw,
+  Triangle,
   Copy,
   Crosshair,
   Disc3,
@@ -31,6 +34,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n/pt-BR";
 import { modKeyLabel } from "@/lib/platform";
+import { asAppError } from "../api";
+import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import { allPlates } from "../state";
 import { saveWithToast } from "./saveWithToast";
@@ -43,7 +48,10 @@ export interface PartMenuAt {
 }
 
 /** Ones Orca and Anycubic Slicer Next have that are still on the way: listed so the menu reads the same, but off. */
-const SOON = ["simplify", "boolean", "addPart", "negative", "modifier", "blocker", "enforcer", "heightRange", "process", "reload", "replace"] as const;
+const SOON = ["boolean", "addPart", "negative", "modifier", "blocker", "enforcer", "heightRange", "process"] as const;
+
+/** Shares of triangles offered by "Simplificar malha". */
+const SIMPLIFY_SHARES = [0.75, 0.5, 0.25, 0.1];
 
 /**
  * Right-click menu on a part, in the order of Anycubic Slicer Next's, plus
@@ -192,6 +200,53 @@ export function PartMenu({ at, onClose }: { at: PartMenuAt | null; onClose: () =
           <DropdownMenuItem onSelect={() => void saveWithToast(() => actions.exportPlate([object.id]), t.partMenu.exported)}>
             <FileDown />
             {t.partMenu.exportStl}
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Triangle />
+              {t.partMenu.simplify}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t.partMenu.simplifyHint(object.report.triangleCount)}</DropdownMenuLabel>
+              {SIMPLIFY_SHARES.map((share) => (
+                <DropdownMenuItem
+                  key={share}
+                  onSelect={() =>
+                    void actions
+                      .simplifyModel(object.id, share)
+                      .then((r) => r && toast.success(t.partMenu.simplified(r[0], r[1])))
+                      .catch((e: unknown) => toast.error(errorMessage(asAppError(e))))
+                  }
+                >
+                  {t.partMenu.keepShare(Math.round(share * 100))}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuItem
+            disabled={!object.source}
+            onSelect={() =>
+              void actions
+                .reloadModel(object.id)
+                .then(() => toast.success(t.partMenu.reloaded))
+                .catch((e: unknown) => toast.error(errorMessage(asAppError(e))))
+            }
+          >
+            <RefreshCw />
+            {t.partMenu.reload}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() =>
+              void actions
+                .replaceModel(object.id)
+                .then((done) => done && toast.success(t.partMenu.replaced))
+                .catch((e: unknown) => toast.error(errorMessage(asAppError(e))))
+            }
+          >
+            <FileInput />
+            {t.partMenu.replace}
           </DropdownMenuItem>
 
           <DropdownMenuSeparator />
