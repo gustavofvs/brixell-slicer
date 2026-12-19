@@ -295,6 +295,11 @@ pub struct Config {
     pub support: Option<Support>,
     /// Raft under the parts, when on.
     pub raft: Option<Raft>,
+    /// Print each object whole, one after another.
+    pub by_object: bool,
+    /// Room the print head needs around and above a finished object, mm.
+    pub clearance_radius: f64,
+    pub clearance_height: f64,
     // Skirt and brim
     pub skirt_loops: usize,
     pub skirt_distance: f64,
@@ -504,7 +509,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("spiral_starting_flow_ratio", "0"),
     ("spiral_finishing_flow_ratio", "0"),
     ("fuzzy_skin_noise_type", "classic"),
-    ("print_sequence", "by layer"),
     ("hole_to_polyhole", "0"),
     ("make_overhang_printable", "0"),
     ("interlocking_beam", "0"),
@@ -757,6 +761,9 @@ impl Config {
                 let on = l.flag("enable_support", false) && !kind.contains("manual");
                 on.then(|| support_settings.clone())
             },
+            by_object: l.str("print_sequence") == Some("by object"),
+            clearance_radius: l.num("extruder_clearance_radius", 40.0).max(0.0),
+            clearance_height: l.num("extruder_clearance_height_to_rod", 40.0).max(0.0),
             raft: {
                 let layers = l.count("raft_layers", 0);
                 (layers > 0).then(|| Raft {

@@ -79,6 +79,9 @@ pub struct Start {
     pub x: f64,
     pub y: f64,
     pub retracted: bool,
+    /// Printing one object after another: the height to rise to before
+    /// going over to this one's first layer.
+    pub lift: Option<f64>,
     /// Filament loaded when the layer starts.
     pub tool: u8,
 }
@@ -183,7 +186,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
     let h = lp.layer.height;
     // In vase mode the layer starts where the last one ended and its
     // outer wall climbs one layer height along its length.
-    let spiral = spirals(base, lp.index);
+    let spiral = spirals(base, lp.index) && start.lift.is_none();
     let z_top = lp.layer.print_z;
     let z = if spiral { z_top - h } else { z_top };
     let travel_speed = if first {
@@ -225,6 +228,34 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             accel: travel_accel,
         });
         retracted = true;
+    }
+    if let Some(lz) = start.lift {
+        // Up clear of what is printed, over to the next object, then down.
+        if !retracted && cfg.retract_length > 0.0 {
+            moves.push(Move {
+                kind: Kind::Retract,
+                x,
+                y,
+                z: lz,
+                e: -cfg.retract_length,
+                speed: cfg.retract_speed,
+                accel: travel_accel,
+            });
+            retracted = true;
+        }
+        push_z(&mut moves, x, y, lz);
+        if let Some(p) = lp.paths.iter().find_map(|p| p.points.first()) {
+            (x, y) = (to_mm(p.x), to_mm(p.y));
+            moves.push(Move {
+                kind: Kind::Travel,
+                x,
+                y,
+                z: lz,
+                e: 0.0,
+                speed: travel_speed,
+                accel: travel_accel,
+            });
+        }
     }
     push_z(&mut moves, x, y, z);
 

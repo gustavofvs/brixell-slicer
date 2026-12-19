@@ -21,6 +21,7 @@ mod geom;
 mod infill;
 mod overhang;
 mod regions;
+mod sequence;
 mod skirt;
 mod slicer;
 mod support;
@@ -181,6 +182,18 @@ impl BrixellEngine {
         lap(&mut stats, "supports");
         check()?;
         let mut paths = toolpath::plan(&cfg, &layers, &regions, &slices, &supports);
+        if cfg.by_object && job.objects.len() > 1 {
+            // Supports, rafts and colour changes belong to every object at
+            // once; Orca handles those.
+            if several || cfg.support.is_some() || cfg.raft.is_some() {
+                return Err(SliceError::Engine(
+                    "printing one object at a time with supports, a raft or several colours is not done by this engine yet"
+                        .into(),
+                ));
+            }
+            paths =
+                sequence::by_object(&cfg, paths, job.objects.len()).map_err(SliceError::Engine)?;
+        }
         let plan = if several {
             colors::assign(&cfg, &mut paths, &object_tool)
         } else {
@@ -206,12 +219,18 @@ impl BrixellEngine {
         // Every layer but the first starts retracted when the layer change
         // retracts (the layer before ends with it).
         let ends_retracted = cfg.retract_on_layer_change && cfg.retract_length > 0.0;
+        let mut printed_z = 0.0f64;
         for (i, lp) in paths.iter().enumerate() {
+            // A new object (printing one at a time) starts again at layer 0:
+            // rise over everything printed so far before going over.
+            let lift = (i > 0 && lp.index == 0).then(|| printed_z + cfg.z_hop.max(1.0));
+            printed_z = printed_z.max(lp.layer.print_z);
             starts.push(gcode::Start {
                 x: at.0,
                 y: at.1,
+                lift,
                 // A vase layer ends mid-spiral, not retracted.
-                retracted: i > 0 && ends_retracted && !gcode::spirals(&cfg, i - 1),
+                retracted: i > 0 && ends_retracted && !gcode::spirals(&cfg, paths[i - 1].index),
                 tool,
             });
             at = gcode::end_point(&cfg, lp, at);
@@ -942,6 +961,48 @@ mod tests {
         assert!(
             layers[3].contains(";Z:0.9"),
             "0.6 raft + 0.1 gap + 0.2 layer"
+        );
+    }
+
+    #[test]
+    fn prints_one_object_after_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let objects = |far: f32| {
+            vec![
+                PlacedObject {
+                    name: "tall".into(),
+                    mesh: cube(far, far, 10.0, 15.0),
+                    filament: 1,
+                },
+                PlacedObject {
+                    name: "low".into(),
+                    mesh: cube(40.0, 40.0, 10.0, 5.0),
+                    filament: 1,
+                },
+            ]
+        };
+        let mut j = job(objects(150.0), dir.path().to_owned());
+        j.process
+            .insert("print_sequence".into(), Value::String("by object".into()));
+        let (text, _) = BrixellEngine
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap();
+        // The low one is printed whole first, then the head rises over it.
+        let first_tall = text.find("EXCLUDE_OBJECT_START NAME=tall").unwrap();
+        let last_low = text.rfind("EXCLUDE_OBJECT_START NAME=low").unwrap();
+        assert!(last_low < first_tall);
+        assert!(
+            text[last_low..first_tall].contains("Z6"),
+            "rises above the 5 mm part"
+        );
+        // Too close together: refused, so Orca can say why.
+        let mut near = job(objects(55.0), dir.path().to_owned());
+        near.process
+            .insert("print_sequence".into(), Value::String("by object".into()));
+        assert!(
+            BrixellEngine
+                .slice_to_string(&near, &CancelToken::default())
+                .is_err()
         );
     }
 
