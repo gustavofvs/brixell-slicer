@@ -135,6 +135,23 @@ pub struct Tree {
     pub diameter_angle: f64,
 }
 
+/// A raft: support-like layers under the parts, which then start a small
+/// gap above it.
+#[derive(Debug, Clone)]
+pub struct Raft {
+    pub layers: usize,
+    /// Gap between the raft's top and the part, mm.
+    pub contact: f64,
+    /// How far the raft reaches past the part's first layer, mm.
+    pub expansion: f64,
+    /// More of it on the raft's own first layer, mm.
+    pub first_expansion: f64,
+    /// Density of the raft's first layer, 1 = solid.
+    pub first_density: f64,
+    /// The support settings it is drawn with.
+    pub support: Support,
+}
+
 /// The tower beside the print where a new colour primes after a change.
 #[derive(Debug, Clone)]
 pub struct PrimeTower {
@@ -276,6 +293,8 @@ pub struct Config {
     pub detect_overhangs: bool,
     pub gap_fill: GapFill,
     pub support: Option<Support>,
+    /// Raft under the parts, when on.
+    pub raft: Option<Raft>,
     // Skirt and brim
     pub skirt_loops: usize,
     pub skirt_distance: f64,
@@ -485,7 +504,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("spiral_starting_flow_ratio", "0"),
     ("spiral_finishing_flow_ratio", "0"),
     ("fuzzy_skin_noise_type", "classic"),
-    ("raft_layers", "0"),
     ("print_sequence", "by layer"),
     ("hole_to_polyhole", "0"),
     ("make_overhang_printable", "0"),
@@ -596,6 +614,45 @@ impl Config {
         let first_layer_speed = l.num("initial_layer_speed", 30.0);
         let travel_speed = l.num("travel_speed", 200.0);
 
+        // Support settings, also used by the raft when supports are off.
+        let kind = l.str("support_type").unwrap_or("normal(auto)");
+        let support_settings = {
+            let top_layers = l.num("support_interface_top_layers", 2.0).max(0.0) as usize;
+            let bottom = l.num("support_interface_bottom_layers", -1.0);
+            Support {
+                threshold_angle: {
+                    let a = l.num("support_threshold_angle", 30.0);
+                    if a > 0.0 { a.min(89.0) } else { 30.0 }
+                },
+                top_z_distance: l.num("support_top_z_distance", 0.2).max(0.0),
+                bottom_z_distance: l.num("support_bottom_z_distance", 0.2).max(0.0),
+                xy_distance: l.num("support_object_xy_distance", 0.35).max(0.0),
+                top_interface_layers: top_layers,
+                bottom_interface_layers: if bottom < 0.0 {
+                    top_layers
+                } else {
+                    bottom as usize
+                },
+                base_spacing: l.num("support_base_pattern_spacing", 2.5).max(0.1),
+                interface_spacing: l.num("support_interface_spacing", 0.5).max(0.0),
+                width: width("support_line_width"),
+                speed: l.num("support_speed", 150.0).max(1.0),
+                interface_speed: l.num("support_interface_speed", 80.0).max(1.0),
+                angle: l.num("support_angle", 0.0),
+                expansion: l.num("support_expansion", 0.0),
+                plate_only: l.flag("support_on_build_plate_only", false),
+                remove_small: l.flag("support_remove_small_overhang", true),
+                tree: kind.starts_with("tree").then(|| Tree {
+                    tip_diameter: l.num("tree_support_tip_diameter", 0.8).max(0.2),
+                    branch_distance: l.num("tree_support_branch_distance", 5.0).max(1.0),
+                    branch_angle: l.num("tree_support_branch_angle", 45.0).clamp(0.0, 75.0),
+                    diameter_angle: l
+                        .num("tree_support_branch_diameter_angle", 5.0)
+                        .clamp(0.0, 15.0),
+                }),
+            }
+        };
+
         let mut c = Self {
             default_accel,
             layer_height,
@@ -697,43 +754,19 @@ impl Config {
             support: {
                 // "manual" types only support painted areas, and nothing is
                 // painted yet.
-                let kind = l.str("support_type").unwrap_or("normal(auto)");
                 let on = l.flag("enable_support", false) && !kind.contains("manual");
-                on.then(|| {
-                    let top_layers = l.num("support_interface_top_layers", 2.0).max(0.0) as usize;
-                    let bottom = l.num("support_interface_bottom_layers", -1.0);
-                    Support {
-                        threshold_angle: {
-                            let a = l.num("support_threshold_angle", 30.0);
-                            if a > 0.0 { a.min(89.0) } else { 30.0 }
-                        },
-                        top_z_distance: l.num("support_top_z_distance", 0.2).max(0.0),
-                        bottom_z_distance: l.num("support_bottom_z_distance", 0.2).max(0.0),
-                        xy_distance: l.num("support_object_xy_distance", 0.35).max(0.0),
-                        top_interface_layers: top_layers,
-                        bottom_interface_layers: if bottom < 0.0 {
-                            top_layers
-                        } else {
-                            bottom as usize
-                        },
-                        base_spacing: l.num("support_base_pattern_spacing", 2.5).max(0.1),
-                        interface_spacing: l.num("support_interface_spacing", 0.5).max(0.0),
-                        width: width("support_line_width"),
-                        speed: l.num("support_speed", 150.0).max(1.0),
-                        interface_speed: l.num("support_interface_speed", 80.0).max(1.0),
-                        angle: l.num("support_angle", 0.0),
-                        expansion: l.num("support_expansion", 0.0),
-                        plate_only: l.flag("support_on_build_plate_only", false),
-                        remove_small: l.flag("support_remove_small_overhang", true),
-                        tree: kind.starts_with("tree").then(|| Tree {
-                            tip_diameter: l.num("tree_support_tip_diameter", 0.8).max(0.2),
-                            branch_distance: l.num("tree_support_branch_distance", 5.0).max(1.0),
-                            branch_angle: l.num("tree_support_branch_angle", 45.0).clamp(0.0, 75.0),
-                            diameter_angle: l
-                                .num("tree_support_branch_diameter_angle", 5.0)
-                                .clamp(0.0, 15.0),
-                        }),
-                    }
+                on.then(|| support_settings.clone())
+            },
+            raft: {
+                let layers = l.count("raft_layers", 0);
+                (layers > 0).then(|| Raft {
+                    layers,
+                    contact: l.num("raft_contact_distance", 0.1).max(0.0),
+                    expansion: l.num("raft_expansion", 1.5).max(0.0),
+                    first_expansion: l.num("raft_first_layer_expansion", 2.0).max(0.0),
+                    first_density: (l.num("raft_first_layer_density", 90.0) / 100.0)
+                        .clamp(0.1, 1.0),
+                    support: support_settings.clone(),
                 })
             },
             skirt_loops: l.count("skirt_loops", 0),

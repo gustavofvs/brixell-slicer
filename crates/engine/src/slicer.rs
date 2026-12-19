@@ -30,27 +30,43 @@ pub fn plan_layers(cfg: &Config, top: f64) -> Vec<Layer> {
         return layers;
     }
     let first = cfg.first_layer_height;
-    layers.push(Layer {
-        print_z: first,
-        height: first,
-        slice_z: first / 2.0,
-    });
     let h = cfg.layer_height;
-    let mut i = 1u32;
+    // A raft takes the first layers (nothing of the part is cut there) and
+    // lifts the part by its height plus the contact gap.
+    let raft_layers = cfg.raft.as_ref().map_or(0, |r| r.layers);
+    for k in 0..raft_layers {
+        layers.push(Layer {
+            print_z: first + k as f64 * h,
+            height: if k == 0 { first } else { h },
+            slice_z: -1.0,
+        });
+    }
+    let (lift, mut print_z, first_h) = match (&cfg.raft, layers.last()) {
+        (Some(r), Some(last)) => {
+            let lift = last.print_z + r.contact;
+            (lift, lift + h, h)
+        }
+        _ => (0.0, first, first),
+    };
+    layers.push(Layer {
+        print_z,
+        height: first_h,
+        slice_z: first_h / 2.0,
+    });
     loop {
-        let print_z = first + f64::from(i) * h;
+        print_z += h;
         // Like Orca, a last layer covers what is left of the part even when
         // that is less than half a layer; it is cut just under the top.
-        if print_z - h >= top - LAST_LAYER_MIN {
+        let part_z = print_z - lift;
+        if part_z - h >= top - LAST_LAYER_MIN {
             break;
         }
-        let slice_z = (print_z - h / 2.0).min(top - LAST_LAYER_MIN / 2.0);
+        let slice_z = (part_z - h / 2.0).min(top - LAST_LAYER_MIN / 2.0);
         layers.push(Layer {
             print_z,
             height: h,
             slice_z,
         });
-        i += 1;
     }
     layers
 }

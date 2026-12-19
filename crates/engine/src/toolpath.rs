@@ -116,21 +116,39 @@ pub fn plan(
         }
     }
     let centers = object_centers(regions, heights.len());
-    // Skirt and brim come from the first layer and print before it.
-    let (brim, skirt) = match regions.first() {
-        Some(first) => {
+    // Skirt and brim come from the first layer and print before it. Over a
+    // raft the skirt goes round the raft and there is no brim.
+    let (brim, skirt) = match (&cfg.raft, supports.first(), regions.first()) {
+        (Some(_), Some(raft), _) => {
+            let area = geom::union(&raft.base, &raft.interface);
+            let w = Widths::for_layer(cfg, 0).outer;
+            let outline = LayerRegions {
+                islands: vec![Island {
+                    walls: vec![geom::offset(&area, -to_units(w / 2.0))],
+                    ..Default::default()
+                }],
+            };
+            (Vec::new(), skirt::skirt(cfg, &outline, &[]))
+        }
+        (_, _, Some(first)) => {
             let brim = skirt::brim(cfg, first, &heights);
             let skirt = skirt::skirt(cfg, first, &brim);
             (brim, skirt)
         }
-        None => (Vec::new(), Vec::new()),
+        _ => (Vec::new(), Vec::new()),
     };
     layers
         .par_iter()
         .zip(regions.par_iter())
         .enumerate()
         .map(|(index, (layer, region))| {
-            let below = index.checked_sub(1).map(|i| &slices[i]);
+            // The part's first layer over a raft has no part below it: like
+            // Orca, its walls are not overhangs.
+            let raft = cfg.raft.as_ref().map_or(0, |r| r.layers);
+            let below = index
+                .checked_sub(1)
+                .filter(|_| index > raft)
+                .map(|i| &slices[i]);
             let mut paths = Vec::new();
             if index < cfg.skirt_height {
                 paths.extend(skirt.iter().cloned());

@@ -177,7 +177,7 @@ impl BrixellEngine {
         check()?;
 
         // 3. Supports, then printing order.
-        let supports = support::generate(&cfg, &layers, &slices);
+        let supports = support::with_raft(&cfg, &slices, support::generate(&cfg, &layers, &slices));
         lap(&mut stats, "supports");
         check()?;
         let mut paths = toolpath::plan(&cfg, &layers, &regions, &slices, &supports);
@@ -919,6 +919,30 @@ mod tests {
             "no retraction mid-vase"
         );
         assert!(!text.contains(";TYPE:Top surface"));
+    }
+
+    #[test]
+    fn a_raft_lifts_the_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.process
+            .insert("raft_layers".into(), Value::String("3".into()));
+        let (text, _) = BrixellEngine
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap();
+        let layers: Vec<&str> = text.split(";LAYER_CHANGE").skip(1).collect();
+        for raft in &layers[..3] {
+            assert!(
+                raft.contains(";TYPE:Support") && !raft.contains("wall"),
+                "raft layer"
+            );
+        }
+        // The part starts on the fourth layer, over the raft and its gap.
+        assert!(layers[3].contains(";TYPE:Outer wall"));
+        assert!(
+            layers[3].contains(";Z:0.9"),
+            "0.6 raft + 0.1 gap + 0.2 layer"
+        );
     }
 
     #[test]

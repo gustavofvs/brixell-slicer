@@ -186,7 +186,9 @@ fn overhang(_cfg: &Config, sup: &Support, layer: &Layer, slice: &Shapes, below: 
 /// Print paths for one layer's supports: a loop around each base island,
 /// base lines, then interface lines.
 pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> Vec<Path> {
-    let Some(sup) = &cfg.support else {
+    // The raft is drawn with the support settings even when supports are off.
+    let raft_layer = cfg.raft.as_ref().filter(|r| index < r.layers);
+    let Some(sup) = cfg.support.as_ref().or(raft_layer.map(|r| &r.support)) else {
         return Vec::new();
     };
     let w = if index == 0 {
@@ -231,7 +233,9 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
         }
         let inside = geom::offset(&ring, -to_units(spacing));
         // The first layer is denser so the columns stick to the plate.
-        let pitch = if index == 0 {
+        let pitch = if let (0, Some(r)) = (index, raft_layer) {
+            spacing / r.first_density
+        } else if index == 0 {
             spacing * 2.0
         } else {
             sup.base_spacing + spacing
@@ -251,6 +255,55 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
         }
     }
     out
+}
+
+/// Puts the raft in the first layers: the part's first layer (and any
+/// support standing on it) grown by the raft expansion, more on the raft's
+/// own first layer. Its top layers are dense interface for the part to sit
+/// on; the rest is base.
+pub fn with_raft(
+    cfg: &Config,
+    slices: &[Shapes],
+    mut supports: Vec<SupportLayer>,
+) -> Vec<SupportLayer> {
+    let Some(raft) = &cfg.raft else {
+        return supports;
+    };
+    let n = slices.len();
+    supports.resize(n, SupportLayer::default());
+    let r = raft.layers.min(n);
+    let Some(first) = slices.get(r) else {
+        return supports;
+    };
+    let mut under = first.clone();
+    if let Some(sup) = supports.get(r) {
+        under = geom::union(&under, &geom::union(&sup.base, &sup.interface));
+    }
+    let area = geom::offset(&under, to_units(raft.expansion));
+    let interface = raft
+        .support
+        .top_interface_layers
+        .max(1)
+        .min(r.saturating_sub(1));
+    for (k, layer) in supports.iter_mut().enumerate().take(r) {
+        let here = if k == 0 {
+            geom::offset(&area, to_units(raft.first_expansion))
+        } else {
+            area.clone()
+        };
+        *layer = if k >= r - interface {
+            SupportLayer {
+                base: Vec::new(),
+                interface: here,
+            }
+        } else {
+            SupportLayer {
+                base: here,
+                interface: Vec::new(),
+            }
+        };
+    }
+    supports
 }
 
 #[cfg(test)]
