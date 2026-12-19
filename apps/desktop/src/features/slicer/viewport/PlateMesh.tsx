@@ -2,7 +2,6 @@ import { Outlines, TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, Group, Mesh, Plane, Vector3 } from "three";
-import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { checkFit, type Placement } from "../geometry";
 import { meshCache } from "../meshCache";
 import type { PlateObject, Tool } from "../state";
@@ -32,8 +31,6 @@ interface Props {
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
 const DEG = Math.PI / 180;
 const DROP_MS = 650;
-/** Faces meeting at more than this angle keep a sharp edge. */
-const CREASE = 32 * DEG;
 
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
@@ -54,12 +51,14 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
     if (!data) return g;
     g.setAttribute("position", new BufferAttribute(data.positions, 3));
     g.setIndex(new BufferAttribute(data.indices, 1));
-    // Hard edges stay crisp and curves stay smooth, so a part reads as solid
-    // plastic and not as a mesh of triangles (Orca and Anycubic shade the same way).
-    const solid = toCreasedNormals(g, CREASE);
+    // One normal per triangle, as Orca draws parts: every flat face is one even
+    // tone. Averaged (smooth) normals smeared light across flat faces around
+    // holes and showed the triangles as streaks.
+    const flat = g.toNonIndexed();
     g.dispose();
-    solid.computeBoundingSphere();
-    return solid;
+    flat.computeVertexNormals();
+    flat.computeBoundingSphere();
+    return flat;
   }, [object.id]);
 
   const edges = useMemo(() => (clip ? new EdgesGeometry(geometry, 28) : null), [clip, geometry]);
@@ -186,9 +185,10 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
           ) : (
             <meshStandardMaterial
               color={base}
-              roughness={0.42}
+              // Matte plastic: no glossy highlights jumping from facet to facet.
+              roughness={0.72}
               metalness={0}
-              envMapIntensity={0.9}
+              envMapIntensity={0.45}
               emissive={selected ? accent : base}
               emissiveIntensity={selected ? 0.1 : 0.03}
               // Left out of the print: still on the plate, but see-through.
