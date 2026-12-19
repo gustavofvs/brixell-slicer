@@ -11,7 +11,7 @@ import { useTheme } from "@/lib/theme";
 import { api } from "../api";
 import { errorMessage, SELF_EXPLAINING } from "../errors";
 import { useSlicer } from "../SlicerContext";
-import { pausesOf } from "../state";
+import { allPlates, pausesOf } from "../state";
 import type { LayerPaths, SliceResult } from "../types";
 import type { ViewKind } from "../viewport/CameraRig";
 import type { PlateButton } from "../viewport/PlateControls";
@@ -177,6 +177,11 @@ export function Workspace() {
               view={view}
               cubeLabels={t.view.cube}
               plateButtons={state.view === "prepare" ? plateButtons : null}
+              plates={
+                state.view === "prepare"
+                  ? { all: allPlates(state), open: state.plate, name: t.plate.name, onOpen: (index) => dispatch({ type: "selectPlate", index }) }
+                  : null
+              }
             />
           </Suspense>
         )}

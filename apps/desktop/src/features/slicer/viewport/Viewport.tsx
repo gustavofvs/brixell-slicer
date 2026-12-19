@@ -13,6 +13,7 @@ import { BoxSelect } from "./BoxSelect";
 import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
 import type { MeasurePoint } from "../measure";
 import { MeasureLine } from "./MeasureLine";
+import { OtherPlates } from "./OtherPlates";
 import { PlateControls, type PlateButton } from "./PlateControls";
 import type { ObjectPaint } from "../paint";
 import { PlateMesh, type Brush } from "./PlateMesh";
@@ -52,6 +53,8 @@ interface Props {
   cubeLabels: readonly string[];
   /** Shortcuts drawn on the floor beside the plate (Prepare only). */
   plateButtons: PlateButton[] | null;
+  /** Every plate of the project, laid out side by side as in Orca; null hides the others. */
+  plates: { all: PlateObject[][]; open: number; name: (n: number) => string; onOpen: (index: number) => void } | null;
 }
 
 /**
@@ -84,6 +87,7 @@ export function Viewport(props: Props) {
     view,
     cubeLabels,
     plateButtons,
+    plates,
   } = props;
   const [w, d] = bed;
   const scene = useMemo(() => readSceneTheme(theme), [theme]);
@@ -147,6 +151,19 @@ export function Viewport(props: Props) {
       <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.15} />
       <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} />
       {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} scene={scene} />}
+      {plates && plates.all.length > 1 && !preview && slicingSince === null && (
+        <OtherPlates
+          bed={bed}
+          maxHeight={maxHeight}
+          plates={plates.all}
+          open={plates.open}
+          slotColors={slotColors}
+          plateText={plateText}
+          plateName={plates.name}
+          scene={scene}
+          onOpen={plates.onOpen}
+        />
+      )}
       {preview ? (
         <Toolpaths
           layers={preview.layers}

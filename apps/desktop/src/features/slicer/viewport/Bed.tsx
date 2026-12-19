@@ -7,6 +7,12 @@ interface Props {
   maxHeight: number;
   /** "Placa 1", printed at the back-left corner. */
   plateName: string;
+  /** Printed at the back-right corner, "01" for the first plate. */
+  plateNumber?: number;
+  /** The print volume box; only the open plate shows it. */
+  showVolume?: boolean;
+  /** A plate that is not open: its accent labels fade. */
+  dim?: boolean;
   /** Text printed along the front edge of the sheet. */
   plateText: string;
   scene: SceneTheme;
@@ -147,10 +153,13 @@ function OriginAxes({ length = 24 }: { length?: number }) {
   );
 }
 
-export function Bed({ size: [w, d], maxHeight, plateName, plateText, scene }: Props) {
+export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showVolume = true, dim = false, plateText, scene }: Props) {
   const texture = useMemo(() => plateTexture(w, d, plateText, scene.plate), [w, d, plateText, scene.plate]);
-  const name = useMemo(() => labelTexture(plateName, scene.accent), [plateName, scene.accent]);
-  const number = useMemo(() => labelTexture("01", scene.accent, 800), [scene.accent]);
+  const name = useMemo(() => labelTexture(plateName, dim ? scene.muted : scene.accent), [plateName, dim, scene.accent, scene.muted]);
+  const number = useMemo(
+    () => labelTexture(String(plateNumber).padStart(2, "0"), dim ? scene.muted : scene.accent, 800),
+    [plateNumber, dim, scene.accent, scene.muted],
+  );
 
   // The steel sheet: slightly larger than the printable area, rounded, with a grab tab at the front.
   const sheet = useMemo(() => {
@@ -216,10 +225,12 @@ export function Bed({ size: [w, d], maxHeight, plateName, plateText, scene }: Pr
           <meshBasicMaterial map={number.texture} transparent depthWrite={false} />
         </mesh>
       )}
-      <OriginAxes />
-      <lineSegments geometry={volume}>
-        <lineBasicMaterial color={scene.volume} transparent opacity={0.3} />
-      </lineSegments>
+      {showVolume && <OriginAxes />}
+      {showVolume && (
+        <lineSegments geometry={volume}>
+          <lineBasicMaterial color={scene.volume} transparent opacity={0.3} />
+        </lineSegments>
+      )}
     </group>
   );
 }
