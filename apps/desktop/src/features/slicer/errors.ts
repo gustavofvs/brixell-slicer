@@ -33,6 +33,8 @@ export function errorMessage(error: AppError): string {
       return e.profileName;
     case "profileNameTaken":
       return e.profileNameTaken;
+    case "profileImport":
+      return e.profileImport(error.detail);
     case "profileSave":
       return e.profileSave;
     case "profileDelete":

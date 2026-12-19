@@ -1,4 +1,5 @@
-import { Disc3, Printer, Trash2, UserRound } from "lucide-react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { Disc3, FileDown, Printer, Trash2, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -112,6 +113,28 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
     }
   };
 
+  const importFile = async () => {
+    const machine = state.setup?.machine.name;
+    if (!machine) return;
+    const path = await open({
+      multiple: false,
+      filters: [{ name: t.profiles.importFilter, extensions: ["json", "zip", "orca_printer", "orca_filament", "bbscfg", "bbsflmt"] }],
+    });
+    if (typeof path !== "string") return;
+    setBusy(true);
+    try {
+      const done = await api.importProfiles(path, machine);
+      await actions.profilesChanged();
+      toast.success(t.profiles.imported(done.length), { description: t.profiles.importedDetail(done.map((p) => p.name).join(", ")) });
+      const first = done.find((p) => p.kind === target.kind) ?? done.find((p) => p.kind !== "process");
+      if (first && first.kind !== "process") onTargetChange({ kind: first.kind, name: first.name });
+    } catch (err) {
+      toast.error(errorMessage(asAppError(err)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const multiMaterial = state.setup?.machine.multiMaterial ?? false;
   const groups: { group: string; fields: ProfileField[] }[] = [];
   for (const f of detail?.fields ?? []) {
@@ -156,6 +179,10 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
           <ProfileList title={t.profiles.mine} items={list.mine} empty={t.profiles.noMine} target={target} onPick={onTargetChange} />
           <ProfileList title={t.profiles.vendor} items={list.vendor} target={target} onPick={onTargetChange} />
         </ScrollArea>
+        <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => void importFile()}>
+          <FileDown />
+          {t.profiles.import}
+        </Button>
       </nav>
 
       <div className="flex min-h-0 flex-col">

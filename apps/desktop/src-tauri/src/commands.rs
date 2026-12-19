@@ -153,6 +153,15 @@ pub fn repair_model(state: State<'_, AppState>, id: u32) -> Result<RepairResult,
 }
 
 #[tauri::command]
+pub fn import_profiles(
+    state: State<'_, AppState>,
+    path: String,
+    machine: String,
+) -> Result<Vec<crate::workspace::ImportedProfile>, AppError> {
+    lock(&state.workspace).import_profiles(Path::new(&path), &machine)
+}
+
+#[tauri::command]
 pub fn simplify_model(
     state: State<'_, AppState>,
     id: u32,

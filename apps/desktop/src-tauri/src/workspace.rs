@@ -206,6 +206,17 @@ pub struct SliceResult {
     pub gcode_path: String,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedProfile {
+    pub kind: ProfileKind,
+    pub name: String,
+    /// The Brixell profile it was made from.
+    pub base: String,
+    /// Settings that came from the file and differ from the base.
+    pub settings: usize,
+}
+
 pub const DEFAULT_MACHINE: &str = "Anycubic Kobra 4 0.4 nozzle";
 const DEFAULT_PROCESS: &str = "0.20mm Standard @Anycubic Kobra 4 0.4 nozzle";
 const DEFAULT_FILAMENT: &str = "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle";
@@ -298,6 +309,130 @@ impl Workspace {
             user_profiles::save(&dir, kind, values).map_err(|e| AppError::new("profileSave", e))?;
         self.library.insert(saved);
         self.profile_detail(kind, name)
+    }
+
+    /// Brings in presets from OrcaSlicer or Bambu Studio (a `.json` or a
+    /// bundle) as the user's own, each made from the closest Brixell profile
+    /// for `machine`: the one it inherits from when we have it, else the
+    /// filament of the same material or the process of the nearest layer
+    /// height.
+    pub fn import_profiles(
+        &mut self,
+        path: &Path,
+        machine: &str,
+    ) -> Result<Vec<ImportedProfile>, AppError> {
+        let dir = self
+            .user_dir
+            .clone()
+            .ok_or_else(|| AppError::new("profileSave", "no folder for user profiles"))?;
+        let bytes = std::fs::read(path).map_err(|e| AppError::new("readFailed", e))?;
+        let found = brixell_core::import::read_profiles(&bytes)
+            .map_err(|e| AppError::new("profileImport", e))?;
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Importado")
+            .to_owned();
+        let mut out = Vec::new();
+        for raw in found {
+            let Some(kind) = brixell_core::import::kind_of(&raw) else {
+                continue;
+            };
+            let Some(base) = self.import_base(kind, &raw, machine) else {
+                continue;
+            };
+            let (values, taken) = brixell_core::import::merge_into(&base, &raw);
+            let wanted = brixell_core::import::name_of(&raw).unwrap_or(&stem);
+            let wanted = user_profiles::check_name(wanted).unwrap_or("Importado");
+            let mut name = wanted.to_owned();
+            let mut n = 1;
+            while self.library.get(kind, &name).is_ok() {
+                n += 1;
+                name = if n == 2 {
+                    format!("{wanted} (importado)")
+                } else {
+                    format!("{wanted} (importado {n})")
+                };
+            }
+            if kind == ProfileKind::Machine {
+                let probe = brixell_core::profiles::Profile {
+                    values: values.clone(),
+                    ..base.clone()
+                };
+                if MachineInfo::from_profile(&probe).is_err() {
+                    continue;
+                }
+            }
+            let values = user_profiles::finish(&base, &name, values);
+            let saved = user_profiles::save(&dir, kind, values)
+                .map_err(|e| AppError::new("profileSave", e))?;
+            self.library.insert(saved);
+            out.push(ImportedProfile {
+                kind,
+                name,
+                base: base.name.clone(),
+                settings: taken,
+            });
+        }
+        if out.is_empty() {
+            return Err(AppError::new(
+                "profileImport",
+                "nothing in the file matched a Brixell profile",
+            ));
+        }
+        Ok(out)
+    }
+
+    fn import_base(
+        &self,
+        kind: ProfileKind,
+        raw: &Map<String, Value>,
+        machine: &str,
+    ) -> Option<brixell_core::profiles::Profile> {
+        if let Some(parent) = raw.get("inherits").and_then(Value::as_str)
+            && let Ok(p) = self.library.get(kind, parent)
+        {
+            return Some(p.clone());
+        }
+        let first = |v: Option<&Value>| -> Option<String> {
+            match v? {
+                Value::String(s) => Some(s.clone()),
+                Value::Array(a) => a.first()?.as_str().map(str::to_owned),
+                _ => None,
+            }
+        };
+        match kind {
+            ProfileKind::Machine => self.library.get(kind, machine).ok().cloned(),
+            ProfileKind::Filament => {
+                let material = first(raw.get("filament_type"));
+                let all: Vec<_> = self
+                    .library
+                    .compatible(kind, machine)
+                    .filter(|p| !p.user)
+                    .collect();
+                all.iter()
+                    .find(|p| {
+                        material.is_some() && first(p.values.get("filament_type")) == material
+                    })
+                    .or_else(|| all.first())
+                    .map(|p| (*p).clone())
+            }
+            ProfileKind::Process => {
+                let want = first(raw.get("layer_height"))
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.2);
+                self.library
+                    .compatible(kind, machine)
+                    .filter(|p| !p.user)
+                    .min_by(|a, b| {
+                        let d = |p: &brixell_core::profiles::Profile| {
+                            (p.get_f64("layer_height").unwrap_or(0.2) - want).abs()
+                        };
+                        d(a).total_cmp(&d(b))
+                    })
+                    .cloned()
+            }
+        }
     }
 
     /// Deletes one of the user's profiles and its file.
@@ -1354,6 +1489,35 @@ mod tests {
         assert_eq!(&bytes[colors..colors + 2], &1200u16.to_le_bytes());
         assert_eq!(&bytes[colors + 2..colors + 4], &420u16.to_le_bytes());
         assert_eq!(&bytes[colors + 10..colors + 12], &1250u16.to_le_bytes());
+    }
+
+    #[test]
+    fn imports_orca_presets_onto_the_closest_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut ws, _) = Workspace::new(library()).with_user_profiles(dir.path().join("profiles"));
+        let file = dir.path().join("meu.json");
+        std::fs::write(
+            &file,
+            r#"{"type": "process", "name": "0.12 fino", "inherits": "0.12mm Standard @BBL X1C",
+                "layer_height": "0.12", "wall_loops": "4", "unknown_key": "1"}"#,
+        )
+        .unwrap();
+        let got = ws.import_profiles(&file, DEFAULT_MACHINE).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].name, "0.12 fino");
+        assert!(got[0].base.starts_with("0.12mm"), "{}", got[0].base);
+        let p = ws.library.get(ProfileKind::Process, "0.12 fino").unwrap();
+        assert_eq!(p.get_f64("wall_loops"), Some(4.0));
+        assert!(p.user && !p.values.contains_key("unknown_key"));
+        // Importing again keeps both.
+        let again = ws.import_profiles(&file, DEFAULT_MACHINE).unwrap();
+        assert_eq!(again[0].name, "0.12 fino (importado)");
+        // A file with nothing usable says so.
+        std::fs::write(&file, "{}").unwrap();
+        assert_eq!(
+            ws.import_profiles(&file, DEFAULT_MACHINE).unwrap_err().code,
+            "profileImport"
+        );
     }
 
     #[test]

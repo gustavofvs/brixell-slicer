@@ -35,6 +35,8 @@ export const api = {
   /** Saves `base` plus `changes` as the user's profile `name` (same name as one of theirs updates it). */
   saveUserProfile: (kind: ProfileKind, base: string, name: string, changes: Record<string, unknown>) =>
     invoke<ProfileDetail>("save_user_profile", { kind, base, name, changes }),
+  importProfiles: (path: string, machine: string) =>
+    invoke<{ kind: ProfileKind; name: string; base: string; settings: number }[]>("import_profiles", { path, machine }),
   deleteUserProfile: (kind: ProfileKind, name: string) => invoke<void>("delete_user_profile", { kind, name }),
   /** Copies a slice's G-code (by its result's path; the last slice when left out) to `dest`. */
   /** Cuts a placed part at height z (mm above the bed); the new parts are in plate coordinates. */

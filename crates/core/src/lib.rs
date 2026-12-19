@@ -3,6 +3,7 @@
 pub mod cost;
 pub mod engine;
 pub mod gcode;
+pub mod import;
 pub mod product;
 pub mod profiles;
 pub mod settings;
