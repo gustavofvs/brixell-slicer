@@ -9,7 +9,7 @@ mod locate;
 pub use locate::{Flavor, Installation, find_installations};
 
 use brixell_core::engine::{
-    CancelToken, EngineInfo, SliceError, SliceJob, SliceOutput, SlicerEngine,
+    CancelToken, EngineInfo, SliceError, SliceJob, SliceOutput, SlicerEngine, VolumeKind,
 };
 use brixell_core::gcode;
 use brixell_mesh::{Transform, write_stl};
@@ -53,36 +53,87 @@ pub(crate) fn prepare(job: &SliceJob) -> Result<Prepared, SliceError> {
     fs::create_dir_all(&output_dir)?;
 
     let mut objects = Vec::with_capacity(job.objects.len());
+    let mut assembled = Vec::new();
+    let mut file = 0;
     for (i, object) in job.objects.iter().enumerate() {
-        let Some(bounds) = object.mesh.bounds() else {
-            return Err(SliceError::Engine(format!(
-                "{} has no triangles",
-                object.name
-            )));
-        };
-        let center = bounds.center();
-        let to_origin = Transform {
-            m: [
-                [1.0, 0.0, 0.0, -center.x],
-                [0.0, 1.0, 0.0, -center.y],
-                [0.0, 0.0, 1.0, -bounds.min.z],
-            ],
-        };
-        let path = models.join(format!("object_{}.stl", i + 1));
-        let file = BufWriter::new(fs::File::create(&path)?);
-        write_stl(&object.mesh.transformed(&to_origin), file)?;
-        objects.push(json!({
-            "path": path.to_string_lossy(),
-            "count": 1,
-            "filaments": [object.filament],
-            "pos_x": [center.x],
-            "pos_y": [center.y],
-            "pos_z": [0.0],
-        }));
+        let parts: Vec<&brixell_mesh::Mesh> = object
+            .extras
+            .volumes
+            .iter()
+            .filter(|v| v.kind == VolumeKind::Part)
+            .map(|v| &v.mesh)
+            .collect();
+        let params = orca_params(&object.extras.settings);
+        let ranges: Vec<Value> = object
+            .extras
+            .ranges
+            .iter()
+            .map(|r| {
+                json!({
+                    "min_z": r.from_z,
+                    "max_z": r.to_z,
+                    "range_params": orca_params(&r.settings),
+                })
+            })
+            .collect();
+        // An object with extra parts goes in as one STL per part, merged
+        // back into one object by Orca (its "assemble index").
+        let together = !parts.is_empty();
+        for (k, mesh) in std::iter::once(&object.mesh).chain(parts).enumerate() {
+            let Some(bounds) = mesh.bounds() else {
+                if k == 0 {
+                    return Err(SliceError::Engine(format!(
+                        "{} has no triangles",
+                        object.name
+                    )));
+                }
+                continue;
+            };
+            let center = bounds.center();
+            let to_origin = Transform {
+                m: [
+                    [1.0, 0.0, 0.0, -center.x],
+                    [0.0, 1.0, 0.0, -center.y],
+                    [0.0, 0.0, 1.0, -bounds.min.z],
+                ],
+            };
+            file += 1;
+            let path = models.join(format!("object_{file}.stl"));
+            let out = BufWriter::new(fs::File::create(&path)?);
+            write_stl(&mesh.transformed(&to_origin), out)?;
+            let mut entry = json!({
+                "path": path.to_string_lossy(),
+                "count": 1,
+                "filaments": [object.filament],
+                "pos_x": [center.x],
+                "pos_y": [center.y],
+                "pos_z": [if together { bounds.min.z } else { 0.0 }],
+            });
+            if together {
+                entry["assemble_index"] = json!([i + 1]);
+            } else {
+                if !params.is_empty() {
+                    entry["print_params"] = json!(params);
+                }
+                if !ranges.is_empty() {
+                    entry["height_ranges"] = json!(ranges);
+                }
+            }
+            objects.push(entry);
+        }
+        if together && (!params.is_empty() || !ranges.is_empty()) {
+            assembled.push(json!({
+                "assemble_index": i + 1,
+                "print_params": params,
+                "height_ranges": ranges,
+            }));
+        }
     }
-    let assemble = json!({
-        "plates": [{ "plate_name": "", "need_arrange": false, "objects": objects }]
-    });
+    let mut plate = json!({ "plate_name": "", "need_arrange": false, "objects": objects });
+    if !assembled.is_empty() {
+        plate["assembled_params"] = json!(assembled);
+    }
+    let assemble = json!({ "plates": [plate] });
     let assemble_path = dir.join("assemble.json");
     fs::write(
         &assemble_path,
@@ -128,6 +179,25 @@ pub(crate) fn prepare(job: &SliceJob) -> Result<Prepared, SliceError> {
     Ok(Prepared { args, output_dir })
 }
 
+/// Settings as Orca's command line reads them: every value as its text.
+fn orca_params(settings: &serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
+    settings
+        .iter()
+        .map(|(k, v)| {
+            let text = match v {
+                Value::String(s) => s.clone(),
+                Value::Array(items) => items
+                    .iter()
+                    .map(|x| x.as_str().map_or_else(|| x.to_string(), str::to_string))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                other => other.to_string(),
+            };
+            (k.clone(), Value::String(text))
+        })
+        .collect()
+}
+
 fn io_err(e: serde_json::Error) -> std::io::Error {
     std::io::Error::other(e)
 }
@@ -168,9 +238,14 @@ impl SlicerEngine for OrcaEngine {
                 "filament changes by layer go through the Brixell engine only".into(),
             ));
         }
-        if let Some(o) = job.objects.iter().find(|o| !o.extras.is_empty()) {
+        let unpassed = |o: &&brixell_core::engine::PlacedObject| {
+            !o.extras.layer_heights.is_empty()
+                || o.extras.paint != Default::default()
+                || o.extras.volumes.iter().any(|v| v.kind != VolumeKind::Part)
+        };
+        if let Some(o) = job.objects.iter().find(unpassed) {
             return Err(SliceError::Engine(format!(
-                "{}: per-object settings, parts and painting go through the Brixell engine only",
+                "{}: modifiers, negative parts, support volumes, variable layer height and painting go through the Brixell engine only",
                 o.name
             )));
         }
@@ -346,6 +421,57 @@ mod tests {
         assert!(args.contains("--slice 0"));
         assert!(!args.contains("--arrange") && !args.contains("--orient"));
         assert!(dir.path().join("process.json").exists());
+    }
+
+    #[test]
+    fn passes_object_settings_ranges_and_parts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = job(dir.path());
+        j.objects[0]
+            .extras
+            .settings
+            .insert("wall_loops".into(), Value::String("4".into()));
+        j.objects[0]
+            .extras
+            .ranges
+            .push(brixell_core::engine::HeightRange {
+                from_z: 2.0,
+                to_z: 5.0,
+                settings: [("sparse_infill_density".to_string(), json!("50%"))]
+                    .into_iter()
+                    .collect(),
+            });
+        prepare(&j).unwrap();
+        let read = || -> Value {
+            serde_json::from_slice(&fs::read(dir.path().join("assemble.json")).unwrap()).unwrap()
+        };
+        let list = read();
+        let first = &list["plates"][0]["objects"][0];
+        assert_eq!(first["print_params"]["wall_loops"], "4");
+        assert_eq!(first["height_ranges"][0]["min_z"], 2.0);
+        assert_eq!(
+            first["height_ranges"][0]["range_params"]["sparse_infill_density"],
+            "50%"
+        );
+
+        j.objects[0]
+            .extras
+            .volumes
+            .push(brixell_core::engine::Volume {
+                kind: VolumeKind::Part,
+                mesh: cube_at(150.0, 150.0),
+                settings: Default::default(),
+            });
+        prepare(&j).unwrap();
+        let list = read();
+        let objects = list["plates"][0]["objects"].as_array().unwrap();
+        assert_eq!(objects.len(), 3, "object, its part, the other object");
+        assert_eq!(objects[0]["assemble_index"][0], 1);
+        assert_eq!(objects[1]["assemble_index"][0], 1);
+        assert_eq!(
+            list["plates"][0]["assembled_params"][0]["print_params"]["wall_loops"],
+            "4"
+        );
     }
 
     #[test]
