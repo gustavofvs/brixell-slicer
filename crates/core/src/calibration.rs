@@ -89,7 +89,9 @@ pub fn apply(
             Some(c) if in_change && c.starts_with("Z:") => {
                 in_change = false;
                 if let Ok(z) = c[2..].trim().parse::<f64>() {
-                    let band = bands.iter().rposition(|b| z + 0.005 >= b.z);
+                    // A layer prints the plastic just below its top, so the layer
+                    // whose top is exactly at a band's start still belongs below it.
+                    let band = bands.iter().rposition(|b| z - 0.005 > b.z);
                     if band.is_some() && band != active {
                         active = band;
                         pending = band;
@@ -115,6 +117,19 @@ pub fn apply(
             relative = true;
         } else if code == "M82" {
             relative = false;
+        }
+        // The slicer's own heater changes (the "other layers" temperature at
+        // layer 2, say) would undo the band: they take the band's value.
+        if let Some(t) = active.and_then(|i| bands[i].temperature)
+            && let Some(rest) = code.strip_prefix("M104 S").or(code.strip_prefix("M109 S"))
+            && rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<f64>().ok())
+                .is_some_and(|v| v > 0.0)
+        {
+            out.push_str(&format!("{} S{}\n", &code[..4], t.round()));
+            continue;
         }
         let is_move = code.starts_with("G1 ") || code.starts_with("G0 ");
         let len = active.and_then(|i| bands[i].retraction);
@@ -177,6 +192,17 @@ mod tests {
         let second = out.find("M104 S225").unwrap();
         assert!(first < out.find(";Z:5.2").unwrap() && second > out.find(";Z:5.2").unwrap());
         assert!(out.contains("SET_PRESSURE_ADVANCE ADVANCE=0.0400"));
+        // The layer whose top is at 5 mm stays in the band below.
+        let edge = SAMPLE.replace(";Z:5.2", ";Z:5");
+        assert!(
+            !apply(&edge, &bands, "klipper", 0.8)
+                .unwrap()
+                .contains("M104 S225")
+        );
+        // The slicer's own temperature change keeps the band's value.
+        let reheat = SAMPLE.replace(";Z:5.2\n", ";Z:5.2\nM104 S205\n");
+        let out2 = apply(&reheat, &bands, "klipper", 0.8).unwrap();
+        assert!(!out2.contains("S205") && out2.matches("M104 S225").count() == 2);
         assert!(
             apply(SAMPLE, &bands, "marlin", 0.8)
                 .unwrap()

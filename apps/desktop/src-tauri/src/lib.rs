@@ -3,6 +3,8 @@
 mod catalog_commands;
 mod cloud_commands;
 mod commands;
+#[cfg(test)]
+mod flow_tests;
 mod workspace;
 
 use serde::Serialize;
