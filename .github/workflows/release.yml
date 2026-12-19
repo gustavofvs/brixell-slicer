@@ -4,7 +4,7 @@
 #   latest.json + .sig files for the in-app updater, signed with our own minisign key
 # Two ways in (docs/release.md):
 #   - Actions › Release › Run workflow with a version: bumps it, tags and builds.
-#   - Push a `v*` tag yourself. `v<version>-test.N` is a test pre-release the updater skips.
+#   - Or push a `v*` tag yourself. `v<version>-test.N` is a test pre-release the updater skips.
 name: Release
 
 on:
