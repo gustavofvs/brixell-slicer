@@ -1,3 +1,4 @@
+import type { ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
 import type { Footprint, Placement } from "./geometry";
 import type { AppError, CostInputs, ModelInfo, ModelOrigin, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
@@ -23,6 +24,8 @@ export interface PlateObject extends ModelInfo {
   volumes?: ObjectVolume[];
   /** Variable layer height: (z mm, layer height mm) going up; missing for the preset's height everywhere. */
   layerHeights?: [number, number][];
+  /** Painted support, seams and colours, by triangle of its mesh. */
+  paint?: ObjectPaint;
 }
 
 /** What an attached volume does, as Orca's part types. */
@@ -50,7 +53,7 @@ export interface HeightRange {
 }
 
 /** What `setObjectExtras` can change on a part. */
-export type ObjectExtras = Partial<Pick<PlateObject, "settings" | "ranges" | "volumes" | "layerHeights">>;
+export type ObjectExtras = Partial<Pick<PlateObject, "settings" | "ranges" | "volumes" | "layerHeights" | "paint">>;
 
 export interface AceSlot {
   /** Filament profile name. */
@@ -74,7 +77,7 @@ export type SliceState =
 export type Level = "simple" | "advanced";
 export type View = "home" | "hub" | "prepare" | "preview";
 /** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
-export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure";
+export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure" | "paint";
 
 export interface SlicerState {
   setup: PrinterSetup | null;
@@ -632,7 +635,9 @@ function apply(state: SlicerState, action: Action): SlicerState {
       };
     }
     case "modelRepaired": {
-      const patch = (o: PlateObject) => (o.id === action.id ? { ...o, name: action.model.name, source: action.model.source, report: action.model.report, footprint: action.footprint } : o);
+      // A new mesh has other triangles: its paint no longer fits.
+      const patch = (o: PlateObject) =>
+        o.id === action.id ? { ...o, name: action.model.name, source: action.model.source, report: action.model.report, footprint: action.footprint, paint: undefined } : o;
       return {
         ...state,
         objects: state.objects.map(patch),

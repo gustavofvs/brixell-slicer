@@ -3,8 +3,8 @@
 
 use brixell_core::cost::{self, CostBreakdown, CostInputs};
 use brixell_core::engine::{
-    CancelToken, HeightRange, ObjectExtras, PlacedObject, PlateExtras, SliceJob, SliceOutput,
-    SlicerEngine, Volume, VolumeKind,
+    CancelToken, HeightRange, ObjectExtras, Paint, PlacedObject, PlateExtras, SliceJob,
+    SliceOutput, SlicerEngine, Volume, VolumeKind,
 };
 use brixell_core::gcode::{self, LayerPaths};
 use brixell_core::profiles::{
@@ -159,6 +159,25 @@ pub struct ExtrasRequest {
     /// Variable layer height: (z, height) going up; empty for none.
     #[serde(default)]
     pub layer_heights: Vec<(f64, f64)>,
+    /// Painted triangles, by index into the part's mesh.
+    #[serde(default)]
+    pub paint: PaintRequest,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaintRequest {
+    #[serde(default)]
+    pub support_enforce: Vec<u32>,
+    #[serde(default)]
+    pub support_block: Vec<u32>,
+    #[serde(default)]
+    pub seam_enforce: Vec<u32>,
+    #[serde(default)]
+    pub seam_block: Vec<u32>,
+    /// (triangle, filament slot from 1).
+    #[serde(default)]
+    pub colors: Vec<(u32, u8)>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1208,7 +1227,13 @@ impl Workspace {
             ranges,
             volumes,
             layer_heights: req.layer_heights.clone(),
-            ..Default::default()
+            paint: Paint {
+                support_enforce: req.paint.support_enforce.clone(),
+                support_block: req.paint.support_block.clone(),
+                seam_enforce: req.paint.seam_enforce.clone(),
+                seam_block: req.paint.seam_block.clone(),
+                colors: req.paint.colors.clone(),
+            },
         })
     }
 
@@ -1551,6 +1576,7 @@ mod tests {
                 settings: Overrides::new(),
             }],
             layer_heights: Default::default(),
+            paint: Default::default(),
         };
         let job = ws
             .build_job(

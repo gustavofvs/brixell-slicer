@@ -1,7 +1,7 @@
 import type { ColorBy } from "../colorModes";
 import { Box, Boxes, BoxSelect, Eraser, FileWarning, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
@@ -27,6 +27,8 @@ import { ProcessSection } from "./sidebar/ProcessSection";
 import { addPoint, type MeasurePoint } from "../measure";
 import { CutPanel } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
+import { PaintPanel } from "./PaintPanel";
+import { applyStroke, EMPTY_PAINT, type ObjectPaint, type PaintMode } from "../paint";
 import { ObjectExtrasDialog, type ExtrasTarget } from "./ObjectExtras";
 import { PartMenu, type PartMenuAt } from "./PartMenu";
 import { TransformPanel } from "./TransformPanel";
@@ -52,6 +54,34 @@ export function Workspace() {
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
   const [menu, setMenu] = useState<PartMenuAt | null>(null);
   const [extras, setExtras] = useState<ExtrasTarget | null>(null);
+  // Paint tool: brush, size, and the stroke being drawn (saved as one undo step when the button goes up).
+  const painting = state.tool === "paint" && state.view === "prepare" && slicingSince === null;
+  const [paintMode, setPaintMode] = useState<PaintMode>("supportEnforce");
+  const [paintRadius, setPaintRadius] = useState(2);
+  const [draft, setDraft] = useState<{ id: number; paint: ObjectPaint } | null>(null);
+  const draftRef = useRef<{ id: number; paint: ObjectPaint } | null>(null);
+  const objectsRef = useRef(state.objects);
+  useEffect(() => {
+    objectsRef.current = state.objects;
+  }, [state.objects]);
+  const brush = useMemo(
+    () => ({
+      radius: paintRadius,
+      onStroke: (id: number, tris: number[], erase: boolean, done: boolean) => {
+        const cur = draftRef.current?.id === id ? draftRef.current.paint : (objectsRef.current.find((o) => o.id === id)?.paint ?? EMPTY_PAINT);
+        const next = applyStroke(cur, paintMode, tris, erase);
+        if (done) {
+          if (draftRef.current?.id === id) dispatch({ type: "setObjectExtras", id, extras: { paint: next } });
+          draftRef.current = null;
+          setDraft(null);
+        } else if (next !== cur || draftRef.current?.id !== id) {
+          draftRef.current = { id, paint: next };
+          setDraft(draftRef.current);
+        }
+      },
+    }),
+    [paintRadius, paintMode, dispatch],
+  );
   const previewing = state.view === "preview";
   const has = state.objects.length > 0;
 
@@ -117,6 +147,7 @@ export function Workspace() {
               onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
               cut={cutting ? { id: cutting.id, height: cutAt } : null}
               measure={measuring ? { points: measurePoints, onPoint: (p) => setMeasurePoints((pts) => addPoint(pts, p)) } : null}
+              paint={painting ? { brush, draft } : null}
               onMenu={(id, x, y) => setMenu({ id, x, y })}
               onPlace={actions.place}
               onLayFace={(id, normal) => {
@@ -150,7 +181,18 @@ export function Workspace() {
           {state.view !== "home" && setup && (state.view === "prepare" || state.plates.length > 1) && <PlateBar />}
 
           <AnimatePresence>
-            {measuring ? (
+            {painting ? (
+              <PaintPanel
+                key="paint"
+                mode={paintMode}
+                onMode={setPaintMode}
+                radius={paintRadius}
+                onRadius={setPaintRadius}
+                slotColors={state.slots.map((s) => s.color)}
+                paint={selected ? (selected.paint ?? EMPTY_PAINT) : undefined}
+                onClear={selected ? () => dispatch({ type: "setObjectExtras", id: selected.id, extras: { paint: undefined } }) : null}
+              />
+            ) : measuring ? (
               <MeasurePanel key="measure" points={measurePoints} onClear={() => setMeasurePoints([])} />
             ) : cutting ? (
               <CutPanel key={`cut-${cutting.id}`} object={cutting} height={cutAt} onHeight={(h) => setCutHeight({ id: cutting.id, h })} />

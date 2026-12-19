@@ -21,6 +21,7 @@ import {
   type Placement,
 } from "./geometry";
 import { meshCache } from "./meshCache";
+import { isEmptyPaint } from "./paint";
 import {
   allPlates,
   allSlices,
@@ -177,7 +178,7 @@ interface ProviderProps {
 }
 
 function hasExtras(o: PlateObject): boolean {
-  return Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0 || (o.layerHeights?.length ?? 0) > 0;
+  return Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0 || (o.layerHeights?.length ?? 0) > 0 || !isEmptyPaint(o.paint);
 }
 
 /** A part's own settings, height ranges and volumes as the slicer takes them. */
@@ -187,6 +188,7 @@ function extrasRequest(o: PlateObject) {
     ranges: (o.ranges ?? []).map((r) => ({ fromZ: r.from, toZ: r.to, settings: r.settings })),
     volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings })),
     layerHeights: o.layerHeights ?? [],
+    ...(isEmptyPaint(o.paint) ? {} : { paint: o.paint }),
   };
 }
 
@@ -361,6 +363,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(saved?.settings ? { settings: saved.settings } : {}),
         ...(saved?.ranges ? { ranges: saved.ranges } : {}),
         ...(saved?.layerHeights ? { layerHeights: saved.layerHeights } : {}),
+        ...(saved?.paint ? { paint: saved.paint } : {}),
         ...(volumes.length > 0 ? { volumes } : {}),
       });
     }
@@ -400,6 +403,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(o.settings && Object.keys(o.settings).length > 0 ? { settings: o.settings } : {}),
         ...(o.ranges && o.ranges.length > 0 ? { ranges: o.ranges } : {}),
         ...(o.layerHeights && o.layerHeights.length > 0 ? { layerHeights: o.layerHeights } : {}),
+        ...(isEmptyPaint(o.paint) ? {} : { paint: o.paint }),
         ...(o.volumes && o.volumes.length > 0
           ? {
               volumes: o.volumes.map((v) => {

@@ -4,9 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, Group, Mesh, Plane, Vector3 } from "three";
 import { checkFit, type Placement } from "../geometry";
 import { meshCache } from "../meshCache";
+import { centroids, isEmptyPaint, underBrush, type ObjectPaint } from "../paint";
 import type { PlateObject, Tool } from "../state";
 import type { SceneTheme } from "./sceneTheme";
+import { PaintOverlay } from "./PaintOverlay";
 import { TRON_EDGES, TRON_SURFACE } from "./tron";
+
+/** Paint tool: brush size in plate mm and where each dab goes. `done` ends the stroke. */
+export interface Brush {
+  radius: number;
+  onStroke: (id: number, tris: number[], erase: boolean, done: boolean) => void;
+}
 
 interface Props {
   object: PlateObject;
@@ -26,6 +34,10 @@ interface Props {
   onMeasure?: (point: [number, number, number]) => void;
   /** Right click (press and release without dragging): open the part menu at that screen point. */
   onMenu?: (id: number, x: number, y: number) => void;
+  /** What is painted on the part (the stroke in progress while painting). */
+  paint?: ObjectPaint;
+  slotColors?: string[];
+  brush?: Brush | null;
 }
 
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
@@ -35,12 +47,13 @@ const DROP_MS = 650;
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
-export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace, onMeasure, onMenu }: Props) {
+export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeight, clip, scene, onSelect, onPlace, onLayFace, onMeasure, onMenu, paint, slotColors = [], brush }: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const gizmoBusy = useRef(false);
   const rightDown = useRef<{ x: number; y: number } | null>(null);
+  const painting = useRef<{ erase: boolean } | null>(null);
   const [hovered, setHovered] = useState(false);
   const getThree = useThree((s) => s.get);
   const { placement: p, footprint: fp } = object;
@@ -93,6 +106,27 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
   };
   const hit = (e: ThreeEvent<PointerEvent>) => e.ray.intersectPlane(BED_PLANE, new Vector3());
 
+  // One dab of the brush: every triangle whose center is inside the sphere around the hit point.
+  const dab = (e: ThreeEvent<PointerEvent>, done: boolean) => {
+    const data = meshCache.get(object.id);
+    if (!brush || !painting.current || !data) return;
+    const local = e.object.worldToLocal(e.point.clone());
+    const tris = underBrush(centroids(data), [local.x, local.y, local.z], brush.radius / p.scale, e.faceIndex ?? undefined);
+    brush.onStroke(object.id, tris, painting.current.erase, done);
+  };
+  const endStroke = () => {
+    if (!painting.current || !brush) return;
+    painting.current = null;
+    brush.onStroke(object.id, [], false, true);
+    setOrbit(true);
+  };
+  // Releasing the button off the part still ends the stroke.
+  useEffect(() => {
+    if (!brush) return;
+    window.addEventListener("pointerup", endStroke);
+    return () => window.removeEventListener("pointerup", endStroke);
+  });
+
   const commitFromGroup = () => {
     const g = group.current;
     if (!g) return;
@@ -139,6 +173,14 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
               onMeasure?.([e.point.x, e.point.y, e.point.z]);
               return;
             }
+            if (tool === "paint" && brush) {
+              if (!selected) onSelect(object.id, false);
+              // Shift or Alt erases what this brush painted, as in Orca.
+              painting.current = { erase: e.shiftKey || e.altKey };
+              setOrbit(false);
+              dab(e, false);
+              return;
+            }
             const additive = e.shiftKey || e.metaKey || e.ctrlKey;
             onSelect(object.id, additive);
             if (additive) return;
@@ -154,6 +196,11 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
             setOrbit(false);
           }}
           onPointerMove={(e) => {
+            if (painting.current) {
+              e.stopPropagation();
+              dab(e, false);
+              return;
+            }
             if (!drag.current || gizmoBusy.current) return;
             const pt = hit(e);
             if (!pt || !group.current) return;
@@ -171,6 +218,10 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
                 if (!selected) onSelect(object.id, false);
                 onMenu?.(object.id, x, y);
               }
+              return;
+            }
+            if (painting.current) {
+              endStroke();
               return;
             }
             if (drag.current && !gizmoBusy.current) commitFromGroup();
@@ -201,6 +252,11 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
             <Outlines thickness={selected ? 2.2 : 1.6} color={accent} screenspace toneMapped={false} transparent opacity={selected ? 1 : 0.55} />
           )}
         </mesh>
+        {!clip && paint && !isEmptyPaint(paint) && meshCache.get(object.id) && (
+          <group position={center}>
+            <PaintOverlay mesh={meshCache.get(object.id)!} paint={paint} slotColors={slotColors} marks={tool === "paint"} />
+          </group>
+        )}
         {edges && (
           // Blueprint of what is still to be printed, lit once the scan passes.
           <lineSegments geometry={edges} position={center} material={TRON_EDGES} />

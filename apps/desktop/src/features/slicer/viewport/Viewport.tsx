@@ -14,7 +14,8 @@ import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
 import type { MeasurePoint } from "../measure";
 import { MeasureLine } from "./MeasureLine";
 import { PlateControls, type PlateButton } from "./PlateControls";
-import { PlateMesh } from "./PlateMesh";
+import type { ObjectPaint } from "../paint";
+import { PlateMesh, type Brush } from "./PlateMesh";
 import { VolumeMeshes } from "./VolumeMeshes";
 import { readSceneTheme } from "./sceneTheme";
 import { SLICE_CLIP, SliceAnimation } from "./SliceAnimation";
@@ -40,6 +41,8 @@ interface Props {
   onLayFace: (id: number, normal: Vector3) => void;
   /** Measure tool: the points clicked so far and where a new click goes. */
   measure: { points: MeasurePoint[]; onPoint: (p: MeasurePoint) => void } | null;
+  /** Paint tool: the brush, and the stroke in progress (shown before it is saved). */
+  paint: { brush: Brush; draft: { id: number; paint: ObjectPaint } | null } | null;
   /** Right click on a part: open its menu at that screen point. */
   onMenu: (id: number, x: number, y: number) => void;
   preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: ColorBy; hidden: ReadonlySet<string> } | null;
@@ -74,6 +77,7 @@ export function Viewport(props: Props) {
     onPlace,
     onLayFace,
     measure,
+    paint,
     onMenu,
     preview,
     slicingSince,
@@ -118,7 +122,7 @@ export function Viewport(props: Props) {
           gl.toneMapping = NeutralToneMapping;
         }}
         aria-label="Mesa da impressora em 3D"
-        className={tool === "layFace" || tool === "measure" ? "cursor-crosshair" : undefined}
+        className={tool === "layFace" || tool === "measure" || tool === "paint" ? "cursor-crosshair" : undefined}
       >
         {/* The room dims while slicing, so the neon carries the scene. */}
         <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 0.9 : 0.35]} />
@@ -176,6 +180,9 @@ export function Viewport(props: Props) {
                 onLayFace={onLayFace}
                 onMeasure={measure?.onPoint}
                 onMenu={onMenu}
+                paint={paint?.draft?.id === o.id ? paint.draft.paint : o.paint}
+                slotColors={slotColors}
+                brush={slicingSince === null ? paint?.brush : null}
               />
             ))}
             {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} /> : null))}
