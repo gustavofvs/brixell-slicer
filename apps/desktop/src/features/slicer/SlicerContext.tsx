@@ -23,6 +23,7 @@ import { meshCache } from "./meshCache";
 import {
   allPlates,
   allSlices,
+  pausesOf,
   changedOverrides,
   DEFAULT_COST,
   idsInHistory,
@@ -639,7 +640,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const saveAllGcode = useCallback(async () => {
     const s = stateRef.current;
-    const ready = allSlices(s).flatMap((sl, i) => (sl.status === "done" && !sl.stale ? [{ plate: i, path: sl.result.gcodePath }] : []));
+    const ready = allSlices(s).flatMap((sl, i) => (sl.status === "done" && !sl.stale ? [{ plate: i, path: sl.result.gcodePath, pauses: pausesOf(sl) }] : []));
     if (ready.length === 0) return false;
     const dir = await open({ directory: true, title: t.plates.exportFolder });
     if (typeof dir !== "string") return false;
@@ -648,7 +649,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       allPlates(s)
         .flat()[0]
         ?.name.replace(/\.(stl|3mf|obj)$/i, "") ?? "projeto";
-    for (const { plate, path } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.gcode`, path);
+    for (const { plate, path, pauses } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.gcode`, path, pauses, s.setup?.machine.name);
     return true;
   }, []);
 
@@ -696,7 +697,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       filters: [{ name: "G-code", extensions: ["gcode"] }],
     });
     if (!dest) return false;
-    await api.saveGcode(dest, s.slice.status === "done" ? s.slice.result.gcodePath : undefined);
+    await api.saveGcode(dest, s.slice.status === "done" ? s.slice.result.gcodePath : undefined, pausesOf(s.slice), s.setup?.machine.name);
     return true;
   }, []);
 

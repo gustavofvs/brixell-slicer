@@ -10,6 +10,7 @@ import { useTheme } from "@/lib/theme";
 import { api } from "../api";
 import { errorMessage, SELF_EXPLAINING } from "../errors";
 import { useSlicer } from "../SlicerContext";
+import { pausesOf } from "../state";
 import type { LayerPaths, SliceResult } from "../types";
 import type { ViewKind } from "../viewport/CameraRig";
 import { Assistant } from "./Assistant";
@@ -153,6 +154,8 @@ export function Workspace() {
               hidden={preview.hidden}
               onToggle={preview.toggle}
               result={result}
+              pauses={pausesOf(state.slice)}
+              onPauses={(pauses) => dispatch({ type: "setPauses", pauses })}
             />
           )}
 

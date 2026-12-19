@@ -1,3 +1,4 @@
+import { keepPauses } from "./pauses";
 import type { Footprint, Placement } from "./geometry";
 import type { AppError, CostInputs, ModelInfo, ModelOrigin, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
 
@@ -25,9 +26,9 @@ export interface AceSlot {
 
 export type SliceState =
   | { status: "idle" }
-  | { status: "slicing"; startedAt: number }
-  | { status: "done"; result: SliceResult; stale: boolean }
-  | { status: "error"; error: AppError };
+  | { status: "slicing"; startedAt: number; pauses?: number[] }
+  | { status: "done"; result: SliceResult; stale: boolean; pauses?: number[] }
+  | { status: "error"; error: AppError; pauses?: number[] };
 
 export type Level = "simple" | "advanced";
 export type View = "home" | "hub" | "prepare" | "preview";
@@ -144,6 +145,7 @@ export type Action =
   | { type: "sliceFailed"; error: AppError }
   | { type: "sliceCancelled" }
   | { type: "setView"; view: View }
+  | { type: "setPauses"; pauses: number[] }
   | { type: "setTool"; tool: Tool }
   | {
       type: "placeMany";
@@ -168,6 +170,16 @@ export type Action =
   | { type: "redo" };
 
 /** Anything that changes what would be printed makes the last slice out of date. */
+/** Pauses set on a plate's preview; they carry over when it is sliced again. */
+export function pausesOf(slice: SliceState): number[] {
+  return slice.status === "idle" ? [] : (slice.pauses ?? []);
+}
+
+/** The pauses field, left out when there are none. */
+function carry(pauses: number[]): { pauses?: number[] } {
+  return pauses.length > 0 ? { pauses } : {};
+}
+
 function stale(state: SlicerState): SliceState {
   return state.slice.status === "done" ? { ...state.slice, stale: true } : state.slice;
 }
@@ -426,21 +438,23 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setCost":
       return { ...state, cost: action.cost };
     case "sliceStarted":
-      return { ...state, slice: { status: "slicing", startedAt: action.at } };
+      return { ...state, slice: { status: "slicing", startedAt: action.at, ...carry(pausesOf(state.slice)) } };
     case "sliceDone":
       return {
         ...state,
-        slice: { status: "done", result: action.result, stale: false },
+        slice: { status: "done", result: action.result, stale: false, ...carry(keepPauses(pausesOf(state.slice), action.result.summary?.maxZ ?? Infinity)) },
         view: "preview",
       };
     case "sliceFailed":
       return {
         ...state,
-        slice: { status: "error", error: action.error },
+        slice: { status: "error", error: action.error, ...carry(pausesOf(state.slice)) },
         view: "prepare",
       };
     case "sliceCancelled":
       return { ...state, slice: { status: "idle" } };
+    case "setPauses":
+      return state.slice.status === "done" ? { ...state, slice: { ...state.slice, pauses: action.pauses } } : state;
     case "setView":
       return { ...state, view: action.view };
     case "setTool":
@@ -503,12 +517,13 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "plateSliced":
     case "plateSliceFailed": {
       if (action.plate === state.plate || action.plate < 0 || action.plate >= state.plates.length) return state;
+      const pauses = pausesOf(state.plateSlices[action.plate] ?? IDLE);
       const next: SliceState =
         action.type === "plateSliceStarted"
-          ? { status: "slicing", startedAt: action.at }
+          ? { status: "slicing", startedAt: action.at, ...carry(pauses) }
           : action.type === "plateSliced"
-            ? { status: "done", result: action.result, stale: false }
-            : { status: "error", error: action.error };
+            ? { status: "done", result: action.result, stale: false, ...carry(keepPauses(pauses, action.result.summary?.maxZ ?? Infinity)) }
+            : { status: "error", error: action.error, ...carry(pauses) };
       return { ...state, plateSlices: state.plateSlices.map((sl, i) => (i === action.plate ? next : sl)) };
     }
     case "projectLoaded": {

@@ -35,7 +35,8 @@ export const api = {
   cutModel: (id: number, matrix: number[], z: number, flipUpper: boolean) => invoke<ModelInfo[]>("cut_model", { id, matrix, z, flipUpper }),
   /** Splits a placed part into its loose pieces, in plate coordinates. */
   splitModel: (id: number, matrix: number[]) => invoke<ModelInfo[]>("split_model", { id, matrix }),
-  saveGcode: (dest: string, gcode?: string) => invoke<void>("save_gcode", { dest, gcode }),
+  /** Writes a sliced G-code, adding the printer's pause command before the layers at `pauses` (mm). */
+  saveGcode: (dest: string, gcode?: string, pauses?: number[], machine?: string) => invoke<void>("save_gcode", { dest, gcode, pauses, machine }),
   saveProject: (path: string, objects: { id: number; matrix: number[] }[], app: ProjectFile) => invoke<void>("save_project", { path, objects, app }),
   exportPlate: (path: string, objects: { id: number; matrix: number[] }[]) => invoke<void>("export_plate", { path, objects }),
   /** null when the 3MF has no Brixell settings (open it as models instead). */

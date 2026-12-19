@@ -188,18 +188,35 @@ pub fn sliced_gcode(state: &AppState, requested: Option<&str>) -> Result<PathBuf
     lock(&state.workspace).gcode(requested)
 }
 
-/// Copies the last sliced G-code to where the user chose to save it.
+/// Writes the last sliced G-code where the user chose, with the pauses set on
+/// the preview (heights in mm) added for the given printer.
 #[tauri::command]
 pub async fn save_gcode(
     state: State<'_, AppState>,
     dest: String,
     gcode: Option<String>,
+    pauses: Option<Vec<f64>>,
+    machine: Option<String>,
 ) -> Result<(), AppError> {
-    let src = lock(&state.workspace).gcode(gcode.as_deref())?;
-    tauri::async_runtime::spawn_blocking(move || std::fs::copy(&src, &dest))
-        .await
-        .map_err(|e| AppError::new("saveFailed", e))?
-        .map_err(|e| AppError::new("saveFailed", e))?;
+    let (src, pause) = {
+        let ws = lock(&state.workspace);
+        let src = ws.gcode(gcode.as_deref())?;
+        (src, ws.pause_gcode(machine.as_deref().unwrap_or_default()))
+    };
+    let pauses = pauses.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || -> std::io::Result<()> {
+        if pauses.is_empty() {
+            return std::fs::copy(&src, &dest).map(|_| ());
+        }
+        let text = std::fs::read_to_string(&src)?;
+        std::fs::write(
+            &dest,
+            brixell_core::gcode::insert_pauses(&text, &pauses, &pause),
+        )
+    })
+    .await
+    .map_err(|e| AppError::new("saveFailed", e))?
+    .map_err(|e| AppError::new("saveFailed", e))?;
     Ok(())
 }
 

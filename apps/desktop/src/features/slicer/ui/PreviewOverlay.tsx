@@ -1,4 +1,4 @@
-import { ChevronDown, Eye, EyeOff, FileCode2, Pause, Play } from "lucide-react";
+import { ChevronDown, CirclePause, Eye, EyeOff, FileCode2, Pause, Play } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Hint } from "@/components/ui/tooltip";
@@ -10,6 +10,7 @@ import { t } from "@/i18n/pt-BR";
 import { formatDuration, formatGrams, formatMoney, formatNumber, formatSpan } from "@/lib/format";
 import { api } from "../api";
 import { useSlicer } from "../SlicerContext";
+import { hasPause, pauseLayer, togglePause } from "../pauses";
 import { printTimes } from "../timing";
 import { FEATURES, type LayerPaths, type SliceResult } from "../types";
 import { FEATURE_COLORS } from "../viewport/colors";
@@ -25,13 +26,18 @@ interface Props {
   hidden: ReadonlySet<string>;
   onToggle: (key: string) => void;
   result: SliceResult;
+  /** Heights (mm) where the print stops for a filament swap or an insert. */
+  pauses: number[];
+  onPauses: (pauses: number[]) => void;
 }
 
 /** Legend with the totals (top right) and the layer slider (right edge), as in Anycubic Slicer Next. */
-export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, onColorBy, hidden, onToggle, result }: Props) {
+export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, onColorBy, hidden, onToggle, result, pauses, onPauses }: Props) {
   const { state } = useSlicer();
   const total = layers.length;
+  const layerZ = useMemo(() => layers.map((l) => l.z), [layers]);
   const current = Math.min(upTo, total - 1);
+  const pausedHere = layers[current] !== undefined && hasPause(pauses, layers[current].z);
   const layerMoves = layers[current]?.features.length ?? 0;
   const move = moves === null ? layerMoves - 1 : Math.min(moves, layerMoves - 1);
   const gcodeLine = layers[current]?.lines[Math.max(move, 0)] ?? 0;
@@ -183,7 +189,22 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
 
       <div className="pointer-events-auto absolute top-3 right-3 bottom-3 z-10 flex w-11 flex-col items-center gap-2">
         <span className="glass rounded-lg px-1.5 py-1 text-2xs font-medium tabular-nums">{formatNumber(layers[current]?.z ?? 0, 2)}</span>
-        <div className="glass flex min-h-0 flex-1 justify-center rounded-full py-3">
+        <div className="glass relative flex min-h-0 flex-1 justify-center rounded-full py-3">
+          {/* A mark on the track for each pause, like Orca's. */}
+          {pauses.map((z) => {
+            const i = pauseLayer(layerZ, z);
+            if (i < 0 || total < 2) return null;
+            return (
+              <button
+                key={z}
+                type="button"
+                aria-label={t.preview.pauseAt(formatNumber(layers[i]?.z ?? z, 2))}
+                onClick={() => userUpTo(i)}
+                className="absolute left-0.5 z-10 h-1 w-2.5 -translate-y-1/2 rounded-full bg-warning shadow-[0_0_6px] shadow-warning/70"
+                style={{ top: `calc(0.75rem + (100% - 1.5rem) * ${1 - i / (total - 1)})` }}
+              />
+            );
+          })}
           <Slider
             orientation="vertical"
             min={0}
@@ -195,6 +216,17 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
           />
         </div>
         <span className="glass rounded-lg px-1.5 py-1 text-2xs tabular-nums">{current + 1}</span>
+        <Hint label={pausedHere ? t.preview.removePause : t.preview.addPause}>
+          <button
+            type="button"
+            aria-pressed={pausedHere}
+            aria-label={pausedHere ? t.preview.removePause : t.preview.addPause}
+            onClick={() => layers[current] && onPauses(togglePause(pauses, layers[current].z))}
+            className="glass flex size-8 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-100 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-warning"
+          >
+            <CirclePause className="size-4" />
+          </button>
+        </Hint>
       </div>
     </>
   );

@@ -281,6 +281,54 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
     layers
 }
 
+/// Adds a pause before the layers at the given heights (mm): the printer runs
+/// `pause_gcode` (Orca's `machine_pause_gcode`, `M600` on the Kobra 4) once the
+/// nozzle is at that layer and before it prints anything there, so the user
+/// can swap filament or drop in a magnet or a nut.
+///
+/// A height matches the first layer at or above it, so a pause set on the
+/// preview survives a re-slice that shifts layers a little.
+pub fn insert_pauses(gcode: &str, heights: &[f64], pause_gcode: &str) -> String {
+    let mut todo: Vec<f64> = heights.iter().copied().filter(|h| h.is_finite()).collect();
+    todo.sort_by(f64::total_cmp);
+    todo.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let mut out = String::with_capacity(gcode.len() + todo.len() * 64);
+    let mut next = 0;
+    let mut in_change = false;
+    let mut armed: Option<f64> = None;
+    for line in gcode.lines() {
+        let comment = line.trim().strip_prefix(';').map(str::trim);
+        match comment {
+            Some("LAYER_CHANGE") => in_change = true,
+            Some(c) if in_change && c.starts_with("Z:") => {
+                in_change = false;
+                if let (Some(&want), Ok(z)) = (todo.get(next), c[2..].trim().parse::<f64>())
+                    && z + 0.005 >= want
+                {
+                    armed = Some(z);
+                    // Several pauses below this layer collapse into one.
+                    while todo.get(next).is_some_and(|&h| z + 0.005 >= h) {
+                        next += 1;
+                    }
+                }
+            }
+            Some(c) if c.starts_with("TYPE:") => {
+                if let Some(z) = armed.take() {
+                    out.push_str(&format!("; BRIXELL_PAUSE before layer at {z:.2} mm\n"));
+                    for l in pause_gcode.lines() {
+                        out.push_str(l);
+                        out.push('\n');
+                    }
+                }
+            }
+            _ => {}
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,5 +423,24 @@ T0
         let layers = toolpaths(g);
         // The last move has no new extrusion (E stays at 0.5).
         assert_eq!(layers[0].features.len(), 2);
+    }
+
+    #[test]
+    fn pauses_go_before_the_first_move_of_their_layer() {
+        let g = ";LAYER_CHANGE\n;Z:0.2\nG1 Z0.2\n;TYPE:Outer wall\nG1 X1 E1\n;LAYER_CHANGE\n;Z:0.4\nG1 Z0.4\n;TYPE:Outer wall\nG1 X2 E1\n;LAYER_CHANGE\n;Z:0.6\nG1 Z0.6\n;TYPE:Inner wall\nG1 X3 E1\n";
+        let out = insert_pauses(g, &[0.39, 5.0], "M600");
+        let lines: Vec<&str> = out.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| *l == "M600")
+            .expect("pause written");
+        assert_eq!(lines[at - 2], "G1 Z0.4");
+        assert_eq!(lines[at + 1], ";TYPE:Outer wall");
+        assert_eq!(
+            out.matches("M600").count(),
+            1,
+            "a height above the print adds nothing"
+        );
+        assert_eq!(insert_pauses(g, &[], "M600"), g);
     }
 }

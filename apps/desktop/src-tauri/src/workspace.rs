@@ -914,6 +914,17 @@ impl Workspace {
         })
     }
 
+    /// What the printer runs for a pause (`machine_pause_gcode`); `M600` when the profile has none.
+    pub fn pause_gcode(&self, machine: &str) -> String {
+        self.library
+            .get(ProfileKind::Machine, machine)
+            .ok()
+            .and_then(|p| p.get_str("machine_pause_gcode"))
+            .filter(|g| !g.trim().is_empty())
+            .unwrap_or("M600")
+            .to_owned()
+    }
+
     /// The G-code of one plate's slice (by the path its result gave), or the
     /// last slice. Only files this session sliced, so the frontend can't read
     /// anything else through it.

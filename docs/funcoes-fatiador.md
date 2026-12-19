@@ -116,7 +116,7 @@ Os que faltam entram aba por aba, cada um com o texto do que faz, quando mexer e
 | Tempo, filamento, camadas | O B A | ✅ |
 | Custo real por peça | Brixell | ✅ |
 | Tempo por tipo de linha e por camada | O B A | ✅ (na legenda e na barra de movimentos) |
-| Trocas de cor e pausa em camada | O B A | ⬜ |
+| Trocas de cor e pausa em camada | O B A | 🟡 (pausa por camada na prévia, com M600 no G-code salvo; troca de cor por camada falta) |
 | Animação de "imprimindo" enquanto fatia | Brixell | ✅ |
 
 ## Fatiamento
