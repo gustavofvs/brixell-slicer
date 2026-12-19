@@ -97,41 +97,41 @@ function Body(props: SendToPrinterProps) {
 
   return (
     <DialogContent className="max-w-xl gap-4 p-6" closeLabel={t.printer.close}>
-        <div className="flex items-start gap-3 pr-8">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <Printer className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <DialogTitle>{t.printer.title}</DialogTitle>
-            <DialogDescription>{t.printer.subtitle}</DialogDescription>
-          </div>
+      <div className="flex items-start gap-3 pr-8">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <Printer className="size-5" />
+        </span>
+        <div className="min-w-0">
+          <DialogTitle>{t.printer.title}</DialogTitle>
+          <DialogDescription>{t.printer.subtitle}</DialogDescription>
         </div>
+      </div>
 
-        {phase.kind === "checking" && <Busy label={t.printer.checking} />}
+      {phase.kind === "checking" && <Busy label={t.printer.checking} />}
 
-        {phase.kind === "signedOut" && (
-          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
-            <p className="font-medium">{t.printer.signedOutTitle}</p>
-            <p className="text-sm text-muted-foreground">{t.printer.signedOutBody}</p>
-            {phase.waiting ? (
-              <Busy label={t.printer.waitingLogin} />
-            ) : (
-              <Button className="self-start" onClick={() => void signIn()}>
-                <LogIn />
-                {t.printer.signIn}
-              </Button>
-            )}
-          </div>
-        )}
+      {phase.kind === "signedOut" && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+          <p className="font-medium">{t.printer.signedOutTitle}</p>
+          <p className="text-sm text-muted-foreground">{t.printer.signedOutBody}</p>
+          {phase.waiting ? (
+            <Busy label={t.printer.waitingLogin} />
+          ) : (
+            <Button className="self-start" onClick={() => void signIn()}>
+              <LogIn />
+              {t.printer.signIn}
+            </Button>
+          )}
+        </div>
+      )}
 
-        {phase.kind === "ready" && <Ready {...props} status={phase.status} onSignOut={() => void signOut()} onExpired={() => void check()} />}
+      {phase.kind === "ready" && <Ready {...props} status={phase.status} onSignOut={() => void signOut()} onExpired={() => void check()} />}
 
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-      </DialogContent>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </DialogContent>
   );
 }
 
@@ -334,7 +334,10 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             used.map(({ filament, grams }) => (
               <div key={filament} className="flex items-center gap-3">
                 <span className="min-w-0 flex-1 truncate text-sm">{t.printer.filamentN(filament + 1, `${grams.toFixed(1)} g`)}</span>
-                <Select value={chosen[filament] === undefined ? undefined : String(chosen[filament])} onValueChange={(v) => setChosen((c) => ({ ...c, [filament]: Number(v) }))}>
+                <Select
+                  value={chosen[filament] === undefined ? undefined : String(chosen[filament])}
+                  onValueChange={(v) => setChosen((c) => ({ ...c, [filament]: Number(v) }))}
+                >
                   <SelectTrigger size="sm" className="w-48">
                     <SelectValue placeholder="—" />
                   </SelectTrigger>

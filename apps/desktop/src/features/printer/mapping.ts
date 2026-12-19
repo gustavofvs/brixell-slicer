@@ -34,9 +34,7 @@ export function suggestSlots(used: UsedFilament[], slots: CloudAceSlot[], plateM
   for (const { filament } of used) {
     const want = plateMaterials[filament] ?? "";
     const slot =
-      slots.find((s) => s.index === filament && free(s)) ??
-      slots.find((s) => free(s) && want !== "" && s.material.toUpperCase() === want) ??
-      slots.find(free);
+      slots.find((s) => s.index === filament && free(s)) ?? slots.find((s) => free(s) && want !== "" && s.material.toUpperCase() === want) ?? slots.find(free);
     if (slot) {
       pick[filament] = slot.index;
       taken.add(slot.index);
