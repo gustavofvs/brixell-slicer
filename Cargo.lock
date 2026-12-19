@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-anycubic-cloud"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "md-5",
  "reqwest",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-catalog"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "brixell-core",
  "futures-util",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "approx",
  "brixell-mesh",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-desktop"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "brixell-anycubic-cloud",
  "brixell-catalog",
@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-engine"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "brixell-core",
  "brixell-mesh",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-mesh"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "approx",
  "boolmesh",
@@ -305,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-orca-bridge"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "brixell-core",
  "brixell-mesh",
