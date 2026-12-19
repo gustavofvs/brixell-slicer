@@ -483,26 +483,39 @@ fn island_paths(
         }
     };
 
-    let solid_sets = |width: f64| {
+    // A solid skin in its pattern: loops going in from the outline, or
+    // lines (turning each layer, or always the same way when aligned).
+    let skin_fill = |shapes: &Shapes,
+                     pattern: Pattern,
+                     width: f64|
+     -> (Option<Source<'static>>, Vec<(f64, f64, f64)>) {
         let s = Config::spacing(width, h);
-        [(solid_angle, s, 0.0)]
+        match pattern {
+            Pattern::Concentric => {
+                let inside = geom::offset(shapes, -to_units(s / 2.0));
+                (
+                    Some(Source::Loops(curves::concentric(
+                        &inside,
+                        to_units(s),
+                        to_units(cfg.resolution).max(1),
+                    ))),
+                    Vec::new(),
+                )
+            }
+            Pattern::Aligned => (None, vec![(cfg.solid_angle, s, 0.0)]),
+            _ => (None, vec![(solid_angle, s, 0.0)]),
+        }
     };
     let bottom_role = Role::BottomSurface;
     let sb = Config::spacing(w.solid, h);
-    fill(
-        &island.bottom,
-        bottom_role,
-        w.solid,
-        Source::Sets(&solid_sets(w.solid)),
-        sb * 1.9,
-    );
-    fill(
-        &island.solid,
-        Role::SolidInfill,
-        w.solid,
-        Source::Sets(&solid_sets(w.solid)),
-        sb * 1.9,
-    );
+    for (shapes, role, pattern) in [
+        (&island.bottom, bottom_role, cfg.bottom_pattern),
+        (&island.solid, Role::SolidInfill, cfg.solid_pattern),
+    ] {
+        let (loops, sets) = skin_fill(shapes, pattern, w.solid);
+        let src = loops.unwrap_or(Source::Sets(&sets));
+        fill(shapes, role, w.solid, src, sb * 1.9);
+    }
     if cfg.density > 0.0 && !island.sparse.is_empty() {
         let ws = w.sparse;
         let angle = cfg.infill_angle;
@@ -592,11 +605,12 @@ fn island_paths(
         );
     }
     let st = Config::spacing(w.top, h);
+    let (loops, sets) = skin_fill(&island.top, cfg.top_pattern, w.top);
     fill(
         &island.top,
         Role::TopSurface,
         w.top,
-        Source::Sets(&solid_sets(w.top)),
+        loops.unwrap_or(Source::Sets(&sets)),
         st * 1.9,
     );
 

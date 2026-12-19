@@ -35,6 +35,14 @@ pub enum Pattern {
 }
 
 impl Pattern {
+    /// Solid skins only come as lines or loops.
+    fn parse_solid(s: &str) -> Self {
+        match Self::parse(s) {
+            p @ (Self::Monotonic | Self::Lines | Self::Aligned | Self::Concentric) => p,
+            _ => Self::Unsupported,
+        }
+    }
+
     fn parse(s: &str) -> Self {
         match s {
             "zig-zag" | "line" | "rectilinear" => Self::Lines,
@@ -200,6 +208,10 @@ pub struct Config {
     pub sparse_pattern_name: String,
     pub infill_angle: f64,
     pub solid_angle: f64,
+    /// Patterns of the top skin, the bottom skin and the solid inside.
+    pub top_pattern: Pattern,
+    pub bottom_pattern: Pattern,
+    pub solid_pattern: Pattern,
     pub min_sparse_area: f64,
     // Speeds (mm/s)
     pub outer_wall_speed: f64,
@@ -508,6 +520,16 @@ impl Config {
             sparse_pattern_name: l.str("sparse_infill_pattern").unwrap_or("grid").to_string(),
             infill_angle: l.num("infill_direction", 45.0),
             solid_angle: l.num("solid_infill_direction", 45.0),
+            top_pattern: Pattern::parse_solid(
+                l.str("top_surface_pattern").unwrap_or("monotonicline"),
+            ),
+            bottom_pattern: Pattern::parse_solid(
+                l.str("bottom_surface_pattern").unwrap_or("monotonic"),
+            ),
+            solid_pattern: Pattern::parse_solid(
+                l.str("internal_solid_infill_pattern")
+                    .unwrap_or("monotonic"),
+            ),
             min_sparse_area: l.num("minimum_sparse_infill_area", 15.0),
             outer_wall_speed: l.num("outer_wall_speed", 60.0),
             inner_wall_speed: l.num("inner_wall_speed", 100.0),

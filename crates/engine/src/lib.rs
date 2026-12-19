@@ -126,6 +126,19 @@ impl BrixellEngine {
                 cfg.sparse_pattern_name
             )));
         }
+        let skins = [
+            ("top_surface_pattern", cfg.top_pattern),
+            ("bottom_surface_pattern", cfg.bottom_pattern),
+            ("internal_solid_infill_pattern", cfg.solid_pattern),
+        ];
+        if let Some((key, _)) = skins
+            .iter()
+            .find(|(_, p)| *p == config::Pattern::Unsupported)
+        {
+            return Err(SliceError::Engine(format!(
+                "the {key} setting asks for a pattern this engine does not draw yet"
+            )));
+        }
         let layers = slicer::plan_layers(&cfg, top);
         let tolerance = geom::to_units(cfg.resolution).max(1);
 
@@ -844,6 +857,35 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         assert_eq!(ironed, vec![layers.len() - 1]);
+    }
+
+    #[test]
+    fn draws_every_pattern_it_knows_and_refuses_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        for (key, value) in [
+            ("sparse_infill_pattern", "gyroid"),
+            ("sparse_infill_pattern", "honeycomb"),
+            ("sparse_infill_pattern", "cubic"),
+            ("sparse_infill_pattern", "concentric"),
+            ("top_surface_pattern", "concentric"),
+            ("bottom_surface_pattern", "alignedrectilinear"),
+        ] {
+            let mut j = one_cube(dir.path());
+            j.process.insert(key.into(), Value::String(value.into()));
+            let (text, _) = BrixellEngine
+                .slice_to_string(&j, &CancelToken::default())
+                .unwrap_or_else(|e| panic!("{key}={value}: {e}"));
+            assert!(text.contains(";TYPE:Sparse infill"), "{key}={value}");
+        }
+        for (key, value) in [
+            ("sparse_infill_pattern", "lightning"),
+            ("top_surface_pattern", "hilbertcurve"),
+        ] {
+            let mut j = one_cube(dir.path());
+            j.process.insert(key.into(), Value::String(value.into()));
+            let r = BrixellEngine.slice_to_string(&j, &CancelToken::default());
+            assert!(matches!(r, Err(SliceError::Engine(_))), "{key}={value}");
+        }
     }
 
     #[test]
