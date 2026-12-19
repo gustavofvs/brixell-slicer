@@ -61,6 +61,8 @@ pub struct Tools {
     pub cfgs: Vec<Config>,
     /// Seconds and purged filament (mm) for a change, `[from * n + to]`.
     pub costs: Vec<(f64, f64)>,
+    /// Settings of the paths with `region` n > 0 (index 0 is unused).
+    pub regions: Vec<Config>,
 }
 
 impl Tools {
@@ -359,6 +361,12 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             });
             retracted = false;
         }
+        // An object's own settings, a height range or a modifier.
+        let cfg = tools
+            .regions
+            .get(usize::from(path.region))
+            .filter(|_| path.region > 0)
+            .unwrap_or(cfg);
         let flow = match path.role {
             Role::Bridge => cfg.bridge_flow,
             Role::InternalBridge => cfg.internal_bridge_flow,

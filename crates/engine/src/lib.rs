@@ -19,6 +19,7 @@ mod gapfill;
 mod gcode;
 mod geom;
 mod infill;
+mod objects;
 mod overhang;
 mod regions;
 mod sequence;
@@ -114,10 +115,20 @@ impl BrixellEngine {
             }
         };
 
+        // Extra parts can reach above the object they belong to.
         let top = job
             .objects
             .iter()
-            .filter_map(|o| o.mesh.bounds())
+            .flat_map(|o| {
+                std::iter::once(&o.mesh).chain(
+                    o.extras
+                        .volumes
+                        .iter()
+                        .filter(|v| v.kind == brixell_core::engine::VolumeKind::Part)
+                        .map(|v| &v.mesh),
+                )
+            })
+            .filter_map(|m| m.bounds())
             .map(|b| f64::from(b.max.z))
             .fold(0.0, f64::max);
         if top <= 0.0 {
@@ -136,9 +147,13 @@ impl BrixellEngine {
                 cfg.sparse_pattern_name
             )));
         }
-        if let Some(o) = job.objects.iter().find(|o| !o.extras.is_empty()) {
+        if let Some(o) = job
+            .objects
+            .iter()
+            .find(|o| !o.extras.layer_heights.is_empty() || o.extras.paint != Default::default())
+        {
             return Err(SliceError::Engine(format!(
-                "{} has per-object settings, parts or painting this engine does not follow yet",
+                "{} has a variable layer height or painting this engine does not follow yet",
                 o.name
             )));
         }
@@ -163,14 +178,13 @@ impl BrixellEngine {
         let layers = slicer::plan_layers(&cfg, top);
         let tolerance = geom::to_units(cfg.resolution).max(1);
 
-        // 1. Cut every object, then merge them layer by layer.
+        // 1. Cut every object with its parts, then merge them layer by layer.
+        let mut cut = objects::cut(job, &layers, tolerance);
         let mut slices: Vec<geom::Shapes> = vec![Vec::new(); layers.len()];
-        let mut per_object: Vec<Vec<geom::Shapes>> = Vec::new();
-        for object in &job.objects {
-            let cut = slicer::slice_mesh(&object.mesh, &layers, tolerance);
+        for shape in &cut.per_object {
             slices = slices
                 .into_par_iter()
-                .zip(cut.par_iter())
+                .zip(shape.par_iter())
                 .map(|(a, b)| {
                     if a.is_empty() {
                         b.clone()
@@ -179,24 +193,39 @@ impl BrixellEngine {
                     }
                 })
                 .collect();
-            per_object.push(cut);
         }
         lap(&mut stats, "slice");
         check()?;
 
-        // 2. Walls and fill areas.
-        let mut regions = regions::build(&cfg, &layers, &slices);
-        if per_object.len() > 1 {
-            assign_objects(&mut regions, &per_object);
-        }
+        // 2. Walls and fill areas, with each object's own settings.
+        let (regions, region_cfgs) =
+            objects::build(&cfg, job, &layers, &cut, &slices).map_err(|e| {
+                SliceError::Engine(format!("this engine does not follow the setting {e} yet"))
+            })?;
         lap(&mut stats, "regions");
         check()?;
 
-        // 3. Supports, then printing order.
-        let supports = support::with_raft(&cfg, &slices, support::generate(&cfg, &layers, &slices));
+        // 3. Supports, then printing order. Enforcers ask for support even
+        // when it is off.
+        if cfg.support.is_none() && cut.masks.enforce.iter().any(|e| !e.is_empty()) {
+            cfg.support = Some(cfg.support_rules.clone());
+            cut.masks.only_enforced = true;
+        }
+        let supports = support::with_raft(
+            &cfg,
+            &slices,
+            support::generate_masked(&cfg, &layers, &slices, &cut.masks),
+        );
         lap(&mut stats, "supports");
         check()?;
-        let mut paths = toolpath::plan(&cfg, &layers, &regions, &slices, &supports);
+        let mut paths = toolpath::plan_with(
+            &cfg,
+            &region_cfgs.cfgs,
+            &layers,
+            &regions,
+            &slices,
+            &supports,
+        );
         if cfg.by_object && job.objects.len() > 1 {
             // Supports, rafts and colour changes belong to every object at
             // once; Orca handles those.
@@ -217,7 +246,9 @@ impl BrixellEngine {
                 ..Default::default()
             }
         };
+        let support = cfg.support.clone();
         cfg = cfgs[usize::from(plan.first_tool)].clone();
+        cfg.support = support.clone();
         let costs = if several {
             let mut used = object_tool.clone();
             used.extend(color_changes.iter().map(|&(_, t)| t));
@@ -225,7 +256,15 @@ impl BrixellEngine {
         } else {
             Vec::new()
         };
-        let tools = gcode::Tools { cfgs, costs };
+        let mut cfgs = cfgs;
+        for c in &mut cfgs {
+            c.support = support.clone();
+        }
+        let tools = gcode::Tools {
+            cfgs,
+            costs,
+            regions: region_cfgs.cfgs,
+        };
         lap(&mut stats, "toolpaths");
         check()?;
 
@@ -261,7 +300,6 @@ impl BrixellEngine {
             .map(|(lp, &s)| gcode::layer_moves(&cfg, &tools, lp, s))
             .collect();
         let text = write_gcode(&cfg, job, &slices, &moves, &tools, &plan)?;
-        drop(per_object);
         lap(&mut stats, "gcode");
 
         stats.layers = moves.len();
@@ -349,28 +387,6 @@ fn change_text(
         },
     )
     .map_err(SliceError::Engine)
-}
-
-/// Tells each island which object it came from, for exclude-object labels.
-fn assign_objects(regions: &mut [regions::LayerRegions], per_object: &[Vec<geom::Shapes>]) {
-    regions.par_iter_mut().enumerate().for_each(|(i, layer)| {
-        let indexes: Vec<overhang::ShapeIndex> = per_object
-            .iter()
-            .map(|o| overhang::ShapeIndex::new(&o[i]))
-            .collect();
-        for island in &mut layer.islands {
-            let probe = island
-                .walls
-                .first()
-                .and_then(|w| w.first())
-                .and_then(|s| s.first())
-                .and_then(|c| c.first())
-                .copied();
-            if let Some(p) = probe {
-                island.object = indexes.iter().position(|ix| ix.contains(p)).unwrap_or(0);
-            }
-        }
-    });
 }
 
 /// Klipper object names: letters, digits and `_`, unique on the plate.
@@ -978,6 +994,179 @@ mod tests {
             text[at..next].lines().any(|l| l.trim() == "T1"),
             "changes on the 10 mm layer"
         );
+    }
+
+    fn lifted(mut m: brixell_mesh::Mesh, dz: f32) -> brixell_mesh::Mesh {
+        for v in &mut m.vertices {
+            v.z += dz;
+        }
+        m
+    }
+
+    fn volume(
+        kind: brixell_core::engine::VolumeKind,
+        mesh: brixell_mesh::Mesh,
+    ) -> brixell_core::engine::Volume {
+        brixell_core::engine::Volume {
+            kind,
+            mesh,
+            settings: Default::default(),
+        }
+    }
+
+    fn run(j: &SliceJob) -> (String, Stats) {
+        BrixellEngine
+            .slice_to_string(j, &CancelToken::default())
+            .unwrap()
+    }
+
+    fn sparse_lines(text: &str) -> usize {
+        text.matches(";TYPE:Sparse infill").count()
+    }
+
+    #[test]
+    fn a_negative_part_carves_the_object() {
+        use brixell_core::engine::VolumeKind;
+        let dir = tempfile::tempdir().unwrap();
+        let plain = run(&one_cube(dir.path())).1;
+        let mut j = one_cube(dir.path());
+        j.objects[0]
+            .extras
+            .volumes
+            .push(volume(VolumeKind::Negative, cube(125.0, 125.0, 10.0, 30.0)));
+        let (text, holed) = run(&j);
+        assert!((holed.filament_mm - plain.filament_mm).abs() > 10.0);
+        // Nothing prints in the middle of the hole.
+        let inside = text.lines().filter(|l| l.starts_with("G1 X") && l.contains(" E")).any(|l| {
+            let num = |k: char| {
+                l.split_whitespace()
+                    .find_map(|w| w.strip_prefix(k))
+                    .and_then(|v| v.parse::<f64>().ok())
+            };
+            matches!((num('X'), num('Y')), (Some(x), Some(y)) if (127.0..133.0).contains(&x) && (127.0..133.0).contains(&y))
+        });
+        assert!(!inside);
+    }
+
+    #[test]
+    fn an_added_part_prints_and_can_be_taller() {
+        use brixell_core::engine::VolumeKind;
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.objects[0]
+            .extras
+            .volumes
+            .push(volume(VolumeKind::Part, cube(150.0, 120.0, 10.0, 30.0)));
+        let (text, stats) = run(&j);
+        assert_eq!(stats.layers, 150, "up to the 30 mm part");
+        assert!(text.contains(";Z:30\n"));
+    }
+
+    #[test]
+    fn an_object_prints_with_its_own_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        assert!(sparse_lines(&run(&j).0) > 0);
+        j.objects[0]
+            .extras
+            .settings
+            .insert("sparse_infill_density".into(), Value::String("0%".into()));
+        let (text, _) = run(&j);
+        assert_eq!(sparse_lines(&text), 0);
+        assert!(text.contains(";TYPE:Outer wall"));
+    }
+
+    #[test]
+    fn a_height_range_changes_only_its_band() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        let mut settings = serde_json::Map::new();
+        settings.insert("sparse_infill_density".into(), Value::String("0%".into()));
+        j.objects[0]
+            .extras
+            .ranges
+            .push(brixell_core::engine::HeightRange {
+                from_z: 0.0,
+                to_z: 10.0,
+                settings,
+            });
+        let (text, _) = run(&j);
+        let at = text.find(";Z:10.2\n").expect("layer above the band");
+        assert!(
+            sparse_lines(&text[..at]) <= 2,
+            "no infill in the band but its skins"
+        );
+        assert!(sparse_lines(&text[at..]) > 10);
+    }
+
+    #[test]
+    fn a_modifier_changes_the_infill_inside_it() {
+        use brixell_core::engine::VolumeKind;
+        let dir = tempfile::tempdir().unwrap();
+        let plain = run(&one_cube(dir.path()));
+        let mut j = one_cube(dir.path());
+        let mut m = volume(VolumeKind::Modifier, cube(110.0, 110.0, 20.0, 30.0));
+        m.settings
+            .insert("sparse_infill_density".into(), Value::String("100%".into()));
+        j.objects[0].extras.volumes.push(m);
+        let (text, stats) = run(&j);
+        assert!(
+            stats.filament_mm > plain.1.filament_mm * 1.2,
+            "denser where the modifier is"
+        );
+        assert!(sparse_lines(&text) > 0, "the rest keeps its sparse infill");
+    }
+
+    #[test]
+    fn support_volumes_add_and_remove_support() {
+        use brixell_core::engine::VolumeKind;
+        let dir = tempfile::tempdir().unwrap();
+        // A post with a wide plate on top: the plate hangs over air.
+        let mut j = job(
+            vec![PlacedObject {
+                name: "mesa".into(),
+                mesh: cube(135.0, 135.0, 6.0, 20.0),
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        j.objects[0].extras.volumes.push(volume(
+            VolumeKind::Part,
+            lifted(cube(125.0, 125.0, 26.0, 4.0), 20.0),
+        ));
+        assert!(!run(&j).0.contains(";TYPE:Support"), "supports are off");
+        let mut enforced = j.clone();
+        enforced.objects[0].extras.volumes.push(volume(
+            VolumeKind::SupportEnforcer,
+            cube(120.0, 120.0, 40.0, 30.0),
+        ));
+        assert!(run(&enforced).0.contains(";TYPE:Support"));
+
+        let mut blocked = j.clone();
+        blocked
+            .process
+            .insert("enable_support".into(), Value::String("1".into()));
+        assert!(run(&blocked).0.contains(";TYPE:Support"));
+        blocked.objects[0].extras.volumes.push(volume(
+            VolumeKind::SupportBlocker,
+            cube(120.0, 120.0, 40.0, 30.0),
+        ));
+        assert!(!run(&blocked).0.contains(";TYPE:Support"));
+    }
+
+    #[test]
+    fn refuses_plate_settings_on_one_object() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.objects[0]
+            .extras
+            .settings
+            .insert("layer_height".into(), Value::String("0.1".into()));
+        let err = BrixellEngine
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap_err();
+        assert!(err.to_string().contains("layer_height"), "{err}");
     }
 
     #[test]

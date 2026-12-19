@@ -293,6 +293,9 @@ pub struct Config {
     pub detect_overhangs: bool,
     pub gap_fill: GapFill,
     pub support: Option<Support>,
+    /// The support settings even when supports are off (support enforcers
+    /// still ask for them).
+    pub support_rules: Support,
     /// Raft under the parts, when on.
     pub raft: Option<Raft>,
     /// Print each object whole, one after another.
@@ -761,6 +764,7 @@ impl Config {
                 let on = l.flag("enable_support", false) && !kind.contains("manual");
                 on.then(|| support_settings.clone())
             },
+            support_rules: support_settings.clone(),
             by_object: l.str("print_sequence") == Some("by object"),
             clearance_radius: l.num("extruder_clearance_radius", 40.0).max(0.0),
             clearance_height: l.num("extruder_clearance_height_to_rod", 40.0).max(0.0),

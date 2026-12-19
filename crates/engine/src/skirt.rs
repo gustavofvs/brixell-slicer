@@ -128,6 +128,7 @@ fn loop_path(mut contour: Contour, role: Role, width: f64, object: usize) -> Pat
         object,
         travel_inside: false,
         tool: None,
+        region: Default::default(),
     }
 }
 

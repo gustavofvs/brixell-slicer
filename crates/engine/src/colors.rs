@@ -182,6 +182,7 @@ fn tower_path(points: Vec<Point>, width: f64, tool: Option<u8>, inside: bool) ->
         object: NO_OBJECT,
         travel_inside: inside,
         tool,
+        region: Default::default(),
     }
 }
 

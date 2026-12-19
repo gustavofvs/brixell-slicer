@@ -88,6 +88,9 @@ pub struct Path {
     /// Filament that prints it (ACE slot from 0); `None` until colours
     /// are assigned, which keeps whichever is loaded.
     pub tool: Option<u8>,
+    /// Settings it prints with: 0 is the plate's, n is `Tools::regions[n]`
+    /// (an object's own settings, a height range or a modifier).
+    pub region: u16,
 }
 
 #[derive(Debug, Clone)]
@@ -98,8 +101,21 @@ pub struct LayerPaths {
 }
 
 /// `slices` are the layer outlines, used to find what hangs over air.
+#[cfg(test)]
 pub fn plan(
     cfg: &Config,
+    layers: &[Layer],
+    regions: &[LayerRegions],
+    slices: &[Shapes],
+    supports: &[SupportLayer],
+) -> Vec<LayerPaths> {
+    plan_with(cfg, &[], layers, regions, slices, supports)
+}
+
+/// [`plan`] where islands with `region` n > 0 print with `region_cfgs[n]`.
+pub fn plan_with(
+    cfg: &Config,
+    region_cfgs: &[Config],
     layers: &[Layer],
     regions: &[LayerRegions],
     slices: &[Shapes],
@@ -157,7 +173,7 @@ pub fn plan(
                 paths.extend(brim.iter().cloned());
             }
             paths.extend(plan_layer(
-                cfg,
+                (cfg, region_cfgs),
                 layer,
                 index,
                 region,
@@ -281,7 +297,7 @@ struct Below<'a> {
 }
 
 fn plan_layer(
-    cfg: &Config,
+    (cfg, region_cfgs): (&Config, &[Config]),
     layer: &Layer,
     index: usize,
     region: &LayerRegions,
@@ -314,6 +330,15 @@ fn plan_layer(
             .expect("islands left");
         let island = left.swap_remove(k);
         let first = paths.len();
+        let cfg = region_cfgs
+            .get(usize::from(island.region))
+            .filter(|_| island.region > 0)
+            .unwrap_or(cfg);
+        let w = if island.region > 0 {
+            Widths::for_layer(cfg, index)
+        } else {
+            w
+        };
         let topmost = heights
             .get(island.object)
             .is_some_and(|&h| layer.print_z >= h - 1e-6);
@@ -332,6 +357,7 @@ fn plan_layer(
         );
         for p in &mut paths[first..] {
             p.object = island.object;
+            p.region = island.region;
         }
         if cfg.infill_first {
             // Infill and skins go before the walls (ironing stays last).
@@ -449,6 +475,7 @@ fn island_paths(
                     travel_inside: k > 0,
                     tool: None,
                     object: 0,
+                    region: Default::default(),
                 });
             }
         }
@@ -470,6 +497,7 @@ fn island_paths(
                     travel_inside: false,
                     tool: None,
                     object: 0,
+                    region: Default::default(),
                 });
             }
         }
@@ -515,6 +543,7 @@ fn island_paths(
             travel_inside: false,
             tool: None,
             object: 0,
+            region: Default::default(),
         });
     }
 
@@ -584,6 +613,7 @@ fn island_paths(
                 travel_inside: inside,
                 tool: None,
                 object: 0,
+                region: Default::default(),
             });
         }
     };

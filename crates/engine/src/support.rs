@@ -24,8 +24,32 @@ pub struct SupportLayer {
     pub interface: Shapes,
 }
 
+/// Volumes that change where support grows, sliced to the layers (empty
+/// when there are none).
+#[derive(Debug, Clone, Default)]
+pub struct Masks {
+    /// Support blockers: no contact area inside them.
+    pub block: Vec<Shapes>,
+    /// Support enforcers: whatever is not resting on the layer below gets
+    /// support inside them, whatever its angle.
+    pub enforce: Vec<Shapes>,
+    /// Supports are off (or "manual") and only the enforcers ask for them.
+    pub only_enforced: bool,
+}
+
 /// Areas that need support at each layer (empty when supports are off).
+#[cfg(test)]
 pub fn generate(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<SupportLayer> {
+    generate_masked(cfg, layers, slices, &Masks::default())
+}
+
+/// [`generate`] with blockers and enforcers.
+pub fn generate_masked(
+    cfg: &Config,
+    layers: &[Layer],
+    slices: &[Shapes],
+    masks: &Masks,
+) -> Vec<SupportLayer> {
     let Some(sup) = &cfg.support else {
         return Vec::new();
     };
@@ -33,7 +57,7 @@ pub fn generate(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<Suppor
     if n < 2 {
         return vec![SupportLayer::default(); n];
     }
-    let contact = contacts(cfg, sup, layers, slices);
+    let contact = contacts(cfg, sup, layers, slices, masks);
     if let Some(tree) = &sup.tree {
         return crate::tree::generate(cfg, sup, tree, layers, slices, &contact);
     }
@@ -125,7 +149,13 @@ pub fn generate(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<Suppor
 
 /// Overhang areas, filed under the layer whose top must hold them (a
 /// `top_z_distance` gap below).
-pub fn contacts(cfg: &Config, sup: &Support, layers: &[Layer], slices: &[Shapes]) -> Vec<Shapes> {
+pub fn contacts(
+    cfg: &Config,
+    sup: &Support,
+    layers: &[Layer],
+    slices: &[Shapes],
+    masks: &Masks,
+) -> Vec<Shapes> {
     let n = layers.len();
     let overhangs: Vec<Shapes> = (0..n)
         .into_par_iter()
@@ -133,7 +163,28 @@ pub fn contacts(cfg: &Config, sup: &Support, layers: &[Layer], slices: &[Shapes]
             if i == 0 || slices[i].is_empty() {
                 return Vec::new();
             }
-            overhang(cfg, sup, &layers[i], &slices[i], &slices[i - 1])
+            let mut ov = if masks.only_enforced {
+                Vec::new()
+            } else {
+                overhang(cfg, sup, &layers[i], &slices[i], &slices[i - 1])
+            };
+            if let Some(e) = masks.enforce.get(i).filter(|e| !e.is_empty()) {
+                let free = geom::difference(&slices[i], &slices[i - 1]);
+                let add = geom::intersect(&free, e);
+                if !add.is_empty() {
+                    ov = if ov.is_empty() {
+                        add
+                    } else {
+                        geom::union(&ov, &add)
+                    };
+                }
+            }
+            if let Some(b) = masks.block.get(i).filter(|b| !b.is_empty())
+                && !ov.is_empty()
+            {
+                ov = geom::difference(&ov, b);
+            }
+            ov
         })
         .collect();
     let mut contact: Vec<Shapes> = vec![Vec::new(); n];
@@ -218,6 +269,7 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
             object: crate::skirt::NO_OBJECT,
             travel_inside: false,
             tool: None,
+            region: Default::default(),
         });
     };
 

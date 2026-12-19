@@ -33,6 +33,8 @@ pub struct Island {
     pub internal_bridge: Shapes,
     pub solid: Shapes,
     pub sparse: Shapes,
+    /// Settings it prints with (see `Path::region`).
+    pub region: u16,
 }
 
 #[derive(Debug, Clone, Default)]

@@ -1,0 +1,466 @@
+//! What an object adds to its plain mesh: extra parts, negative parts,
+//! support blockers and enforcers, and settings of its own (for the whole
+//! object, for a band of height, or inside a modifier volume).
+//!
+//! Like Orca, a modifier changes how the inside of the object is filled
+//! (infill, skins, their speeds); the walls keep the object's settings.
+
+use crate::config::{self, Config};
+use crate::geom::{self, Shapes};
+use crate::regions::{self, Island, LayerRegions};
+use crate::slicer::{self, Layer};
+use crate::support::Masks;
+use brixell_core::engine::{PlacedObject, SliceJob, VolumeKind};
+use rayon::prelude::*;
+use serde_json::{Map, Value};
+
+/// Every object's outline per layer, its parts added and its negative
+/// parts taken away, plus the plate's blockers and enforcers.
+pub struct Cut {
+    pub per_object: Vec<Vec<Shapes>>,
+    pub masks: Masks,
+}
+
+/// Slices the objects with their parts, negative parts and support volumes.
+pub fn cut(job: &SliceJob, layers: &[Layer], tolerance: i32) -> Cut {
+    let n = layers.len();
+    let mut block: Vec<Shapes> = vec![Vec::new(); n];
+    let mut enforce: Vec<Shapes> = vec![Vec::new(); n];
+    let mut per_object = Vec::with_capacity(job.objects.len());
+    for object in &job.objects {
+        let mut shape = slicer::slice_mesh(&object.mesh, layers, tolerance);
+        for v in &object.extras.volumes {
+            let cut = slicer::slice_mesh(&v.mesh, layers, tolerance);
+            let target = match v.kind {
+                VolumeKind::Part => {
+                    merge(&mut shape, &cut, Op::Union);
+                    continue;
+                }
+                VolumeKind::Negative => {
+                    merge(&mut shape, &cut, Op::Difference);
+                    continue;
+                }
+                VolumeKind::Modifier => continue,
+                VolumeKind::SupportBlocker => &mut block,
+                VolumeKind::SupportEnforcer => &mut enforce,
+            };
+            merge(target, &cut, Op::Union);
+        }
+        per_object.push(shape);
+    }
+    Cut {
+        per_object,
+        masks: Masks {
+            block,
+            enforce,
+            only_enforced: false,
+        },
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Op {
+    Union,
+    Difference,
+}
+
+/// `into[i] = into[i] op other[i]` on every layer.
+fn merge(into: &mut [Shapes], other: &[Shapes], op: Op) {
+    into.par_iter_mut()
+        .zip(other.par_iter())
+        .for_each(|(a, b)| {
+            if b.is_empty() {
+                return;
+            }
+            *a = match (op, a.is_empty()) {
+                (Op::Union, true) => b.clone(),
+                (Op::Union, false) => geom::union(a, b),
+                (Op::Difference, true) => Vec::new(),
+                (Op::Difference, false) => geom::difference(a, b),
+            };
+        });
+}
+
+/// Process settings an object, a height range or a modifier may change
+/// here: the ones that only shape how its own walls and fill print. The
+/// rest (layer height, supports, temperatures…) belong to the whole plate.
+pub const REGION_KEYS: &[&str] = &[
+    "wall_loops",
+    "top_shell_layers",
+    "bottom_shell_layers",
+    "top_shell_thickness",
+    "bottom_shell_thickness",
+    "sparse_infill_density",
+    "sparse_infill_pattern",
+    "infill_direction",
+    "solid_infill_direction",
+    "top_surface_pattern",
+    "bottom_surface_pattern",
+    "internal_solid_infill_pattern",
+    "infill_wall_overlap",
+    "infill_anchor",
+    "infill_anchor_max",
+    "minimum_sparse_infill_area",
+    "bridge_angle",
+    "bridge_density",
+    "bridge_flow",
+    "internal_bridge_angle",
+    "internal_bridge_density",
+    "internal_bridge_flow",
+    "top_solid_infill_flow_ratio",
+    "bottom_solid_infill_flow_ratio",
+    "print_flow_ratio",
+    "outer_wall_speed",
+    "inner_wall_speed",
+    "sparse_infill_speed",
+    "internal_solid_infill_speed",
+    "top_surface_speed",
+    "gap_infill_speed",
+    "bridge_speed",
+    "internal_bridge_speed",
+    "enable_overhang_speed",
+    "overhang_1_4_speed",
+    "overhang_2_4_speed",
+    "overhang_3_4_speed",
+    "overhang_4_4_speed",
+    "outer_wall_acceleration",
+    "inner_wall_acceleration",
+    "sparse_infill_acceleration",
+    "internal_solid_infill_acceleration",
+    "top_surface_acceleration",
+    "bridge_acceleration",
+    "ironing_type",
+    "ironing_flow",
+    "ironing_spacing",
+    "ironing_speed",
+    "ironing_angle",
+    "ironing_inset",
+    "fuzzy_skin",
+    "fuzzy_skin_thickness",
+    "fuzzy_skin_point_distance",
+    "fuzzy_skin_first_layer",
+    "seam_position",
+    "wall_direction",
+    "wall_sequence",
+    "is_infill_first",
+    "gap_fill_target",
+    "line_width",
+    "outer_wall_line_width",
+    "inner_wall_line_width",
+    "sparse_infill_line_width",
+    "internal_solid_infill_line_width",
+    "top_surface_line_width",
+    "only_one_wall_first_layer",
+    "xy_contour_compensation",
+    "xy_hole_compensation",
+    "min_bead_width",
+    "min_feature_size",
+];
+
+fn same(a: &Value, b: &Value) -> bool {
+    let text = |v: &Value| match v {
+        Value::String(s) => s.trim().to_string(),
+        Value::Array(items) if items.len() == 1 => items[0]
+            .as_str()
+            .map_or_else(|| items[0].to_string(), |s| s.trim().to_string()),
+        other => other.to_string(),
+    };
+    let (x, y) = (text(a), text(b));
+    match (
+        x.trim_end_matches('%').parse::<f64>(),
+        y.trim_end_matches('%').parse::<f64>(),
+    ) {
+        (Ok(p), Ok(q)) => (p - q).abs() < 1e-9 && x.ends_with('%') == y.ends_with('%'),
+        _ => x == y,
+    }
+}
+
+/// `over` without the values the plate's process already has; an error
+/// names the first one this engine cannot follow per object.
+fn changes(
+    process: &Map<String, Value>,
+    over: &Map<String, Value>,
+) -> Result<Map<String, Value>, String> {
+    let mut out = Map::new();
+    for (k, v) in over {
+        if process.get(k).is_some_and(|p| same(p, v)) {
+            continue;
+        }
+        if !REGION_KEYS.contains(&k.as_str()) {
+            return Err(k.clone());
+        }
+        out.insert(k.clone(), v.clone());
+    }
+    Ok(out)
+}
+
+/// Settings with `over` on top of the plate's, with the object's filament.
+fn config_with(job: &SliceJob, filament: u8, over: &Map<String, Value>) -> Result<Config, String> {
+    let mut one = job.clone();
+    one.objects.clear();
+    let slot = usize::from(filament.saturating_sub(1)).min(job.filaments.len() - 1);
+    one.filaments = vec![job.filaments[slot].clone()];
+    for (k, v) in over {
+        one.process.insert(k.clone(), v.clone());
+    }
+    if let Some(setting) = config::not_followed(&one) {
+        return Err(setting);
+    }
+    let cfg = Config::from_job(&one);
+    let patterns = [
+        cfg.sparse_pattern,
+        cfg.top_pattern,
+        cfg.bottom_pattern,
+        cfg.solid_pattern,
+    ];
+    if patterns.contains(&config::Pattern::Unsupported) {
+        return Err("an infill pattern this engine does not draw yet".into());
+    }
+    Ok(cfg)
+}
+
+/// Where each object takes its settings from.
+struct Plan {
+    /// Region of the whole object (0: the plate's settings).
+    base: u16,
+    /// (from z, to z, region) bands.
+    ranges: Vec<(f64, f64, u16)>,
+    /// (index into the object's volumes, region) of each modifier.
+    modifiers: Vec<(usize, u16)>,
+}
+
+impl Plan {
+    fn plain(&self) -> bool {
+        self.base == 0 && self.ranges.is_empty() && self.modifiers.is_empty()
+    }
+}
+
+/// Settings of every region; index 0 is the plate's and stays unused.
+pub struct RegionConfigs {
+    pub cfgs: Vec<Config>,
+}
+
+/// Walls and fill areas of every layer with each object's own settings.
+/// Islands of objects with settings of their own carry their region.
+pub fn build(
+    cfg: &Config,
+    job: &SliceJob,
+    layers: &[Layer],
+    cut: &Cut,
+    merged: &[Shapes],
+) -> Result<(Vec<LayerRegions>, RegionConfigs), String> {
+    let mut cfgs: Vec<Config> = vec![cfg.clone()];
+    let mut keys: Vec<(u8, Map<String, Value>)> = vec![(0, Map::new())];
+    let mut region = |filament: u8, over: Map<String, Value>| -> Result<u16, String> {
+        if over.is_empty() {
+            return Ok(0);
+        }
+        if let Some(i) = keys.iter().position(|(f, m)| *f == filament && *m == over) {
+            return Ok(i as u16);
+        }
+        cfgs.push(config_with(job, filament, &over)?);
+        keys.push((filament, over));
+        Ok((keys.len() - 1) as u16)
+    };
+    let mut plans = Vec::with_capacity(job.objects.len());
+    for o in &job.objects {
+        plans.push(plan_object(job, o, &mut region).map_err(|k| format!("{}: {k}", o.name))?);
+    }
+
+    let n = layers.len();
+    let plain: Vec<usize> = (0..plans.len()).filter(|&i| plans[i].plain()).collect();
+    let mut out: Vec<LayerRegions> = if plain.len() == plans.len() {
+        let mut r = regions::build(cfg, layers, merged);
+        if plans.len() > 1 {
+            assign_objects(&mut r, &cut.per_object, &plain);
+        }
+        r
+    } else if plain.is_empty() {
+        vec![LayerRegions::default(); n]
+    } else {
+        let mut slices: Vec<Shapes> = vec![Vec::new(); n];
+        for &i in &plain {
+            merge(&mut slices, &cut.per_object[i], Op::Union);
+        }
+        let mut r = regions::build(cfg, layers, &slices);
+        let subset: Vec<Vec<Shapes>> = plain.iter().map(|&i| cut.per_object[i].clone()).collect();
+        assign_objects(&mut r, &subset, &plain);
+        r
+    };
+
+    for (i, plan) in plans.iter().enumerate() {
+        if plan.plain() {
+            continue;
+        }
+        let shape = &cut.per_object[i];
+        let mut wanted: Vec<u16> = vec![plan.base];
+        wanted.extend(plan.ranges.iter().map(|r| r.2));
+        wanted.extend(plan.modifiers.iter().map(|m| m.1));
+        wanted.sort_unstable();
+        wanted.dedup();
+        let built: Vec<(u16, Vec<LayerRegions>)> = wanted
+            .par_iter()
+            .map(|&id| (id, regions::build(&cfgs[usize::from(id)], layers, shape)))
+            .collect();
+        let of = |id: u16| &built.iter().find(|(k, _)| *k == id).expect("built").1;
+        let zones: Vec<(u16, Vec<Shapes>)> = plan
+            .modifiers
+            .iter()
+            .map(|&(v, id)| {
+                let tol = geom::to_units(cfg.resolution).max(1);
+                (
+                    id,
+                    slicer::slice_mesh(&job.objects[i].extras.volumes[v].mesh, layers, tol),
+                )
+            })
+            .collect();
+        let layered: Vec<Vec<Island>> = (0..n)
+            .into_par_iter()
+            .map(|l| {
+                let z = layers[l].slice_z;
+                let active = plan
+                    .ranges
+                    .iter()
+                    .find(|r| z >= r.0 && z < r.1)
+                    .map_or(plan.base, |r| r.2);
+                let mut islands: Vec<Island> = of(active)[l]
+                    .islands
+                    .iter()
+                    .cloned()
+                    .map(|mut isl| {
+                        isl.object = i;
+                        isl.region = active;
+                        isl
+                    })
+                    .collect();
+                for (id, zone) in &zones {
+                    let zone = &zone[l];
+                    if zone.is_empty() || islands.is_empty() {
+                        continue;
+                    }
+                    let fill: Shapes = islands.iter().flat_map(|s| s.fill_area.clone()).collect();
+                    let inside = geom::intersect(&geom::union_all(&fill), zone);
+                    if inside.is_empty() {
+                        continue;
+                    }
+                    for isl in &mut islands {
+                        carve(isl, &inside);
+                    }
+                    for m in &of(*id)[l].islands {
+                        let part = clip(m, &inside, i, *id);
+                        if !part.fill_area.is_empty() {
+                            islands.push(part);
+                        }
+                    }
+                }
+                islands
+            })
+            .collect();
+        for (layer, islands) in out.iter_mut().zip(layered) {
+            layer.islands.extend(islands);
+        }
+    }
+    Ok((out, RegionConfigs { cfgs }))
+}
+
+fn plan_object(
+    job: &SliceJob,
+    o: &PlacedObject,
+    region: &mut impl FnMut(u8, Map<String, Value>) -> Result<u16, String>,
+) -> Result<Plan, String> {
+    let own = changes(&job.process, &o.extras.settings)?;
+    let base = region(o.filament, own.clone())?;
+    let with = |extra: &Map<String, Value>| -> Result<Map<String, Value>, String> {
+        let mut m = own.clone();
+        for (k, v) in changes(&job.process, extra)? {
+            m.insert(k, v);
+        }
+        // A value back to the plate's is no change at all.
+        m.retain(|k, v| !job.process.get(k).is_some_and(|p| same(p, v)));
+        Ok(m)
+    };
+    let mut ranges = Vec::new();
+    for r in &o.extras.ranges {
+        if r.to_z > r.from_z {
+            ranges.push((r.from_z, r.to_z, region(o.filament, with(&r.settings)?)?));
+        }
+    }
+    let mut modifiers = Vec::new();
+    for (k, v) in o.extras.volumes.iter().enumerate() {
+        if v.kind == VolumeKind::Modifier {
+            let id = region(o.filament, with(&v.settings)?)?;
+            if id != base {
+                modifiers.push((k, id));
+            }
+        }
+    }
+    Ok(Plan {
+        base,
+        ranges,
+        modifiers,
+    })
+}
+
+/// Takes `zone` out of an island's fill areas (a modifier fills it).
+fn carve(isl: &mut Island, zone: &Shapes) {
+    for s in [
+        &mut isl.sparse,
+        &mut isl.solid,
+        &mut isl.top,
+        &mut isl.bottom,
+        &mut isl.bridge,
+        &mut isl.internal_bridge,
+    ] {
+        if !s.is_empty() {
+            *s = geom::difference(s, zone);
+        }
+    }
+}
+
+/// The fill of a modifier's island inside `zone`, as an island of its own
+/// with no walls.
+fn clip(isl: &Island, zone: &Shapes, object: usize, region: u16) -> Island {
+    let cut = |s: &Shapes| {
+        if s.is_empty() {
+            Vec::new()
+        } else {
+            geom::intersect(s, zone)
+        }
+    };
+    Island {
+        fill_area: cut(&isl.fill_area),
+        sparse: cut(&isl.sparse),
+        solid: cut(&isl.solid),
+        top: cut(&isl.top),
+        bottom: cut(&isl.bottom),
+        bridge: cut(&isl.bridge),
+        internal_bridge: cut(&isl.internal_bridge),
+        object,
+        region,
+        ..Default::default()
+    }
+}
+
+/// Tells each island which object it came from, for exclude-object labels.
+/// `shapes[k]` is the outline of object `ids[k]`.
+pub fn assign_objects(regions: &mut [LayerRegions], shapes: &[Vec<Shapes>], ids: &[usize]) {
+    regions.par_iter_mut().enumerate().for_each(|(i, layer)| {
+        let indexes: Vec<crate::overhang::ShapeIndex> = shapes
+            .iter()
+            .map(|o| crate::overhang::ShapeIndex::new(&o[i]))
+            .collect();
+        for island in &mut layer.islands {
+            let probe = island
+                .walls
+                .first()
+                .and_then(|w| w.first())
+                .and_then(|s| s.first())
+                .and_then(|c| c.first())
+                .copied();
+            if let Some(p) = probe {
+                let k = indexes.iter().position(|ix| ix.contains(p)).unwrap_or(0);
+                island.object = ids.get(k).copied().unwrap_or(k);
+            }
+        }
+    });
+}
