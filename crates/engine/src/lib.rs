@@ -210,7 +210,8 @@ impl BrixellEngine {
             starts.push(gcode::Start {
                 x: at.0,
                 y: at.1,
-                retracted: i > 0 && ends_retracted,
+                // A vase layer ends mid-spiral, not retracted.
+                retracted: i > 0 && ends_retracted && !gcode::spirals(&cfg, i - 1),
                 tool,
             });
             at = gcode::end_point(&cfg, lp, at);
@@ -874,6 +875,7 @@ mod tests {
             ("sparse_infill_pattern", "concentric"),
             ("top_surface_pattern", "concentric"),
             ("bottom_surface_pattern", "alignedrectilinear"),
+            ("fuzzy_skin", "allwalls"),
         ] {
             let mut j = one_cube(dir.path());
             j.process.insert(key.into(), Value::String(value.into()));
@@ -891,6 +893,32 @@ mod tests {
             let r = BrixellEngine.slice_to_string(&j, &CancelToken::default());
             assert!(matches!(r, Err(SliceError::Engine(_))), "{key}={value}");
         }
+    }
+
+    #[test]
+    fn vase_mode_climbs_without_retracting() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.process
+            .insert("spiral_mode".into(), Value::String("1".into()));
+        let (text, _) = BrixellEngine
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap();
+        let layers: Vec<&str> = text.split(";LAYER_CHANGE").skip(1).collect();
+        let upper = &layers[layers.len() / 2];
+        // The wall prints while Z rises, and nothing inside it.
+        assert!(
+            upper
+                .lines()
+                .any(|l| l.starts_with("G1 X") && l.contains(" Z") && l.contains(" E"))
+        );
+        assert!(!upper.contains("Sparse infill"));
+        assert!(!upper.contains("Inner wall"));
+        assert!(
+            !upper.lines().any(|l| l.starts_with("G1 E-")),
+            "no retraction mid-vase"
+        );
+        assert!(!text.contains(";TYPE:Top surface"));
     }
 
     #[test]

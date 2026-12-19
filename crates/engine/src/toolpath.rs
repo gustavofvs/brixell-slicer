@@ -3,7 +3,7 @@
 //! infill.
 
 use crate::anchor;
-use crate::config::{Config, IronWhere, Pattern, Seam};
+use crate::config::{Config, Fuzzy, FuzzyWhere, IronWhere, Pattern, Seam};
 use crate::curves;
 use crate::gapfill;
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
@@ -189,6 +189,53 @@ fn object_centers(regions: &[LayerRegions], objects: usize) -> Vec<Point> {
         .collect()
 }
 
+/// Fuzzy skin on a closed loop: new points every half to one
+/// `point_distance` along it, each pushed sideways at random within
+/// ±thickness/2. The same seed gives the same skin, so slicing again
+/// changes nothing. The loop stays closed at its seam.
+fn fuzz(points: &[Point], f: Fuzzy, seed: u64) -> Vec<Point> {
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut rand = move || {
+        // xorshift64*: plenty for a surface texture.
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        (state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let step = f.point_distance * geom::SCALE;
+    let half = f.thickness * geom::SCALE / 2.0;
+    let mut out = vec![points[0]];
+    let mut next = step * (0.5 + 0.5 * rand());
+    let mut walked = 0.0;
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (dx, dy) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
+        let len = dx.hypot(dy);
+        if len <= 0.0 {
+            continue;
+        }
+        let (nx, ny) = (-dy / len, dx / len);
+        while next < walked + len {
+            let t = (next - walked) / len;
+            let off = half * (2.0 * rand() - 1.0);
+            out.push(Point::new(
+                (f64::from(a.x) + dx * t + nx * off).round() as i32,
+                (f64::from(a.y) + dy * t + ny * off).round() as i32,
+            ));
+            next += step * (0.5 + 0.5 * rand());
+        }
+        walked += len;
+    }
+    // Close back onto the seam without a sliver.
+    if out.len() > 2
+        && geom::dist2(*out.last().expect("points"), points[0]) < (step * step / 16.0) as i64
+    {
+        out.pop();
+    }
+    out.push(points[0]);
+    out
+}
+
 /// Where an infill fill gets its lines from.
 enum Source<'a> {
     /// Straight sets: (angle, pitch, shift of the rows), mm and degrees.
@@ -326,7 +373,10 @@ fn island_paths(
         } else {
             (Role::InnerWall, w.inner)
         };
-        for contour in island.walls[k].iter().flatten() {
+        for (hole, contour) in island.walls[k]
+            .iter()
+            .flat_map(|shape| shape.iter().enumerate().map(|(i, c)| (i > 0, c)))
+        {
             if contour.len() < 3 {
                 continue;
             }
@@ -349,6 +399,17 @@ fn island_paths(
             if let Some(ccw) = cfg.wall_ccw {
                 if (geom::signed_area2(&points) > 0) != ccw {
                     points.reverse();
+                }
+            }
+            if let Some(f) = cfg.fuzzy.filter(|f| index > 0 || f.first_layer) {
+                let rough = match f.walls {
+                    FuzzyWhere::Outside => k == 0 && !hole,
+                    FuzzyWhere::Outer => k == 0,
+                    FuzzyWhere::All => true,
+                };
+                if rough {
+                    let seed = (index as u64) << 20 ^ (k as u64) << 10 ^ points.len() as u64;
+                    points = fuzz(&points, f, seed);
                 }
             }
             let runs = match below {

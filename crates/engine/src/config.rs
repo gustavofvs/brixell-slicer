@@ -60,6 +60,28 @@ impl Pattern {
     }
 }
 
+/// Which walls the fuzzy skin roughens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FuzzyWhere {
+    /// Outer walls of the part, not around holes.
+    Outside,
+    /// Every outer wall, holes too.
+    Outer,
+    /// All walls.
+    All,
+}
+
+/// Fuzzy skin: wall points jittered sideways at random.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fuzzy {
+    pub walls: FuzzyWhere,
+    /// Total sideways range, mm.
+    pub thickness: f64,
+    /// Mean distance between jittered points, mm.
+    pub point_distance: f64,
+    pub first_layer: bool,
+}
+
 /// Where thin gaps get a filling line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GapFill {
@@ -221,6 +243,10 @@ pub struct Config {
     pub wall_ccw: Option<bool>,
     /// The first layer gets a single wall.
     pub one_wall_first_layer: bool,
+    /// Rough outer surface, when on.
+    pub fuzzy: Option<Fuzzy>,
+    /// Vase mode: the single wall spirals up above the bottom layers.
+    pub spiral: bool,
     pub resolution: f64,
     pub outer_wall_first: bool,
     pub seam: Seam,
@@ -455,8 +481,10 @@ fn filament_override(f: Option<&Map<String, Value>>, key: &str) -> Option<f64> {
 /// nothing. A job that sets one of them otherwise is refused, so the app
 /// slices it with Orca instead of quietly printing something else.
 const NOT_YET: &[(&str, &str)] = &[
-    ("spiral_mode", "0"),
-    ("fuzzy_skin", "none"),
+    ("spiral_mode_smooth", "0"),
+    ("spiral_starting_flow_ratio", "0"),
+    ("spiral_finishing_flow_ratio", "0"),
+    ("fuzzy_skin_noise_type", "classic"),
     ("raft_layers", "0"),
     ("print_sequence", "by layer"),
     ("hole_to_polyhole", "0"),
@@ -568,7 +596,7 @@ impl Config {
         let first_layer_speed = l.num("initial_layer_speed", 30.0);
         let travel_speed = l.num("travel_speed", 200.0);
 
-        Self {
+        let mut c = Self {
             default_accel,
             layer_height,
             first_layer_height,
@@ -612,6 +640,20 @@ impl Config {
                 _ => None,
             },
             one_wall_first_layer: l.flag("only_one_wall_first_layer", false),
+            fuzzy: {
+                let walls = match l.str("fuzzy_skin") {
+                    Some("external") => Some(FuzzyWhere::Outside),
+                    Some("all") => Some(FuzzyWhere::Outer),
+                    Some("allwalls") => Some(FuzzyWhere::All),
+                    _ => None,
+                };
+                walls.map(|walls| Fuzzy {
+                    walls,
+                    thickness: l.num("fuzzy_skin_thickness", 0.3).max(0.0),
+                    point_distance: l.num("fuzzy_skin_point_distance", 0.8).max(0.05),
+                    first_layer: l.flag("fuzzy_skin_first_layer", false),
+                })
+            },
             resolution: l.num("resolution", 0.012).max(0.001),
             seam: match l.str("seam_position").unwrap_or("aligned") {
                 "back" => Seam::Back,
@@ -863,7 +905,18 @@ impl Config {
             thumbnails: l.str("thumbnails").unwrap_or("").to_owned(),
             flush_volumes: l.list("flush_volumes_matrix"),
             flush_multiplier: l.num("flush_multiplier", 1.0).max(0.0),
+            spiral: l.flag("spiral_mode", false),
+        };
+        if c.spiral {
+            // Vase mode: one wall, open top, nothing inside; above the
+            // bottom layers the wall climbs as one spiral.
+            c.wall_loops = 1;
+            c.top_layers = 0;
+            c.density = 0.0;
+            c.support = None;
+            c.ironing = None;
         }
+        c
     }
 
     /// Distance between the centres of two touching lines: a printed line is a

@@ -199,6 +199,21 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
         })
         .collect();
     classify(cfg, slices, &mut regions);
+    if cfg.top_layers == 0 || cfg.bottom_layers == 0 {
+        // No skin of that kind: the surface is filled like the inside.
+        for island in regions.iter_mut().flat_map(|r| r.islands.iter_mut()) {
+            let mut moved = Vec::new();
+            if cfg.top_layers == 0 {
+                moved.append(&mut island.top);
+            }
+            if cfg.bottom_layers == 0 {
+                moved.append(&mut island.bottom);
+            }
+            if !moved.is_empty() {
+                island.sparse = geom::union(&island.sparse, &moved);
+            }
+        }
+    }
     shells(cfg, &mut regions);
     internal_bridges(cfg, &mut regions);
     regions
