@@ -214,6 +214,13 @@ export interface LayerPaths {
   seconds: Float32Array;
   /** Seconds of the layer spent travelling, retracting and changing Z. */
   travelSeconds: number;
+  /** Per segment, for the preview colors: mm/s, mm, mm, %, °C, mm³/s. */
+  speeds: Float32Array;
+  widths: Float32Array;
+  heights: Float32Array;
+  fans: Float32Array;
+  temps: Float32Array;
+  flows: Float32Array;
 }
 
 export interface ModelOrigin {

@@ -5,10 +5,11 @@ import { Hint } from "@/components/ui/tooltip";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n/pt-BR";
 import { formatDuration, formatGrams, formatMoney, formatNumber, formatSpan } from "@/lib/format";
 import { api } from "../api";
+import { GRADIENT_MODES, GRADIENT_UNITS, isGradient, RAMP_CSS, valueRange, type ColorBy } from "../colorModes";
 import { useSlicer } from "../SlicerContext";
 import { hasPause, pauseLayer, togglePause } from "../pauses";
 import { printTimes } from "../timing";
@@ -21,14 +22,31 @@ interface Props {
   onUpTo: (layer: number) => void;
   moves: number | null;
   onMoves: (moves: number | null) => void;
-  colorBy: "feature" | "filament";
-  onColorBy: (by: "feature" | "filament") => void;
+  colorBy: ColorBy;
+  onColorBy: (by: ColorBy) => void;
   hidden: ReadonlySet<string>;
   onToggle: (key: string) => void;
   result: SliceResult;
   /** Heights (mm) where the print stops for a filament swap or an insert. */
   pauses: number[];
   onPauses: (pauses: number[]) => void;
+}
+
+/** Color ramp with its lowest, middle and highest value, for the value color modes. */
+function RampLegend({ mode, layers }: { mode: Exclude<ColorBy, "feature" | "filament">; layers: LayerPaths[] }) {
+  const [lo, hi] = useMemo(() => valueRange(mode, layers), [mode, layers]);
+  const { unit, digits } = GRADIENT_UNITS[mode];
+  const label = (v: number) => `${formatNumber(v, digits)} ${unit}`;
+  return (
+    <figure className="flex flex-col gap-1.5 px-3 py-3" aria-label={t.preview.rampLabel(t.preview.byValue[mode], label(lo), label(hi))}>
+      <div aria-hidden="true" className="h-2.5 rounded-full" style={{ background: RAMP_CSS }} />
+      <figcaption className="flex justify-between text-2xs text-muted-foreground tabular-nums">
+        <span>{label(lo)}</span>
+        <span>{label((lo + hi) / 2)}</span>
+        <span>{label(hi)}</span>
+      </figcaption>
+    </figure>
+  );
 }
 
 /** Legend with the totals (top right) and the layer slider (right edge), as in Anycubic Slicer Next. */
@@ -77,19 +95,24 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
             <span className="text-xs text-muted-foreground">{t.preview.colorBy}</span>
-            <Tabs value={colorBy} onValueChange={(v) => onColorBy(v as "feature" | "filament")}>
-              <TabsList aria-label={t.preview.colorBy} className="h-7">
-                <TabsTrigger value="feature" className="h-6 px-2 text-xs">
-                  {t.preview.byFeature}
-                </TabsTrigger>
-                <TabsTrigger value="filament" className="h-6 px-2 text-xs">
-                  {t.preview.byFilament}
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <Select value={colorBy} onValueChange={(v) => onColorBy(v as ColorBy)}>
+              <SelectTrigger aria-label={t.preview.colorBy} className="h-7 w-40 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="feature">{t.preview.byFeature}</SelectItem>
+                <SelectItem value="filament">{t.preview.byFilament}</SelectItem>
+                {GRADIENT_MODES.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {t.preview.byValue[m]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <ScrollArea className="flex-1">
-            <ul className="flex flex-col px-1.5 py-1.5 text-sm" aria-label={t.preview.legendHint}>
+            {isGradient(colorBy) && <RampLegend mode={colorBy} layers={layers} />}
+            <ul hidden={isGradient(colorBy)} className="flex flex-col px-1.5 py-1.5 text-sm" aria-label={t.preview.legendHint}>
               {colorBy === "feature"
                 ? FEATURES.map((f, i) =>
                     present.has(i) && f !== "travel" ? (

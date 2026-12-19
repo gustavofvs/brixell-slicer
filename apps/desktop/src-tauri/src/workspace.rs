@@ -1025,6 +1025,26 @@ pub fn pack_toolpaths(layers: &[LayerPaths]) -> Vec<u8> {
         for s in &l.seconds {
             out.extend_from_slice(&s.to_le_bytes());
         }
+        // Preview colors: speed, width, height, fan, temperature and flow of
+        // each segment, as u16 (0.1 mm/s, µm, µm, 0.01 %, 0.1 °C, 0.01 mm³/s).
+        let n = l.features.len();
+        let quantized: [(&[f32], f32); 6] = [
+            (&l.speeds, 10.0),
+            (&l.widths, 1000.0),
+            (&l.heights, 1000.0),
+            (&l.fans, 100.0),
+            (&l.temps, 10.0),
+            (&l.flows, 100.0),
+        ];
+        for (values, scale) in quantized {
+            for i in 0..n {
+                let v = values.get(i).copied().unwrap_or(0.0) * scale;
+                out.extend_from_slice(&(v.round().clamp(0.0, 65535.0) as u16).to_le_bytes());
+            }
+        }
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
     }
     out
 }
@@ -1208,17 +1228,24 @@ mod tests {
             lines: vec![42],
             seconds: vec![0.5],
             travel_seconds: 1.5,
+            speeds: vec![120.0],
+            widths: vec![0.42],
+            heights: vec![0.2],
+            fans: vec![100.0],
+            temps: vec![210.0],
+            flows: vec![12.5],
         }];
         let bytes = pack_toolpaths(&layers);
         assert_eq!(bytes.len() % 4, 0);
         assert_eq!(&bytes[..4], &1u32.to_le_bytes());
         assert_eq!(&bytes[12..16], &1.5f32.to_le_bytes());
-        assert_eq!(bytes.len(), 4 + 4 + 4 + 4 + 16 + 2 + 2 + 4 + 4);
-        assert_eq!(
-            &bytes[bytes.len() - 8..bytes.len() - 4],
-            &42u32.to_le_bytes()
-        );
-        assert_eq!(&bytes[bytes.len() - 4..], &0.5f32.to_le_bytes());
+        assert_eq!(bytes.len(), 4 + 4 + 4 + 4 + 16 + 2 + 2 + 4 + 4 + 12);
+        let colors = bytes.len() - 12;
+        assert_eq!(&bytes[colors - 8..colors - 4], &42u32.to_le_bytes());
+        assert_eq!(&bytes[colors - 4..colors], &0.5f32.to_le_bytes());
+        assert_eq!(&bytes[colors..colors + 2], &1200u16.to_le_bytes());
+        assert_eq!(&bytes[colors + 2..colors + 4], &420u16.to_le_bytes());
+        assert_eq!(&bytes[colors + 10..colors + 12], &1250u16.to_le_bytes());
     }
 
     #[test]

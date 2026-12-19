@@ -1,3 +1,4 @@
+import type { ColorBy } from "../colorModes";
 import { Environment, GizmoHelper, GizmoViewcube, Lightformer, OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
@@ -40,7 +41,7 @@ interface Props {
   measure: { points: MeasurePoint[]; onPoint: (p: MeasurePoint) => void } | null;
   /** Right click on a part: open its menu at that screen point. */
   onMenu: (id: number, x: number, y: number) => void;
-  preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: "feature" | "filament"; hidden: ReadonlySet<string> } | null;
+  preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: ColorBy; hidden: ReadonlySet<string> } | null;
   slicingSince: number | null;
   view: ViewRequest;
   /** View cube faces in the order +X, -X, +Y, -Y, +Z, -Z. */

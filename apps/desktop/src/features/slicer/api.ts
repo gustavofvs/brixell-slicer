@@ -99,7 +99,19 @@ export function decodeToolpaths(buffer: ArrayBuffer): LayerPaths[] {
     at += n * 4;
     const seconds = new Float32Array(buffer.slice(at, at + n * 4));
     at += n * 4;
-    layers.push({ z, segments, features, tools, lines, seconds, travelSeconds });
+    const scaled = (scale: number) => {
+      const raw = new Uint16Array(buffer.slice(at, at + n * 2));
+      at += n * 2;
+      return Float32Array.from(raw, (v) => v / scale);
+    };
+    const speeds = scaled(10);
+    const widths = scaled(1000);
+    const heights = scaled(1000);
+    const fans = scaled(100);
+    const temps = scaled(10);
+    const flows = scaled(100);
+    at = Math.ceil(at / 4) * 4;
+    layers.push({ z, segments, features, tools, lines, seconds, travelSeconds, speeds, widths, heights, fans, temps, flows });
   }
   return layers;
 }

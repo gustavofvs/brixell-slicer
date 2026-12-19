@@ -171,7 +171,23 @@ pub struct LayerPaths {
     pub seconds: Vec<f32>,
     /// Seconds of the layer spent travelling, retracting and changing Z.
     pub travel_seconds: f32,
+    /// Feed rate of each segment, mm/s.
+    pub speeds: Vec<f32>,
+    /// Line width of each segment, mm (Orca's `;WIDTH:`, or worked out from
+    /// the plastic pushed when the slicer did not say).
+    pub widths: Vec<f32>,
+    /// Layer height of each segment, mm (`;HEIGHT:`).
+    pub heights: Vec<f32>,
+    /// Part fan of each segment, 0–100 %.
+    pub fans: Vec<f32>,
+    /// Nozzle temperature of each segment, °C.
+    pub temps: Vec<f32>,
+    /// Plastic melted per second on each segment, mm³/s.
+    pub flows: Vec<f32>,
 }
+
+/// Cross-section of 1.75 mm filament, mm²: turns E (mm of filament) into mm³.
+const FILAMENT_AREA: f32 = std::f32::consts::PI * 0.875 * 0.875;
 
 /// Walks the moves and groups extrusions by layer. Travel moves are left
 /// out; they would only clutter the preview.
@@ -185,6 +201,13 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
     let mut pending_layer = false;
     // Feed rate in mm/s (G-code F is mm/min).
     let mut feed = 25f32;
+    let mut width: Option<f32> = None;
+    let mut height: Option<f32> = None;
+    // Without `;HEIGHT:`, a layer is as thick as the step from the one below.
+    let mut layer_step = 0.2f32;
+    let mut last_layer_z = 0f32;
+    let mut fan = 0f32;
+    let mut temp = 0f32;
 
     for (index, raw) in gcode.lines().enumerate() {
         let line = raw.trim();
@@ -194,7 +217,12 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 pending_layer = true;
             } else if let Some(v) = comment.strip_prefix("Z:") {
                 if pending_layer {
-                    let lz = v.trim().parse().unwrap_or(z);
+                    let lz: f32 = v.trim().parse().unwrap_or(z);
+                    if lz > last_layer_z {
+                        layer_step = lz - last_layer_z;
+                    }
+                    last_layer_z = lz;
+                    height = None;
                     layers.push(LayerPaths {
                         z: lz,
                         ..Default::default()
@@ -203,6 +231,10 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 }
             } else if let Some(t) = comment.strip_prefix("TYPE:") {
                 feature = Feature::from_type(t);
+            } else if let Some(v) = comment.strip_prefix("WIDTH:") {
+                width = v.trim().parse().ok();
+            } else if let Some(v) = comment.strip_prefix("HEIGHT:") {
+                height = v.trim().parse().ok();
             }
             continue;
         }
@@ -217,6 +249,27 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
             "G91" => absolute = false,
             "M82" => absolute_e = true,
             "M83" => absolute_e = false,
+            "M106" | "M107" => {
+                let mut speed = if cmd == "M107" { Some(0.0) } else { None };
+                let mut main_fan = true;
+                for w in words {
+                    if let Some(v) = w.strip_prefix('S') {
+                        speed = v.parse::<f32>().ok();
+                    } else if let Some(v) = w.strip_prefix('P') {
+                        main_fan = v == "0";
+                    }
+                }
+                if let (true, Some(v)) = (main_fan, speed) {
+                    fan = (v / 255.0 * 100.0).clamp(0.0, 100.0);
+                }
+            }
+            "M104" | "M109" => {
+                for w in words {
+                    if let Some(v) = w.strip_prefix('S').and_then(|v| v.parse::<f32>().ok()) {
+                        temp = v;
+                    }
+                }
+            }
             "G92" => {
                 for w in words {
                     if let Some(v) = w.strip_prefix('E') {
@@ -265,6 +318,16 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                         .lines
                         .push(u32::try_from(index + 1).unwrap_or(u32::MAX));
                     layer.seconds.push(secs);
+                    let volume = de * FILAMENT_AREA;
+                    let h = height.unwrap_or(layer_step);
+                    layer.speeds.push(feed);
+                    layer.heights.push(h);
+                    layer
+                        .widths
+                        .push(width.unwrap_or_else(|| volume / (xy * h).max(1e-6)));
+                    layer.fans.push(fan);
+                    layer.temps.push(temp);
+                    layer.flows.push(if secs > 0.0 { volume / secs } else { 0.0 });
                 } else if let Some(layer) = layers.last_mut() {
                     layer.travel_seconds += secs;
                 }
@@ -415,6 +478,23 @@ T0
         let second = &layers[1];
         assert_eq!(second.features, vec![Feature::PrimeTower as u8]);
         assert_eq!(second.tools, vec![1]);
+        // Speed, height, width and flow of each move for the preview colors.
+        assert_eq!(first.speeds, vec![50.0, 50.0, 50.0]);
+        assert_eq!(first.heights, vec![0.2, 0.2, 0.2]);
+        assert!((second.heights[0] - 0.2).abs() < 1e-5, "step from the layer below");
+        // 0.5 mm of 1.75 filament over 10 mm at 0.2 mm high: about 0.6 mm wide.
+        assert!((first.widths[0] - 0.601).abs() < 0.01, "{}", first.widths[0]);
+        assert!((first.flows[0] - 0.5 * FILAMENT_AREA / 0.2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn follows_fan_temperature_and_width_comments() {
+        let g = "M83\n;LAYER_CHANGE\n;Z:0.2\n;HEIGHT:0.2\nM104 S215\nM106 S255\n;WIDTH:0.45\nG1 X1 Y0 E0.1 F600\nM106 P2 S0\nM107\nG1 X2 Y0 E0.1\n";
+        let l = &toolpaths(g)[0];
+        assert_eq!(l.fans, vec![100.0, 0.0]);
+        assert_eq!(l.temps, vec![215.0, 215.0]);
+        assert_eq!(l.widths, vec![0.45, 0.45]);
+        assert_eq!(l.speeds, vec![10.0, 10.0]);
     }
 
     #[test]

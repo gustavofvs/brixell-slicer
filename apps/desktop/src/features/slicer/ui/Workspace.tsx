@@ -1,3 +1,4 @@
+import type { ColorBy } from "../colorModes";
 import { Box, Boxes, BoxSelect, Eraser, FileWarning, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
@@ -286,7 +287,7 @@ function usePreview(result: SliceResult | null) {
     setLayer(layer);
     setMoves(null);
   };
-  const [colorBy, setColorBy] = useState<"feature" | "filament">("feature");
+  const [colorBy, setColorBy] = useState<ColorBy>("feature");
   // Line types ("f3") and ACE slots ("t1") hidden in the preview.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>

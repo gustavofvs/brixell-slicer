@@ -10,6 +10,12 @@ const layer = (features: number[], seconds: number[], travelSeconds: number): La
   lines: new Uint32Array(features.length),
   seconds: new Float32Array(seconds),
   travelSeconds,
+  speeds: new Float32Array(features.length),
+  widths: new Float32Array(features.length),
+  heights: new Float32Array(features.length),
+  fans: new Float32Array(features.length),
+  temps: new Float32Array(features.length),
+  flows: new Float32Array(features.length),
 });
 
 describe("print time split", () => {
