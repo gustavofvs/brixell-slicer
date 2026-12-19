@@ -60,6 +60,28 @@ impl Pattern {
     }
 }
 
+/// Which walls the fuzzy skin roughens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FuzzyWhere {
+    /// Outer walls of the part, not around holes.
+    Outside,
+    /// Every outer wall, holes too.
+    Outer,
+    /// All walls.
+    All,
+}
+
+/// Fuzzy skin: wall points jittered sideways at random.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fuzzy {
+    pub walls: FuzzyWhere,
+    /// Total sideways range, mm.
+    pub thickness: f64,
+    /// Mean distance between jittered points, mm.
+    pub point_distance: f64,
+    pub first_layer: bool,
+}
+
 /// Where thin gaps get a filling line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GapFill {
@@ -221,6 +243,8 @@ pub struct Config {
     pub wall_ccw: Option<bool>,
     /// The first layer gets a single wall.
     pub one_wall_first_layer: bool,
+    /// Rough outer surface, when on.
+    pub fuzzy: Option<Fuzzy>,
     pub resolution: f64,
     pub outer_wall_first: bool,
     pub seam: Seam,
@@ -456,7 +480,7 @@ fn filament_override(f: Option<&Map<String, Value>>, key: &str) -> Option<f64> {
 /// slices it with Orca instead of quietly printing something else.
 const NOT_YET: &[(&str, &str)] = &[
     ("spiral_mode", "0"),
-    ("fuzzy_skin", "none"),
+    ("fuzzy_skin_noise_type", "classic"),
     ("raft_layers", "0"),
     ("print_sequence", "by layer"),
     ("hole_to_polyhole", "0"),
@@ -612,6 +636,20 @@ impl Config {
                 _ => None,
             },
             one_wall_first_layer: l.flag("only_one_wall_first_layer", false),
+            fuzzy: {
+                let walls = match l.str("fuzzy_skin") {
+                    Some("external") => Some(FuzzyWhere::Outside),
+                    Some("all") => Some(FuzzyWhere::Outer),
+                    Some("allwalls") => Some(FuzzyWhere::All),
+                    _ => None,
+                };
+                walls.map(|walls| Fuzzy {
+                    walls,
+                    thickness: l.num("fuzzy_skin_thickness", 0.3).max(0.0),
+                    point_distance: l.num("fuzzy_skin_point_distance", 0.8).max(0.05),
+                    first_layer: l.flag("fuzzy_skin_first_layer", false),
+                })
+            },
             resolution: l.num("resolution", 0.012).max(0.001),
             seam: match l.str("seam_position").unwrap_or("aligned") {
                 "back" => Seam::Back,

@@ -874,6 +874,7 @@ mod tests {
             ("sparse_infill_pattern", "concentric"),
             ("top_surface_pattern", "concentric"),
             ("bottom_surface_pattern", "alignedrectilinear"),
+            ("fuzzy_skin", "allwalls"),
         ] {
             let mut j = one_cube(dir.path());
             j.process.insert(key.into(), Value::String(value.into()));
