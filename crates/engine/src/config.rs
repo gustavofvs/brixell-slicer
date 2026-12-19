@@ -428,6 +428,83 @@ fn filament_override(f: Option<&Map<String, Value>>, key: &str) -> Option<f64> {
     number(f, key)
 }
 
+/// Settings the engine does not follow yet, with the value that changes
+/// nothing. A job that sets one of them otherwise is refused, so the app
+/// slices it with Orca instead of quietly printing something else.
+const NOT_YET: &[(&str, &str)] = &[
+    ("spiral_mode", "0"),
+    ("fuzzy_skin", "none"),
+    ("raft_layers", "0"),
+    ("print_sequence", "by layer"),
+    ("xy_contour_compensation", "0"),
+    ("xy_hole_compensation", "0"),
+    ("hole_to_polyhole", "0"),
+    ("make_overhang_printable", "0"),
+    ("interlocking_beam", "0"),
+    ("timelapse_type", "0"),
+    ("draft_shield", "disabled"),
+    ("alternate_extra_wall", "0"),
+    ("only_one_wall_top", "0"),
+    ("only_one_wall_first_layer", "0"),
+    ("is_infill_first", "0"),
+    ("wall_direction", "auto"),
+    ("precise_outer_wall", "0"),
+    ("slicing_mode", "regular"),
+    ("seam_slope_type", "none"),
+    ("staggered_inner_seams", "0"),
+    ("thick_bridges", "0"),
+    ("thick_internal_bridges", "0"),
+    ("bridge_angle", "0"),
+    ("internal_bridge_angle", "0"),
+    ("bridge_density", "100"),
+    ("internal_bridge_density", "100"),
+    ("top_solid_infill_flow_ratio", "1"),
+    ("bottom_solid_infill_flow_ratio", "1"),
+    ("detect_thin_wall", "0"),
+    ("overhang_reverse", "0"),
+    ("slowdown_for_curled_perimeters", "0"),
+    ("max_volumetric_extrusion_rate_slope", "0"),
+    ("small_area_infill_flow_compensation", "0"),
+    ("infill_combination", "0"),
+    ("enable_extra_bridge_layer", "disabled"),
+    ("wipe_on_loops", "0"),
+    ("wipe_before_external_loop", "0"),
+    ("slow_down_layers", "1"),
+    ("support_style", "default"),
+    ("support_base_pattern", "default"),
+    ("support_interface_pattern", "auto"),
+];
+
+/// The first setting of `job` the engine cannot follow yet, if any.
+pub fn not_followed(job: &SliceJob) -> Option<String> {
+    let l = Lookup {
+        process: &job.process,
+        machine: &job.machine,
+        filament: job.filaments.first(),
+    };
+    for &(key, neutral) in NOT_YET {
+        let Some(value) = l.str(key) else { continue };
+        let same = match (
+            value.trim().trim_end_matches('%').parse::<f64>(),
+            neutral.parse::<f64>(),
+        ) {
+            (Ok(a), Ok(b)) => (a - b).abs() < 1e-9,
+            _ => value.trim() == neutral,
+        };
+        if !same {
+            return Some(format!("{key} = {value}"));
+        }
+    }
+    let scripts = job.process.get("post_process").and_then(Value::as_array);
+    if scripts.is_some_and(|s| {
+        s.iter()
+            .any(|v| v.as_str().is_some_and(|t| !t.trim().is_empty()))
+    }) {
+        return Some("post_process".into());
+    }
+    None
+}
+
 impl Config {
     pub fn from_job(job: &SliceJob) -> Self {
         let filament = job.filaments.first();

@@ -126,6 +126,11 @@ impl BrixellEngine {
                 cfg.sparse_pattern_name
             )));
         }
+        if let Some(setting) = config::not_followed(job) {
+            return Err(SliceError::Engine(format!(
+                "this engine does not follow {setting} yet"
+            )));
+        }
         let skins = [
             ("top_surface_pattern", cfg.top_pattern),
             ("bottom_surface_pattern", cfg.bottom_pattern),
