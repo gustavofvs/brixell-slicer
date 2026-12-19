@@ -136,8 +136,8 @@ export function Viewport(props: Props) {
       {/* A soft studio made of light panels (no image to download): gives the parts plastic highlights. */}
       <Environment resolution={128} environmentIntensity={slicingSince === null ? 0.75 : 0.2}>
         <Lightformer form="rect" intensity={2.4} color="#ffffff" position={[0, 0, 6]} scale={[10, 10, 1]} />
-        <Lightformer form="rect" intensity={1.2} color="#dfe8ff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
-        <Lightformer form="rect" intensity={1} color="#fff3e0" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
+        <Lightformer form="rect" intensity={1.2} color="#ffffff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
+        <Lightformer form="rect" intensity={1} color="#ffffff" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
         <Lightformer form="ring" intensity={0.8} color="#ffffff" position={[0, -6, 3]} rotation-x={Math.PI / 2} scale={3} />
       </Environment>
       <directionalLight

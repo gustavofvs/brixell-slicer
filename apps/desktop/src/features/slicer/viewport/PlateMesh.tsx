@@ -258,11 +258,11 @@ export function PlateMesh({
               roughness={0.72}
               metalness={0}
               envMapIntensity={0.45}
-              // Selection and hover light the part itself, as Orca does. An outline
-              // shell (drei Outlines) poked through thin walls and holes and drew
-              // streaks over the whole part.
-              emissive={selected || hovered ? accent : base}
-              emissiveIntensity={selected ? 0.32 : hovered ? 0.14 : 0.03}
+              // Selection and hover brighten the part in its own color, as Orca does: the
+              // slot color never changes hue (a blue glow turned orange into pink).
+              // An outline shell (drei Outlines) poked through thin walls, so none.
+              emissive={base}
+              emissiveIntensity={selected ? 0.22 : hovered ? 0.12 : 0}
               // Left out of the print: still on the plate, but see-through.
               transparent={object.printable === false}
               opacity={object.printable === false ? 0.35 : 1}
