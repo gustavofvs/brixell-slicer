@@ -7,7 +7,7 @@
 
 use crate::config::{self, Config};
 use crate::geom::{self, Shapes};
-use crate::paint::{self, SeamHints};
+use crate::paint::{self, ColorLayers, SeamHints};
 use crate::regions::{self, Island, LayerRegions};
 use crate::slicer::{self, Layer};
 use crate::support::Masks;
@@ -23,7 +23,7 @@ pub struct Cut {
     /// Painted seam spots per layer, per object (empty when none).
     pub seams: Vec<Vec<SeamHints>>,
     /// Painted colours per object: per layer, (slot from 1, area) pairs.
-    pub colors: Vec<Option<Vec<Vec<(u8, Shapes)>>>>,
+    pub colors: Vec<Option<ColorLayers>>,
 }
 
 /// Slices the objects with their parts, negative parts and support volumes.

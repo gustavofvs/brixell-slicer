@@ -14,6 +14,9 @@ use brixell_core::engine::Paint;
 use brixell_mesh::{Mesh, Vec3};
 use rayon::prelude::*;
 
+/// A part split by painted colour: per layer, (slot from 1, area) pairs.
+pub type ColorLayers = Vec<Vec<(u8, Shapes)>>;
+
 /// Seam paint on one layer: points the seam goes to and points it avoids.
 #[derive(Debug, Clone, Default)]
 pub struct SeamHints {
@@ -138,7 +141,7 @@ pub fn split_colors(
     default: u8,
     layers: &[Layer],
     shape: &[Shapes],
-) -> Vec<Vec<(u8, Shapes)>> {
+) -> ColorLayers {
     let size = mesh.bounds().map_or(10.0, |b| {
         let s = b.size();
         f64::from(s.x.max(s.y))
