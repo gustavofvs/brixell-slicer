@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
 import { clearSchedule, launchDecision, scheduledVersion, scheduleForNextLaunch } from "./launchUpdate";
+import { releaseSummary } from "./releaseNotes";
 
 type View = { kind: "hidden" } | { kind: "ask"; update: Update } | { kind: "installing"; update: Update; percent: number | null };
 
@@ -60,6 +61,7 @@ export function UpdatePrompt({ enabled = import.meta.env.PROD }: { enabled?: boo
   const update = view.kind === "hidden" ? null : view.update;
   const installing = view.kind === "installing";
   const percent = view.kind === "installing" ? view.percent : null;
+  const notes = releaseSummary(update?.body);
 
   return (
     <Dialog open={update !== null} onOpenChange={(open) => !open && !installing && setView({ kind: "hidden" })}>
@@ -81,10 +83,10 @@ export function UpdatePrompt({ enabled = import.meta.env.PROD }: { enabled?: boo
             </div>
           </div>
 
-          {!installing && update.body?.trim() && (
+          {!installing && notes && (
             <section aria-label={T.notes} className="mt-4 max-h-48 overflow-y-auto rounded-xl border border-border bg-muted/40 p-3 text-sm whitespace-pre-line">
               <h3 className="mb-1 text-xs font-medium text-muted-foreground">{T.notes}</h3>
-              {update.body.trim()}
+              {notes}
             </section>
           )}
 

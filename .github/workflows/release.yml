@@ -13,10 +13,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Nova versão, ex.: 0.2.0"
+        description: "New version, e.g. 0.2.0"
         required: true
       notes:
-        description: "O que mudou (aparece no aviso de atualização). Vazio = lista dos commits."
+        description: "Release notes. Leave empty to use docs/releases/v<version>.md (the default), or the commit list if that file is missing."
         required: false
 
 concurrency:
@@ -95,10 +95,19 @@ jobs:
           NOTES: ${{ github.event.inputs.notes }}
         run: |
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # Full notes live in docs/releases/<tag>.md (skill brixell-release).
+          # A test build v1.2.3-test.N uses the notes of v1.2.3 when they exist.
+          file="docs/releases/${TAG%%-test.*}.md"
+          if [ -z "$NOTES" ] && [ -f "$file" ]; then
+            # Drop the template's HTML comments, keep the <!-- more --> marker for the app.
+            NOTES=$(grep -v -E '^<!-- (Release notes|Everything above)' "$file")
+          fi
           if [ -z "$NOTES" ]; then
+            echo "::warning::No $file: the release notes fall back to the commit list."
             previous=$(git describe --tags --abbrev=0 --exclude '*-test.*' "$TAG^" 2>/dev/null || true)
             NOTES=$(git log --no-merges --format='- %s' ${previous:+$previous..}"$TAG" | grep -E '^- (feat|fix|perf)' | head -40 || true)
           fi
+          if grep -q 'docs/install.md' <<<"$NOTES"; then echo "has_install=true" >> "$GITHUB_OUTPUT"; fi
           { echo "notes<<BRIXELL_EOF"; echo "$NOTES"; echo "BRIXELL_EOF"; } >> "$GITHUB_OUTPUT"
 
       - name: Check the tag matches the app version
@@ -154,13 +163,13 @@ jobs:
           tauriScript: pnpm tauri
           args: ${{ matrix.args }}
           tagName: ${{ steps.release.outputs.tag }}
-          releaseName: ${{ contains(steps.release.outputs.tag, '-test.') && format('{0} (versão de teste)', steps.release.outputs.tag) || 'v__VERSION__' }}
+          releaseName: ${{ contains(steps.release.outputs.tag, '-test.') && format('{0} (test build)', steps.release.outputs.tag) || 'v__VERSION__' }}
           # The body becomes the update's notes in latest.json, shown in the app's update prompt.
           releaseBody: |
-            ${{ contains(steps.release.outputs.tag, '-test.') && 'Versão de teste: pode ter erros. Não é a versão final.' || '' }}
+            ${{ contains(steps.release.outputs.tag, '-test.') && '**Test build:** it may have bugs and is not offered as an update.' || '' }}
             ${{ steps.release.outputs.notes }}
 
-            Como instalar: https://github.com/${{ github.repository }}/blob/main/docs/instalar.md
+            ${{ steps.release.outputs.has_install != 'true' && format('How to install: https://github.com/{0}/blob/main/docs/install.md', github.repository) || '' }}
           # Published straight away: the updater only sees published, non-pre-release releases,
           # so every real release becomes an update prompt in the installed apps.
           releaseDraft: false
