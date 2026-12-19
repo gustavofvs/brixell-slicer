@@ -3,7 +3,7 @@
 //! the G-code text.
 
 use crate::config::Config;
-use crate::geom::to_mm;
+use crate::geom::{self, to_mm};
 use crate::toolpath::{LayerPaths, Path, Role};
 use std::fmt::Write as _;
 
@@ -180,8 +180,12 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
     let mut per_tool = vec![0.0; tools.cfgs.len().max(usize::from(tool) + 1)];
     let mut change_seconds = 0.0;
     let first = lp.index == 0;
-    let z = lp.layer.print_z;
     let h = lp.layer.height;
+    // In vase mode the layer starts where the last one ended and its
+    // outer wall climbs one layer height along its length.
+    let spiral = spirals(base, lp.index);
+    let z_top = lp.layer.print_z;
+    let z = if spiral { z_top - h } else { z_top };
     let travel_speed = if first {
         cfg.first_layer_travel_speed
     } else {
@@ -210,7 +214,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
     };
 
     // Layer change.
-    if cfg.retract_on_layer_change && !retracted && cfg.retract_length > 0.0 {
+    if !spiral && cfg.retract_on_layer_change && !retracted && cfg.retract_length > 0.0 {
         moves.push(Move {
             kind: Kind::Retract,
             x,
@@ -342,6 +346,16 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         };
         let speed = cfg.limit_flow(speed_at(cfg, path, lp.index), path.width, h);
         let accel = accel_for(cfg, path.role, first);
+        let climb = spiral && matches!(path.role, Role::OuterWall | Role::OverhangWall);
+        let total: f64 = if climb {
+            path.points
+                .windows(2)
+                .map(|w| ((geom::dist2(w[0], w[1]) as f64).sqrt()) / geom::SCALE)
+                .sum()
+        } else {
+            0.0
+        };
+        let mut walked = 0.0;
         for (i, &p) in path.points.iter().enumerate().skip(1) {
             let (nx, ny) = (to_mm(p.x), to_mm(p.y));
             let len = (nx - x).hypot(ny - y);
@@ -360,11 +374,17 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             if let Some(slot) = per_tool.get_mut(usize::from(tool)) {
                 *slot += e;
             }
+            walked += len;
+            let mz = if climb && total > 0.0 {
+                z + h * (walked / total).min(1.0)
+            } else {
+                z
+            };
             moves.push(Move {
                 kind: Kind::Extrude(path.role),
                 x: nx,
                 y: ny,
-                z,
+                z: mz,
                 e,
                 speed,
                 accel,
@@ -374,13 +394,13 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         last = Some(path);
     }
     // Leave the layer retracted (and wiped), ready for the next one.
-    if cfg.retract_on_layer_change && !retracted && cfg.retract_length > 0.0 {
+    if !spiral && cfg.retract_on_layer_change && !retracted && cfg.retract_length > 0.0 {
         retract_with_wipe(cfg, &mut moves, last, (x, y, z), travel_accel);
     }
 
     let mut layer = LayerMoves {
         index: lp.index,
-        print_z: z,
+        print_z: z_top,
         height: h,
         moves,
         seconds: 0.0,
@@ -635,13 +655,19 @@ fn trapezoid(len: f64, vi: f64, vf: f64, vmax: f64, a: f64) -> f64 {
 }
 
 /// Last point of a layer's paths, where the next layer starts.
+/// Whether layer `index` climbs as part of the vase spiral.
+pub fn spirals(cfg: &Config, index: usize) -> bool {
+    cfg.spiral && index >= cfg.bottom_layers.max(1)
+}
+
 pub fn end_point(cfg: &Config, lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f64) {
     let last = lp.paths.iter().rev().find(|p| !p.points.is_empty());
     let Some(path) = last else {
         return fallback;
     };
     // The layer ends with a wipe when it retracts for the layer change.
-    if cfg.retract_on_layer_change
+    if !spirals(cfg, lp.index)
+        && cfg.retract_on_layer_change
         && cfg.retract_length > 0.0
         && let Some(&(x, y, _)) = wipe_trail(cfg, Some(path)).last()
     {
@@ -792,7 +818,13 @@ pub fn write_layer(
                     let _ = writeln!(out, ";TYPE:{}", r.type_name());
                     let _ = writeln!(out, ";WIDTH:{}", trim(width_of(cfg, r, layer.index), 3));
                 }
-                let _ = write!(out, "G1 X{:.3} Y{:.3} E{:.5}", m.x, m.y, m.e);
+                let _ = write!(out, "G1 X{:.3} Y{:.3}", m.x, m.y);
+                if (m.z - z_now).abs() > 1e-6 {
+                    // Vase mode climbs while it prints.
+                    z_now = m.z;
+                    let _ = write!(out, " Z{}", trim(m.z, 3));
+                }
+                let _ = write!(out, " E{:.5}", m.e);
                 feed_part(out, &mut feed);
                 out.push('\n');
             }

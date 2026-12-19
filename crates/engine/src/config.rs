@@ -245,6 +245,8 @@ pub struct Config {
     pub one_wall_first_layer: bool,
     /// Rough outer surface, when on.
     pub fuzzy: Option<Fuzzy>,
+    /// Vase mode: the single wall spirals up above the bottom layers.
+    pub spiral: bool,
     pub resolution: f64,
     pub outer_wall_first: bool,
     pub seam: Seam,
@@ -479,7 +481,9 @@ fn filament_override(f: Option<&Map<String, Value>>, key: &str) -> Option<f64> {
 /// nothing. A job that sets one of them otherwise is refused, so the app
 /// slices it with Orca instead of quietly printing something else.
 const NOT_YET: &[(&str, &str)] = &[
-    ("spiral_mode", "0"),
+    ("spiral_mode_smooth", "0"),
+    ("spiral_starting_flow_ratio", "0"),
+    ("spiral_finishing_flow_ratio", "0"),
     ("fuzzy_skin_noise_type", "classic"),
     ("raft_layers", "0"),
     ("print_sequence", "by layer"),
@@ -592,7 +596,7 @@ impl Config {
         let first_layer_speed = l.num("initial_layer_speed", 30.0);
         let travel_speed = l.num("travel_speed", 200.0);
 
-        Self {
+        let mut c = Self {
             default_accel,
             layer_height,
             first_layer_height,
@@ -901,7 +905,18 @@ impl Config {
             thumbnails: l.str("thumbnails").unwrap_or("").to_owned(),
             flush_volumes: l.list("flush_volumes_matrix"),
             flush_multiplier: l.num("flush_multiplier", 1.0).max(0.0),
+            spiral: l.flag("spiral_mode", false),
+        };
+        if c.spiral {
+            // Vase mode: one wall, open top, nothing inside; above the
+            // bottom layers the wall climbs as one spiral.
+            c.wall_loops = 1;
+            c.top_layers = 0;
+            c.density = 0.0;
+            c.support = None;
+            c.ironing = None;
         }
+        c
     }
 
     /// Distance between the centres of two touching lines: a printed line is a
