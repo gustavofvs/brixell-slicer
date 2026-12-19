@@ -14,7 +14,7 @@ A mais nova fica embaixo. Para mudar uma decisão, escreva uma nova que substitu
 ## D3 — Distribuição sem conta paga (2026-12-18)
 - **Decisão:** macOS com `.dmg` universal e assinatura ad-hoc; Windows com instalador NSIS sem assinatura. Substitui a linha "assinado e notarizado" do plano, que fica para quando o app der retorno.
 - **Por quê:** a conta Apple custa US$ 99/ano e o certificado do Windows também é pago. A assinatura ad-hoc é grátis e basta para o app abrir em Apple Silicon.
-- **Custo:** na primeira abertura o usuário passa por "Abrir Mesmo Assim" (Mac) ou "Executar assim mesmo" (Windows). O passo a passo está em `docs/instalar.md`.
+- **Custo:** na primeira abertura o usuário passa por "Abrir Mesmo Assim" (Mac) ou "Executar assim mesmo" (Windows). O passo a passo está em `docs/install.md`.
 
 ## D4 — Só NSIS no Windows, sem MSI (2026-12-18)
 - **Decisão:** gerar só o instalador NSIS (`.exe`).

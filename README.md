@@ -1,17 +1,31 @@
 # Brixell Slicer
 
-Fatiador 3D com controle de impressoras, fábrica, ERP e integração com marketplaces, para quem vive de impressão 3D. macOS e Windows.
+A 3D slicer with printer control, production queue, ERP and marketplace integration, for people who
+make a living from 3D printing. macOS and Windows.
 
-> Em desenvolvimento. O plano completo está em [`docs/plano-mestre.md`](docs/plano-mestre.md).
+> In active development. Download the latest build from
+> [Releases](https://github.com/gustavofvs/brixell-slicer/releases/latest) and see
+> [how to install it](docs/install.md).
 
-## O que vai fazer
+## What it does
 
-- Fatiar peças (motor OrcaSlicer) com perfis prontos, a começar pela Anycubic Kobra 4 Combo com ACE
-- Controlar e acompanhar as impressoras pela rede local e pelo navegador
-- Receber pedidos da Shopee, do Mercado Livre e do TikTok Shop e transformar em fila de produção
-- Controlar estoque, filamento, custos e lucro real por pedido
-- Usar a sua IA (Claude Code, Codex, Gemini CLI) via MCP para fatiar, criar produtos e anúncios
+- **Slices** with its own fast Rust engine (OrcaSlicer as a fallback), with ready-made profiles,
+  starting with the Anycubic Kobra 4 Combo and its ACE multi-color unit. Every setting is explained.
+- **Sends prints** to your printer through the Anycubic Cloud, with layer pauses and ACE slots.
+- **Calibrates**: temperature, flow, pressure advance, retraction and max speed tests.
+- **Finds models** in a built-in catalog (Thingiverse) and opens them straight on the plate.
 
-## Licença
+## On the roadmap
+
+- Control and watch printers on your local network and from the browser.
+- Turn Shopee, Mercado Livre and TikTok Shop orders into a production queue.
+- Track stock, filament, costs and real profit per order.
+- Use your own AI (Claude Code, Codex, Gemini CLI) through MCP to slice and create products and listings.
+
+## Release notes
+
+Every version is explained in full on the [Releases page](https://github.com/gustavofvs/brixell-slicer/releases).
+
+## License
 
 [AGPL-3.0](LICENSE)
