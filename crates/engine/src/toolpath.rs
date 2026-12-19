@@ -553,7 +553,8 @@ fn island_paths(
                 Source::Curves(curves::gyroid(&sparse, origin, angle - 45.0, z, s, d))
             }
             Pattern::Honeycomb => {
-                Source::Curves(curves::honeycomb(&sparse, origin, angle - 45.0, s, d))
+                // Sized from the line width: that matches Orca's weight.
+                Source::Curves(curves::honeycomb(&sparse, origin, angle - 45.0, ws, d))
             }
             Pattern::Concentric => Source::Loops(curves::concentric(
                 &sparse,

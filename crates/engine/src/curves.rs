@@ -131,9 +131,10 @@ pub fn honeycomb(
     spacing: f64,
     density: f64,
 ) -> Vec<Vec<Point>> {
-    // One zig-zag per half hexagon width; each runs 4 sides per 3 sides of
-    // height, so length per area is 8/(3√3·side).
-    let side = 8.0 / (3.0 * 3f64.sqrt()) * spacing / density.max(1e-6);
+    // Hexagons 2·spacing/density wide across their flats, as in Orca. Each
+    // zig-zag runs 4 sides per 3 of height, one per half width, so this
+    // lays 4/3 of the nominal density (Orca's honeycomb does the same).
+    let side = 2.0 / 3f64.sqrt() * spacing / density.max(1e-6);
     let half = side * 3f64.sqrt() / 2.0;
     let frame = Frame::new(origin, angle_deg);
     let Some((x0, y0, x1, y1)) = frame.bounds(shapes) else {
@@ -416,7 +417,10 @@ mod tests {
             &honeycomb(&sq, point_mm(20.0, 20.0), 0.0, spacing, density),
             &sq,
         );
-        assert!((hc / want - 1.0).abs() < 0.08, "honeycomb {hc} vs {want}");
+        assert!(
+            (hc / want - 4.0 / 3.0).abs() < 0.1,
+            "honeycomb {hc} vs {want}"
+        );
         let gy = filled_length(
             &gyroid(&sq, point_mm(20.0, 20.0), 0.0, 3.0, spacing, density),
             &sq,
