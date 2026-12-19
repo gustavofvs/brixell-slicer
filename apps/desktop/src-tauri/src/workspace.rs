@@ -3,7 +3,8 @@
 
 use brixell_core::cost::{self, CostBreakdown, CostInputs};
 use brixell_core::engine::{
-    CancelToken, PlacedObject, PlateExtras, SliceJob, SliceOutput, SlicerEngine,
+    CancelToken, HeightRange, ObjectExtras, PlacedObject, PlateExtras, SliceJob, SliceOutput,
+    SlicerEngine, Volume, VolumeKind,
 };
 use brixell_core::gcode::{self, LayerPaths};
 use brixell_core::profiles::{
@@ -141,6 +142,51 @@ pub struct PlacedRequest {
     pub matrix: [f32; 16],
     /// ACE slot, from 1.
     pub filament: u8,
+    /// Its own settings, height ranges and attached volumes.
+    #[serde(default)]
+    pub extras: ExtrasRequest,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtrasRequest {
+    #[serde(default)]
+    pub settings: Overrides,
+    #[serde(default)]
+    pub ranges: Vec<RangeRequest>,
+    #[serde(default)]
+    pub volumes: Vec<VolumeRequest>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RangeRequest {
+    pub from_z: f64,
+    pub to_z: f64,
+    #[serde(default)]
+    pub settings: Overrides,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum VolumeKindRequest {
+    Part,
+    Negative,
+    Modifier,
+    SupportBlocker,
+    SupportEnforcer,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeRequest {
+    /// Workspace model with its mesh.
+    pub id: u32,
+    pub kind: VolumeKindRequest,
+    /// Model-to-bed matrix, like `PlacedRequest::matrix`.
+    pub matrix: [f32; 16],
+    #[serde(default)]
+    pub settings: Overrides,
 }
 
 /// Where the Brixell settings live inside a project 3MF.
@@ -1063,13 +1109,16 @@ impl Workspace {
         for placed in &req.objects {
             let model = self.model(placed.id)?;
             let mesh = model.mesh.transformed(&from_three(&placed.matrix));
+            // Its volumes go down with it, so they stay where they were put.
+            let drop = mesh.bounds().map_or(0.0, |b| b.min.z);
             let mesh = drop_to_bed(mesh);
             check_fits(&model.name, &mesh, &machine)?;
+            let extras = self.object_extras(&placed.extras, drop)?;
             objects.push(PlacedObject {
                 name: model.name.clone(),
                 mesh,
                 filament: placed.filament,
-                extras: Default::default(),
+                extras,
             });
         }
         if objects.is_empty() {
@@ -1088,6 +1137,56 @@ impl Workspace {
         };
         job.validate().map_err(|e| AppError::new("invalidJob", e))?;
         Ok(job)
+    }
+
+    /// An object's own settings, height ranges and volumes for the engine.
+    /// `drop` is how far the object went down to the bed.
+    fn object_extras(&self, req: &ExtrasRequest, drop: f32) -> Result<ObjectExtras, AppError> {
+        let orca =
+            |o: &Overrides| settings::to_orca(o).map_err(|e| AppError::new("invalidSetting", e));
+        let lower = Transform {
+            m: [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, -drop],
+            ],
+        };
+        let mut volumes = Vec::with_capacity(req.volumes.len());
+        for v in &req.volumes {
+            let model = self.model(v.id)?;
+            let mesh = model
+                .mesh
+                .transformed(&from_three(&v.matrix))
+                .transformed(&lower);
+            volumes.push(Volume {
+                kind: match v.kind {
+                    VolumeKindRequest::Part => VolumeKind::Part,
+                    VolumeKindRequest::Negative => VolumeKind::Negative,
+                    VolumeKindRequest::Modifier => VolumeKind::Modifier,
+                    VolumeKindRequest::SupportBlocker => VolumeKind::SupportBlocker,
+                    VolumeKindRequest::SupportEnforcer => VolumeKind::SupportEnforcer,
+                },
+                mesh,
+                settings: orca(&v.settings)?,
+            });
+        }
+        let ranges = req
+            .ranges
+            .iter()
+            .map(|r| {
+                Ok(HeightRange {
+                    from_z: r.from_z,
+                    to_z: r.to_z,
+                    settings: orca(&r.settings)?,
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+        Ok(ObjectExtras {
+            settings: orca(&req.settings)?,
+            ranges,
+            volumes,
+            ..Default::default()
+        })
     }
 
     /// Prices the slice with the user's numbers and keeps the G-code for the preview.
@@ -1395,6 +1494,7 @@ mod tests {
                     id,
                     matrix: translate(120.0, 120.0, 5.0),
                     filament: 1,
+                    extras: Default::default(),
                 }]),
                 dir.path().join("w"),
             )
@@ -1403,6 +1503,49 @@ mod tests {
         assert_eq!((b.min.x, b.min.y, b.min.z), (120.0, 120.0, 0.0));
         assert_eq!(job.process["wall_loops"], "3");
         assert_eq!(job.filaments.len(), 1);
+    }
+
+    #[test]
+    fn builds_a_job_with_object_settings_ranges_and_volumes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::new(library());
+        let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
+        let hole = ws.open(&write_cube(dir.path(), "b.stl", 5.0)).unwrap()[0].id;
+        let extras = ExtrasRequest {
+            settings: Overrides::from([(
+                "sparse_infill_density".into(),
+                SettingValue::Number(40.0),
+            )]),
+            ranges: vec![RangeRequest {
+                from_z: 0.0,
+                to_z: 4.0,
+                settings: Overrides::from([("wall_loops".into(), SettingValue::Number(5.0))]),
+            }],
+            volumes: vec![VolumeRequest {
+                id: hole,
+                kind: VolumeKindRequest::Negative,
+                matrix: translate(125.0, 125.0, 7.0),
+                settings: Overrides::new(),
+            }],
+        };
+        let job = ws
+            .build_job(
+                &request(vec![PlacedRequest {
+                    id,
+                    matrix: translate(120.0, 120.0, 5.0),
+                    filament: 1,
+                    extras,
+                }]),
+                dir.path().join("w"),
+            )
+            .unwrap();
+        let e = &job.objects[0].extras;
+        assert_eq!(e.settings["sparse_infill_density"], "40%");
+        assert_eq!(e.ranges[0].settings["wall_loops"], "5");
+        assert_eq!(e.volumes[0].kind, VolumeKind::Negative);
+        // The object dropped 5 mm to the bed; its hole went with it.
+        let b = e.volumes[0].mesh.bounds().unwrap();
+        assert_eq!((b.min.x, b.min.z), (125.0, 2.0));
     }
 
     #[test]
@@ -1416,6 +1559,7 @@ mod tests {
                     id,
                     matrix: translate(250.0, 10.0, 0.0),
                     filament: 1,
+                    extras: Default::default(),
                 }]),
                 dir.path().into(),
             )
@@ -1429,6 +1573,7 @@ mod tests {
                     id: tall,
                     matrix: translate(0.0, 0.0, 0.0),
                     filament: 1,
+                    extras: Default::default(),
                 }]),
                 dir.path().into(),
             )
@@ -1446,6 +1591,7 @@ mod tests {
                     id: 99,
                     matrix: translate(0.0, 0.0, 0.0),
                     filament: 1,
+                    extras: Default::default(),
                 }]),
                 dir.path().into(),
             )
@@ -1615,6 +1761,7 @@ mod tests {
             id,
             matrix: translate(100.0, 100.0, 0.0),
             filament: 1,
+            extras: Default::default(),
         }];
         let job = ws.build_job(&req, dir2.path().join("w")).unwrap();
         assert_eq!(job.machine["from"], json!("system"));
@@ -1699,6 +1846,7 @@ mod tests {
             id,
             matrix: translate(120.0, 120.0, 0.0),
             filament: 1,
+            extras: Default::default(),
         }]);
         req.machine = "Minha Kobra".into();
         req.filaments = vec!["Meu PLA".into()];

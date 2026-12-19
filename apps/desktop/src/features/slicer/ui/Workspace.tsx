@@ -27,6 +27,7 @@ import { ProcessSection } from "./sidebar/ProcessSection";
 import { addPoint, type MeasurePoint } from "../measure";
 import { CutPanel } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
+import { ObjectExtrasDialog, type ExtrasTarget } from "./ObjectExtras";
 import { PartMenu, type PartMenuAt } from "./PartMenu";
 import { TransformPanel } from "./TransformPanel";
 
@@ -50,6 +51,7 @@ export function Workspace() {
   const measuring = state.tool === "measure" && state.view === "prepare" && slicingSince === null;
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
   const [menu, setMenu] = useState<PartMenuAt | null>(null);
+  const [extras, setExtras] = useState<ExtrasTarget | null>(null);
   const previewing = state.view === "preview";
   const has = state.objects.length > 0;
 
@@ -83,7 +85,7 @@ export function Workspace() {
         <ScrollArea className="h-full">
           <PrinterSection />
           <FilamentSection />
-          <ObjectsSection />
+          <ObjectsSection onExtras={setExtras} />
           <ProcessSection />
         </ScrollArea>
       </aside>
@@ -140,7 +142,8 @@ export function Workspace() {
           </Suspense>
         )}
 
-        <PartMenu at={state.view === "prepare" ? menu : null} onClose={() => setMenu(null)} />
+        <PartMenu at={state.view === "prepare" ? menu : null} onClose={() => setMenu(null)} onExtras={setExtras} />
+        <ObjectExtrasDialog target={extras} onClose={() => setExtras(null)} />
 
         <div className="pointer-events-none absolute inset-0">
           {state.view === "prepare" && setup && <CanvasToolbar />}

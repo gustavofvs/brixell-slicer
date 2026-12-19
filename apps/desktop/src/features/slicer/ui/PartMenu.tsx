@@ -8,6 +8,9 @@ import {
   Disc3,
   FileDown,
   FlipHorizontal2,
+  Layers,
+  PackagePlus,
+  SlidersHorizontal,
   Grid3x3,
   LayoutPanelLeft,
   Maximize2,
@@ -37,7 +40,9 @@ import { modKeyLabel } from "@/lib/platform";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
-import { allPlates } from "../state";
+import { allPlates, type VolumeKind } from "../state";
+import type { PrimitiveKind } from "../types";
+import type { ExtrasTarget } from "./ObjectExtras";
 import { saveWithToast } from "./saveWithToast";
 import { splitWithToast } from "./splitWithToast";
 
@@ -48,7 +53,18 @@ export interface PartMenuAt {
 }
 
 /** Ones Orca and Anycubic Slicer Next have that are still on the way: listed so the menu reads the same, but off. */
-const SOON = ["boolean", "addPart", "negative", "modifier", "blocker", "enforcer", "heightRange", "process"] as const;
+const SOON = ["boolean"] as const;
+
+/** Menu entries that attach a volume, in Orca's order. */
+const VOLUME_ENTRIES: { label: "addPart" | "negative" | "modifier" | "blocker" | "enforcer"; kind: VolumeKind }[] = [
+  { label: "addPart", kind: "part" },
+  { label: "negative", kind: "negative" },
+  { label: "modifier", kind: "modifier" },
+  { label: "blocker", kind: "supportBlocker" },
+  { label: "enforcer", kind: "supportEnforcer" },
+];
+
+const VOLUME_SHAPES: PrimitiveKind[] = ["cube", "cylinder", "sphere", "cone"];
 
 /** Shares of triangles offered by "Simplificar malha". */
 const SIMPLIFY_SHARES = [0.75, 0.5, 0.25, 0.1];
@@ -58,12 +74,21 @@ const SIMPLIFY_SHARES = [0.75, 0.5, 0.25, 0.1];
  * two of ours: grow it to the biggest size the printer takes, and fill the
  * plate with copies.
  */
-export function PartMenu({ at, onClose }: { at: PartMenuAt | null; onClose: () => void }) {
+export function PartMenu({ at, onClose, onExtras }: { at: PartMenuAt | null; onClose: () => void; onExtras: (target: ExtrasTarget) => void }) {
   const { state, dispatch, actions } = useSlicer();
   const object = at ? state.objects.find((o) => o.id === at.id) : undefined;
   const open = at !== null && object !== undefined;
   const mod = modKeyLabel();
   const plates = allPlates(state).length;
+
+  const addVolume = (kind: VolumeKind, shape: PrimitiveKind | "file") => {
+    if (!object) return;
+    const id = object.id;
+    void actions
+      .addVolume(id, kind, shape)
+      .then((v) => v && onExtras({ id, tab: "volumes" }))
+      .catch((e: unknown) => toast.error(errorMessage(asAppError(e))));
+  };
 
   const mirror = (i: number) => {
     if (!object) return;
@@ -247,6 +272,32 @@ export function PartMenu({ at, onClose }: { at: PartMenuAt | null; onClose: () =
           >
             <FileInput />
             {t.partMenu.replace}
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+          {VOLUME_ENTRIES.map(({ label, kind }) => (
+            <DropdownMenuSub key={kind}>
+              <DropdownMenuSubTrigger>
+                <PackagePlus />
+                {t.partMenu[label]}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {VOLUME_SHAPES.map((shape) => (
+                  <DropdownMenuItem key={shape} onSelect={() => addVolume(kind, shape)}>
+                    {t.extras.shapes[shape]}
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuItem onSelect={() => addVolume(kind, "file")}>{t.extras.fromFile}</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          ))}
+          <DropdownMenuItem onSelect={() => onExtras({ id: object.id, tab: "ranges" })}>
+            <Layers />
+            {t.partMenu.heightRange}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onExtras({ id: object.id, tab: "settings" })}>
+            <SlidersHorizontal />
+            {t.partMenu.process}
           </DropdownMenuItem>
 
           <DropdownMenuSeparator />

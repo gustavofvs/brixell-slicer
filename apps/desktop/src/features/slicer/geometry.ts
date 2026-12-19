@@ -279,3 +279,18 @@ export function arrange<T extends { id: number; placement: Placement; footprint:
       return { id: o.id, placement: { ...o.placement, ...spot } };
     });
 }
+
+/** Model-to-bed matrix of a volume attached to a part: it sits at the part's center plus its offset. */
+export function volumeMatrix(
+  parent: { placement: Placement; footprint: Footprint },
+  volume: { report: MeshReport; offset: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] },
+): Matrix4 {
+  const { min, max } = volume.report.bounds;
+  const [rx, ry, rz] = volume.rotation;
+  const [ox, oy, oz] = volume.offset;
+  return new Matrix4()
+    .makeTranslation(parent.placement.x + ox, parent.placement.y + oy, parent.footprint.lift + oz)
+    .multiply(new Matrix4().makeRotationFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, "XYZ")))
+    .multiply(new Matrix4().makeScale(...volume.scale))
+    .multiply(new Matrix4().makeTranslation(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2));
+}

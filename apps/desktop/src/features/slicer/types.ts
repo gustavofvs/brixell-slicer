@@ -170,6 +170,11 @@ export interface PlacedRequest {
   id: number;
   matrix: number[];
   filament: number;
+  extras?: {
+    settings: Record<string, SettingValue>;
+    ranges: { fromZ: number; toZ: number; settings: Record<string, SettingValue> }[];
+    volumes: { id: number; kind: string; matrix: number[]; settings: Record<string, SettingValue> }[];
+  };
 }
 
 export interface SliceRequest {
@@ -255,6 +260,17 @@ export interface ProjectFile {
     /** From 0; missing means the first plate. */
     plate?: number;
     origin?: ModelOrigin;
+    settings?: Record<string, SettingValue>;
+    ranges?: { from: number; to: number; settings: Record<string, SettingValue> }[];
+    /** Attached volumes; `item` is their place among the file's meshes, after every part. */
+    volumes?: {
+      item: number;
+      kind: string;
+      offset: [number, number, number];
+      rotation: [number, number, number];
+      scale: [number, number, number];
+      settings: Record<string, SettingValue>;
+    }[];
   }[];
 }
 

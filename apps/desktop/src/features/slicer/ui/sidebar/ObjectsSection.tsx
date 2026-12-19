@@ -1,13 +1,18 @@
-import { Box, Trash2, TriangleAlert } from "lucide-react";
+import { Box, Layers, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { checkFit } from "../../geometry";
 import { useSlicer } from "../../SlicerContext";
+import { VOLUME_COLORS } from "../../volumes";
+import type { ExtrasTarget } from "../ObjectExtras";
 import { Section } from "./Section";
 
-export function ObjectsSection() {
+const CHIP =
+  "flex h-6 items-center gap-1 rounded-full bg-muted px-2 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+
+export function ObjectsSection({ onExtras }: { onExtras: (target: ExtrasTarget) => void }) {
   const { state, dispatch, actions } = useSlicer();
   const bed = state.setup?.machine.bedSize ?? [0, 0];
   const maxHeight = state.setup?.machine.maxHeight ?? 0;
@@ -39,7 +44,7 @@ export function ObjectsSection() {
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -6, transition: { duration: 0.1 } }}
                   transition={{ duration: 0.16 }}
-                  className="group flex items-center gap-0.5"
+                  className="group flex flex-wrap items-center gap-0.5"
                 >
                   <button
                     type="button"
@@ -79,6 +84,28 @@ export function ObjectsSection() {
                       <Trash2 />
                     </Button>
                   </Hint>
+                  {(Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0) && (
+                    <div className="flex w-full flex-wrap gap-1 pb-1 pl-7">
+                      {Object.keys(o.settings ?? {}).length > 0 && (
+                        <button type="button" onClick={() => onExtras({ id: o.id, tab: "settings" })} className={CHIP}>
+                          <SlidersHorizontal className="size-3" />
+                          {t.extras.ownSettings}
+                        </button>
+                      )}
+                      {(o.ranges ?? []).map((r, i) => (
+                        <button key={`r${i}`} type="button" onClick={() => onExtras({ id: o.id, tab: "ranges" })} className={CHIP}>
+                          <Layers className="size-3" />
+                          {t.extras.rangeLabel(r.from, r.to)}
+                        </button>
+                      ))}
+                      {(o.volumes ?? []).map((v) => (
+                        <button key={v.id} type="button" onClick={() => onExtras({ id: o.id, tab: "volumes" })} className={CHIP}>
+                          <span aria-hidden="true" className="size-2 rounded-full" style={{ background: VOLUME_COLORS[v.kind] }} />
+                          {t.extras.kinds[v.kind]}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </motion.li>
               );
             })}

@@ -46,6 +46,19 @@ const obj = (id: number, filament = 1): PlateObject =>
 const result = {} as SliceResult;
 
 describe("slicer state", () => {
+  it("keeps a part's own settings and volumes, and their models alive", () => {
+    let s = reducer(initialState(), { type: "objectsAdded", objects: [obj(1)] });
+    const volume = { ...obj(7), kind: "modifier", offset: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], settings: { sparse_infill_density: 50 } };
+    s = reducer(s, { type: "setObjectExtras", id: 1, extras: { settings: { wall_loops: 4 }, volumes: [volume as never] } });
+    expect(s.objects[0]?.settings).toEqual({ wall_loops: 4 });
+    expect(s.objects[0]?.volumes?.[0]?.kind).toBe("modifier");
+    expect(idsInHistory(s).has(7)).toBe(true);
+    s = reducer(s, { type: "undo" });
+    expect(s.objects[0]?.volumes).toBeUndefined();
+    // The model stays while the redo can bring it back.
+    expect(idsInHistory(s).has(7)).toBe(true);
+  });
+
   it("fills four ACE slots and the default preset on setup", () => {
     const s = reducer(initialState(), { type: "setupLoaded", setup });
     expect(s.process).toBe("0.20");

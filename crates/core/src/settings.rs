@@ -1071,6 +1071,17 @@ pub fn apply(process: &Profile, overrides: &Overrides) -> Result<Map<String, Val
     Ok(values)
 }
 
+/// Overrides in the process profile's own format (per-object settings).
+pub fn to_orca(overrides: &Overrides) -> Result<Map<String, Value>, SettingError> {
+    let mut values = Map::new();
+    for (id, value) in overrides {
+        let def = find(id).ok_or_else(|| SettingError::Unknown { id: id.clone() })?;
+        def.validate(value)?;
+        values.insert(id.clone(), def.orca_value(value));
+    }
+    Ok(values)
+}
+
 /// The simple-mode "strength" slider, from light decoration to functional parts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

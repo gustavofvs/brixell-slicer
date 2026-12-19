@@ -15,6 +15,7 @@ import type { MeasurePoint } from "../measure";
 import { MeasureLine } from "./MeasureLine";
 import { PlateControls, type PlateButton } from "./PlateControls";
 import { PlateMesh } from "./PlateMesh";
+import { VolumeMeshes } from "./VolumeMeshes";
 import { readSceneTheme } from "./sceneTheme";
 import { SLICE_CLIP, SliceAnimation } from "./SliceAnimation";
 import { Toolpaths } from "./Toolpaths";
@@ -177,6 +178,7 @@ export function Viewport(props: Props) {
                 onMenu={onMenu}
               />
             ))}
+            {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} /> : null))}
             {slicingSince === null && <BoxSelect objects={objects} onBox={onBox} />}
             {cut &&
               (() => {

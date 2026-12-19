@@ -15,7 +15,40 @@ export interface PlateObject extends ModelInfo {
   origin?: ModelOrigin;
   /** False keeps it on the plate but out of the slice (Orca's "Printable"). */
   printable?: boolean;
+  /** Settings of this part only, over the plate's (Orca's per-object settings). */
+  settings?: Record<string, SettingValue>;
+  /** Bands of height with their own settings (Orca's height range modifier). */
+  ranges?: HeightRange[];
+  /** Shapes attached to the part: extra parts, negative parts, modifiers, support blockers and enforcers. */
+  volumes?: ObjectVolume[];
 }
+
+/** What an attached volume does, as Orca's part types. */
+export type VolumeKind = "part" | "negative" | "modifier" | "supportBlocker" | "supportEnforcer";
+
+export const VOLUME_KINDS: VolumeKind[] = ["part", "negative", "modifier", "supportBlocker", "supportEnforcer"];
+
+export interface ObjectVolume extends ModelInfo {
+  kind: VolumeKind;
+  /** Its center from the part's center, in plate mm; it moves with the part. */
+  offset: [number, number, number];
+  /** Degrees around X, Y and Z. */
+  rotation: [number, number, number];
+  /** Scale along X, Y and Z, 1 = 100%. */
+  scale: [number, number, number];
+  /** A modifier's settings; empty for the other kinds. */
+  settings: Record<string, SettingValue>;
+}
+
+export interface HeightRange {
+  /** Bottom and top of the band, mm from the plate. */
+  from: number;
+  to: number;
+  settings: Record<string, SettingValue>;
+}
+
+/** What `setObjectExtras` can change on a part. */
+export type ObjectExtras = Pick<PlateObject, "settings" | "ranges" | "volumes">;
 
 export interface AceSlot {
   /** Filament profile name. */
@@ -138,6 +171,8 @@ export type Action =
   | { type: "place"; id: number; placement: Placement; footprint: Footprint }
   | { type: "setObjectFilament"; id: number; filament: number }
   | { type: "setPrintable"; id: number; printable: boolean }
+  /** A part's own settings, height ranges or attached volumes. */
+  | { type: "setObjectExtras"; id: number; extras: ObjectExtras }
   | { type: "remove"; id: number }
   | { type: "setProcess"; process: string }
   | { type: "setOverride"; id: string; value: SettingValue }
@@ -276,6 +311,8 @@ function undoKey(action: Action): string | null {
       return `place:${action.id}`;
     case "setObjectFilament":
       return `filament:${action.id}`;
+    case "setObjectExtras":
+      return `extras:${action.id}`;
     case "setOverride":
     case "clearOverride":
       return `override:${action.id}`;
@@ -289,7 +326,12 @@ function undoKey(action: Action): string | null {
 /** Ids of every model the history can still bring back, besides those on the plate. */
 export function idsInHistory(state: SlicerState): Set<number> {
   const ids = new Set<number>();
-  for (const s of [state, ...state.history.past, ...state.history.future]) for (const plate of allPlates(s)) for (const o of plate) ids.add(o.id);
+  for (const s of [state, ...state.history.past, ...state.history.future])
+    for (const plate of allPlates(s))
+      for (const o of plate) {
+        ids.add(o.id);
+        for (const v of o.volumes ?? []) ids.add(v.id);
+      }
   return ids;
 }
 
@@ -402,6 +444,12 @@ function apply(state: SlicerState, action: Action): SlicerState {
       return {
         ...state,
         objects: state.objects.map((o) => (o.id === action.id ? { ...o, printable: action.printable } : o)),
+        slice: stale(state),
+      };
+    case "setObjectExtras":
+      return {
+        ...state,
+        objects: state.objects.map((o) => (o.id === action.id ? { ...o, ...action.extras } : o)),
         slice: stale(state),
       };
     case "setObjectFilament":

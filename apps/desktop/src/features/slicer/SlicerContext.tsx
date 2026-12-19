@@ -17,6 +17,7 @@ import {
   packSpots,
   placementMatrix,
   scaleToFit,
+  volumeMatrix,
   type Placement,
 } from "./geometry";
 import { meshCache } from "./meshCache";
@@ -32,9 +33,12 @@ import {
   initialState,
   reducer,
   usedSlotCount,
+  VOLUME_KINDS,
   type Action,
+  type ObjectVolume,
   type PlateObject,
   type SlicerState,
+  type VolumeKind,
 } from "./state";
 import type { AppError, CostInputs, MachineInfo, ModelInfo, ModelOrigin, PrimitiveKind, PrinterSetup, ProjectFile, RepairReport, SettingValue } from "./types";
 import { Matrix4, type Vector3 } from "three";
@@ -84,6 +88,8 @@ export interface CatalogImportOptions {
 export interface Actions {
   openFiles: (paths?: string[]) => Promise<void>;
   addPrimitive: (kind: PrimitiveKind) => Promise<void>;
+  /** Attaches a shape (or the first part of a file) to a part, at its center. */
+  addVolume: (id: number, kind: VolumeKind, shape: PrimitiveKind | "file") => Promise<ObjectVolume | null>;
   place: (id: number, placement: Placement) => void;
   layOnFace: (id: number, localNormal: Vector3) => void;
   arrangeAll: () => void;
@@ -170,6 +176,19 @@ interface ProviderProps {
   initialView?: SlicerState["view"];
 }
 
+function hasExtras(o: PlateObject): boolean {
+  return Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0;
+}
+
+/** A part's own settings, height ranges and volumes as the slicer takes them. */
+function extrasRequest(o: PlateObject) {
+  return {
+    settings: o.settings ?? {},
+    ranges: (o.ranges ?? []).map((r) => ({ fromZ: r.from, toZ: r.to, settings: r.settings })),
+    volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings })),
+  };
+}
+
 /** Sends `objects` to the slicer with the settings in `s`. */
 function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[]) {
   if (!s.setup) return Promise.reject(new Error("no printer"));
@@ -186,6 +205,7 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
         id: o.id,
         filament: o.filament,
         matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
+        ...(hasExtras(o) ? { extras: extrasRequest(o) } : {}),
       })),
       cost: { ...s.cost, pricePerKg: s.cost.pricePerKg.slice(0, slots) },
       colorChanges: colors.map((c) => [c.z, c.slot] as [number, number]),
@@ -313,10 +333,20 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const loadProject = useCallback(async (path: string, app: ProjectFile, models: ModelInfo[]) => {
     if (app.printer && app.printer !== stateRef.current.setup?.machine.name) await choosePrinterRef.current(app.printer);
     const plates: PlateObject[][] = [[]];
+    // Models after the parts are their attached volumes (older files have none).
+    const volumeItems = new Set(app.objects.flatMap((o) => (o.volumes ?? []).map((v) => v.item)));
     for (const [i, model] of models.entries()) {
+      if (volumeItems.has(i)) continue;
       const saved = app.objects[i];
       const mesh = await api.mesh(model.id);
       meshCache.set(model.id, mesh);
+      const volumes: ObjectVolume[] = [];
+      for (const v of saved?.volumes ?? []) {
+        const vm = models[v.item];
+        if (!vm || !VOLUME_KINDS.includes(v.kind as VolumeKind)) continue;
+        meshCache.set(vm.id, await api.mesh(vm.id));
+        volumes.push({ ...vm, kind: v.kind as VolumeKind, offset: v.offset, rotation: v.rotation, scale: v.scale, settings: v.settings ?? {} });
+      }
       const placement: Placement = saved?.placement ?? { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const plate = Math.max(0, Math.floor(saved?.plate ?? 0));
       while (plates.length <= plate) plates.push([]);
@@ -327,6 +357,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         footprint: footprint(mesh.positions, orientMatrix(model.report, placement)),
         addedAt: performance.now(),
         origin: saved?.origin,
+        ...(saved?.settings ? { settings: saved.settings } : {}),
+        ...(saved?.ranges ? { ranges: saved.ranges } : {}),
+        ...(volumes.length > 0 ? { volumes } : {}),
       });
     }
     dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [] });
@@ -346,20 +379,39 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: "Projeto Brixell (3MF)", extensions: ["3mf"] }] });
         if (!path) return false;
       }
+      // Other plates sit to the right of the first, as in Orca, so they don't overlap when opened there.
+      const step = s.setup.machine.bedSize[0] * 1.2;
       const app: ProjectFile = {
         printer: s.setup.machine.name,
         process: s.process,
         overrides: s.overrides,
         slots: s.slots,
-        objects: every.map(({ o, plate }) => ({
-          filament: o.filament,
-          placement: o.placement,
-          plate,
-          ...(o.origin ? { origin: o.origin } : {}),
-        })),
+        objects: [],
       };
-      // Other plates sit to the right of the first, as in Orca, so they don't overlap when opened there.
-      const step = s.setup.machine.bedSize[0] * 1.2;
+      // Volumes go in the file after every part, each at its place on the plate.
+      const volumeItems: { id: number; matrix: number[] }[] = [];
+      app.objects = every.map(({ o, plate }) => ({
+        filament: o.filament,
+        placement: o.placement,
+        plate,
+        ...(o.origin ? { origin: o.origin } : {}),
+        ...(o.settings && Object.keys(o.settings).length > 0 ? { settings: o.settings } : {}),
+        ...(o.ranges && o.ranges.length > 0 ? { ranges: o.ranges } : {}),
+        ...(o.volumes && o.volumes.length > 0
+          ? {
+              volumes: o.volumes.map((v) => {
+                volumeItems.push({
+                  id: v.id,
+                  matrix: new Matrix4()
+                    .makeTranslation(plate * step, 0, 0)
+                    .multiply(volumeMatrix(o, v))
+                    .toArray(),
+                });
+                return { item: every.length + volumeItems.length - 1, kind: v.kind, offset: v.offset, rotation: v.rotation, scale: v.scale, settings: v.settings };
+              }),
+            }
+          : {}),
+      }));
       const objects = every.map(({ o, plate }) => ({
         id: o.id,
         matrix: new Matrix4()
@@ -367,7 +419,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           .multiply(placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint))
           .toArray(),
       }));
-      await api.saveProject(path, objects, app);
+      await api.saveProject(path, [...objects, ...volumeItems], app);
       setProjectPath(path);
       setRecent(rememberFiles([path]));
       return true;
@@ -442,6 +494,33 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     },
     [addModels],
   );
+
+  const addVolume = useCallback(async (id: number, kind: VolumeKind, shape: PrimitiveKind | "file") => {
+    const object = stateRef.current.objects.find((o) => o.id === id);
+    if (!object) return null;
+    let model: ModelInfo | undefined;
+    if (shape === "file") {
+      const picked = await open({ multiple: false, filters: MODEL_FILTER });
+      if (typeof picked !== "string") return null;
+      const result = await api.openModels([picked]);
+      const first = result.errors[0];
+      if (first) throw first.error;
+      [model] = result.models;
+      for (const extra of result.models.slice(1)) void api.removeModel(extra.id);
+    } else {
+      // About half the part's smallest side, so it shows inside it.
+      const fp = object.footprint;
+      const side = Math.min(fp.maxX - fp.minX, fp.maxY - fp.minY, fp.height);
+      model = await api.addPrimitive(shape, Math.max(5, Math.round(side * 0.5)));
+    }
+    if (!model) return null;
+    meshCache.set(model.id, await api.mesh(model.id));
+    const volume: ObjectVolume = { ...model, kind, offset: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} };
+    const now = stateRef.current.objects.find((o) => o.id === id);
+    if (!now) return null;
+    dispatch({ type: "setObjectExtras", id, extras: { volumes: [...(now.volumes ?? []), volume] } });
+    return volume;
+  }, []);
 
   const place = useCallback((id: number, placement: Placement) => {
     const object = stateRef.current.objects.find((o) => o.id === id);
@@ -916,6 +995,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     () => ({
       openFiles,
       addPrimitive,
+      addVolume,
       place,
       layOnFace: layFace,
       arrangeAll,
@@ -956,6 +1036,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     [
       openFiles,
       addPrimitive,
+      addVolume,
       place,
       layFace,
       arrangeAll,
