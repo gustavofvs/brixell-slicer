@@ -65,6 +65,8 @@ export function errorMessage(error: AppError): string {
       return e.cutMissed;
     case "textFailed":
       return e.textFailed;
+    case "calibrationFailed":
+      return e.calibrationFailed;
     default:
       return e.unknown;
   }

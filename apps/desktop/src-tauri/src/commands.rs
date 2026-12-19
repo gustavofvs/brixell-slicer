@@ -232,6 +232,17 @@ pub fn boolean_models(
 }
 
 #[tauri::command]
+pub fn add_calibration(
+    state: State<'_, AppState>,
+    shape: brixell_mesh::CalibrationShape,
+    labels: Vec<String>,
+    height: f32,
+    name: String,
+) -> Result<ModelInfo, AppError> {
+    lock(&state.workspace).add_calibration(shape, &labels, height, &name)
+}
+
+#[tauri::command]
 pub fn add_text(
     state: State<'_, AppState>,
     options: brixell_mesh::TextOptions,
@@ -417,6 +428,13 @@ pub async fn slice(
 ) -> Result<SliceResult, AppError> {
     let engine = pick_engine(args.slicer_path.as_deref())?;
     let job = lock(&state.workspace).build_job(&args.request, work_dir(&app)?)?;
+    let bands = args
+        .request
+        .calibration
+        .as_ref()
+        .map(|c| c.bands.clone())
+        .unwrap_or_default();
+    let (flavor, base_retraction) = crate::workspace::calibration_inputs(&job);
 
     let cancel = CancelToken::default();
     *lock(&state.cancel) = Some(cancel.clone());
@@ -443,6 +461,19 @@ pub async fn slice(
         Ok(Err(e)) => return Err(AppError::new("sliceFailed", e)),
         Err(e) => return Err(AppError::new("sliceFailed", e)),
     };
+    if !bands.is_empty() {
+        // The calibration's changes along the height go into the finished G-code.
+        let path = output.gcode_path.clone();
+        tauri::async_runtime::spawn_blocking(move || -> Result<(), AppError> {
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| AppError::new("sliceFailed", e))?;
+            let done = brixell_core::calibration::apply(&text, &bands, &flavor, base_retraction)
+                .map_err(|e| AppError::new("calibrationFailed", e))?;
+            std::fs::write(&path, done).map_err(|e| AppError::new("sliceFailed", e))
+        })
+        .await
+        .map_err(|e| AppError::new("sliceFailed", e))??;
+    }
     lock(&state.workspace).finish_slice(output, &args.request.cost)
 }
 

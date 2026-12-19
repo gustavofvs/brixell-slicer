@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { CalibrationShape } from "./calibration";
 import type {
   AppError,
   BoolOp,
@@ -50,6 +51,8 @@ export const api = {
   /** The base part, then each other one joined to it in turn, all where they sit; the result is in plate coordinates. */
   booleanModels: (base: number, matrix: number[], others: { id: number; matrix: number[]; op: BoolOp }[]) =>
     invoke<ModelInfo>("boolean_models", { base, matrix, others }),
+  addCalibration: (shape: CalibrationShape, labels: string[], height: number, name: string) =>
+    invoke<ModelInfo>("add_calibration", { shape, labels, height, name }),
   addText: (options: TextOptions) => invoke<ModelInfo>("add_text", { options }),
   fontFamilies: () => invoke<string[]>("font_families"),
   /** Splits a placed part into its loose pieces, in plate coordinates. */

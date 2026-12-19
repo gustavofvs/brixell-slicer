@@ -21,6 +21,7 @@ import {
   type Placement,
 } from "./geometry";
 import { meshCache } from "./meshCache";
+import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
 import { isEmptyPaint } from "./paint";
 import {
   allPlates,
@@ -105,6 +106,8 @@ export interface Actions {
   applyVolumes: (id: number) => Promise<void>;
   /** Orca's "split to parts": loose pieces stay one object, the others attached as parts. Returns how many pieces. */
   splitToParts: (id: number) => Promise<number>;
+  /** Puts a calibration test (Orca's Calibration menu) on the plate. */
+  addCalibration: (kind: CalibrationKind, sweep: Sweep) => Promise<void>;
   /** 3D text as a new part, or attached to a part (embossed as a part, engraved as a negative). */
   addText: (options: TextOptions, attach?: { id: number; kind: VolumeKind }) => Promise<void>;
   /** Splits a part into its loose pieces, each where it was. Returns how many. */
@@ -220,6 +223,7 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
       })),
       cost: { ...s.cost, pricePerKg: s.cost.pricePerKg.slice(0, slots) },
       colorChanges: colors.map((c) => [c.z, c.slot] as [number, number]),
+      ...(plateCalibration(objects) ? { calibration: plateCalibration(objects) } : {}),
     },
     getSlicerPath(),
   );
@@ -421,6 +425,26 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     [placeModels],
   );
 
+  const addCalibration = useCallback(
+    async (kind: CalibrationKind, sweep: Sweep) => {
+      const items = calibrationItems(kind, sweep);
+      const models: ModelInfo[] = [];
+      for (const item of items) models.push(await api.addCalibration(item.shape, item.labels, item.height, item.name));
+      const parts = await placeModels(models, 0, [], 1);
+      const objects = parts.map((p, i) => {
+        const item = items[i]!;
+        return {
+          ...p,
+          ...(item.settings ? { settings: item.settings } : {}),
+          ...(item.ranges ? { ranges: item.ranges } : {}),
+          ...(item.calibration ? { calibration: item.calibration } : {}),
+        };
+      });
+      if (objects.length > 0) dispatch({ type: "objectsAdded", objects });
+    },
+    [placeModels],
+  );
+
   const addText = useCallback(
     async (options: TextOptions, attach?: { id: number; kind: VolumeKind }) => {
       const model = await api.addText(options);
@@ -474,6 +498,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(saved?.ranges ? { ranges: saved.ranges } : {}),
         ...(saved?.layerHeights ? { layerHeights: saved.layerHeights } : {}),
         ...(saved?.paint ? { paint: saved.paint } : {}),
+        ...(saved?.calibration ? { calibration: saved.calibration } : {}),
         ...(volumes.length > 0 ? { volumes } : {}),
       });
     }
@@ -513,6 +538,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(o.settings && Object.keys(o.settings).length > 0 ? { settings: o.settings } : {}),
         ...(o.ranges && o.ranges.length > 0 ? { ranges: o.ranges } : {}),
         ...(o.layerHeights && o.layerHeights.length > 0 ? { layerHeights: o.layerHeights } : {}),
+        ...(o.calibration ? { calibration: o.calibration } : {}),
         ...(isEmptyPaint(o.paint) ? {} : { paint: o.paint }),
         ...(o.volumes && o.volumes.length > 0
           ? {
@@ -1125,6 +1151,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       split,
       splitToParts,
       addText,
+      addCalibration,
       fitToBed,
       fillPlate,
       convertUnits,
@@ -1170,6 +1197,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       split,
       splitToParts,
       addText,
+      addCalibration,
       fitToBed,
       fillPlate,
       convertUnits,

@@ -8,6 +8,7 @@ mod adaptive;
 mod amf;
 mod analyze;
 mod boolean;
+mod calibration;
 mod cut;
 mod extrude;
 mod geometry;
@@ -27,6 +28,7 @@ use std::path::Path;
 pub use adaptive::{adaptive_layers, smooth as smooth_layers};
 pub use analyze::{PrintabilityReport, Severity, analyze_printability};
 pub use boolean::{BoolOp, BooleanError, boolean};
+pub use calibration::{CalibrationShape, TOWER_BLOCK, calibration_mesh};
 pub use cut::{
     ConnectorKind, Connectors, CutError, CutOptions, CutParts, CutResult, cut_at_z, cut_with,
 };

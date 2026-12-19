@@ -1,10 +1,12 @@
-import { Disc3, Pencil } from "lucide-react";
+import { Disc3, FlaskConical, Pencil } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
 import { useSlicer } from "../../SlicerContext";
+import { CalibrationDialog } from "../CalibrationDialog";
 import { useShell } from "../ShellContext";
 import { Section } from "./Section";
 
@@ -12,6 +14,7 @@ import { Section } from "./Section";
 export function FilamentSection() {
   const { state, dispatch } = useSlicer();
   const shell = useShell();
+  const [calibrating, setCalibrating] = useState(false);
   const filaments = state.setup?.filaments ?? [];
   if (!state.setup) return null;
   const slots = state.setup.machine.multiMaterial ? state.slots : state.slots.slice(0, 1);
@@ -64,6 +67,11 @@ export function FilamentSection() {
           </li>
         ))}
       </ul>
+      <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => setCalibrating(true)}>
+        <FlaskConical />
+        {t.calibration.open}
+      </Button>
+      <CalibrationDialog open={calibrating} onClose={() => setCalibrating(false)} />
     </Section>
   );
 }

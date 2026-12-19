@@ -253,6 +253,49 @@ pub struct SliceRequest {
     /// Filament changes set on the preview: (height mm, ACE slot from 1).
     #[serde(default)]
     pub color_changes: Vec<(f64, u8)>,
+    /// A calibration print: what changes along its height.
+    #[serde(default)]
+    pub calibration: Option<CalibrationRequest>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibrationRequest {
+    #[serde(default)]
+    pub bands: Vec<brixell_core::calibration::Band>,
+    /// The speed test goes past the filament's flow limit: raise it to this (mm³/s).
+    #[serde(default)]
+    pub max_volumetric_speed: Option<f64>,
+}
+
+/// What the calibration pass needs to know about a job: firmware flavor and
+/// the retraction length the slicer used.
+pub fn calibration_inputs(job: &SliceJob) -> (String, f64) {
+    let num = |v: Option<&Value>| -> Option<f64> {
+        match v? {
+            Value::Number(n) => n.as_f64(),
+            Value::String(s) => s.trim().parse().ok(),
+            Value::Array(a) => match a.first()? {
+                Value::Number(n) => n.as_f64(),
+                Value::String(s) => s.trim().parse().ok(),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let flavor = job
+        .machine
+        .get("gcode_flavor")
+        .and_then(Value::as_str)
+        .unwrap_or("marlin")
+        .to_owned();
+    let retraction = num(job
+        .filaments
+        .first()
+        .and_then(|f| f.get("filament_retraction_length")))
+    .or_else(|| num(job.machine.get("retraction_length")))
+    .unwrap_or(0.8);
+    (flavor, retraction)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -837,6 +880,27 @@ impl Workspace {
         }))
     }
 
+    /// A calibration test shape (see `brixell_mesh::calibration_mesh`).
+    pub fn add_calibration(
+        &mut self,
+        shape: brixell_mesh::CalibrationShape,
+        labels: &[String],
+        height: f32,
+        name: &str,
+    ) -> Result<ModelInfo, AppError> {
+        let mesh = brixell_mesh::calibration_mesh(shape, labels, height);
+        if mesh.triangles.is_empty() {
+            return Err(AppError::new("invalidJob", "empty calibration shape"));
+        }
+        let report = mesh.report();
+        Ok(self.insert(Model {
+            name: name.to_owned(),
+            source: PathBuf::new(),
+            mesh,
+            report,
+        }))
+    }
+
     /// 3D text in one of the computer's fonts, lying on the plate.
     pub fn add_text(&mut self, opts: &TextOptions) -> Result<ModelInfo, AppError> {
         let mesh = brixell_mesh::text_mesh(opts).map_err(|e| AppError::new("textFailed", e))?;
@@ -1164,6 +1228,19 @@ impl Workspace {
                 Ok(as_system(values))
             })
             .collect::<Result<Vec<_>, AppError>>()?;
+        let mut filaments = filaments;
+        if let Some(mvs) = req
+            .calibration
+            .as_ref()
+            .and_then(|c| c.max_volumetric_speed)
+        {
+            for f in &mut filaments {
+                f.insert(
+                    "filament_max_volumetric_speed".into(),
+                    Value::Array(vec![Value::String(format!("{mvs}"))]),
+                );
+            }
+        }
 
         let mut objects = Vec::with_capacity(req.objects.len());
         for placed in &req.objects {
@@ -1517,6 +1594,7 @@ mod tests {
             objects,
             cost: CostInputs::default(),
             color_changes: Default::default(),
+            calibration: Default::default(),
         }
     }
 
@@ -1844,6 +1922,7 @@ mod tests {
             objects: vec![],
             cost: CostInputs::default(),
             color_changes: Default::default(),
+            calibration: Default::default(),
         };
         let mut values = ws
             .library

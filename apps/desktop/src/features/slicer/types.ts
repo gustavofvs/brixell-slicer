@@ -191,6 +191,8 @@ export interface SliceRequest {
   cost: CostInputs;
   /** Filament changes by layer: (height mm, ACE slot from 1). */
   colorChanges?: [number, number][];
+  /** A calibration print on the plate: what changes along its height. */
+  calibration?: import("./calibration").CalibrationExtras;
 }
 
 /** Feature ids from crates/core/src/gcode.rs (`Feature`). */
@@ -269,6 +271,7 @@ export interface ProjectFile {
     ranges?: { from: number; to: number; settings: Record<string, SettingValue> }[];
     layerHeights?: [number, number][];
     paint?: { supportEnforce: number[]; supportBlock: number[]; seamEnforce: number[]; seamBlock: number[]; colors: [number, number][] };
+    calibration?: import("./calibration").CalibrationExtras;
     /** Attached volumes; `item` is their place among the file's meshes, after every part. */
     volumes?: {
       item: number;

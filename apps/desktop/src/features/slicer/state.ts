@@ -1,3 +1,4 @@
+import type { CalibrationExtras } from "./calibration";
 import type { ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
 import type { Footprint, Placement } from "./geometry";
@@ -26,6 +27,8 @@ export interface PlateObject extends ModelInfo {
   layerHeights?: [number, number][];
   /** Painted support, seams and colours, by triangle of its mesh. */
   paint?: ObjectPaint;
+  /** A calibration print: what changes along its height. */
+  calibration?: CalibrationExtras;
 }
 
 /** What an attached volume does, as Orca's part types. */
