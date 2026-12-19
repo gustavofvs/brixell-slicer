@@ -1,21 +1,24 @@
 import type { Feature } from "../types";
 
-/** Preview colors per line type, chosen to read on light and dark backgrounds. */
+/**
+ * Preview colors per line type: the same palette Orca uses by default, so
+ * anyone coming from Orca reads the preview at a glance.
+ */
 export const FEATURE_COLORS: Record<Feature, string> = {
-  outerWall: "#f08c00",
-  innerWall: "#ffd43b",
-  overhangWall: "#228be6",
-  sparseInfill: "#c2255c",
-  solidInfill: "#9c36b5",
-  topSurface: "#e03131",
-  bottomSurface: "#66a80f",
-  bridge: "#15aabf",
+  outerWall: "#ff7d38",
+  innerWall: "#ffe64d",
+  overhangWall: "#1f1fff",
+  sparseInfill: "#b03029",
+  solidInfill: "#9654cc",
+  topSurface: "#f04040",
+  bottomSurface: "#6666c7",
+  bridge: "#4d80ba",
   gapFill: "#ffffff",
-  skirtBrim: "#20c997",
-  support: "#5c940d",
-  supportInterface: "#2f9e44",
-  primeTower: "#868e96",
-  ironing: "#ff8787",
-  travel: "#495057",
-  other: "#adb5bd",
+  skirtBrim: "#00876e",
+  support: "#00ff00",
+  supportInterface: "#008000",
+  primeTower: "#b3e3ab",
+  ironing: "#ff8c69",
+  travel: "#38489b",
+  other: "#5ed194",
 };
