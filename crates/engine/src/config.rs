@@ -198,6 +198,29 @@ pub struct Config {
     pub bottom_layers: usize,
     pub infill_overlap: f64,
     pub elephant_foot: f64,
+    /// Layers the elephant foot compensation fades out over.
+    pub elephant_foot_layers: usize,
+    /// Grow outlines (`contour`) and holes (`hole`) by this much, mm.
+    pub xy_contour: f64,
+    pub xy_hole: f64,
+    /// Flow of the top and bottom skins.
+    pub top_flow: f64,
+    pub bottom_flow: f64,
+    /// Layers the speed climbs over, from the first layer's to normal.
+    pub slow_down_layers: usize,
+    /// Fixed bridge directions (0 = pick the best), degrees.
+    pub bridge_angle: f64,
+    pub internal_bridge_angle: f64,
+    /// Bridge line density, 1 = solid.
+    pub bridge_density: f64,
+    pub internal_bridge_density: f64,
+    /// Print the infill of an island before its walls.
+    pub infill_first: bool,
+    /// Which way walls go round: None keeps outlines counter-clockwise
+    /// and holes clockwise.
+    pub wall_ccw: Option<bool>,
+    /// The first layer gets a single wall.
+    pub one_wall_first_layer: bool,
     pub resolution: f64,
     pub outer_wall_first: bool,
     pub seam: Seam,
@@ -436,8 +459,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("fuzzy_skin", "none"),
     ("raft_layers", "0"),
     ("print_sequence", "by layer"),
-    ("xy_contour_compensation", "0"),
-    ("xy_hole_compensation", "0"),
     ("hole_to_polyhole", "0"),
     ("make_overhang_printable", "0"),
     ("interlocking_beam", "0"),
@@ -445,21 +466,12 @@ const NOT_YET: &[(&str, &str)] = &[
     ("draft_shield", "disabled"),
     ("alternate_extra_wall", "0"),
     ("only_one_wall_top", "0"),
-    ("only_one_wall_first_layer", "0"),
-    ("is_infill_first", "0"),
-    ("wall_direction", "auto"),
     ("precise_outer_wall", "0"),
     ("slicing_mode", "regular"),
     ("seam_slope_type", "none"),
     ("staggered_inner_seams", "0"),
     ("thick_bridges", "0"),
     ("thick_internal_bridges", "0"),
-    ("bridge_angle", "0"),
-    ("internal_bridge_angle", "0"),
-    ("bridge_density", "100"),
-    ("internal_bridge_density", "100"),
-    ("top_solid_infill_flow_ratio", "1"),
-    ("bottom_solid_infill_flow_ratio", "1"),
     ("detect_thin_wall", "0"),
     ("overhang_reverse", "0"),
     ("slowdown_for_curled_perimeters", "0"),
@@ -469,7 +481,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("enable_extra_bridge_layer", "disabled"),
     ("wipe_on_loops", "0"),
     ("wipe_before_external_loop", "0"),
-    ("slow_down_layers", "1"),
     ("support_style", "default"),
     ("support_base_pattern", "default"),
     ("support_interface_pattern", "auto"),
@@ -583,6 +594,24 @@ impl Config {
             bottom_layers: shell_layers("bottom_shell_layers", "bottom_shell_thickness"),
             infill_overlap: l.num_or_percent("infill_wall_overlap", inner_wall_width, 15.0),
             elephant_foot: l.num("elefant_foot_compensation", 0.0).max(0.0),
+            elephant_foot_layers: l.num("elefant_foot_compensation_layers", 1.0).max(1.0) as usize,
+            xy_contour: l.num("xy_contour_compensation", 0.0),
+            xy_hole: l.num("xy_hole_compensation", 0.0),
+            top_flow: l.num("top_solid_infill_flow_ratio", 1.0).max(0.0),
+            bottom_flow: l.num("bottom_solid_infill_flow_ratio", 1.0).max(0.0),
+            slow_down_layers: l.num("slow_down_layers", 1.0).max(0.0) as usize,
+            bridge_angle: l.num("bridge_angle", 0.0),
+            internal_bridge_angle: l.num("internal_bridge_angle", 0.0),
+            bridge_density: (l.num("bridge_density", 100.0) / 100.0).clamp(0.1, 2.0),
+            internal_bridge_density: (l.num("internal_bridge_density", 100.0) / 100.0)
+                .clamp(0.1, 2.0),
+            infill_first: l.flag("is_infill_first", false),
+            wall_ccw: match l.str("wall_direction") {
+                Some("ccw") => Some(true),
+                Some("cw") => Some(false),
+                _ => None,
+            },
+            one_wall_first_layer: l.flag("only_one_wall_first_layer", false),
             resolution: l.num("resolution", 0.012).max(0.001),
             seam: match l.str("seam_position").unwrap_or("aligned") {
                 "back" => Seam::Back,

@@ -268,6 +268,25 @@ fn plan_layer(
         for p in &mut paths[first..] {
             p.object = island.object;
         }
+        if cfg.infill_first {
+            // Infill and skins go before the walls (ironing stays last).
+            let is_fill = |r: Role| {
+                matches!(
+                    r,
+                    Role::SparseInfill
+                        | Role::SolidInfill
+                        | Role::BottomSurface
+                        | Role::TopSurface
+                        | Role::Bridge
+                        | Role::InternalBridge
+                )
+            };
+            paths[first..].sort_by_key(|p| match p.role {
+                r if is_fill(r) => 0,
+                Role::Ironing => 2,
+                _ => 1,
+            });
+        }
         keep_travel_inside(island, &mut paths[first..]);
         if let Some(p) = paths.last().and_then(|p| p.points.last()) {
             pos = *p;
@@ -325,6 +344,13 @@ fn island_paths(
                 .copied()
                 .collect();
             points.push(points[0]);
+            // A set wall direction turns loops that go the other way; the
+            // seam stays where it was since the loop is closed.
+            if let Some(ccw) = cfg.wall_ccw {
+                if (geom::signed_area2(&points) > 0) != ccw {
+                    points.reverse();
+                }
+            }
             let runs = match below {
                 Some(b) => overhang::split(&points, &b.support, to_units(1.0)),
                 None => vec![(0, points)],
@@ -581,27 +607,36 @@ fn island_paths(
     if !island.bridge.is_empty() {
         let s = Config::spacing(w.solid, h);
         let angle = match below {
+            // A set bridge angle wins over the one that spans best.
+            _ if cfg.bridge_angle != 0.0 => cfg.bridge_angle,
             Some(b) => {
                 overhang::bridge_angle(&island.bridge, b.shapes, to_units(s), to_units(w.solid))
             }
             None => solid_angle,
         };
+        let pitch = s / cfg.bridge_density;
         fill(
             &island.bridge,
             Role::Bridge,
             w.solid,
-            Source::Sets(&[(angle, s, 0.0)]),
-            s * 1.9,
+            Source::Sets(&[(angle, pitch, 0.0)]),
+            pitch * 1.9,
         );
     }
     if !island.internal_bridge.is_empty() {
         let s = Config::spacing(w.solid, h);
+        let angle = if cfg.internal_bridge_angle != 0.0 {
+            cfg.internal_bridge_angle
+        } else {
+            solid_angle
+        };
+        let pitch = s / cfg.internal_bridge_density;
         fill(
             &island.internal_bridge,
             Role::InternalBridge,
             w.solid,
-            Source::Sets(&[(solid_angle, s, 0.0)]),
-            s * 1.9,
+            Source::Sets(&[(angle, pitch, 0.0)]),
+            pitch * 1.9,
         );
     }
     let st = Config::spacing(w.top, h);

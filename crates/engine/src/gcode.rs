@@ -83,6 +83,22 @@ pub struct Start {
     pub tool: u8,
 }
 
+/// Speed of `path` on layer `index`: the first `slow_down_layers` layers
+/// climb evenly from the first layer's speeds to the normal ones.
+fn speed_at(cfg: &Config, path: &Path, index: usize) -> f64 {
+    let n = cfg.slow_down_layers.max(1);
+    if index == 0 {
+        return speed_for(cfg, path, true);
+    }
+    let normal = speed_for(cfg, path, false);
+    if index >= n {
+        return normal;
+    }
+    let slow = speed_for(cfg, path, true);
+    // Never faster than the layer would print anyway (overhangs stay slow).
+    normal.min(slow + (normal - slow) * index as f64 / n as f64)
+}
+
 fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
     let wall = |base: f64| {
         let d = usize::from(path.overhang.clamp(1, 4)) - 1;
@@ -311,6 +327,8 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         let flow = match path.role {
             Role::Bridge => cfg.bridge_flow,
             Role::InternalBridge => cfg.internal_bridge_flow,
+            Role::TopSurface => cfg.top_flow,
+            Role::BottomSurface => cfg.bottom_flow,
             _ => 1.0,
         };
         let e_per_mm = match (path.role, &cfg.ironing) {
@@ -322,7 +340,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             }
             _ => cfg.e_per_mm(path.width, h) * flow,
         };
-        let speed = cfg.limit_flow(speed_for(cfg, path, first), path.width, h);
+        let speed = cfg.limit_flow(speed_at(cfg, path, lp.index), path.width, h);
         let accel = accel_for(cfg, path.role, first);
         for (i, &p) in path.points.iter().enumerate().skip(1) {
             let (nx, ny) = (to_mm(p.x), to_mm(p.y));
@@ -333,7 +351,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             let (e_per_mm, speed) = match path.widths.get(i) {
                 Some(&w) if w > 0.0 => (
                     crate::gapfill::e_per_mm(cfg, w, h),
-                    cfg.limit_flow(speed_for(cfg, path, first), w, h),
+                    cfg.limit_flow(speed_at(cfg, path, lp.index), w, h),
                 ),
                 _ => (e_per_mm, speed),
             };

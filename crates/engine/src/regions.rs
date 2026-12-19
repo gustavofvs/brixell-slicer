@@ -74,7 +74,7 @@ impl Widths {
 }
 
 /// Builds the walls of one island.
-fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths) -> Island {
+fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) -> Island {
     let h = layer.height;
     let so = Config::spacing(w.outer, h);
     let si = Config::spacing(w.inner, h);
@@ -85,12 +85,12 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths) -> Island {
         tol,
     );
     let mut last_spacing = so;
-    for k in 0..cfg.wall_loops {
+    for k in 0..loops {
         if current.is_empty() {
             break;
         }
         walls.push(current.clone());
-        if k + 1 < cfg.wall_loops {
+        if k + 1 < loops {
             let step = if k == 0 { (so + si) / 2.0 } else { si };
             current = geom::clean(geom::offset(&current, -to_units(step)), tol);
             last_spacing = si;
@@ -145,6 +145,36 @@ fn thin_parts(shape: &Shape, width: f64, min_feature: f64) -> Shapes {
     geom::intersect(&thin, &grown)
 }
 
+/// The outline of layer `index` after the size corrections: outlines and
+/// holes grown by the XY compensations, and the first layers pulled in
+/// against elephant foot, less on each layer until it fades out.
+fn compensate(cfg: &Config, shapes: &Shapes, index: usize) -> Shapes {
+    let mut out = shapes.clone();
+    if cfg.xy_contour != 0.0 || cfg.xy_hole != 0.0 {
+        out = Vec::new();
+        for shape in shapes {
+            let Some(outline) = shape.first() else {
+                continue;
+            };
+            let mut grown = geom::offset(&[vec![outline.clone()]], to_units(cfg.xy_contour));
+            let holes: Shapes = shape[1..]
+                .iter()
+                .map(|h| vec![h.iter().rev().copied().collect()])
+                .collect();
+            if !holes.is_empty() {
+                grown = geom::difference(&grown, &geom::offset(&holes, to_units(cfg.xy_hole)));
+            }
+            out.extend(grown);
+        }
+    }
+    let n = cfg.elephant_foot_layers.max(1);
+    if cfg.elephant_foot > 0.0 && index < n {
+        let pull = cfg.elephant_foot * (1.0 - index as f64 / n as f64);
+        out = geom::offset(&out, -to_units(pull));
+    }
+    out
+}
+
 /// Walls and fill areas for every layer.
 pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegions> {
     let mut regions: Vec<LayerRegions> = layers
@@ -153,18 +183,16 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
         .enumerate()
         .map(|(i, (layer, shapes))| {
             let w = Widths::for_layer(cfg, i);
-            // The first layer squashes outward; pull its outline in to match.
-            let compensated;
-            let shapes = if i == 0 && cfg.elephant_foot > 0.0 {
-                compensated = geom::offset(shapes, -to_units(cfg.elephant_foot));
-                &compensated
+            let shapes = compensate(cfg, shapes, i);
+            let loops = if i == 0 && cfg.one_wall_first_layer {
+                cfg.wall_loops.min(1)
             } else {
-                shapes
+                cfg.wall_loops
             };
             LayerRegions {
                 islands: shapes
                     .iter()
-                    .map(|s| walls(cfg, s, layer, w))
+                    .map(|s| walls(cfg, s, layer, w, loops))
                     .filter(|isl| !isl.walls.is_empty() || !isl.thin.is_empty())
                     .collect(),
             }
