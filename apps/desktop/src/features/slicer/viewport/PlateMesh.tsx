@@ -1,11 +1,12 @@
 import { Outlines, TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
-import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, Vector3 } from "three";
+import { useEffect, useMemo, useRef } from "react";
+import { BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, Group, Mesh, Plane, Vector3 } from "three";
 import { checkFit, type Placement } from "../geometry";
 import { meshCache } from "../meshCache";
 import type { PlateObject, Tool } from "../state";
 import type { SceneTheme } from "./sceneTheme";
+import { TRON_EDGES, TRON_SURFACE } from "./tron";
 
 interface Props {
   object: PlateObject;
@@ -53,6 +54,9 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
     g.computeBoundingSphere();
     return g;
   }, [object.id]);
+
+  const edges = useMemo(() => (clip ? new EdgesGeometry(geometry, 28) : null), [clip, geometry]);
+  useEffect(() => () => edges?.dispose(), [edges]);
 
   const { min, max } = object.report.bounds;
   const center: [number, number, number] = [-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2];
@@ -164,25 +168,26 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
             setOrbit(true);
           }}
         >
-          <meshStandardMaterial
-            color={base}
-            roughness={0.5}
-            metalness={0.05}
-            emissive={selected ? accent : base}
-            emissiveIntensity={selected ? 0.12 : 0.04}
-            // Left out of the print: still on the plate, but see-through.
-            transparent={object.printable === false}
-            opacity={object.printable === false ? 0.35 : 1}
-            clippingPlanes={clip ? [clip] : []}
-            clipShadows
-          />
+          {clip ? (
+            // Slicing: the part is rebuilt out of neon layer lines (see tron.ts).
+            <primitive object={TRON_SURFACE} attach="material" />
+          ) : (
+            <meshStandardMaterial
+              color={base}
+              roughness={0.5}
+              metalness={0.05}
+              emissive={selected ? accent : base}
+              emissiveIntensity={selected ? 0.12 : 0.04}
+              // Left out of the print: still on the plate, but see-through.
+              transparent={object.printable === false}
+              opacity={object.printable === false ? 0.35 : 1}
+            />
+          )}
           {selected && !clip && <Outlines thickness={2.2} color={accent} screenspace toneMapped={false} />}
         </mesh>
-        {clip && (
-          // Ghost of what is still to be printed.
-          <mesh geometry={geometry} position={center}>
-            <meshBasicMaterial color={base} transparent opacity={0.1} depthWrite={false} wireframe />
-          </mesh>
+        {edges && (
+          // Blueprint of what is still to be printed, lit once the scan passes.
+          <lineSegments geometry={edges} position={center} material={TRON_EDGES} />
         )}
       </group>
 

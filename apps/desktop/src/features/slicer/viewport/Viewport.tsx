@@ -106,10 +106,11 @@ export function Viewport(props: Props) {
       aria-label="Mesa da impressora em 3D"
       className={tool === "layFace" || tool === "measure" ? "cursor-crosshair" : undefined}
     >
-      <hemisphereLight args={[scene.hemiSky, scene.hemiGround, 1.1]} />
+      {/* The room dims while slicing, so the neon carries the scene. */}
+      <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 1.1 : 0.35]} />
       <directionalLight
         position={[w * 0.35, -d * 0.25, 520]}
-        intensity={1.8}
+        intensity={slicingSince === null ? 1.8 : 0.5}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-w * 0.6}
@@ -122,7 +123,7 @@ export function Viewport(props: Props) {
         shadow-radius={6}
         target-position={[w / 2, d / 2, 0]}
       />
-      <directionalLight position={[-w, d * 1.5, 260]} intensity={0.5} />
+      <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.15} />
       <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} />
       {preview ? (
         <Toolpaths

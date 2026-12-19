@@ -1,7 +1,9 @@
+import { Line } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useRef } from "react";
-import { Group, Plane, Vector3 } from "three";
+import { useEffect, useMemo, useRef } from "react";
+import { Color, Group, Mesh, Plane, Vector3 } from "three";
 import type { PlateObject } from "../state";
+import { TRON, TRON_SHEET } from "./tron";
 
 /**
  * The clipping plane shared by every part while slicing. There is a single 3D
@@ -13,56 +15,121 @@ export const SLICE_CLIP = new Plane(new Vector3(0, 0, -1), 0);
 interface Props {
   startedAt: number;
   objects: PlateObject[];
-  /** Theme accent: the glowing layer and the nozzle light. */
+  /** Theme accent: the neon colour. */
   accent: string;
 }
 
-/** Seconds for the "print" to reach about two thirds of the height. */
+/** Seconds for the scan to reach about two thirds of the height. */
 const TAU = 3.5;
+/** Two light cycles race around the frame, this many laps a second. */
+const LAPS = 0.45;
+const TRAIL = 32;
+const NEON = new Color("#3fe6ff");
 
 /**
- * While the slicer runs, the parts grow from the plate up to the top, with a
- * glowing layer line and a little nozzle tracing it. The real slicer gives no
- * progress, so the height eases toward the top and finishes when it is done.
+ * While the slicer runs, a laser sheet rises through the parts and builds them
+ * out of neon layer lines, with two light cycles racing round its frame. The
+ * real slicer gives no progress, so the height eases toward the top and the
+ * view moves on when it is done.
  */
 export function SliceAnimation({ startedAt, objects, accent }: Props) {
-  const layer = useRef<Group>(null);
-  const nozzle = useRef<Group>(null);
+  const rig = useRef<Group>(null);
+  const cycles = useRef<(Mesh | null)[]>([]);
+  const trails = useRef<({ geometry: { setPositions: (p: number[]) => void } } | null)[]>([]);
   const top = Math.max(1, ...objects.map((o) => o.footprint.height));
-  const minX = Math.min(...objects.map((o) => o.placement.x + o.footprint.minX));
-  const maxX = Math.max(...objects.map((o) => o.placement.x + o.footprint.maxX));
-  const minY = Math.min(...objects.map((o) => o.placement.y + o.footprint.minY));
-  const maxY = Math.max(...objects.map((o) => o.placement.y + o.footprint.maxY));
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
+  const minX = Math.min(...objects.map((o) => o.placement.x + o.footprint.minX)) - 4;
+  const maxX = Math.max(...objects.map((o) => o.placement.x + o.footprint.maxX)) + 4;
+  const minY = Math.min(...objects.map((o) => o.placement.y + o.footprint.minY)) - 4;
+  const maxY = Math.max(...objects.map((o) => o.placement.y + o.footprint.maxY)) + 4;
+  const neon = useMemo(() => "#" + new Color(accent).lerp(NEON, 0.55).getHexString(), [accent]);
+  const w = maxX - minX;
+  const d = maxY - minY;
+
+  useEffect(() => {
+    // The theme accent pulled toward cyan: the neon look.
+    TRON.uColor.value.set(accent).lerp(NEON, 0.55);
+    // About 25 visible layers whatever the size, never closer than 1.6 mm.
+    TRON.uSpacing.value = Math.max(1.6, top / 25);
+  }, [accent, top]);
+
+  const frame = useMemo(
+    () =>
+      [
+        [minX, minY, 0],
+        [maxX, minY, 0],
+        [maxX, maxY, 0],
+        [minX, maxY, 0],
+        [minX, minY, 0],
+      ] as [number, number, number][],
+    [minX, maxX, minY, maxY],
+  );
+
+  /** A point on the frame, `s` laps from its first corner. */
+  const around = (s: number): [number, number] => {
+    const perimeter = 2 * (w + d);
+    let p = (((s % 1) + 1) % 1) * perimeter;
+    if (p < w) return [minX + p, minY];
+    p -= w;
+    if (p < d) return [maxX, minY + p];
+    p -= d;
+    if (p < w) return [maxX - p, maxY];
+    p -= w;
+    return [minX, maxY - p];
+  };
 
   useFrame(({ invalidate }) => {
     const t = (performance.now() - startedAt) / 1000;
     const progress = Math.min(0.97, 1 - Math.exp(-t / TAU));
-    const h = progress * top + 0.2;
+    const h = progress * top + 0.05;
     SLICE_CLIP.constant = h;
-    if (layer.current) layer.current.position.z = h;
-    if (nozzle.current) {
-      nozzle.current.position.set(cx + Math.cos(t * 5) * (maxX - minX) * 0.4, cy + Math.sin(t * 7) * (maxY - minY) * 0.4, h + 0.5);
-    }
+    TRON.uScan.value = h;
+    TRON.uTime.value = t;
+    if (rig.current) rig.current.position.z = h;
+    [1, -1].forEach((dir, i) => {
+      const s = dir * t * LAPS + i * 0.5;
+      const [x, y] = around(s);
+      cycles.current[i]?.position.set(x, y, 0);
+      const points: number[] = [];
+      for (let k = 0; k < TRAIL; k++) {
+        const [px, py] = around(s - dir * k * 0.005);
+        points.push(px, py, 0);
+      }
+      trails.current[i]?.geometry.setPositions(points);
+    });
     invalidate();
   });
 
   return (
-    <>
-      <group ref={layer}>
-        <mesh position={[cx, cy, 0]}>
-          <planeGeometry args={[maxX - minX + 12, maxY - minY + 12]} />
-          <meshBasicMaterial color={accent} transparent opacity={0.18} depthWrite={false} />
-        </mesh>
-      </group>
-      <group ref={nozzle}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 4]}>
-          <coneGeometry args={[2.4, 8, 24]} />
-          <meshStandardMaterial color="#e5e7eb" metalness={0.7} roughness={0.25} emissive={accent} emissiveIntensity={0.25} />
-        </mesh>
-        <pointLight color={accent} intensity={600} distance={60} decay={2} />
-      </group>
-    </>
+    <group ref={rig}>
+      {/* Laser sheet and its neon frame. */}
+      <mesh position={[(minX + maxX) / 2, (minY + maxY) / 2, 0]} material={TRON_SHEET}>
+        <planeGeometry args={[w, d]} />
+      </mesh>
+      <Line points={frame} color={neon} lineWidth={1.5} transparent opacity={0.55} toneMapped={false} />
+      {[0, 1].map((i) => (
+        <group key={i}>
+          <Line
+            ref={(l) => {
+              trails.current[i] = l as unknown as (typeof trails.current)[number];
+            }}
+            points={Array.from({ length: TRAIL }, () => [minX, minY, 0] as [number, number, number])}
+            color={neon}
+            lineWidth={2.5}
+            transparent
+            opacity={0.9}
+            toneMapped={false}
+          />
+          <mesh
+            ref={(m) => {
+              cycles.current[i] = m;
+            }}
+          >
+            <sphereGeometry args={[0.8, 16, 16]} />
+            <meshBasicMaterial color="#ffffff" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+      <pointLight position={[(minX + maxX) / 2, (minY + maxY) / 2, 6]} color={neon} intensity={900} distance={Math.max(w, d) * 1.5} decay={2} />
+    </group>
   );
 }
