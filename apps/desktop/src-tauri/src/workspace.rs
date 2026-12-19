@@ -2,7 +2,9 @@
 //! like plain Rust: loaded models, profiles and the last slice.
 
 use brixell_core::cost::{self, CostBreakdown, CostInputs};
-use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SliceOutput, SlicerEngine};
+use brixell_core::engine::{
+    CancelToken, PlacedObject, PlateExtras, SliceJob, SliceOutput, SlicerEngine,
+};
 use brixell_core::gcode::{self, LayerPaths};
 use brixell_core::profiles::{
     FilamentInfo, MachineInfo, ProfileError, ProfileKind, ProfileLibrary,
@@ -180,6 +182,9 @@ pub struct SliceRequest {
     pub filaments: Vec<String>,
     pub objects: Vec<PlacedRequest>,
     pub cost: CostInputs,
+    /// Filament changes set on the preview: (height mm, ACE slot from 1).
+    #[serde(default)]
+    pub color_changes: Vec<(f64, u8)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -752,11 +757,13 @@ impl Workspace {
                     name: name.clone(),
                     mesh: mesh.clone(),
                     filament: 1,
+                    extras: Default::default(),
                 }],
                 machine: machine_profile.values.clone(),
                 process: process_values.clone(),
                 filaments: vec![filament_values],
                 work_dir: work_dir.clone(),
+                plate: Default::default(),
             };
             if job.validate().is_ok()
                 && let Ok(out) = BrixellEngine::new().slice(&job, &CancelToken::default())
@@ -875,6 +882,7 @@ impl Workspace {
                 name: model.name.clone(),
                 mesh,
                 filament: placed.filament,
+                extras: Default::default(),
             });
         }
         if objects.is_empty() {
@@ -887,6 +895,9 @@ impl Workspace {
             process: process_values,
             filaments,
             work_dir,
+            plate: PlateExtras {
+                color_changes: req.color_changes.clone(),
+            },
         };
         job.validate().map_err(|e| AppError::new("invalidJob", e))?;
         Ok(job)
@@ -1108,6 +1119,7 @@ mod tests {
             filaments: vec![DEFAULT_FILAMENT.into()],
             objects,
             cost: CostInputs::default(),
+            color_changes: Default::default(),
         }
     }
 
@@ -1319,6 +1331,7 @@ mod tests {
             filaments: vec!["Meu PLA".into()],
             objects: vec![],
             cost: CostInputs::default(),
+            color_changes: Default::default(),
         };
         let mut values = ws
             .library

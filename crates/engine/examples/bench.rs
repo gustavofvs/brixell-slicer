@@ -58,6 +58,7 @@ fn job(models: &[PathBuf], work_dir: PathBuf, process: &str, colours: bool) -> S
                 name: o.name,
                 mesh: o.mesh.transformed(&t),
                 filament: if colours { (k + 1).min(4) as u8 } else { 1 },
+                extras: Default::default(),
             }
         })
         .collect();
@@ -71,6 +72,7 @@ fn job(models: &[PathBuf], work_dir: PathBuf, process: &str, colours: bool) -> S
         ),
         filaments: vec![profile("filament", "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle"); slots],
         work_dir,
+        plate: Default::default(),
     };
     // BRIXELL_SET="key=value key=value" overrides the process for both.
     if let Ok(set) = std::env::var("BRIXELL_SET") {

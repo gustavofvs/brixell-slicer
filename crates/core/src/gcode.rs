@@ -327,7 +327,9 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                         .push(width.unwrap_or_else(|| volume / (xy * h).max(1e-6)));
                     layer.fans.push(fan);
                     layer.temps.push(temp);
-                    layer.flows.push(if secs > 0.0 { volume / secs } else { 0.0 });
+                    layer
+                        .flows
+                        .push(if secs > 0.0 { volume / secs } else { 0.0 });
                 } else if let Some(layer) = layers.last_mut() {
                     layer.travel_seconds += secs;
                 }
@@ -481,9 +483,16 @@ T0
         // Speed, height, width and flow of each move for the preview colors.
         assert_eq!(first.speeds, vec![50.0, 50.0, 50.0]);
         assert_eq!(first.heights, vec![0.2, 0.2, 0.2]);
-        assert!((second.heights[0] - 0.2).abs() < 1e-5, "step from the layer below");
+        assert!(
+            (second.heights[0] - 0.2).abs() < 1e-5,
+            "step from the layer below"
+        );
         // 0.5 mm of 1.75 filament over 10 mm at 0.2 mm high: about 0.6 mm wide.
-        assert!((first.widths[0] - 0.601).abs() < 0.01, "{}", first.widths[0]);
+        assert!(
+            (first.widths[0] - 0.601).abs() < 0.01,
+            "{}",
+            first.widths[0]
+        );
         assert!((first.flows[0] - 0.5 * FILAMENT_AREA / 0.2).abs() < 1e-3);
     }
 

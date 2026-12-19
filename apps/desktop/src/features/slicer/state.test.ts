@@ -339,3 +339,23 @@ describe("several plates", () => {
     expect(s.objects[0]!.name).not.toBe("repaired");
   });
 });
+
+describe("filament changes by layer", () => {
+  it("adds, replaces and removes a change at a height", async () => {
+    const { setColorChange, usedSlotCount } = await import("./state");
+    let c = setColorChange([], 5, 2);
+    c = setColorChange(c, 2, 3);
+    expect(c).toEqual([
+      { z: 2, slot: 3 },
+      { z: 5, slot: 2 },
+    ]);
+    c = setColorChange(c, 5.001, 4);
+    expect(c).toEqual([
+      { z: 2, slot: 3 },
+      { z: 5.001, slot: 4 },
+    ]);
+    expect(setColorChange(c, 2, null)).toEqual([{ z: 5.001, slot: 4 }]);
+    // The slicer needs every slot up to the highest one used.
+    expect(usedSlotCount([], c)).toBe(4);
+  });
+});

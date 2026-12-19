@@ -76,7 +76,16 @@ impl BrixellEngine {
             .iter()
             .map(|o| o.filament.saturating_sub(1))
             .collect();
-        let several = object_tool.iter().any(|&t| t != object_tool[0]);
+        // Filament changes set on the preview: (height, slot from 0), going up.
+        let mut color_changes: Vec<(f64, u8)> = job
+            .plate
+            .color_changes
+            .iter()
+            .map(|&(z, slot)| (z, slot.saturating_sub(1)))
+            .collect();
+        color_changes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let several = object_tool.iter().any(|&t| t != object_tool[0])
+            || color_changes.iter().any(|&(_, t)| t != object_tool[0]);
         // The settings with each filament; the shape settings are the same.
         let cfgs: Vec<Config> = job
             .filaments
@@ -125,6 +134,12 @@ impl BrixellEngine {
             return Err(SliceError::Engine(format!(
                 "the {} infill pattern is not drawn by this engine yet",
                 cfg.sparse_pattern_name
+            )));
+        }
+        if let Some(o) = job.objects.iter().find(|o| !o.extras.is_empty()) {
+            return Err(SliceError::Engine(format!(
+                "{} has per-object settings, parts or painting this engine does not follow yet",
+                o.name
             )));
         }
         if let Some(setting) = config::not_followed(job) {
@@ -195,7 +210,7 @@ impl BrixellEngine {
                 sequence::by_object(&cfg, paths, job.objects.len()).map_err(SliceError::Engine)?;
         }
         let plan = if several {
-            colors::assign(&cfg, &mut paths, &object_tool)
+            colors::assign(&cfg, &mut paths, &object_tool, &color_changes)
         } else {
             colors::Plan {
                 first_tool: object_tool[0],
@@ -204,7 +219,9 @@ impl BrixellEngine {
         };
         cfg = cfgs[usize::from(plan.first_tool)].clone();
         let costs = if several {
-            change_costs(&cfg, job, &cfgs, &object_tool)?
+            let mut used = object_tool.clone();
+            used.extend(color_changes.iter().map(|&(_, t)| t));
+            change_costs(&cfg, job, &cfgs, &used)?
         } else {
             Vec::new()
         };
@@ -789,6 +806,7 @@ mod tests {
                 name: "cubo".into(),
                 mesh: cube(120.0, 120.0, 20.0, 20.0),
                 filament: 1,
+                extras: Default::default(),
             }],
             dir.to_owned(),
         )
@@ -843,6 +861,7 @@ mod tests {
             name: "outro".into(),
             mesh: cube(160.0, 120.0, 20.0, 10.0),
             filament: 2,
+            extras: Default::default(),
         });
         j.filaments.push(j.filaments[0].clone());
         let (text, stats) = BrixellEngine
@@ -941,6 +960,27 @@ mod tests {
     }
 
     #[test]
+    fn a_filament_change_at_a_height_switches_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.filaments.push(j.filaments[0].clone());
+        j.plate.color_changes = vec![(10.0, 2)];
+        let (text, _) = BrixellEngine
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap();
+        let summary = brixell_core::gcode::summarize(&text);
+        assert_eq!(summary.filament_changes, 1, "one change, at 10 mm");
+        let at = text.find(";Z:10\n").expect("layer at 10 mm");
+        let next = text[at..].find(";LAYER_CHANGE").unwrap() + at;
+        let before = text.find(";Z:9.8\n").unwrap();
+        assert!(text[before..at].lines().all(|l| l.trim() != "T1"));
+        assert!(
+            text[at..next].lines().any(|l| l.trim() == "T1"),
+            "changes on the 10 mm layer"
+        );
+    }
+
+    #[test]
     fn a_raft_lifts_the_part() {
         let dir = tempfile::tempdir().unwrap();
         let mut j = one_cube(dir.path());
@@ -973,11 +1013,13 @@ mod tests {
                     name: "tall".into(),
                     mesh: cube(far, far, 10.0, 15.0),
                     filament: 1,
+                    extras: Default::default(),
                 },
                 PlacedObject {
                     name: "low".into(),
                     mesh: cube(40.0, 40.0, 10.0, 5.0),
                     filament: 1,
+                    extras: Default::default(),
                 },
             ]
         };
@@ -1024,6 +1066,7 @@ mod tests {
                 name: "aleta".into(),
                 mesh: fin,
                 filament: 1,
+                extras: Default::default(),
             }],
             dir.path().to_owned(),
         );

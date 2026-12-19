@@ -24,6 +24,8 @@ import {
   allPlates,
   allSlices,
   pausesOf,
+  colorsOf,
+  type ColorChange,
   changedOverrides,
   DEFAULT_COST,
   idsInHistory,
@@ -163,11 +165,11 @@ interface ProviderProps {
 }
 
 /** Sends `objects` to the slicer with the settings in `s`. */
-function sliceObjects(s: SlicerState, all: PlateObject[]) {
+function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[]) {
   if (!s.setup) return Promise.reject(new Error("no printer"));
   // Parts marked not printable stay on the plate but out of the G-code.
   const objects = all.filter((o) => o.printable !== false);
-  const slots = usedSlotCount(objects);
+  const slots = usedSlotCount(objects, colors);
   return api.slice(
     {
       machine: s.setup.machine.name,
@@ -180,6 +182,7 @@ function sliceObjects(s: SlicerState, all: PlateObject[]) {
         matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
       })),
       cost: { ...s.cost, pricePerKg: s.cost.pricePerKg.slice(0, slots) },
+      colorChanges: colors.map((c) => [c.z, c.slot] as [number, number]),
     },
     getSlicerPath(),
   );
@@ -626,7 +629,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!s.setup || s.objects.length === 0 || allSlices(s).some((sl) => sl.status === "slicing")) return;
     dispatch({ type: "sliceStarted", at: performance.now() });
     try {
-      const result = await sliceObjects(s, s.objects);
+      const result = await sliceObjects(s, s.objects, colorsOf(s.slice));
       dispatch({ type: "sliceDone", result });
       const paths = [...new Set([...s.objects.map((o) => o.source), ...(projectPath ? [projectPath] : [])].filter(Boolean))];
       const totalGrams = result.summary.gramsPerFilament.reduce((sum, g) => sum + g, 0);
@@ -666,7 +669,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const isOpen = stateRef.current.plate === plate;
       dispatch(isOpen ? { type: "sliceStarted", at: performance.now() } : { type: "plateSliceStarted", plate, at: performance.now() });
       try {
-        const result = await sliceObjects(stateRef.current, isOpen ? stateRef.current.objects : objects);
+        const cur = stateRef.current;
+        const result = await sliceObjects(cur, isOpen ? cur.objects : objects, colorsOf(isOpen ? cur.slice : (cur.plateSlices[plate] ?? { status: "idle" })));
         dispatch(isOpen ? { type: "sliceDone", result } : { type: "plateSliced", plate, result });
         done += 1;
       } catch (err) {

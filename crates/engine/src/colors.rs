@@ -25,12 +25,25 @@ pub struct Plan {
 }
 
 /// Gives every path its filament, puts each layer in colour order and adds
-/// the prime tower. `object_tool[o]` is the filament of object `o`.
-pub fn assign(cfg: &Config, paths: &mut [LayerPaths], object_tool: &[u8]) -> Plan {
+/// the prime tower. `object_tool[o]` is the filament of object `o`;
+/// `changes` are (height, filament) pairs going up: from the layer at that
+/// height on, every object prints with that filament.
+pub fn assign(
+    cfg: &Config,
+    paths: &mut [LayerPaths],
+    object_tool: &[u8],
+    changes: &[(f64, u8)],
+) -> Plan {
     paths.par_iter_mut().for_each(|lp| {
+        let z = lp.layer.print_z;
+        let forced = changes
+            .iter()
+            .rev()
+            .find(|&&(at, _)| z + 0.005 >= at)
+            .map(|&(_, t)| t);
         for p in &mut lp.paths {
             if p.object != NO_OBJECT {
-                p.tool = object_tool.get(p.object).copied();
+                p.tool = forced.or_else(|| object_tool.get(p.object).copied());
             }
         }
     });
@@ -391,13 +404,27 @@ mod tests {
         let mut cfg = config();
         cfg.prime_tower = None;
         let mut paths = layers(3);
-        let plan = assign(&cfg, &mut paths, &[0, 1]);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
         assert_eq!(plan.first_tool, 0);
         let tools = |lp: &LayerPaths| lp.paths.iter().map(|p| p.tool.unwrap()).collect::<Vec<_>>();
         assert_eq!(tools(&paths[0]), vec![0, 0, 1]);
         assert_eq!(tools(&paths[1]), vec![1, 0, 0]);
         assert_eq!(tools(&paths[2]), vec![0, 0, 1]);
         assert_eq!(plan.changes, 3);
+    }
+
+    #[test]
+    fn a_change_on_the_preview_switches_every_object_from_that_layer() {
+        let mut cfg = config();
+        cfg.prime_tower = None;
+        let mut paths = layers(4);
+        // Both objects use filament 0; from 0.6 mm (third layer) on, filament 2.
+        let plan = assign(&cfg, &mut paths, &[0, 0], &[(0.6, 2)]);
+        let tools = |lp: &LayerPaths| lp.paths.iter().map(|p| p.tool.unwrap()).collect::<Vec<_>>();
+        assert_eq!(tools(&paths[1]), vec![0, 0, 0]);
+        assert_eq!(tools(&paths[2]), vec![2, 2, 2]);
+        assert_eq!(tools(&paths[3]), vec![2, 2, 2]);
+        assert_eq!(plan.changes, 1);
     }
 
     #[test]
@@ -412,7 +439,7 @@ mod tests {
             speed: 90.0,
         });
         let mut paths = layers(2);
-        let plan = assign(&cfg, &mut paths, &[0, 1]);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
         let ((x0, y0), (x1, y1)) = plan.tower.unwrap();
         assert!((x1 - x0 - 30.0).abs() < 1e-9 && y1 - y0 >= MIN_DEPTH);
         for lp in &paths {

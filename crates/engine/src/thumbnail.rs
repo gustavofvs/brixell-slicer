@@ -279,6 +279,7 @@ mod tests {
                 name: "cubo".into(),
                 mesh: crate::testing::cube(100.0, 100.0, 20.0, 20.0),
                 filament: 1,
+                extras: Default::default(),
             }],
             std::path::PathBuf::new(),
         );

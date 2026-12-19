@@ -11,13 +11,92 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// An object on the bed, already moved, rotated and scaled.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PlacedObject {
     pub name: String,
     /// Triangles in bed coordinates (mm), resting on z = 0.
     pub mesh: Mesh,
     /// Filament slot that prints it, from 1 (ACE slot 1).
     pub filament: u8,
+    /// Everything Orca lets you attach to one object: its own settings,
+    /// height ranges, modifiers, painting and a variable layer height.
+    pub extras: ObjectExtras,
+}
+
+/// Per-object additions. All empty for a plain part.
+#[derive(Debug, Clone, Default)]
+pub struct ObjectExtras {
+    /// Settings of this object only (Orca's "per-object settings"), in the
+    /// process profile's format, over the plate's process.
+    pub settings: Map<String, Value>,
+    /// Bands of height with their own settings ("height range modifier").
+    pub ranges: Vec<HeightRange>,
+    /// Extra volumes attached to the object, in bed coordinates.
+    pub volumes: Vec<Volume>,
+    /// Variable layer height: (z, layer height) pairs going up, mm. Empty
+    /// means the process's layer height everywhere.
+    pub layer_heights: Vec<(f64, f64)>,
+    /// Painted triangles, by index into `mesh.triangles`.
+    pub paint: Paint,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct HeightRange {
+    pub from_z: f64,
+    pub to_z: f64,
+    pub settings: Map<String, Value>,
+}
+
+/// What an attached volume does (Orca's part types).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VolumeKind {
+    /// Printed as part of the object (Orca's "add part").
+    Part,
+    /// Carves its shape out of the object.
+    Negative,
+    /// The object inside it prints with the volume's settings.
+    Modifier,
+    /// No support grows inside it.
+    SupportBlocker,
+    /// Support grows inside it even where the angle would not ask for it.
+    SupportEnforcer,
+}
+
+#[derive(Debug, Clone)]
+pub struct Volume {
+    pub kind: VolumeKind,
+    pub mesh: Mesh,
+    /// Settings of a modifier; empty for the other kinds.
+    pub settings: Map<String, Value>,
+}
+
+/// Triangles painted with Orca's paint tools.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Paint {
+    pub support_enforce: Vec<u32>,
+    pub support_block: Vec<u32>,
+    pub seam_enforce: Vec<u32>,
+    pub seam_block: Vec<u32>,
+    /// (triangle, filament slot from 1) for multi-color painting.
+    pub colors: Vec<(u32, u8)>,
+}
+
+impl ObjectExtras {
+    pub fn is_empty(&self) -> bool {
+        self.settings.is_empty()
+            && self.ranges.is_empty()
+            && self.volumes.is_empty()
+            && self.layer_heights.is_empty()
+            && self.paint == Paint::default()
+    }
+}
+
+/// Plate-wide additions, made on the preview.
+#[derive(Debug, Clone, Default)]
+pub struct PlateExtras {
+    /// From the layer at this height (mm) on, everything prints with this
+    /// filament slot (from 1): Orca's "change filament" on the layer slider.
+    pub color_changes: Vec<(f64, u8)>,
 }
 
 /// Everything needed to slice one plate.
@@ -32,6 +111,7 @@ pub struct SliceJob {
     pub filaments: Vec<Map<String, Value>>,
     /// Empty folder the engine may write to. The G-code ends up here.
     pub work_dir: PathBuf,
+    pub plate: PlateExtras,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -70,6 +150,15 @@ impl SliceJob {
     pub fn validate(&self) -> Result<(), SliceError> {
         if self.objects.is_empty() {
             return Err(SliceError::NoObjects);
+        }
+        for &(_, slot) in &self.plate.color_changes {
+            if slot == 0 || usize::from(slot) > self.filaments.len() {
+                return Err(SliceError::MissingFilament(
+                    "color change".into(),
+                    slot,
+                    self.filaments.len(),
+                ));
+            }
         }
         for o in &self.objects {
             if o.filament == 0 || usize::from(o.filament) > self.filaments.len() {
@@ -113,11 +202,13 @@ mod tests {
                 name: "peça".into(),
                 mesh: Mesh::default(),
                 filament,
+                extras: Default::default(),
             }],
             machine: Map::new(),
             process: Map::new(),
             filaments: vec![Map::new(); filaments],
             work_dir: PathBuf::new(),
+            plate: Default::default(),
         }
     }
 

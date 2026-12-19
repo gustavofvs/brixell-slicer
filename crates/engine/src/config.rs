@@ -1087,6 +1087,7 @@ mod tests {
                 ("textured_plate_temp".into(), json!(["60"])),
             ])],
             work_dir: PathBuf::new(),
+            plate: Default::default(),
         }
     }
 

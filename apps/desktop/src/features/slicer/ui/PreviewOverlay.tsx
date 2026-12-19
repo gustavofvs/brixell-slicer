@@ -1,7 +1,8 @@
-import { ChevronDown, CirclePause, Eye, EyeOff, FileCode2, Pause, Play } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, CirclePause, Eye, EyeOff, FileCode2, Pause, Play } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Hint } from "@/components/ui/tooltip";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
@@ -12,6 +13,7 @@ import { api } from "../api";
 import { GRADIENT_MODES, GRADIENT_UNITS, isGradient, RAMP_CSS, valueRange, type ColorBy } from "../colorModes";
 import { useSlicer } from "../SlicerContext";
 import { hasPause, pauseLayer, togglePause } from "../pauses";
+import { colorsOf, setColorChange } from "../state";
 import { printTimes } from "../timing";
 import { FEATURES, type LayerPaths, type SliceResult } from "../types";
 import { FEATURE_COLORS } from "../viewport/colors";
@@ -51,7 +53,20 @@ function RampLegend({ mode, layers }: { mode: Exclude<ColorBy, "feature" | "fila
 
 /** Legend with the totals (top right) and the layer slider (right edge), as in Anycubic Slicer Next. */
 export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, onColorBy, hidden, onToggle, result, pauses, onPauses }: Props) {
-  const { state } = useSlicer();
+  const { state, dispatch, actions } = useSlicer();
+  const colors = colorsOf(state.slice);
+  // A filament change needs a new slice: start it once the change is in the state.
+  const resliceRef = useRef(false);
+  useEffect(() => {
+    if (resliceRef.current && state.slice.status === "done" && state.slice.stale) {
+      resliceRef.current = false;
+      void actions.slice();
+    }
+  }, [state.slice, actions]);
+  const changeColor = (z: number, slot: number | null) => {
+    resliceRef.current = true;
+    dispatch({ type: "setColorChanges", colors: setColorChange(colors, z, slot) });
+  };
   const total = layers.length;
   const layerZ = useMemo(() => layers.map((l) => l.z), [layers]);
   const current = Math.min(upTo, total - 1);
@@ -228,6 +243,20 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
               />
             );
           })}
+          {colors.map((c) => {
+            const i = pauseLayer(layerZ, c.z);
+            if (i < 0 || total < 2) return null;
+            return (
+              <button
+                key={`c${c.z}`}
+                type="button"
+                aria-label={t.preview.colorAt(formatNumber(layers[i]?.z ?? c.z, 2), c.slot)}
+                onClick={() => userUpTo(i)}
+                className="absolute right-0.5 z-10 h-1.5 w-2.5 -translate-y-1/2 rounded-full ring-1 ring-border-strong"
+                style={{ top: `calc(0.75rem + (100% - 1.5rem) * ${1 - i / (total - 1)})`, background: state.slots[c.slot - 1]?.color }}
+              />
+            );
+          })}
           <Slider
             orientation="vertical"
             min={0}
@@ -250,8 +279,51 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
             <CirclePause className="size-4" />
           </button>
         </Hint>
+        {state.setup?.machine.multiMaterial && layers[current] && (
+          <ColorChangeButton
+            here={colors.find((c) => Math.abs(c.z - layers[current]!.z) < 0.005)?.slot ?? null}
+            slots={state.slots}
+            onPick={(slot) => changeColor(layers[current]!.z, slot)}
+          />
+        )}
       </div>
     </>
+  );
+}
+
+/** Change to another ACE slot from this layer up (Orca's "change filament" on the slider). */
+function ColorChangeButton({ here, slots, onPick }: { here: number | null; slots: { filament: string; color: string }[]; onPick: (slot: number | null) => void }) {
+  return (
+    <DropdownMenu>
+      <Hint label={t.preview.addColorChange}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={t.preview.addColorChange}
+            aria-pressed={here !== null}
+            className="glass flex size-8 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-100 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-primary"
+            style={here !== null ? { color: slots[here - 1]?.color } : undefined}
+          >
+            <ArrowRightLeft className="size-4" />
+          </button>
+        </DropdownMenuTrigger>
+      </Hint>
+      <DropdownMenuContent side="left" align="end" className="w-60">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t.preview.colorChangeHint}</DropdownMenuLabel>
+        {slots.map((slot, i) => (
+          <DropdownMenuItem key={i} onSelect={() => onPick(i + 1)}>
+            <span aria-hidden="true" className="size-3 rounded-full ring-1 ring-border-strong" style={{ background: slot.color }} />
+            {t.partMenu.slot(i + 1, slot.filament.replace(/ @.*$/, ""))}
+          </DropdownMenuItem>
+        ))}
+        {here !== null && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onPick(null)}>{t.preview.removeColorChange}</DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

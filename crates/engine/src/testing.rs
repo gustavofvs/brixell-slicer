@@ -25,6 +25,7 @@ pub fn job(objects: Vec<PlacedObject>, work_dir: PathBuf) -> SliceJob {
             "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle",
         )],
         work_dir,
+        plate: Default::default(),
     }
 }
 

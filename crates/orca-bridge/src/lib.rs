@@ -161,6 +161,19 @@ impl SlicerEngine for OrcaEngine {
     }
 
     fn slice(&self, job: &SliceJob, cancel: &CancelToken) -> Result<SliceOutput, SliceError> {
+        // Orca reads these from its own project file, which the bridge does
+        // not write yet: refuse rather than print without them.
+        if !job.plate.color_changes.is_empty() {
+            return Err(SliceError::Engine(
+                "filament changes by layer go through the Brixell engine only".into(),
+            ));
+        }
+        if let Some(o) = job.objects.iter().find(|o| !o.extras.is_empty()) {
+            return Err(SliceError::Engine(format!(
+                "{}: per-object settings, parts and painting go through the Brixell engine only",
+                o.name
+            )));
+        }
         let prepared = prepare(job)?;
         let mut command = Command::new(&self.install.exe);
         command
@@ -285,17 +298,20 @@ mod tests {
                     name: "a".into(),
                     mesh: cube_at(100.0, 120.0),
                     filament: 1,
+                    extras: Default::default(),
                 },
                 PlacedObject {
                     name: "b".into(),
                     mesh: cube_at(10.0, 10.0),
                     filament: 2,
+                    extras: Default::default(),
                 },
             ],
             machine: Map::from_iter([("name".into(), json!("m"))]),
             process: Map::from_iter([("layer_height".into(), json!("0.2"))]),
             filaments: vec![Map::new(), Map::new()],
             work_dir: dir.to_owned(),
+            plate: Default::default(),
         }
     }
 

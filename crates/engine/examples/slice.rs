@@ -52,6 +52,7 @@ fn main() {
                 name: o.name,
                 mesh: o.mesh.transformed(&t),
                 filament: 1,
+                extras: Default::default(),
             }
         })
         .collect();
@@ -68,6 +69,7 @@ fn main() {
             "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle",
         )],
         work_dir: out.parent().map(Path::to_owned).unwrap_or_default(),
+        plate: Default::default(),
     };
     let mut job = job;
     for (k, v) in overrides {

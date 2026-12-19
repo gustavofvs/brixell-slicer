@@ -179,6 +179,8 @@ export interface SliceRequest {
   filaments: string[];
   objects: PlacedRequest[];
   cost: CostInputs;
+  /** Filament changes by layer: (height mm, ACE slot from 1). */
+  colorChanges?: [number, number][];
 }
 
 /** Feature ids from crates/core/src/gcode.rs (`Feature`). */

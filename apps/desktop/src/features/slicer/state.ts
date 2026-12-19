@@ -24,11 +24,17 @@ export interface AceSlot {
   color: string;
 }
 
+/** From the layer at `z` mm on, everything prints with ACE slot `slot` (from 1): Orca's "change filament" on the layer slider. */
+export interface ColorChange {
+  z: number;
+  slot: number;
+}
+
 export type SliceState =
   | { status: "idle" }
-  | { status: "slicing"; startedAt: number; pauses?: number[] }
-  | { status: "done"; result: SliceResult; stale: boolean; pauses?: number[] }
-  | { status: "error"; error: AppError; pauses?: number[] };
+  | { status: "slicing"; startedAt: number; pauses?: number[]; colors?: ColorChange[] }
+  | { status: "done"; result: SliceResult; stale: boolean; pauses?: number[]; colors?: ColorChange[] }
+  | { status: "error"; error: AppError; pauses?: number[]; colors?: ColorChange[] };
 
 export type Level = "simple" | "advanced";
 export type View = "home" | "hub" | "prepare" | "preview";
@@ -146,6 +152,8 @@ export type Action =
   | { type: "sliceCancelled" }
   | { type: "setView"; view: View }
   | { type: "setPauses"; pauses: number[] }
+  /** Filament changes on the open plate's preview; the slice goes out of date until it is sliced again. */
+  | { type: "setColorChanges"; colors: ColorChange[] }
   | { type: "setTool"; tool: Tool }
   | {
       type: "placeMany";
@@ -175,9 +183,14 @@ export function pausesOf(slice: SliceState): number[] {
   return slice.status === "idle" ? [] : (slice.pauses ?? []);
 }
 
-/** The pauses field, left out when there are none. */
-function carry(pauses: number[]): { pauses?: number[] } {
-  return pauses.length > 0 ? { pauses } : {};
+/** Filament changes set on a plate's preview; they carry over when it is sliced again. */
+export function colorsOf(slice: SliceState): ColorChange[] {
+  return slice.status === "idle" ? [] : (slice.colors ?? []);
+}
+
+/** The pauses and color change fields, left out when there are none. */
+function carry(pauses: number[], colors: ColorChange[] = []): { pauses?: number[]; colors?: ColorChange[] } {
+  return { ...(pauses.length > 0 ? { pauses } : {}), ...(colors.length > 0 ? { colors } : {}) };
 }
 
 function stale(state: SlicerState): SliceState {
@@ -438,23 +451,32 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setCost":
       return { ...state, cost: action.cost };
     case "sliceStarted":
-      return { ...state, slice: { status: "slicing", startedAt: action.at, ...carry(pausesOf(state.slice)) } };
+      return { ...state, slice: { status: "slicing", startedAt: action.at, ...carry(pausesOf(state.slice), colorsOf(state.slice)) } };
     case "sliceDone":
       return {
         ...state,
-        slice: { status: "done", result: action.result, stale: false, ...carry(keepPauses(pausesOf(state.slice), action.result.summary?.maxZ ?? Infinity)) },
+        slice: {
+          status: "done",
+          result: action.result,
+          stale: false,
+          ...carry(keepPauses(pausesOf(state.slice), action.result.summary?.maxZ ?? Infinity), colorsOf(state.slice)),
+        },
         view: "preview",
       };
     case "sliceFailed":
       return {
         ...state,
-        slice: { status: "error", error: action.error, ...carry(pausesOf(state.slice)) },
+        slice: { status: "error", error: action.error, ...carry(pausesOf(state.slice), colorsOf(state.slice)) },
         view: "prepare",
       };
     case "sliceCancelled":
       return { ...state, slice: { status: "idle" } };
     case "setPauses":
       return state.slice.status === "done" ? { ...state, slice: { ...state.slice, pauses: action.pauses } } : state;
+    case "setColorChanges": {
+      if (state.slice.status !== "done") return state;
+      return { ...state, slice: { ...state.slice, stale: true, colors: action.colors } };
+    }
     case "setView":
       return { ...state, view: action.view };
     case "setTool":
@@ -518,12 +540,13 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "plateSliceFailed": {
       if (action.plate === state.plate || action.plate < 0 || action.plate >= state.plates.length) return state;
       const pauses = pausesOf(state.plateSlices[action.plate] ?? IDLE);
+      const colors = colorsOf(state.plateSlices[action.plate] ?? IDLE);
       const next: SliceState =
         action.type === "plateSliceStarted"
-          ? { status: "slicing", startedAt: action.at, ...carry(pauses) }
+          ? { status: "slicing", startedAt: action.at, ...carry(pauses, colors) }
           : action.type === "plateSliced"
-            ? { status: "done", result: action.result, stale: false, ...carry(keepPauses(pauses, action.result.summary?.maxZ ?? Infinity)) }
-            : { status: "error", error: action.error, ...carry(pauses) };
+            ? { status: "done", result: action.result, stale: false, ...carry(keepPauses(pauses, action.result.summary?.maxZ ?? Infinity), colors) }
+            : { status: "error", error: action.error, ...carry(pauses, colors) };
       return { ...state, plateSlices: state.plateSlices.map((sl, i) => (i === action.plate ? next : sl)) };
     }
     case "projectLoaded": {
@@ -586,8 +609,14 @@ export function changedOverrides(state: SlicerState): Record<string, SettingValu
 }
 
 /** Slots used by objects on the plate, so the slicer only gets those filaments. */
-export function usedSlotCount(objects: PlateObject[]): number {
-  return objects.reduce((max, o) => Math.max(max, o.filament), 1);
+export function usedSlotCount(objects: PlateObject[], colors: ColorChange[] = []): number {
+  return colors.reduce((max, c) => Math.max(max, c.slot), objects.reduce((max, o) => Math.max(max, o.filament), 1));
+}
+
+/** Adds a filament change at this height, or replaces the one there; `slot` null takes it away. */
+export function setColorChange(colors: readonly ColorChange[], z: number, slot: number | null): ColorChange[] {
+  const rest = colors.filter((c) => Math.abs(c.z - z) >= 0.005);
+  return (slot === null ? rest : [...rest, { z: Math.round(z * 1000) / 1000, slot }]).sort((a, b) => a.z - b.z);
 }
 
 /** The strength level whose values all match, or null when the user mixed them. */
