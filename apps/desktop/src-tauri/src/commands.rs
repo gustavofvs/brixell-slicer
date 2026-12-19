@@ -5,7 +5,7 @@ use crate::workspace::{
     AppError, ModelInfo, OpenedProject, PrinterSetup, ProfileDetail, ProjectObject, SliceRequest,
     SliceResult, Workspace, pack_toolpaths,
 };
-use brixell_core::engine::{CancelToken, SliceError, SlicerEngine};
+use brixell_core::engine::{CancelToken, SliceError, SliceJob, SliceOutput, SlicerEngine};
 use brixell_core::profiles::{MachineInfo, ProfileKind, ProfileLibrary};
 use brixell_engine::{BrixellEngine, ENGINE_ID};
 use brixell_mesh::Primitive;
@@ -23,6 +23,34 @@ pub struct AppState {
     /// Lines of the last G-code read for the preview panel, kept so scrolling
     /// through moves does not read the file again.
     pub gcode_lines: Mutex<Option<(PathBuf, Arc<Vec<String>>)>>,
+    /// Recent slices by what went in, so slicing the same plate again is instant.
+    pub slice_cache: Mutex<Vec<(u64, SliceOutput)>>,
+}
+
+/// How many slices the cache keeps.
+const SLICE_CACHE: usize = 16;
+
+/// Feeds formatted text straight into a hasher, without building the string.
+struct HashWriter(std::collections::hash_map::DefaultHasher);
+
+impl std::fmt::Write for HashWriter {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        std::hash::Hasher::write(&mut self.0, s.as_bytes());
+        Ok(())
+    }
+}
+
+/// What a slice depends on: meshes, settings, engine and the passes after it.
+/// The work folder is left out, it changes every time.
+fn slice_key(job: &SliceJob, engine: &str, extra: &impl std::fmt::Debug) -> u64 {
+    use std::fmt::Write;
+    let mut w = HashWriter(Default::default());
+    let _ = write!(
+        w,
+        "{engine}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        job.objects, job.machine, job.process, job.filaments, job.plate, extra
+    );
+    std::hash::Hasher::finish(&w.0)
 }
 
 impl AppState {
@@ -45,6 +73,7 @@ impl AppState {
             workspace: Mutex::new(workspace),
             cancel: Mutex::new(None),
             gcode_lines: Mutex::new(None),
+            slice_cache: Mutex::new(Vec::new()),
         }
     }
 }
@@ -427,7 +456,9 @@ pub async fn slice(
     args: SliceArgs,
 ) -> Result<SliceResult, AppError> {
     let engine = pick_engine(args.slicer_path.as_deref())?;
-    let job = lock(&state.workspace).build_job(&args.request, work_dir(&app)?)?;
+    let mut job = lock(&state.workspace).build_job(&args.request, work_dir(&app)?)?;
+    // The scripts run here, after the slice, so an engine never runs them a second time.
+    let scripts = crate::workspace::take_post_process(&mut job);
     let bands = args
         .request
         .calibration
@@ -435,6 +466,16 @@ pub async fn slice(
         .map(|c| c.bands.clone())
         .unwrap_or_default();
     let (flavor, base_retraction) = crate::workspace::calibration_inputs(&job);
+    let key = slice_key(&job, &engine.info().id, &(&bands, &scripts));
+    let hit = lock(&state.slice_cache)
+        .iter()
+        .find(|(k, out)| *k == key && out.gcode_path.exists())
+        .map(|(_, out)| out.clone());
+    if let Some(out) = hit {
+        // Same plate, same settings: the G-code from before is the answer.
+        let _ = std::fs::remove_dir(&job.work_dir);
+        return lock(&state.workspace).finish_slice(out, &args.request.cost);
+    }
 
     let cancel = CancelToken::default();
     *lock(&state.cancel) = Some(cancel.clone());
@@ -473,6 +514,22 @@ pub async fn slice(
         })
         .await
         .map_err(|e| AppError::new("sliceFailed", e))??;
+    }
+    if !scripts.is_empty() {
+        let path = output.gcode_path.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::workspace::run_post_process(&scripts, &path)
+        })
+        .await
+        .map_err(|e| AppError::new("postProcessFailed", e))??;
+    }
+    {
+        let mut cache = lock(&state.slice_cache);
+        cache.retain(|(k, _)| *k != key);
+        cache.push((key, output.clone()));
+        if cache.len() > SLICE_CACHE {
+            cache.remove(0);
+        }
     }
     lock(&state.workspace).finish_slice(output, &args.request.cost)
 }

@@ -74,6 +74,42 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Suba um pouco se a primeira camada não gruda ou a mesa não está bem nivelada.",
     effect: "Primeira camada mais grossa gruda melhor e perdoa desnível; fica um pouco menos detalhada embaixo.",
   },
+  seam_gap: {
+    label: "Folga da costura",
+    what: "Para a volta da parede um pouco antes de fechar, em % da largura da linha.",
+    when: "Aumente se a costura fica com um calombo; diminua se fica um buraquinho.",
+    effect: "Costura mais discreta, sem mudar o tempo.",
+  },
+  precise_outer_wall: {
+    label: "Parede externa precisa",
+    what: "Ajusta a distância entre as paredes para a medida externa sair exata.",
+    when: "Ligue em peças que precisam encaixar com medida certa.",
+    effect: "Medidas mais fiéis; quase não muda o tempo.",
+  },
+  hole_to_polyhole: {
+    label: "Furos em polígono",
+    what: "Troca furos redondos por polígonos de poucos lados, que saem no diâmetro certo.",
+    when: "Use em furos para parafusos e eixos que costumam sair apertados.",
+    effect: "Furos na medida, com um aspecto facetado.",
+  },
+  max_volumetric_extrusion_rate_slope: {
+    label: "Rampa do fluxo",
+    what: "Limita quão rápido o fluxo de plástico pode subir ou descer, em mm³/s por segundo. 0 desliga.",
+    when: "Use se aparecem marcas onde a velocidade muda de repente (por exemplo, entre parede e preenchimento).",
+    effect: "Paredes mais uniformes; a impressão pode demorar um pouco mais.",
+  },
+  slow_down_layers: {
+    label: "Camadas de transição",
+    what: "Quantas camadas depois da primeira sobem aos poucos até a velocidade normal.",
+    when: "Aumente se as primeiras camadas soltam da mesa.",
+    effect: "Base mais firme, alguns segundos a mais.",
+  },
+  gcode_add_line_number: {
+    label: "Numerar linhas do G-code",
+    what: "Põe um número em cada linha do G-code (N1, N2…).",
+    when: "Só se a sua impressora ou um programa pedir.",
+    effect: "Arquivo maior; a impressão não muda.",
+  },
   seam_position: {
     label: "Posição da costura",
     what: "Onde cada volta da parede começa e termina, deixando uma pequena marca vertical.",

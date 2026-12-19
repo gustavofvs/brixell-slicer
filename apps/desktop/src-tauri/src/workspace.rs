@@ -268,6 +268,56 @@ pub struct CalibrationRequest {
     pub max_volumetric_speed: Option<f64>,
 }
 
+/// Takes Orca's `post_process` scripts out of the job (printer or process
+/// profile), one command per line.
+pub fn take_post_process(job: &mut SliceJob) -> Vec<String> {
+    let mut out = Vec::new();
+    for map in [&mut job.machine, &mut job.process] {
+        let lines: Vec<String> = match map.remove("post_process") {
+            Some(Value::String(s)) => s.lines().map(str::to_owned).collect(),
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(Value::as_str)
+                .flat_map(|s| s.lines().map(str::to_owned).collect::<Vec<_>>())
+                .collect(),
+            _ => Vec::new(),
+        };
+        out.extend(
+            lines
+                .into_iter()
+                .map(|l| l.trim().to_owned())
+                .filter(|l| !l.is_empty()),
+        );
+    }
+    out
+}
+
+/// Runs each script with the G-code path at the end, through the system
+/// shell, as Orca does. A script that fails stops the slice with its error.
+pub fn run_post_process(scripts: &[String], gcode: &Path) -> Result<(), AppError> {
+    let quoted = format!("\"{}\"", gcode.display());
+    for script in scripts {
+        let line = format!("{script} {quoted}");
+        #[cfg(windows)]
+        let out = std::process::Command::new("cmd")
+            .args(["/C", &line])
+            .output();
+        #[cfg(not(windows))]
+        let out = std::process::Command::new("sh")
+            .args(["-c", &line])
+            .output();
+        let out = out.map_err(|e| AppError::new("postProcessFailed", format!("{script}: {e}")))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(AppError::new(
+                "postProcessFailed",
+                format!("{script}: {}", err.trim()),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// What the calibration pass needs to know about a job: firmware flavor and
 /// the retraction length the slicer used.
 pub fn calibration_inputs(job: &SliceJob) -> (String, f64) {
@@ -2114,6 +2164,18 @@ mod tests {
             ws.cut(cube.id, &translate(0.0, 0.0, 0.0), &opts(50.0))
                 .is_err()
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn post_process_scripts_get_the_gcode_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let gcode = dir.path().join("a b.gcode");
+        std::fs::write(&gcode, "G1 X1\n").unwrap();
+        run_post_process(&["sed -i.bak 's/X1/X2/'".to_owned()], &gcode).unwrap();
+        assert_eq!(std::fs::read_to_string(&gcode).unwrap(), "G1 X2\n");
+        let err = run_post_process(&["false".to_owned()], &gcode).unwrap_err();
+        assert_eq!(err.code, "postProcessFailed");
     }
 
     #[test]

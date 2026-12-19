@@ -450,6 +450,10 @@ export const ptBR = {
       machine_end_gcode: { label: "G-code final", help: "Comandos rodados no fim: desligar aquecimento, afastar o bico." },
       before_layer_change_gcode: { label: "G-code antes de cada camada", help: "Rodado toda vez que a impressão sobe uma camada." },
       change_filament_gcode: { label: "G-code de troca de filamento", help: "Rodado quando o ACE troca de cor." },
+      post_process: {
+        label: "Scripts de pós-processamento",
+        help: "Um comando por linha. Cada um roda depois de fatiar, recebendo o caminho do G-code no fim, como no Orca.",
+      },
       filament_type: { label: "Material", help: "Tipo do filamento. Muda avisos e limites do fatiamento." },
       filament_vendor: { label: "Marca", help: "Só para você reconhecer o rolo." },
       filament_density: { label: "Densidade", help: "Usada para calcular o peso da peça. PLA fica perto de 1,24." },
@@ -807,6 +811,7 @@ export const ptBR = {
     connectorsDontFit: "Os conectores não cabem na face cortada.",
     cutMissed: "O plano não corta a peça.",
     textFailed: "Não foi possível criar o texto com essa fonte.",
+    postProcessFailed: (detail: string) => `Um script de pós-processamento falhou: ${detail}`,
     calibrationFailed: "O teste de retração precisa de extrusão relativa (M83) no perfil da impressora.",
     profile: "Não foi possível ler esse perfil.",
     thingiverseNoToken: "O catálogo do Thingiverse não está disponível nesta compilação.",

@@ -6,7 +6,7 @@ Quem vem do Orca encontra cada função no mesmo lugar (mesmas abas, mesmos atal
 
 Legenda: ✅ pronto · 🟡 parcial · ⬜ falta. Origem: **O** Orca, **B** Bambu Studio, **A** Anycubic Slicer Next.
 
-Atualizado em 2026-12-18.
+Atualizado em 2026-12-19.
 
 ## Telas e navegação
 
@@ -29,14 +29,14 @@ Atualizado em 2026-12-18.
 | Função | Origem | Situação |
 |---|---|---|
 | Abrir STL e 3MF | O B A | ✅ |
-| Abrir OBJ, STEP, AMF, SVG | O B A | 🟡 (OBJ pronto; STEP, AMF e SVG faltam) |
+| Abrir OBJ, STEP, AMF, SVG | O B A | 🟡 (OBJ, AMF e SVG prontos; STEP falta, precisa de um leitor CAD) |
 | Arrastar e soltar arquivos | O B A | ✅ |
 | Salvar / abrir projeto `.3mf` com placas e ajustes | O B A | ✅ (⌘S; abre no Orca também; uma placa por enquanto) |
 | Exportar G-code | O B A | ✅ |
 | Exportar placa como STL / 3MF | O B A | ✅ (no ⌘K) |
 | Exportar G-code de todas as placas | O B A | ✅ (uma pasta, um arquivo por placa) |
 | Enviar para a impressora pela rede | O B A | ⬜ bloco 2 |
-| Importar perfis do Orca / Bambu | O B | ⬜ |
+| Importar perfis do Orca / Bambu | O B | ✅ (.json, .zip, .orca_printer, .orca_filament, .bbscfg, .bbsflmt) |
 
 ## Mesa e objetos (aba Preparar)
 
@@ -55,20 +55,20 @@ Atualizado em 2026-12-18.
 | Excluir, limpar mesa | O B A | ✅ |
 | Centralizar | O B A | ✅ |
 | Espelhar | O B A | ✅ |
-| Cortar (C), com conectores | O B A | 🟡 (corte horizontal com tampa e virar a parte de cima; faltam conectores e corte inclinado) |
-| Dividir em objetos / em partes | O B A | 🟡 (dividir em objetos pronto, cavidades ficam na peça; em partes falta) |
-| Booleano (unir, subtrair, interseção) | O B | ⬜ |
-| Texto 3D em relevo (T) | O B | ⬜ |
+| Cortar (C), com conectores | O B A | ✅ (reto ou inclinado em X/Y, cada metade na face cortada, pino e furo ou furos com pinos soltos) |
+| Dividir em objetos / em partes | O B A | ✅ |
+| Booleano (unir, subtrair, interseção) | O B | ✅ (peças selecionadas, e aplicar partes/negativos na malha) |
+| Texto 3D em relevo (T) | O B | ✅ (fontes do computador; peça nova, relevo ou gravado) |
 | Medir (U) | O B | ✅ (dois cliques: distância e ΔX ΔY ΔZ) |
-| Modificadores (cubo/cilindro com ajustes próprios) | O B A | ⬜ |
-| Bloqueador de suporte / aplicador de suporte | O B A | ⬜ |
-| Ajustes por objeto e por faixa de altura | O B A | ⬜ |
-| Altura de camada variável (adaptativa e pincel) | O B A | ⬜ |
-| Pintar suporte (L) | O B A | ⬜ |
-| Pintar costura (P) | O B A | ⬜ |
-| Pintar cores (N) e ligar cor ↔ slot do ACE | O B A | 🟡 (uma cor por peça pronto; pintar faces falta) |
-| Consertar malha | O B A | 🟡 (detecta furos e faces invertidas; conserto falta) |
-| Simplificar malha | O B | ⬜ |
+| Modificadores (cubo/cilindro com ajustes próprios) | O B A | ✅ (e partes, partes negativas; formas prontas ou arquivo) |
+| Bloqueador de suporte / aplicador de suporte | O B A | ✅ |
+| Ajustes por objeto e por faixa de altura | O B A | ✅ |
+| Altura de camada variável (adaptativa e pincel) | O B A | ✅ (motor Brixell) |
+| Pintar suporte (L) | O B A | ✅ (ferramenta Pintar, P; motor Brixell) |
+| Pintar costura (P) | O B A | ✅ (ferramenta Pintar, P; motor Brixell) |
+| Pintar cores (N) e ligar cor ↔ slot do ACE | O B A | ✅ (ferramenta Pintar, P; motor Brixell) |
+| Consertar malha | O B A | ✅ (solda vértices, desvira faces, fecha furos simples) |
+| Simplificar malha | O B | ✅ (manter 75%, 50%, 25% ou 10%) |
 | Aviso de peça fora da mesa / alta demais | O B A | ✅ |
 | Vistas padrão (3D, cima, frente, enquadrar) | O B A | ✅ |
 | Animação ao chegar na mesa | Brixell | ✅ |
@@ -85,22 +85,22 @@ Atualizado em 2026-12-18.
 | Editar perfil do filamento (temperaturas, fluxo, ventilação) | O B A | ✅ |
 | Salvar perfis próprios do usuário | O B A | ✅ (impressora, filamento e predefinição de impressão) |
 | Comparar perfis | O B | ⬜ |
-| Calibrações (temperatura, fluxo, pressure advance, retração, velocidade máxima) | O | ⬜ |
+| Calibrações (temperatura, fluxo, pressure advance, retração, velocidade máxima) | O | ✅ (em Filamentos → Calibrar) |
 
 ## Ajustes de impressão (abas do Processo)
 
-O Orca tem perto de 300 ajustes de processo. Hoje o Brixell mostra 26, todos explicados em português.
+O Orca tem perto de 300 ajustes de processo. Hoje o Brixell mostra cerca de 140, todos explicados em português.
 Os que faltam entram aba por aba, cada um com o texto do que faz, quando mexer e o efeito.
 
 | Aba | Exemplos | Situação |
 |---|---|---|
-| Qualidade | altura de camada, primeira camada, largura de linha, costura, precisão, alisamento, buracos, rampa | 🟡 |
-| Resistência | paredes, topo/fundo, preenchimento (todos os desenhos), ângulo, ponte, anti-pele | 🟡 |
-| Velocidade | todas as velocidades, aceleração, jerk, fluxo volumétrico, desaceleração em balanços | 🟡 |
-| Suporte | normal/árvore, ângulo, densidade, interface, distância Z, só da mesa, borda | 🟡 |
-| Aderência | aba (tipos, largura, orelhas), contorno, jangada | 🟡 |
-| Multicor | torre de limpeza, purga no preenchimento/objeto, volumes de purga | 🟡 |
-| Outros / especiais | vaso espiral, pele difusa, sequência por objeto, G-code personalizado, pós-processamento | 🟡 |
+| Qualidade | altura de camada, primeira camada, largura de linha, costura, precisão, alisamento, buracos, rampa | ✅ |
+| Resistência | paredes, topo/fundo, preenchimento (todos os desenhos), ângulo, ponte, anti-pele | ✅ |
+| Velocidade | todas as velocidades, aceleração, jerk, fluxo volumétrico, desaceleração em balanços | ✅ |
+| Suporte | normal/árvore, ângulo, densidade, interface, distância Z, só da mesa, borda | ✅ |
+| Aderência | aba (tipos, largura, orelhas), contorno, jangada | ✅ |
+| Multicor | torre de limpeza, purga no preenchimento/objeto, volumes de purga | ✅ |
+| Outros / especiais | vaso espiral, pele difusa, sequência por objeto, G-code personalizado, pós-processamento | ✅ (G-code personalizado e scripts de pós-processamento no perfil da impressora) |
 
 ## Visualização (aba Visualizar)
 
@@ -110,13 +110,13 @@ Os que faltam entram aba por aba, cada um com o texto do que faz, quando mexer e
 | Barra horizontal para andar dentro da camada | O B A | ✅ (bico no ponto atual; ← → e ↑ ↓ no teclado) |
 | Ver o G-code do movimento atual | O B A | ✅ |
 | Cores por tipo de linha e por filamento | O B A | ✅ |
-| Cores por altura, largura, velocidade, ventilação, temperatura, fluxo | O B A | ⬜ |
+| Cores por altura, largura, velocidade, ventilação, temperatura, fluxo | O B A | ✅ |
 | Esconder/mostrar cada tipo de linha | O B A | ✅ (e cada filamento) |
 | Simular a impressão (bico andando) | O B | ✅ (tocar/pausar com Espaço, velocidades 1× a 64×) |
 | Tempo, filamento, camadas | O B A | ✅ |
 | Custo real por peça | Brixell | ✅ |
 | Tempo por tipo de linha e por camada | O B A | ✅ (na legenda e na barra de movimentos) |
-| Trocas de cor e pausa em camada | O B A | 🟡 (pausa por camada na prévia, com M600 no G-code salvo; troca de cor por camada falta) |
+| Trocas de cor e pausa em camada | O B A | ✅ |
 | Animação de "imprimindo" enquanto fatia | Brixell | ✅ |
 
 ## Fatiamento
@@ -126,5 +126,5 @@ Os que faltam entram aba por aba, cada um com o texto do que faz, quando mexer e
 | Fatiar a placa | O B A | ✅ (via Anycubic Slicer Next / Orca) |
 | Cancelar | O B A | ✅ |
 | Fatiar todas as placas | O B A | ✅ (uma depois da outra; cada placa guarda a sua prévia) |
-| Motor próprio Brixell em Rust | Brixell | ⬜ bloco 1B (fases A–E) |
-| Cache: mesma peça + mesmo perfil = resultado na hora | Brixell | ⬜ bloco 1B |
+| Motor próprio Brixell em Rust | Brixell | ✅ (fases A–E; padrão da Kobra 4, Orca como reserva) |
+| Cache: mesma peça + mesmo perfil = resultado na hora | Brixell | ✅ (últimos 16 fatiamentos da sessão) |

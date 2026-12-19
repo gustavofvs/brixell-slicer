@@ -65,6 +65,8 @@ export function errorMessage(error: AppError): string {
       return e.cutMissed;
     case "textFailed":
       return e.textFailed;
+    case "postProcessFailed":
+      return e.postProcessFailed(error.detail);
     case "calibrationFailed":
       return e.calibrationFailed;
     default:
@@ -89,4 +91,5 @@ export const SELF_EXPLAINING = new Set([
   "booleanEmpty",
   "connectorsDontFit",
   "cutMissed",
+  "postProcessFailed",
 ]);

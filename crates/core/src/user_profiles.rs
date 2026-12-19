@@ -122,6 +122,13 @@ pub const FIELDS: &[ProfileField] = &[
         "gcode",
         FieldKind::Text { multiline: true },
     ),
+    // One command per line, run on the G-code file after each slice (Orca's post-processing scripts).
+    field(
+        "post_process",
+        M,
+        "gcode",
+        FieldKind::Text { multiline: true },
+    ),
     // Filament: what it is, temperatures, flow and cooling.
     field(
         "filament_type",
@@ -205,6 +212,16 @@ pub fn read_fields(p: &Profile) -> Map<String, Value> {
                         .find_map(|k| p.get_f64(k));
                     number(used.or_else(|| p.get_f64(f.id))?)
                 }
+                // A list in Orca (one script each); empty when the profile has none.
+                ("post_process", _) => Value::String(match p.values.get(f.id) {
+                    Some(Value::Array(a)) => a
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    Some(Value::String(s)) => s.clone(),
+                    _ => String::new(),
+                }),
                 (_, FieldKind::Text { .. } | FieldKind::Choice { .. }) => {
                     Value::String(p.get_str(f.id)?.to_owned())
                 }
