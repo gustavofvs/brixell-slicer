@@ -34,7 +34,7 @@ const item =
  * Next and Orca: add, arrange, the transform tools, duplicate, delete.
  * Radix Toolbar gives arrow-key navigation between the buttons.
  */
-export function CanvasToolbar() {
+export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
   const { state, dispatch, actions } = useSlicer();
   const has = state.objects.length > 0;
   const any = state.selection.length > 0;
@@ -45,7 +45,7 @@ export function CanvasToolbar() {
       aria-label="Ferramentas da mesa"
       className="glass pointer-events-auto absolute top-3 left-3 z-20 flex items-center gap-0.5 rounded-2xl p-1"
     >
-      <ShapeMenu onPick={(kind) => void actions.addPrimitive(kind)} onOpenFile={() => void actions.openFiles()}>
+      <ShapeMenu onPick={(kind) => void actions.addPrimitive(kind)} onOpenFile={() => void actions.openFiles()} onText={onText}>
         <ToolbarPrimitive.Button className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-medium text-primary-foreground outline-none transition-[background-color,transform] duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95">
           <Plus className="size-4" />
           {t.toolbar.add}

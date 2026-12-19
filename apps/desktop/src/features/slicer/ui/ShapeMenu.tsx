@@ -1,4 +1,4 @@
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, Type } from "lucide-react";
 import type { ReactNode } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n/pt-BR";
@@ -50,12 +50,14 @@ interface Props {
   onPick: (kind: PrimitiveKind) => void;
   /** Adds "Open file…" at the top. */
   onOpenFile?: () => void;
+  /** Adds "3D text…" at the end. */
+  onText?: () => void;
   side?: "top" | "right" | "bottom" | "left";
   align?: "start" | "center" | "end";
 }
 
 /** Menu with the ready-made shapes (Radix DropdownMenu: arrows, Enter, Esc, click outside). */
-export function ShapeMenu({ children, onPick, onOpenFile, side = "bottom", align = "start" }: Props) {
+export function ShapeMenu({ children, onPick, onOpenFile, onText, side = "bottom", align = "start" }: Props) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
@@ -79,6 +81,16 @@ export function ShapeMenu({ children, onPick, onOpenFile, side = "bottom", align
             {t.shapes[kind]}
           </DropdownMenuItem>
         ))}
+        {onText && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onText} className="h-9">
+              <Type />
+              {t.partMenu.text}
+              <DropdownMenuShortcut>T</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

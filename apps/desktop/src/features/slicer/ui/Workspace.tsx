@@ -28,6 +28,7 @@ import { addPoint, type MeasurePoint } from "../measure";
 import { CutPanel } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
 import { PaintPanel } from "./PaintPanel";
+import { TextDialog, type TextTarget } from "./TextDialog";
 import { applyStroke, EMPTY_PAINT, type ObjectPaint, type PaintMode } from "../paint";
 import { ObjectExtrasDialog, type ExtrasTarget } from "./ObjectExtras";
 import { PartMenu, type PartMenuAt } from "./PartMenu";
@@ -47,13 +48,15 @@ export function Workspace() {
   const selected = state.view === "prepare" ? state.objects.find((o) => o.id === state.selectedId) : undefined;
   // Cut tool: plane height per part, half way up until moved.
   const cutting = state.tool === "cut" && state.slice.status !== "slicing" ? selected : undefined;
-  const [cutHeight, setCutHeight] = useState<{ id: number; h: number } | null>(null);
-  const cutAt = cutting ? (cutHeight?.id === cutting.id ? cutHeight.h : cutting.footprint.height / 2) : 0;
+  const [cutPlane, setCutPlane] = useState<{ id: number; h: number; tilt: [number, number] } | null>(null);
+  const cutAt = cutting ? (cutPlane?.id === cutting.id ? cutPlane.h : cutting.footprint.height / 2) : 0;
+  const cutTilt: [number, number] = cutting && cutPlane?.id === cutting.id ? cutPlane.tilt : [0, 0];
   const slicingSince = state.slice.status === "slicing" ? state.slice.startedAt : null;
   const measuring = state.tool === "measure" && state.view === "prepare" && slicingSince === null;
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
   const [menu, setMenu] = useState<PartMenuAt | null>(null);
   const [extras, setExtras] = useState<ExtrasTarget | null>(null);
+  const [textFor, setTextFor] = useState<TextTarget | null>(null);
   // Paint tool: brush, size, and the stroke being drawn (saved as one undo step when the button goes up).
   const painting = state.tool === "paint" && state.view === "prepare" && slicingSince === null;
   const [paintMode, setPaintMode] = useState<PaintMode>("supportEnforce");
@@ -104,10 +107,15 @@ export function Workspace() {
       if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
       const kind = ({ "0": "iso", "1": "top", "3": "front", z: "fit", Z: "fit" } as Record<string, ViewKind>)[e.key];
       if (kind) requestView(kind);
+      // T: 3D text, as in Orca (on the selected part, if there is one).
+      if ((e.key === "t" || e.key === "T") && state.view === "prepare") {
+        e.preventDefault();
+        setTextFor({ id: state.selectedId ?? undefined });
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [requestView]);
+  }, [requestView, state.view, state.selectedId]);
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[clamp(288px,24vw,360px)_minmax(0,1fr)]">
@@ -145,7 +153,7 @@ export function Workspace() {
               tool={state.tool}
               onSelect={(id, additive) => dispatch({ type: "select", id, additive })}
               onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
-              cut={cutting ? { id: cutting.id, height: cutAt } : null}
+              cut={cutting ? { id: cutting.id, height: cutAt, tilt: cutTilt } : null}
               measure={measuring ? { points: measurePoints, onPoint: (p) => setMeasurePoints((pts) => addPoint(pts, p)) } : null}
               paint={painting ? { brush, draft } : null}
               onMenu={(id, x, y) => setMenu({ id, x, y })}
@@ -173,11 +181,12 @@ export function Workspace() {
           </Suspense>
         )}
 
-        <PartMenu at={state.view === "prepare" ? menu : null} onClose={() => setMenu(null)} onExtras={setExtras} />
+        <PartMenu at={state.view === "prepare" ? menu : null} onClose={() => setMenu(null)} onExtras={setExtras} onText={(id) => setTextFor({ id })} />
         <ObjectExtrasDialog target={extras} onClose={() => setExtras(null)} />
+        <TextDialog target={textFor} onClose={() => setTextFor(null)} />
 
         <div className="pointer-events-none absolute inset-0">
-          {state.view === "prepare" && setup && <CanvasToolbar />}
+          {state.view === "prepare" && setup && <CanvasToolbar onText={() => setTextFor({ id: state.selectedId ?? undefined })} />}
           {state.view !== "home" && setup && (state.view === "prepare" || state.plates.length > 1) && <PlateBar />}
 
           <AnimatePresence>
@@ -195,7 +204,13 @@ export function Workspace() {
             ) : measuring ? (
               <MeasurePanel key="measure" points={measurePoints} onClear={() => setMeasurePoints([])} />
             ) : cutting ? (
-              <CutPanel key={`cut-${cutting.id}`} object={cutting} height={cutAt} onHeight={(h) => setCutHeight({ id: cutting.id, h })} />
+              <CutPanel
+                key={`cut-${cutting.id}`}
+                object={cutting}
+                height={cutAt}
+                tilt={cutTilt}
+                onPlane={(h, tilt) => setCutPlane({ id: cutting.id, h, tilt })}
+              />
             ) : (
               selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />
             )}

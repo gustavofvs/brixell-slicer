@@ -200,16 +200,49 @@ pub fn duplicate_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo,
     lock(&state.workspace).duplicate(id)
 }
 
-/// Cuts a part in two at height `z`; see `Workspace::cut`.
+/// Cuts a part with a plane and maybe connectors; see `Workspace::cut`.
 #[tauri::command]
 pub fn cut_model(
     state: State<'_, AppState>,
     id: u32,
     matrix: [f32; 16],
-    z: f32,
-    flip_upper: bool,
+    options: brixell_mesh::CutOptions,
 ) -> Result<Vec<ModelInfo>, AppError> {
-    lock(&state.workspace).cut(id, &matrix, z, flip_upper)
+    lock(&state.workspace).cut(id, &matrix, &options)
+}
+
+/// One part of a boolean: a model where it sits, and how it joins the ones before it.
+#[derive(serde::Deserialize)]
+pub struct BooleanItem {
+    id: u32,
+    matrix: [f32; 16],
+    op: brixell_mesh::BoolOp,
+}
+
+/// Union, subtraction or intersection of placed parts; see `Workspace::boolean`.
+#[tauri::command]
+pub fn boolean_models(
+    state: State<'_, AppState>,
+    base: u32,
+    matrix: [f32; 16],
+    others: Vec<BooleanItem>,
+) -> Result<ModelInfo, AppError> {
+    let others: Vec<_> = others.into_iter().map(|o| (o.id, o.matrix, o.op)).collect();
+    lock(&state.workspace).boolean((base, &matrix), &others)
+}
+
+#[tauri::command]
+pub fn add_text(
+    state: State<'_, AppState>,
+    options: brixell_mesh::TextOptions,
+) -> Result<ModelInfo, AppError> {
+    lock(&state.workspace).add_text(&options)
+}
+
+/// Font families on this computer, for the 3D text tool.
+#[tauri::command]
+pub async fn font_families() -> Vec<String> {
+    brixell_mesh::font_families()
 }
 
 #[tauri::command]

@@ -41,7 +41,7 @@ import {
   type SlicerState,
   type VolumeKind,
 } from "./state";
-import type { AppError, CostInputs, MachineInfo, ModelInfo, ModelOrigin, PrimitiveKind, PrinterSetup, ProjectFile, RepairReport, SettingValue } from "./types";
+import type { AppError, BoolOp, CostInputs, CutOptions, TextOptions, MachineInfo, ModelInfo, ModelOrigin, PrimitiveKind, PrinterSetup, ProjectFile, RepairReport, SettingValue } from "./types";
 import { Matrix4, type Vector3 } from "three";
 
 const COST_KEY = "brixell.cost";
@@ -97,8 +97,16 @@ export interface Actions {
   duplicate: (id: number) => Promise<void>;
   remove: (id: number) => void;
   clearPlate: () => void;
-  /** Cuts a part at `height` mm above the bed; with `flipUpper` the top lands on its cut face. */
-  cut: (id: number, height: number, flipUpper: boolean) => Promise<void>;
+  /** Cuts a part with a plane (maybe tilted) and connectors. */
+  cut: (id: number, options: CutOptions) => Promise<void>;
+  /** Orca's boolean tool: the first part joined with each of the others in turn, all becoming one. */
+  boolean: (ids: number[], op: BoolOp) => Promise<void>;
+  /** Melts the part's added parts in and carves its negative parts out, for good. */
+  applyVolumes: (id: number) => Promise<void>;
+  /** Orca's "split to parts": loose pieces stay one object, the others attached as parts. Returns how many pieces. */
+  splitToParts: (id: number) => Promise<number>;
+  /** 3D text as a new part, or attached to a part (embossed as a part, engraved as a negative). */
+  addText: (options: TextOptions, attach?: { id: number; kind: VolumeKind }) => Promise<void>;
   /** Splits a part into its loose pieces, each where it was. Returns how many. */
   split: (id: number) => Promise<number>;
   /** Scales a part up (or down) to the biggest size the printer takes, centred on the bed. */
@@ -280,13 +288,12 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
   }, []);
 
-  /** Puts new parts (in plate coordinates) in place of a part. Only the first `stay` keep their spot. */
-  const replaceWithParts = useCallback(async (object: PlateObject, models: ModelInfo[], stay: number) => {
+  /** Plate objects for new models (in plate coordinates). Only the first `stay` keep their spot; `skip` parts don't count as taken space. */
+  const placeModels = useCallback(async (models: ModelInfo[], stay: number, skip: number[], filament: number) => {
     const s = stateRef.current;
-    if (!s.setup) return;
-    const id = object.id;
+    if (!s.setup) return [];
     const taken = s.objects
-      .filter((o) => o.id !== id)
+      .filter((o) => !skip.includes(o.id))
       .map((o) => ({
         minX: o.placement.x + o.footprint.minX,
         maxX: o.placement.x + o.footprint.maxX,
@@ -302,20 +309,78 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const { min, max } = model.report.bounds;
       const spot = i < stay ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, s.setup.machine.bedSize);
       taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
-      parts.push({ ...model, filament: object.filament, placement: { ...base, ...spot }, footprint: fp, addedAt: performance.now() });
+      parts.push({ ...model, filament, placement: { ...base, ...spot }, footprint: fp, addedAt: performance.now() });
     }
-    dispatch({ type: "cutDone", id, parts });
+    return parts;
   }, []);
 
+  /** Puts new parts (in plate coordinates) in place of a part. Only the first `stay` keep their spot. */
+  const replaceWithParts = useCallback(
+    async (object: PlateObject, models: ModelInfo[], stay: number) => {
+      const parts = await placeModels(models, stay, [object.id], object.filament);
+      if (parts.length > 0) dispatch({ type: "cutDone", id: object.id, parts });
+    },
+    [placeModels],
+  );
+
   const cut = useCallback(
-    async (id: number, height: number, flipUpper: boolean) => {
+    async (id: number, options: CutOptions) => {
       const object = stateRef.current.objects.find((o) => o.id === id);
       if (!object) return;
-      const models = await api.cutModel(id, placedMatrix(object), height, flipUpper);
-      // The part below stays where it was; the top one moves to a free spot beside it.
-      await replaceWithParts(object, models, 1);
+      const models = await api.cutModel(id, placedMatrix(object), options);
+      // The part below stays where it was (unless turned over); the others move to free spots beside it.
+      await replaceWithParts(object, models, options.lowerOnCut ? 0 : 1);
     },
     [replaceWithParts],
+  );
+
+  const boolean = useCallback(
+    async (ids: number[], op: BoolOp) => {
+      const objects = ids.map((id) => stateRef.current.objects.find((o) => o.id === id)).filter((o): o is PlateObject => o !== undefined);
+      const [first, ...rest] = objects;
+      if (!first || rest.length === 0) return;
+      const model = await api.booleanModels(
+        first.id,
+        placedMatrix(first),
+        rest.map((o) => ({ id: o.id, matrix: placedMatrix(o), op })),
+      );
+      const parts = await placeModels([model], 1, ids, first.filament);
+      const [part] = parts;
+      if (part) dispatch({ type: "cutDone", id: first.id, also: rest.map((o) => o.id), parts: [{ ...part, settings: first.settings, ranges: first.ranges, layerHeights: first.layerHeights }] });
+    },
+    [placeModels],
+  );
+
+  const applyVolumes = useCallback(
+    async (id: number) => {
+      const object = stateRef.current.objects.find((o) => o.id === id);
+      if (!object) return;
+      const solid = (object.volumes ?? []).filter((v) => v.kind === "part" || v.kind === "negative");
+      if (solid.length === 0) return;
+      const model = await api.booleanModels(
+        id,
+        placedMatrix(object),
+        solid.map((v) => ({ id: v.id, matrix: volumeMatrix(object, v).toArray(), op: v.kind === "part" ? ("union" as const) : ("subtract" as const) })),
+      );
+      const [part] = await placeModels([model], 1, [id], object.filament);
+      if (!part) return;
+      // Modifiers and support volumes stay, still where they were on the plate.
+      const { min, max } = model.report.bounds;
+      const shift: [number, number, number] = [
+        object.placement.x - part.placement.x,
+        object.placement.y - part.placement.y,
+        object.footprint.lift - (max.z - min.z) / 2 - Math.max(0, min.z),
+      ];
+      const kept = (object.volumes ?? [])
+        .filter((v) => !solid.includes(v))
+        .map((v) => ({ ...v, offset: [v.offset[0] + shift[0], v.offset[1] + shift[1], v.offset[2] + shift[2]] as [number, number, number] }));
+      dispatch({
+        type: "cutDone",
+        id,
+        parts: [{ ...part, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, ...(kept.length > 0 ? { volumes: kept } : {}) }],
+      });
+    },
+    [placeModels],
   );
 
   const split = useCallback(
@@ -327,6 +392,51 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       return models.length;
     },
     [replaceWithParts],
+  );
+
+  const splitToParts = useCallback(
+    async (id: number) => {
+      const object = stateRef.current.objects.find((o) => o.id === id);
+      if (!object) return 0;
+      const models = await api.splitModel(id, placedMatrix(object));
+      const [main, ...others] = models;
+      if (!main) return 0;
+      const [part] = await placeModels([main], 1, [id], object.filament);
+      if (!part) return 0;
+      const mid = (m: ModelInfo): [number, number, number] => {
+        const { min, max } = m.report.bounds;
+        return [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2];
+      };
+      // Every piece keeps its place: its offset is from the main piece's center.
+      const c = mid(main);
+      const volumes: ObjectVolume[] = [];
+      for (const m of others) {
+        meshCache.set(m.id, await api.mesh(m.id));
+        const p = mid(m);
+        volumes.push({ ...m, kind: "part", offset: [p[0] - c[0], p[1] - c[1], p[2] - c[2]], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} });
+      }
+      dispatch({ type: "cutDone", id, parts: [{ ...part, name: object.name, settings: object.settings, volumes }] });
+      return models.length;
+    },
+    [placeModels],
+  );
+
+  const addText = useCallback(
+    async (options: TextOptions, attach?: { id: number; kind: VolumeKind }) => {
+      const model = await api.addText(options);
+      if (!attach) {
+        await addModels([model]);
+        return;
+      }
+      const object = stateRef.current.objects.find((o) => o.id === attach.id);
+      if (!object) return;
+      meshCache.set(model.id, await api.mesh(model.id));
+      // On top of the part, half sunk in: embossed as a part, engraved as a negative.
+      const lift = object.footprint.height / 2 + (attach.kind === "part" ? options.depth / 2 - 0.2 : -options.depth / 2 + 0.01);
+      const volume: ObjectVolume = { ...model, kind: attach.kind, offset: [0, 0, lift], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} };
+      dispatch({ type: "setObjectExtras", id: attach.id, extras: { volumes: [...(object.volumes ?? []), volume] } });
+    },
+    [addModels],
   );
 
   const [projectPath, setProjectPath] = useState<string | null>(null);
@@ -1010,7 +1120,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       remove,
       clearPlate,
       cut,
+      boolean,
+      applyVolumes,
       split,
+      splitToParts,
+      addText,
       fitToBed,
       fillPlate,
       convertUnits,
@@ -1051,7 +1165,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       remove,
       clearPlate,
       cut,
+      boolean,
+      applyVolumes,
       split,
+      splitToParts,
+      addText,
       fitToBed,
       fillPlate,
       convertUnits,

@@ -281,5 +281,39 @@ export interface ProjectFile {
   }[];
 }
 
+/** Pins that line the halves of a cut up (Orca's cut connectors). */
+export interface CutConnectors {
+  /** plug: pin on the bottom, hole on top; dowel: holes in both and loose pins. */
+  kind: "plug" | "dowel";
+  count: number;
+  diameter: number;
+  depth: number;
+  tolerance: number;
+}
+
+export interface CutOptions {
+  /** Height of the plane through the part's middle, mm above the bed. */
+  z: number;
+  /** Tilt of the plane around X, then Y, in degrees. */
+  tiltX: number;
+  tiltY: number;
+  upperOnCut: boolean;
+  lowerOnCut: boolean;
+  connectors: CutConnectors | null;
+}
+
+export type BoolOp = "union" | "subtract" | "intersect";
+
+/** 3D text in one of the computer's fonts. */
+export interface TextOptions {
+  text: string;
+  font: string;
+  /** About the height of a capital letter, mm. */
+  size: number;
+  depth: number;
+  bold: boolean;
+  italic: boolean;
+}
+
 export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus"] as const;
 export type PrimitiveKind = (typeof PRIMITIVES)[number];

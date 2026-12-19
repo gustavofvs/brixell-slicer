@@ -1,5 +1,8 @@
 import {
   ArrowDownToLine,
+  Combine,
+  Merge,
+  Type,
   FileInput,
   RefreshCw,
   Triangle,
@@ -42,7 +45,7 @@ import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import { allPlates, type VolumeKind } from "../state";
-import type { PrimitiveKind } from "../types";
+import type { BoolOp, PrimitiveKind } from "../types";
 import type { ExtrasTarget } from "./ObjectExtras";
 import { saveWithToast } from "./saveWithToast";
 import { splitWithToast } from "./splitWithToast";
@@ -52,9 +55,6 @@ export interface PartMenuAt {
   x: number;
   y: number;
 }
-
-/** Ones Orca and Anycubic Slicer Next have that are still on the way: listed so the menu reads the same, but off. */
-const SOON = ["boolean"] as const;
 
 /** Menu entries that attach a volume, in Orca's order. */
 const VOLUME_ENTRIES: { label: "addPart" | "negative" | "modifier" | "blocker" | "enforcer"; kind: VolumeKind }[] = [
@@ -75,7 +75,17 @@ const SIMPLIFY_SHARES = [0.75, 0.5, 0.25, 0.1];
  * two of ours: grow it to the biggest size the printer takes, and fill the
  * plate with copies.
  */
-export function PartMenu({ at, onClose, onExtras }: { at: PartMenuAt | null; onClose: () => void; onExtras: (target: ExtrasTarget) => void }) {
+export function PartMenu({
+  at,
+  onClose,
+  onExtras,
+  onText,
+}: {
+  at: PartMenuAt | null;
+  onClose: () => void;
+  onExtras: (target: ExtrasTarget) => void;
+  onText: (id: number) => void;
+}) {
   const { state, dispatch, actions } = useSlicer();
   const object = at ? state.objects.find((o) => o.id === at.id) : undefined;
   const open = at !== null && object !== undefined;
@@ -90,6 +100,16 @@ export function PartMenu({ at, onClose, onExtras }: { at: PartMenuAt | null; onC
       .then((v) => v && onExtras({ id, tab: "volumes" }))
       .catch((e: unknown) => toast.error(errorMessage(asAppError(e))));
   };
+
+  // The part clicked first, then the rest of the selection.
+  const group = object ? [object.id, ...state.selection.filter((id) => id !== object.id)] : [];
+  const solidVolumes = (object?.volumes ?? []).some((v) => v.kind === "part" || v.kind === "negative");
+  const fail = (e: unknown) => toast.error(errorMessage(asAppError(e)));
+  const runBoolean = (op: BoolOp) =>
+    void actions
+      .boolean(group, op)
+      .then(() => toast.success(t.partMenu.booleanDone))
+      .catch(fail);
 
   const mirror = (i: number) => {
     if (!object) return;
@@ -159,6 +179,48 @@ export function PartMenu({ at, onClose, onExtras }: { at: PartMenuAt | null; onC
             <Shapes />
             {t.partMenu.split}
           </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() =>
+              void actions
+                .splitToParts(object.id)
+                .then((n) => n > 1 && toast.success(t.partMenu.splitPartsDone(n)))
+                .catch((e: unknown) => (asAppError(e).code === "splitOnePiece" ? toast(t.split.onePiece) : fail(e)))
+            }
+          >
+            <Shapes />
+            {t.partMenu.splitParts}
+          </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Combine />
+              {t.partMenu.boolean}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-72">
+              {group.length < 2 ? (
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t.partMenu.booleanNeedsTwo}</DropdownMenuLabel>
+              ) : (
+                <>
+                  <DropdownMenuItem onSelect={() => runBoolean("union")}>{t.partMenu.booleanOps.union}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => runBoolean("subtract")}>{t.partMenu.booleanOps.subtract(object.name)}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => runBoolean("intersect")}>{t.partMenu.booleanOps.intersect}</DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          {solidVolumes && (
+            <DropdownMenuItem
+              title={t.partMenu.applyVolumesHint}
+              onSelect={() =>
+                void actions
+                  .applyVolumes(object.id)
+                  .then(() => toast.success(t.partMenu.volumesApplied))
+                  .catch(fail)
+              }
+            >
+              <Merge />
+              {t.partMenu.applyVolumes}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <FlipHorizontal2 />
@@ -292,6 +354,11 @@ export function PartMenu({ at, onClose, onExtras }: { at: PartMenuAt | null; onC
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           ))}
+          <DropdownMenuItem onSelect={() => onText(object.id)}>
+            <Type />
+            {t.partMenu.text}
+            <DropdownMenuShortcut>T</DropdownMenuShortcut>
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onExtras({ id: object.id, tab: "ranges" })}>
             <Layers />
             {t.partMenu.heightRange}
@@ -305,17 +372,6 @@ export function PartMenu({ at, onClose, onExtras }: { at: PartMenuAt | null; onC
             {t.partMenu.process}
           </DropdownMenuItem>
 
-          <DropdownMenuSeparator />
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger className="text-muted-foreground">{t.partMenu.soon}</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              {SOON.map((id) => (
-                <DropdownMenuItem key={id} disabled>
-                  {t.partMenu[id]}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
         </DropdownMenuContent>
       )}
     </DropdownMenu>

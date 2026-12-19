@@ -53,6 +53,18 @@ export function errorMessage(error: AppError): string {
       return e.downloadCancelled;
     case "catalogFailed":
       return e.catalogFailed;
+    case "booleanNotClosed":
+      return e.booleanNotClosed;
+    case "booleanEmpty":
+      return e.booleanEmpty;
+    case "booleanFailed":
+      return e.booleanFailed;
+    case "connectorsDontFit":
+      return e.connectorsDontFit;
+    case "cutMissed":
+      return e.cutMissed;
+    case "textFailed":
+      return e.textFailed;
     default:
       return e.unknown;
   }
@@ -72,4 +84,7 @@ export const SELF_EXPLAINING = new Set([
   "thingiverseRateLimit",
   "thingiverseOffline",
   "downloadCancelled",
+  "booleanEmpty",
+  "connectorsDontFit",
+  "cutMissed",
 ]);

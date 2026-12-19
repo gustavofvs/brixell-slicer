@@ -14,8 +14,8 @@ use brixell_core::settings::{self, Overrides, SettingDef, SettingValue, Strength
 use brixell_core::user_profiles::{self, ProfileField};
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
-    Mesh, MeshReport, Primitive, PrintabilityReport, RepairReport, Transform, WriteItem,
-    analyze_printability, repair_mesh,
+    BoolOp, CutError, CutOptions, Mesh, MeshReport, Primitive, PrintabilityReport, RepairReport,
+    TextOptions, Transform, WriteItem, analyze_printability, repair_mesh,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -751,11 +751,7 @@ impl Workspace {
         if parts.len() < 2 {
             return Err(AppError::new("splitOnePiece", model.name.clone()));
         }
-        let stem = model
-            .name
-            .rsplit_once('.')
-            .map_or(model.name.as_str(), |(s, _)| s)
-            .to_owned();
+        let stem = stem(&model.name);
         let source = model.source.clone();
         Ok(parts
             .into_iter()
@@ -773,50 +769,92 @@ impl Workspace {
     }
 
     /// Cuts a part where it sits on the plate (`matrix`, as the slicer gets
-    /// it) with a horizontal plane at height `z`. Returns the new parts, below
-    /// first, in plate coordinates; the original stays for undo. With
-    /// `flip_upper` the top part turns over so its cut face rests on the bed.
+    /// it) with a plane, maybe tilted, and adds connectors (see
+    /// `brixell_mesh::cut_with`). Returns the bottom half, the top half and
+    /// any loose pins, in plate coordinates; the original stays for undo.
     pub fn cut(
         &mut self,
         id: u32,
         matrix: &[f32; 16],
-        z: f32,
-        flip_upper: bool,
+        opts: &CutOptions,
     ) -> Result<Vec<ModelInfo>, AppError> {
         let model = self.model(id)?;
         let placed = model.mesh.transformed(&from_three(matrix));
-        let parts = brixell_mesh::cut_at_z(&placed, z);
-        let (Some(below), Some(mut above)) = (parts.below, parts.above) else {
-            return Err(AppError::new("cutMissed", model.name.clone()));
-        };
-        if flip_upper {
-            // Half a turn around X: a rotation, so the surface keeps facing out.
-            above = above.transformed(&Transform {
-                m: [
-                    [1.0, 0.0, 0.0, 0.0],
-                    [0.0, -1.0, 0.0, 0.0],
-                    [0.0, 0.0, -1.0, 0.0],
-                ],
-            });
-        }
-        let stem = model
-            .name
-            .rsplit_once('.')
-            .map_or(model.name.as_str(), |(s, _)| s)
-            .to_owned();
+        let parts = brixell_mesh::cut_with(&placed, opts).map_err(|e| match e {
+            CutError::Missed => AppError::new("cutMissed", model.name.clone()),
+            CutError::ConnectorsDontFit => AppError::new("connectorsDontFit", model.name.clone()),
+            CutError::Boolean(b) => AppError::new("booleanFailed", b),
+        })?;
+        let stem = stem(&model.name);
         let source = model.source.clone();
-        Ok([(below, "A"), (above, "B")]
+        let mut out = vec![
+            (parts.below, format!("{stem} (A)")),
+            (parts.above, format!("{stem} (B)")),
+        ];
+        for (i, pin) in parts.dowels.into_iter().enumerate() {
+            out.push((pin, format!("{stem} pino {}", i + 1)));
+        }
+        Ok(out
             .into_iter()
-            .map(|(mesh, part)| {
+            .map(|(mesh, name)| {
                 let report = mesh.report();
                 self.insert(Model {
-                    name: format!("{stem} ({part})"),
+                    name,
                     source: source.clone(),
                     mesh,
                     report,
                 })
             })
             .collect())
+    }
+
+    /// Orca's boolean tool: `base` and then each of `others` in turn (union,
+    /// subtraction or intersection), all where they sit on the plate. The
+    /// result is a new part in plate coordinates; the originals stay for undo.
+    pub fn boolean(
+        &mut self,
+        base: (u32, &[f32; 16]),
+        others: &[(u32, [f32; 16], BoolOp)],
+    ) -> Result<ModelInfo, AppError> {
+        let first = self.model(base.0)?;
+        let name = first.name.clone();
+        let source = first.source.clone();
+        let mut mesh = first.mesh.transformed(&from_three(base.1));
+        for (id, matrix, op) in others {
+            let other = self.model(*id)?.mesh.transformed(&from_three(matrix));
+            mesh = brixell_mesh::boolean(&mesh, &other, *op).map_err(|e| match e {
+                brixell_mesh::BooleanError::NotClosed(d) => AppError::new("booleanNotClosed", d),
+                brixell_mesh::BooleanError::Empty => AppError::new("booleanEmpty", ""),
+                brixell_mesh::BooleanError::Failed(d) => AppError::new("booleanFailed", d),
+            })?;
+        }
+        let report = mesh.report();
+        Ok(self.insert(Model {
+            name,
+            source,
+            mesh,
+            report,
+        }))
+    }
+
+    /// 3D text in one of the computer's fonts, lying on the plate.
+    pub fn add_text(&mut self, opts: &TextOptions) -> Result<ModelInfo, AppError> {
+        let mesh = brixell_mesh::text_mesh(opts).map_err(|e| AppError::new("textFailed", e))?;
+        let report = mesh.report();
+        let name: String = opts
+            .text
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(24)
+            .collect();
+        Ok(self.insert(Model {
+            name,
+            source: PathBuf::new(),
+            mesh,
+            report,
+        }))
     }
 
     /// Printers the user can pick: machine profiles meant to be used directly.
@@ -1320,6 +1358,11 @@ fn merge(objects: Vec<brixell_mesh::LoadedObject>) -> Mesh {
 }
 
 /// three.js matrices are column-major: element 12 is the x translation.
+/// A part's name without the file extension.
+fn stem(name: &str) -> String {
+    name.rsplit_once('.').map_or(name, |(s, _)| s).to_owned()
+}
+
 fn from_three(e: &[f32; 16]) -> Transform {
     Transform {
         m: [
@@ -1966,8 +2009,16 @@ mod tests {
         let mut ws = Workspace::new(library());
         let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
         // Lifted 5 mm: the cut at z = 15 is 10 mm up the cube.
+        let opts = |z: f32| CutOptions {
+            z,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+            upper_on_cut: true,
+            lower_on_cut: false,
+            connectors: None,
+        };
         let parts = ws
-            .cut(cube.id, &translate(0.0, 0.0, 5.0), 15.0, true)
+            .cut(cube.id, &translate(0.0, 0.0, 5.0), &opts(15.0))
             .unwrap();
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[0].name, "Cubo (A)");
@@ -1981,9 +2032,37 @@ mod tests {
         }
         assert!(ws.model(cube.id).is_ok(), "the original stays for undo");
         assert!(
-            ws.cut(cube.id, &translate(0.0, 0.0, 0.0), 50.0, false)
+            ws.cut(cube.id, &translate(0.0, 0.0, 0.0), &opts(50.0))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn subtracts_one_placed_part_from_another() {
+        let mut ws = Workspace::new(library());
+        let a = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+        let b = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+        // The second cube 10 mm over: half of the first is left.
+        let out = ws
+            .boolean(
+                (a.id, &translate(0.0, 0.0, 0.0)),
+                &[(b.id, translate(10.0, 0.0, 0.0), BoolOp::Subtract)],
+            )
+            .unwrap();
+        assert!(
+            (out.report.volume_mm3 - 4000.0).abs() < 1.0,
+            "{}",
+            out.report.volume_mm3
+        );
+        assert!(
+            ws.model(a.id).is_ok() && ws.model(b.id).is_ok(),
+            "the originals stay for undo"
+        );
+        let empty = ws.boolean(
+            (a.id, &translate(0.0, 0.0, 0.0)),
+            &[(b.id, translate(100.0, 0.0, 0.0), BoolOp::Intersect)],
+        );
+        assert_eq!(empty.unwrap_err().code, "booleanEmpty");
     }
 
     #[test]

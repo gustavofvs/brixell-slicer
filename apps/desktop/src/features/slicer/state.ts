@@ -200,7 +200,8 @@ export type Action =
       places: { id: number; placement: Placement; footprint: Footprint }[];
     }
   /** A part cut in two: its pieces take its place (one undo step). */
-  | { type: "cutDone"; id: number; parts: PlateObject[] }
+  /** Puts `parts` where `id` (and the `also` parts) were: cut, split, boolean. */
+  | { type: "cutDone"; id: number; parts: PlateObject[]; also?: number[] }
   | { type: "addPlate" }
   | { type: "selectPlate"; index: number }
   /** Removes the plate and its parts; the last plate is emptied instead. */
@@ -548,9 +549,10 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "cutDone": {
       if (!state.objects.some((o) => o.id === action.id) || action.parts.length === 0) return state;
       const selection = action.parts.map((o) => o.id);
+      const gone = new Set([action.id, ...(action.also ?? [])]);
       return {
         ...state,
-        objects: [...state.objects.filter((o) => o.id !== action.id), ...action.parts],
+        objects: [...state.objects.filter((o) => !gone.has(o.id)), ...action.parts],
         selection,
         selectedId: selection[0] ?? null,
         tool: "move",

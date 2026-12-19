@@ -36,7 +36,7 @@ interface Props {
   /** Shift + drag box: the parts whose centre is inside it. */
   onBox: (ids: number[]) => void;
   /** Cut tool: the part and the height of the plane. */
-  cut: { id: number; height: number } | null;
+  cut: { id: number; height: number; tilt: [number, number] } | null;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
   /** Measure tool: the points clicked so far and where a new click goes. */
@@ -190,7 +190,7 @@ export function Viewport(props: Props) {
             {cut &&
               (() => {
                 const o = objects.find((x) => x.id === cut.id);
-                return o ? <CutPlane object={o} height={cut.height} color={scene.accent} /> : null;
+                return o ? <CutPlane object={o} height={cut.height} tilt={cut.tilt} color={scene.accent} /> : null;
               })()}
             {measure && measure.points.length > 0 && <MeasureLine points={measure.points} color={scene.accent} />}
             {slicingSince !== null && objects.length > 0 && <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} />}

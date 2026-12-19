@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppError,
+  BoolOp,
+  CutOptions,
+  TextOptions,
   LayerPaths,
   MachineInfo,
   ModelInfo,
@@ -42,7 +45,13 @@ export const api = {
   deleteUserProfile: (kind: ProfileKind, name: string) => invoke<void>("delete_user_profile", { kind, name }),
   /** Copies a slice's G-code (by its result's path; the last slice when left out) to `dest`. */
   /** Cuts a placed part at height z (mm above the bed); the new parts are in plate coordinates. */
-  cutModel: (id: number, matrix: number[], z: number, flipUpper: boolean) => invoke<ModelInfo[]>("cut_model", { id, matrix, z, flipUpper }),
+  /** Bottom half, top half, then any loose pins, in plate coordinates. */
+  cutModel: (id: number, matrix: number[], options: CutOptions) => invoke<ModelInfo[]>("cut_model", { id, matrix, options }),
+  /** The base part, then each other one joined to it in turn, all where they sit; the result is in plate coordinates. */
+  booleanModels: (base: number, matrix: number[], others: { id: number; matrix: number[]; op: BoolOp }[]) =>
+    invoke<ModelInfo>("boolean_models", { base, matrix, others }),
+  addText: (options: TextOptions) => invoke<ModelInfo>("add_text", { options }),
+  fontFamilies: () => invoke<string[]>("font_families"),
   /** Splits a placed part into its loose pieces, in plate coordinates. */
   splitModel: (id: number, matrix: number[]) => invoke<ModelInfo[]>("split_model", { id, matrix }),
   /** Writes a sliced G-code, adding the printer's pause command before the layers at `pauses` (mm). */
