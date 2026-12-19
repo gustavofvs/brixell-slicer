@@ -183,9 +183,18 @@ pub fn list_printers(state: State<'_, AppState>) -> Vec<MachineInfo> {
     lock(&state.workspace).printers()
 }
 
-/// Path of a G-code sliced this session (the last one when `None`).
-pub fn sliced_gcode(state: &AppState, requested: Option<&str>) -> Result<PathBuf, AppError> {
-    lock(&state.workspace).gcode(requested)
+/// Path of a G-code sliced this session (the last one when `None`) and the
+/// pause command of the given printer.
+pub fn sliced_gcode(
+    state: &AppState,
+    requested: Option<&str>,
+    machine: Option<&str>,
+) -> Result<(PathBuf, String), AppError> {
+    let ws = lock(&state.workspace);
+    Ok((
+        ws.gcode(requested)?,
+        ws.pause_gcode(machine.unwrap_or_default()),
+    ))
 }
 
 /// Writes the last sliced G-code where the user chose, with the pauses set on

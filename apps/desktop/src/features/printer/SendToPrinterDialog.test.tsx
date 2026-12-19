@@ -60,6 +60,8 @@ function open(stale = false) {
       plateMaterials={["Anycubic PLA", "Anycubic PETG"]}
       objectNames={["vaso.stl"]}
       stale={stale}
+      pauses={[2.4]}
+      machine="Anycubic Kobra 4 0.4 nozzle"
     />,
   );
 }
@@ -93,6 +95,8 @@ describe("send to printer", () => {
           fileName: "vaso",
           filaments: 1,
           mapping: [{ filament: 1, slot: 1, material: "PETG", color: [0, 0, 0], grams: 7.5 }],
+          pauses: [2.4],
+          machine: "Anycubic Kobra 4 0.4 nozzle",
         },
       }),
     );

@@ -12,7 +12,7 @@ import { isMac, modKeyLabel } from "@/lib/platform";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
 import { SendToPrinterDialog } from "../../printer/SendToPrinterDialog";
 import { useSlicer } from "../SlicerContext";
-import type { View } from "../state";
+import { pausesOf, type View } from "../state";
 import { useShell } from "./ShellContext";
 
 const TABS: { view: View; Icon: typeof House }[] = [
@@ -153,6 +153,8 @@ export function TopBar() {
           plateMaterials={state.slots.map((s) => s.filament)}
           objectNames={state.objects.map((o) => o.name)}
           stale={state.slice.stale}
+          pauses={pausesOf(state.slice)}
+          machine={state.setup?.machine.name}
         />
       )}
     </header>

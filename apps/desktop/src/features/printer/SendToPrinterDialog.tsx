@@ -24,6 +24,10 @@ export interface SendToPrinterProps {
   plateMaterials: string[];
   objectNames: string[];
   stale: boolean;
+  /** Heights (mm) where the print pauses, set on the preview. */
+  pauses: number[];
+  /** Printer profile, for its pause command. */
+  machine?: string;
 }
 
 function errorText(e: AppError): string {
@@ -220,7 +224,15 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     setSending(true);
     setError(null);
     try {
-      await cloudApi.sendPrint({ printerId, gcode: props.gcode, fileName: jobName(props.objectNames), filaments: hasAce ? used.length : 0, mapping });
+      await cloudApi.sendPrint({
+        printerId,
+        gcode: props.gcode,
+        fileName: jobName(props.objectNames),
+        filaments: hasAce ? used.length : 0,
+        mapping,
+        pauses: props.pauses,
+        machine: props.machine,
+      });
       toast.success(t.printer.sentToast);
       await loadDetail(printerId);
     } catch (e) {

@@ -67,7 +67,7 @@ export const cloudApi = {
   logout: () => invoke<void>("cloud_logout"),
   printers: () => invoke<CloudPrinter[]>("cloud_printers"),
   printerDetail: (printerId: number) => invoke<PrinterDetail>("cloud_printer_detail", { printerId }),
-  sendPrint: (args: { printerId: number; gcode?: string; fileName: string; filaments: number; mapping: SlotMapping[] }) =>
+  sendPrint: (args: { printerId: number; gcode?: string; fileName: string; filaments: number; mapping: SlotMapping[]; pauses: number[]; machine?: string }) =>
     invoke<string>("cloud_send_print", { args }),
   job: (printerId: number) => invoke<CloudJob | null>("cloud_job", { printerId }),
   control: (printerId: number, projectId: number, control: JobControl) => invoke<void>("cloud_control", { printerId, projectId, control }),

@@ -214,6 +214,11 @@ pub struct SendPrintArgs {
     /// Filaments the G-code uses.
     pub filaments: usize,
     pub mapping: Vec<SlotMapping>,
+    /// Heights (mm) where the print pauses, set on the preview.
+    #[serde(default)]
+    pub pauses: Vec<f64>,
+    /// Printer profile, for its pause command.
+    pub machine: Option<String>,
 }
 
 /// File name safe for the printer screen: no folders, ends in `.gcode`.
@@ -235,11 +240,20 @@ pub async fn cloud_send_print(
     app_state: State<'_, AppState>,
     args: SendPrintArgs,
 ) -> Result<String, AppError> {
-    let path = crate::commands::sliced_gcode(&app_state, args.gcode.as_deref())?;
-    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(path))
-        .await
-        .map_err(|e| AppError::new("readFailed", e))?
-        .map_err(|e| AppError::new("readFailed", e))?;
+    let (path, pause) =
+        crate::commands::sliced_gcode(&app_state, args.gcode.as_deref(), args.machine.as_deref())?;
+    let pauses = args.pauses.clone();
+    // Same pauses as the exported file, so the printer stops where the preview says.
+    let bytes = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
+        if pauses.is_empty() {
+            return std::fs::read(path);
+        }
+        let text = std::fs::read_to_string(path)?;
+        Ok(brixell_core::gcode::insert_pauses(&text, &pauses, &pause).into_bytes())
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
+    .map_err(|e| AppError::new("readFailed", e))?;
     let client = state.client()?;
     let name = printer_file_name(&args.file_name);
     state.check(
