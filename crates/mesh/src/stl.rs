@@ -42,7 +42,7 @@ fn parse_binary(bytes: &[u8]) -> Result<Mesh, LoadError> {
     }
 
     let mut builder = MeshBuilder::with_capacity(count);
-    for chunk in body.chunks_exact(TRIANGLE_LEN).take(count) {
+    for chunk in body.as_chunks::<TRIANGLE_LEN>().0.iter().take(count) {
         // Skip the 12-byte normal; we compute our own from the winding.
         let v = |o: usize| {
             let f =

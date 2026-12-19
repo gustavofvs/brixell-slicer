@@ -449,7 +449,7 @@ fn cap(builder: &mut MeshBuilder, loops: &[Vec<Vec3>], facing_up: bool) {
         let Ok(tris) = earcutr::earcut(&flat, &hole_starts, 2) else {
             continue;
         };
-        for t in tris.chunks_exact(3) {
+        for t in tris.as_chunks::<3>().0 {
             let [a, b, c] = [points[t[0]], points[t[1]], points[t[2]]];
             let up = area(&[a, b, c]) > 0.0;
             if up == facing_up {

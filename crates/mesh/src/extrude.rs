@@ -59,13 +59,13 @@ pub fn extrude(shapes: &[Outline], height: f64) -> Mesh {
         };
         let base = mesh.vertices.len() as u32;
         let n = (flat.len() / 2) as u32;
-        for p in flat.chunks_exact(2) {
+        for p in flat.as_chunks::<2>().0 {
             mesh.vertices.push(Vec3::new(p[0] as f32, p[1] as f32, 0.0));
         }
-        for p in flat.chunks_exact(2) {
+        for p in flat.as_chunks::<2>().0 {
             mesh.vertices.push(Vec3::new(p[0] as f32, p[1] as f32, h));
         }
-        for t in tris.chunks_exact(3) {
+        for t in tris.as_chunks::<3>().0 {
             let (a, b, c) = (t[0] as u32, t[1] as u32, t[2] as u32);
             let pa = [flat[2 * t[0]], flat[2 * t[0] + 1]];
             let pb = [flat[2 * t[1]], flat[2 * t[1] + 1]];

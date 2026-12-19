@@ -230,7 +230,7 @@ fn triangulate_loop(mesh: &mut Mesh, loop_verts: &[u32]) -> bool {
         return false;
     }
 
-    for chunk in indices.chunks_exact(3) {
+    for chunk in indices.as_chunks::<3>().0 {
         let i0 = loop_verts[chunk[0]];
         let i1 = loop_verts[chunk[1]];
         let i2 = loop_verts[chunk[2]];
