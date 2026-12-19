@@ -1,11 +1,13 @@
-//! Loads 3D models (STL, 3MF and OBJ) into indexed triangle meshes, measures them
+//! Loads 3D models (STL, 3MF, OBJ, AMF and SVG) into indexed triangle meshes, measures them
 //! and checks them for problems that would break slicing.
 //!
 //! Everything here is plain Rust with no GPU or UI dependency, so the slicer,
 //! the desktop app and the MCP server share the same code.
 
+mod amf;
 mod analyze;
 mod cut;
+mod extrude;
 mod geometry;
 mod mesh;
 mod obj;
@@ -14,12 +16,14 @@ mod repair;
 mod simplify;
 mod split;
 mod stl;
+mod svg;
 mod threemf;
 
 use std::path::Path;
 
 pub use analyze::{PrintabilityReport, Severity, analyze_printability};
 pub use cut::{CutParts, cut_at_z};
+pub use extrude::{Outline, extrude};
 pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
 pub use primitives::Primitive;
@@ -53,12 +57,16 @@ pub enum LoadError {
     ThreeMf(String),
     #[error("invalid OBJ: {0}")]
     Obj(String),
+    #[error("invalid AMF: {0}")]
+    Amf(String),
+    #[error("invalid SVG: {0}")]
+    Svg(String),
     #[error("the file has no triangles")]
     Empty,
 }
 
 /// Supported file extensions, lower case, without the dot.
-pub const SUPPORTED_EXTENSIONS: &[&str] = &["stl", "3mf", "obj"];
+pub const SUPPORTED_EXTENSIONS: &[&str] = &["stl", "3mf", "obj", "amf", "svg"];
 
 /// Reads a model file, choosing the format by its extension.
 pub fn load(path: &Path) -> Result<Vec<LoadedObject>, LoadError> {
@@ -90,6 +98,8 @@ pub fn load(path: &Path) -> Result<Vec<LoadedObject>, LoadError> {
             // Some exporters write Latin-1 names; the numbers are ASCII either way.
             obj::parse(&String::from_utf8_lossy(&bytes), &fallback_name)?
         }
+        "amf" => amf::parse(&std::fs::read(path)?, &fallback_name)?,
+        "svg" => svg::parse(&std::fs::read(path)?, &fallback_name)?,
         other => return Err(LoadError::UnsupportedFormat(other.to_owned())),
     };
 

@@ -25,6 +25,7 @@ rayon = "1.12"
 miniz_oxide = "0.8"
 earcutr = "0.5"
 i_overlay = { version = "9.3", default-features = false }
+usvg = { version = "0.51", default-features = false }
 tempfile = "3.27"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }

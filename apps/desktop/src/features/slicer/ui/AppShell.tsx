@@ -22,7 +22,7 @@ import { ShellContext, type SettingsSection, type Shell } from "./ShellContext";
 import { TopBar } from "./TopBar";
 import { Workspace } from "./Workspace";
 
-const MODEL_EXT = /\.(stl|3mf|obj)$/i;
+const MODEL_EXT = /\.(stl|3mf|obj|amf|svg)$/i;
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
   m: "move",
