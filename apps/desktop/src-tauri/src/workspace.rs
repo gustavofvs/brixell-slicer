@@ -318,6 +318,14 @@ pub fn run_post_process(scripts: &[String], gcode: &Path) -> Result<(), AppError
     Ok(())
 }
 
+/// One setting two profiles disagree on (`None`: the profile doesn't set it).
+#[derive(Debug, Clone, Serialize)]
+pub struct ProfileDiff {
+    pub key: String,
+    pub a: Option<String>,
+    pub b: Option<String>,
+}
+
 /// What the calibration pass needs to know about a job: firmware flavor and
 /// the retraction length the slicer used.
 pub fn calibration_inputs(job: &SliceJob) -> (String, f64) {
@@ -421,6 +429,58 @@ impl Workspace {
             values: user_profiles::read_fields(p),
             fields: user_profiles::fields_for(kind).copied().collect(),
         })
+    }
+
+    /// Orca's "Compare presets": every setting where two profiles of the same
+    /// kind differ, by key, with each one's value as text.
+    pub fn compare_profiles(
+        &self,
+        kind: ProfileKind,
+        a: &str,
+        b: &str,
+    ) -> Result<Vec<ProfileDiff>, AppError> {
+        const META: &[&str] = &[
+            "name",
+            "inherits",
+            "from",
+            "setting_id",
+            "instantiation",
+            "version",
+            "type",
+            "filament_id",
+            "filament_settings_id",
+            "print_settings_id",
+            "printer_settings_id",
+            "compatible_printers",
+            "compatible_printers_condition",
+            "compatible_prints",
+            "compatible_prints_condition",
+            "is_custom_defined",
+        ];
+        let text = |v: &Value| match v {
+            Value::String(s) => s.clone(),
+            Value::Array(items) => items
+                .iter()
+                .map(|i| i.as_str().map_or_else(|| i.to_string(), str::to_owned))
+                .collect::<Vec<_>>()
+                .join(", "),
+            other => other.to_string(),
+        };
+        let (pa, pb) = (self.library.get(kind, a)?, self.library.get(kind, b)?);
+        let keys: std::collections::BTreeSet<&String> =
+            pa.values.keys().chain(pb.values.keys()).collect();
+        Ok(keys
+            .into_iter()
+            .filter(|k| !META.contains(&k.as_str()))
+            .filter_map(|k| {
+                let (va, vb) = (pa.values.get(k).map(text), pb.values.get(k).map(text));
+                (va != vb).then(|| ProfileDiff {
+                    key: k.clone(),
+                    a: va,
+                    b: vb,
+                })
+            })
+            .collect())
     }
 
     /// Saves `base` with the user's changes as the user profile `name`.
@@ -2176,6 +2236,26 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&gcode).unwrap(), "G1 X2\n");
         let err = run_post_process(&["false".to_owned()], &gcode).unwrap_err();
         assert_eq!(err.code, "postProcessFailed");
+    }
+
+    #[test]
+    fn compares_two_profiles() {
+        let ws = Workspace::new(library());
+        let names: Vec<String> = ws
+            .library
+            .of_kind(ProfileKind::Filament)
+            .take(2)
+            .map(|p| p.name.clone())
+            .collect();
+        let diff = ws
+            .compare_profiles(ProfileKind::Filament, &names[0], &names[1])
+            .unwrap();
+        assert!(diff.iter().all(|d| d.a != d.b && d.key != "name"));
+        assert!(
+            ws.compare_profiles(ProfileKind::Filament, &names[0], &names[0])
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

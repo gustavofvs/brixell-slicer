@@ -102,6 +102,16 @@ pub fn get_profile(
 }
 
 #[tauri::command]
+pub fn compare_profiles(
+    state: State<'_, AppState>,
+    kind: ProfileKind,
+    a: String,
+    b: String,
+) -> Result<Vec<crate::workspace::ProfileDiff>, AppError> {
+    lock(&state.workspace).compare_profiles(kind, &a, &b)
+}
+
+#[tauri::command]
 pub fn save_user_profile(
     state: State<'_, AppState>,
     kind: ProfileKind,

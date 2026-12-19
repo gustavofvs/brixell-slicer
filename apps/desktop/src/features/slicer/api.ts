@@ -43,6 +43,9 @@ export const api = {
     invoke<ProfileDetail>("save_user_profile", { kind, base, name, changes }),
   importProfiles: (path: string, machine: string) =>
     invoke<{ kind: ProfileKind; name: string; base: string; settings: number }[]>("import_profiles", { path, machine }),
+  /** Settings where two profiles of the same kind differ (null: not set in that one). */
+  compareProfiles: (kind: ProfileKind, a: string, b: string) =>
+    invoke<{ key: string; a: string | null; b: string | null }[]>("compare_profiles", { kind, a, b }),
   deleteUserProfile: (kind: ProfileKind, name: string) => invoke<void>("delete_user_profile", { kind, name }),
   /** Copies a slice's G-code (by its result's path; the last slice when left out) to `dest`. */
   /** Cuts a placed part at height z (mm above the bed); the new parts are in plate coordinates. */

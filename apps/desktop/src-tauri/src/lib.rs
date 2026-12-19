@@ -66,6 +66,7 @@ pub fn run() {
             commands::cut_model,
             commands::boolean_models,
             commands::add_text,
+            commands::compare_profiles,
             commands::add_calibration,
             commands::font_families,
             commands::split_model,

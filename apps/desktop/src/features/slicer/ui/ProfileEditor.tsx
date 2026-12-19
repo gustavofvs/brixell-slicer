@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Disc3, FileDown, Printer, Trash2, UserRound } from "lucide-react";
+import { Disc3, FileDown, GitCompareArrows, Printer, Trash2, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { api, asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import type { ProfileDetail, ProfileField } from "../types";
+import { CompareProfiles } from "./CompareProfiles";
 import { NumberField } from "./NumberField";
 
 export type EditableKind = "machine" | "filament";
@@ -47,6 +48,7 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [comparing, setComparing] = useState(false);
   const list = useMemo(() => {
     const all = target.kind === "machine" ? printers : (state.setup?.filaments ?? []);
     return { mine: all.filter((p) => p.user), vendor: all.filter((p) => !p.user) };
@@ -179,10 +181,21 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
           <ProfileList title={t.profiles.mine} items={list.mine} empty={t.profiles.noMine} target={target} onPick={onTargetChange} />
           <ProfileList title={t.profiles.vendor} items={list.vendor} target={target} onPick={onTargetChange} />
         </ScrollArea>
+        <Button variant="ghost" size="sm" className="justify-start" onClick={() => setComparing(true)}>
+          <GitCompareArrows />
+          {t.profiles.compare}
+        </Button>
         <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => void importFile()}>
           <FileDown />
           {t.profiles.import}
         </Button>
+        <CompareProfiles
+          open={comparing}
+          kind={target.kind}
+          first={target.name}
+          names={[...list.mine, ...list.vendor].map((p) => p.name)}
+          onClose={() => setComparing(false)}
+        />
       </nav>
 
       <div className="flex min-h-0 flex-col">

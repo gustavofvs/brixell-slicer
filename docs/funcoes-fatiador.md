@@ -84,7 +84,7 @@ Atualizado em 2026-12-19.
 | Ler os filamentos carregados no ACE | B A | ⬜ bloco 2 |
 | Editar perfil do filamento (temperaturas, fluxo, ventilação) | O B A | ✅ |
 | Salvar perfis próprios do usuário | O B A | ✅ (impressora, filamento e predefinição de impressão) |
-| Comparar perfis | O B | ⬜ |
+| Comparar perfis | O B | ✅ (só os ajustes diferentes, lado a lado) |
 | Calibrações (temperatura, fluxo, pressure advance, retração, velocidade máxima) | O | ✅ (em Filamentos → Calibrar) |
 
 ## Ajustes de impressão (abas do Processo)
