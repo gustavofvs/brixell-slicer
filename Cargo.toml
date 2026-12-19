@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 repository = "https://github.com/gustavofvs/brixell-slicer"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [workspace.dependencies]
 brixell-core = { path = "crates/core" }
@@ -23,9 +23,10 @@ approx = "0.7"
 quick-xml = "0.42"
 rayon = "1.12"
 miniz_oxide = "0.8"
+boolmesh = "0.2.3"
 earcutr = "0.5"
 i_overlay = { version = "9.3", default-features = false }
-usvg = { version = "0.51", default-features = false }
+usvg = { version = "0.51", default-features = false, features = ["text", "system-fonts"] }
 tempfile = "3.27"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }

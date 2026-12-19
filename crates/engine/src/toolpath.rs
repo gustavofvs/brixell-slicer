@@ -450,10 +450,10 @@ fn island_paths(
             points.push(points[0]);
             // A set wall direction turns loops that go the other way; the
             // seam stays where it was since the loop is closed.
-            if let Some(ccw) = cfg.wall_ccw {
-                if (geom::signed_area2(&points) > 0) != ccw {
-                    points.reverse();
-                }
+            if let Some(ccw) = cfg.wall_ccw
+                && (geom::signed_area2(&points) > 0) != ccw
+            {
+                points.reverse();
             }
             if let Some(f) = cfg.fuzzy.filter(|f| index > 0 || f.first_layer) {
                 let rough = match f.walls {

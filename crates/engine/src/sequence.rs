@@ -31,18 +31,17 @@ pub fn by_object(
     let (hulls, heights) = footprints(&paths, objects);
     let mut order: Vec<usize> = (0..objects).filter(|&o| hulls[o].len() >= 3).collect();
     order.sort_by(|&a, &b| heights[a].total_cmp(&heights[b]));
-    if let Some((_, rest)) = order.split_last() {
-        if let Some(&tall) = rest
+    if let Some((_, rest)) = order.split_last()
+        && let Some(&tall) = rest
             .iter()
             .find(|&&o| heights[o] > cfg.clearance_height + 1e-6)
-        {
-            return Err(format!(
-                "object {} is {:.1} mm tall, above the {:.0} mm the print head clears when printing one object at a time",
-                tall + 1,
-                heights[tall],
-                cfg.clearance_height
-            ));
-        }
+    {
+        return Err(format!(
+            "object {} is {:.1} mm tall, above the {:.0} mm the print head clears when printing one object at a time",
+            tall + 1,
+            heights[tall],
+            cfg.clearance_height
+        ));
     }
     // Each footprint grown by half the head's radius must not touch another.
     let grown: Vec<_> = hulls

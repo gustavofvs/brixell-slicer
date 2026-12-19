@@ -7,6 +7,7 @@
 mod adaptive;
 mod amf;
 mod analyze;
+mod boolean;
 mod cut;
 mod extrude;
 mod geometry;
@@ -18,13 +19,17 @@ mod simplify;
 mod split;
 mod stl;
 mod svg;
+mod text;
 mod threemf;
 
 use std::path::Path;
 
 pub use adaptive::{adaptive_layers, smooth as smooth_layers};
 pub use analyze::{PrintabilityReport, Severity, analyze_printability};
-pub use cut::{CutParts, cut_at_z};
+pub use boolean::{BoolOp, BooleanError, boolean};
+pub use cut::{
+    ConnectorKind, Connectors, CutError, CutOptions, CutParts, CutResult, cut_at_z, cut_with,
+};
 pub use extrude::{Outline, extrude};
 pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
@@ -33,6 +38,7 @@ pub use repair::{RepairReport, repair_mesh};
 pub use simplify::simplify;
 pub use split::split_parts;
 pub use stl::write_binary as write_stl;
+pub use text::{TextOptions, font_families, text_mesh};
 pub use threemf::{
     WriteItem, extract_thumbnail as extract_3mf_thumbnail, read_extra as read_3mf_extra,
     write as write_3mf,

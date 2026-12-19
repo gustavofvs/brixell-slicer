@@ -105,6 +105,11 @@ fn cube(size: f32) -> Mesh {
 
 /// Spins an open profile (radius, height) around Z. The first and last points
 /// must sit on the axis (radius 0); they become single pole vertices.
+/// A closed cylinder of radius `r` from Z = 0 to `h`, on the Z axis (cut connectors).
+pub(crate) fn cylinder(r: f32, h: f32, segments: u32) -> Mesh {
+    lathe(&[(0.0, 0.0), (r, 0.0), (r, h), (0.0, h)], segments)
+}
+
 fn lathe(profile: &[(f32, f32)], segments: u32) -> Mesh {
     let mut vertices = Vec::new();
     // Index of the vertex for profile point `p` at segment `s`.

@@ -300,7 +300,7 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
     if !layer.interface.is_empty() {
         let pitch = (sup.interface_spacing + spacing).max(spacing);
         // Turn 90° each layer so interface layers cross.
-        let angle = sup.angle + if index % 2 == 0 { 0.0 } else { 90.0 };
+        let angle = sup.angle + if index.is_multiple_of(2) { 0.0 } else { 90.0 };
         let lines = infill::lines(&layer.interface, angle, to_units(pitch), to_units(w), 0);
         for p in infill::connect(lines, to_units(pitch * 1.9), pos) {
             push(Role::SupportInterface, p, &mut pos);

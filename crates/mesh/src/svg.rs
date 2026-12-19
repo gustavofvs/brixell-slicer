@@ -4,12 +4,16 @@
 //! as in browsers; the drawing's Y axis points down, so it is flipped to read
 //! the right way on the bed.
 
+use std::sync::{Arc, LazyLock};
+
 use crate::extrude::{Outline, extrude};
 use crate::{LoadError, LoadedObject};
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::Overlay;
 use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::i_float::int::point::IntPoint;
+use usvg::FontdbResolver;
+use usvg::fontdb::Database;
 use usvg::tiny_skia_path::{self, PathSegment, Point};
 
 /// Thickness of an imported drawing, mm. Scale Z on the plate to change it.
@@ -24,13 +28,31 @@ fn bad(what: impl std::fmt::Display) -> LoadError {
     LoadError::Svg(what.to_string())
 }
 
+/// The computer's fonts, read once on first use (text in drawings and 3D text).
+pub(crate) static SYSTEM_FONTS: LazyLock<Arc<Database>> = LazyLock::new(|| {
+    let mut db = Database::new();
+    db.load_system_fonts();
+    Arc::new(db)
+});
+static FONTS: LazyLock<FontdbResolver> =
+    LazyLock::new(|| FontdbResolver::new(|| SYSTEM_FONTS.clone()));
+
 pub fn parse(bytes: &[u8], name: &str) -> Result<Vec<LoadedObject>, LoadError> {
+    parse_with_depth(bytes, name, DEFAULT_DEPTH)
+}
+
+pub(crate) fn parse_with_depth(
+    bytes: &[u8],
+    name: &str,
+    depth: f64,
+) -> Result<Vec<LoadedObject>, LoadError> {
     // Pictures inside the drawing are never fetched (no file or web reads).
     let resolvers = usvg::Resolvers {
         image_href: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _, _| None),
             resolve_string: Box::new(|_, _, _| None),
         },
+        font: &*FONTS,
     };
     let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers).map_err(bad)?;
     let mut shapes: Vec<Vec<Vec<IntPoint>>> = Vec::new();
@@ -48,7 +70,7 @@ pub fn parse(bytes: &[u8], name: &str) -> Result<Vec<LoadedObject>, LoadError> {
                 .collect()
         })
         .collect();
-    let mesh = extrude(&outlines, DEFAULT_DEPTH);
+    let mesh = extrude(&outlines, depth);
     if mesh.triangles.is_empty() {
         return Err(bad("the drawing has no filled shapes or lines"));
     }
@@ -63,6 +85,7 @@ fn collect(group: &usvg::Group, out: &mut Vec<Vec<Vec<IntPoint>>>) {
     for node in group.children() {
         match node {
             usvg::Node::Group(g) => collect(g, out),
+            usvg::Node::Text(t) => collect(t.flattened(), out),
             usvg::Node::Path(p) if p.is_visible() => {
                 let ts = p.abs_transform();
                 if let Some(fill) = p.fill() {

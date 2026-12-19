@@ -35,7 +35,7 @@ pub fn connect(
     let mut ends: Vec<usize> = (0..lines.len() * 2).collect();
     let at = |e: usize| -> OnOutline {
         let l = &lines[e / 2];
-        if e % 2 == 0 { l.at_a } else { l.at_b }
+        if e.is_multiple_of(2) { l.at_a } else { l.at_b }
     };
     ends.sort_unstable_by(|&x, &y| {
         let (p, q) = (at(x), at(y));
@@ -91,7 +91,7 @@ pub fn connect(
     // Walk each chain from one of its free ends.
     let point_of = |e: usize| -> Point {
         let l = &lines[e / 2];
-        if e % 2 == 0 { l.a } else { l.b }
+        if e.is_multiple_of(2) { l.a } else { l.b }
     };
     let stub = |e: usize, rings: &mut [Option<Ring>]| -> Vec<Point> {
         // Toward the side with more room, stopping short of its middle so

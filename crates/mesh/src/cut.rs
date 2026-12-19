@@ -4,8 +4,12 @@
 
 use std::collections::HashMap;
 
-use crate::geometry::Vec3;
+use serde::Deserialize;
+
+use crate::boolean::{BoolOp, BooleanError, boolean};
+use crate::geometry::{Transform, Vec3};
 use crate::mesh::{Mesh, MeshBuilder};
+use crate::primitives::cylinder;
 
 /// The two halves of a cut. A half is `None` when the plane misses the part
 /// on that side.
@@ -93,6 +97,254 @@ pub fn cut_at_z(mesh: &Mesh, z: f32) -> CutParts {
         below: finish(below),
         above: finish(above),
     }
+}
+
+/// How to cut, as the cut tool sets it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CutOptions {
+    /// Height of the plane where it crosses the part's middle, in mm.
+    pub z: f32,
+    /// Tilt of the plane around X and then Y, in degrees (0, 0 = horizontal).
+    #[serde(default)]
+    pub tilt_x: f32,
+    #[serde(default)]
+    pub tilt_y: f32,
+    /// Turn the top half so its cut face rests on the bed.
+    #[serde(default)]
+    pub upper_on_cut: bool,
+    /// Turn the bottom half over so its cut face rests on the bed.
+    #[serde(default)]
+    pub lower_on_cut: bool,
+    #[serde(default)]
+    pub connectors: Option<Connectors>,
+}
+
+/// Pins that line the two halves up when they are glued back (Orca's cut connectors).
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connectors {
+    pub kind: ConnectorKind,
+    pub count: u32,
+    pub diameter: f32,
+    /// How far a pin goes into each half, in mm.
+    pub depth: f32,
+    /// Extra room in the holes, in mm, so the pins slide in.
+    pub tolerance: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectorKind {
+    /// A pin on the bottom half and a hole in the top one.
+    Plug,
+    /// Holes in both halves and loose pins printed apart.
+    Dowel,
+}
+
+/// The halves after a cut, and the loose pins for dowel connectors.
+#[derive(Debug, Clone)]
+pub struct CutResult {
+    pub below: Mesh,
+    pub above: Mesh,
+    pub dowels: Vec<Mesh>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CutError {
+    #[error("the plane misses the part")]
+    Missed,
+    #[error("the connectors don't fit on the cut face")]
+    ConnectorsDontFit,
+    #[error(transparent)]
+    Boolean(#[from] BooleanError),
+}
+
+/// Rotation that takes +Z to the plane's normal: around X by `tx`, then around Y by `ty`.
+fn tilt(tx: f32, ty: f32) -> [[f32; 3]; 3] {
+    let (sx, cx) = tx.to_radians().sin_cos();
+    let (sy, cy) = ty.to_radians().sin_cos();
+    // Ry · Rx
+    [
+        [cy, sy * sx, sy * cx],
+        [0.0, cx, -sx],
+        [-sy, cy * sx, cy * cx],
+    ]
+}
+
+/// Cuts a mesh (in plate coordinates) with a plane, maybe tilted, through the
+/// middle of the part at height `z`, and adds connectors to the cut faces.
+pub fn cut_with(mesh: &Mesh, opts: &CutOptions) -> Result<CutResult, CutError> {
+    let bounds = mesh.bounds().ok_or(CutError::Missed)?;
+    let c = bounds.center();
+    let r = tilt(opts.tilt_x, opts.tilt_y);
+    // Plate → cut frame: the plane becomes Z = 0 (rotate by Rᵀ around the plane's center).
+    let origin = Vec3::new(c.x, c.y, opts.z);
+    let row = |i: usize| {
+        let (a, b, c) = (r[0][i], r[1][i], r[2][i]);
+        [a, b, c, -(a * origin.x + b * origin.y + c * origin.z)]
+    };
+    let to_frame = Transform {
+        m: [row(0), row(1), row(2)],
+    };
+    let from_frame = to_frame.inverse().ok_or(CutError::Missed)?;
+    let framed = mesh.transformed(&to_frame);
+    let parts = cut_at_z(&framed, 0.0);
+    let (Some(mut below), Some(mut above)) = (parts.below, parts.above) else {
+        return Err(CutError::Missed);
+    };
+    let mut dowels = Vec::new();
+    if let Some(k) = opts.connectors.filter(|k| k.count > 0) {
+        let radius = k.diameter / 2.0;
+        let spots = connector_spots(&framed, k.count as usize, radius + k.tolerance);
+        if spots.len() < k.count as usize {
+            return Err(CutError::ConnectorsDontFit);
+        }
+        let hole_r = radius + k.tolerance;
+        let hole_d = k.depth + k.tolerance;
+        // Cylinders poke 0.5 mm past the cut face so the boolean never meets a face exactly.
+        let at = |m: Mesh, x: f32, y: f32, z: f32| {
+            m.transformed(&Transform {
+                m: [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]],
+            })
+        };
+        for &(x, y) in &spots {
+            let up_hole = at(cylinder(hole_r, hole_d + 0.5, 48), x, y, -0.5);
+            above = boolean(&above, &up_hole, BoolOp::Subtract)?;
+            match k.kind {
+                ConnectorKind::Plug => {
+                    let pin = at(cylinder(radius, k.depth + 0.5, 48), x, y, -0.5);
+                    below = boolean(&below, &pin, BoolOp::Union)?;
+                }
+                ConnectorKind::Dowel => {
+                    let down_hole = at(cylinder(hole_r, hole_d + 0.5, 48), x, y, -hole_d);
+                    below = boolean(&below, &down_hole, BoolOp::Subtract)?;
+                    dowels.push(cylinder(radius, 2.0 * k.depth, 48));
+                }
+            }
+        }
+    }
+    // Half a turn around X: the face that pointed up now points down.
+    let flip = Transform {
+        m: [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 0.0],
+        ],
+    };
+    let below = if opts.lower_on_cut {
+        below.transformed(&flip)
+    } else {
+        below.transformed(&from_frame)
+    };
+    // In the cut frame the top half already sits on its cut face.
+    let above = if opts.upper_on_cut {
+        above
+    } else {
+        above.transformed(&from_frame)
+    };
+    Ok(CutResult {
+        below,
+        above,
+        dowels,
+    })
+}
+
+/// Where connectors of radius `r` go on the cut face (the mesh's section at
+/// Z = 0): the point deepest inside the face first, then each next one as far
+/// from the others as it can be. A spot keeps a wall of at least `r` around it.
+fn connector_spots(mesh: &Mesh, count: usize, r: f32) -> Vec<(f32, f32)> {
+    // The section as segments.
+    let mut segs: Vec<[(f32, f32); 2]> = Vec::new();
+    for t in &mesh.triangles {
+        let p = t.map(|i| mesh.vertices[i as usize]);
+        let mut pts = Vec::with_capacity(2);
+        for k in 0..3 {
+            let (a, b) = (p[k], p[(k + 1) % 3]);
+            if (a.z > 0.0) != (b.z > 0.0) {
+                let s = a.z / (a.z - b.z);
+                pts.push((a.x + (b.x - a.x) * s, a.y + (b.y - a.y) * s));
+            }
+        }
+        if pts.len() == 2 {
+            segs.push([pts[0], pts[1]]);
+        }
+    }
+    if segs.is_empty() {
+        return Vec::new();
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for &[a, b] in &segs {
+        for (x, y) in [a, b] {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    let inside = |x: f32, y: f32| {
+        segs.iter()
+            .filter(|[a, b]| {
+                (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0
+            })
+            .count()
+            % 2
+            == 1
+    };
+    let edge_dist = |x: f32, y: f32| {
+        segs.iter()
+            .map(|&[a, b]| {
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                let len2 = dx * dx + dy * dy;
+                let t = if len2 > 0.0 {
+                    (((x - a.0) * dx + (y - a.1) * dy) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                ((x - a.0 - t * dx).powi(2) + (y - a.1 - t * dy).powi(2)).sqrt()
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    let step = ((x1 - x0).max(y1 - y0) / 60.0).max(0.2);
+    let wall = 2.0 * r;
+    let mut candidates: Vec<(f32, f32, f32)> = Vec::new();
+    let mut y = y0 + step / 2.0;
+    while y < y1 {
+        let mut x = x0 + step / 2.0;
+        while x < x1 {
+            if inside(x, y) {
+                let d = edge_dist(x, y);
+                if d >= wall {
+                    candidates.push((x, y, d));
+                }
+            }
+            x += step;
+        }
+        y += step;
+    }
+    let mut chosen: Vec<(f32, f32)> = Vec::new();
+    let Some(first) = candidates
+        .iter()
+        .copied()
+        .max_by(|a, b| a.2.total_cmp(&b.2))
+    else {
+        return chosen;
+    };
+    chosen.push((first.0, first.1));
+    while chosen.len() < count {
+        let far = |c: &(f32, f32, f32)| {
+            chosen
+                .iter()
+                .map(|&(x, y)| ((c.0 - x).powi(2) + (c.1 - y).powi(2)).sqrt())
+                .fold(f32::MAX, f32::min)
+        };
+        let Some(next) = candidates.iter().max_by(|a, b| far(a).total_cmp(&far(b))) else {
+            break;
+        };
+        // Two holes need a wall between them too.
+        if far(next) < 2.0 * r + wall {
+            break;
+        }
+        chosen.push((next.0, next.1));
+    }
+    chosen
 }
 
 /// Chains the outline pieces into closed loops of points. Pieces that don't
@@ -229,6 +481,110 @@ mod tests {
         assert_relative_eq!(above.volume_mm3, 600.0, epsilon = 1e-3);
         assert_relative_eq!(below.bounds.max.z, 4.0);
         assert_relative_eq!(above.bounds.min.z, 4.0);
+    }
+
+    fn opts(z: f32) -> CutOptions {
+        CutOptions {
+            z,
+            tilt_x: 0.0,
+            tilt_y: 0.0,
+            upper_on_cut: false,
+            lower_on_cut: false,
+            connectors: None,
+        }
+    }
+
+    #[test]
+    fn a_tilted_cut_keeps_the_volume() {
+        let cube = cube(20.0);
+        let parts = cut_with(
+            &cube,
+            &CutOptions {
+                tilt_x: 30.0,
+                ..opts(10.0)
+            },
+        )
+        .unwrap();
+        let (b, a) = (parts.below.report(), parts.above.report());
+        assert!(b.is_watertight && a.is_watertight);
+        assert_relative_eq!(b.volume_mm3 + a.volume_mm3, 8000.0, epsilon = 1.0);
+        // Through the middle, so the halves are the same size.
+        assert_relative_eq!(b.volume_mm3, 4000.0, epsilon = 1.0);
+        // On its cut face, the top half rests flat: its lowest face is the cap.
+        let laid = cut_with(
+            &cube,
+            &CutOptions {
+                tilt_x: 30.0,
+                upper_on_cut: true,
+                ..opts(10.0)
+            },
+        )
+        .unwrap();
+        assert_relative_eq!(laid.above.report().bounds.min.z, 0.0, epsilon = 1e-3);
+    }
+
+    #[test]
+    fn plug_connectors_move_material_from_top_to_bottom() {
+        let cube = cube(30.0);
+        let k = Connectors {
+            kind: ConnectorKind::Plug,
+            count: 2,
+            diameter: 5.0,
+            depth: 4.0,
+            tolerance: 0.2,
+        };
+        let parts = cut_with(
+            &cube,
+            &CutOptions {
+                connectors: Some(k),
+                ..opts(15.0)
+            },
+        )
+        .unwrap();
+        let pin = std::f64::consts::PI * 2.5 * 2.5 * 4.0;
+        let (b, a) = (parts.below.report(), parts.above.report());
+        assert!(b.is_watertight && a.is_watertight, "{b:?} {a:?}");
+        assert!(
+            (b.volume_mm3 - (13500.0 + 2.0 * pin)).abs() < 5.0,
+            "{}",
+            b.volume_mm3
+        );
+        assert!(a.volume_mm3 < 13500.0 - 2.0 * pin, "{}", a.volume_mm3);
+        assert!(parts.dowels.is_empty());
+    }
+
+    #[test]
+    fn dowel_connectors_come_as_loose_pins() {
+        let cube = cube(30.0);
+        let k = Connectors {
+            kind: ConnectorKind::Dowel,
+            count: 3,
+            diameter: 4.0,
+            depth: 5.0,
+            tolerance: 0.2,
+        };
+        let parts = cut_with(
+            &cube,
+            &CutOptions {
+                connectors: Some(k),
+                ..opts(15.0)
+            },
+        )
+        .unwrap();
+        assert_eq!(parts.dowels.len(), 3);
+        assert!(parts.below.report().volume_mm3 < 13500.0);
+        let too_many = Connectors { count: 400, ..k };
+        assert_eq!(
+            cut_with(
+                &cube,
+                &CutOptions {
+                    connectors: Some(too_many),
+                    ..opts(15.0)
+                }
+            )
+            .err(),
+            Some(CutError::ConnectorsDontFit)
+        );
     }
 
     #[test]

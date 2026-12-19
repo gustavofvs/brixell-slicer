@@ -91,10 +91,10 @@ pub(crate) fn statistics_block(text: &str) -> Option<String> {
             absolute_e = true;
         } else if line.starts_with("M83") {
             absolute_e = false;
-        } else if line.starts_with("G92") {
-            if let Some(v) = word(line, 'E') {
-                e = v;
-            }
+        } else if line.starts_with("G92")
+            && let Some(v) = word(line, 'E')
+        {
+            e = v;
         }
         if !(line.starts_with("G1 ") || line.starts_with("G0 ")) {
             continue;
