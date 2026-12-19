@@ -1,6 +1,7 @@
 //! Desktop entry point. `main.rs` stays thin; all app wiring lives here.
 
 mod catalog_commands;
+mod cloud_commands;
 mod commands;
 mod workspace;
 
@@ -42,6 +43,7 @@ pub fn run() {
             let catalog_state = catalog_commands::CatalogState::load(app.handle());
             app.manage(state);
             app.manage(catalog_state);
+            app.manage(cloud_commands::CloudState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -68,6 +70,14 @@ pub fn run() {
             commands::save_project,
             commands::open_project,
             commands::export_plate,
+            cloud_commands::cloud_status,
+            cloud_commands::cloud_login,
+            cloud_commands::cloud_logout,
+            cloud_commands::cloud_printers,
+            cloud_commands::cloud_printer_detail,
+            cloud_commands::cloud_send_print,
+            cloud_commands::cloud_job,
+            cloud_commands::cloud_control,
             catalog_commands::catalog_token_status,
             catalog_commands::catalog_test_token,
             catalog_commands::catalog_search,

@@ -183,6 +183,11 @@ pub fn list_printers(state: State<'_, AppState>) -> Vec<MachineInfo> {
     lock(&state.workspace).printers()
 }
 
+/// Path of a G-code sliced this session (the last one when `None`).
+pub fn sliced_gcode(state: &AppState, requested: Option<&str>) -> Result<PathBuf, AppError> {
+    lock(&state.workspace).gcode(requested)
+}
+
 /// Copies the last sliced G-code to where the user chose to save it.
 #[tauri::command]
 pub async fn save_gcode(
