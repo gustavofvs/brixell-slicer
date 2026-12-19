@@ -128,6 +128,8 @@ A Kobra 4 Combo tem **dois modos exclusivos**, escolhidos no painel (Configuraç
 
 **Tarefa do bloco 2: conexão pela nuvem Anycubic (o modo local fica para depois)**
 
+*Estado (2026-12-19):* login, lista de impressoras, slots do ACE, envio, acompanhamento, pausar, continuar e cancelar já estão no app (decisão D13). Falta o teste real na Kobra e as pausas por camada no G-code enviado.
+
 No bloco 2 entram os passos 0, 1, 8 e 9, mais o painel, o imprimir e os testes (passos 5 a 7) feitos sobre a nuvem. O seletor já mostra "Local (mesma rede)" como "em breve". Os passos 2 a 4 (driver LAN) entram num bloco posterior.
 
 0. **Spike da nuvem:** com a sua Kobra 4 Combo no modo nuvem (como está hoje), mapear login, lista de impressoras, upload, início, controle e status, gravando as respostas reais.

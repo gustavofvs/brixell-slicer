@@ -1,5 +1,6 @@
-import { Box, Compass, Download, House, Layers, Layers2, Loader2, RefreshCw, Search, Settings } from "lucide-react";
+import { Box, Compass, Download, House, Layers, Layers2, Loader2, Printer, RefreshCw, Search, Settings } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { isMac, modKeyLabel } from "@/lib/platform";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
+import { SendToPrinterDialog } from "../../printer/SendToPrinterDialog";
 import { useSlicer } from "../SlicerContext";
 import type { View } from "../state";
 import { useShell } from "./ShellContext";
@@ -33,6 +35,7 @@ export function TopBar() {
   const shell = useShell();
   const sliced = state.slice.status === "done";
   const mod = modKeyLabel();
+  const [sendOpen, setSendOpen] = useState(false);
 
   const exportGcode = () =>
     void actions.saveGcode().then((ok) => {
@@ -113,9 +116,14 @@ export function TopBar() {
                   {t.slice.again}
                 </Button>
               )}
-              <Button size="sm" onClick={exportGcode}>
-                <Download />
-                {t.slice.export}
+              <Hint label={t.slice.export}>
+                <Button variant="outline" size="icon-sm" aria-label={t.slice.export} onClick={exportGcode}>
+                  <Download />
+                </Button>
+              </Hint>
+              <Button size="sm" onClick={() => setSendOpen(true)}>
+                <Printer />
+                {t.printer.send}
               </Button>
             </motion.div>
           )}
@@ -136,6 +144,17 @@ export function TopBar() {
           </Button>
         </Hint>
       </div>
+      {state.slice.status === "done" && (
+        <SendToPrinterDialog
+          open={sendOpen}
+          onOpenChange={setSendOpen}
+          gcode={state.slice.result.gcodePath}
+          gramsPerFilament={state.slice.result.summary.gramsPerFilament}
+          plateMaterials={state.slots.map((s) => s.filament)}
+          objectNames={state.objects.map((o) => o.name)}
+          stale={state.slice.stale}
+        />
+      )}
     </header>
   );
 }

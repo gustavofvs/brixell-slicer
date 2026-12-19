@@ -57,6 +57,11 @@ A mais nova fica embaixo. Para mudar uma decisão, escreva uma nova que substitu
 - **Decisão:** o app fatia com o motor Brixell por padrão. `BRIXELL_ENGINE=orca` força o OrcaSlicer ou o Anycubic Slicer Next. Se o Brixell recusar um trabalho que ainda não sabe fazer, o app tenta o Orca instalado.
 - **Por quê:** nos 9 perfis da Kobra 4, o Brixell fica a até 3% do Anycubic em tempo e gramas e fatia de 14 a 70 vezes mais rápido. O Gustavo escolheu trocar já, antes do teste de impressão real.
 
+## D13 — Impressão pela nuvem Anycubic com o login do site oficial (2026-12-19)
+- **Decisão:** o app envia o G-code à Kobra 4 pela nuvem Anycubic (crate `brixell-anycubic-cloud`). O usuário entra na página oficial da Anycubic numa janela do app; o app só guarda o token da sessão do site, no chaveiro do sistema. As chamadas imitam o site da Anycubic Cloud: mesmo app id, chave pública do site e assinatura MD5. Status por consulta HTTP a cada 10 s, sem MQTT.
+- **Por quê:** a Kobra do Gustavo está no modo nuvem e ele precisa imprimir pelo fatiador. A Anycubic não tem API oficial; esse é o caminho de todos os projetos da comunidade. O app id e a chave do site são enviados pelo navegador de qualquer pessoa que abre o site, não são segredo da Anycubic. **Não** usamos o certificado nem o token do Anycubic Slicer Next (isso seria extrair credencial privada). Se a Anycubic trocar os valores, `BRIXELL_ANYCUBIC_APP_ID`, `BRIXELL_ANYCUBIC_APP_KEY` e `BRIXELL_ANYCUBIC_APP_VERSION` trocam sem novo build.
+- **Risco:** a Anycubic pode mudar o site ou bloquear clientes de fora. O app mostra o erro e o driver tem testes com um servidor falso.
+
 ## Pendências
 - **P1 — Repositório público?** O app instalado não consegue baixar atualizações de releases de um repositório privado. Opções: deixar o repositório público (o código já é AGPL) ou hospedar as releases em outro lugar. Decidir antes da primeira versão para outras pessoas.
 - **P2 — Nuvem (Supabase, login, schema):** parte do bloco 0 adiada enquanto não usamos serviços externos.

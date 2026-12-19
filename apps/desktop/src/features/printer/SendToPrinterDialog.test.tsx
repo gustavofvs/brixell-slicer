@@ -1,0 +1,108 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { t } from "@/i18n/pt-BR";
+import { SendToPrinterDialog } from "./SendToPrinterDialog";
+
+const invokeMock = vi.fn();
+
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => true,
+  invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async () => () => {}),
+}));
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+
+const kobra = { id: 42, name: "Kobra da oficina", model: "Anycubic Kobra 4", online: true, busy: false };
+const detail = {
+  printer: kobra,
+  ace: [
+    {
+      id: 1,
+      slots: [
+        { index: 0, material: "PLA", color: [255, 255, 255], loaded: true, rfid: true },
+        { index: 1, material: "PETG", color: [0, 0, 0], loaded: true, rfid: false },
+      ],
+    },
+  ],
+};
+
+function cloud(signedIn: boolean) {
+  invokeMock.mockImplementation(async (cmd: string) => {
+    switch (cmd) {
+      case "cloud_status":
+        return signedIn ? { signedIn: true, user: { id: 1, email: "g@x.com", nickname: "Gustavo" } } : { signedIn: false, user: null };
+      case "cloud_printers":
+        return [kobra];
+      case "cloud_printer_detail":
+        return detail;
+      case "cloud_job":
+        return null;
+      case "cloud_send_print":
+        return "msg-1";
+      default:
+        return undefined;
+    }
+  });
+}
+
+function open(stale = false) {
+  render(
+    <SendToPrinterDialog
+      open
+      onOpenChange={() => {}}
+      gcode="/cache/plate.gcode"
+      gramsPerFilament={[0, 7.5]}
+      plateMaterials={["Anycubic PLA", "Anycubic PETG"]}
+      objectNames={["vaso.stl"]}
+      stale={stale}
+    />,
+  );
+}
+
+describe("send to printer", () => {
+  beforeEach(() => invokeMock.mockReset());
+
+  it("asks to sign in on the Anycubic page when there is no account", async () => {
+    cloud(false);
+    open();
+    const button = await screen.findByRole("button", { name: t.printer.signIn });
+    await userEvent.click(button);
+    expect(invokeMock).toHaveBeenCalledWith("cloud_login");
+    expect(await screen.findByText(t.printer.waitingLogin)).toBeTruthy();
+  });
+
+  it("sends the slice with the ACE slot that matches the filament", async () => {
+    cloud(true);
+    open();
+    expect(await screen.findByText("Kobra da oficina")).toBeTruthy();
+    // Filament 2 is PETG; slot 2 of the ACE holds PETG.
+    await screen.findByText(t.printer.filamentN(2, "7.5 g"));
+    const send = screen.getByRole("button", { name: t.printer.sendNow });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(send);
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_send_print", {
+        args: {
+          printerId: 42,
+          gcode: "/cache/plate.gcode",
+          fileName: "vaso",
+          filaments: 1,
+          mapping: [{ filament: 1, slot: 1, material: "PETG", color: [0, 0, 0], grams: 7.5 }],
+        },
+      }),
+    );
+  });
+
+  it("does not send an outdated slice", async () => {
+    cloud(true);
+    open(true);
+    await screen.findByText("Kobra da oficina");
+    expect(screen.getByText(t.printer.stale)).toBeTruthy();
+    expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
