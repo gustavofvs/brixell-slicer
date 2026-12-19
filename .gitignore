@@ -49,3 +49,7 @@ docs/inicio-no-mac.md
 docs/release.md
 /docs/referencias
 *.bak-*
+
+# Local test output on the Mac (screenshots, benchmark models)
+_shots/
+bench-modelos/
