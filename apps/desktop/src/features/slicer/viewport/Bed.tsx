@@ -35,7 +35,7 @@ function roundedRect(x: number, y: number, w: number, h: number, r: number): Sha
  * printed along the front edge, like a real spring-steel plate.
  * Layout follows Anycubic Slicer Next; colors are Brixell's own.
  */
-function plateTexture(w: number, d: number, text: string): CanvasTexture | null {
+function plateTexture(w: number, d: number, text: string, look: SceneTheme["plate"]): CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(w * PX_PER_MM);
@@ -46,8 +46,8 @@ function plateTexture(w: number, d: number, text: string): CanvasTexture | null 
   const H = canvas.height;
 
   const g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, "#34353d");
-  g.addColorStop(1, "#2a2b32");
+  g.addColorStop(0, look.top);
+  g.addColorStop(1, look.bottom);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
@@ -63,7 +63,7 @@ function plateTexture(w: number, d: number, text: string): CanvasTexture | null 
   // Grid. Canvas Y runs down and bed Y runs up, so rows are mirrored.
   for (let mm = 0; mm <= Math.max(w, d); mm += 10) {
     const major = mm % 50 === 0;
-    ctx.strokeStyle = major ? "rgba(255,255,255,0.13)" : "rgba(255,255,255,0.055)";
+    ctx.strokeStyle = major ? look.major : look.minor;
     ctx.lineWidth = major ? 2 : 1;
     if (mm <= w) {
       ctx.beginPath();
@@ -81,13 +81,13 @@ function plateTexture(w: number, d: number, text: string): CanvasTexture | null 
 
   // Printed text on the front edge, with a rule on each side.
   const y = H - 5 * PX_PER_MM;
-  ctx.font = `600 ${3.4 * PX_PER_MM}px ${FONT}`;
+  ctx.font = `600 ${4.4 * PX_PER_MM}px ${FONT}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "rgba(255,255,255,0.42)";
+  ctx.fillStyle = look.text;
   ctx.fillText(text, W / 2, y);
   const half = ctx.measureText(text).width / 2 + 4 * PX_PER_MM;
-  ctx.strokeStyle = "rgba(255,255,255,0.3)";
+  ctx.strokeStyle = look.major;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(8 * PX_PER_MM, y);
@@ -148,7 +148,7 @@ function OriginAxes({ length = 24 }: { length?: number }) {
 }
 
 export function Bed({ size: [w, d], maxHeight, plateName, plateText, scene }: Props) {
-  const texture = useMemo(() => plateTexture(w, d, plateText), [w, d, plateText]);
+  const texture = useMemo(() => plateTexture(w, d, plateText, scene.plate), [w, d, plateText, scene.plate]);
   const name = useMemo(() => labelTexture(plateName, scene.accent), [plateName, scene.accent]);
   const number = useMemo(() => labelTexture("01", scene.accent, 800), [scene.accent]);
 
@@ -190,14 +190,14 @@ export function Bed({ size: [w, d], maxHeight, plateName, plateText, scene }: Pr
   return (
     <group>
       <mesh geometry={sheet}>
-        <meshStandardMaterial color="#2b2c33" roughness={0.55} metalness={0.35} />
+        <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} />
       </mesh>
       <mesh geometry={tab}>
-        <meshStandardMaterial color="#3a3b43" roughness={0.5} metalness={0.4} />
+        <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} />
       </mesh>
       <mesh position={[w / 2, d / 2, -0.06]}>
         <planeGeometry args={[w, d]} />
-        <meshStandardMaterial map={texture} roughness={0.9} metalness={0.05} polygonOffset polygonOffsetFactor={-1} />
+        <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} envMapIntensity={0.35} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
       {/* Catches only the shadows of the parts, so nothing else darkens the plate. */}
       <mesh position={[w / 2, d / 2, -0.03]} receiveShadow>

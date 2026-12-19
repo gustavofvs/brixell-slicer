@@ -1,7 +1,8 @@
 import { Outlines, TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, Group, Mesh, Plane, Vector3 } from "three";
+import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { checkFit, type Placement } from "../geometry";
 import { meshCache } from "../meshCache";
 import type { PlateObject, Tool } from "../state";
@@ -31,6 +32,8 @@ interface Props {
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
 const DEG = Math.PI / 180;
 const DROP_MS = 650;
+/** Faces meeting at more than this angle keep a sharp edge. */
+const CREASE = 32 * DEG;
 
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
@@ -41,6 +44,7 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const gizmoBusy = useRef(false);
   const rightDown = useRef<{ x: number; y: number } | null>(null);
+  const [hovered, setHovered] = useState(false);
   const getThree = useThree((s) => s.get);
   const { placement: p, footprint: fp } = object;
 
@@ -50,9 +54,12 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
     if (!data) return g;
     g.setAttribute("position", new BufferAttribute(data.positions, 3));
     g.setIndex(new BufferAttribute(data.indices, 1));
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
-    return g;
+    // Hard edges stay crisp and curves stay smooth, so a part reads as solid
+    // plastic and not as a mesh of triangles (Orca and Anycubic shade the same way).
+    const solid = toCreasedNormals(g, CREASE);
+    g.dispose();
+    solid.computeBoundingSphere();
+    return solid;
   }, [object.id]);
 
   const edges = useMemo(() => (clip ? new EdgesGeometry(geometry, 28) : null), [clip, geometry]);
@@ -117,6 +124,11 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
           geometry={geometry}
           position={center}
           castShadow
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            setHovered(true);
+          }}
+          onPointerOut={() => setHovered(false)}
           onPointerDown={(e) => {
             e.stopPropagation();
             if (e.nativeEvent.button === 2) {
@@ -174,16 +186,20 @@ export function PlateMesh({ object, color, selected, primary, tool, bed, maxHeig
           ) : (
             <meshStandardMaterial
               color={base}
-              roughness={0.5}
-              metalness={0.05}
+              roughness={0.42}
+              metalness={0}
+              envMapIntensity={0.9}
               emissive={selected ? accent : base}
-              emissiveIntensity={selected ? 0.12 : 0.04}
+              emissiveIntensity={selected ? 0.1 : 0.03}
               // Left out of the print: still on the plate, but see-through.
               transparent={object.printable === false}
               opacity={object.printable === false ? 0.35 : 1}
             />
           )}
-          {selected && !clip && <Outlines thickness={2.2} color={accent} screenspace toneMapped={false} />}
+          {!clip && (selected || hovered) && (
+            // Hover gets a faint outline, so you see what a click will pick.
+            <Outlines thickness={selected ? 2.2 : 1.6} color={accent} screenspace toneMapped={false} transparent opacity={selected ? 1 : 0.55} />
+          )}
         </mesh>
         {edges && (
           // Blueprint of what is still to be printed, lit once the scan passes.

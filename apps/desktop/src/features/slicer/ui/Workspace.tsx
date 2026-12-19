@@ -1,6 +1,6 @@
-import { Box, Boxes, FileWarning, Maximize, Square } from "lucide-react";
+import { Box, Boxes, BoxSelect, Eraser, FileWarning, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
@@ -13,6 +13,7 @@ import { useSlicer } from "../SlicerContext";
 import { pausesOf } from "../state";
 import type { LayerPaths, SliceResult } from "../types";
 import type { ViewKind } from "../viewport/CameraRig";
+import type { PlateButton } from "../viewport/PlateControls";
 import { Assistant } from "./Assistant";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { PlateBar } from "./PlateBar";
@@ -49,6 +50,20 @@ export function Workspace() {
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
   const [menu, setMenu] = useState<PartMenuAt | null>(null);
   const previewing = state.view === "preview";
+  const has = state.objects.length > 0;
+
+  // Shortcuts on the floor beside the plate, like Anycubic Slicer Next's plate icons.
+  const plateButtons = useMemo<PlateButton[]>(
+    () => [
+      { id: "slice", label: t.slice.button, icon: Layers, primary: true, disabled: !has, onClick: () => void actions.slice() },
+      { id: "add", label: t.toolbar.addFile, icon: Plus, onClick: () => void actions.openFiles() },
+      { id: "arrange", label: t.toolbar.arrange, keys: "A", icon: LayoutGrid, disabled: !has, onClick: actions.arrangeAll },
+      { id: "orient", label: t.toolbar.autoOrient, icon: Wand2, disabled: !has, onClick: () => actions.autoOrient() },
+      { id: "selectAll", label: t.toolbar.selectAll, icon: BoxSelect, disabled: !has, onClick: () => dispatch({ type: "selectAll" }) },
+      { id: "clear", label: t.launcher.clear, icon: Eraser, danger: true, disabled: !has, onClick: actions.clearPlate },
+    ],
+    [has, actions, dispatch],
+  );
 
   // Camera shortcuts, as in Orca: 0 3D, 1 top, 3 front, Z fit.
   useEffect(() => {
@@ -119,6 +134,7 @@ export function Workspace() {
               slicingSince={slicingSince}
               view={view}
               cubeLabels={t.view.cube}
+              plateButtons={state.view === "prepare" ? plateButtons : null}
             />
           </Suspense>
         )}

@@ -11,6 +11,8 @@ export interface SceneTheme {
   volume: string;
   hemiSky: string;
   hemiGround: string;
+  /** The steel sheet: base gradient, grid lines, printed text, edge and grab tab. */
+  plate: { top: string; bottom: string; minor: string; major: string; text: string; edge: string; tab: string };
 }
 
 function cssVar(name: string, fallback: string): string {
@@ -31,6 +33,10 @@ export function readSceneTheme(theme: ResolvedTheme): SceneTheme {
     border: cssVar("--muted", dark ? "#212125" : "#eeeef1"),
     volume: dark ? "#9aa3b5" : "#5c6475",
     hemiSky: "#ffffff",
-    hemiGround: dark ? "#2a2b30" : "#c9ccd4",
+    hemiGround: dark ? "#3a3c44" : "#c9ccd4",
+    // Lighter graphite than before, with a grid you can read from across the room.
+    plate: dark
+      ? { top: "#4a4d57", bottom: "#3e414a", minor: "rgba(255,255,255,0.09)", major: "rgba(255,255,255,0.22)", text: "rgba(255,255,255,0.55)", edge: "#575a65", tab: "#666a76" }
+      : { top: "#3d4049", bottom: "#33363e", minor: "rgba(255,255,255,0.08)", major: "rgba(255,255,255,0.2)", text: "rgba(255,255,255,0.55)", edge: "#4a4d57", tab: "#5a5e69" },
   };
 }
