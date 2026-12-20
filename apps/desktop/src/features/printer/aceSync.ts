@@ -2,7 +2,9 @@ import { useCallback, useState } from "react";
 import type { AceSlot } from "../slicer/state";
 import { asAppError } from "../slicer/api";
 import type { FilamentInfo } from "../slicer/types";
-import { cloudApi, LAST_PRINTER_KEY, type CloudAceSlot, type CloudPrinter, type PrinterDetail } from "./cloudApi";
+import { cloudApi, pickPrinter, rememberPrinter, type CloudAceSlot, type CloudPrinter, type PrinterDetail } from "./cloudApi";
+
+export { pickPrinter } from "./cloudApi";
 
 export function hexOf([r, g, b]: [number, number, number]): string {
   return `#${[r, g, b]
@@ -56,11 +58,6 @@ export function slotsFromAce(detail: PrinterDetail, filaments: FilamentInfo[], c
   });
 }
 
-export function pickPrinter(list: CloudPrinter[]): CloudPrinter | undefined {
-  const last = Number(localStorage.getItem(LAST_PRINTER_KEY));
-  return list.find((p) => p.id === last) ?? list.find((p) => p.online) ?? list[0];
-}
-
 export type SyncState =
   | { status: "idle" }
   | { status: "working" }
@@ -87,7 +84,7 @@ export function useAceSync(apply: (detail: PrinterDetail) => void) {
         setState({ status: "noPrinter" });
         return;
       }
-      localStorage.setItem(LAST_PRINTER_KEY, String(printer.id));
+      rememberPrinter(printer.id);
       const detail = await cloudApi.printerDetail(printer.id);
       const slots = detail.ace.flatMap((b) => b.slots);
       if (slots.length === 0) {

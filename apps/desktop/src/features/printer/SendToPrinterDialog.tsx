@@ -11,9 +11,10 @@ import { asAppError } from "../slicer/api";
 import type { AppError } from "../slicer/types";
 import {
   cloudApi,
-  DEFAULT_PRINT_OPTIONS,
-  LAST_PRINTER_KEY,
-  PRINT_OPTIONS_KEY,
+  loadPrintOptions,
+  pickPrinter,
+  rememberPrinter,
+  savePrintOptions,
   type CloudJob,
   type CloudPrinter,
   type CloudStatus,
@@ -25,30 +26,6 @@ import { buildMapping, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, u
 import { formatGrams, loadSpoolInventory } from "./workbench/filamentTracker";
 
 const JOB_POLL_MS = 10_000;
-
-function loadPrintOptions(): PrintOptions {
-  try {
-    const raw = localStorage.getItem(PRINT_OPTIONS_KEY);
-    if (!raw) return DEFAULT_PRINT_OPTIONS;
-    const parsed = JSON.parse(raw) as Partial<PrintOptions>;
-    return {
-      autoLeveling: !!parsed.autoLeveling,
-      timelapse: !!parsed.timelapse,
-      vibrationCompensation: !!parsed.vibrationCompensation,
-      flowCalibration: !!parsed.flowCalibration,
-    };
-  } catch {
-    return DEFAULT_PRINT_OPTIONS;
-  }
-}
-
-function savePrintOptions(options: PrintOptions) {
-  try {
-    localStorage.setItem(PRINT_OPTIONS_KEY, JSON.stringify(options));
-  } catch {
-    // Storage blocked: keep options for this dialog session only.
-  }
-}
 
 export interface SendToPrinterProps {
   open: boolean;
@@ -263,8 +240,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     void cloudApi.printers().then((list) => {
       setError(null);
       setPrinters(list);
-      const last = Number(localStorage.getItem(LAST_PRINTER_KEY));
-      const pick = list.find((p) => p.id === last) ?? list.find((p) => p.online) ?? list[0];
+      const pick = pickPrinter(list);
       setPrinterId((cur) => cur ?? pick?.id ?? null);
     }, fail);
   }, [fail]);
@@ -285,7 +261,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
 
   useEffect(() => {
     if (printerId === null) return;
-    localStorage.setItem(LAST_PRINTER_KEY, String(printerId));
+    rememberPrinter(printerId);
     void loadDetail(printerId);
   }, [printerId, loadDetail]);
 

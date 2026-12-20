@@ -8,8 +8,8 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
 import {
-  DEFAULT_PRINT_OPTIONS,
-  PRINT_OPTIONS_KEY,
+  loadPrintOptions,
+  savePrintOptions,
   type AiSettingsInput,
   type PrinterDetail,
   type PrintOptions,
@@ -34,30 +34,6 @@ interface PrinterSettingsCardProps {
   onRenamePrinter: (name: string) => Promise<void>;
   onUpdatePrinterFirmware: (currentVersion: string) => Promise<void>;
   onUpdateAceFirmware: (boxId: number, name: string) => Promise<void>;
-}
-
-function loadPrintOptions(): PrintOptions {
-  try {
-    const raw = localStorage.getItem(PRINT_OPTIONS_KEY);
-    if (!raw) return DEFAULT_PRINT_OPTIONS;
-    const parsed = JSON.parse(raw) as Partial<PrintOptions>;
-    return {
-      autoLeveling: !!parsed.autoLeveling,
-      timelapse: !!parsed.timelapse,
-      vibrationCompensation: !!parsed.vibrationCompensation,
-      flowCalibration: !!parsed.flowCalibration,
-    };
-  } catch {
-    return DEFAULT_PRINT_OPTIONS;
-  }
-}
-
-function savePrintOptions(options: PrintOptions): void {
-  try {
-    localStorage.setItem(PRINT_OPTIONS_KEY, JSON.stringify(options));
-  } catch {
-    // Ignore storage errors.
-  }
 }
 
 export function PrinterSettingsCard({

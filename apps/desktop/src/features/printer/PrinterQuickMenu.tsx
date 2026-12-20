@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { useAccounts } from "../accounts/AccountsContext";
 import { useSlicer } from "../slicer/SlicerContext";
 import { printerPhoto } from "../slicer/ui/printerPhoto";
-import { cloudApi, LAST_PRINTER_KEY, type CloudJob, type PrinterDetail } from "./cloudApi";
+import { cloudApi, pickPrinter, type CloudJob, type PrinterDetail } from "./cloudApi";
 import { formatGrams, loadSpoolInventory, type SpoolInventory } from "./workbench/filamentTracker";
 import { setWorkbenchTab, type WorkbenchSideTab } from "./workbench/workbenchNav";
 
@@ -44,8 +44,7 @@ export function PrinterQuickMenu() {
         }
         const list = await cloudApi.printers();
         if (!alive) return;
-        const last = Number(localStorage.getItem(LAST_PRINTER_KEY));
-        const pick = list.find((p) => p.id === last) ?? list.find((p) => p.online) ?? list[0];
+        const pick = pickPrinter(list);
         if (!pick) {
           setSnap({ signedIn: true, detail: null, job: null, spools: {} });
           return;

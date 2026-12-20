@@ -1,5 +1,5 @@
 /**
- * Shared outlined pill styling matching the TopBar "Buscar ações" button:
+ * Shared outlined pill styling matching the TopBar "Search actions" button:
  * unfilled surfaces, crisp rounded-full borders, quiet hover.
  */
 export function pillBtn(tone: "default" | "active" | "danger" = "default"): string {

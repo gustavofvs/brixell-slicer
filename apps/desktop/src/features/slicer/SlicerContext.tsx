@@ -77,13 +77,8 @@ function loadCost(): CostInputs {
   }
 }
 
-export function getSlicerPath(): string | null {
+function getSlicerPath(): string | null {
   return localStorage.getItem(SLICER_PATH_KEY);
-}
-
-export function setSlicerPath(path: string | null) {
-  if (path) localStorage.setItem(SLICER_PATH_KEY, path);
-  else localStorage.removeItem(SLICER_PATH_KEY);
 }
 
 /** Where a part sits on the plate, as the Rust side takes it. */

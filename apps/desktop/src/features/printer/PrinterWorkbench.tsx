@@ -33,7 +33,8 @@ import { printerPhoto } from "../slicer/ui/printerPhoto";
 import { slotsFromAce } from "./aceSync";
 import {
   cloudApi,
-  LAST_PRINTER_KEY,
+  pickPrinter,
+  rememberPrinter,
   type AiSettingsInput,
   type CloudAceSlot,
   type CloudJob,
@@ -190,8 +191,7 @@ export function PrinterWorkbench() {
       (list) => {
         setError(null);
         setPrinters(list);
-        const last = Number(localStorage.getItem(LAST_PRINTER_KEY));
-        const pick = list.find((p) => p.id === last) ?? list.find((p) => p.online) ?? list[0];
+        const pick = pickPrinter(list);
         setPrinterId((cur) => cur ?? pick?.id ?? null);
       },
       (e: unknown) => handleError(e, true),
@@ -224,7 +224,7 @@ export function PrinterWorkbench() {
 
   useEffect(() => {
     if (phase.kind !== "ready" || printerId === null) return;
-    localStorage.setItem(LAST_PRINTER_KEY, String(printerId));
+    rememberPrinter(printerId);
     void loadSnapshot(printerId);
   }, [phase.kind, printerId, loadSnapshot]);
 

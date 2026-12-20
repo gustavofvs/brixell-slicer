@@ -182,6 +182,48 @@ export const LAST_PRINTER_KEY = "brixell.cloud.lastPrinter";
 /** Last chosen pre-print options in the send dialog. */
 export const PRINT_OPTIONS_KEY = "brixell.cloud.printOptions";
 
+export function loadPrintOptions(): PrintOptions {
+  try {
+    const raw = localStorage.getItem(PRINT_OPTIONS_KEY);
+    if (!raw) return DEFAULT_PRINT_OPTIONS;
+    const parsed = JSON.parse(raw) as Partial<PrintOptions>;
+    return {
+      autoLeveling: !!parsed.autoLeveling,
+      timelapse: !!parsed.timelapse,
+      vibrationCompensation: !!parsed.vibrationCompensation,
+      flowCalibration: !!parsed.flowCalibration,
+    };
+  } catch {
+    return DEFAULT_PRINT_OPTIONS;
+  }
+}
+
+export function savePrintOptions(options: PrintOptions): void {
+  try {
+    localStorage.setItem(PRINT_OPTIONS_KEY, JSON.stringify(options));
+  } catch {
+    // Storage blocked: keep options for this session only.
+  }
+}
+
+export function pickPrinter(list: readonly CloudPrinter[]): CloudPrinter | undefined {
+  let last = NaN;
+  try {
+    last = Number(localStorage.getItem(LAST_PRINTER_KEY));
+  } catch {
+    // Ignore storage access errors and fall back to the first online printer.
+  }
+  return list.find((p) => p.id === last) ?? list.find((p) => p.online) ?? list[0];
+}
+
+export function rememberPrinter(printerId: number): void {
+  try {
+    localStorage.setItem(LAST_PRINTER_KEY, String(printerId));
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
 export const cloudApi = {
   status: () => invoke<CloudStatus>("cloud_status"),
   /** Opens the Anycubic sign-in window; `onLogin` hears when it is done. */
