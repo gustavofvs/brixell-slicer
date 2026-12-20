@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
 import { useAccounts, type ProviderState } from "./AccountsContext";
+import { ProviderLogo } from "./ProviderLogo";
 
 /** One row per printer-maker account: connect, see who is signed in, disconnect. */
 export function AccountsList({ className }: { className?: string }) {
@@ -23,10 +24,10 @@ function ProviderRow({ provider: p }: { provider: ProviderState }) {
     <li className={cn("flex min-h-14 items-center gap-3 px-4 py-2.5", c.kind === "soon" && "opacity-60")}>
       <span
         aria-hidden
-        className="flex size-9 shrink-0 items-center justify-center rounded-xl text-sm font-semibold text-white"
+        className="flex size-9 shrink-0 items-center justify-center rounded-xl text-white ring-1 ring-inset ring-white/12"
         style={{ backgroundColor: p.tint }}
       >
-        {p.name[0]}
+        <ProviderLogo id={p.id} className={p.id === "elegoo" || p.id === "prusa" ? "size-[22px]" : "size-5"} />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">{p.name}</p>

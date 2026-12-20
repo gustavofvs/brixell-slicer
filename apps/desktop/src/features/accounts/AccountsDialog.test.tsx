@@ -52,6 +52,12 @@ describe("AccountsDialog", () => {
     for (const name of ["Anycubic", "Bambu Lab", "Creality", "Prusa", "Elegoo", "Flashforge"]) {
       expect(within(list).getByText(name)).toBeInTheDocument();
     }
+    // Every maker renders its vector logo instead of a single-letter fallback.
+    const logoSvgs = list.querySelectorAll("li > span > svg");
+    expect(logoSvgs).toHaveLength(6);
+    for (const svg of logoSvgs) {
+      expect(svg.parentElement?.textContent?.trim()).toBe("");
+    }
     // Only Anycubic has a driver in this version.
     expect(within(list).getAllByText(t.accounts.soon)).toHaveLength(5);
     expect(await within(list).findByRole("button", { name: t.accounts.connect })).toBeInTheDocument();
