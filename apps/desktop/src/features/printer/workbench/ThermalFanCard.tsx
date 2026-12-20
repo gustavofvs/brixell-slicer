@@ -107,7 +107,7 @@ export function ThermalFanCard({
               <Flame className="size-4 text-orange-500" />
               {t.printer.workbench.thermal.nozzle}
             </span>
-            <span className="text-lg font-semibold tabular-nums">
+            <span className="font-num text-lg">
               {currentNozzle !== null ? `${currentNozzle}°C` : "—"}
             </span>
           </div>
@@ -151,7 +151,7 @@ export function ThermalFanCard({
               onChange={(e) => setNozzleInput(e.target.value)}
               placeholder={`${nozzleMin}–${nozzleMax}°C`}
               aria-label={t.printer.workbench.thermal.nozzle}
-              className={cn("h-7 flex-1 text-xs tabular-nums", pillInput)}
+              className={cn("h-7 flex-1 text-xs font-num", pillInput)}
             />
             <Button type="submit" size="xs" variant="ghost" disabled={!online || !nozzleInput.trim()} className={pillBtn("active")}>
               {t.printer.workbench.thermal.apply}
@@ -166,7 +166,7 @@ export function ThermalFanCard({
               <Flame className="size-4 text-primary" />
               {t.printer.workbench.thermal.bed}
             </span>
-            <span className="text-lg font-semibold tabular-nums">
+            <span className="font-num text-lg">
               {currentBed !== null ? `${currentBed}°C` : "—"}
             </span>
           </div>
@@ -210,7 +210,7 @@ export function ThermalFanCard({
               onChange={(e) => setBedInput(e.target.value)}
               placeholder={`${bedMin}–${bedMax}°C`}
               aria-label={t.printer.workbench.thermal.bed}
-              className={cn("h-7 flex-1 text-xs tabular-nums", pillInput)}
+              className={cn("h-7 flex-1 text-xs font-num", pillInput)}
             />
             <Button type="submit" size="xs" variant="ghost" disabled={!online || !bedInput.trim()} className={pillBtn("active")}>
               {t.printer.workbench.thermal.apply}
@@ -228,7 +228,7 @@ export function ThermalFanCard({
               style={{ animationDuration: fanValue > 60 ? "1.1s" : "2.4s" }}
             />
             <span className="text-sm font-medium">{t.printer.workbench.thermal.fanTitle}</span>
-            <span className="text-xs text-muted-foreground tabular-nums">{fanValue}%</span>
+            <span className="font-num text-xs text-muted-foreground">{fanValue}%</span>
           </div>
           <div className="flex items-center gap-1.5" role="group" aria-label={t.printer.workbench.thermal.fanTitle}>
             {(["part", "aux", "box"] as const).map((ch) => (

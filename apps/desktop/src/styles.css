@@ -192,6 +192,13 @@
     overscroll-behavior: none;
   }
 
+  .font-num {
+    font-family: "Geist Variable", "Geist", var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
   body {
     margin: 0;
     background: var(--background);

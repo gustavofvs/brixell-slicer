@@ -419,7 +419,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out" style={{ width: `${active.progress}%` }} />
           </div>
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="tabular-nums">{active.progress}%</span>
+            <span className="font-num">{active.progress}%</span>
             {active.remainingMinutes !== null && <span>{t.printer.remaining(active.remainingMinutes)}</span>}
           </div>
           {confirmStop ? (
@@ -484,7 +484,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
                           <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
                           {t.printer.slotN(s.index + 1, s.material)}
                           {tracked && (
-                            <span className="text-2xs text-muted-foreground tabular-nums">
+                            <span className="font-num text-2xs text-muted-foreground">
                               · {formatGrams(tracked.remainingGrams)}
                             </span>
                           )}

@@ -176,13 +176,13 @@ function AceBoxView({
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-semibold">{label}</h2>
           {box.temp !== null && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground tabular-nums">
+            <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground font-num">
               <Thermometer className="size-3" />
               {t.printer.workbench.ace.temp(box.temp)}
             </span>
           )}
           {box.humidity !== null && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground tabular-nums">
+            <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground font-num">
               <Droplets className="size-3" />
               {t.printer.workbench.ace.humidity(box.humidity)}
             </span>
@@ -218,25 +218,28 @@ function AceBoxView({
       </div>
 
       {/* 3D perforated spool rack */}
-      <div className="grid grid-cols-4 gap-3 max-[680px]:grid-cols-2">
-        {box.slots.map((slot, localIdx) => {
-          const isFeeding = box.loadedSlot === localIdx && printing;
-          return (
-            <SpoolCard
-              key={slot.index}
-              slot={slot}
-              tracked={spools[String(slot.index)]}
-              boxId={box.id}
-              localIndex={localIdx}
-              feeding={isFeeding}
-              printing={printing}
-              online={online}
-              onUpdateWeight={onUpdateSpoolWeight}
-              onSave={onSetSlot}
-              onFeed={onFeedSlot}
-            />
-          );
-        })}
+      <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-4 gap-3 max-[680px]:grid-cols-2">
+          {box.slots.map((slot, localIdx) => {
+            const isFeeding = box.loadedSlot === localIdx && printing;
+            return (
+              <SpoolCard
+                key={slot.index}
+                slot={slot}
+                tracked={spools[String(slot.index)]}
+                boxId={box.id}
+                localIndex={localIdx}
+                feeding={isFeeding}
+                printing={printing}
+                online={online}
+                onUpdateWeight={onUpdateSpoolWeight}
+                onSave={onSetSlot}
+                onFeed={onFeedSlot}
+              />
+            );
+          })}
+        </div>
+        <p className="text-center text-2xs text-muted-foreground">{t.printer.workbench.ace.inspect3dHint}</p>
       </div>
 
       {/* Smart drying studio */}
@@ -345,7 +348,7 @@ function AceBoxView({
                     disabled={!online}
                     value={dryTemp}
                     onChange={(e) => setDryTemp(Math.max(35, Math.min(65, Number(e.target.value) || 45)))}
-                    className={cn("h-7 w-16 text-xs tabular-nums", pillInput)}
+                    className={cn("h-7 w-16 text-xs font-num", pillInput)}
                   />
                 </label>
                 <label className="flex flex-col gap-0.5 text-2xs text-muted-foreground">
@@ -357,7 +360,7 @@ function AceBoxView({
                     disabled={!online}
                     value={dryHours}
                     onChange={(e) => setDryHours(Math.max(1, Math.min(12, Number(e.target.value) || 4)))}
-                    className={cn("h-7 w-14 text-xs tabular-nums", pillInput)}
+                    className={cn("h-7 w-14 text-xs font-num", pillInput)}
                   />
                 </label>
                 <Button
@@ -472,13 +475,16 @@ function SpoolCard({
         <button
           type="button"
           aria-label={t.printer.workbench.ace.editSlot(slot.index + 1)}
+          onClick={(e) => {
+            if (e.shiftKey) e.preventDefault();
+          }}
           className={cn(
             "group relative flex flex-col items-center gap-2 rounded-2xl border bg-transparent px-2.5 py-3 text-center transition-colors outline-none hover:border-border-strong hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring",
             feeding ? "border-primary/70" : "border-border",
           )}
         >
           <div className="flex w-full items-center justify-between px-0.5 text-2xs text-muted-foreground">
-            <span className="font-semibold tabular-nums">#{slot.index + 1}</span>
+            <span className="font-num">#{slot.index + 1}</span>
             {slot.rfid ? (
               <span className="inline-flex items-center gap-0.5 text-muted-foreground" title={t.printer.rfid}>
                 <Tag className="size-2.5" />
@@ -511,7 +517,7 @@ function SpoolCard({
             </div>
             {slot.loaded && (
               <>
-                <span className="text-2xs text-foreground tabular-nums">
+                <span className="text-2xs text-foreground font-num">
                   {formatGrams(remaining)} <span className="text-muted-foreground">· {level.percent}%</span>
                 </span>
                 <div className="h-1 w-full max-w-[84px] overflow-hidden rounded-full bg-muted">
@@ -540,7 +546,7 @@ function SpoolCard({
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold">{t.printer.workbench.ace.editSlot(slot.index + 1)}</p>
             {slot.loaded ? (
-              <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+              <p className="mt-0.5 text-xs text-muted-foreground font-num">
                 <strong className="text-foreground">{formatGrams(draftGrams)}</strong>{" "}
                 {t.printer.workbench.ace.weight.ofCapacity(formatGrams(draftCap))} · {draftLevel.percent}%
               </p>
@@ -563,7 +569,7 @@ function SpoolCard({
                   value={Math.round(draftGrams)}
                   aria-label={t.printer.workbench.ace.weight.remaining}
                   onChange={(e) => applyWeight(Number(e.target.value) || 0)}
-                  className={cn("h-7 w-20 text-right text-xs tabular-nums", pillInput)}
+                  className={cn("h-7 w-20 text-right text-xs font-num", pillInput)}
                 />
                 <span className="text-xs text-muted-foreground">g</span>
               </div>

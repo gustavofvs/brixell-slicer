@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -368,5 +368,24 @@ describe("PrinterWorkbench", () => {
       expect(setEncryptionConfigMock).toHaveBeenCalledWith("aes-256-gcm2", "enc-key", expect.any(Uint8Array));
       expect(joinMock).toHaveBeenCalledWith("app-1", "ch-1", "tok-1", 7);
     });
+  });
+
+  it("mounts interactive 3D spool mode while holding Shift and hovering", async () => {
+    const user = userEvent.setup();
+    mockCloud(true);
+    renderWorkbench();
+    await screen.findByText("suporte-vaso");
+
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.ace }));
+    const spoolEl = document.querySelector("[data-spool-style]") as HTMLElement;
+    expect(spoolEl).not.toBeNull();
+    expect(spoolEl).not.toHaveAttribute("data-interactive-3d");
+
+    fireEvent.keyDown(window, { key: "Shift" });
+    fireEvent.pointerEnter(spoolEl);
+    await waitFor(() => expect(spoolEl).toHaveAttribute("data-interactive-3d", "true"));
+
+    fireEvent.keyUp(window, { key: "Shift" });
+    await waitFor(() => expect(spoolEl).not.toHaveAttribute("data-interactive-3d"));
   });
 });

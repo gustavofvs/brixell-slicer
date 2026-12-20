@@ -705,6 +705,12 @@ export const ptBR = {
     light: "Claro",
     dark: "Escuro",
   },
+  spoolStyle: {
+    title: "Carretel 3D",
+    hint: "Escolha o modelo visual dos carretéis no painel da impressora. Segure Shift e passe o mouse sobre qualquer carretel para girar em 3D.",
+    perforated: "Perfurado (Cinza claro)",
+    classic: "Clássico (Grafite)",
+  },
   accounts: {
     title: "Suas contas",
     subtitle: "Conecte as contas das suas impressoras uma vez. O Brixell mantém todas ligadas para a produção.",
@@ -732,7 +738,7 @@ export const ptBR = {
     title: "Ajustes",
     close: "Fechar",
     sections: {
-      appearance: "Aparência",
+      appearance: "Personalização",
       accounts: "Contas",
       costs: "Custos",
       slicer: "Fatiador",
@@ -1153,6 +1159,7 @@ export const ptBR = {
         autoFeedHint: "Puxa outro slot com o mesmo material e cor se o rolo terminar.",
         autoFeedSent: (on: boolean) => (on ? "Troca automática ligada." : "Troca automática desligada."),
         editSlot: (n: number) => `Editar slot ${n}`,
+        inspect3dHint: "Segure Shift e passe o mouse no carretel para girar em 3D.",
         rfidNotice: "Este rolo foi detectado por RFID; editar manualmente sobrescreve o tipo na nuvem.",
         material: "Material",
         color: "Cor",

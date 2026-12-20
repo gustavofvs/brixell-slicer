@@ -30,7 +30,7 @@ export function DeviceInfoCard({ printer, device }: DeviceInfoCardProps) {
           label={t.printer.workbench.device.firmware}
           value={
             <span className="flex flex-col items-end">
-              <span className="tabular-nums">{device.firmware ?? t.printer.workbench.device.none}</span>
+              <span className="font-num">{device.firmware ?? t.printer.workbench.device.none}</span>
               {device.firmwareUpdateAvailable && device.latestFirmware && (
                 <span className="text-2xs font-medium text-primary">
                   {t.printer.workbench.device.updateAvailable(device.latestFirmware)}
@@ -60,7 +60,7 @@ export function DeviceInfoCard({ printer, device }: DeviceInfoCardProps) {
           {device.aceFirmware.map((fw) => (
             <div key={fw.boxId} className="flex items-center justify-between text-xs">
               <span>{fw.name}</span>
-              <span className="text-muted-foreground tabular-nums">
+              <span className="font-num text-muted-foreground">
                 {fw.version || t.printer.workbench.device.none}
                 {fw.updateAvailable && fw.latestVersion ? ` → ${fw.latestVersion}` : ""}
               </span>
@@ -89,7 +89,7 @@ function Row({ label, value, mono = false, tabular = false }: { label: string; v
   return (
     <div className="flex min-h-7 items-center justify-between gap-3 border-b border-border py-1 last:border-b-0">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className={`min-w-0 truncate text-right ${mono ? "font-mono tabular-nums" : tabular ? "tabular-nums" : ""}`}>{value}</dd>
+      <dd className={`min-w-0 truncate text-right ${mono ? "font-mono tabular-nums" : tabular ? "font-num" : ""}`}>{value}</dd>
     </div>
   );
 }

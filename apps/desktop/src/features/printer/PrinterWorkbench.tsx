@@ -656,7 +656,7 @@ export function PrinterWorkbench() {
               </span>
             )}
             {shownDetail && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-2xs text-muted-foreground tabular-nums">
+              <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-2xs text-muted-foreground font-num">
                 <Thermometer className="size-2.5 text-orange-500" />
                 {shownDetail.temperatures.nozzle ?? "—"}° / {shownDetail.temperatures.bed ?? "—"}°
               </span>
@@ -833,7 +833,7 @@ export function PrinterWorkbench() {
                               {slot.loaded && (
                                 <span
                                   className={cn(
-                                    "text-2xs tabular-nums",
+                                    "font-num text-2xs",
                                     lv.status === "critical" || lv.status === "empty"
                                       ? "text-destructive"
                                       : lv.status === "low"
