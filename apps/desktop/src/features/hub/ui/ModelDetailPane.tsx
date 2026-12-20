@@ -16,6 +16,7 @@ import {
   ImageIcon,
   Layers,
   Loader2,
+  Minus,
   NotebookPen,
   RotateCw,
   Scaling,
@@ -44,6 +45,7 @@ import { checkFit, footprint, orientMatrix, scaleToFit } from "../../slicer/geom
 import { effectiveValues } from "../../slicer/state";
 import { useSlicer } from "../../slicer/SlicerContext";
 import { bedModelFor } from "../../slicer/viewport/bedModels";
+import { triggerBrixCelebration } from "../../slicer/brixCelebration";
 import { hubApi } from "../api";
 import { isPrintableCatalogFile, useHub } from "../HubContext";
 import type { CatalogEstimate, CatalogFile, PrintabilityReport, PrintOutcome } from "../types";
@@ -149,7 +151,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
     return out;
   }, [currentDetail.galleryImages, currentDetail.previewImage, summary.thumbnailUrl]);
 
-  const [selectedFileIds, setSelectedFileIds] = useState<number[]>(() => printableFiles.map((f) => f.id));
+  const [selectedFileIds, setSelectedFileIds] = useState<number[]>(() => (printableFiles.length === 1 ? [printableFiles[0]!.id] : []));
   const [activeFile, setActiveFile] = useState<CatalogFile | null>(() => printableFiles[0] ?? null);
   const [mediaMode, setMediaMode] = useState<"gallery" | "3d">(() => (galleryPhotos.length > 0 ? "gallery" : "3d"));
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -238,6 +240,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
   const sourceUrl = safeExternalUrl(currentDetail.publicUrl);
   const publishedDate = formatPublishedDate(currentDetail.addedAt);
   const allSelected = printableFiles.length > 0 && selectedFileIds.length === printableFiles.length;
+  const someSelected = selectedFileIds.length > 0 && !allSelected;
   const safePhotoIndex = galleryPhotos.length > 0 ? photoIndex % galleryPhotos.length : 0;
   const activePhotoUrl = galleryPhotos[safePhotoIndex] ?? "";
 
@@ -276,7 +279,11 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
   };
 
   const runImport = async (arrangeMultiPlate: boolean) => {
-    const picked = printableFiles.filter((f) => selectedFileIds.includes(f.id));
+    const picked = arrangeMultiPlate
+      ? selectedFileIds.length > 0
+        ? printableFiles.filter((f) => selectedFileIds.includes(f.id))
+        : printableFiles
+      : printableFiles.filter((f) => selectedFileIds.includes(f.id));
     if (picked.length === 0) return;
     setImporting(true);
     try {
@@ -302,6 +309,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
           repair: autoRepair,
         });
         closeDetail();
+        triggerBrixCelebration(summary.title);
       }
     } finally {
       setImporting(false);
@@ -444,8 +452,14 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                   />
                 ) : (
                   <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
-                    {inspecting ? <Loader2 className="size-5 animate-spin text-primary" /> : <Box className="size-8 opacity-40" />}
-                    <span className="max-w-sm text-xs">{inspecting ? t.hub.detail.importing : t.hub.detail.previewHint}</span>
+                    {inspecting ? (
+                      <InlineLoader vertical size="md" label={t.hub.detail.importing} />
+                    ) : (
+                      <>
+                        <Box className="size-8 opacity-40" />
+                        <span className="max-w-sm text-xs">{t.hub.detail.previewHint}</span>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -726,10 +740,20 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                 {printableFiles.length > 1 && (
                   <button
                     type="button"
+                    role="checkbox"
+                    aria-checked={allSelected ? true : someSelected ? "mixed" : false}
                     onClick={toggleAllFiles}
-                    className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-accent/55 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                   >
-                    {allSelected ? t.hub.detail.clearFiles : t.hub.detail.selectAllFiles}
+                    <span
+                      className={cn(
+                        "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                        allSelected || someSelected ? "border-primary bg-primary text-primary-foreground" : "border-border-strong bg-background",
+                      )}
+                    >
+                      {allSelected ? <Check className="size-3" /> : someSelected ? <Minus className="size-3" /> : null}
+                    </span>
+                    <span>{t.hub.detail.selectAllFiles}</span>
                   </button>
                 )}
               </div>
@@ -747,16 +771,24 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                           key={file.id}
                           className={cn(
                             "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-xs transition-colors",
-                            focused ? "border-primary bg-primary/5" : "border-border bg-muted/25 hover:border-border-strong hover:bg-muted/40",
+                            checked
+                              ? "border-primary/60 bg-primary/8"
+                              : focused
+                                ? "border-border-strong bg-muted/40"
+                                : "border-border bg-muted/25 hover:border-border-strong hover:bg-muted/40",
                           )}
                         >
                           <button
                             type="button"
-                            onClick={() => toggleFilePick(file.id)}
-                            aria-pressed={checked}
+                            role="checkbox"
+                            aria-checked={checked}
+                            onClick={() => {
+                              toggleFilePick(file.id);
+                              setActiveFile(file);
+                            }}
                             aria-label={file.name}
                             className={cn(
-                              "flex size-4 shrink-0 items-center justify-center rounded border",
+                              "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
                               checked ? "border-primary bg-primary text-primary-foreground" : "border-border-strong bg-background",
                             )}
                           >
@@ -765,8 +797,8 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                           <button
                             type="button"
                             onClick={() => {
+                              toggleFilePick(file.id);
                               setActiveFile(file);
-                              setMediaMode("3d");
                             }}
                             className="min-w-0 flex-1 truncate text-left font-medium"
                           >
@@ -806,13 +838,19 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                       onClick={() => void runImport(false)}
                     >
                       {importing ? <Loader2 className="size-4 animate-spin" /> : <Box className="size-4" />}
-                      <span className="truncate">{importing ? t.hub.detail.importing : t.hub.detail.addToPlate}</span>
+                      <span className="truncate">
+                        {importing
+                          ? t.hub.detail.importing
+                          : selectedFileIds.length > 0
+                            ? t.hub.detail.addToPlateCount(selectedFileIds.length)
+                            : t.hub.detail.addToPlate}
+                      </span>
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
                       className="h-9 w-full rounded-full"
-                      disabled={importing || selectedFileIds.length === 0}
+                      disabled={importing || printableFiles.length === 0}
                       onClick={() => void runImport(true)}
                     >
                       <Layers className="size-4" />

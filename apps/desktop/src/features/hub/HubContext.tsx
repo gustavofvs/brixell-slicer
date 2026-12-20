@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
 import { asAppError } from "../slicer/api";
+import { triggerBrixCelebration } from "../slicer/brixCelebration";
 import { errorMessage } from "../slicer/errors";
 import { useSlicer } from "../slicer/SlicerContext";
 import type { AppError } from "../slicer/types";
@@ -473,6 +474,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         [{ path, origin: { provider: "thingiverse", thingId: summary.id, fileId: first.id, title: summary.title } }],
         { arrange: true, multiPlate: false, autoFit: false, autoOrient: true, repair: true },
       );
+      triggerBrixCelebration(summary.title);
       await refreshLibrary();
     },
     [downloadFile, slicerActions, refreshLibrary],

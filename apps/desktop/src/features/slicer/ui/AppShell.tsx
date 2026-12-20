@@ -24,6 +24,7 @@ import { HubProvider } from "../../hub/HubContext";
 import { HubScreen } from "../../hub/ui/HubScreen";
 import { PrinterWorkbench } from "../../printer/PrinterWorkbench";
 import { AppSettingsDialog } from "./AppSettingsDialog";
+import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
 import { ProfileEditor, type ProfileTarget } from "./ProfileEditor";
 import { HomeScreen } from "./HomeScreen";
 import { Launcher } from "./Launcher";
@@ -252,6 +253,8 @@ export function AppShell() {
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              <BrixCelebrateOverlay />
 
               <AnimatePresence>
                 {dragging && (

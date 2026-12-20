@@ -277,4 +277,78 @@ describe("HubScreen", () => {
     await waitFor(() => expect(screen.getByText("Modelo Página 2")).toBeInTheDocument());
     expect(screen.getByText("Modelo Página 1")).toBeInTheDocument();
   });
+
+  it("lets the user pick individual files or toggle select-all checkbox in multi-file models", async () => {
+    isDesktop = true;
+    const summary = {
+      provider: "thingiverse",
+      id: 456,
+      title: "Polvo articulado",
+      creator: "maker2",
+      thumbnailUrl: "",
+      likeCount: 100,
+      makeCount: 20,
+      fileCount: 2,
+      license: { raw: "cc-by", commercialAllowed: false, attributionRequired: true },
+      tags: [],
+      isCachedOffline: false,
+      isFavorite: false,
+    };
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "get_printer_setup":
+          return setup;
+        case "list_printers":
+          return [setup.machine];
+        case "catalog_token_status":
+          return { configured: true, source: "builtin" };
+        case "catalog_library_get":
+          return { version: 1, savedThings: [], collections: [], journal: [], variants: [] };
+        case "catalog_search":
+          return { items: [summary], total: 1, page: 1, perPage: 20, hasMore: false, fromCache: false };
+        case "catalog_detail":
+          return {
+            detail: {
+              summary,
+              description: "Imprimir junto",
+              instructions: "",
+              tags: [],
+              detailsParts: [],
+              previewImage: "",
+              publicUrl: "",
+              files: [
+                { id: 1, name: "Octopus_v6.stl", sizeBytes: 1024, format: "stl", downloadUrl: "", thumbnailUrl: null, cachedPath: null },
+                { id: 2, name: "Octopus_Head_v6.stl", sizeBytes: 2048, format: "stl", downloadUrl: "", thumbnailUrl: null, cachedPath: null },
+              ],
+            },
+            recommendations: { settings: [], suggestedMaterial: null, supportFreeHint: true },
+          };
+        default:
+          return null;
+      }
+    });
+
+    const user = userEvent.setup();
+    renderHub();
+
+    await waitFor(() => expect(screen.getByText("Polvo articulado")).toBeInTheDocument());
+    await user.click(screen.getByRole("heading", { name: "Polvo articulado" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+
+    const selectAll = screen.getByRole("checkbox", { name: t.hub.detail.selectAllFiles });
+    expect(selectAll).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("button", { name: t.hub.detail.addToPlate })).toBeDisabled();
+
+    await user.click(screen.getByRole("checkbox", { name: "Octopus_v6.stl" }));
+    expect(selectAll).toHaveAttribute("aria-checked", "mixed");
+    expect(screen.getByRole("button", { name: t.hub.detail.addToPlateCount(1) })).toBeEnabled();
+
+    await user.click(selectAll);
+    expect(selectAll).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: t.hub.detail.addToPlateCount(2) })).toBeEnabled();
+
+    await user.click(selectAll);
+    expect(selectAll).toHaveAttribute("aria-checked", "false");
+  });
 });

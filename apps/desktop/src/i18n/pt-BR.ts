@@ -693,6 +693,7 @@ export const ptBR = {
       staleSlice: "A placa mudou desde o último fatiamento",
       plateSummary: (parts: number, plates: number) => `${parts === 1 ? "1 peça" : `${parts} peças`}${plates > 1 ? ` · ${plates} placas` : ""}`,
     },
+    addedToPlate: "Peça na mesa! Vamos preparar!",
     tips: {
       home: "Oi! Eu sou o Brix. Abra uma peça ou escolha uma forma pronta para começar.",
       noSetup: "Estou carregando os perfis da sua impressora…",
@@ -884,6 +885,7 @@ export const ptBR = {
       filesTitle: "Arquivos imprimíveis",
       noPrintableFiles: "Este modelo não possui arquivos STL, 3MF ou OBJ.",
       addToPlate: "Adicionar à Mesa",
+      addToPlateCount: (n: number) => `Adicionar à Mesa (${n})`,
       importAllArrange: "Importar Tudo + Auto-Organizar",
       importing: "Baixando e preparando…",
       downloadOnly: "Baixar para cache",
