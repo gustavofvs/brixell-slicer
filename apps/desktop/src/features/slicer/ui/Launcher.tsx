@@ -330,7 +330,7 @@ function useActions(): LauncherAction[] {
         icon,
         keys,
         keywords: ["câmera", "camera"],
-        disabled: state.view === "home" || state.view === "hub",
+        disabled: state.view === "home" || state.view === "hub" || state.view === "printer",
         run: () => shell.requestView(kind),
       })),
       {
@@ -362,6 +362,14 @@ function useActions(): LauncherAction[] {
         icon: Layers,
         disabled: !sliced,
         run: () => dispatch({ type: "setView", view: "preview" }),
+      },
+      {
+        id: "go:printer",
+        group: "go",
+        label: t.nav.printer,
+        icon: Printer,
+        keywords: ["painel", "bancada", "kobra", "ace", "camera", "secagem", "temperatura", "nuvem"],
+        run: () => dispatch({ type: "setView", view: "printer" }),
       },
       {
         id: "settings",

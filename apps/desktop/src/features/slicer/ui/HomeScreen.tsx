@@ -217,6 +217,10 @@ export function HomeScreen() {
                   </Select>
                   <p className="text-xs text-muted-foreground">{t.home.morePrinters}</p>
                 </div>
+                <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => dispatch({ type: "setView", view: "printer" })}>
+                  {t.home.openWorkbench}
+                  <ArrowRight />
+                </Button>
               </>
             ) : (
               <p className="text-sm text-muted-foreground">{t.plate.loading}</p>

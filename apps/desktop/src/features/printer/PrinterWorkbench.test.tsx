@@ -1,0 +1,288 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { t } from "@/i18n/pt-BR";
+import { PrinterWorkbench } from "./PrinterWorkbench";
+
+const invokeMock = vi.fn();
+
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => true,
+  invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async () => () => {}),
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("../slicer/SlicerContext", () => ({
+  useSlicer: () => ({
+    state: {
+      setup: null,
+      slots: [],
+    },
+    dispatch: vi.fn(),
+  }),
+}));
+
+const playMock = vi.fn();
+const joinMock = vi.fn(async () => 7);
+const leaveMock = vi.fn(async () => {});
+const setEncryptionConfigMock = vi.fn();
+const setClientRoleMock = vi.fn(async () => {});
+
+vi.mock("agora-rtc-sdk-ng", () => ({
+  default: {
+    createClient: () => ({
+      on: vi.fn(),
+      removeAllListeners: vi.fn(),
+      setClientRole: setClientRoleMock,
+      setEncryptionConfig: setEncryptionConfigMock,
+      join: joinMock,
+      leave: leaveMock,
+      subscribe: vi.fn(async () => {}),
+      remoteUsers: [],
+    }),
+  },
+}));
+
+const kobra = { id: 42, name: "Kobra da oficina", model: "Anycubic Kobra 4", online: true, busy: true };
+
+const detail = {
+  printer: kobra,
+  ace: [
+    {
+      id: 0,
+      name: "ACE 2 Pro",
+      temp: 33,
+      humidity: 26,
+      loadedSlot: 0,
+      autoFeed: true,
+      drying: { active: false, targetTemp: 0, durationMinutes: 0, remainingMinutes: 0 },
+      slots: [
+        { index: 0, material: "PLA", color: [255, 0, 0], loaded: true, rfid: true },
+        { index: 1, material: "PETG", color: [0, 128, 255], loaded: true, rfid: false },
+        { index: 2, material: "", color: [0, 0, 0], loaded: false, rfid: false },
+        { index: 3, material: "ABS", color: [20, 20, 20], loaded: true, rfid: false },
+      ],
+    },
+  ],
+  temperatures: {
+    nozzle: 215,
+    targetNozzle: 220,
+    bed: 60,
+    targetBed: 60,
+    nozzleLimit: [0, 320],
+    bedLimit: [0, 110],
+  },
+  device: {
+    firmware: "2.4.1",
+    latestFirmware: "2.4.2",
+    firmwareUpdateAvailable: true,
+    printCount: 84,
+    totalPrintTime: "120hour15min",
+    materialUsed: "14.2kg",
+    nozzleDiameter: 0.4,
+    buildVolume: [260, 260, 260],
+    mac: "AA:BB:CC:DD:EE:FF",
+    serial: "K4-00123",
+    aceFirmware: [{ boxId: 0, name: "ACE 2 Pro", version: "1.3.1", latestVersion: "1.3.1", updateAvailable: false }],
+  },
+  features: {
+    autoLeveling: true,
+    timelapse: true,
+    vibrationCompensation: true,
+    flowCalibration: true,
+    camera: true,
+    axisMove: true,
+    light: true,
+  },
+};
+
+const activeJob = {
+  projectId: 99,
+  printerId: 42,
+  name: "suporte-vaso",
+  state: "printing",
+  progress: 64,
+  remainingMinutes: 42,
+  elapsedMinutes: 75,
+  currentLayer: 128,
+  totalLayers: 200,
+  layerHeight: 0.2,
+  totalTime: "1hour57min",
+  filamentUsedMm: 12500,
+  fanSpeed: 80,
+  targetNozzleTemp: 220,
+  targetBedTemp: 60,
+  speedMode: 2,
+  speedModes: [
+    { mode: 1, title: "Silencioso" },
+    { mode: 2, title: "Normal" },
+    { mode: 3, title: "Esporte" },
+  ],
+  reason: null,
+  imageUrl: null,
+};
+
+function mockCloud(signedIn = true, overrideDetail = detail, overrideJob: typeof activeJob | null = activeJob) {
+  invokeMock.mockImplementation(async (cmd: string) => {
+    switch (cmd) {
+      case "cloud_status":
+        return signedIn ? { signedIn: true, user: { id: 1, email: "g@x.com", nickname: "Gustavo" } } : { signedIn: false, user: null };
+      case "cloud_printers":
+        return [overrideDetail.printer];
+      case "cloud_printer_detail":
+        return overrideDetail;
+      case "cloud_job":
+        return overrideJob;
+      case "cloud_open_camera":
+        return {
+          appId: "app-1",
+          channel: "ch-1",
+          rtcToken: "tok-1",
+          clientUid: 7,
+          publisherUid: 8,
+          encryptionMode: "AES_256_GCM2",
+          encryptionKey: "enc-key",
+          encryptionKdfSalt: btoa("01234567890123456789012345678901"),
+        };
+      default:
+        return undefined;
+    }
+  });
+}
+
+describe("PrinterWorkbench", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    playMock.mockReset();
+    joinMock.mockClear();
+    leaveMock.mockClear();
+    setEncryptionConfigMock.mockClear();
+    setClientRoleMock.mockClear();
+    localStorage.clear();
+  });
+
+  it("prompts to connect account when signed out", async () => {
+    mockCloud(false);
+    render(<PrinterWorkbench />);
+    expect(await screen.findByText(t.printer.workbench.signedOutTitle)).toBeInTheDocument();
+  });
+
+  it("renders active job, temperatures, ACE spools, device info and locks axis while printing", async () => {
+    mockCloud(true);
+    render(<PrinterWorkbench />);
+
+    expect(await screen.findByText("suporte-vaso")).toBeInTheDocument();
+    expect(screen.getByText("64%")).toBeInTheDocument();
+    expect(screen.getByText("128 / 200")).toBeInTheDocument();
+    expect(screen.getByText("215°C")).toBeInTheDocument();
+    expect(screen.getByText("60°C")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t.printer.workbench.ace.editSlot(1) })).toHaveTextContent("PLA");
+    expect(screen.getByRole("button", { name: t.printer.workbench.ace.editSlot(2) })).toHaveTextContent("PETG");
+    expect(screen.getByText(t.printer.workbench.ace.empty)).toBeInTheDocument();
+    expect(screen.getByText("2.4.1")).toBeInTheDocument();
+    expect(screen.getByText(t.printer.workbench.device.updateAvailable("2.4.2"))).toBeInTheDocument();
+    expect(screen.getByText(t.printer.workbench.axis.lockedBusy)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+X" })).toBeDisabled();
+  });
+
+  it("sends pause, temperature, fan and drying orders", async () => {
+    const user = userEvent.setup();
+    mockCloud(true);
+    render(<PrinterWorkbench />);
+    await screen.findByText("suporte-vaso");
+
+    await user.click(screen.getByRole("button", { name: t.printer.pause }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_control", {
+        printerId: 42,
+        projectId: 99,
+        control: "pause",
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.thermal.coolDown }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_set_temperature", {
+        printerId: 42,
+        nozzle: 0,
+        bed: 0,
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "100%" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_set_fan", {
+        printerId: 42,
+        speedPct: 100,
+        channel: "part",
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: /PETG · 55°C · 4h/ }));
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.ace.drying.start }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_set_drying", {
+        printerId: 42,
+        boxId: 0,
+        active: true,
+        targetTemp: 55,
+        durationMinutes: 240,
+      }),
+    );
+  });
+
+  it("allows axis jogs and home all when idle", async () => {
+    const user = userEvent.setup();
+    const idleDetail = { ...detail, printer: { ...kobra, busy: false } };
+    mockCloud(true, idleDetail, null);
+    render(<PrinterWorkbench />);
+    await screen.findByText(t.printer.workbench.task.idleTitle);
+
+    await user.click(screen.getByRole("button", { name: "+X" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_move_axis", {
+        printerId: 42,
+        axis: "x",
+        direction: "positive",
+        distanceMm: 10,
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.axis.homeAll }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("cloud_move_axis", {
+        printerId: 42,
+        axis: "xy",
+        direction: "home",
+        distanceMm: 0,
+      });
+      expect(invokeMock).toHaveBeenCalledWith("cloud_move_axis", {
+        printerId: 42,
+        axis: "z",
+        direction: "home",
+        distanceMm: 0,
+      });
+    });
+  });
+
+  it("connects to the camera on demand with encryption config", async () => {
+    const user = userEvent.setup();
+    mockCloud(true);
+    render(<PrinterWorkbench />);
+    await screen.findByText("suporte-vaso");
+
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.camera.start }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("cloud_open_camera", { printerId: 42 });
+      expect(setEncryptionConfigMock).toHaveBeenCalledWith("aes-256-gcm2", "enc-key", expect.any(Uint8Array));
+      expect(joinMock).toHaveBeenCalledWith("app-1", "ch-1", "tok-1", 7);
+    });
+  });
+});

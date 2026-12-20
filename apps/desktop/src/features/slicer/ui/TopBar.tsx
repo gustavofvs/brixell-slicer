@@ -21,6 +21,7 @@ const TABS: { view: View; Icon: typeof House }[] = [
   { view: "hub", Icon: Compass },
   { view: "prepare", Icon: Box },
   { view: "preview", Icon: Layers },
+  { view: "printer", Icon: Printer },
 ];
 
 const swap = {
@@ -45,7 +46,7 @@ export function TopBar() {
     });
 
   const mode =
-    state.view === "home" || state.view === "hub"
+    state.view === "home" || state.view === "hub" || state.view === "printer"
       ? null
       : state.slice.status === "slicing"
         ? "slicing"
@@ -163,6 +164,7 @@ export function TopBar() {
           stale={state.slice.stale}
           pauses={pausesOf(state.slice)}
           machine={state.setup?.machine.name}
+          onOpenWorkbench={() => dispatch({ type: "setView", view: "printer" })}
         />
       )}
     </header>
