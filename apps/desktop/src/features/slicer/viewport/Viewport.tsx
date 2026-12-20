@@ -15,6 +15,7 @@ import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
 import type { MeasurePoint } from "../measure";
 import { MeasureLine } from "./MeasureLine";
 import { OtherPlates } from "./OtherPlates";
+import { PlateGlide } from "./PlateGlide";
 import { PlateControls, type PlateButton } from "./PlateControls";
 import type { ObjectPaint } from "../paint";
 import { PlateMesh, type Brush } from "./PlateMesh";
@@ -225,6 +226,7 @@ export function Viewport(props: Props) {
       )}
       <OrbitControls makeDefault target={[w / 2, d / 2, 0]} enableDamping={false} maxPolarAngle={Math.PI * 0.495} />
       <CameraRig bed={bed} request={view} focus={focus} />
+      {plates && <PlateGlide bed={bed} count={plates.all.length} open={plates.open} />}
       {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}
       <GizmoHelper alignment="bottom-left" margin={[72, 72]}>
         <GizmoViewcube
