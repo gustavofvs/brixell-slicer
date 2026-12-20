@@ -918,6 +918,9 @@ export const ptBR = {
       preparing: "Preparando (baixando, aquecendo ou nivelando)",
       unknown: "Sem informação",
     },
+    busyBlock: (name: string) =>
+      `${name} está ocupada com outra impressão, então o envio fica bloqueado. Espere terminar ou pare a impressão atual; o botão libera sozinho quando ela ficar livre.`,
+    offlineBlock: (name: string) => `${name} está desligada ou sem internet. Ligue a impressora para enviar.`,
     remaining: (min: number) => (min >= 60 ? `Faltam ${Math.floor(min / 60)} h ${min % 60} min` : `Faltam ${min} min`),
     pause: "Pausar",
     resume: "Continuar",

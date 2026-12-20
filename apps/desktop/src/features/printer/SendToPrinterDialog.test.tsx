@@ -78,6 +78,17 @@ describe("send to printer", () => {
     expect(await screen.findByText(t.printer.waitingLogin)).toBeTruthy();
   });
 
+  it("blocks the send and says why while the printer is busy", async () => {
+    cloud(true);
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, ...rest: unknown[]) =>
+      cmd === "cloud_printer_detail" ? { ...detail, printer: { ...kobra, busy: true } } : base(cmd, ...rest),
+    );
+    open();
+    expect(await screen.findByText(t.printer.busyBlock("Kobra da oficina"))).toBeTruthy();
+    expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("sends the slice with the ACE slot that matches the filament", async () => {
     cloud(true);
     open();
@@ -118,6 +129,7 @@ describe("error texts", () => {
     expect(refusedText("Weird thing")).toBe(t.printer.errors.cloudRefusedWith("Weird thing"));
     expect(problemText("emptySlot:3")).toBe(t.printer.problems.emptySlot(3));
     expect(problemText("busy")).toBe(t.printer.problems.busy);
+    expect(refusedText("Printer is busy, unable to initiate printing")).toBe(t.printer.problems.busy);
     expect(problemText("???")).toBe(t.printer.errors.cloudInvalid);
   });
 });

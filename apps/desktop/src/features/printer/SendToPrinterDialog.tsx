@@ -72,6 +72,8 @@ export function refusedText(message: string): string {
   const m = message.toLowerCase();
   if (m.includes("no slicer found") || m.includes("no file found")) return t.printer.problems.fileNotRead;
   if (m.includes("storage") || m.includes("space")) return t.printer.problems.noSpace;
+  if (m.includes("busy") || m.includes("printing")) return t.printer.problems.busy;
+  if (m.includes("offline")) return t.printer.problems.offline;
   return message.trim() === "" ? t.printer.errors.cloudRefused : t.printer.errors.cloudRefusedWith(message.trim());
 }
 
@@ -242,6 +244,14 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const jobState = shownJob?.state;
   const running = jobState === "printing" || jobState === "paused" || jobState === "preparing";
 
+  // Busy with no job we can follow (started on the screen or the phone): check again until it is free.
+  const busyNoJob = !!detail && detail.printer.busy && !running;
+  useEffect(() => {
+    if (printerId === null || !busyNoJob) return;
+    const timer = setInterval(() => void loadDetail(printerId), JOB_POLL_MS);
+    return () => clearInterval(timer);
+  }, [printerId, busyNoJob, loadDetail]);
+
   // Follow the job while it runs.
   useEffect(() => {
     if (printerId === null || !running) return;
@@ -255,7 +265,9 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const hasAce = (detail?.ace.length ?? 0) > 0;
   const mapping = hasAce ? buildMapping(used, slots, chosen) : [];
   const printer = printers?.find((p) => p.id === printerId) ?? null;
-  const canSend = !!detail && detail.printer.online && !detail.printer.busy && mapping !== null && !props.stale && !sending;
+  // Busy when the cloud says so or a job is still running: Anycubic Slicer Next blocks the send then too.
+  const busyNow = !!detail && (detail.printer.busy || running);
+  const canSend = !!detail && detail.printer.online && !busyNow && mapping !== null && !props.stale && !sending;
 
   const send = async () => {
     if (!canSend || printerId === null || mapping === null) return;
@@ -408,6 +420,16 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         </section>
       )}
 
+      {detail && busyNow && (
+        <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
+          {t.printer.busyBlock(detail.printer.name)}
+        </p>
+      )}
+      {detail && !detail.printer.online && (
+        <p role="status" className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
+          {t.printer.offlineBlock(detail.printer.name)}
+        </p>
+      )}
       {props.stale && <p className="text-sm text-warning">{t.printer.stale}</p>}
       {error && (
         <p role="alert" className="text-sm text-destructive">
