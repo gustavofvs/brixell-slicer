@@ -390,4 +390,28 @@ describe("PrinterWorkbench", () => {
     fireEvent.keyUp(window, { key: "Shift" });
     await waitFor(() => expect(spoolEl).not.toHaveAttribute("data-interactive-3d"));
   });
+
+  it("shows printer preview card with Anycubic brand mark and searches sub-features as sub-tabs", async () => {
+    const user = userEvent.setup();
+    mockCloud(true);
+    renderWorkbench();
+    await screen.findByText("suporte-vaso");
+
+    // Active printer showcase photo and Anycubic brand indicator appear in the sidebar.
+    expect(screen.getByRole("img", { name: "Foto da Anycubic Kobra 4" })).toBeInTheDocument();
+    expect(screen.getAllByText(t.printer.workbench.brandLabel).length).toBeGreaterThanOrEqual(1);
+
+    const search = screen.getByRole("searchbox", { name: t.printer.workbench.searchPlaceholder });
+    await user.type(search, "espaguete");
+    const aiSub = await screen.findByRole("button", { name: t.printer.workbench.subFeatures.ai });
+    expect(screen.getByRole("tab", { name: t.printer.workbench.tabs.settings })).toBeInTheDocument();
+    await user.click(aiSub);
+    expect(screen.getByRole("tab", { name: t.printer.workbench.tabs.settings })).toHaveAttribute("data-state", "active");
+
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.clearSearch }));
+    await user.type(search, "secagem");
+    const drySub = await screen.findByRole("button", { name: t.printer.workbench.subFeatures.drying });
+    await user.click(drySub);
+    expect(screen.getByRole("tab", { name: t.printer.workbench.tabs.ace })).toHaveAttribute("data-state", "active");
+  });
 });
