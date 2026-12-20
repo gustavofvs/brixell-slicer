@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "@/i18n/pt-BR";
+import { DEFAULT_PRINT_OPTIONS, PRINT_OPTIONS_KEY } from "./cloudApi";
 import { SendToPrinterDialog } from "./SendToPrinterDialog";
 
 const invokeMock = vi.fn();
@@ -23,12 +24,41 @@ const detail = {
   ace: [
     {
       id: 1,
+      name: "ACE Pro",
+      temp: 32,
+      humidity: 25,
+      loadedSlot: 0,
+      autoFeed: true,
+      drying: null,
       slots: [
         { index: 0, material: "PLA", color: [255, 255, 255], loaded: true, rfid: true },
         { index: 1, material: "PETG", color: [0, 0, 0], loaded: true, rfid: false },
       ],
     },
   ],
+  temperatures: { nozzle: 28, targetNozzle: 0, bed: 25, targetBed: 0, nozzleLimit: [0, 320], bedLimit: [0, 110] },
+  device: {
+    firmware: "1.0.0",
+    latestFirmware: "1.0.0",
+    firmwareUpdateAvailable: false,
+    printCount: 10,
+    totalPrintTime: "12hour",
+    materialUsed: "1.2kg",
+    nozzleDiameter: 0.4,
+    buildVolume: [260, 260, 260],
+    mac: null,
+    serial: null,
+    aceFirmware: [],
+  },
+  features: {
+    autoLeveling: true,
+    timelapse: true,
+    vibrationCompensation: false,
+    flowCalibration: true,
+    camera: true,
+    axisMove: true,
+    light: true,
+  },
 };
 
 function cloud(signedIn: boolean) {
@@ -67,7 +97,10 @@ function open(stale = false) {
 }
 
 describe("send to printer", () => {
-  beforeEach(() => invokeMock.mockReset());
+  beforeEach(() => {
+    invokeMock.mockReset();
+    localStorage.clear();
+  });
 
   it("asks to sign in on the Anycubic page when there is no account", async () => {
     cloud(false);
@@ -89,12 +122,30 @@ describe("send to printer", () => {
     expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("sends the slice with the ACE slot that matches the filament", async () => {
+  it("sends the slice with the ACE slot and chosen print options", async () => {
     cloud(true);
     open();
     expect(await screen.findByText("Kobra da oficina")).toBeTruthy();
-    // Filament 2 is PETG; slot 2 of the ACE holds PETG.
     await screen.findByText(t.printer.filamentN(2, "7.5 g"));
+
+    // Toggle supported options; unsupported resonance compensation stays disabled.
+    const leveling = screen.getByRole("switch", { name: t.printer.options.autoLeveling });
+    const timelapse = screen.getByRole("switch", { name: t.printer.options.timelapse });
+    const resonance = screen.getByRole("switch", { name: t.printer.options.vibrationCompensation });
+    const flow = screen.getByRole("switch", { name: t.printer.options.flowCalibration });
+    expect(resonance).toBeDisabled();
+
+    await userEvent.click(leveling);
+    await userEvent.click(timelapse);
+    await userEvent.click(flow);
+
+    expect(JSON.parse(localStorage.getItem(PRINT_OPTIONS_KEY) ?? "{}")).toEqual({
+      ...DEFAULT_PRINT_OPTIONS,
+      autoLeveling: true,
+      timelapse: true,
+      flowCalibration: true,
+    });
+
     const send = screen.getByRole("button", { name: t.printer.sendNow });
     await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
     await userEvent.click(send);
@@ -108,6 +159,12 @@ describe("send to printer", () => {
           mapping: [{ filament: 1, slot: 1, material: "PETG", color: [0, 0, 0], grams: 7.5 }],
           pauses: [2.4],
           machine: "Anycubic Kobra 4 0.4 nozzle",
+          options: {
+            autoLeveling: true,
+            timelapse: true,
+            vibrationCompensation: false,
+            flowCalibration: true,
+          },
         },
       }),
     );
@@ -129,6 +186,7 @@ describe("error texts", () => {
     expect(refusedText("Weird thing")).toBe(t.printer.errors.cloudRefusedWith("Weird thing"));
     expect(problemText("emptySlot:3")).toBe(t.printer.problems.emptySlot(3));
     expect(problemText("busy")).toBe(t.printer.problems.busy);
+    expect(problemText("cameraUnavailable")).toBe(t.printer.problems.cameraUnavailable);
     expect(refusedText("Printer is busy, unable to initiate printing")).toBe(t.printer.problems.busy);
     expect(problemText("???")).toBe(t.printer.errors.cloudInvalid);
   });

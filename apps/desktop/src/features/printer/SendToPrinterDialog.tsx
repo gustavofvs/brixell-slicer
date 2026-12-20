@@ -1,17 +1,53 @@
-import { Loader2, LogIn, Pause, Play, Printer, RefreshCw, Send, Square, Tag } from "lucide-react";
+import { ExternalLink, Loader2, LogIn, Pause, Play, Printer, RefreshCw, Send, Square, Tag } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n/pt-BR";
 import { asAppError } from "../slicer/api";
 import type { AppError } from "../slicer/types";
-import { cloudApi, LAST_PRINTER_KEY, type CloudJob, type CloudPrinter, type CloudStatus, type JobControl, type PrinterDetail } from "./cloudApi";
+import {
+  cloudApi,
+  DEFAULT_PRINT_OPTIONS,
+  LAST_PRINTER_KEY,
+  PRINT_OPTIONS_KEY,
+  type CloudJob,
+  type CloudPrinter,
+  type CloudStatus,
+  type JobControl,
+  type PrinterDetail,
+  type PrintOptions,
+} from "./cloudApi";
 import { buildMapping, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
 
 const JOB_POLL_MS = 10_000;
+
+function loadPrintOptions(): PrintOptions {
+  try {
+    const raw = localStorage.getItem(PRINT_OPTIONS_KEY);
+    if (!raw) return DEFAULT_PRINT_OPTIONS;
+    const parsed = JSON.parse(raw) as Partial<PrintOptions>;
+    return {
+      autoLeveling: !!parsed.autoLeveling,
+      timelapse: !!parsed.timelapse,
+      vibrationCompensation: !!parsed.vibrationCompensation,
+      flowCalibration: !!parsed.flowCalibration,
+    };
+  } catch {
+    return DEFAULT_PRINT_OPTIONS;
+  }
+}
+
+function savePrintOptions(options: PrintOptions) {
+  try {
+    localStorage.setItem(PRINT_OPTIONS_KEY, JSON.stringify(options));
+  } catch {
+    // Storage blocked: keep options for this dialog session only.
+  }
+}
 
 export interface SendToPrinterProps {
   open: boolean;
@@ -27,6 +63,8 @@ export interface SendToPrinterProps {
   pauses: number[];
   /** Printer profile, for its pause command. */
   machine?: string;
+  /** Jumps to the live printer workbench from the dialog. */
+  onOpenWorkbench?: () => void;
 }
 
 export function errorText(e: AppError): string {
@@ -62,6 +100,8 @@ export function problemText(detail: string): string {
       return p.fileTooBig;
     case "fileNotRead":
       return p.fileNotRead;
+    case "cameraUnavailable":
+      return p.cameraUnavailable;
     default:
       return t.printer.errors.cloudInvalid;
   }
@@ -198,6 +238,16 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const [sending, setSending] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [options, setOptions] = useState<PrintOptions>(loadPrintOptions);
+  const [sentOnce, setSentOnce] = useState(false);
+
+  const toggleOption = (key: keyof PrintOptions, value: boolean) => {
+    setOptions((prev) => {
+      const next = { ...prev, [key]: value };
+      savePrintOptions(next);
+      return next;
+    });
+  };
 
   const fail = useCallback(
     (e: unknown) => {
@@ -273,6 +323,12 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     if (!canSend || printerId === null || mapping === null) return;
     setSending(true);
     setError(null);
+    const effectiveOptions: PrintOptions = {
+      autoLeveling: options.autoLeveling && detail?.features.autoLeveling !== false,
+      timelapse: options.timelapse && detail?.features.timelapse !== false,
+      vibrationCompensation: options.vibrationCompensation && detail?.features.vibrationCompensation !== false,
+      flowCalibration: options.flowCalibration && detail?.features.flowCalibration !== false,
+    };
     try {
       await cloudApi.sendPrint({
         printerId,
@@ -282,7 +338,9 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         mapping,
         pauses: props.pauses,
         machine: props.machine,
+        options: effectiveOptions,
       });
+      setSentOnce(true);
       toast.success(t.printer.sentToast);
       await loadDetail(printerId);
     } catch (e) {
@@ -420,6 +478,41 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         </section>
       )}
 
+      {detail && !active && (
+        <section className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3.5">
+          <p className="text-sm font-medium">{t.printer.options.title}</p>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 max-[520px]:grid-cols-1">
+            {(
+              [
+                ["autoLeveling", t.printer.options.autoLeveling, t.printer.options.autoLevelingHint],
+                ["timelapse", t.printer.options.timelapse, t.printer.options.timelapseHint],
+                ["vibrationCompensation", t.printer.options.vibrationCompensation, t.printer.options.vibrationCompensationHint],
+                ["flowCalibration", t.printer.options.flowCalibration, t.printer.options.flowCalibrationHint],
+              ] as const
+            ).map(([key, label, hint]) => {
+              const supported = detail.features[key] !== false;
+              const id = `print-opt-${key}`;
+              return (
+                <div key={key} className="flex items-start justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <label htmlFor={id} className={`block text-xs font-medium ${supported ? "" : "text-muted-foreground"}`}>
+                      {label}
+                    </label>
+                    <p className="text-2xs leading-tight text-muted-foreground">{supported ? hint : t.printer.options.unsupported}</p>
+                  </div>
+                  <Switch
+                    id={id}
+                    checked={supported && options[key]}
+                    disabled={!supported}
+                    onCheckedChange={(checked) => toggleOption(key, checked)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {detail && busyNow && (
         <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
           {t.printer.busyBlock(detail.printer.name)}
@@ -437,8 +530,36 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         </p>
       )}
 
-      {!active && (
+      {active && props.onOpenWorkbench && (
         <div className="flex justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              props.onOpenChange(false);
+              props.onOpenWorkbench?.();
+            }}
+          >
+            <ExternalLink />
+            {t.printer.openWorkbench}
+          </Button>
+        </div>
+      )}
+
+      {!active && (
+        <div className="flex items-center justify-end gap-2">
+          {sentOnce && props.onOpenWorkbench && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                props.onOpenChange(false);
+                props.onOpenWorkbench?.();
+              }}
+            >
+              <ExternalLink />
+              {t.printer.openWorkbench}
+            </Button>
+          )}
           <Button disabled={!canSend} onClick={() => void send()}>
             {sending ? <Loader2 className="animate-spin" /> : <Send />}
             {sending ? t.printer.sending : t.printer.sendNow}
