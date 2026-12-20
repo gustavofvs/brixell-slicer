@@ -1,67 +1,471 @@
+import {
+  AlertTriangle,
+  Compass,
+  Eraser,
+  FolderPlus,
+  Layers2,
+  LayoutGrid,
+  Maximize2,
+  RotateCw,
+  Send,
+  Sparkles,
+  Wand2,
+  Wrench,
+  X,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { SplashSheen } from "@/components/ui/SplashSheen";
 import { t } from "@/i18n/pt-BR";
-import { formatDuration, formatMoney } from "@/lib/format";
-import { checkFit } from "../geometry";
+import { BRIXELL_EASE, panelUnveil } from "@/lib/motion";
+import { cn } from "@/lib/utils";
+import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
+import { answerSlicerQuestion, diagnosePlate, type SlicerBrixActionId, type SlicerBrixReply } from "../slicerBrixAdvisor";
 import { useSlicer } from "../SlicerContext";
 import { BrixFace } from "./Brix";
 
-/** Picks the tip that fits what the user is doing right now. */
-function useTip(): string {
-  const { state } = useSlicer();
-  const tips = t.assistant.tips;
-  if (state.view === "home") return tips.home;
-  if (!state.setup) return tips.noSetup;
-  const s = state.slice;
-  if (s.status === "slicing") return tips.slicing;
-  if (s.status === "error") return tips.error;
-  if (state.objects.length === 0) return tips.empty;
-  if (s.status === "done" && s.stale) return tips.stale;
-  if (s.status === "done" && state.view === "preview")
-    return tips.done(formatDuration(s.result.summary.printSeconds), formatMoney(s.result.cost.total));
-  const selected = state.objects.find((o) => o.id === state.selectedId);
-  if (selected) {
-    const { bedSize, maxHeight } = state.setup.machine;
-    if (checkFit(selected.placement, selected.footprint, bedSize, maxHeight)) return tips.problem;
-    if (selected.report.openEdges > 0) return tips.mesh;
-    return tips.selected;
-  }
-  return tips.ready;
-}
+const DOT_COLOR = {
+  ok: "bg-emerald-500",
+  warn: "bg-amber-500",
+  busy: "bg-primary",
+  error: "bg-destructive",
+} as const;
+
+const BADGE_STYLE = {
+  ok: "border-emerald-500/25 bg-emerald-500/12 text-emerald-600 dark:text-emerald-300",
+  warn: "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300",
+  busy: "border-primary/25 bg-primary/12 text-primary",
+  error: "border-destructive/30 bg-destructive/12 text-destructive",
+} as const;
 
 export function Assistant({ className = "bottom-4 left-4" }: { className?: string }) {
-  const { state } = useSlicer();
-  const tip = useTip();
-  const [open, setOpen] = useState(true);
-  const busy = state.slice.status === "slicing";
+  const { state, dispatch, actions } = useSlicer();
+  const [open, setOpen] = useState(false);
+  const [dismissedTip, setDismissedTip] = useState<string | null>(null);
+  const [question, setQuestion] = useState("");
+  const [reply, setReply] = useState<SlicerBrixReply | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const diagnosis = useMemo(() => diagnosePlate(state), [state]);
+  const busy = actionBusy || state.slice.status === "slicing";
+  const showWhisper = !open && dismissedTip !== diagnosis.headline;
+  const hasParts = state.objects.length > 0;
+  const hasIssues = diagnosis.outOfBoundsIds.length > 0 || diagnosis.openMeshIds.length > 0;
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const runAction = async (id: SlicerBrixActionId) => {
+    if (id === "addFile") {
+      await actions.openFiles();
+      return;
+    }
+    if (id === "openHub") {
+      setOpen(false);
+      dispatch({ type: "setView", view: "hub" });
+      return;
+    }
+    if (id === "openPrinter") {
+      setOpen(false);
+      setWorkbenchTab("brix");
+      dispatch({ type: "setView", view: "printer" });
+      return;
+    }
+    if (id === "clear") {
+      setOpen(false);
+      actions.clearPlate();
+      return;
+    }
+    if (id === "arrange") {
+      actions.arrangeAll();
+      return;
+    }
+    if (id === "orient") {
+      actions.autoOrient(state.objects.map((o) => o.id));
+      return;
+    }
+    if (id === "slice") {
+      setOpen(false);
+      await actions.slice();
+      return;
+    }
+    if (id === "fitOutOfBounds") {
+      const targetIds = diagnosis.outOfBoundsIds;
+      for (const oid of targetIds) {
+        actions.scaleObjectToFit(oid);
+      }
+      if (targetIds.length === 1) {
+        const obj = state.objects.find((o) => o.id === targetIds[0]);
+        if (obj) toast.success(t.assistant.toasts.fitDone(obj.name));
+      }
+      return;
+    }
+    if (id === "repairOpenMeshes") {
+      setActionBusy(true);
+      try {
+        for (const oid of diagnosis.openMeshIds) {
+          const obj = state.objects.find((o) => o.id === oid);
+          const rep = await actions.repairModel(oid);
+          if (rep && obj) toast.success(t.assistant.toasts.repaired(obj.name));
+        }
+      } finally {
+        setActionBusy(false);
+      }
+      return;
+    }
+    if (id === "smartPrep") {
+      if (state.objects.length === 0) return;
+      setActionBusy(true);
+      try {
+        actions.autoOrient(state.objects.map((o) => o.id));
+        for (const oid of diagnosis.outOfBoundsIds) {
+          actions.scaleObjectToFit(oid);
+        }
+        actions.arrangeAll();
+        toast.success(t.assistant.toasts.smartPrepDone(state.objects.length));
+      } finally {
+        setActionBusy(false);
+      }
+    }
+  };
+
+  const ask = (promptText: string) => {
+    const trimmed = promptText.trim();
+    if (!trimmed) return;
+    setReply(answerSlicerQuestion(trimmed, state));
+    setQuestion("");
+  };
+
+  const primaryWhisperAction: { id: SlicerBrixActionId; label: string } | null =
+    diagnosis.outOfBoundsIds.length > 0
+      ? { id: "fitOutOfBounds", label: t.assistant.actions.fit }
+      : diagnosis.openMeshIds.length > 0
+        ? { id: "repairOpenMeshes", label: t.assistant.actions.repair }
+        : null;
 
   return (
-    <div className={`pointer-events-none absolute z-20 flex items-end gap-2 ${className}`}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label={open ? t.assistant.hide : t.assistant.show}
-        aria-expanded={open}
-        className="pointer-events-auto shrink-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        <BrixFace size={56} busy={busy} />
-      </button>
-      <AnimatePresence mode="popLayout">
+    <div className={cn("pointer-events-none absolute z-20 flex flex-col items-start gap-2.5", className)}>
+      <AnimatePresence>
         {open && (
-          <motion.div
-            key={tip}
-            role="status"
-            initial={{ opacity: 0, y: 6, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98, transition: { duration: 0.1 } }}
-            transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
-            className="glass pointer-events-auto mb-2 max-w-64 origin-bottom-left rounded-2xl rounded-bl-md px-3 py-2 text-xs leading-snug"
+          <motion.section
+            key="brix-panel"
+            aria-label={`${t.assistant.name} · ${t.assistant.subtitle}`}
+            {...panelUnveil}
+            className="glass pointer-events-auto relative flex w-[min(360px,calc(100vw-2rem))] origin-bottom-left flex-col overflow-hidden rounded-3xl shadow-pop"
           >
-            <span className="mb-0.5 block text-2xs font-semibold text-primary">{t.assistant.name}</span>
-            {tip}
-          </motion.div>
+            <SplashSheen delay={0.04} className="opacity-70" />
+
+            {/* Header */}
+            <header className="flex items-center justify-between gap-2.5 border-b border-border/70 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <BrixFace size={34} busy={busy} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold tracking-tight text-foreground">{t.assistant.name}</span>
+                    <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold", BADGE_STYLE[diagnosis.tone])}>
+                      {diagnosis.badge}
+                    </span>
+                  </div>
+                  <p className="truncate text-2xs text-muted-foreground">{t.assistant.subtitle}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label={t.assistant.hide}
+                onClick={() => setOpen(false)}
+                className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <X className="size-3.5" />
+              </button>
+            </header>
+
+            {/* Live plate diagnosis */}
+            <div className="flex flex-col gap-2 px-3.5 pt-3">
+              <div
+                className={cn(
+                  "flex items-start gap-2.5 rounded-2xl border px-3 py-2.5 text-xs",
+                  hasIssues || diagnosis.tone === "error"
+                    ? "border-amber-500/25 bg-amber-500/10 text-foreground"
+                    : "border-border/70 bg-muted/45 text-foreground/95",
+                )}
+              >
+                {hasIssues || diagnosis.tone === "error" ? (
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
+                ) : (
+                  <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOT_COLOR[diagnosis.tone])} aria-hidden="true" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="leading-snug font-medium">{diagnosis.headline}</p>
+                  <p className="mt-0.5 text-2xs text-muted-foreground">{diagnosis.summary}</p>
+                </div>
+              </div>
+
+              {(hasIssues || diagnosis.stale) && (
+                <div className="flex flex-wrap gap-1.5">
+                  {diagnosis.outOfBoundsIds.length > 0 && (
+                    <QuickFixPill icon={<Maximize2 className="size-3" />} label={t.assistant.actions.fit} onClick={() => void runAction("fitOutOfBounds")} />
+                  )}
+                  {diagnosis.openMeshIds.length > 0 && (
+                    <QuickFixPill icon={<Wrench className="size-3" />} label={t.assistant.actions.repair} onClick={() => void runAction("repairOpenMeshes")} />
+                  )}
+                  {diagnosis.stale && (
+                    <QuickFixPill icon={<Layers2 className="size-3" />} label={t.assistant.actions.sliceAgain} onClick={() => void runAction("slice")} />
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 1-click slicer actions grid */}
+            <div className="grid grid-cols-2 gap-1.5 px-3.5 pt-3">
+              <ActionTile
+                primary={hasParts}
+                disabled={!hasParts || busy}
+                icon={<Wand2 className="size-3.5" />}
+                label={t.assistant.actions.smartPrep}
+                onClick={() => void runAction("smartPrep")}
+              />
+              <ActionTile
+                disabled={!hasParts || busy}
+                icon={<Layers2 className="size-3.5" />}
+                label={diagnosis.stale ? t.assistant.actions.sliceAgain : t.assistant.actions.slice}
+                onClick={() => void runAction("slice")}
+              />
+              <ActionTile
+                disabled={!hasParts}
+                icon={<LayoutGrid className="size-3.5" />}
+                label={t.assistant.actions.arrange}
+                onClick={() => void runAction("arrange")}
+              />
+              <ActionTile
+                disabled={!hasParts}
+                icon={<RotateCw className="size-3.5" />}
+                label={t.assistant.actions.orient}
+                onClick={() => void runAction("orient")}
+              />
+              <ActionTile
+                icon={<FolderPlus className="size-3.5" />}
+                label={t.assistant.actions.addFile}
+                onClick={() => void runAction("addFile")}
+              />
+              <ActionTile
+                icon={<Sparkles className="size-3.5" />}
+                label={t.assistant.actions.openPrinter}
+                onClick={() => void runAction("openPrinter")}
+              />
+            </div>
+
+            {/* Secondary links */}
+            <div className="flex items-center justify-between gap-2 px-3.5 pt-2">
+              <button
+                type="button"
+                onClick={() => void runAction("openHub")}
+                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground"
+              >
+                <Compass className="size-3" />
+                {t.assistant.actions.openHub}
+              </button>
+              {hasParts && (
+                <button
+                  type="button"
+                  onClick={() => void runAction("clear")}
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-destructive/12 hover:text-destructive"
+                >
+                  <Eraser className="size-3" />
+                  {t.assistant.actions.clear}
+                </button>
+              )}
+            </div>
+
+            {/* Quick Q&A footer */}
+            <div className="mt-2.5 flex flex-col gap-2 border-t border-border/70 bg-muted/25 px-3.5 py-3">
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+                {t.assistant.quickPrompts.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => ask(chip)}
+                    className="shrink-0 rounded-full border border-border-strong/70 bg-background/45 px-2.5 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-foreground"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+
+              <AnimatePresence mode="popLayout">
+                {reply && (
+                  <motion.div
+                    key={reply.text}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4, transition: { duration: 0.1 } }}
+                    transition={{ duration: 0.2, ease: BRIXELL_EASE }}
+                    className="flex flex-col gap-2 rounded-2xl border border-primary/20 bg-primary/8 px-3 py-2 text-xs leading-snug text-foreground"
+                  >
+                    <p>{reply.text}</p>
+                    {reply.action && (
+                      <button
+                        type="button"
+                        onClick={() => void runAction(reply.action!.id)}
+                        className="inline-flex w-fit items-center gap-1 rounded-full border border-primary/35 bg-primary/15 px-2.5 py-1 text-2xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                      >
+                        {reply.action.label}
+                      </button>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <form
+                className="flex items-center gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  ask(question);
+                }}
+              >
+                <input
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder={t.assistant.inputPlaceholder}
+                  aria-label={t.assistant.inputPlaceholder}
+                  className="h-8 min-w-0 flex-1 rounded-full border border-border-strong/70 bg-background/60 px-3 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring"
+                />
+                <button
+                  type="submit"
+                  aria-label={t.assistant.send}
+                  disabled={!question.trim()}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-40"
+                >
+                  <Send className="size-3.5" />
+                </button>
+              </form>
+            </div>
+          </motion.section>
         )}
       </AnimatePresence>
+
+      {/* Bottom mascot trigger + sleek collapsed whisper pill */}
+      <div className="flex items-end gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-label={open ? t.assistant.hide : t.assistant.show}
+          aria-expanded={open}
+          className="pointer-events-auto relative shrink-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <BrixFace size={56} busy={busy} />
+          {!open && (diagnosis.tone === "warn" || diagnosis.tone === "error") && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                "absolute top-1.5 right-1 size-2.5 rounded-full ring-2 ring-background",
+                DOT_COLOR[diagnosis.tone],
+              )}
+            />
+          )}
+        </button>
+
+        <AnimatePresence mode="popLayout">
+          {showWhisper && (
+            <motion.div
+              key={diagnosis.headline}
+              role="status"
+              initial={{ opacity: 0, x: -6, scale: 0.96 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -4, scale: 0.97, transition: { duration: 0.12 } }}
+              transition={{ duration: 0.24, ease: BRIXELL_EASE }}
+              className="glass group pointer-events-auto mb-2 flex max-w-[360px] items-center gap-1.5 rounded-full border border-white/12 py-1.5 pr-1.5 pl-3 shadow-pop"
+            >
+              <button
+                type="button"
+                onClick={() => setOpen(true)}
+                className="flex min-w-0 items-center gap-2 text-left outline-none focus-visible:rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <span className={cn("size-2 shrink-0 rounded-full", DOT_COLOR[diagnosis.tone])} aria-hidden="true" />
+                <span className="truncate text-xs font-medium text-foreground/95">{diagnosis.headline}</span>
+              </button>
+
+              {primaryWhisperAction ? (
+                <button
+                  type="button"
+                  onClick={() => void runAction(primaryWhisperAction.id)}
+                  className="inline-flex shrink-0 items-center rounded-full border border-amber-500/35 bg-amber-500/15 px-2.5 py-0.5 text-2xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/25 dark:text-amber-300"
+                >
+                  {primaryWhisperAction.label}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setOpen(true)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/25 bg-primary/12 px-2.5 py-0.5 text-2xs font-semibold text-primary transition-colors hover:bg-primary/20"
+                >
+                  <Sparkles className="size-2.5" />
+                  {t.assistant.openHint}
+                </button>
+              )}
+
+              <button
+                type="button"
+                aria-label={t.assistant.dismissTip}
+                onClick={() => setDismissedTip(diagnosis.headline)}
+                className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-60 transition-[opacity,background-color,color] hover:bg-accent hover:text-foreground hover:opacity-100"
+              >
+                <X className="size-3" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </div>
+  );
+}
+
+function ActionTile({
+  icon,
+  label,
+  onClick,
+  disabled = false,
+  primary = false,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  primary?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "flex h-9 items-center gap-2 rounded-2xl border px-3 text-left text-xs font-medium transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40",
+        primary
+          ? "border-primary/35 bg-primary/14 text-primary hover:bg-primary/22"
+          : "border-border-strong/70 bg-background/35 text-foreground/90 hover:border-border-strong hover:bg-accent/65",
+      )}
+    >
+      <span className="shrink-0">{icon}</span>
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+function QuickFixPill({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/12 px-2.5 py-1 text-2xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/22 dark:text-amber-300"
+    >
+      {icon}
+      {label}
+    </button>
   );
 }
