@@ -1,26 +1,29 @@
 import {
   Cpu,
   Disc3,
-  Fan,
   Flame,
+  LayoutGrid,
   Lightbulb,
   Loader2,
   Move,
   RefreshCw,
   Repeat,
   ScanLine,
+  SlidersHorizontal,
+  Sparkles,
   Thermometer,
   UserRound,
 } from "lucide-react";
+import { Tabs as TabsPrimitive } from "radix-ui";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
+import { cn } from "@/lib/utils";
 import { useAccounts } from "../accounts/AccountsContext";
 import { asAppError } from "../slicer/api";
 import { useSlicer } from "../slicer/SlicerContext";
@@ -30,6 +33,8 @@ import { slotsFromAce } from "./aceSync";
 import {
   cloudApi,
   LAST_PRINTER_KEY,
+  type AiSettingsInput,
+  type CloudAceSlot,
   type CloudJob,
   type CloudPrinter,
   type CloudStatus,
@@ -49,13 +54,51 @@ import { CameraPanel } from "./workbench/CameraPanel";
 import { CurrentTaskCard } from "./workbench/CurrentTaskCard";
 import { DeviceInfoCard } from "./workbench/DeviceInfoCard";
 import { recommendDrying } from "./workbench/dryingAdvisor";
+import { FilamentSpool } from "./workbench/FilamentSpool";
+import {
+  DEFAULT_CAPACITY_GRAMS,
+  formatGrams,
+  loadSpoolInventory,
+  reconcileInventory,
+  saveSpoolInventory,
+  spoolFillLevel,
+  updateSpoolWeight,
+  type SpoolInventory,
+} from "./workbench/filamentTracker";
+import { pillBtn, pillSelectTrigger } from "./workbench/pillStyles";
+import { PrinterSettingsCard, type LightChannelSelection } from "./workbench/PrinterSettingsCard";
 import { ThermalFanCard } from "./workbench/ThermalFanCard";
 
 type Phase = { kind: "checking" } | { kind: "signedOut" } | { kind: "ready"; status: CloudStatus };
-type DeckTab = "ace" | "thermal" | "axis" | "device";
+type SideTab = "overview" | "ace" | "brix" | "thermal" | "axis" | "settings" | "device";
 
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 10_000;
+
+const NAV_GROUPS: { groupKey: keyof typeof t.printer.workbench.groups; items: { id: SideTab; Icon: typeof LayoutGrid }[] }[] = [
+  {
+    groupKey: "monitor",
+    items: [
+      { id: "overview", Icon: LayoutGrid },
+      { id: "ace", Icon: Disc3 },
+      { id: "brix", Icon: Sparkles },
+    ],
+  },
+  {
+    groupKey: "control",
+    items: [
+      { id: "thermal", Icon: Flame },
+      { id: "axis", Icon: Move },
+    ],
+  },
+  {
+    groupKey: "printer",
+    items: [
+      { id: "settings", Icon: SlidersHorizontal },
+      { id: "device", Icon: Cpu },
+    ],
+  },
+];
 
 export function PrinterWorkbench() {
   const desktop = inDesktopApp();
@@ -70,11 +113,20 @@ export function PrinterWorkbench() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [lightOn, setLightOn] = useState(false);
+  const [lightChannel, setLightChannel] = useState<LightChannelSelection>("auto");
+  const [lightBrightness, setLightBrightness] = useState(100);
   const [error, setError] = useState<string | null>(null);
-  const [deckTab, setDeckTab] = useState<DeckTab>("ace");
+  const [activeTab, setActiveTab] = useState<SideTab>("overview");
   const [bedCheck, setBedCheck] = useState<BedCheckResult | null>(null);
   const [scanSignal, setScanSignal] = useState(0);
   const [openSignal, setOpenSignal] = useState(0);
+  const [spoolsState, setSpoolsState] = useState<{ printerId: number | null; inventory: SpoolInventory }>({
+    printerId: null,
+    inventory: {},
+  });
+
+  const activeSpools: SpoolInventory =
+    printerId === null ? {} : spoolsState.printerId === printerId ? spoolsState.inventory : loadSpoolInventory(printerId);
 
   const checkAuth = useCallback(() => {
     if (!desktop) return;
@@ -125,13 +177,16 @@ export function PrinterWorkbench() {
 
   useEffect(() => {
     if (phase.kind !== "ready") return;
-    void cloudApi.printers().then((list) => {
-      setError(null);
-      setPrinters(list);
-      const last = Number(localStorage.getItem(LAST_PRINTER_KEY));
-      const pick = list.find((p) => p.id === last) ?? list.find((p) => p.online) ?? list[0];
-      setPrinterId((cur) => cur ?? pick?.id ?? null);
-    }, (e: unknown) => handleError(e, true));
+    void cloudApi.printers().then(
+      (list) => {
+        setError(null);
+        setPrinters(list);
+        const last = Number(localStorage.getItem(LAST_PRINTER_KEY));
+        const pick = list.find((p) => p.id === last) ?? list.find((p) => p.online) ?? list[0];
+        setPrinterId((cur) => cur ?? pick?.id ?? null);
+      },
+      (e: unknown) => handleError(e, true),
+    );
   }, [phase.kind, handleError]);
 
   const loadSnapshot = useCallback(
@@ -142,6 +197,10 @@ export function PrinterWorkbench() {
           setDetail(d);
           setJob(j);
           setUpdatedAt(new Date());
+          const currentInv = loadSpoolInventory(id);
+          const { inventory, changed } = reconcileInventory(currentInv, d, j, Date.now());
+          if (changed) saveSpoolInventory(id, inventory);
+          setSpoolsState({ printerId: id, inventory });
         },
         (e: unknown) => handleError(e, !showErrors),
       ),
@@ -191,6 +250,17 @@ export function PrinterWorkbench() {
     };
   }, [phase.kind, printerId, pollMs, loadSnapshot]);
 
+  const onUpdateSpoolWeight = useCallback(
+    (slot: CloudAceSlot, remainingGrams: number, capacityGrams: number) => {
+      if (printerId === null) return;
+      const base = loadSpoolInventory(printerId);
+      const next = updateSpoolWeight(base, slot, remainingGrams, capacityGrams, Date.now());
+      saveSpoolInventory(printerId, next);
+      setSpoolsState({ printerId, inventory: next });
+    },
+    [printerId],
+  );
+
   const syncAce = () => {
     if (!shownDetail || !state.setup) return;
     const next = slotsFromAce(shownDetail, state.setup.filaments, state.slots, state.slots[0]?.filament ?? "");
@@ -199,16 +269,31 @@ export function PrinterWorkbench() {
     toast.success(t.printer.workbench.aceSynced(shownDetail.printer.name, allSlots.filter((s) => s.loaded).length, allSlots.length));
   };
 
-  const toggleLight = async () => {
+  const resolveLightType = (channel: LightChannelSelection): number | null => {
+    if (channel !== "auto") return channel;
+    const detected = shownDetail?.features.lightTypes ?? [];
+    return detected.length === 1 ? (detected[0] ?? null) : null;
+  };
+
+  const sendLight = async (on: boolean, channel = lightChannel, brightness = lightBrightness) => {
     if (!shownDetail) return;
-    const next = !lightOn;
     try {
-      await cloudApi.setLight(shownDetail.printer.id, activeJob ? shownJob.projectId : null, next);
-      setLightOn(next);
-      toast.success(t.printer.workbench.lightSent(next));
+      await cloudApi.setLight(
+        shownDetail.printer.id,
+        shownJob?.projectId ?? null,
+        on,
+        resolveLightType(channel),
+        brightness,
+      );
+      setLightOn(on);
+      toast.success(t.printer.workbench.lightSent(on));
     } catch (e) {
       handleError(e);
     }
+  };
+
+  const toggleLight = async () => {
+    await sendLight(!lightOn);
   };
 
   const onControl = async (control: JobControl) => {
@@ -325,32 +410,106 @@ export function PrinterWorkbench() {
     }
   };
 
+  const onRefreshAce = async () => {
+    if (printerId === null) return;
+    try {
+      await cloudApi.refreshAce(printerId);
+      toast.success(t.printer.workbench.ace.sensorsRefreshed);
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
+  const onFeedSlot = async (boxId: number, localIndex: number) => {
+    if (printerId === null) return;
+    try {
+      await cloudApi.aceFeedFilament(printerId, boxId, localIndex, "feed");
+      toast.success(t.printer.workbench.ace.feedSent(localIndex + 1));
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
+  const onRetractAce = async (boxId: number) => {
+    if (printerId === null) return;
+    try {
+      await cloudApi.aceFeedFilament(printerId, boxId, -1, "retract");
+      toast.success(t.printer.workbench.ace.retractSent);
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
+  const onSetAiSettings = async (settings: AiSettingsInput) => {
+    if (printerId === null) return;
+    try {
+      await cloudApi.setAiSettings(printerId, settings);
+      toast.success(t.printer.workbench.settings.ai.saved);
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
+  const onRenamePrinter = async (name: string) => {
+    if (printerId === null) return;
+    try {
+      const updatedName = await cloudApi.renamePrinter(printerId, name);
+      setPrinters((prev) => prev?.map((p) => (p.id === printerId ? { ...p, name: updatedName } : p)) ?? null);
+      setDetail((prev) => (prev && prev.printer.id === printerId ? { ...prev, printer: { ...prev.printer, name: updatedName } } : prev));
+      toast.success(t.printer.workbench.settings.identity.renamed(updatedName));
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
+  const onUpdatePrinterFirmware = async (currentVersion: string) => {
+    if (printerId === null) return;
+    try {
+      await cloudApi.updatePrinterFirmware(printerId, currentVersion);
+      toast.success(t.printer.workbench.settings.identity.updatingPrinter);
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
+  const onUpdateAceFirmware = async (boxId: number, name: string) => {
+    if (printerId === null) return;
+    try {
+      await cloudApi.updateAceFirmware(printerId, boxId);
+      toast.success(t.printer.workbench.settings.identity.updatingAce(name));
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
   const handleBrixAction = async (action: BrixActionId) => {
     switch (action) {
       case "checkBed":
+        setActiveTab("overview");
         setScanSignal((n) => n + 1);
         return;
       case "openCamera":
+        setActiveTab("overview");
         setOpenSignal((n) => n + 1);
         return;
       case "startRecommendedDry": {
         if (!shownDetail?.ace[0]) return;
         const box = shownDetail.ace[0];
         const rec = recommendDrying(box.slots);
-        setDeckTab("ace");
+        setActiveTab("ace");
         await onSetDrying(box.id, true, rec.temp, rec.hours * 60);
         return;
       }
       case "preheatPla":
-        setDeckTab("thermal");
+        setActiveTab("thermal");
         await onSetTemperature(210, 60);
         return;
       case "preheatPetg":
-        setDeckTab("thermal");
+        setActiveTab("thermal");
         await onSetTemperature(240, 75);
         return;
       case "coolDown":
-        setDeckTab("thermal");
+        setActiveTab("thermal");
         await onSetTemperature(0, 0);
         return;
       case "toggleLight":
@@ -362,7 +521,7 @@ export function PrinterWorkbench() {
         return;
       }
       case "homeAll":
-        setDeckTab("axis");
+        setActiveTab("axis");
         await onHomeAll();
         return;
       case "syncAce":
@@ -396,7 +555,7 @@ export function PrinterWorkbench() {
             </p>
           )}
           {desktop && (
-            <Button onClick={() => accounts.setOpen(true)}>
+            <Button variant="ghost" className={pillBtn("active")} onClick={() => accounts.setOpen(true)}>
               <UserRound />
               {t.printer.workbench.openAccounts}
             </Button>
@@ -422,7 +581,7 @@ export function PrinterWorkbench() {
       <div className="flex h-full items-center justify-center p-8">
         <div className="flex max-w-sm flex-col items-center gap-3 rounded-2xl border border-border bg-card p-6 text-center shadow-card">
           <p className="text-sm text-muted-foreground">{t.printer.noPrinters}</p>
-          <Button variant="outline" size="sm" onClick={checkAuth}>
+          <Button variant="ghost" size="sm" className={pillBtn()} onClick={checkAuth}>
             <RefreshCw />
             {t.printer.refresh}
           </Button>
@@ -441,62 +600,126 @@ export function PrinterWorkbench() {
         ? `${shownJob.progress}%`
         : undefined;
 
-  const bedGaugeLabel = !bedCheck
-    ? t.printer.workbench.gauges.plateUnchecked
-    : bedCheck.status === "clear"
-      ? t.printer.workbench.gauges.plateClear
-      : bedCheck.status === "occupied"
-        ? t.printer.workbench.gauges.plateOccupied
-        : t.printer.workbench.gauges.plateDark;
+  const allSlots = shownDetail?.ace.flatMap((b) => b.slots) ?? [];
+  const lowSpoolCount = allSlots.filter((s) => {
+    if (!s.loaded) return false;
+    const entry = activeSpools[String(s.index)];
+    if (!entry) return false;
+    return spoolFillLevel(entry.remainingGrams, entry.capacityGrams).status !== "ok";
+  }).length;
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_350px] max-[1020px]:grid-cols-1">
-      {/* Main left cockpit */}
-      <div className="flex min-h-0 flex-col">
-        {/* Top bar matching HubScreen style */}
-        <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-sidebar/40 px-5 py-2.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            {printers && printers.length > 1 ? (
-              <Select value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
-                <SelectTrigger className="w-56 font-semibold" aria-label={t.printer.workbench.title}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {printers.map((p) => (
-                    <SelectItem key={p.id} value={String(p.id)}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <h1 className="text-base font-semibold tracking-tight">{shownDetail?.printer.name ?? printers?.[0]?.name ?? t.printer.workbench.title}</h1>
-            )}
+    <TabsPrimitive.Root
+      orientation="vertical"
+      value={activeTab}
+      onValueChange={(v) => setActiveTab(v as SideTab)}
+      className="grid h-full min-h-0 grid-cols-[236px_minmax(0,1fr)] max-[860px]:grid-cols-1"
+    >
+      {/* Left vertical side tabs rail (matching AppSettingsDialog aesthetic) */}
+      <nav
+        aria-label={t.printer.workbench.title}
+        className="flex min-h-0 flex-col gap-5 border-r border-border bg-sidebar/60 p-3.5 max-[860px]:border-r-0 max-[860px]:border-b"
+      >
+        <div className="flex flex-col gap-2.5 px-1">
+          {printers && printers.length > 1 ? (
+            <Select value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
+              <SelectTrigger size="sm" aria-label={t.printer.workbench.title} className={cn("w-full font-semibold", pillSelectTrigger)}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {printers.map((p) => (
+                  <SelectItem key={p.id} value={String(p.id)}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <h1 className="truncate text-base font-semibold tracking-tight">
+              {shownDetail?.printer.name ?? printers?.[0]?.name ?? t.printer.workbench.title}
+            </h1>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5">
             {shownDetail && (
               <span
-                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                className={cn(
+                  "rounded-full border px-2.5 py-0.5 text-2xs font-medium",
                   !online
-                    ? "bg-muted text-muted-foreground"
+                    ? "border-border text-muted-foreground"
                     : busy
-                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                      : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                }`}
+                      ? "border-amber-500/45 text-amber-700 dark:text-amber-300"
+                      : "border-emerald-500/45 text-emerald-700 dark:text-emerald-300",
+                )}
               >
                 {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.online}
               </span>
             )}
+            {shownDetail && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-2xs text-muted-foreground tabular-nums">
+                <Thermometer className="size-2.5 text-orange-500" />
+                {shownDetail.temperatures.nozzle ?? "—"}° / {shownDetail.temperatures.bed ?? "—"}°
+              </span>
+            )}
+          </div>
+        </div>
+
+        <TabsPrimitive.List className="flex flex-col gap-4 max-[860px]:flex-row max-[860px]:overflow-x-auto">
+          {NAV_GROUPS.map(({ groupKey, items }) => (
+            <div key={groupKey} className="flex flex-col gap-1 max-[860px]:flex-row">
+              <span className="px-2.5 pb-0.5 text-2xs font-medium text-muted-foreground max-[860px]:hidden">
+                {t.printer.workbench.groups[groupKey]}
+              </span>
+              {items.map(({ id, Icon }) => (
+                <TabsPrimitive.Trigger
+                  key={id}
+                  value={id}
+                  className="flex h-8.5 items-center justify-between gap-2 rounded-full border border-transparent px-3 text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:border-border-strong data-[state=active]:bg-transparent data-[state=active]:text-foreground max-[860px]:shrink-0"
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <Icon className="size-4 shrink-0" />
+                    <span className="truncate">{t.printer.workbench.tabs[id]}</span>
+                  </span>
+                  {id === "ace" && lowSpoolCount > 0 && (
+                    <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-label={`${lowSpoolCount}`} />
+                  )}
+                  {id === "device" && shownDetail?.device.firmwareUpdateAvailable && (
+                    <span className="size-2 shrink-0 rounded-full bg-primary" />
+                  )}
+                </TabsPrimitive.Trigger>
+              ))}
+            </div>
+          ))}
+        </TabsPrimitive.List>
+      </nav>
+
+      {/* Main right stage */}
+      <div className="flex min-h-0 flex-col">
+        {/* Clean minimal action bar with unfilled rounded-full pill buttons */}
+        <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border px-5 py-2.5">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-sm font-semibold">{t.printer.workbench.tabs[activeTab]}</h2>
             {timeText && <span className="text-2xs text-muted-foreground tabular-nums">{t.printer.workbench.updatedAt(timeText)}</span>}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             {shownDetail && shownDetail.features.camera !== false && (
-              <Button size="sm" variant="outline" disabled={!online} onClick={() => setScanSignal((n) => n + 1)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!online}
+                className={pillBtn()}
+                onClick={() => {
+                  setActiveTab("overview");
+                  setScanSignal((n) => n + 1);
+                }}
+              >
                 <ScanLine />
                 {t.printer.workbench.camera.checkBed}
               </Button>
             )}
             {shownDetail && shownDetail.ace.length > 0 && state.setup && (
-              <Button size="sm" variant="outline" onClick={syncAce}>
+              <Button size="sm" variant="ghost" className={pillBtn()} onClick={syncAce}>
                 <Repeat />
                 {t.printer.workbench.syncAce}
               </Button>
@@ -504,9 +727,10 @@ export function PrinterWorkbench() {
             {shownDetail && shownDetail.features.light !== false && (
               <Hint label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}>
                 <Button
-                  variant={lightOn ? "default" : "ghost"}
                   size="icon-sm"
+                  variant="ghost"
                   disabled={!online}
+                  className={pillBtn(lightOn ? "active" : "default")}
                   aria-label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}
                   onClick={() => void toggleLight()}
                 >
@@ -516,8 +740,9 @@ export function PrinterWorkbench() {
             )}
             <Hint label={t.printer.refresh}>
               <Button
-                variant="ghost"
                 size="icon-sm"
+                variant="ghost"
+                className={pillBtn()}
                 aria-label={t.printer.refresh}
                 disabled={printerId === null || refreshing}
                 onClick={manualRefresh}
@@ -528,80 +753,10 @@ export function PrinterWorkbench() {
           </div>
         </header>
 
-        {/* Tabs + clickable live telemetry pills */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-2">
-          <Tabs value={deckTab} onValueChange={(v) => setDeckTab(v as DeckTab)}>
-            <TabsList>
-              <TabsTrigger value="ace">
-                <Disc3 />
-                {t.printer.workbench.tabs.ace}
-              </TabsTrigger>
-              <TabsTrigger value="thermal">
-                <Flame />
-                {t.printer.workbench.tabs.thermal}
-              </TabsTrigger>
-              <TabsTrigger value="axis">
-                <Move />
-                {t.printer.workbench.tabs.axis}
-              </TabsTrigger>
-              <TabsTrigger value="device">
-                <Cpu />
-                {t.printer.workbench.tabs.device}
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-
-          {shownDetail && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDeckTab("thermal")}
-                className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-2xs font-medium text-foreground tabular-nums transition-colors hover:bg-accent"
-              >
-                <Thermometer className="size-3 text-orange-500" />
-                {t.printer.workbench.gauges.nozzle} {shownDetail.temperatures.nozzle ?? "—"}°
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeckTab("thermal")}
-                className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-2xs font-medium text-foreground tabular-nums transition-colors hover:bg-accent"
-              >
-                <Thermometer className="size-3 text-primary" />
-                {t.printer.workbench.gauges.bed} {shownDetail.temperatures.bed ?? "—"}°
-              </button>
-              {shownJob?.fanSpeed !== null && shownJob?.fanSpeed !== undefined && (
-                <button
-                  type="button"
-                  onClick={() => setDeckTab("thermal")}
-                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-2xs font-medium text-foreground tabular-nums transition-colors hover:bg-accent"
-                >
-                  <Fan className="size-3 text-muted-foreground" />
-                  {t.printer.workbench.gauges.fan} {shownJob.fanSpeed}%
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setScanSignal((n) => n + 1)}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-2xs font-medium transition-colors ${
-                  bedCheck?.status === "clear"
-                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                    : bedCheck?.status === "occupied"
-                      ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                      : "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground"
-                }`}
-              >
-                <ScanLine className="size-3" />
-                {bedGaugeLabel}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Scrollable main stage */}
         <ScrollArea className="min-h-0 flex-1">
           <div className="mx-auto flex max-w-4xl flex-col gap-4 p-5">
             {error && (
-              <p role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-2 text-sm text-destructive">
+              <p role="alert" className="rounded-xl border border-destructive/40 px-3.5 py-2 text-sm text-destructive">
                 {error}
               </p>
             )}
@@ -614,45 +769,114 @@ export function PrinterWorkbench() {
             )}
 
             {shownDetail && !online && (
-              <p role="status" className="rounded-xl bg-muted px-3.5 py-2.5 text-sm text-muted-foreground">
+              <p role="status" className="rounded-xl border border-border px-3.5 py-2.5 text-sm text-muted-foreground">
                 {t.printer.offlineBlock(shownDetail.printer.name)}
               </p>
             )}
 
             {shownDetail && (
               <>
-                <CameraPanel
-                  printerId={shownDetail.printer.id}
-                  online={online}
-                  supported={shownDetail.features.camera}
-                  lightOn={lightOn}
-                  onToggleLight={toggleLight}
-                  scanSignal={scanSignal}
-                  openSignal={openSignal}
-                  onBedCheckResult={setBedCheck}
-                  jobBadge={jobBadge}
-                />
+                <TabsPrimitive.Content value="overview" className="flex flex-col gap-4 outline-none">
+                  <CameraPanel
+                    printerId={shownDetail.printer.id}
+                    online={online}
+                    supported={shownDetail.features.camera}
+                    lightOn={lightOn}
+                    onToggleLight={toggleLight}
+                    scanSignal={scanSignal}
+                    openSignal={openSignal}
+                    onBedCheckResult={setBedCheck}
+                    jobBadge={jobBadge}
+                  />
 
-                <CurrentTaskCard
-                  job={shownJob}
-                  online={online}
-                  busy={busy}
-                  onControl={onControl}
-                  onSpeedMode={onSpeedMode}
-                  onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
-                />
+                  <CurrentTaskCard
+                    job={shownJob}
+                    online={online}
+                    busy={busy}
+                    onControl={onControl}
+                    onSpeedMode={onSpeedMode}
+                    onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
+                  />
 
-                {deckTab === "ace" && (
+                  {allSlots.length > 0 && (
+                    <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-card">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold">{t.printer.workbench.ace.title}</h3>
+                        <Button size="xs" variant="ghost" className={pillBtn()} onClick={() => setActiveTab("ace")}>
+                          {t.printer.workbench.tabs.ace}
+                        </Button>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2.5 max-[680px]:grid-cols-2">
+                        {allSlots.slice(0, 8).map((slot) => {
+                          const tracked = activeSpools[String(slot.index)];
+                          const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
+                          const rem = tracked?.remainingGrams ?? cap;
+                          const lv = spoolFillLevel(rem, cap);
+                          return (
+                            <button
+                              key={slot.index}
+                              type="button"
+                              onClick={() => setActiveTab("ace")}
+                              className="group flex flex-col items-center gap-1 rounded-2xl border border-border bg-transparent px-2 py-2.5 text-center transition-colors hover:border-border-strong hover:bg-muted/40"
+                            >
+                              <FilamentSpool
+                                color={slot.color}
+                                material={slot.material}
+                                loaded={slot.loaded}
+                                remainingGrams={rem}
+                                capacityGrams={cap}
+                                size={64}
+                              />
+                              <span className="text-2xs font-semibold">
+                                {slot.loaded ? slot.material || "PLA" : t.printer.workbench.ace.empty}
+                              </span>
+                              {slot.loaded && (
+                                <span
+                                  className={cn(
+                                    "font-mono text-2xs tabular-nums",
+                                    lv.status === "critical" || lv.status === "empty"
+                                      ? "text-destructive"
+                                      : lv.status === "low"
+                                        ? "text-amber-700 dark:text-amber-300"
+                                        : "text-muted-foreground",
+                                  )}
+                                >
+                                  {formatGrams(rem)}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+                </TabsPrimitive.Content>
+
+                <TabsPrimitive.Content value="ace" className="outline-none">
                   <AcePanel
                     boxes={shownDetail.ace}
+                    spools={activeSpools}
                     online={online}
                     printing={shownJob?.state === "printing"}
+                    onUpdateSpoolWeight={onUpdateSpoolWeight}
                     onSetSlot={onSetSlot}
                     onSetAutoFeed={onSetAutoFeed}
                     onSetDrying={onSetDrying}
+                    onRefreshAce={onRefreshAce}
+                    onFeedSlot={onFeedSlot}
+                    onRetract={onRetractAce}
                   />
-                )}
-                {deckTab === "thermal" && (
+                </TabsPrimitive.Content>
+
+                <TabsPrimitive.Content value="brix" className="outline-none">
+                  <BrixCopilot
+                    context={{ detail: shownDetail, job: shownJob, bedCheck, lightOn, spools: activeSpools }}
+                    busy={busy}
+                    onAction={handleBrixAction}
+                  />
+                </TabsPrimitive.Content>
+
+                <TabsPrimitive.Content value="thermal" className="outline-none">
                   <ThermalFanCard
                     temperatures={shownDetail.temperatures}
                     jobTargetNozzle={shownJob?.targetNozzleTemp ?? null}
@@ -662,8 +886,9 @@ export function PrinterWorkbench() {
                     onSetTemperature={onSetTemperature}
                     onSetFan={onSetFan}
                   />
-                )}
-                {deckTab === "axis" && (
+                </TabsPrimitive.Content>
+
+                <TabsPrimitive.Content value="axis" className="outline-none">
                   <AxisControlCard
                     online={online}
                     busy={busy}
@@ -671,22 +896,36 @@ export function PrinterWorkbench() {
                     onHomeAll={onHomeAll}
                     onDisengage={onDisengage}
                   />
-                )}
-                {deckTab === "device" && (
+                </TabsPrimitive.Content>
+
+                <TabsPrimitive.Content value="settings" className="outline-none">
+                  <PrinterSettingsCard
+                    detail={shownDetail}
+                    online={online}
+                    lightOn={lightOn}
+                    lightChannel={lightChannel}
+                    lightBrightness={lightBrightness}
+                    onSetLight={sendLight}
+                    onChangeLightChannel={setLightChannel}
+                    onChangeLightBrightness={setLightBrightness}
+                    onSetAiSettings={onSetAiSettings}
+                    onSetAutoFeed={onSetAutoFeed}
+                    onRefreshAce={onRefreshAce}
+                    onRetractAce={onRetractAce}
+                    onRenamePrinter={onRenamePrinter}
+                    onUpdatePrinterFirmware={onUpdatePrinterFirmware}
+                    onUpdateAceFirmware={onUpdateAceFirmware}
+                  />
+                </TabsPrimitive.Content>
+
+                <TabsPrimitive.Content value="device" className="outline-none">
                   <DeviceInfoCard printer={shownDetail.printer} device={shownDetail.device} />
-                )}
+                </TabsPrimitive.Content>
               </>
             )}
           </div>
         </ScrollArea>
       </div>
-
-      {/* Right dock: Brix Copilot matching native sidebar style */}
-      <BrixCopilot
-        context={{ detail: shownDetail, job: shownJob, bedCheck, lightOn }}
-        busy={busy}
-        onAction={handleBrixAction}
-      />
-    </div>
+    </TabsPrimitive.Root>
   );
 }

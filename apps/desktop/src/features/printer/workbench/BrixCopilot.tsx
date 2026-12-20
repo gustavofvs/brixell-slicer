@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
+import { cn } from "@/lib/utils";
 import { BrixFace } from "../../slicer/ui/Brix";
 import {
   answerUserQuestion,
@@ -13,6 +14,7 @@ import {
   type BrixContext,
   type BrixMessage,
 } from "./brixAdvisor";
+import { pillBtn, pillInput } from "./pillStyles";
 
 interface BrixCopilotProps {
   context: BrixContext;
@@ -41,24 +43,24 @@ export function BrixCopilot({ context, busy = false, onAction }: BrixCopilotProp
   };
 
   return (
-    <aside
+    <section
       aria-label={t.printer.workbench.copilot.title}
-      className="flex h-full min-h-0 flex-col border-l border-border bg-sidebar max-[1020px]:border-t max-[1020px]:border-l-0"
+      className="flex min-h-[420px] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card"
     >
-      {/* Header matching native Brixell sidebars */}
-      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <BrixFace size={34} busy={busy} />
+      <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <BrixFace size={36} busy={busy} />
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold">{t.printer.workbench.copilot.title}</h2>
-            <p className="truncate text-2xs text-muted-foreground">{t.printer.workbench.copilot.subtitle}</p>
+            <p className="truncate text-xs text-muted-foreground">{t.printer.workbench.copilot.subtitle}</p>
           </div>
         </div>
         {messages.length > 0 && (
           <Hint label={t.printer.workbench.copilot.clearChat}>
             <Button
-              size="icon-xs"
+              size="icon-sm"
               variant="ghost"
+              className={pillBtn()}
               aria-label={t.printer.workbench.copilot.clearChat}
               onClick={() => setMessages([])}
             >
@@ -68,18 +70,17 @@ export function BrixCopilot({ context, busy = false, onAction }: BrixCopilotProp
         )}
       </div>
 
-      {/* Proactive tips + conversation feed */}
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex flex-col gap-3 p-5">
           {proactive.length > 0 && (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2.5">
               {proactive.map((tip) => (
-                <div key={tip.id} className="rounded-2xl border border-border bg-card p-3 shadow-card">
-                  <p className="text-xs leading-relaxed text-card-foreground">{tip.text}</p>
+                <div key={tip.id} className="rounded-2xl border border-border px-4 py-3">
+                  <p className="text-sm leading-relaxed text-card-foreground">{tip.text}</p>
                   {tip.actions && tip.actions.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
                       {tip.actions.map((a) => (
-                        <Button key={a.id} size="xs" variant="outline" onClick={() => void onAction(a.id)}>
+                        <Button key={a.id} size="xs" variant="ghost" className={pillBtn("active")} onClick={() => void onAction(a.id)}>
                           {a.label}
                         </Button>
                       ))}
@@ -91,14 +92,14 @@ export function BrixCopilot({ context, busy = false, onAction }: BrixCopilotProp
           )}
 
           {messages.length > 0 && (
-            <div className="flex flex-col gap-2.5 border-t border-border pt-3">
+            <div className="flex flex-col gap-3 border-t border-border pt-3">
               {messages.map((m) => (
                 <div key={m.id} className={`flex flex-col gap-1.5 ${m.role === "user" ? "items-end" : "items-start"}`}>
                   <div
-                    className={`max-w-[92%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
                       m.role === "user"
-                        ? "rounded-br-sm bg-primary text-primary-foreground"
-                        : "rounded-bl-sm border border-border bg-card text-card-foreground shadow-card"
+                        ? "rounded-br-sm border border-primary/50 bg-primary/10 text-foreground"
+                        : "rounded-bl-sm border border-border text-card-foreground"
                     }`}
                   >
                     {m.text}
@@ -106,7 +107,7 @@ export function BrixCopilot({ context, busy = false, onAction }: BrixCopilotProp
                   {m.role === "brix" && m.actions && m.actions.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {m.actions.map((a) => (
-                        <Button key={a.id} size="xs" variant="outline" onClick={() => void onAction(a.id)}>
+                        <Button key={a.id} size="xs" variant="ghost" className={pillBtn("active")} onClick={() => void onAction(a.id)}>
                           {a.label}
                         </Button>
                       ))}
@@ -117,14 +118,13 @@ export function BrixCopilot({ context, busy = false, onAction }: BrixCopilotProp
             </div>
           )}
 
-          {/* Quick prompts */}
           <div className="flex flex-wrap gap-1.5 pt-1">
             {t.printer.workbench.copilot.quickChips.map((chip) => (
               <button
                 key={chip}
                 type="button"
                 onClick={() => ask(chip)}
-                className="rounded-full border border-border bg-background/80 px-2.5 py-1 text-2xs text-muted-foreground transition-colors hover:border-border-strong hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                className="rounded-full border border-border bg-transparent px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               >
                 {chip}
               </button>
@@ -133,9 +133,8 @@ export function BrixCopilot({ context, busy = false, onAction }: BrixCopilotProp
         </div>
       </ScrollArea>
 
-      {/* Input box */}
       <form
-        className="flex items-center gap-2 border-t border-border p-3"
+        className="flex items-center gap-2 border-t border-border p-3.5"
         onSubmit={(e) => {
           e.preventDefault();
           ask(input);
@@ -146,12 +145,12 @@ export function BrixCopilot({ context, busy = false, onAction }: BrixCopilotProp
           onChange={(e) => setInput(e.target.value)}
           placeholder={t.printer.workbench.copilot.placeholder}
           aria-label={t.printer.workbench.copilot.placeholder}
-          className="h-8 flex-1 bg-background text-xs"
+          className={cn("h-9 flex-1 text-sm", pillInput)}
         />
-        <Button type="submit" size="icon-sm" disabled={!input.trim()} aria-label={t.printer.workbench.copilot.send}>
+        <Button type="submit" size="icon" variant="ghost" className={pillBtn("active")} disabled={!input.trim()} aria-label={t.printer.workbench.copilot.send}>
           <ArrowUp />
         </Button>
       </form>
-    </aside>
+    </section>
   );
 }

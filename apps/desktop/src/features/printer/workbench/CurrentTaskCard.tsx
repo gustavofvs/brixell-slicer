@@ -4,7 +4,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n/pt-BR";
+import { cn } from "@/lib/utils";
 import type { CloudJob, JobControl } from "../cloudApi";
+import { pillBtn, pillSelectTrigger } from "./pillStyles";
 
 interface CurrentTaskCardProps {
   job: CloudJob | null;
@@ -69,7 +71,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
               </p>
             )}
           </div>
-          <Button variant="outline" size="sm" onClick={onGoPrepare}>
+          <Button variant="ghost" size="sm" className={pillBtn()} onClick={onGoPrepare}>
             {t.printer.workbench.task.goPrepare}
             <ArrowRight />
           </Button>
@@ -174,7 +176,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
               value={job.speedMode === null ? undefined : String(job.speedMode)}
               onValueChange={(v) => void onSpeedMode(Number(v))}
             >
-              <SelectTrigger size="sm" className="w-36" aria-label={t.printer.workbench.task.speedMode}>
+              <SelectTrigger size="sm" className={cn("w-40", pillSelectTrigger)} aria-label={t.printer.workbench.task.speedMode}>
                 <SelectValue placeholder="—" />
               </SelectTrigger>
               <SelectContent>
@@ -193,27 +195,27 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
         {confirmStop ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-foreground">{t.printer.stopConfirm}</span>
-            <Button size="sm" variant="destructive" disabled={pending} onClick={() => void runControl("stop")}>
+            <Button size="sm" variant="ghost" className={pillBtn("danger")} disabled={pending} onClick={() => void runControl("stop")}>
               {t.printer.stopYes}
             </Button>
-            <Button size="sm" variant="ghost" disabled={pending} onClick={() => setConfirmStop(false)}>
+            <Button size="sm" variant="ghost" className={pillBtn()} disabled={pending} onClick={() => setConfirmStop(false)}>
               {t.printer.keep}
             </Button>
           </div>
         ) : (
           <div className="flex items-center gap-2">
             {job.state === "paused" ? (
-              <Button size="sm" variant="outline" disabled={pending} onClick={() => void runControl("resume")}>
+              <Button size="sm" variant="ghost" className={pillBtn("active")} disabled={pending} onClick={() => void runControl("resume")}>
                 <Play />
                 {t.printer.resume}
               </Button>
             ) : (
-              <Button size="sm" variant="outline" disabled={pending || job.state !== "printing"} onClick={() => void runControl("pause")}>
+              <Button size="sm" variant="ghost" className={pillBtn()} disabled={pending || job.state !== "printing"} onClick={() => void runControl("pause")}>
                 <Pause />
                 {t.printer.pause}
               </Button>
             )}
-            <Button size="sm" variant="ghost" disabled={pending} onClick={() => setConfirmStop(true)}>
+            <Button size="sm" variant="ghost" className={pillBtn("danger")} disabled={pending} onClick={() => setConfirmStop(true)}>
               <Square />
               {t.printer.stop}
             </Button>
@@ -226,7 +228,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
 
 function Stat({ icon, label, value, sub }: { icon?: React.ReactNode; label: string; value: string; sub?: string }) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-xl bg-muted/60 px-3 py-2">
+    <div className="flex flex-col gap-0.5 rounded-2xl border border-border px-3.5 py-2.5">
       <dt className="flex items-center gap-1 text-2xs text-muted-foreground">
         {icon}
         {label}

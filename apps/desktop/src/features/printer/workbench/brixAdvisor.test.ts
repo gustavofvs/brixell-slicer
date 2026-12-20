@@ -41,6 +41,8 @@ const detail: PrinterDetail = {
     camera: true,
     axisMove: true,
     light: true,
+    lightTypes: [1, 2],
+    aiDetection: true,
   },
 };
 
@@ -89,5 +91,18 @@ describe("brixAdvisor", () => {
     const ans = answerUserQuestion("como ta a impressao?", { detail, job, bedCheck: null, lightOn: true });
     expect(ans.text).toContain("50%");
     expect(ans.text).toContain("30 min");
+  });
+
+  it("alerts proactively on low tracked spools and answers remaining grams", () => {
+    const spools = {
+      "0": { capacityGrams: 1000, remainingGrams: 85, material: "PLA", colorHex: "#ff0000", lastJobId: null, lastJobMm: 0, updatedAt: 1 },
+      "1": { capacityGrams: 1000, remainingGrams: 640, material: "PETG", colorHex: "#0000ff", lastJobId: null, lastJobMm: 0, updatedAt: 1 },
+    };
+    const tips = buildProactiveTips({ detail, job: null, bedCheck: null, lightOn: false, spools });
+    expect(tips.some((tip) => tip.text.includes("85 g"))).toBe(true);
+
+    const ans = answerUserQuestion("Quanto filamento resta?", { detail, job: null, bedCheck: null, lightOn: false, spools });
+    expect(ans.text).toContain("85 g");
+    expect(ans.text).toContain("640 g");
   });
 });

@@ -1,6 +1,7 @@
 import type { CloudJob, PrinterDetail } from "../cloudApi";
 import type { BedCheckResult } from "./bedCheck";
 import { recommendDrying } from "./dryingAdvisor";
+import { formatGrams, spoolFillLevel, type SpoolInventory } from "./filamentTracker";
 
 export type BrixActionId =
   | "checkBed"
@@ -31,6 +32,31 @@ export interface BrixContext {
   job: CloudJob | null;
   bedCheck: BedCheckResult | null;
   lightOn: boolean;
+  spools?: SpoolInventory;
+}
+
+function lowSpoolsOf(ctx: BrixContext) {
+  const d = ctx.detail;
+  const inv = ctx.spools;
+  if (!d || !inv) return [];
+  const items: { index: number; material: string; remainingGrams: number; status: "empty" | "critical" | "low" }[] = [];
+  for (const box of d.ace) {
+    for (const slot of box.slots) {
+      if (!slot.loaded) continue;
+      const entry = inv[String(slot.index)];
+      if (!entry) continue;
+      const level = spoolFillLevel(entry.remainingGrams, entry.capacityGrams);
+      if (level.status !== "ok") {
+        items.push({
+          index: slot.index,
+          material: slot.material || entry.material || "PLA",
+          remainingGrams: entry.remainingGrams,
+          status: level.status,
+        });
+      }
+    }
+  }
+  return items;
 }
 
 function activeJobOf(ctx: BrixContext): CloudJob | null {
@@ -46,6 +72,19 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
   const active = activeJobOf(ctx);
   const allSlots = d.ace.flatMap((b) => b.slots);
   const rec = recommendDrying(allSlots);
+
+  const lowSpools = lowSpoolsOf(ctx);
+  const urgentSpool = lowSpools.find((s) => s.status === "empty" || s.status === "critical") ?? lowSpools[0];
+  if (urgentSpool) {
+    tips.push({
+      id: `tip-spool-${urgentSpool.index}`,
+      role: "brix",
+      text:
+        urgentSpool.status === "empty"
+          ? `O carretel do slot ${urgentSpool.index + 1} (${urgentSpool.material}) está marcado como vazio. Troque o rolo ou atualize o peso.`
+          : `O slot ${urgentSpool.index + 1} (${urgentSpool.material}) está com cerca de ${formatGrams(urgentSpool.remainingGrams)}. Bom conferir antes de iniciar uma peça grande.`,
+    });
+  }
 
   if (ctx.bedCheck?.status === "occupied") {
     tips.push({
@@ -209,12 +248,35 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
     };
   }
 
-  if (q.includes("ace") || q.includes("filamento") || q.includes("carretel") || q.includes("cor") || q.includes("sync")) {
-    const loaded = allSlots.filter((s) => s.loaded).length;
+  if (q.includes("gram") || q.includes("peso") || q.includes("sobr") || q.includes("quanto") || q.includes("resta") || q.includes("acabando")) {
+    const loaded = allSlots.filter((s) => s.loaded);
+    if (loaded.length === 0) {
+      return { id, role: "brix", text: "Nenhum carretel carregado no ACE agora." };
+    }
+    const parts = loaded.map((s) => {
+      const tracked = ctx.spools?.[String(s.index)];
+      const mat = s.material || "PLA";
+      if (!tracked) return `Slot ${s.index + 1} (${mat}): sem peso definido`;
+      return `Slot ${s.index + 1} (${mat}): ${formatGrams(tracked.remainingGrams)}`;
+    });
+    const low = lowSpoolsOf(ctx);
+    const tail = low.length > 0 ? ` Atenção: ${low.length} ${low.length === 1 ? "rolo está acabando" : "rolos estão acabando"}.` : " Todos com boa margem.";
     return {
       id,
       role: "brix",
-      text: `Há ${loaded} de ${allSlots.length} slots carregados no ACE. Posso sincronizar cores e materiais com a mesa do fatiador.`,
+      text: `${parts.join(" · ")}.${tail}`,
+      actions: [{ id: "syncAce", label: "Sincronizar ACE" }],
+    };
+  }
+
+  if (q.includes("ace") || q.includes("filamento") || q.includes("carretel") || q.includes("cor") || q.includes("sync")) {
+    const loaded = allSlots.filter((s) => s.loaded).length;
+    const low = lowSpoolsOf(ctx);
+    const lowNote = low.length > 0 ? ` (${low.length} com estoque baixo.)` : "";
+    return {
+      id,
+      role: "brix",
+      text: `Há ${loaded} de ${allSlots.length} slots carregados no ACE.${lowNote} Posso sincronizar cores e materiais com a mesa do fatiador.`,
       actions: [{ id: "syncAce", label: "Sincronizar ACE" }],
     };
   }

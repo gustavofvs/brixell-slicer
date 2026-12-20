@@ -410,11 +410,23 @@ export function CameraPanel({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button size="sm" disabled={!online || unavailable} onClick={() => void start()}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="rounded-full border border-white/30 bg-transparent text-neutral-100 hover:border-white/60 hover:bg-white/10"
+                    disabled={!online || unavailable}
+                    onClick={() => void start()}
+                  >
                     <Video />
                     {t.printer.workbench.camera.start}
                   </Button>
-                  <Button size="sm" variant="secondary" disabled={!online || unavailable || scanning} onClick={() => void runBedCheck()}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="rounded-full border border-white/25 bg-transparent text-neutral-200 hover:border-white/55 hover:bg-white/10"
+                    disabled={!online || unavailable || scanning}
+                    onClick={() => void runBedCheck()}
+                  >
                     <ScanLine />
                     {t.printer.workbench.camera.checkBed}
                   </Button>

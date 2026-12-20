@@ -108,6 +108,8 @@ const detail = {
     camera: true,
     axisMove: true,
     light: true,
+    lightTypes: [1, 2],
+    aiDetection: true,
   },
 };
 
@@ -181,7 +183,7 @@ describe("PrinterWorkbench", () => {
     expect(await screen.findByText(t.printer.workbench.signedOutTitle)).toBeInTheDocument();
   });
 
-  it("renders studio cockpit tabs, smart mixed-material drying cap, and device info", async () => {
+  it("renders vertical side tabs, perforated 3D spools with tracked grams, drying cap, and device info", async () => {
     const user = userEvent.setup();
     mockCloud(true);
     renderWorkbench();
@@ -190,11 +192,19 @@ describe("PrinterWorkbench", () => {
     expect(screen.getByText("64%")).toBeInTheDocument();
     expect(screen.getByText("128 / 200")).toBeInTheDocument();
 
-    // Default tab is Filamentos & Secagem with 3D spools and mixed PLA safety cap.
+    // Switch to Filamentos & Secagem side tab.
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.ace }));
     expect(screen.getByRole("button", { name: t.printer.workbench.ace.editSlot(1) })).toHaveTextContent("PLA");
     expect(screen.getByRole("button", { name: t.printer.workbench.ace.editSlot(2) })).toHaveTextContent("PETG");
+    // Slot 1 automatically deducted extruded grams from 12500 mm PLA (~37 g -> ~963 g remaining).
+    expect(screen.getByRole("button", { name: t.printer.workbench.ace.editSlot(1) })).toHaveTextContent("963 g");
     expect(screen.getByText(t.printer.workbench.ace.empty)).toBeInTheDocument();
     expect(screen.getByText(t.printer.workbench.ace.drying.mixedCap("PLA"))).toBeInTheDocument();
+
+    // Clicking a spool opens the weight editor and updates the 3D fill tier live.
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.ace.editSlot(2) }));
+    await user.click(screen.getByRole("button", { name: "25%" }));
+    expect(document.querySelector('[data-fill-tier="quarter"]')).not.toBeNull();
 
     // Switch to Device tab.
     await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.device }));
@@ -207,7 +217,7 @@ describe("PrinterWorkbench", () => {
     expect(screen.getByRole("button", { name: "+X" })).toBeDisabled();
   });
 
-  it("sends pause, preheat combo, cool down, fan and smart drying orders", async () => {
+  it("sends pause, preheat combo, cool down, fan, smart drying, light, and remote settings orders", async () => {
     const user = userEvent.setup();
     mockCloud(true);
     renderWorkbench();
@@ -222,7 +232,20 @@ describe("PrinterWorkbench", () => {
       }),
     );
 
-    // Start safe recommended drying (PLA mixed with PETG+ABS caps at 45°C, 6h).
+    // Toggle light from top bar (passes active projectId, auto lightType=null, brightness=100).
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.lightOn }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_set_light", {
+        printerId: 42,
+        projectId: 99,
+        on: true,
+        lightType: null,
+        brightness: 100,
+      }),
+    );
+
+    // Open Filamentos & Secagem and start safe recommended drying (PLA caps at 45°C, 6h).
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.ace }));
     await user.click(screen.getByRole("button", { name: t.printer.workbench.ace.drying.start }));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("cloud_set_drying", {
@@ -232,6 +255,20 @@ describe("PrinterWorkbench", () => {
         targetTemp: 45,
         durationMinutes: 360,
       }),
+    );
+
+    // Switch to Settings tab and test AI settings + refresh sensors.
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.settings }));
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.settings.ai.apply }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_set_ai_settings", {
+        printerId: 42,
+        settings: { enabled: true, sensitivity: 1, noticeMode: 1 },
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.ace.refreshSensors }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_refresh_ace", { printerId: 42 }),
     );
 
     // Switch to Thermal tab and test quick combo + cool down + fan.
@@ -270,6 +307,7 @@ describe("PrinterWorkbench", () => {
     renderWorkbench();
     await screen.findByText(t.printer.workbench.task.idleTitle);
 
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.brix }));
     await user.click(screen.getByRole("button", { name: "Qual secagem recomenda?" }));
     const actionBtn = await screen.findByRole("button", { name: "Secar a 45°C por 6h" });
     await user.click(actionBtn);

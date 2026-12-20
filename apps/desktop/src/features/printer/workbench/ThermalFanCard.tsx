@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { t } from "@/i18n/pt-BR";
+import { cn } from "@/lib/utils";
 import type { FanChannel, Temperatures } from "../cloudApi";
+import { pillBtn, pillInput } from "./pillStyles";
 
 interface ThermalFanCardProps {
   temperatures: Temperatures;
@@ -82,15 +84,16 @@ export function ThermalFanCard({
             <Button
               key={c.label}
               size="xs"
-              variant="outline"
+              variant="ghost"
               disabled={!online}
+              className={pillBtn()}
               onClick={() => void onSetTemperature(c.nozzle, c.bed)}
             >
               {c.label}
             </Button>
           ))}
         </div>
-        <Button variant="ghost" size="sm" disabled={!online} onClick={() => void onSetTemperature(0, 0)}>
+        <Button variant="ghost" size="sm" disabled={!online} className={pillBtn()} onClick={() => void onSetTemperature(0, 0)}>
           <Snowflake />
           {t.printer.workbench.thermal.coolDown}
         </Button>
@@ -98,7 +101,7 @@ export function ThermalFanCard({
 
       <div className="grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
         {/* Nozzle */}
-        <div className="flex flex-col gap-2.5 rounded-xl bg-muted/50 p-3.5">
+        <div className="flex flex-col gap-2.5 rounded-2xl border border-border bg-transparent p-4">
           <div className="flex items-baseline justify-between gap-2">
             <span className="flex items-center gap-1.5 text-sm font-medium">
               <Flame className="size-4 text-orange-500" />
@@ -123,9 +126,9 @@ export function ThermalFanCard({
               <Button
                 key={temp}
                 size="xs"
-                variant={targetNozzle === temp ? "default" : "outline"}
+                variant="ghost"
                 disabled={!online}
-                className="tabular-nums"
+                className={cn("tabular-nums", pillBtn(targetNozzle === temp ? "active" : "default"))}
                 onClick={() => void onSetTemperature(temp, null)}
               >
                 {temp === 0 ? t.printer.workbench.thermal.off : `${temp}°`}
@@ -148,16 +151,16 @@ export function ThermalFanCard({
               onChange={(e) => setNozzleInput(e.target.value)}
               placeholder={`${nozzleMin}–${nozzleMax}°C`}
               aria-label={t.printer.workbench.thermal.nozzle}
-              className="h-7 flex-1 bg-background text-xs tabular-nums"
+              className={cn("h-7 flex-1 text-xs tabular-nums", pillInput)}
             />
-            <Button type="submit" size="xs" variant="outline" disabled={!online || !nozzleInput.trim()}>
+            <Button type="submit" size="xs" variant="ghost" disabled={!online || !nozzleInput.trim()} className={pillBtn("active")}>
               {t.printer.workbench.thermal.apply}
             </Button>
           </form>
         </div>
 
         {/* Bed */}
-        <div className="flex flex-col gap-2.5 rounded-xl bg-muted/50 p-3.5">
+        <div className="flex flex-col gap-2.5 rounded-2xl border border-border bg-transparent p-4">
           <div className="flex items-baseline justify-between gap-2">
             <span className="flex items-center gap-1.5 text-sm font-medium">
               <Flame className="size-4 text-primary" />
@@ -182,9 +185,9 @@ export function ThermalFanCard({
               <Button
                 key={temp}
                 size="xs"
-                variant={targetBed === temp ? "default" : "outline"}
+                variant="ghost"
                 disabled={!online}
-                className="tabular-nums"
+                className={cn("tabular-nums", pillBtn(targetBed === temp ? "active" : "default"))}
                 onClick={() => void onSetTemperature(null, temp)}
               >
                 {temp === 0 ? t.printer.workbench.thermal.off : `${temp}°`}
@@ -207,9 +210,9 @@ export function ThermalFanCard({
               onChange={(e) => setBedInput(e.target.value)}
               placeholder={`${bedMin}–${bedMax}°C`}
               aria-label={t.printer.workbench.thermal.bed}
-              className="h-7 flex-1 bg-background text-xs tabular-nums"
+              className={cn("h-7 flex-1 text-xs tabular-nums", pillInput)}
             />
-            <Button type="submit" size="xs" variant="outline" disabled={!online || !bedInput.trim()}>
+            <Button type="submit" size="xs" variant="ghost" disabled={!online || !bedInput.trim()} className={pillBtn("active")}>
               {t.printer.workbench.thermal.apply}
             </Button>
           </form>
@@ -227,12 +230,13 @@ export function ThermalFanCard({
             <span className="text-sm font-medium">{t.printer.workbench.thermal.fanTitle}</span>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">{fanValue}%</span>
           </div>
-          <div className="flex items-center gap-1" role="group" aria-label={t.printer.workbench.thermal.fanTitle}>
+          <div className="flex items-center gap-1.5" role="group" aria-label={t.printer.workbench.thermal.fanTitle}>
             {(["part", "aux", "box"] as const).map((ch) => (
               <Button
                 key={ch}
                 size="xs"
-                variant={channel === ch ? "default" : "ghost"}
+                variant="ghost"
+                className={pillBtn(channel === ch ? "active" : "default")}
                 onClick={() => {
                   setChannel(ch);
                   setDraftFan(null);
@@ -255,14 +259,14 @@ export function ThermalFanCard({
             onValueCommit={([v]) => void onSetFan(v ?? 0, channel)}
             className="flex-1"
           />
-          <div className="flex gap-1">
+          <div className="flex gap-1.5">
             {FAN_PRESETS.map((pct) => (
               <Button
                 key={pct}
                 size="xs"
-                variant="outline"
+                variant="ghost"
                 disabled={!online}
-                className="tabular-nums"
+                className={cn("tabular-nums", pillBtn(fanValue === pct ? "active" : "default"))}
                 onClick={() => {
                   setDraftFan(pct);
                   void onSetFan(pct, channel);

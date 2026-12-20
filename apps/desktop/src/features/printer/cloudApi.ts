@@ -65,6 +65,8 @@ export interface PrinterFeatures {
   camera: boolean | null;
   axisMove: boolean | null;
   light: boolean | null;
+  lightTypes: number[];
+  aiDetection: boolean | null;
 }
 
 export interface AceFirmwareInfo {
@@ -165,6 +167,15 @@ export type JobControl = "pause" | "resume" | "stop";
 export type MoveAxis = "x" | "y" | "z" | "xy";
 export type MoveDirection = "negative" | "positive" | "home";
 export type FanChannel = "part" | "aux" | "box";
+export type AceFeedAction = "feed" | "retract" | "finish";
+
+export interface AiSettingsInput {
+  enabled: boolean;
+  /** 0 = low, 1 = medium, 2 = high */
+  sensitivity: 0 | 1 | 2;
+  /** 0 = notify only, 1 = notify & pause, 2 = auto pause */
+  noticeMode: 0 | 1 | 2;
+}
 
 /** The printer picked last, shared by sending, the workbench and ACE sync. */
 export const LAST_PRINTER_KEY = "brixell.cloud.lastPrinter";
@@ -203,6 +214,16 @@ export const cloudApi = {
   setAceSlot: (printerId: number, boxId: number, slotIndex: number, material: string, color: [number, number, number]) =>
     invoke<void>("cloud_set_ace_slot", { printerId, boxId, slotIndex, material, color }),
   setAceAutoFeed: (printerId: number, boxId: number, enabled: boolean) => invoke<void>("cloud_set_ace_auto_feed", { printerId, boxId, enabled }),
-  setLight: (printerId: number, projectId: number | null, on: boolean) => invoke<void>("cloud_set_light", { printerId, projectId, on }),
+  setLight: (printerId: number, projectId: number | null, on: boolean, lightType?: number | null, brightness?: number | null) =>
+    invoke<void>("cloud_set_light", { printerId, projectId, on, lightType: lightType ?? null, brightness: brightness ?? null }),
+  refreshAce: (printerId: number) => invoke<void>("cloud_refresh_ace", { printerId }),
+  aceFeedFilament: (printerId: number, boxId: number, slotIndex: number, action: AceFeedAction) =>
+    invoke<void>("cloud_ace_feed_filament", { printerId, boxId, slotIndex, action }),
+  setAiSettings: (printerId: number, settings: AiSettingsInput) =>
+    invoke<void>("cloud_set_ai_settings", { printerId, settings }),
+  renamePrinter: (printerId: number, name: string) => invoke<string>("cloud_rename_printer", { printerId, name }),
+  updatePrinterFirmware: (printerId: number, currentVersion: string) =>
+    invoke<void>("cloud_update_printer_firmware", { printerId, currentVersion }),
+  updateAceFirmware: (printerId: number, boxId: number) => invoke<void>("cloud_update_ace_firmware", { printerId, boxId }),
   openCamera: (printerId: number) => invoke<CameraSession>("cloud_open_camera", { printerId }),
 };

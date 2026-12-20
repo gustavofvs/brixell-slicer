@@ -58,6 +58,8 @@ const detail = {
     camera: true,
     axisMove: true,
     light: true,
+    lightTypes: [1, 2],
+    aiDetection: true,
   },
 };
 
@@ -176,6 +178,18 @@ describe("send to printer", () => {
     await screen.findByText("Kobra da oficina");
     expect(screen.getByText(t.printer.stale)).toBeTruthy();
     expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("warns when a selected ACE slot has fewer tracked grams than needed", async () => {
+    localStorage.setItem(
+      "brixell.printer.spools.v1.42",
+      JSON.stringify({
+        "1": { capacityGrams: 1000, remainingGrams: 3, material: "PETG", colorHex: "#000000", lastJobId: null, lastJobMm: 0, updatedAt: 1 },
+      }),
+    );
+    cloud(true);
+    open();
+    expect(await screen.findByText(t.printer.lowFilamentWarning(2, "3.0 g", "7.5 g"))).toBeTruthy();
   });
 });
 

@@ -2,7 +2,9 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Home, Unplug } from "lucide-
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n/pt-BR";
+import { cn } from "@/lib/utils";
 import type { MoveAxis, MoveDirection } from "../cloudApi";
+import { pillBtn } from "./pillStyles";
 
 interface AxisControlCardProps {
   online: boolean;
@@ -34,14 +36,14 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
     <section className="flex flex-col gap-3.5 rounded-2xl border border-border bg-card p-5 shadow-card">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-semibold">{t.printer.workbench.axis.title}</h2>
-        <div className="flex items-center gap-1" role="group" aria-label={t.printer.workbench.axis.step}>
+        <div className="flex items-center gap-1.5" role="group" aria-label={t.printer.workbench.axis.step}>
           {STEPS.map((s) => (
             <Button
               key={s}
               size="xs"
-              variant={step === s ? "default" : "ghost"}
+              variant="ghost"
               disabled={locked || working}
-              className="tabular-nums"
+              className={cn("tabular-nums", pillBtn(step === s ? "active" : "default"))}
               onClick={() => setStep(s)}
             >
               {s} mm
@@ -51,18 +53,19 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
       </div>
 
       {lockMessage && (
-        <p className="rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground" role="status">
+        <p className="rounded-xl border border-border px-3 py-2 text-xs text-muted-foreground" role="status">
           {lockMessage}
         </p>
       )}
 
-      <div className="grid grid-cols-[1fr_auto] items-center gap-4">
+      <div className="grid grid-cols-[1fr_auto] items-center gap-4 py-2">
         {/* XY D-pad */}
-        <div className="grid grid-cols-3 justify-items-center gap-1.5" role="group" aria-label={t.printer.workbench.axis.xyLabel}>
+        <div className="grid grid-cols-3 justify-items-center gap-2" role="group" aria-label={t.printer.workbench.axis.xyLabel}>
           <span />
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
+            className={pillBtn()}
             disabled={locked || working}
             aria-label="+Y"
             onClick={() => void run(() => onMove("y", "positive", step))}
@@ -71,8 +74,9 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
           </Button>
           <span />
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
+            className={pillBtn()}
             disabled={locked || working}
             aria-label="-X"
             onClick={() => void run(() => onMove("x", "negative", step))}
@@ -80,8 +84,9 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
             <ArrowLeft />
           </Button>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="icon-sm"
+            className={pillBtn("active")}
             disabled={locked || working}
             aria-label={t.printer.workbench.axis.homeXy}
             onClick={() => void run(() => onMove("xy", "home", 0))}
@@ -89,8 +94,9 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
             <Home />
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
+            className={pillBtn()}
             disabled={locked || working}
             aria-label="+X"
             onClick={() => void run(() => onMove("x", "positive", step))}
@@ -99,8 +105,9 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
           </Button>
           <span />
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
+            className={pillBtn()}
             disabled={locked || working}
             aria-label="-Y"
             onClick={() => void run(() => onMove("y", "negative", step))}
@@ -111,10 +118,11 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
         </div>
 
         {/* Z column */}
-        <div className="flex flex-col items-center gap-1.5 border-l border-border pl-4" role="group" aria-label={t.printer.workbench.axis.zLabel}>
+        <div className="flex flex-col items-center gap-2 border-l border-border pl-5" role="group" aria-label={t.printer.workbench.axis.zLabel}>
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
+            className={pillBtn()}
             disabled={locked || working}
             aria-label="+Z"
             onClick={() => void run(() => onMove("z", "positive", step))}
@@ -122,8 +130,9 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
             <ArrowUp />
           </Button>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="icon-sm"
+            className={pillBtn("active")}
             disabled={locked || working}
             aria-label={t.printer.workbench.axis.homeZ}
             onClick={() => void run(() => onMove("z", "home", 0))}
@@ -131,8 +140,9 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
             <span className="text-2xs font-semibold">Z</span>
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
+            className={pillBtn()}
             disabled={locked || working}
             aria-label="-Z"
             onClick={() => void run(() => onMove("z", "negative", step))}
@@ -143,11 +153,11 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-        <Button size="sm" variant="outline" disabled={locked || working} onClick={() => void run(onHomeAll)}>
+        <Button size="sm" variant="ghost" className={pillBtn("active")} disabled={locked || working} onClick={() => void run(onHomeAll)}>
           <Home />
           {t.printer.workbench.axis.homeAll}
         </Button>
-        <Button size="sm" variant="ghost" disabled={locked || working} onClick={() => void run(onDisengage)}>
+        <Button size="sm" variant="ghost" className={pillBtn()} disabled={locked || working} onClick={() => void run(onDisengage)}>
           <Unplug />
           {t.printer.workbench.axis.disengage}
         </Button>

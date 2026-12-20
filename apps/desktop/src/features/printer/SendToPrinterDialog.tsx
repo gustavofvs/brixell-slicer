@@ -1,4 +1,4 @@
-import { ExternalLink, Loader2, LogIn, Pause, Play, Printer, RefreshCw, Send, Square, Tag } from "lucide-react";
+import { AlertTriangle, ExternalLink, Loader2, LogIn, Pause, Play, Printer, RefreshCw, Send, Square, Tag } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ import {
   type PrintOptions,
 } from "./cloudApi";
 import { buildMapping, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
+import { formatGrams, loadSpoolInventory } from "./workbench/filamentTracker";
 
 const JOB_POLL_MS = 10_000;
 
@@ -312,6 +313,20 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   }, [printerId, running]);
 
   const slots = detail ? loadedSlots(detail) : [];
+  const spools = useMemo(() => (printerId !== null && detail ? loadSpoolInventory(printerId) : {}), [printerId, detail]);
+  const lowSlotWarnings = useMemo(() => {
+    if (!detail || used.length === 0) return [];
+    const warnings: { slotIndex: number; remaining: number; needed: number }[] = [];
+    for (const { filament, grams } of used) {
+      const slotIndex = chosen[filament];
+      if (slotIndex === undefined) continue;
+      const tracked = spools[String(slotIndex)];
+      if (tracked && tracked.remainingGrams < grams) {
+        warnings.push({ slotIndex, remaining: tracked.remainingGrams, needed: grams });
+      }
+    }
+    return warnings;
+  }, [detail, used, chosen, spools]);
   const hasAce = (detail?.ace.length ?? 0) > 0;
   const mapping = hasAce ? buildMapping(used, slots, chosen) : [];
   const printer = printers?.find((p) => p.id === printerId) ?? null;
@@ -462,19 +477,33 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
                     <SelectValue placeholder="—" />
                   </SelectTrigger>
                   <SelectContent>
-                    {slots.map((s) => (
-                      <SelectItem key={s.index} value={String(s.index)}>
-                        <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
-                        {t.printer.slotN(s.index + 1, s.material)}
-                        {s.rfid && <Tag className="size-3 text-muted-foreground" aria-label={t.printer.rfid} />}
-                      </SelectItem>
-                    ))}
+                    {slots.map((s) => {
+                      const tracked = spools[String(s.index)];
+                      return (
+                        <SelectItem key={s.index} value={String(s.index)}>
+                          <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
+                          {t.printer.slotN(s.index + 1, s.material)}
+                          {tracked && (
+                            <span className="font-mono text-2xs text-muted-foreground tabular-nums">
+                              · {formatGrams(tracked.remainingGrams)}
+                            </span>
+                          )}
+                          {s.rfid && <Tag className="size-3 text-muted-foreground" aria-label={t.printer.rfid} />}
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
               </div>
             ))
           )}
           {slots.length > 0 && mapping === null && <p className="text-xs text-destructive">{t.printer.duplicateSlot}</p>}
+          {lowSlotWarnings.map((w) => (
+            <p key={w.slotIndex} role="status" className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/8 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              {t.printer.lowFilamentWarning(w.slotIndex + 1, formatGrams(w.remaining), `${w.needed.toFixed(1)} g`)}
+            </p>
+          ))}
         </section>
       )}
 
