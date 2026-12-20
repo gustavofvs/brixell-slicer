@@ -174,7 +174,7 @@ impl ThingiverseClient {
     }
 
     pub async fn thing_detail(&self, thing_id: u64) -> Result<CatalogDetail, CatalogError> {
-        let cache_key = format!("detail:{thing_id}");
+        let cache_key = format!("detail:v2:{thing_id}");
         if let Some(mut cached) = self
             .cache
             .read_json::<CatalogDetail>(&cache_key, DETAIL_CACHE_TTL)
@@ -185,15 +185,22 @@ impl ThingiverseClient {
 
         let detail_url = format!("{}/things/{thing_id}", self.base_url);
         let files_url = format!("{}/things/{thing_id}/files", self.base_url);
+        let images_url = format!("{}/things/{thing_id}/images", self.base_url);
 
-        let detail_res = tokio::try_join!(
-            self.get_json::<RawThingDetail>(&detail_url),
-            self.get_json::<Vec<RawThingFile>>(&files_url)
+        let (detail_res, images_res) = tokio::join!(
+            async {
+                tokio::try_join!(
+                    self.get_json::<RawThingDetail>(&detail_url),
+                    self.get_json::<Vec<RawThingFile>>(&files_url)
+                )
+            },
+            self.get_json::<Vec<RawThingImage>>(&images_url),
         );
+        let raw_images = images_res.unwrap_or_default();
 
         match detail_res {
             Ok((raw_detail, raw_files)) => {
-                let mut detail = raw_detail.into_detail(raw_files, &self.cache);
+                let mut detail = raw_detail.into_detail(raw_files, raw_images, &self.cache);
                 self.refresh_cached_paths(&mut detail);
                 let _ = self.cache.write_json(&cache_key, &detail);
                 Ok(detail)
@@ -215,7 +222,7 @@ impl ThingiverseClient {
     }
 
     pub async fn fetch_thumbnail(&self, thing_id: u64, url: &str) -> Result<Vec<u8>, CatalogError> {
-        if let Some(bytes) = self.cache.read_thumb(thing_id) {
+        if let Some(bytes) = self.cache.read_thumb_url(thing_id, url) {
             return Ok(bytes);
         }
         if url.trim().is_empty() {
@@ -242,7 +249,7 @@ impl ThingiverseClient {
             ));
         }
         let vec = bytes.to_vec();
-        let _ = self.cache.write_thumb(thing_id, &vec);
+        let _ = self.cache.write_thumb_url(thing_id, url, &vec);
         Ok(vec)
     }
 
@@ -485,6 +492,8 @@ struct RawSearchEnvelope {
 struct RawCreator {
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    thumbnail: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -543,6 +552,42 @@ struct RawTag {
 }
 
 #[derive(Debug, Deserialize)]
+struct RawImageSize {
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    size: String,
+    #[serde(default)]
+    url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawThingImage {
+    #[serde(default)]
+    sizes: Vec<RawImageSize>,
+}
+
+impl RawThingImage {
+    fn pick_gallery_url(&self) -> Option<String> {
+        let pick = |kind: &str, size: &str| {
+            self.sizes
+                .iter()
+                .find(|s| s.kind == kind && s.size == size && !s.url.trim().is_empty())
+                .map(|s| s.url.trim().to_owned())
+        };
+        pick("display", "large")
+            .or_else(|| pick("display", "medium"))
+            .or_else(|| pick("preview", "featured"))
+            .or_else(|| {
+                self.sizes
+                    .iter()
+                    .find(|s| !s.url.trim().is_empty())
+                    .map(|s| s.url.trim().to_owned())
+            })
+    }
+}
+
+#[derive(Debug, Deserialize)]
 struct RawThingDetail {
     id: u64,
     #[serde(default)]
@@ -557,6 +602,14 @@ struct RawThingDetail {
     like_count: u32,
     #[serde(default)]
     make_count: u32,
+    #[serde(default)]
+    download_count: u32,
+    #[serde(default)]
+    view_count: u32,
+    #[serde(default)]
+    collect_count: u32,
+    #[serde(default)]
+    added: String,
     #[serde(default)]
     file_count: u32,
     #[serde(default)]
@@ -573,7 +626,12 @@ struct RawThingDetail {
 }
 
 impl RawThingDetail {
-    fn into_detail(self, raw_files: Vec<RawThingFile>, cache: &DiskCache) -> CatalogDetail {
+    fn into_detail(
+        self,
+        raw_files: Vec<RawThingFile>,
+        raw_images: Vec<RawThingImage>,
+        cache: &DiskCache,
+    ) -> CatalogDetail {
         let files: Vec<CatalogFile> = raw_files.into_iter().map(RawThingFile::into_file).collect();
         let printable_count = files.iter().filter(|f| f.is_printable()).count() as u32;
         let file_count = if self.file_count > 0 {
@@ -599,6 +657,37 @@ impl RawThingDetail {
                 }
             })
             .collect();
+
+        let mut gallery_images: Vec<String> = Vec::new();
+        let mut push_unique = |url: String| {
+            let trimmed = url.trim();
+            if trimmed.is_empty() || gallery_images.len() >= 12 {
+                return;
+            }
+            if !gallery_images.iter().any(|existing| existing == trimmed) {
+                gallery_images.push(trimmed.to_owned());
+            }
+        };
+        if !self.preview_image.is_empty() {
+            push_unique(self.preview_image.clone());
+        }
+        for img in raw_images {
+            if let Some(url) = img.pick_gallery_url() {
+                push_unique(url);
+            }
+        }
+        drop(push_unique);
+        if gallery_images.is_empty() && !self.thumbnail.trim().is_empty() {
+            gallery_images.push(self.thumbnail.trim().to_owned());
+        }
+
+        let creator_avatar = self
+            .creator
+            .as_ref()
+            .and_then(|c| c.thumbnail.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
 
         let tags: Vec<String> = self.tags.into_iter().map(|t| t.name).collect();
         CatalogDetail {
@@ -627,6 +716,12 @@ impl RawThingDetail {
             preview_image: self.preview_image,
             public_url: self.public_url,
             files,
+            gallery_images,
+            download_count: self.download_count,
+            view_count: self.view_count,
+            collect_count: self.collect_count,
+            added_at: self.added,
+            creator_avatar,
         }
     }
 }

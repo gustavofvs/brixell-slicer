@@ -508,6 +508,12 @@ mod tests {
             preview_image: String::new(),
             public_url: String::new(),
             files: Vec::new(),
+            gallery_images: Vec::new(),
+            download_count: 0,
+            view_count: 0,
+            collect_count: 0,
+            added_at: String::new(),
+            creator_avatar: None,
         }
     }
 

@@ -268,4 +268,113 @@ mod tests {
         assert!(!p2.has_more);
         assert!(p2.items.is_empty());
     }
+
+    #[tokio::test]
+    async fn thing_detail_collects_gallery_stats_and_caches_per_url() {
+        let base = start_mock_server(|req_line| {
+            let json_header = vec![("Content-Type", "application/json".to_owned())];
+            if req_line.contains("/things/42/files") {
+                let body = serde_json::json!([
+                    { "id": 7, "name": "benchy.stl", "size": 2048, "download_url": "" }
+                ])
+                .to_string()
+                .into_bytes();
+                return (200, json_header, body);
+            }
+            if req_line.contains("/things/42/images") {
+                let body = serde_json::json!([
+                    {
+                        "sizes": [
+                            { "type": "display", "size": "large", "url": "https://cdn.example/img1-large.jpg" },
+                            { "type": "display", "size": "medium", "url": "https://cdn.example/img1-med.jpg" }
+                        ]
+                    },
+                    {
+                        "sizes": [
+                            { "type": "preview", "size": "featured", "url": "https://cdn.example/img2-featured.jpg" }
+                        ]
+                    }
+                ])
+                .to_string()
+                .into_bytes();
+                return (200, json_header, body);
+            }
+            if req_line.contains("/things/42 ") {
+                let body = serde_json::json!({
+                    "id": 42,
+                    "name": "Benchy",
+                    "preview_image": "https://cdn.example/img1-large.jpg",
+                    "thumbnail": "https://cdn.example/thumb.jpg",
+                    "public_url": "https://www.thingiverse.com/thing:42",
+                    "like_count": 120,
+                    "make_count": 18,
+                    "download_count": 900,
+                    "view_count": 4500,
+                    "collect_count": 320,
+                    "added": "2025-11-02T10:00:00+00:00",
+                    "license": "cc-by",
+                    "creator": { "name": "maker42", "thumbnail": "https://cdn.example/avatar.jpg" },
+                    "description": "Classic test boat"
+                })
+                .to_string()
+                .into_bytes();
+                return (200, json_header, body);
+            }
+            if req_line.contains("/img-a.jpg") {
+                return (200, vec![], b"AAA".to_vec());
+            }
+            if req_line.contains("/img-b.jpg") {
+                return (200, vec![], b"BBBB".to_vec());
+            }
+            (404, vec![], Vec::new())
+        })
+        .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Arc::new(DiskCache::with_default_limits(dir.path().to_path_buf()).unwrap());
+        let client =
+            ThingiverseClient::with_base_url(&base, SecretToken::new("tok"), Arc::clone(&cache))
+                .unwrap();
+
+        let detail = client.thing_detail(42).await.unwrap();
+        assert_eq!(
+            detail.gallery_images,
+            vec![
+                "https://cdn.example/img1-large.jpg",
+                "https://cdn.example/img2-featured.jpg",
+            ]
+        );
+        assert_eq!(detail.download_count, 900);
+        assert_eq!(detail.view_count, 4500);
+        assert_eq!(detail.collect_count, 320);
+        assert_eq!(detail.added_at, "2025-11-02T10:00:00+00:00");
+        assert_eq!(
+            detail.creator_avatar.as_deref(),
+            Some("https://cdn.example/avatar.jpg")
+        );
+
+        let a = client
+            .fetch_thumbnail(42, &format!("{base}/img-a.jpg"))
+            .await
+            .unwrap();
+        let b = client
+            .fetch_thumbnail(42, &format!("{base}/img-b.jpg"))
+            .await
+            .unwrap();
+        assert_eq!(a, b"AAA");
+        assert_eq!(b, b"BBBB");
+
+        // Clearing ephemeral cache keeps all per-URL thumbnails for pinned models.
+        let mut pinned = HashSet::new();
+        pinned.insert(42);
+        cache.clear_ephemeral(&pinned).unwrap();
+        assert_eq!(
+            cache.read_thumb_url(42, &format!("{base}/img-a.jpg")),
+            Some(b"AAA".to_vec())
+        );
+        assert_eq!(
+            cache.read_thumb_url(42, &format!("{base}/img-b.jpg")),
+            Some(b"BBBB".to_vec())
+        );
+    }
 }

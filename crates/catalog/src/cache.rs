@@ -87,6 +87,12 @@ impl DiskCache {
         self.thumbs_dir().join(format!("{thing_id}.bin"))
     }
 
+    pub fn thumb_url_path(&self, thing_id: u64, url: &str) -> PathBuf {
+        let hash = hex_sha256(url.as_bytes());
+        self.thumbs_dir()
+            .join(format!("{thing_id}-{}.bin", &hash[..12]))
+    }
+
     pub fn read_thumb(&self, thing_id: u64) -> Option<Vec<u8>> {
         let path = self.thumb_path(thing_id);
         let bytes = fs::read(&path).ok()?;
@@ -97,9 +103,31 @@ impl DiskCache {
         Some(bytes)
     }
 
+    pub fn read_thumb_url(&self, thing_id: u64, url: &str) -> Option<Vec<u8>> {
+        let path = self.thumb_url_path(thing_id, url);
+        let bytes = fs::read(&path).ok()?;
+        if bytes.is_empty() {
+            return None;
+        }
+        Some(bytes)
+    }
+
     pub fn write_thumb(&self, thing_id: u64, bytes: &[u8]) -> Result<PathBuf, CatalogError> {
         self.ensure_dirs()?;
         let path = self.thumb_path(thing_id);
+        write_atomic(&path, bytes)?;
+        self.evict_thumbs_if_needed()?;
+        Ok(path)
+    }
+
+    pub fn write_thumb_url(
+        &self,
+        thing_id: u64,
+        url: &str,
+        bytes: &[u8],
+    ) -> Result<PathBuf, CatalogError> {
+        self.ensure_dirs()?;
+        let path = self.thumb_url_path(thing_id, url);
         write_atomic(&path, bytes)?;
         self.evict_thumbs_if_needed()?;
         Ok(path)
@@ -166,6 +194,7 @@ impl DiskCache {
                 let keep = path
                     .file_stem()
                     .and_then(|s| s.to_str())
+                    .and_then(|s| s.split('-').next())
                     .and_then(|s| s.parse::<u64>().ok())
                     .is_some_and(|id| pinned_thing_ids.contains(&id));
                 if !keep {

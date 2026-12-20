@@ -179,7 +179,14 @@ pub async fn catalog_thumbnail(
     thing_id: u64,
     url: String,
 ) -> Result<Response, AppError> {
-    if let Some(bytes) = state.cache.read_thumb(thing_id) {
+    if !url.trim().is_empty()
+        && let Some(bytes) = state.cache.read_thumb_url(thing_id, &url)
+    {
+        return Ok(Response::new(bytes));
+    }
+    if url.trim().is_empty()
+        && let Some(bytes) = state.cache.read_thumb(thing_id)
+    {
         return Ok(Response::new(bytes));
     }
     let client = state.client()?;

@@ -126,6 +126,18 @@ pub struct CatalogDetail {
     pub preview_image: String,
     pub public_url: String,
     pub files: Vec<CatalogFile>,
+    #[serde(default)]
+    pub gallery_images: Vec<String>,
+    #[serde(default)]
+    pub download_count: u32,
+    #[serde(default)]
+    pub view_count: u32,
+    #[serde(default)]
+    pub collect_count: u32,
+    #[serde(default)]
+    pub added_at: String,
+    #[serde(default)]
+    pub creator_avatar: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
