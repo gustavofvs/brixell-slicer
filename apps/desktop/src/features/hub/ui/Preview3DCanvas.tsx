@@ -3,6 +3,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { BufferAttribute, BufferGeometry, Euler, Vector3 } from "three";
 import { useTheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
 import type { MeshData } from "../../slicer/api";
 import type { MeshReport } from "../../slicer/types";
 import { readSceneTheme } from "../../slicer/viewport/sceneTheme";
@@ -15,6 +16,7 @@ interface Preview3DCanvasProps {
   bedSize: [number, number];
   maxHeight: number;
   overflows: boolean;
+  className?: string;
 }
 
 function CameraFramer({ maxDim }: { maxDim: number }) {
@@ -87,6 +89,7 @@ export function Preview3DCanvas({
   bedSize,
   maxHeight,
   overflows,
+  className,
 }: Preview3DCanvasProps) {
   const { resolved } = useTheme();
   const theme = useMemo(() => readSceneTheme(resolved), [resolved]);
@@ -100,7 +103,7 @@ export function Preview3DCanvas({
   const camDist = maxDim * 1.9;
 
   return (
-    <div className="stage relative h-52 w-full overflow-hidden rounded-xl border border-border">
+    <div className={cn("stage relative h-52 w-full overflow-hidden rounded-xl border border-border", className)}>
       <Canvas
         frameloop="demand"
         dpr={[1, 1.5]}

@@ -152,9 +152,16 @@ describe("HubScreen", () => {
     expect(screen.getByText(t.hub.batch.selected(1))).toBeInTheDocument();
 
     await user.click(screen.getByRole("heading", { name: "Suporte articulado Kobra" }));
-    await waitFor(() => expect(screen.getByText("braco.stl")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+    expect(screen.getByText("braco.stl")).toBeInTheDocument();
+    expect(screen.getByText("Imprimir sem suporte")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "support_free" })).toBeInTheDocument();
+    expect(screen.getByText(t.hub.detail.licenseTitle)).toBeInTheDocument();
     expect(screen.getByText(t.hub.detail.settingsTitle)).toBeInTheDocument();
     expect(screen.getByText(/0\.16 mm/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: t.appSettings.close }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("reprints from local print journal offline without token", async () => {

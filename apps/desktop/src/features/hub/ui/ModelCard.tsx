@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { hubApi } from "../api";
 import type { CatalogSummary } from "../types";
 
-export function HubThumbnail({ thingId, url, alt }: { thingId: number; url: string; alt: string }) {
+export function HubThumbnail({ thingId, url, alt, className }: { thingId: number; url: string; alt: string; className?: string }) {
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export function HubThumbnail({ thingId, url, alt }: { thingId: number; url: stri
     );
   }
 
-  return <img src={src} alt={alt} decoding="async" loading="lazy" draggable={false} className="h-full w-full object-cover" />;
+  return <img src={src} alt={alt} decoding="async" loading="lazy" draggable={false} className={cn("h-full w-full object-cover", className)} />;
 }
 
 interface ModelCardProps {

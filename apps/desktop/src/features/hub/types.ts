@@ -46,6 +46,12 @@ export interface CatalogDetail {
   previewImage: string;
   publicUrl: string;
   files: CatalogFile[];
+  galleryImages?: string[];
+  downloadCount?: number;
+  viewCount?: number;
+  collectCount?: number;
+  addedAt?: string;
+  creatorAvatar?: string | null;
 }
 
 export interface SuggestedSetting {

@@ -130,8 +130,8 @@ export function HubScreen() {
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_390px] max-[1020px]:grid-cols-1">
-      <div className="flex min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-sidebar/40 px-6 py-3">
           <Tabs value={tab} onValueChange={(v) => setTab(v as HubTab)}>
             <TabsList>
@@ -159,15 +159,15 @@ export function HubScreen() {
               }}
             >
               <div className="relative w-full max-w-sm">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={term}
                   onChange={(e) => setTerm(e.target.value)}
                   placeholder={t.hub.searchPlaceholder}
-                  className="pl-8"
+                  className="rounded-full pl-9"
                 />
               </div>
-              <Button type="submit" size="sm" disabled={loading || !tokenStatus.configured}>
+              <Button type="submit" size="sm" className="rounded-full px-4" disabled={loading || !tokenStatus.configured}>
                 {loading && <Loader2 className="size-4 animate-spin" />}
                 {t.hub.searchButton}
               </Button>
@@ -180,6 +180,7 @@ export function HubScreen() {
             <Button
               size="xs"
               variant={filters.hasMakes ? "default" : "outline"}
+              className="rounded-full"
               onClick={() => setFilters({ hasMakes: !filters.hasMakes })}
             >
               <Hammer className="size-3.5" />
@@ -188,6 +189,7 @@ export function HubScreen() {
             <Button
               size="xs"
               variant={filters.commercialOnly ? "default" : "outline"}
+              className="rounded-full"
               onClick={() => setFilters({ commercialOnly: !filters.commercialOnly, personalOnly: false })}
             >
               <ShieldCheck className="size-3.5" />
@@ -196,6 +198,7 @@ export function HubScreen() {
             <Button
               size="xs"
               variant={filters.noSupportsOnly ? "default" : "outline"}
+              className="rounded-full"
               onClick={() => setFilters({ noSupportsOnly: !filters.noSupportsOnly })}
             >
               <Sparkles className="size-3.5" />
@@ -203,7 +206,7 @@ export function HubScreen() {
             </Button>
 
             <Select value={filters.partCount} onValueChange={(v) => setFilters({ partCount: v as PartCountFilter })}>
-              <SelectTrigger className="h-7 w-36 text-xs">
+              <SelectTrigger className="h-7 w-36 rounded-full text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -214,7 +217,7 @@ export function HubScreen() {
             </Select>
 
             <Select value={filters.sort} onValueChange={(v) => setFilters({ sort: v as SortOrder })}>
-              <SelectTrigger className="h-7 w-36 text-xs">
+              <SelectTrigger className="h-7 w-36 rounded-full text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
