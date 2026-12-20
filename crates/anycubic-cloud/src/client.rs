@@ -1,7 +1,8 @@
 //! HTTP calls to the Anycubic Cloud.
 
 use crate::model::{
-    self, CloudJob, CloudPrinter, CloudUser, JobControl, PrinterDetail, SlotMapping,
+    self, CameraSession, CloudJob, CloudPrinter, CloudUser, FanChannel, JobControl, MoveAxis,
+    MoveDirection, PrintOptions, PrinterDetail, SlotMapping,
 };
 use crate::sign::{WebKeys, signature};
 use crate::{CloudError, Problem};
@@ -127,6 +128,11 @@ impl CloudClient {
         }
     }
 
+    async fn send_order(&self, body: Value) -> Result<Value, CloudError> {
+        self.call(Method::POST, "/work/operation/sendOrder", &[], Some(body))
+            .await
+    }
+
     /// Checks the token and says whose account it is.
     pub async fn user(&self) -> Result<CloudUser, CloudError> {
         let data = self
@@ -146,7 +152,7 @@ impl CloudClient {
         Ok(model::parse_printers(&data))
     }
 
-    /// Printer with its ACE boxes and slots.
+    /// Printer with its ACE boxes, slots, temperatures, device info and features.
     pub async fn printer_detail(&self, printer_id: i64) -> Result<PrinterDetail, CloudError> {
         let data = self
             .call(
@@ -158,9 +164,32 @@ impl CloudClient {
             .await?;
         let printer = model::parse_printer(&data)
             .ok_or_else(|| CloudError::Parse("printer without id".into()))?;
+        let device = model::parse_device_info(&data);
+        let mut ace = model::parse_ace(&data);
+        // `/v2/printer/info` returns only the first ACE on multi-ACE printers (e.g. Kobra 4);
+        // `/work/printer/getPrinters` carries all connected units.
+        if device.ace_firmware.len() > 1
+            && ace.len() == 1
+            && let Ok(list) = self
+                .call(Method::GET, "/work/printer/getPrinters", &[], None)
+                .await
+            && let Some(row) = list.as_array().and_then(|arr| {
+                arr.iter()
+                    .find(|r| model::int(&r["id"]) == Some(printer_id))
+            })
+        {
+            let full = model::parse_ace(row);
+            if full.len() > ace.len() {
+                ace = full;
+            }
+        }
+        model::apply_ace_names(&mut ace, &device.ace_firmware);
         Ok(PrinterDetail {
-            ace: model::parse_ace(&data),
             printer,
+            ace,
+            temperatures: model::parse_temperatures(&data),
+            device,
+            features: model::parse_features(&data),
         })
     }
 
@@ -254,23 +283,23 @@ impl CloudClient {
         file_name: &str,
         mapping: &[SlotMapping],
         delete_after: bool,
+        options: PrintOptions,
     ) -> Result<String, CloudError> {
-        let body = model::start_order(printer_id, file_id, file_name, mapping, delete_after);
+        let body = model::start_order(
+            printer_id,
+            file_id,
+            file_name,
+            mapping,
+            delete_after,
+            options,
+        );
         // The cloud reads an uploaded file for some seconds and refuses the order
         // meanwhile ("No slicer found" or "No file found"): keep asking.
         for attempt in 0..self.read_attempts {
             if attempt > 0 {
                 tokio::time::sleep(self.read_poll).await;
             }
-            match self
-                .call(
-                    Method::POST,
-                    "/work/operation/sendOrder",
-                    &[],
-                    Some(body.clone()),
-                )
-                .await
-            {
+            match self.send_order(body.clone()).await {
                 Ok(data) => return Ok(data["msgid"].as_str().unwrap_or_default().to_owned()),
                 Err(CloudError::Refused(m)) if file_not_read_yet(&m) => {}
                 Err(e) => return Err(e),
@@ -287,6 +316,7 @@ impl CloudClient {
         bytes: Vec<u8>,
         filaments: usize,
         mapping: &[SlotMapping],
+        options: PrintOptions,
     ) -> Result<String, CloudError> {
         let detail = self.printer_detail(printer_id).await?;
         if !detail.printer.online {
@@ -298,11 +328,11 @@ impl CloudClient {
         model::check_mapping(&detail, filaments, mapping)?;
         let bytes = crate::prepare::prepare_gcode(bytes, mapping);
         let file_id = self.upload_gcode(file_name, bytes, true).await?;
-        self.start_print(printer_id, file_id, file_name, mapping, true)
+        self.start_print(printer_id, file_id, file_name, mapping, true, options)
             .await
     }
 
-    /// Most recent job of this printer, if any.
+    /// Most recent job of this printer, enriched with `/v2/project/info` when available.
     pub async fn current_job(&self, printer_id: i64) -> Result<Option<CloudJob>, CloudError> {
         let data = self
             .call(
@@ -316,12 +346,28 @@ impl CloudClient {
                 None,
             )
             .await?;
-        Ok(data
+        let Some(mut job) = data
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(model::parse_job)
-            .find(|j| j.printer_id == printer_id || j.printer_id == 0))
+            .find(|j| j.printer_id == printer_id || j.printer_id == 0)
+        else {
+            return Ok(None);
+        };
+        // Best-effort detail lookup for target temps, live fan and speed modes.
+        if let Ok(detail) = self
+            .call(
+                Method::GET,
+                "/v2/project/info",
+                &[("id", job.project_id.to_string())],
+                None,
+            )
+            .await
+        {
+            model::parse_job_detail(&mut job, &detail);
+        }
+        Ok(Some(job))
     }
 
     pub async fn control(
@@ -330,14 +376,129 @@ impl CloudClient {
         project_id: i64,
         control: JobControl,
     ) -> Result<(), CloudError> {
-        self.call(
-            Method::POST,
-            "/work/operation/sendOrder",
-            &[],
-            Some(model::control_order(printer_id, project_id, control)),
-        )
+        self.send_order(model::control_order(printer_id, project_id, control))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn set_temperature(
+        &self,
+        printer_id: i64,
+        nozzle: Option<i32>,
+        bed: Option<i32>,
+    ) -> Result<(), CloudError> {
+        let Some(body) = model::temperature_order(printer_id, nozzle, bed) else {
+            return Ok(());
+        };
+        self.send_order(body).await.map(|_| ())
+    }
+
+    pub async fn set_fan(
+        &self,
+        printer_id: i64,
+        speed_pct: u8,
+        channel: FanChannel,
+    ) -> Result<(), CloudError> {
+        self.send_order(model::fan_order(printer_id, speed_pct, channel))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn set_speed_mode(
+        &self,
+        printer_id: i64,
+        project_id: i64,
+        mode: i32,
+    ) -> Result<(), CloudError> {
+        self.send_order(model::speed_mode_order(printer_id, project_id, mode))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn move_axis(
+        &self,
+        printer_id: i64,
+        axis: MoveAxis,
+        direction: MoveDirection,
+        distance_mm: u32,
+    ) -> Result<(), CloudError> {
+        self.send_order(model::move_axis_order(
+            printer_id,
+            axis,
+            direction,
+            distance_mm,
+        ))
         .await
         .map(|_| ())
+    }
+
+    pub async fn disengage_motors(&self, printer_id: i64) -> Result<(), CloudError> {
+        self.send_order(model::disengage_motors_order(printer_id))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn set_drying(
+        &self,
+        printer_id: i64,
+        box_id: i64,
+        active: bool,
+        target_temp: u32,
+        duration_minutes: u32,
+    ) -> Result<(), CloudError> {
+        self.send_order(model::drying_order(
+            printer_id,
+            box_id,
+            active,
+            target_temp,
+            duration_minutes,
+        ))
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn set_ace_slot(
+        &self,
+        printer_id: i64,
+        box_id: i64,
+        slot_index: u32,
+        material: &str,
+        color: [u8; 3],
+    ) -> Result<(), CloudError> {
+        self.send_order(model::ace_slot_order(
+            printer_id, box_id, slot_index, material, color,
+        ))
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn set_ace_auto_feed(
+        &self,
+        printer_id: i64,
+        box_id: i64,
+        enabled: bool,
+    ) -> Result<(), CloudError> {
+        self.send_order(model::ace_auto_feed_order(printer_id, box_id, enabled))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn set_light(
+        &self,
+        printer_id: i64,
+        project_id: Option<i64>,
+        on: bool,
+    ) -> Result<(), CloudError> {
+        self.send_order(model::light_order(printer_id, project_id, on))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn open_camera(&self, printer_id: i64) -> Result<CameraSession, CloudError> {
+        let data = self
+            .send_order(model::camera_open_order(printer_id))
+            .await?;
+        model::parse_camera_session(&data)
     }
 }
 

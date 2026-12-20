@@ -10,8 +10,8 @@
 use crate::commands::AppState;
 use crate::workspace::AppError;
 use brixell_anycubic_cloud::{
-    CloudClient, CloudError, CloudJob, CloudPrinter, CloudUser, JobControl, LOGIN_URL,
-    PrinterDetail, SlotMapping,
+    CameraSession, CloudClient, CloudError, CloudJob, CloudPrinter, CloudUser, FanChannel,
+    JobControl, LOGIN_URL, MoveAxis, MoveDirection, PrintOptions, PrinterDetail, SlotMapping,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -226,6 +226,9 @@ pub struct SendPrintArgs {
     pub pauses: Vec<f64>,
     /// Printer profile, for its pause command.
     pub machine: Option<String>,
+    /// Optional Anycubic pre-print checks.
+    #[serde(default)]
+    pub options: PrintOptions,
 }
 
 /// File name safe for the printer screen: no folders, ends in `.gcode`.
@@ -265,7 +268,14 @@ pub async fn cloud_send_print(
     let name = printer_file_name(&args.file_name);
     state.check(
         client
-            .send_print(args.printer_id, &name, bytes, args.filaments, &args.mapping)
+            .send_print(
+                args.printer_id,
+                &name,
+                bytes,
+                args.filaments,
+                &args.mapping,
+                args.options,
+            )
             .await,
     )
 }
@@ -288,6 +298,129 @@ pub async fn cloud_control(
 ) -> Result<(), AppError> {
     let client = state.client()?;
     state.check(client.control(printer_id, project_id, control).await)
+}
+
+#[tauri::command]
+pub async fn cloud_set_temperature(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    nozzle: Option<i32>,
+    bed: Option<i32>,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.set_temperature(printer_id, nozzle, bed).await)
+}
+
+#[tauri::command]
+pub async fn cloud_set_fan(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    speed_pct: u8,
+    channel: FanChannel,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.set_fan(printer_id, speed_pct, channel).await)
+}
+
+#[tauri::command]
+pub async fn cloud_set_speed_mode(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    project_id: i64,
+    mode: i32,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.set_speed_mode(printer_id, project_id, mode).await)
+}
+
+#[tauri::command]
+pub async fn cloud_move_axis(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    axis: MoveAxis,
+    direction: MoveDirection,
+    distance_mm: u32,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(
+        client
+            .move_axis(printer_id, axis, direction, distance_mm)
+            .await,
+    )
+}
+
+#[tauri::command]
+pub async fn cloud_disengage_motors(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.disengage_motors(printer_id).await)
+}
+
+#[tauri::command]
+pub async fn cloud_set_drying(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    box_id: i64,
+    active: bool,
+    target_temp: u32,
+    duration_minutes: u32,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(
+        client
+            .set_drying(printer_id, box_id, active, target_temp, duration_minutes)
+            .await,
+    )
+}
+
+#[tauri::command]
+pub async fn cloud_set_ace_slot(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    box_id: i64,
+    slot_index: u32,
+    material: String,
+    color: [u8; 3],
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(
+        client
+            .set_ace_slot(printer_id, box_id, slot_index, &material, color)
+            .await,
+    )
+}
+
+#[tauri::command]
+pub async fn cloud_set_ace_auto_feed(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    box_id: i64,
+    enabled: bool,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.set_ace_auto_feed(printer_id, box_id, enabled).await)
+}
+
+#[tauri::command]
+pub async fn cloud_set_light(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    project_id: Option<i64>,
+    on: bool,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.set_light(printer_id, project_id, on).await)
+}
+
+#[tauri::command]
+pub async fn cloud_open_camera(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+) -> Result<CameraSession, AppError> {
+    let client = state.client()?;
+    state.check(client.open_camera(printer_id).await)
 }
 
 #[cfg(test)]
