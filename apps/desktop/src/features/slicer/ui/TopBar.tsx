@@ -65,11 +65,11 @@ export function TopBar() {
           Brixell
         </span>
         <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
-          <TabsList variant="line" aria-label={t.nav.home} className="h-12 gap-5 border-b-0">
+          <TabsList variant="pill" aria-label={t.nav.home}>
             {TABS.map(({ view, Icon }) => {
               const disabled = view === "preview" && !sliced;
               const trigger = (
-                <TabsTrigger key={view} value={view} disabled={disabled} className="px-0.5">
+                <TabsTrigger key={view} value={view} disabled={disabled}>
                   <Icon />
                   {t.nav[view]}
                 </TabsTrigger>
