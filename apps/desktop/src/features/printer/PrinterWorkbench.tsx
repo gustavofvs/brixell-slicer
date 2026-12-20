@@ -1,4 +1,5 @@
 import {
+  ChevronRight,
   Cpu,
   Disc3,
   Flame,
@@ -9,9 +10,9 @@ import {
   RefreshCw,
   Repeat,
   ScanLine,
+  Search,
   SlidersHorizontal,
   Sparkles,
-  Thermometer,
   UserRound,
 } from "lucide-react";
 import { Tabs as TabsPrimitive } from "radix-ui";
@@ -76,6 +77,12 @@ type SideTab = WorkbenchSideTab;
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 10_000;
 
+const normalizeText = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+
 const NAV_GROUPS: { groupKey: keyof typeof t.printer.workbench.groups; items: { id: SideTab; Icon: typeof LayoutGrid }[] }[] = [
   {
     groupKey: "monitor",
@@ -118,6 +125,7 @@ export function PrinterWorkbench() {
   const [lightBrightness, setLightBrightness] = useState(100);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useWorkbenchTab();
+  const [navQuery, setNavQuery] = useState("");
   const [bedCheck, setBedCheck] = useState<BedCheckResult | null>(null);
   const [scanSignal, setScanSignal] = useState(0);
   const [openSignal, setOpenSignal] = useState(0);
@@ -609,19 +617,34 @@ export function PrinterWorkbench() {
     return spoolFillLevel(entry.remainingGrams, entry.capacityGrams).status !== "ok";
   }).length;
 
+  const normalizedQuery = normalizeText(navQuery.trim());
+  const visibleGroups = normalizedQuery
+    ? NAV_GROUPS.map((group) => {
+        const groupMatch = normalizeText(t.printer.workbench.groups[group.groupKey]).includes(normalizedQuery);
+        return {
+          ...group,
+          items: groupMatch
+            ? group.items
+            : group.items.filter(({ id }) => normalizeText(t.printer.workbench.tabs[id]).includes(normalizedQuery)),
+        };
+      }).filter((g) => g.items.length > 0)
+    : NAV_GROUPS;
+
+  const printerName = shownDetail?.printer.name ?? printers?.find((p) => p.id === printerId)?.name ?? printers?.[0]?.name ?? t.printer.workbench.title;
+
   return (
     <TabsPrimitive.Root
       orientation="vertical"
       value={activeTab}
       onValueChange={(v) => setActiveTab(v as SideTab)}
-      className="grid h-full min-h-0 grid-cols-[236px_minmax(0,1fr)] max-[860px]:grid-cols-1"
+      className="grid h-full min-h-0 grid-cols-[252px_minmax(0,1fr)] max-[860px]:grid-cols-1"
     >
-      {/* Left vertical side tabs rail (matching AppSettingsDialog aesthetic) */}
+      {/* Left vertical side tabs rail (OpenBot settings sidebar style) */}
       <nav
         aria-label={t.printer.workbench.title}
-        className="flex min-h-0 flex-col gap-5 border-r border-border bg-sidebar/60 p-3.5 max-[860px]:border-r-0 max-[860px]:border-b"
+        className="flex min-h-0 flex-col gap-3 border-r border-border bg-sidebar/75 p-3 max-[860px]:border-r-0 max-[860px]:border-b"
       >
-        <div className="flex flex-col gap-2.5 px-1">
+        <div className="flex flex-col gap-2.5">
           {printers && printers.length > 1 ? (
             <Select value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
               <SelectTrigger size="sm" aria-label={t.printer.workbench.title} className={cn("w-full font-semibold", pillSelectTrigger)}>
@@ -636,48 +659,37 @@ export function PrinterWorkbench() {
               </SelectContent>
             </Select>
           ) : (
-            <h1 className="truncate text-base font-semibold tracking-tight">
-              {shownDetail?.printer.name ?? printers?.[0]?.name ?? t.printer.workbench.title}
-            </h1>
+            <h1 className="truncate px-2 text-base font-semibold tracking-tight">{printerName}</h1>
           )}
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {shownDetail && (
-              <span
-                className={cn(
-                  "rounded-full border px-2.5 py-0.5 text-2xs font-medium",
-                  !online
-                    ? "border-border text-muted-foreground"
-                    : busy
-                      ? "border-amber-500/45 text-amber-700 dark:text-amber-300"
-                      : "border-emerald-500/45 text-emerald-700 dark:text-emerald-300",
-                )}
-              >
-                {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.online}
-              </span>
-            )}
-            {shownDetail && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-2xs text-muted-foreground font-num">
-                <Thermometer className="size-2.5 text-orange-500" />
-                {shownDetail.temperatures.nozzle ?? "—"}° / {shownDetail.temperatures.bed ?? "—"}°
-              </span>
-            )}
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={navQuery}
+              onChange={(e) => setNavQuery(e.target.value)}
+              placeholder={t.printer.workbench.searchPlaceholder}
+              aria-label={t.printer.workbench.searchPlaceholder}
+              className="h-8.5 w-full rounded-full border border-border bg-muted/45 pr-3 pl-8 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-border-strong focus:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
+            />
           </div>
         </div>
 
-        <TabsPrimitive.List className="flex flex-col gap-4 max-[860px]:flex-row max-[860px]:overflow-x-auto">
-          {NAV_GROUPS.map(({ groupKey, items }) => (
-            <div key={groupKey} className="flex flex-col gap-1 max-[860px]:flex-row">
-              <span className="px-2.5 pb-0.5 text-2xs font-medium text-muted-foreground max-[860px]:hidden">
-                {t.printer.workbench.groups[groupKey]}
-              </span>
+        <TabsPrimitive.List className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto max-[860px]:flex-row max-[860px]:overflow-x-auto">
+          {visibleGroups.map(({ groupKey, items }, groupIndex) => (
+            <div key={groupKey} className="flex flex-col gap-0.5 max-[860px]:flex-row">
+              {groupIndex > 0 && (
+                <span className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-muted-foreground max-[860px]:hidden">
+                  {t.printer.workbench.groups[groupKey]}
+                </span>
+              )}
               {items.map(({ id, Icon }) => (
                 <TabsPrimitive.Trigger
                   key={id}
                   value={id}
-                  className="flex h-8.5 items-center justify-between gap-2 rounded-full border border-transparent px-3 text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:border-border-strong data-[state=active]:bg-transparent data-[state=active]:text-foreground max-[860px]:shrink-0"
+                  className="flex h-9 w-full items-center justify-between gap-2.5 rounded-xl px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent/55 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:bg-accent data-[state=active]:font-medium data-[state=active]:text-foreground max-[860px]:w-auto max-[860px]:shrink-0"
                 >
-                  <span className="flex items-center gap-2 truncate">
+                  <span className="flex items-center gap-2.5 truncate">
                     <Icon className="size-4 shrink-0" />
                     <span className="truncate">{t.printer.workbench.tabs[id]}</span>
                   </span>
@@ -691,7 +703,47 @@ export function PrinterWorkbench() {
               ))}
             </div>
           ))}
+          {visibleGroups.length === 0 && (
+            <p className="px-2.5 py-2 text-xs text-muted-foreground">{t.launcher.empty}</p>
+          )}
         </TabsPrimitive.List>
+
+        <div className="mt-auto border-t border-border pt-2.5 max-[860px]:hidden">
+          <button
+            type="button"
+            onClick={() => setActiveTab("device")}
+            className="flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors outline-none hover:bg-accent/55 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "size-5 shrink-0 rounded-md",
+                !online
+                  ? "bg-muted-foreground/35"
+                  : busy
+                    ? "bg-amber-500"
+                    : "bg-emerald-500",
+              )}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-medium text-foreground">{printerName}</span>
+              <span className="block truncate text-2xs text-muted-foreground">
+                {shownDetail ? (
+                  <>
+                    {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.online}
+                    {" · "}
+                    <span className="font-num">
+                      {shownDetail.temperatures.nozzle ?? "—"}° / {shownDetail.temperatures.bed ?? "—"}°
+                    </span>
+                  </>
+                ) : (
+                  t.printer.workbench.tabs.device
+                )}
+              </span>
+            </span>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+        </div>
       </nav>
 
       {/* Main right stage */}

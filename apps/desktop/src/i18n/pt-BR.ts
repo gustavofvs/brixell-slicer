@@ -1052,6 +1052,7 @@ export const ptBR = {
       `Atenção: o slot ${slot} tem cerca de ${remaining} registrados, mas esta placa precisa de ${needed}.`,
     workbench: {
       title: "Painel da impressora",
+      searchPlaceholder: "Pesquisar no painel…",
       desktopOnly: "O painel ao vivo da impressora funciona apenas no app instalado.",
       signedOutTitle: "Conecte sua conta Anycubic",
       signedOutBody: "Acompanhe temperatura, progresso, câmera, carretéis do ACE e controle sua Kobra em tempo real pela nuvem da Anycubic.",

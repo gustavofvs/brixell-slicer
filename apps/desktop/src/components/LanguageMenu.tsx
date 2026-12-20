@@ -18,7 +18,7 @@ export function LanguageMenu() {
           <button
             type="button"
             aria-label={t.language.title}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-transparent text-muted-foreground transition-colors outline-none hover:border-border-strong hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:border-border-strong data-[state=open]:bg-muted/70 data-[state=open]:text-foreground"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-border-strong/75 bg-transparent text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-muted/70 data-[state=open]:text-foreground"
           >
             <Globe className="size-4" />
           </button>
