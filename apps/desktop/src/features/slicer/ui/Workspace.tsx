@@ -2,6 +2,7 @@ import type { ColorBy } from "../colorModes";
 import { Box, Boxes, BoxSelect, Eraser, FileWarning, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
@@ -138,9 +139,17 @@ export function Workspace() {
             <span className="selectable mt-1 block font-mono text-xs opacity-70">{setupError.detail}</span>
           </CenterNote>
         ) : !setup ? (
-          <CenterNote>{t.plate.loading}</CenterNote>
+          <div className="flex h-full items-center justify-center p-8">
+            <BrixellLogoLoader size={64} label={t.plate.loading} />
+          </div>
         ) : (
-          <Suspense fallback={<CenterNote>{t.plate.loading}</CenterNote>}>
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center p-8">
+                <BrixellLogoLoader size={64} label={t.plate.loading} />
+              </div>
+            }
+          >
             <Viewport
               theme={resolved}
               bed={setup.machine.bedSize}

@@ -18,6 +18,7 @@ import type { EncryptionMode, IAgoraRTCClient, IAgoraRTCRemoteUser } from "agora
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n/pt-BR";
 import { asAppError } from "../../slicer/api";
 import { cloudApi } from "../cloudApi";
@@ -394,10 +395,11 @@ export function CameraPanel({
         {state !== "live" && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
             {state === "connecting" ? (
-              <p className="glass flex items-center gap-2 rounded-full px-4 py-2 text-sm text-foreground" role="status">
-                <Loader2 className="size-4 animate-spin text-primary" />
-                {scanning ? t.printer.workbench.camera.waitingFrame : t.printer.workbench.camera.connecting}
-              </p>
+              <InlineLoader
+                size="sm"
+                label={scanning ? t.printer.workbench.camera.waitingFrame : t.printer.workbench.camera.connecting}
+                className="glass rounded-full px-4 py-2 text-sm"
+              />
             ) : (
               <>
                 <span className="flex size-12 items-center justify-center rounded-2xl bg-white/8 text-neutral-300">

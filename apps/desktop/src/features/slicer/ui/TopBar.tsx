@@ -1,4 +1,4 @@
-import { Download, Layers2, Loader2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
+import { Download, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -6,6 +6,7 @@ import { BrandMark } from "@/components/brand/BrandMark";
 import { LanguageMenu } from "@/components/LanguageMenu";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
@@ -129,10 +130,7 @@ export function TopBar() {
         <AnimatePresence mode="popLayout" initial={false}>
           {mode === "slicing" && (
             <motion.div key="slicing" {...swap} className="flex items-center gap-2">
-              <span className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                <Loader2 className="size-4 animate-spin text-primary" />
-                {t.slice.slicing}
-              </span>
+              <InlineLoader size="sm" label={t.slice.slicing} />
               <Button variant="outline" size="sm" className="h-9 rounded-full px-3.5" onClick={actions.cancelSlice}>
                 {t.slice.cancel}
               </Button>

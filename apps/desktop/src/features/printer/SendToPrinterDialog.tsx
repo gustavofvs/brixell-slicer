@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n/pt-BR";
 import { asAppError } from "../slicer/api";
 import type { AppError } from "../slicer/types";
@@ -198,12 +199,7 @@ function Body(props: SendToPrinterProps) {
 }
 
 function Busy({ label }: { label: string }) {
-  return (
-    <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-      <Loader2 className="size-4 animate-spin text-primary" />
-      {label}
-    </p>
-  );
+  return <InlineLoader size="md" label={label} />;
 }
 
 function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () => void; onExpired: () => void }) {

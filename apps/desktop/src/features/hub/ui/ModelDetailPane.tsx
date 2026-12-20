@@ -27,10 +27,10 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -97,7 +97,7 @@ export function ModelDetailPane() {
         {detailLoading || !detail ? (
           <div className="relative flex h-full items-center justify-center p-8">
             <DialogTitle className="sr-only">{t.hub.detail.modalTitle}</DialogTitle>
-            <BrixellLogoLoader size={56} label={t.hub.loading} />
+            <InlineLoader vertical size="lg" label={t.hub.loading} />
             <DialogClose
               aria-label={t.appSettings.close}
               className="absolute top-3.5 right-3.5 flex size-9 items-center justify-center rounded-full border border-border-strong/75 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"

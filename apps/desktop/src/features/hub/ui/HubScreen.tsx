@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -314,10 +315,7 @@ export function HubScreen() {
                   {page?.hasMore && (
                     <div ref={sentinelRef} className="mt-5 flex justify-center py-2">
                       {loading ? (
-                        <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-                          <Loader2 className="size-4 animate-spin text-primary" />
-                          {t.hub.loading}
-                        </span>
+                        <InlineLoader size="sm" label={t.hub.loading} />
                       ) : (
                         <Button variant="outline" size="sm" onClick={() => void runSearch(page.page + 1)}>
                           {t.hub.loadMore}

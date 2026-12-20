@@ -6,6 +6,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { t } from "@/i18n/pt-BR";
 import { formatDuration, formatGrams, formatNumber } from "@/lib/format";
@@ -225,7 +226,7 @@ export function HomeScreen() {
                 </Button>
               </>
             ) : (
-              <p className="text-sm text-muted-foreground">{t.plate.loading}</p>
+              <InlineLoader size="sm" label={t.plate.loading} />
             )}
           </section>
 

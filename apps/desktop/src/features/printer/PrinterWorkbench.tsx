@@ -5,7 +5,6 @@ import {
   Flame,
   LayoutGrid,
   Lightbulb,
-  Loader2,
   Move,
   RefreshCw,
   Repeat,
@@ -19,6 +18,7 @@ import { motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -578,12 +578,9 @@ export function PrinterWorkbench() {
 
   if (phase.kind === "checking" || (printers === null && !error)) {
     return (
-      <div className="flex h-full items-center justify-center p-8">
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="size-4 animate-spin text-primary" />
-          {t.printer.loadingPrinters}
-        </p>
-      </div>
+      <motion.div {...tabPanelTransition} className="flex h-full items-center justify-center p-8">
+        <BrixellLogoLoader size={64} label={t.printer.loadingPrinters} />
+      </motion.div>
     );
   }
 
@@ -817,10 +814,9 @@ export function PrinterWorkbench() {
             )}
 
             {!shownDetail && !error && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                <Loader2 className="size-4 animate-spin text-primary" />
-                {t.printer.loadingPrinters}
-              </p>
+              <div className="flex min-h-[45dvh] items-center justify-center">
+                <BrixellLogoLoader size={56} label={t.printer.loadingPrinters} />
+              </div>
             )}
 
             {shownDetail && !online && (

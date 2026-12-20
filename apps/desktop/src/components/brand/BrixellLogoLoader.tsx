@@ -1,5 +1,6 @@
 import { motion, useReducedMotion } from "motion/react";
 import { useId } from "react";
+import { ShimmerText } from "@/components/ui/LoadingIndicator";
 import { BRIXELL_SWEEP } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { MARK_PIECES, MARK_VIEWBOX } from "./markPaths";
@@ -103,7 +104,7 @@ export function BrixellLogoLoader({
         )}
       </svg>
 
-      {label && <span className="text-xs font-medium tracking-wide text-muted-foreground">{label}</span>}
+      {label && <ShimmerText className="text-sm tracking-tight">{label}</ShimmerText>}
     </div>
   );
 }
