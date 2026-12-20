@@ -13,83 +13,116 @@ export interface InteractiveSpool3DProps {
   initialPointer?: { x: number; y: number };
 }
 
-/** Procedural 1.75 mm wound strand groove bump texture. */
-function createStrandBumpTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const strands = 26;
-    const band = canvas.height / strands;
-    for (let y = 0; y < canvas.height; y++) {
-      const local = (y % band) / band;
-      const groove = Math.sin(local * Math.PI);
-      const val = Math.round(70 + Math.pow(groove, 0.72) * 185);
-      ctx.fillStyle = `rgb(${val},${val},${val})`;
-      ctx.fillRect(0, y, canvas.width, 1);
-    }
+const BASE_YAW = -0.78;
+const BASE_PITCH = 0.14;
+
+/** Real 3D helical path representing tightly wound 1.75 mm filament wire. */
+class HelixCoilCurve extends THREE.Curve<THREE.Vector3> {
+  private readonly radius: number;
+  private readonly halfWidth: number;
+  private readonly turns: number;
+  private readonly phase: number;
+
+  constructor(radius: number, halfWidth: number, turns: number, phase = 0) {
+    super();
+    this.radius = radius;
+    this.halfWidth = halfWidth;
+    this.turns = turns;
+    this.phase = phase;
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
+
+  override getPoint(t: number, target = new THREE.Vector3()): THREE.Vector3 {
+    const x = -this.halfWidth + t * this.halfWidth * 2;
+    const angle = t * Math.PI * 2 * this.turns + this.phase;
+    // Tiny natural winding variation so adjacent strands look physically wound.
+    const wobble = Math.sin(angle * 0.37 + this.phase) * 0.0014;
+    const r = this.radius + wobble;
+    return target.set(x, Math.sin(angle) * r, Math.cos(angle) * r);
+  }
 }
 
-/** Procedural matte light-gray micro-perforated flange texture (radial rings). */
-function createPerforatedFlangeTexture(): THREE.CanvasTexture {
+/**
+ * Paired color + alpha maps for the matte light-gray micro-perforated flange.
+ * Using a real alphaMap with alphaTest punches genuine see-through ventilation
+ * holes so the 3D colored filament wires peek right through as you rotate.
+ */
+function createPerforatedFlangeMaps(): { map: THREE.CanvasTexture; alphaMap: THREE.CanvasTexture } {
   const size = 512;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const c = size / 2;
-    ctx.fillStyle = "#d6dade";
-    ctx.fillRect(0, 0, size, size);
+  const c = size / 2;
 
-    // Subtle concentric molded ring relief
-    const innerRing = ctx.createRadialGradient(c, c, size * 0.16, c, c, size * 0.28);
-    innerRing.addColorStop(0, "#cfd4d9");
-    innerRing.addColorStop(1, "#dadfe3");
-    ctx.fillStyle = innerRing;
-    ctx.beginPath();
-    ctx.arc(c, c, size * 0.29, 0, Math.PI * 2);
-    ctx.fill();
+  const colorCanvas = document.createElement("canvas");
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cctx = colorCanvas.getContext("2d");
 
-    // Micro-perforation ventilation dot matrix
-    ctx.fillStyle = "#7c838c";
+  const alphaCanvas = document.createElement("canvas");
+  alphaCanvas.width = size;
+  alphaCanvas.height = size;
+  const actx = alphaCanvas.getContext("2d");
+
+  if (cctx && actx) {
+    cctx.fillStyle = "#d8dce1";
+    cctx.fillRect(0, 0, size, size);
+
+    // Subtle molded inner collar ring
+    const grad = cctx.createRadialGradient(c, c, size * 0.16, c, c, size * 0.28);
+    grad.addColorStop(0, "#cfd4da");
+    grad.addColorStop(1, "#dce0e5");
+    cctx.fillStyle = grad;
+    cctx.beginPath();
+    cctx.arc(c, c, size * 0.28, 0, Math.PI * 2);
+    cctx.fill();
+
+    // Start fully opaque, then punch transparent circles for micro-perforation holes.
+    actx.fillStyle = "#ffffff";
+    actx.fillRect(0, 0, size, size);
+    actx.fillStyle = "#000000";
+
     const step = 15;
     for (let y = step; y < size; y += step) {
       for (let x = step; x < size; x += step) {
-        const dx = x - c;
-        const dy = y - c;
-        const dist = Math.hypot(dx, dy);
-        if (dist > size * 0.275 && dist < size * 0.465) {
-          ctx.beginPath();
-          ctx.arc(x, y, 2.7, 0, Math.PI * 2);
-          ctx.fill();
+        const dist = Math.hypot(x - c, y - c);
+        if (dist > size * 0.275 && dist < size * 0.458) {
+          actx.beginPath();
+          actx.arc(x, y, 3.1, 0, Math.PI * 2);
+          actx.fill();
+          // Subtle inner bevel ring around each dot in color map
+          cctx.strokeStyle = "#bcc2ca";
+          cctx.lineWidth = 1.2;
+          cctx.beginPath();
+          cctx.arc(x, y, 3.6, 0, Math.PI * 2);
+          cctx.stroke();
         }
       }
     }
 
-    // Outer screw/tie-off holes
-    ctx.fillStyle = "#626973";
+    // Outer tie-off / screw holes
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.arc(c + Math.cos(a) * size * 0.478, c + Math.sin(a) * size * 0.478, 5, 0, Math.PI * 2);
-      ctx.fill();
+      const hx = c + Math.cos(a) * size * 0.474;
+      const hy = c + Math.sin(a) * size * 0.474;
+      actx.beginPath();
+      actx.arc(hx, hy, 6.2, 0, Math.PI * 2);
+      actx.fill();
+      cctx.strokeStyle = "#b4bac3";
+      cctx.lineWidth = 1.6;
+      cctx.beginPath();
+      cctx.arc(hx, hy, 6.8, 0, Math.PI * 2);
+      cctx.stroke();
     }
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+
+  const alphaMap = new THREE.CanvasTexture(alphaCanvas);
+  alphaMap.needsUpdate = true;
+
+  return { map, alphaMap };
 }
 
-/** Builds a classic dark-charcoal flange shape with center bore + 6 oval windows. */
+/** Builds a classic matte dark-charcoal flange with center bore + 6 oval windows. */
 function createClassicFlangeGeometry(outerR: number, boreR: number, thickness: number): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
@@ -111,14 +144,12 @@ function createClassicFlangeGeometry(outerR: number, boreR: number, thickness: n
 
     const slot = new THREE.Path();
     const steps = 10;
-    // Inner semicircular cap
     for (let s = 0; s <= steps; s++) {
       const a = Math.PI * 0.5 + (s / steps) * Math.PI;
       const [px, py] = rot(rInner + halfW + Math.cos(a) * halfW, Math.sin(a) * halfW);
       if (s === 0) slot.moveTo(px, py);
       else slot.lineTo(px, py);
     }
-    // Outer semicircular cap
     for (let s = 0; s <= steps; s++) {
       const a = -Math.PI * 0.5 + (s / steps) * Math.PI;
       const [px, py] = rot(rOuter - halfW + Math.cos(a) * halfW, Math.sin(a) * halfW);
@@ -137,47 +168,15 @@ function createClassicFlangeGeometry(outerR: number, boreR: number, thickness: n
     curveSegments: 40,
   });
   geo.center();
-  // Orient flange normal along X axis so spool sits standing upright like product photos.
-  geo.rotateY(Math.PI / 2);
-  return geo;
-}
-
-/** Builds a solid circular ring flange for the light-gray perforated spool. */
-function createRingFlangeGeometry(outerR: number, boreR: number, thickness: number): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
-  const bore = new THREE.Path();
-  bore.absarc(0, 0, boreR, 0, Math.PI * 2, true);
-  shape.holes.push(bore);
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: thickness,
-    bevelEnabled: true,
-    bevelThickness: 0.012,
-    bevelSize: 0.01,
-    bevelSegments: 2,
-    curveSegments: 48,
-  });
-  geo.center();
-
-  // Map planar UVs from [-outerR..outerR] to [0..1] so circular dot pattern aligns cleanly.
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const uv = geo.attributes.uv as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    uv.setXY(i, (x / (outerR * 2)) + 0.5, (y / (outerR * 2)) + 0.5);
-  }
-  uv.needsUpdate = true;
-
   geo.rotateY(Math.PI / 2);
   return geo;
 }
 
 /**
- * Real interactive WebGL 3D filament spool mounted strictly while the user holds
- * Shift and hovers over a spool. Disposed completely on unmount so idle pages
- * spend zero GPU/CPU.
+ * Real interactive WebGL 3D filament spool featuring literal 3D wound helical
+ * filament strands, nested under-layer wraps, concentric side-edge rings, and
+ * a tucked filament tail. Mounted strictly while Shift + hovering so idle
+ * pages spend zero GPU/CPU.
  */
 export default function InteractiveSpool3D({
   color,
@@ -191,35 +190,30 @@ export default function InteractiveSpool3D({
   const [fallback, setFallback] = useState(false);
 
   const colorRef = useRef(color);
-  const targetRef = useRef({
-    yaw: spoolStyle === "classic" ? -0.55 : -0.78,
-    pitch: 0.14,
-  });
+  const targetRef = useRef({ yaw: BASE_YAW, pitch: BASE_PITCH });
   const dragOffsetRef = useRef({ yaw: 0, pitch: 0 });
   const dragStateRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
     active: false,
     lastX: 0,
     lastY: 0,
   });
-  const matRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const strandMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
 
-  // Sync live color updates without tearing down WebGL.
   useEffect(() => {
     colorRef.current = color;
-    if (matRef.current) {
-      matRef.current.color.setRGB(color[0] / 255, color[1] / 255, color[2] / 255);
+    const [r, g, b] = color;
+    for (const m of strandMatsRef.current) {
+      m.color.setRGB(r / 255, g / 255, b / 255);
     }
   }, [color]);
 
-  // Apply initial hover pointer direction smoothly.
   useEffect(() => {
     if (!initialPointer) return;
-    const baseYaw = spoolStyle === "classic" ? -0.55 : -0.78;
     targetRef.current = {
-      yaw: baseYaw + initialPointer.x * Math.PI * 0.65,
-      pitch: 0.12 - initialPointer.y * 0.55,
+      yaw: BASE_YAW + initialPointer.x * Math.PI * 0.65,
+      pitch: BASE_PITCH - initialPointer.y * 0.55,
     };
-  }, [initialPointer, spoolStyle]);
+  }, [initialPointer]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -253,19 +247,20 @@ export default function InteractiveSpool3D({
     camera.position.set(0, 0.08, 3.6);
     camera.lookAt(0, 0, 0);
 
-    // Studio 3-point lighting
-    const ambient = new THREE.AmbientLight(0xffffff, 0.9);
-    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.65);
-    const key = new THREE.DirectionalLight(0xffffff, 1.35);
-    key.position.set(3.2, 4.0, 4.2);
-    const rim = new THREE.DirectionalLight(0xdbeafe, 0.72);
-    rim.position.set(-3.0, -2.0, -2.4);
-    scene.add(ambient, hemi, key, rim);
+    // Studio 3-point lighting tuned to catch specular highlights on every 3D wire strand
+    const ambient = new THREE.AmbientLight(0xffffff, 0.72);
+    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.58);
+    const key = new THREE.DirectionalLight(0xffffff, 1.55);
+    key.position.set(3.2, 4.4, 4.0);
+    const rim = new THREE.DirectionalLight(0xe0f2fe, 0.85);
+    rim.position.set(-3.2, -1.8, -2.5);
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.45);
+    fillLight.position.set(-2.5, 2.2, 3.0);
+    scene.add(ambient, hemi, key, rim, fillLight);
 
     const spoolGroup = new THREE.Group();
-    const baseYaw = spoolStyle === "classic" ? -0.55 : -0.78;
-    spoolGroup.rotation.y = baseYaw + dragOffsetRef.current.yaw;
-    spoolGroup.rotation.x = 0.14 + dragOffsetRef.current.pitch;
+    spoolGroup.rotation.y = BASE_YAW + dragOffsetRef.current.yaw;
+    spoolGroup.rotation.x = BASE_PITCH + dragOffsetRef.current.pitch;
     scene.add(spoolGroup);
 
     const disposables: { dispose: () => void }[] = [];
@@ -273,42 +268,64 @@ export default function InteractiveSpool3D({
     const boreR = 0.34;
     const hubR = 0.38;
     const halfWidth = 0.37;
-    const flangeThick = 0.068;
+    const flangeThick = 0.064;
+    const hubLen = halfWidth * 2 - flangeThick * 0.4;
 
-    // Flanges
-    const flangeGeo =
-      spoolStyle === "classic"
-        ? createClassicFlangeGeometry(outerR, boreR, flangeThick)
-        : createRingFlangeGeometry(outerR, boreR, flangeThick);
-    disposables.push(flangeGeo);
-
-    let flangeMat: THREE.MeshStandardMaterial;
+    // Flanges (unified upright side-front orientation for both styles)
     if (spoolStyle === "classic") {
-      flangeMat = new THREE.MeshStandardMaterial({
+      const flangeGeo = createClassicFlangeGeometry(outerR, boreR, flangeThick);
+      const flangeMat = new THREE.MeshStandardMaterial({
         color: 0x2b2d31,
-        roughness: 0.52,
+        roughness: 0.5,
         metalness: 0.14,
       });
-    } else {
-      const perfTex = createPerforatedFlangeTexture();
-      disposables.push(perfTex);
-      flangeMat = new THREE.MeshStandardMaterial({
-        color: 0xe6e9ed,
-        map: perfTex,
-        roughness: 0.56,
-        metalness: 0.05,
-      });
-    }
-    disposables.push(flangeMat);
+      disposables.push(flangeGeo, flangeMat);
 
-    const leftFlange = new THREE.Mesh(flangeGeo, flangeMat);
-    leftFlange.position.x = -halfWidth;
-    const rightFlange = new THREE.Mesh(flangeGeo, flangeMat);
-    rightFlange.position.x = halfWidth;
-    spoolGroup.add(leftFlange, rightFlange);
+      const leftFlange = new THREE.Mesh(flangeGeo, flangeMat);
+      leftFlange.position.x = -halfWidth;
+      const rightFlange = new THREE.Mesh(flangeGeo, flangeMat);
+      rightFlange.position.x = halfWidth;
+      spoolGroup.add(leftFlange, rightFlange);
+    } else {
+      const { map, alphaMap } = createPerforatedFlangeMaps();
+      const faceMat = new THREE.MeshStandardMaterial({
+        color: 0xedf0f4,
+        map,
+        alphaMap,
+        alphaTest: 0.45,
+        roughness: 0.56,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+      });
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: 0xd8dce1,
+        roughness: 0.55,
+        metalness: 0.05,
+        side: THREE.DoubleSide,
+      });
+      const faceGeo = new THREE.RingGeometry(boreR, outerR, 64);
+      faceGeo.rotateY(Math.PI / 2);
+      const outerRimGeo = new THREE.CylinderGeometry(outerR, outerR, flangeThick, 64, 1, true);
+      outerRimGeo.rotateZ(Math.PI / 2);
+      const innerRimGeo = new THREE.CylinderGeometry(boreR, boreR, flangeThick, 48, 1, true);
+      innerRimGeo.rotateZ(Math.PI / 2);
+      disposables.push(map, alphaMap, faceMat, rimMat, faceGeo, outerRimGeo, innerRimGeo);
+
+      for (const sideX of [-halfWidth, halfWidth]) {
+        const g = new THREE.Group();
+        g.position.x = sideX;
+        const innerFace = new THREE.Mesh(faceGeo, faceMat);
+        innerFace.position.x = -flangeThick / 2;
+        const outerFace = new THREE.Mesh(faceGeo, faceMat);
+        outerFace.position.x = flangeThick / 2;
+        const outerRim = new THREE.Mesh(outerRimGeo, rimMat);
+        const innerRim = new THREE.Mesh(innerRimGeo, rimMat);
+        g.add(innerFace, outerFace, outerRim, innerRim);
+        spoolGroup.add(g);
+      }
+    }
 
     // Hollow central hub cylinder connecting both flanges
-    const hubLen = halfWidth * 2 - flangeThick * 0.4;
     const hubGeo = new THREE.CylinderGeometry(hubR, hubR, hubLen, 40, 1, true);
     hubGeo.rotateZ(Math.PI / 2);
     const hubMat = new THREE.MeshStandardMaterial({
@@ -332,26 +349,75 @@ export default function InteractiveSpool3D({
     disposables.push(boreGeo, boreMat);
     spoolGroup.add(new THREE.Mesh(boreGeo, boreMat));
 
-    // Wound 1.75 mm filament coil scaled continuously by fillRatio
+    // Real literal 3D wound 1.75 mm filament strands
+    const activeMats: THREE.MeshStandardMaterial[] = [];
     if (loaded && fillRatio > 0.005) {
       const clamped = Math.max(0.02, Math.min(1, fillRatio));
-      const rMax = 0.92;
-      const rCoil = hubR + 0.015 + (rMax - hubR - 0.015) * Math.sqrt(clamped);
-      const coilGeo = new THREE.CylinderGeometry(rCoil, rCoil, hubLen - 0.015, 64, 1, false);
-      coilGeo.rotateZ(Math.PI / 2);
-      const strandBump = createStrandBumpTexture();
+      const wireR = 0.0155;
+      const rMax = 0.91;
+      const coilHalfW = halfWidth - flangeThick * 0.52 - wireR * 0.8;
+      const rCoil = hubR + wireR * 1.4 + (rMax - hubR - wireR * 1.4) * Math.sqrt(clamped);
+
       const [r, g, b] = colorRef.current;
-      const coilMat = new THREE.MeshStandardMaterial({
+      const outerMat = new THREE.MeshStandardMaterial({
         color: new THREE.Color(r / 255, g / 255, b / 255),
-        roughness: 0.34,
-        metalness: 0.06,
-        bumpMap: strandBump,
-        bumpScale: 0.026,
+        roughness: 0.28,
+        metalness: 0.05,
       });
-      matRef.current = coilMat;
-      disposables.push(coilGeo, strandBump, coilMat);
-      spoolGroup.add(new THREE.Mesh(coilGeo, coilMat));
+      const deepMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color((r / 255) * 0.72, (g / 255) * 0.72, (b / 255) * 0.72),
+        roughness: 0.44,
+        metalness: 0.04,
+      });
+      activeMats.push(outerMat);
+      disposables.push(outerMat, deepMat);
+
+      // Core backing cylinder slightly inside the wire wraps so zero hollow gaps show through
+      const coreR = Math.max(hubR + 0.005, rCoil - wireR * 2.4);
+      const coreGeo = new THREE.CylinderGeometry(coreR, coreR, coilHalfW * 2, 48, 1, false);
+      coreGeo.rotateZ(Math.PI / 2);
+      disposables.push(coreGeo);
+      spoolGroup.add(new THREE.Mesh(coreGeo, deepMat));
+
+      // Outer real 3D wound helical filament wire (21 tight wraps across the spool)
+      const outerTurns = 21;
+      const outerCurve = new HelixCoilCurve(rCoil - wireR, coilHalfW, outerTurns, 0);
+      const outerHelixGeo = new THREE.TubeGeometry(outerCurve, outerTurns * 20, wireR, 8, false);
+      disposables.push(outerHelixGeo);
+      spoolGroup.add(new THREE.Mesh(outerHelixGeo, outerMat));
+
+      // Nested second wire layer underneath for real depth between strands
+      if (rCoil - hubR > wireR * 3.0) {
+        const innerTurns = 20;
+        const innerCurve = new HelixCoilCurve(rCoil - wireR * 2.55, coilHalfW, innerTurns, Math.PI);
+        const innerHelixGeo = new THREE.TubeGeometry(innerCurve, innerTurns * 16, wireR * 0.96, 6, false);
+        disposables.push(innerHelixGeo);
+        spoolGroup.add(new THREE.Mesh(innerHelixGeo, deepMat));
+      }
+
+      // Concentric side-layer wire rings visible through the flange holes / oval windows
+      const ringStep = wireR * 2.1;
+      for (let rr = hubR + wireR * 1.4; rr <= rCoil - wireR * 2.2; rr += ringStep) {
+        const ringGeo = new THREE.TorusGeometry(rr, wireR * 0.92, 6, 42);
+        ringGeo.rotateY(Math.PI / 2);
+        disposables.push(ringGeo);
+        const leftRing = new THREE.Mesh(ringGeo, outerMat);
+        leftRing.position.x = -coilHalfW + wireR * 0.4;
+        const rightRing = new THREE.Mesh(ringGeo, outerMat);
+        rightRing.position.x = coilHalfW - wireR * 0.4;
+        spoolGroup.add(leftRing, rightRing);
+      }
+
+      // Realistic tucked filament tail rising from the coil into a flange tie-off hole
+      const tailStart = new THREE.Vector3(coilHalfW - wireR * 1.5, rCoil - wireR * 0.6, 0.02);
+      const tailMid = new THREE.Vector3(halfWidth - flangeThick * 0.1, Math.min(outerR - 0.05, rCoil + 0.07), 0.06);
+      const tailEnd = new THREE.Vector3(halfWidth + flangeThick * 0.55, Math.min(outerR - 0.04, 0.95), 0.0);
+      const tailCurve = new THREE.CatmullRomCurve3([tailStart, tailMid, tailEnd]);
+      const tailGeo = new THREE.TubeGeometry(tailCurve, 18, wireR * 0.95, 8, false);
+      disposables.push(tailGeo);
+      spoolGroup.add(new THREE.Mesh(tailGeo, outerMat));
     }
+    strandMatsRef.current = activeMats;
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -390,8 +456,8 @@ export default function InteractiveSpool3D({
       const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
       targetRef.current = {
-        yaw: baseYaw + nx * Math.PI * 0.85,
-        pitch: 0.12 + ny * 0.65,
+        yaw: BASE_YAW + nx * Math.PI * 0.85,
+        pitch: BASE_PITCH + ny * 0.65,
       };
     };
     const onPointerUp = (e: PointerEvent) => {
@@ -410,7 +476,7 @@ export default function InteractiveSpool3D({
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerup", onPointerUp);
       container.removeEventListener("pointercancel", onPointerUp);
-      matRef.current = null;
+      strandMatsRef.current = [];
       for (const item of disposables) item.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

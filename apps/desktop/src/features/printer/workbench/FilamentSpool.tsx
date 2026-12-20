@@ -164,7 +164,11 @@ export function FilamentSpool({
           src={emptySrc}
           alt=""
           draggable={false}
-          className={cn("h-full w-full object-contain", !loaded && "opacity-35 grayscale")}
+          className={cn(
+            "h-full w-full object-contain",
+            activeStyle === "classic" && "-scale-x-100",
+            !loaded && "opacity-35 grayscale",
+          )}
         />
       );
     }
@@ -209,17 +213,20 @@ export function FilamentSpool({
     );
     return (
       <>
-        {assets.coilOverFrame ? (
-          <>
-            {frameLayer}
-            {coilLayer}
-          </>
-        ) : (
-          <>
-            {coilLayer}
-            {frameLayer}
-          </>
-        )}
+        {/* Mirror classic render horizontally so both spool styles face the exact same 3/4 direction */}
+        <div className={cn("relative h-full w-full", activeStyle === "classic" && "-scale-x-100")}>
+          {assets.coilOverFrame ? (
+            <>
+              {frameLayer}
+              {coilLayer}
+            </>
+          ) : (
+            <>
+              {coilLayer}
+              {frameLayer}
+            </>
+          )}
+        </div>
         {feeding && (
           <span
             className="absolute top-1.5 right-1.5 size-2.5 rounded-full border border-white/80 shadow-sm"
@@ -257,7 +264,7 @@ export function FilamentSpool({
       }}
       className={cn(
         "relative shrink-0 select-none transition-transform duration-200 ease-out-soft",
-        show3D ? "z-20 scale-[1.12] cursor-grab active:cursor-grabbing" : loaded && "group-hover:scale-[1.04]",
+        show3D ? "z-20 scale-[1.18] cursor-grab active:cursor-grabbing" : loaded && "group-hover:scale-[1.04]",
         className,
       )}
       style={{
