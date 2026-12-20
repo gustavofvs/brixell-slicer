@@ -1,5 +1,5 @@
 import { Download, Layers2, Loader2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand/BrandMark";
@@ -9,6 +9,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
+import { BRIXELL_EASE } from "@/lib/motion";
 import { isMac, modKeyLabel } from "@/lib/platform";
 import { useAccounts } from "../../accounts/AccountsContext";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
@@ -31,7 +32,7 @@ const swap = {
   initial: { opacity: 0, y: -4 },
   animate: { opacity: 1, y: 0 },
   exit: { opacity: 0, y: 4, transition: { duration: 0.1 } },
-  transition: { duration: 0.16, ease: [0.2, 0.8, 0.2, 1] as const },
+  transition: { duration: 0.18, ease: BRIXELL_EASE },
 };
 
 /** Window title bar: the app draws it so it matches the rest (macOS keeps its traffic lights). */
@@ -70,49 +71,47 @@ export function TopBar() {
       </div>
 
       <div className="inline-flex h-10 items-center gap-0.5 rounded-full border border-border-strong/75 bg-transparent px-1.5">
-        <MotionConfig reducedMotion="user">
-          <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
-            <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0">
-              {TABS.map(({ view, Icon }) => {
-                const disabled = view === "preview" && !sliced;
-                const active = state.view === view;
-                const trigger = (
-                  <TabsTrigger key={view} value={view} disabled={disabled}>
+        <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
+          <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0">
+            {TABS.map(({ view, Icon }) => {
+              const disabled = view === "preview" && !sliced;
+              const active = state.view === view;
+              const trigger = (
+                <TabsTrigger key={view} value={view} disabled={disabled}>
+                  <motion.span
+                    className="inline-flex items-center gap-1.5"
+                    whileTap={disabled ? undefined : { scale: 0.96 }}
+                    transition={{ duration: 0.12 }}
+                  >
                     <motion.span
-                      className="inline-flex items-center gap-1.5"
-                      whileTap={disabled ? undefined : { scale: 0.96 }}
-                      transition={{ duration: 0.12 }}
+                      className={`inline-flex ${active ? "text-primary" : "text-current transition-colors duration-200"}`}
+                      animate={{ scale: active ? 1.07 : 1, y: active ? -0.5 : 0 }}
+                      transition={{ type: "spring", stiffness: 460, damping: 34, mass: 0.5 }}
                     >
-                      <motion.span
-                        className={`inline-flex ${active ? "text-primary" : "text-current transition-colors duration-200"}`}
-                        animate={{ scale: active ? 1.07 : 1, y: active ? -0.5 : 0 }}
-                        transition={{ type: "spring", stiffness: 520, damping: 32, mass: 0.45 }}
-                      >
-                        <Icon active={active} />
-                      </motion.span>
-                      <span>{t.nav[view]}</span>
+                      <Icon active={active} />
                     </motion.span>
-                    {active && (
-                      <motion.span
-                        layoutId="topbar-tab-indicator"
-                        aria-hidden="true"
-                        transition={{ type: "spring", stiffness: 520, damping: 38, mass: 0.5 }}
-                        className="pointer-events-none absolute right-3.5 bottom-0.5 left-3.5 h-[2px] rounded-full bg-primary"
-                      />
-                    )}
-                  </TabsTrigger>
-                );
-                return disabled ? (
-                  <Hint key={view} label={t.nav.sliceFirst}>
-                    <span tabIndex={-1}>{trigger}</span>
-                  </Hint>
-                ) : (
-                  trigger
-                );
-              })}
-            </TabsList>
-          </Tabs>
-        </MotionConfig>
+                    <span>{t.nav[view]}</span>
+                  </motion.span>
+                  {active && (
+                    <motion.span
+                      layoutId="topbar-tab-indicator"
+                      aria-hidden="true"
+                      transition={{ type: "spring", stiffness: 460, damping: 36, mass: 0.55 }}
+                      className="pointer-events-none absolute right-3.5 bottom-0.5 left-3.5 h-[2px] rounded-full bg-primary"
+                    />
+                  )}
+                </TabsTrigger>
+              );
+              return disabled ? (
+                <Hint key={view} label={t.nav.sliceFirst}>
+                  <span tabIndex={-1}>{trigger}</span>
+                </Hint>
+              ) : (
+                trigger
+              );
+            })}
+          </TabsList>
+        </Tabs>
         <PrinterQuickMenu />
       </div>
 

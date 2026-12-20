@@ -1,3 +1,4 @@
+import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { Splash } from "./components/brand/Splash";
 import { PRODUCT } from "./config/product";
@@ -16,18 +17,20 @@ export function App() {
   const done = useCallback(() => setOpening(false), []);
 
   return (
-    <AccountsProvider>
-      <SlicerProvider>
-        <AppShell />
-        {opening ? (
-          <Splash onDone={done} />
-        ) : (
-          <>
-            <UpdatePrompt />
-            <AccountsDialog />
-          </>
-        )}
-      </SlicerProvider>
-    </AccountsProvider>
+    <MotionConfig reducedMotion="user">
+      <AccountsProvider>
+        <SlicerProvider>
+          <AppShell />
+          {opening ? (
+            <Splash onDone={done} />
+          ) : (
+            <>
+              <UpdatePrompt />
+              <AccountsDialog />
+            </>
+          )}
+        </SlicerProvider>
+      </AccountsProvider>
+    </MotionConfig>
   );
 }

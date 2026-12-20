@@ -9,6 +9,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { t } from "@/i18n/pt-BR";
 import { formatDuration, formatGrams, formatNumber } from "@/lib/format";
+import { BRIXELL_EASE } from "@/lib/motion";
 import { modKeyLabel } from "@/lib/platform";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -21,14 +22,15 @@ import { ShapeMenu } from "./ShapeMenu";
 import { useShell } from "./ShellContext";
 
 const rise = {
-  hidden: { opacity: 0, y: 8 },
+  hidden: { opacity: 0, y: 10, scale: 0.988 },
   show: (i: number) => ({
     opacity: 1,
     y: 0,
+    scale: 1,
     transition: {
-      delay: 0.03 * i,
-      duration: 0.24,
-      ease: [0.2, 0.8, 0.2, 1] as const,
+      delay: 0.035 * i,
+      duration: 0.32,
+      ease: BRIXELL_EASE,
     },
   }),
 };

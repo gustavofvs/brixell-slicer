@@ -15,6 +15,7 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -23,6 +24,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
+import { tabPanelTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 import { useAccounts } from "../accounts/AccountsContext";
@@ -829,150 +831,164 @@ export function PrinterWorkbench() {
 
             {shownDetail && (
               <>
-                <TabsPrimitive.Content value="overview" className="flex flex-col gap-4 outline-none">
-                  <CameraPanel
-                    printerId={shownDetail.printer.id}
-                    online={online}
-                    supported={shownDetail.features.camera}
-                    lightOn={lightOn}
-                    onToggleLight={toggleLight}
-                    scanSignal={scanSignal}
-                    openSignal={openSignal}
-                    onBedCheckResult={setBedCheck}
-                    jobBadge={jobBadge}
-                  />
+                <TabsPrimitive.Content value="overview" className="outline-none">
+                  <motion.div {...tabPanelTransition} className="flex flex-col gap-4">
+                    <CameraPanel
+                      printerId={shownDetail.printer.id}
+                      online={online}
+                      supported={shownDetail.features.camera}
+                      lightOn={lightOn}
+                      onToggleLight={toggleLight}
+                      scanSignal={scanSignal}
+                      openSignal={openSignal}
+                      onBedCheckResult={setBedCheck}
+                      jobBadge={jobBadge}
+                    />
 
-                  <CurrentTaskCard
-                    job={shownJob}
-                    online={online}
-                    busy={busy}
-                    onControl={onControl}
-                    onSpeedMode={onSpeedMode}
-                    onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
-                  />
+                    <CurrentTaskCard
+                      job={shownJob}
+                      online={online}
+                      busy={busy}
+                      onControl={onControl}
+                      onSpeedMode={onSpeedMode}
+                      onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
+                    />
 
-                  {allSlots.length > 0 && (
-                    <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-card">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold">{t.printer.workbench.ace.title}</h3>
-                        <Button size="xs" variant="ghost" className={pillBtn()} onClick={() => setActiveTab("ace")}>
-                          {t.printer.workbench.tabs.ace}
-                        </Button>
-                      </div>
-                      <div className="grid grid-cols-4 gap-2.5 max-[680px]:grid-cols-2">
-                        {allSlots.slice(0, 8).map((slot) => {
-                          const tracked = activeSpools[String(slot.index)];
-                          const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
-                          const rem = tracked?.remainingGrams ?? cap;
-                          const lv = spoolFillLevel(rem, cap);
-                          return (
-                            <button
-                              key={slot.index}
-                              type="button"
-                              onClick={() => setActiveTab("ace")}
-                              className="group flex flex-col items-center gap-1 rounded-2xl border border-border bg-transparent px-2 py-2.5 text-center transition-colors hover:border-border-strong hover:bg-muted/40"
-                            >
-                              <FilamentSpool
-                                color={slot.color}
-                                material={slot.material}
-                                loaded={slot.loaded}
-                                remainingGrams={rem}
-                                capacityGrams={cap}
-                                size={64}
-                              />
-                              <span className="text-2xs font-semibold">
-                                {slot.loaded ? slot.material || "PLA" : t.printer.workbench.ace.empty}
-                              </span>
-                              {slot.loaded && (
-                                <span
-                                  className={cn(
-                                    "font-num text-2xs",
-                                    lv.status === "critical" || lv.status === "empty"
-                                      ? "text-destructive"
-                                      : lv.status === "low"
-                                        ? "text-amber-700 dark:text-amber-300"
-                                        : "text-muted-foreground",
-                                  )}
-                                >
-                                  {formatGrams(rem)}
+                    {allSlots.length > 0 && (
+                      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-card">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-sm font-semibold">{t.printer.workbench.ace.title}</h3>
+                          <Button size="xs" variant="ghost" className={pillBtn()} onClick={() => setActiveTab("ace")}>
+                            {t.printer.workbench.tabs.ace}
+                          </Button>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2.5 max-[680px]:grid-cols-2">
+                          {allSlots.slice(0, 8).map((slot) => {
+                            const tracked = activeSpools[String(slot.index)];
+                            const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
+                            const rem = tracked?.remainingGrams ?? cap;
+                            const lv = spoolFillLevel(rem, cap);
+                            return (
+                              <button
+                                key={slot.index}
+                                type="button"
+                                onClick={() => setActiveTab("ace")}
+                                className="group flex flex-col items-center gap-1 rounded-2xl border border-border bg-transparent px-2 py-2.5 text-center transition-colors hover:border-border-strong hover:bg-muted/40"
+                              >
+                                <FilamentSpool
+                                  color={slot.color}
+                                  material={slot.material}
+                                  loaded={slot.loaded}
+                                  remainingGrams={rem}
+                                  capacityGrams={cap}
+                                  size={64}
+                                />
+                                <span className="text-2xs font-semibold">
+                                  {slot.loaded ? slot.material || "PLA" : t.printer.workbench.ace.empty}
                                 </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  )}
+                                {slot.loaded && (
+                                  <span
+                                    className={cn(
+                                      "font-num text-2xs",
+                                      lv.status === "critical" || lv.status === "empty"
+                                        ? "text-destructive"
+                                        : lv.status === "low"
+                                          ? "text-amber-700 dark:text-amber-300"
+                                          : "text-muted-foreground",
+                                    )}
+                                  >
+                                    {formatGrams(rem)}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+                  </motion.div>
                 </TabsPrimitive.Content>
 
                 <TabsPrimitive.Content value="ace" className="outline-none">
-                  <AcePanel
-                    boxes={shownDetail.ace}
-                    spools={activeSpools}
-                    online={online}
-                    printing={shownJob?.state === "printing"}
-                    onUpdateSpoolWeight={onUpdateSpoolWeight}
-                    onSetSlot={onSetSlot}
-                    onSetAutoFeed={onSetAutoFeed}
-                    onSetDrying={onSetDrying}
-                    onRefreshAce={onRefreshAce}
-                    onFeedSlot={onFeedSlot}
-                    onRetract={onRetractAce}
-                  />
+                  <motion.div {...tabPanelTransition}>
+                    <AcePanel
+                      boxes={shownDetail.ace}
+                      spools={activeSpools}
+                      online={online}
+                      printing={shownJob?.state === "printing"}
+                      onUpdateSpoolWeight={onUpdateSpoolWeight}
+                      onSetSlot={onSetSlot}
+                      onSetAutoFeed={onSetAutoFeed}
+                      onSetDrying={onSetDrying}
+                      onRefreshAce={onRefreshAce}
+                      onFeedSlot={onFeedSlot}
+                      onRetract={onRetractAce}
+                    />
+                  </motion.div>
                 </TabsPrimitive.Content>
 
                 <TabsPrimitive.Content value="brix" className="outline-none">
-                  <BrixCopilot
-                    context={{ detail: shownDetail, job: shownJob, bedCheck, lightOn, spools: activeSpools }}
-                    busy={busy}
-                    onAction={handleBrixAction}
-                  />
+                  <motion.div {...tabPanelTransition}>
+                    <BrixCopilot
+                      context={{ detail: shownDetail, job: shownJob, bedCheck, lightOn, spools: activeSpools }}
+                      busy={busy}
+                      onAction={handleBrixAction}
+                    />
+                  </motion.div>
                 </TabsPrimitive.Content>
 
                 <TabsPrimitive.Content value="thermal" className="outline-none">
-                  <ThermalFanCard
-                    temperatures={shownDetail.temperatures}
-                    jobTargetNozzle={shownJob?.targetNozzleTemp ?? null}
-                    jobTargetBed={shownJob?.targetBedTemp ?? null}
-                    jobFanSpeed={shownJob?.fanSpeed ?? null}
-                    online={online}
-                    onSetTemperature={onSetTemperature}
-                    onSetFan={onSetFan}
-                  />
+                  <motion.div {...tabPanelTransition}>
+                    <ThermalFanCard
+                      temperatures={shownDetail.temperatures}
+                      jobTargetNozzle={shownJob?.targetNozzleTemp ?? null}
+                      jobTargetBed={shownJob?.targetBedTemp ?? null}
+                      jobFanSpeed={shownJob?.fanSpeed ?? null}
+                      online={online}
+                      onSetTemperature={onSetTemperature}
+                      onSetFan={onSetFan}
+                    />
+                  </motion.div>
                 </TabsPrimitive.Content>
 
                 <TabsPrimitive.Content value="axis" className="outline-none">
-                  <AxisControlCard
-                    online={online}
-                    busy={busy}
-                    onMove={onMove}
-                    onHomeAll={onHomeAll}
-                    onDisengage={onDisengage}
-                  />
+                  <motion.div {...tabPanelTransition}>
+                    <AxisControlCard
+                      online={online}
+                      busy={busy}
+                      onMove={onMove}
+                      onHomeAll={onHomeAll}
+                      onDisengage={onDisengage}
+                    />
+                  </motion.div>
                 </TabsPrimitive.Content>
 
                 <TabsPrimitive.Content value="settings" className="outline-none">
-                  <PrinterSettingsCard
-                    detail={shownDetail}
-                    online={online}
-                    lightOn={lightOn}
-                    lightChannel={lightChannel}
-                    lightBrightness={lightBrightness}
-                    onSetLight={sendLight}
-                    onChangeLightChannel={setLightChannel}
-                    onChangeLightBrightness={setLightBrightness}
-                    onSetAiSettings={onSetAiSettings}
-                    onSetAutoFeed={onSetAutoFeed}
-                    onRefreshAce={onRefreshAce}
-                    onRetractAce={onRetractAce}
-                    onRenamePrinter={onRenamePrinter}
-                    onUpdatePrinterFirmware={onUpdatePrinterFirmware}
-                    onUpdateAceFirmware={onUpdateAceFirmware}
-                  />
+                  <motion.div {...tabPanelTransition}>
+                    <PrinterSettingsCard
+                      detail={shownDetail}
+                      online={online}
+                      lightOn={lightOn}
+                      lightChannel={lightChannel}
+                      lightBrightness={lightBrightness}
+                      onSetLight={sendLight}
+                      onChangeLightChannel={setLightChannel}
+                      onChangeLightBrightness={setLightBrightness}
+                      onSetAiSettings={onSetAiSettings}
+                      onSetAutoFeed={onSetAutoFeed}
+                      onRefreshAce={onRefreshAce}
+                      onRetractAce={onRetractAce}
+                      onRenamePrinter={onRenamePrinter}
+                      onUpdatePrinterFirmware={onUpdatePrinterFirmware}
+                      onUpdateAceFirmware={onUpdateAceFirmware}
+                    />
+                  </motion.div>
                 </TabsPrimitive.Content>
 
                 <TabsPrimitive.Content value="device" className="outline-none">
-                  <DeviceInfoCard printer={shownDetail.printer} device={shownDetail.device} />
+                  <motion.div {...tabPanelTransition}>
+                    <DeviceInfoCard printer={shownDetail.printer} device={shownDetail.device} />
+                  </motion.div>
                 </TabsPrimitive.Content>
               </>
             )}

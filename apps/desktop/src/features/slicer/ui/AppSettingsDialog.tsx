@@ -1,4 +1,5 @@
 import { Calculator, Compass, Info, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
+import { motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -7,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { t } from "@/i18n/pt-BR";
+import { tabPanelTransition } from "@/lib/motion";
 import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme, type ThemePreference } from "@/lib/theme";
@@ -65,23 +67,33 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
           <ScrollArea className="h-full">
             <div className="px-7 pt-5 pb-8">
               <TabsPrimitive.Content value="appearance" className="outline-none">
-                <Appearance />
+                <motion.div {...tabPanelTransition}>
+                  <Appearance />
+                </motion.div>
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="accounts" className="outline-none">
-                <PageTitle title={t.accounts.title} hint={t.accounts.subtitle} />
-                <AccountsList />
-                <p className="mt-3 text-xs text-muted-foreground">{t.accounts.privacy}</p>
+                <motion.div {...tabPanelTransition}>
+                  <PageTitle title={t.accounts.title} hint={t.accounts.subtitle} />
+                  <AccountsList />
+                  <p className="mt-3 text-xs text-muted-foreground">{t.accounts.privacy}</p>
+                </motion.div>
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="costs" className="outline-none">
-                <CostSection />
+                <motion.div {...tabPanelTransition}>
+                  <CostSection />
+                </motion.div>
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="hub" className="outline-none">
-                <HubSection />
+                <motion.div {...tabPanelTransition}>
+                  <HubSection />
+                </motion.div>
               </TabsPrimitive.Content>
-              <TabsPrimitive.Content value="about" className="flex flex-col gap-4 outline-none">
-                <PageTitle title={t.appSettings.sections.about} />
-                <AboutCard />
-                <UpdatesCard />
+              <TabsPrimitive.Content value="about" className="outline-none">
+                <motion.div {...tabPanelTransition} className="flex flex-col gap-4">
+                  <PageTitle title={t.appSettings.sections.about} />
+                  <AboutCard />
+                  <UpdatesCard />
+                </motion.div>
               </TabsPrimitive.Content>
             </div>
           </ScrollArea>

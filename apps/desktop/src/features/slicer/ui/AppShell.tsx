@@ -12,6 +12,7 @@ import { ConfirmHost, confirm } from "@/components/ui/confirm";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
+import { screenTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
@@ -219,10 +220,7 @@ export function AppShell() {
               <AnimatePresence initial={false}>
                 <motion.div
                   key={state.view === "home" ? "home" : state.view === "hub" ? "hub" : state.view === "printer" ? "printer" : "workspace"}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
-                  transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
+                  {...screenTransition}
                   className="absolute inset-0"
                 >
                   {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : state.view === "printer" ? <PrinterWorkbench /> : <Workspace />}
