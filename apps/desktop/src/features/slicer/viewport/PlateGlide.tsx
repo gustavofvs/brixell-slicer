@@ -10,8 +10,8 @@ interface Props {
   open: number;
 }
 
-const DURATION = 620;
-const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const DURATION = 340;
+const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
 
 /**
  * Makes opening another plate a slide instead of a cut. The open plate always
@@ -38,8 +38,10 @@ export function PlateGlide({ bed, count, open }: Props) {
       camera.position.sub(running.left);
       controls.target.sub(running.left);
     }
-    const [x, y] = plateOffsets(count + 1, open, bed)[before.open]!;
-    const shift = new Vector3(x, y, 0);
+    // Measure where the target plate sat in the previous layout (covers "+ New plate" too).
+    const targetInPrev = plateOffsets(before.count + 1, before.open, bed)[open];
+    const [sx, sy] = targetInPrev ? [-targetInPrev[0], -targetInPrev[1]] : plateOffsets(count + 1, open, bed)[before.open]!;
+    const shift = new Vector3(sx, sy, 0);
     camera.position.add(shift);
     controls.target.add(shift);
     controls.update();
@@ -54,7 +56,7 @@ export function PlateGlide({ bed, count, open }: Props) {
     if (g.start === null) g.start = now;
     const t = Math.min(1, (now - g.start) / DURATION);
     // The part of the shift still to undo; move both by what changed since the last frame.
-    const left = g.from.clone().multiplyScalar(1 - easeInOut(t));
+    const left = g.from.clone().multiplyScalar(1 - easeOutQuart(t));
     const step = new Vector3().subVectors(left, g.left);
     camera.position.add(step);
     controls.target.add(step);

@@ -42,6 +42,7 @@ import type { MeshData } from "../../slicer/api";
 import { checkFit, footprint, orientMatrix, scaleToFit } from "../../slicer/geometry";
 import { effectiveValues } from "../../slicer/state";
 import { useSlicer } from "../../slicer/SlicerContext";
+import { bedModelFor } from "../../slicer/viewport/bedModels";
 import { hubApi } from "../api";
 import { isPrintableCatalogFile, useHub } from "../HubContext";
 import type { CatalogEstimate, CatalogFile, PrintabilityReport, PrintOutcome } from "../types";
@@ -436,6 +437,8 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                     bedSize={activeMachine.bedSize}
                     maxHeight={activeMachine.maxHeight}
                     overflows={previewFit?.overflows ?? false}
+                    bedModel={bedModelFor(activeMachine.name)}
+                    plateText={activeMachine.model}
                     className="h-full rounded-none border-0"
                   />
                 ) : (

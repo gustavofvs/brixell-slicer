@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import type { BedModel } from "./bedModels";
-import { BufferAttribute, BufferGeometry, CanvasTexture, ExtrudeGeometry, Shape, SRGBColorSpace } from "three";
+import { type BufferGeometry, CanvasTexture, ExtrudeGeometry, Shape, SRGBColorSpace } from "three";
 import type { SceneTheme } from "./sceneTheme";
 
 interface Props {
@@ -234,11 +234,11 @@ function OriginAxes({ length = 24 }: { length?: number }) {
   );
 }
 
-export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showVolume = true, dim = false, model = null, plateText, scene }: Props) {
+export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = true, dim = false, model = null, plateText, scene }: Props) {
   const texture = useMemo(() => plateTexture(w, d, model ? "" : plateText, scene.plate), [w, d, model, plateText, scene.plate]);
-  const name = useMemo(() => labelTexture(plateName, dim ? scene.muted : scene.accent), [plateName, dim, scene.accent, scene.muted]);
+  const name = useMemo(() => (plateName ? labelTexture(plateName, dim ? scene.muted : scene.accent) : null), [plateName, dim, scene.accent, scene.muted]);
   const number = useMemo(
-    () => labelTexture(String(plateNumber).padStart(2, "0"), dim ? scene.muted : scene.accent, 800),
+    () => (plateNumber > 0 ? labelTexture(String(plateNumber).padStart(2, "0"), dim ? scene.muted : scene.accent, 800) : null),
     [plateNumber, dim, scene.accent, scene.muted],
   );
 
@@ -272,25 +272,6 @@ export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showV
     g.translate(0, 0, -10);
     return g;
   }, [w, d]);
-
-  const volume = useMemo(() => {
-    const h = maxHeight;
-    const c = [
-      [0, 0],
-      [w, 0],
-      [w, d],
-      [0, d],
-    ];
-    const pts: number[] = [];
-    for (let i = 0; i < 4; i++) {
-      const [x1, y1] = c[i]!;
-      const [x2, y2] = c[(i + 1) % 4]!;
-      pts.push(x1!, y1!, h, x2!, y2!, h, x1!, y1!, 0, x1!, y1!, h);
-    }
-    const g = new BufferGeometry();
-    g.setAttribute("position", new BufferAttribute(new Float32Array(pts), 3));
-    return g;
-  }, [w, d, maxHeight]);
 
   const labelH = 10;
   return (
@@ -332,11 +313,6 @@ export function Bed({ size: [w, d], maxHeight, plateName, plateNumber = 1, showV
         </mesh>
       )}
       {showVolume && <OriginAxes />}
-      {showVolume && (
-        <lineSegments geometry={volume}>
-          <lineBasicMaterial color={scene.volume} transparent opacity={0.3} />
-        </lineSegments>
-      )}
     </group>
   );
 }

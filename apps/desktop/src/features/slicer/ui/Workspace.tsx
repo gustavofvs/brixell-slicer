@@ -230,8 +230,6 @@ export function Workspace() {
             )}
           </AnimatePresence>
 
-          <AnimatePresence>{state.view === "prepare" && setup && state.objects.length === 0 && <EmptyPlate />}</AnimatePresence>
-
           {previewing && preview.loading && <CenterNote>{t.preview.loading}</CenterNote>}
           {previewing && result && preview.layers && preview.layers.length > 0 && (
             <PreviewOverlay
@@ -289,23 +287,6 @@ function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {
         </Hint>
       ))}
     </div>
-  );
-}
-
-function EmptyPlate() {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, transition: { duration: 0.12 } }}
-      transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-      className="absolute inset-x-0 top-[22%] flex justify-center"
-    >
-      <div className="glass flex flex-col items-center gap-1 rounded-2xl px-6 py-4 text-center">
-        <p className="font-semibold">{t.plate.empty}</p>
-        <p className="text-sm text-muted-foreground">{t.plate.emptyHint}</p>
-      </div>
-    </motion.div>
   );
 }
 

@@ -1,11 +1,14 @@
-import { OrbitControls } from "@react-three/drei";
+import { Environment, Lightformer, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
-import { BufferAttribute, BufferGeometry, Euler, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Euler, NeutralToneMapping, Vector3 } from "three";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import type { MeshData } from "../../slicer/api";
+import { footprint, orientMatrix } from "../../slicer/geometry";
 import type { MeshReport } from "../../slicer/types";
+import { Bed } from "../../slicer/viewport/Bed";
+import type { BedModel } from "../../slicer/viewport/bedModels";
 import { readSceneTheme } from "../../slicer/viewport/sceneTheme";
 
 interface Preview3DCanvasProps {
@@ -16,22 +19,24 @@ interface Preview3DCanvasProps {
   bedSize: [number, number];
   maxHeight: number;
   overflows: boolean;
+  bedModel?: BedModel | null;
+  plateText?: string;
   className?: string;
 }
 
-function CameraFramer({ maxDim }: { maxDim: number }) {
+function CameraFramer({ target, camDist }: { target: [number, number, number]; camDist: number }) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   const invalidate = useThree((s) => s.invalidate);
-  const camDist = maxDim * 1.9;
+  const [tx, ty, tz] = target;
 
   useEffect(() => {
-    camera.position.set(camDist, -camDist * 0.9, camDist * 0.8);
+    camera.position.set(tx + camDist * 0.72, ty - camDist * 0.88, tz + camDist * 0.62);
     camera.up.set(0, 0, 1);
-    camera.lookAt(0, 0, 0);
+    camera.lookAt(tx, ty, tz);
     camera.updateProjectionMatrix();
     invalidate();
-  }, [camera, camDist, invalidate]);
+  }, [camera, tx, ty, tz, camDist, invalidate]);
 
   useEffect(() => () => gl.renderLists.dispose(), [gl]);
 
@@ -43,20 +48,24 @@ function PreviewMesh({
   report,
   scale = 1,
   rotationDeg = [0, 0, 0],
+  position,
   color,
 }: {
   mesh: MeshData;
   report: MeshReport;
   scale?: number;
   rotationDeg?: [number, number, number];
+  position: [number, number, number];
   color: string;
 }) {
   const geometry = useMemo(() => {
     const geo = new BufferGeometry();
     geo.setAttribute("position", new BufferAttribute(mesh.positions, 3));
     geo.setIndex(new BufferAttribute(mesh.indices, 1));
-    geo.computeVertexNormals();
-    return geo;
+    const flat = geo.toNonIndexed();
+    geo.dispose();
+    flat.computeVertexNormals();
+    return flat;
   }, [mesh]);
 
   useEffect(() => () => geometry.dispose(), [geometry]);
@@ -73,14 +82,15 @@ function PreviewMesh({
   );
 
   return (
-    <group rotation={euler} scale={[scale, scale, scale]}>
-      <mesh geometry={geometry} position={[-center.x, -center.y, -center.z]}>
-        <meshStandardMaterial color={color} roughness={0.48} metalness={0.08} />
+    <group position={position} rotation={euler} scale={[scale, scale, scale]}>
+      <mesh geometry={geometry} position={[-center.x, -center.y, -center.z]} castShadow receiveShadow>
+        <meshStandardMaterial color={color} roughness={0.55} metalness={0.05} envMapIntensity={0.55} />
       </mesh>
     </group>
   );
 }
 
+/** 3D preview rendered on the slicer's own PEI build plate with studio lighting. */
 export function Preview3DCanvas({
   mesh,
   report,
@@ -89,46 +99,75 @@ export function Preview3DCanvas({
   bedSize,
   maxHeight,
   overflows,
+  bedModel = null,
+  plateText = "",
   className,
 }: Preview3DCanvasProps) {
   const { resolved } = useTheme();
   const theme = useMemo(() => readSceneTheme(resolved), [resolved]);
+  const [w, d] = bedSize;
 
-  const maxDim = Math.max(
-    (report.bounds.max.x - report.bounds.min.x) * scale,
-    (report.bounds.max.y - report.bounds.min.y) * scale,
-    (report.bounds.max.z - report.bounds.min.z) * scale,
-    40,
-  );
-  const camDist = maxDim * 1.9;
+  const fp = useMemo(() => {
+    const placement = { x: w / 2, y: d / 2, rotation: rotationDeg, scale };
+    return footprint(mesh.positions, orientMatrix(report, placement));
+  }, [mesh.positions, report, w, d, rotationDeg, scale]);
+
+  const maxDim = Math.max(fp.maxX - fp.minX, fp.maxY - fp.minY, fp.height, 40);
+  const camDist = Math.min(Math.max(maxDim * 2.25, Math.min(w, d) * 0.72), Math.max(w, d) * 1.55);
+  const target: [number, number, number] = [w / 2, d / 2, fp.height * 0.45];
 
   return (
     <div className={cn("stage relative h-52 w-full overflow-hidden rounded-xl border border-border", className)}>
       <Canvas
         frameloop="demand"
         dpr={[1, 1.5]}
-        gl={{ antialias: true, powerPreference: "low-power", preserveDrawingBuffer: false }}
-        camera={{ position: [camDist, -camDist * 0.9, camDist * 0.8], fov: 38, up: [0, 0, 1], near: 0.5, far: 10000 }}
+        shadows="percentage"
+        gl={{ alpha: true, antialias: true, powerPreference: "low-power", preserveDrawingBuffer: false }}
+        camera={{
+          position: [target[0] + camDist * 0.72, target[1] - camDist * 0.88, target[2] + camDist * 0.62],
+          fov: 38,
+          up: [0, 0, 1],
+          near: 0.5,
+          far: 6000,
+        }}
+        onCreated={({ gl }) => {
+          gl.toneMapping = NeutralToneMapping;
+        }}
       >
-        <CameraFramer maxDim={maxDim} />
-        <ambientLight intensity={0.7} />
-        <hemisphereLight args={[theme.hemiSky, theme.hemiGround, 0.7]} position={[0, 0, 200]} />
-        <directionalLight position={[120, -90, 200]} intensity={1.0} />
+        <CameraFramer target={target} camDist={camDist} />
+        <hemisphereLight args={[theme.hemiSky, theme.hemiGround, 0.9]} />
+        <Environment resolution={128} environmentIntensity={0.75}>
+          <Lightformer form="rect" intensity={2.4} color="#ffffff" position={[0, 0, 6]} scale={[10, 10, 1]} />
+          <Lightformer form="rect" intensity={1.2} color="#ffffff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
+          <Lightformer form="rect" intensity={1} color="#ffffff" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
+          <Lightformer form="ring" intensity={0.8} color="#ffffff" position={[0, -6, 3]} rotation-x={Math.PI / 2} scale={3} />
+        </Environment>
+        <directionalLight
+          position={[w * 0.35, -d * 0.25, 480]}
+          intensity={1.75}
+          castShadow
+          shadow-mapSize={[1024, 1024]}
+          shadow-camera-left={-w * 0.65}
+          shadow-camera-right={w * 0.65}
+          shadow-camera-top={d * 0.65}
+          shadow-camera-bottom={-d * 0.65}
+          shadow-camera-near={100}
+          shadow-camera-far={1200}
+          shadow-normalBias={0.6}
+          shadow-radius={5}
+          target-position={[w / 2, d / 2, 0]}
+        />
+        <directionalLight position={[-w, d * 1.4, 240]} intensity={0.48} />
+        <Bed size={bedSize} maxHeight={maxHeight} plateName="" plateNumber={0} showVolume={false} model={bedModel} plateText={plateText} scene={theme} />
         <PreviewMesh
           mesh={mesh}
           report={report}
           scale={scale}
           rotationDeg={rotationDeg}
+          position={[w / 2, d / 2, fp.lift]}
           color={overflows ? theme.danger : theme.accent}
         />
-        {overflows && (
-          <mesh position={[0, 0, 0]}>
-            <boxGeometry args={[bedSize[0], bedSize[1], maxHeight]} />
-            <meshBasicMaterial color={theme.danger} wireframe transparent opacity={0.35} />
-          </mesh>
-        )}
-        <gridHelper args={[Math.max(bedSize[0], bedSize[1]), 12, theme.volume, theme.border]} rotation={[Math.PI / 2, 0, 0]} />
-        <OrbitControls makeDefault enablePan={false} target={[0, 0, 0]} />
+        <OrbitControls makeDefault enablePan={false} maxPolarAngle={Math.PI * 0.49} target={target} />
       </Canvas>
     </div>
   );
