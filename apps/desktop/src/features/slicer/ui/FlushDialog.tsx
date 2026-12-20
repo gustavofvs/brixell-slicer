@@ -12,7 +12,7 @@ import { useSlicer } from "../SlicerContext";
 export function FlushDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex w-[min(640px,94vw)] flex-col gap-4">{open && <Body onClose={onClose} />}</DialogContent>
+      <DialogContent className="flex w-[min(640px,94vw)] flex-col gap-5 overflow-y-auto p-6">{open && <Body onClose={onClose} />}</DialogContent>
     </Dialog>
   );
 }
@@ -49,12 +49,12 @@ function Body({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      <div>
+      <div className="pr-8">
         <DialogTitle>{f.title}</DialogTitle>
         <DialogDescription className="mt-1">{f.description}</DialogDescription>
       </div>
-      <div className="overflow-x-auto">
-        <table className="mx-auto border-separate border-spacing-1 text-xs">
+      <div className="overflow-x-auto rounded-2xl border border-border bg-card/40 p-4">
+        <table className="mx-auto border-separate border-spacing-1.5 text-xs">
           <thead>
             <tr>
               <th className="px-1 text-left font-medium text-muted-foreground">{f.fromTo}</th>
@@ -82,7 +82,7 @@ function Body({ onClose }: { onClose: () => void }) {
                         max={MAX_FLUSH}
                         step={10}
                         aria-label={f.cell(i + 1, j + 1)}
-                        className="h-8 w-16 px-1.5 text-center tabular-nums"
+                        className="font-num h-8 w-16 rounded-full px-1.5 text-center"
                         value={v}
                         onChange={(e) => setCell(i, j, e.target.value)}
                       />
@@ -102,23 +102,25 @@ function Body({ onClose }: { onClose: () => void }) {
             min={0}
             max={3}
             step={0.1}
-            className="h-8 w-20 tabular-nums"
+            className="font-num h-8 w-20 rounded-full text-center"
             value={multiplier}
             onChange={(e) => setMultiplier(Number(e.target.value))}
           />
         </label>
-        <Button variant="outline" size="sm" onClick={() => setAuto(true)} disabled={auto}>
+        <Button variant="outline" size="sm" className="rounded-full" onClick={() => setAuto(true)} disabled={auto}>
           <Sparkles />
           {f.auto}
         </Button>
         <span className="text-xs text-muted-foreground">{auto ? f.autoOn : f.manual}</span>
       </div>
-      <p className="text-xs text-muted-foreground">{f.hint}</p>
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
+      <p className="text-xs leading-relaxed text-muted-foreground">{f.hint}</p>
+      <div className="flex justify-end gap-2 border-t border-border pt-4">
+        <Button variant="ghost" className="rounded-full" onClick={onClose}>
           {t.flush.cancel}
         </Button>
-        <Button onClick={save}>{t.flush.save}</Button>
+        <Button className="rounded-full px-5" onClick={save}>
+          {t.flush.save}
+        </Button>
       </div>
     </>
   );

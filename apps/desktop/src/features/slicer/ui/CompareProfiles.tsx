@@ -48,19 +48,21 @@ export function CompareProfiles({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex h-[min(640px,86vh)] w-[min(820px,94vw)] max-w-none flex-col gap-3">
-        <div className="flex items-center gap-2">
-          <GitCompareArrows className="size-5 text-muted-foreground" />
-          <DialogTitle>{t.profiles.compare}</DialogTitle>
+      <DialogContent className="flex h-[min(640px,86vh)] w-[min(820px,94vw)] max-w-none flex-col gap-4 p-6">
+        <div className="flex flex-col gap-1 pr-8">
+          <div className="flex items-center gap-2">
+            <GitCompareArrows className="size-5 text-muted-foreground" />
+            <DialogTitle>{t.profiles.compare}</DialogTitle>
+          </div>
+          <DialogDescription>{t.profiles.compareHint}</DialogDescription>
         </div>
-        <DialogDescription>{t.profiles.compareHint}</DialogDescription>
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 text-sm">
           <span className="text-muted-foreground">{t.profiles.setting}</span>
           <span className="truncate font-medium" title={first}>
             {first}
           </span>
           <Select value={other} onValueChange={setSecond}>
-            <SelectTrigger aria-label={t.profiles.compareWith}>
+            <SelectTrigger aria-label={t.profiles.compareWith} className="rounded-full">
               <SelectValue placeholder={t.profiles.compareWith} />
             </SelectTrigger>
             <SelectContent className="max-h-72">
@@ -74,7 +76,7 @@ export function CompareProfiles({
             </SelectContent>
           </Select>
         </div>
-        <ScrollArea className="min-h-0 flex-1 rounded-xl border border-border">
+        <ScrollArea className="min-h-0 flex-1 rounded-2xl border border-border">
           {diff === null ? (
             <p className="p-4 text-sm text-muted-foreground">{t.profiles.comparing}</p>
           ) : diff.length === 0 ? (
@@ -84,11 +86,11 @@ export function CompareProfiles({
               <tbody>
                 {diff.map((d) => (
                   <tr key={d.key} className="border-b border-border/60 align-top last:border-0">
-                    <th scope="row" className="w-1/3 px-3 py-1.5 text-left font-medium" title={d.key}>
+                    <th scope="row" className="w-1/3 px-3.5 py-2 text-left font-medium" title={d.key}>
                       {labelOf(d.key)}
                     </th>
-                    <td className="selectable px-3 py-1.5 break-words whitespace-pre-wrap">{d.a ?? "—"}</td>
-                    <td className="selectable px-3 py-1.5 break-words whitespace-pre-wrap">{d.b ?? "—"}</td>
+                    <td className="selectable px-3.5 py-2 break-words whitespace-pre-wrap">{d.a ?? "—"}</td>
+                    <td className="selectable px-3.5 py-2 break-words whitespace-pre-wrap">{d.b ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

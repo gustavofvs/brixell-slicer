@@ -44,7 +44,7 @@ export function DialogContent({
         {showClose && (
           <DialogPrimitive.Close
             aria-label={closeLabel}
-            className="absolute top-3 right-3 flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="absolute top-3.5 right-3.5 flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             <XIcon className="size-4" />
           </DialogPrimitive.Close>

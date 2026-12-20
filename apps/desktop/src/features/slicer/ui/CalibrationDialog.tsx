@@ -39,14 +39,16 @@ export function CalibrationDialog({ open, onClose }: { open: boolean; onClose: (
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex w-[min(560px,94vw)] flex-col gap-4">
-        <div className="flex items-center gap-2">
-          <FlaskConical className="size-5 text-muted-foreground" />
-          <DialogTitle>{c.title}</DialogTitle>
+      <DialogContent className="flex w-[min(560px,94vw)] flex-col gap-4 overflow-y-auto p-6">
+        <div className="flex flex-col gap-1 pr-8">
+          <div className="flex items-center gap-2">
+            <FlaskConical className="size-5 text-muted-foreground" />
+            <DialogTitle>{c.title}</DialogTitle>
+          </div>
+          <DialogDescription>{c.description}</DialogDescription>
         </div>
-        <DialogDescription>{c.description}</DialogDescription>
 
-        <div role="radiogroup" aria-label={c.title} className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <div role="radiogroup" aria-label={c.title} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {CALIBRATIONS.map((k) => (
             <button
               key={k}
@@ -54,7 +56,10 @@ export function CalibrationDialog({ open, onClose }: { open: boolean; onClose: (
               role="radio"
               aria-checked={kind === k}
               onClick={() => setKind(k)}
-              className={cn("rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent", kind === k && "bg-primary/10 font-medium ring-1 ring-primary")}
+              className={cn(
+                "rounded-xl border border-border px-3 py-2 text-left text-sm transition-colors hover:border-border-strong hover:bg-accent/60",
+                kind === k && "border-primary/70 bg-primary/10 font-medium text-foreground",
+              )}
             >
               {c.kinds[k]}
             </button>
@@ -73,11 +78,11 @@ export function CalibrationDialog({ open, onClose }: { open: boolean; onClose: (
         </p>
         <p className="text-xs text-muted-foreground">{c.plateNote}</p>
 
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button variant="ghost" className="rounded-full" onClick={onClose}>
             {c.cancel}
           </Button>
-          <Button onClick={() => void run()} disabled={busy || count < 2}>
+          <Button className="rounded-full px-5" onClick={() => void run()} disabled={busy || count < 2}>
             <FlaskConical />
             {c.add}
           </Button>

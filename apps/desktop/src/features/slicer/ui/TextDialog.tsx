@@ -60,12 +60,14 @@ export function TextDialog({ target, onClose }: { target: TextTarget | null; onC
 
   return (
     <Dialog open={target !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex w-[min(440px,94vw)] flex-col gap-4">
-        <div className="flex items-center gap-2">
-          <Type className="size-5 text-muted-foreground" />
-          <DialogTitle>{t.text.title}</DialogTitle>
+      <DialogContent className="flex w-[min(440px,94vw)] flex-col gap-4 overflow-y-auto p-6">
+        <div className="flex flex-col gap-1 pr-8">
+          <div className="flex items-center gap-2">
+            <Type className="size-5 text-muted-foreground" />
+            <DialogTitle>{t.text.title}</DialogTitle>
+          </div>
+          <DialogDescription>{t.text.description}</DialogDescription>
         </div>
-        <DialogDescription>{t.text.description}</DialogDescription>
 
         <label className="flex flex-col gap-1.5 text-sm">
           {t.text.text}
@@ -126,11 +128,11 @@ export function TextDialog({ target, onClose }: { target: TextTarget | null; onC
           </div>
         )}
 
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button variant="ghost" className="rounded-full" onClick={onClose}>
             {t.text.cancel}
           </Button>
-          <Button onClick={() => void run()} disabled={busy || !opts.text.trim() || !opts.font}>
+          <Button className="rounded-full px-5" onClick={() => void run()} disabled={busy || !opts.text.trim() || !opts.font}>
             <Type />
             {t.text.add}
           </Button>
