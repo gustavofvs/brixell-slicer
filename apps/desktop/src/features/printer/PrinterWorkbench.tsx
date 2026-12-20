@@ -1,9 +1,24 @@
-import { Lightbulb, Loader2, RefreshCw, Repeat, UserRound } from "lucide-react";
+import {
+  Cpu,
+  Disc3,
+  Fan,
+  Flame,
+  Lightbulb,
+  Loader2,
+  Move,
+  RefreshCw,
+  Repeat,
+  ScanLine,
+  Thermometer,
+  UserRound,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
 import { useAccounts } from "../accounts/AccountsContext";
@@ -27,12 +42,17 @@ import {
 import { errorText } from "./SendToPrinterDialog";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
+import type { BedCheckResult } from "./workbench/bedCheck";
+import type { BrixActionId } from "./workbench/brixAdvisor";
+import { BrixCopilot } from "./workbench/BrixCopilot";
 import { CameraPanel } from "./workbench/CameraPanel";
 import { CurrentTaskCard } from "./workbench/CurrentTaskCard";
 import { DeviceInfoCard } from "./workbench/DeviceInfoCard";
+import { recommendDrying } from "./workbench/dryingAdvisor";
 import { ThermalFanCard } from "./workbench/ThermalFanCard";
 
 type Phase = { kind: "checking" } | { kind: "signedOut" } | { kind: "ready"; status: CloudStatus };
+type DeckTab = "ace" | "thermal" | "axis" | "device";
 
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 10_000;
@@ -51,6 +71,10 @@ export function PrinterWorkbench() {
   const [refreshing, setRefreshing] = useState(false);
   const [lightOn, setLightOn] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deckTab, setDeckTab] = useState<DeckTab>("ace");
+  const [bedCheck, setBedCheck] = useState<BedCheckResult | null>(null);
+  const [scanSignal, setScanSignal] = useState(0);
+  const [openSignal, setOpenSignal] = useState(0);
 
   const checkAuth = useCallback(() => {
     if (!desktop) return;
@@ -85,24 +109,20 @@ export function PrinterWorkbench() {
     };
   }, [desktop, checkAuth]);
 
-  const handleError = useCallback(
-    (e: unknown, silent = false) => {
-      const err = asAppError(e);
-      if (err.code === "cloudExpired" || err.code === "cloudNoToken") {
-        setPhase({ kind: "signedOut" });
-        setPrinters(null);
-        setDetail(null);
-        setJob(null);
-        return;
-      }
-      const msg = errorText(err);
-      if (!silent) toast.error(msg);
-      setError(msg);
-    },
-    [],
-  );
+  const handleError = useCallback((e: unknown, silent = false) => {
+    const err = asAppError(e);
+    if (err.code === "cloudExpired" || err.code === "cloudNoToken") {
+      setPhase({ kind: "signedOut" });
+      setPrinters(null);
+      setDetail(null);
+      setJob(null);
+      return;
+    }
+    const msg = errorText(err);
+    if (!silent) toast.error(msg);
+    setError(msg);
+  }, []);
 
-  // Load printer list once signed in.
   useEffect(() => {
     if (phase.kind !== "ready") return;
     void cloudApi.printers().then((list) => {
@@ -146,7 +166,6 @@ export function PrinterWorkbench() {
   const dryingActive = !!shownDetail?.ace.some((b) => b.drying?.active);
   const pollMs = activeJob || dryingActive ? POLL_ACTIVE_MS : POLL_IDLE_MS;
 
-  // Poll live status while visible.
   useEffect(() => {
     if (phase.kind !== "ready" || printerId === null) return;
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -219,6 +238,7 @@ export function PrinterWorkbench() {
     try {
       await cloudApi.setTemperature(printerId, nozzle, bed);
       if (nozzle === 0 && bed === 0) toast.success(t.printer.workbench.thermal.coolDownSent);
+      else if (nozzle !== null && bed !== null) toast.success(t.printer.workbench.thermal.presetSent(`${nozzle}°/${bed}°`));
       else if (nozzle !== null) toast.success(t.printer.workbench.thermal.tempSent(t.printer.workbench.thermal.nozzle, nozzle));
       else if (bed !== null) toast.success(t.printer.workbench.thermal.tempSent(t.printer.workbench.thermal.bed, bed));
       await loadSnapshot(printerId);
@@ -305,6 +325,52 @@ export function PrinterWorkbench() {
     }
   };
 
+  const handleBrixAction = async (action: BrixActionId) => {
+    switch (action) {
+      case "checkBed":
+        setScanSignal((n) => n + 1);
+        return;
+      case "openCamera":
+        setOpenSignal((n) => n + 1);
+        return;
+      case "startRecommendedDry": {
+        if (!shownDetail?.ace[0]) return;
+        const box = shownDetail.ace[0];
+        const rec = recommendDrying(box.slots);
+        setDeckTab("ace");
+        await onSetDrying(box.id, true, rec.temp, rec.hours * 60);
+        return;
+      }
+      case "preheatPla":
+        setDeckTab("thermal");
+        await onSetTemperature(210, 60);
+        return;
+      case "preheatPetg":
+        setDeckTab("thermal");
+        await onSetTemperature(240, 75);
+        return;
+      case "coolDown":
+        setDeckTab("thermal");
+        await onSetTemperature(0, 0);
+        return;
+      case "toggleLight":
+        await toggleLight();
+        return;
+      case "silentMode": {
+        const silent = shownJob?.speedModes.find((m) => m.title.toLowerCase().includes("silen") || m.mode === 1);
+        if (silent) await onSpeedMode(silent.mode);
+        return;
+      }
+      case "homeAll":
+        setDeckTab("axis");
+        await onHomeAll();
+        return;
+      case "syncAce":
+        syncAce();
+        return;
+    }
+  };
+
   // Signed-out / desktop-only view
   if (!desktop || phase.kind === "signedOut") {
     const photo = printerPhoto(state.setup?.machine.model);
@@ -324,7 +390,11 @@ export function PrinterWorkbench() {
               {desktop ? t.printer.workbench.signedOutBody : t.printer.workbench.desktopOnly}
             </p>
           </div>
-          {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
+          {error && (
+            <p className="text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          )}
           {desktop && (
             <Button onClick={() => accounts.setOpen(true)}>
               <UserRound />
@@ -352,7 +422,7 @@ export function PrinterWorkbench() {
       <div className="flex h-full items-center justify-center p-8">
         <div className="flex max-w-sm flex-col items-center gap-3 rounded-2xl border border-border bg-card p-6 text-center shadow-card">
           <p className="text-sm text-muted-foreground">{t.printer.noPrinters}</p>
-          <Button variant="outline" size="sm" onClick={() => checkAuth()}>
+          <Button variant="outline" size="sm" onClick={checkAuth}>
             <RefreshCw />
             {t.printer.refresh}
           </Button>
@@ -364,16 +434,31 @@ export function PrinterWorkbench() {
   const online = shownDetail?.printer.online ?? false;
   const busy = !!shownDetail && (shownDetail.printer.busy || !!activeJob);
   const timeText = updatedAt?.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const jobBadge =
+    activeJob && shownJob.currentLayer !== null && shownJob.totalLayers !== null
+      ? `${shownJob.progress}% · ${shownJob.currentLayer}/${shownJob.totalLayers}`
+      : activeJob
+        ? `${shownJob.progress}%`
+        : undefined;
+
+  const bedGaugeLabel = !bedCheck
+    ? t.printer.workbench.gauges.plateUnchecked
+    : bedCheck.status === "clear"
+      ? t.printer.workbench.gauges.plateClear
+      : bedCheck.status === "occupied"
+        ? t.printer.workbench.gauges.plateOccupied
+        : t.printer.workbench.gauges.plateDark;
 
   return (
-    <ScrollArea className="h-full">
-      <div className="mx-auto flex max-w-6xl flex-col gap-5 px-6 py-6">
-        {/* Header strip */}
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_350px] max-[1020px]:grid-cols-1">
+      {/* Main left cockpit */}
+      <div className="flex min-h-0 flex-col">
+        {/* Top bar matching HubScreen style */}
+        <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-sidebar/40 px-5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             {printers && printers.length > 1 ? (
               <Select value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
-                <SelectTrigger className="w-60 font-semibold" aria-label={t.printer.workbench.title}>
+                <SelectTrigger className="w-56 font-semibold" aria-label={t.printer.workbench.title}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -385,7 +470,7 @@ export function PrinterWorkbench() {
                 </SelectContent>
               </Select>
             ) : (
-              <h1 className="text-xl font-semibold tracking-tight">{shownDetail?.printer.name ?? printers?.[0]?.name ?? t.printer.workbench.title}</h1>
+              <h1 className="text-base font-semibold tracking-tight">{shownDetail?.printer.name ?? printers?.[0]?.name ?? t.printer.workbench.title}</h1>
             )}
             {shownDetail && (
               <span
@@ -400,109 +485,208 @@ export function PrinterWorkbench() {
                 {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.online}
               </span>
             )}
-            {timeText && <span className="text-xs text-muted-foreground tabular-nums">{t.printer.workbench.updatedAt(timeText)}</span>}
+            {timeText && <span className="text-2xs text-muted-foreground tabular-nums">{t.printer.workbench.updatedAt(timeText)}</span>}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {shownDetail && shownDetail.features.camera !== false && (
+              <Button size="sm" variant="outline" disabled={!online} onClick={() => setScanSignal((n) => n + 1)}>
+                <ScanLine />
+                {t.printer.workbench.camera.checkBed}
+              </Button>
+            )}
             {shownDetail && shownDetail.ace.length > 0 && state.setup && (
-              <Button variant="outline" size="sm" onClick={syncAce}>
+              <Button size="sm" variant="outline" onClick={syncAce}>
                 <Repeat />
                 {t.printer.workbench.syncAce}
               </Button>
             )}
             {shownDetail && shownDetail.features.light !== false && (
-              <Button
-                variant={lightOn ? "default" : "outline"}
-                size="sm"
-                disabled={!online}
-                aria-label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}
-                onClick={() => void toggleLight()}
-              >
-                <Lightbulb />
-                {lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}
-              </Button>
+              <Hint label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}>
+                <Button
+                  variant={lightOn ? "default" : "ghost"}
+                  size="icon-sm"
+                  disabled={!online}
+                  aria-label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}
+                  onClick={() => void toggleLight()}
+                >
+                  <Lightbulb />
+                </Button>
+              </Hint>
             )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t.printer.refresh}
-              disabled={printerId === null || refreshing}
-              onClick={manualRefresh}
-            >
-              <RefreshCw className={refreshing ? "animate-spin" : ""} />
-            </Button>
+            <Hint label={t.printer.refresh}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t.printer.refresh}
+                disabled={printerId === null || refreshing}
+                onClick={manualRefresh}
+              >
+                <RefreshCw className={refreshing ? "animate-spin" : ""} />
+              </Button>
+            </Hint>
           </div>
         </header>
 
-        {error && (
-          <p role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {/* Tabs + clickable live telemetry pills */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-2">
+          <Tabs value={deckTab} onValueChange={(v) => setDeckTab(v as DeckTab)}>
+            <TabsList>
+              <TabsTrigger value="ace">
+                <Disc3 />
+                {t.printer.workbench.tabs.ace}
+              </TabsTrigger>
+              <TabsTrigger value="thermal">
+                <Flame />
+                {t.printer.workbench.tabs.thermal}
+              </TabsTrigger>
+              <TabsTrigger value="axis">
+                <Move />
+                {t.printer.workbench.tabs.axis}
+              </TabsTrigger>
+              <TabsTrigger value="device">
+                <Cpu />
+                {t.printer.workbench.tabs.device}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
 
-        {!shownDetail && !error && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            <Loader2 className="size-4 animate-spin text-primary" />
-            {t.printer.loadingPrinters}
-          </p>
-        )}
-
-        {shownDetail && !online && (
-          <p role="status" className="rounded-xl bg-muted px-3.5 py-2.5 text-sm text-muted-foreground">
-            {t.printer.offlineBlock(shownDetail.printer.name)}
-          </p>
-        )}
-
-        {shownDetail && (
-          <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(320px,0.85fr)] items-start gap-5 max-[1020px]:grid-cols-1">
-            {/* Primary column */}
-            <div className="flex min-w-0 flex-col gap-5">
-              <CurrentTaskCard
-                job={shownJob}
-                online={online}
-                busy={busy}
-                onControl={onControl}
-                onSpeedMode={onSpeedMode}
-                onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
-              />
-              <AcePanel
-                boxes={shownDetail.ace}
-                online={online}
-                printing={shownJob?.state === "printing"}
-                onSetSlot={onSetSlot}
-                onSetAutoFeed={onSetAutoFeed}
-                onSetDrying={onSetDrying}
-              />
-              <ThermalFanCard
-                temperatures={shownDetail.temperatures}
-                jobTargetNozzle={shownJob?.targetNozzleTemp ?? null}
-                jobTargetBed={shownJob?.targetBedTemp ?? null}
-                jobFanSpeed={shownJob?.fanSpeed ?? null}
-                online={online}
-                onSetTemperature={onSetTemperature}
-                onSetFan={onSetFan}
-              />
+          {shownDetail && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDeckTab("thermal")}
+                className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-2xs font-medium text-foreground tabular-nums transition-colors hover:bg-accent"
+              >
+                <Thermometer className="size-3 text-orange-500" />
+                {t.printer.workbench.gauges.nozzle} {shownDetail.temperatures.nozzle ?? "—"}°
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeckTab("thermal")}
+                className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-2xs font-medium text-foreground tabular-nums transition-colors hover:bg-accent"
+              >
+                <Thermometer className="size-3 text-primary" />
+                {t.printer.workbench.gauges.bed} {shownDetail.temperatures.bed ?? "—"}°
+              </button>
+              {shownJob?.fanSpeed !== null && shownJob?.fanSpeed !== undefined && (
+                <button
+                  type="button"
+                  onClick={() => setDeckTab("thermal")}
+                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-2xs font-medium text-foreground tabular-nums transition-colors hover:bg-accent"
+                >
+                  <Fan className="size-3 text-muted-foreground" />
+                  {t.printer.workbench.gauges.fan} {shownJob.fanSpeed}%
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setScanSignal((n) => n + 1)}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-2xs font-medium transition-colors ${
+                  bedCheck?.status === "clear"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : bedCheck?.status === "occupied"
+                      ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                      : "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground"
+                }`}
+              >
+                <ScanLine className="size-3" />
+                {bedGaugeLabel}
+              </button>
             </div>
+          )}
+        </div>
 
-            {/* Secondary column */}
-            <div className="flex min-w-0 flex-col gap-5">
-              <CameraPanel
-                printerId={shownDetail.printer.id}
-                online={online}
-                supported={shownDetail.features.camera}
-              />
-              <AxisControlCard
-                online={online}
-                busy={busy}
-                onMove={onMove}
-                onHomeAll={onHomeAll}
-                onDisengage={onDisengage}
-              />
-              <DeviceInfoCard printer={shownDetail.printer} device={shownDetail.device} />
-            </div>
+        {/* Scrollable main stage */}
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="mx-auto flex max-w-4xl flex-col gap-4 p-5">
+            {error && (
+              <p role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-2 text-sm text-destructive">
+                {error}
+              </p>
+            )}
+
+            {!shownDetail && !error && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                <Loader2 className="size-4 animate-spin text-primary" />
+                {t.printer.loadingPrinters}
+              </p>
+            )}
+
+            {shownDetail && !online && (
+              <p role="status" className="rounded-xl bg-muted px-3.5 py-2.5 text-sm text-muted-foreground">
+                {t.printer.offlineBlock(shownDetail.printer.name)}
+              </p>
+            )}
+
+            {shownDetail && (
+              <>
+                <CameraPanel
+                  printerId={shownDetail.printer.id}
+                  online={online}
+                  supported={shownDetail.features.camera}
+                  lightOn={lightOn}
+                  onToggleLight={toggleLight}
+                  scanSignal={scanSignal}
+                  openSignal={openSignal}
+                  onBedCheckResult={setBedCheck}
+                  jobBadge={jobBadge}
+                />
+
+                <CurrentTaskCard
+                  job={shownJob}
+                  online={online}
+                  busy={busy}
+                  onControl={onControl}
+                  onSpeedMode={onSpeedMode}
+                  onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
+                />
+
+                {deckTab === "ace" && (
+                  <AcePanel
+                    boxes={shownDetail.ace}
+                    online={online}
+                    printing={shownJob?.state === "printing"}
+                    onSetSlot={onSetSlot}
+                    onSetAutoFeed={onSetAutoFeed}
+                    onSetDrying={onSetDrying}
+                  />
+                )}
+                {deckTab === "thermal" && (
+                  <ThermalFanCard
+                    temperatures={shownDetail.temperatures}
+                    jobTargetNozzle={shownJob?.targetNozzleTemp ?? null}
+                    jobTargetBed={shownJob?.targetBedTemp ?? null}
+                    jobFanSpeed={shownJob?.fanSpeed ?? null}
+                    online={online}
+                    onSetTemperature={onSetTemperature}
+                    onSetFan={onSetFan}
+                  />
+                )}
+                {deckTab === "axis" && (
+                  <AxisControlCard
+                    online={online}
+                    busy={busy}
+                    onMove={onMove}
+                    onHomeAll={onHomeAll}
+                    onDisengage={onDisengage}
+                  />
+                )}
+                {deckTab === "device" && (
+                  <DeviceInfoCard printer={shownDetail.printer} device={shownDetail.device} />
+                )}
+              </>
+            )}
           </div>
-        )}
+        </ScrollArea>
       </div>
-    </ScrollArea>
+
+      {/* Right dock: Brix Copilot matching native sidebar style */}
+      <BrixCopilot
+        context={{ detail: shownDetail, job: shownJob, bedCheck, lightOn }}
+        busy={busy}
+        onAction={handleBrixAction}
+      />
+    </div>
   );
 }

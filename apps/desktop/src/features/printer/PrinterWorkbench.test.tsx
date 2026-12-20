@@ -1,8 +1,17 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { PrinterWorkbench } from "./PrinterWorkbench";
+
+function renderWorkbench() {
+  return render(
+    <TooltipProvider>
+      <PrinterWorkbench />
+    </TooltipProvider>,
+  );
+}
 
 const invokeMock = vi.fn();
 
@@ -29,7 +38,6 @@ vi.mock("../slicer/SlicerContext", () => ({
   }),
 }));
 
-const playMock = vi.fn();
 const joinMock = vi.fn(async () => 7);
 const leaveMock = vi.fn(async () => {});
 const setEncryptionConfigMock = vi.fn();
@@ -160,7 +168,6 @@ function mockCloud(signedIn = true, overrideDetail = detail, overrideJob: typeof
 describe("PrinterWorkbench", () => {
   beforeEach(() => {
     invokeMock.mockReset();
-    playMock.mockReset();
     joinMock.mockClear();
     leaveMock.mockClear();
     setEncryptionConfigMock.mockClear();
@@ -170,32 +177,40 @@ describe("PrinterWorkbench", () => {
 
   it("prompts to connect account when signed out", async () => {
     mockCloud(false);
-    render(<PrinterWorkbench />);
+    renderWorkbench();
     expect(await screen.findByText(t.printer.workbench.signedOutTitle)).toBeInTheDocument();
   });
 
-  it("renders active job, temperatures, ACE spools, device info and locks axis while printing", async () => {
+  it("renders studio cockpit tabs, smart mixed-material drying cap, and device info", async () => {
+    const user = userEvent.setup();
     mockCloud(true);
-    render(<PrinterWorkbench />);
+    renderWorkbench();
 
     expect(await screen.findByText("suporte-vaso")).toBeInTheDocument();
     expect(screen.getByText("64%")).toBeInTheDocument();
     expect(screen.getByText("128 / 200")).toBeInTheDocument();
-    expect(screen.getByText("215°C")).toBeInTheDocument();
-    expect(screen.getByText("60°C")).toBeInTheDocument();
+
+    // Default tab is Filamentos & Secagem with 3D spools and mixed PLA safety cap.
     expect(screen.getByRole("button", { name: t.printer.workbench.ace.editSlot(1) })).toHaveTextContent("PLA");
     expect(screen.getByRole("button", { name: t.printer.workbench.ace.editSlot(2) })).toHaveTextContent("PETG");
     expect(screen.getByText(t.printer.workbench.ace.empty)).toBeInTheDocument();
+    expect(screen.getByText(t.printer.workbench.ace.drying.mixedCap("PLA"))).toBeInTheDocument();
+
+    // Switch to Device tab.
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.device }));
     expect(screen.getByText("2.4.1")).toBeInTheDocument();
     expect(screen.getByText(t.printer.workbench.device.updateAvailable("2.4.2"))).toBeInTheDocument();
+
+    // Switch to Axis tab (locked while printing).
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.axis }));
     expect(screen.getByText(t.printer.workbench.axis.lockedBusy)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "+X" })).toBeDisabled();
   });
 
-  it("sends pause, temperature, fan and drying orders", async () => {
+  it("sends pause, preheat combo, cool down, fan and smart drying orders", async () => {
     const user = userEvent.setup();
     mockCloud(true);
-    render(<PrinterWorkbench />);
+    renderWorkbench();
     await screen.findByText("suporte-vaso");
 
     await user.click(screen.getByRole("button", { name: t.printer.pause }));
@@ -204,6 +219,29 @@ describe("PrinterWorkbench", () => {
         printerId: 42,
         projectId: 99,
         control: "pause",
+      }),
+    );
+
+    // Start safe recommended drying (PLA mixed with PETG+ABS caps at 45°C, 6h).
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.ace.drying.start }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_set_drying", {
+        printerId: 42,
+        boxId: 0,
+        active: true,
+        targetTemp: 45,
+        durationMinutes: 360,
+      }),
+    );
+
+    // Switch to Thermal tab and test quick combo + cool down + fan.
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.thermal }));
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.thermal.presetPla }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_set_temperature", {
+        printerId: 42,
+        nozzle: 210,
+        bed: 60,
       }),
     );
 
@@ -224,27 +262,35 @@ describe("PrinterWorkbench", () => {
         channel: "part",
       }),
     );
+  });
 
-    await user.click(screen.getByRole("button", { name: /PETG · 55°C · 4h/ }));
-    await user.click(screen.getByRole("button", { name: t.printer.workbench.ace.drying.start }));
+  it("lets the user converse with Brix Copilot and execute 1-click actions", async () => {
+    const user = userEvent.setup();
+    mockCloud(true, { ...detail, printer: { ...kobra, busy: false } }, null);
+    renderWorkbench();
+    await screen.findByText(t.printer.workbench.task.idleTitle);
+
+    await user.click(screen.getByRole("button", { name: "Qual secagem recomenda?" }));
+    const actionBtn = await screen.findByRole("button", { name: "Secar a 45°C por 6h" });
+    await user.click(actionBtn);
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("cloud_set_drying", {
         printerId: 42,
         boxId: 0,
         active: true,
-        targetTemp: 55,
-        durationMinutes: 240,
+        targetTemp: 45,
+        durationMinutes: 360,
       }),
     );
   });
 
   it("allows axis jogs and home all when idle", async () => {
     const user = userEvent.setup();
-    const idleDetail = { ...detail, printer: { ...kobra, busy: false } };
-    mockCloud(true, idleDetail, null);
-    render(<PrinterWorkbench />);
+    mockCloud(true, { ...detail, printer: { ...kobra, busy: false } }, null);
+    renderWorkbench();
     await screen.findByText(t.printer.workbench.task.idleTitle);
 
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.axis }));
     await user.click(screen.getByRole("button", { name: "+X" }));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("cloud_move_axis", {
@@ -275,7 +321,7 @@ describe("PrinterWorkbench", () => {
   it("connects to the camera on demand with encryption config", async () => {
     const user = userEvent.setup();
     mockCloud(true);
-    render(<PrinterWorkbench />);
+    renderWorkbench();
     await screen.findByText("suporte-vaso");
 
     await user.click(screen.getByRole("button", { name: t.printer.workbench.camera.start }));

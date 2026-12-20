@@ -1,16 +1,51 @@
-import { Loader2, Maximize2, Minimize2, Video, VideoOff } from "lucide-react";
+import {
+  Camera,
+  CheckCircle2,
+  Lightbulb,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  ScanLine,
+  SunMedium,
+  Trash2,
+  TriangleAlert,
+  Video,
+  VideoOff,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { IAgoraRTCClient, IAgoraRTCRemoteUser, EncryptionMode } from "agora-rtc-sdk-ng";
+import type { EncryptionMode, IAgoraRTCClient, IAgoraRTCRemoteUser } from "agora-rtc-sdk-ng";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { asAppError } from "../../slicer/api";
 import { cloudApi } from "../cloudApi";
 import { errorText } from "../SendToPrinterDialog";
+import {
+  analyzeBed,
+  captureVideoFrame,
+  clearBedReference,
+  computeGridSignature,
+  DEFAULT_BED_ROI,
+  loadBedReference,
+  saveBedReference,
+  type BedCheckResult,
+  type BedSignature,
+} from "./bedCheck";
 
 interface CameraPanelProps {
   printerId: number;
   online: boolean;
   supported: boolean | null;
+  lightOn: boolean;
+  onToggleLight: () => Promise<void>;
+  /** Incremented by the top bar or Brix to run a bed-clearance scan. */
+  scanSignal: number;
+  /** Incremented by Brix to open the live stream. */
+  openSignal: number;
+  onBedCheckResult: (result: BedCheckResult | null) => void;
+  jobBadge?: string;
 }
 
 type StreamState = "idle" | "connecting" | "live" | "error";
@@ -25,13 +60,38 @@ function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-export function CameraPanel({ printerId, online, supported }: CameraPanelProps) {
+export function CameraPanel({
+  printerId,
+  online,
+  supported,
+  lightOn,
+  onToggleLight,
+  scanSignal,
+  openSignal,
+  onBedCheckResult,
+  jobBadge,
+}: CameraPanelProps) {
   const [state, setState] = useState<StreamState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [bedResult, setBedResult] = useState<BedCheckResult | null>(null);
+  const [referenceEntry, setReferenceEntry] = useState<{ printerId: number; sig: BedSignature | null }>(() => ({
+    printerId,
+    sig: loadBedReference(printerId),
+  }));
+  const shownReference = referenceEntry.printerId === printerId ? referenceEntry.sig : null;
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<IAgoraRTCClient | null>(null);
   const remoteRef = useRef<IAgoraRTCRemoteUser | null>(null);
+  const lastScanSignalRef = useRef(scanSignal);
+  const lastOpenSignalRef = useRef(openSignal);
+  const stateRef = useRef<StreamState>(state);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const stop = useCallback(async () => {
     try {
@@ -49,14 +109,14 @@ export function CameraPanel({ printerId, online, supported }: CameraPanelProps) 
     setState("idle");
   }, []);
 
-  // Tear down active stream when switching printers or unmounting.
   useEffect(() => {
     return () => {
       void stop();
     };
   }, [printerId, stop]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (): Promise<boolean> => {
+    if (stateRef.current === "live") return true;
     setError(null);
     setState("connecting");
     try {
@@ -101,81 +161,328 @@ export function CameraPanel({ printerId, online, supported }: CameraPanelProps) 
       }
 
       await client.join(session.appId, session.channel, session.rtcToken, session.clientUid || null);
+      return true;
     } catch (e) {
       const err = asAppError(e);
       await stop();
       setError(err.code === "cloudInvalid" && err.detail === "cameraUnavailable" ? t.printer.workbench.camera.unavailable : errorText(err));
       setState("error");
+      return false;
     }
   }, [printerId, stop]);
+
+  const waitForFrame = useCallback(async (timeoutMs = 4500) => {
+    const startAt = Date.now();
+    while (Date.now() - startAt < timeoutMs) {
+      const frame = captureVideoFrame(containerRef.current);
+      if (frame) return frame;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return null;
+  }, []);
+
+  const runBedCheck = useCallback(async () => {
+    if (!online || supported === false) return;
+    setScanning(true);
+    setError(null);
+    try {
+      if (stateRef.current !== "live") {
+        const ok = await start();
+        if (!ok) return;
+      }
+      const frame = await waitForFrame();
+      if (!frame) {
+        setError(t.printer.workbench.camera.noFrame);
+        return;
+      }
+      const activeRef = referenceEntry.printerId === printerId ? referenceEntry.sig : loadBedReference(printerId);
+      const res = analyzeBed(frame, activeRef, DEFAULT_BED_ROI);
+      setBedResult(res);
+      onBedCheckResult(res);
+    } finally {
+      setScanning(false);
+    }
+  }, [online, supported, start, waitForFrame, printerId, referenceEntry, onBedCheckResult]);
+
+  const saveCleanBed = useCallback(() => {
+    const frame = captureVideoFrame(containerRef.current);
+    if (!frame) {
+      toast.error(t.printer.workbench.camera.noFrame);
+      return;
+    }
+    const sig = computeGridSignature(frame, DEFAULT_BED_ROI);
+    saveBedReference(printerId, sig);
+    setReferenceEntry({ printerId, sig });
+    setBedResult(null);
+    onBedCheckResult(null);
+    toast.success(t.printer.workbench.camera.calibratedToast);
+  }, [printerId, onBedCheckResult]);
+
+  const removeReference = useCallback(() => {
+    clearBedReference(printerId);
+    setReferenceEntry({ printerId, sig: null });
+    toast.success(t.printer.workbench.camera.refClearedToast);
+  }, [printerId]);
+
+  const lightAndRetry = useCallback(async () => {
+    if (!lightOn) await onToggleLight();
+    await new Promise((r) => setTimeout(r, 500));
+    await runBedCheck();
+  }, [lightOn, onToggleLight, runBedCheck]);
+
+  // External triggers (top bar / Brix Copilot) via incrementing signal counters.
+  useEffect(() => {
+    if (scanSignal === lastScanSignalRef.current) return;
+    lastScanSignalRef.current = scanSignal;
+    const timer = window.setTimeout(() => {
+      void runBedCheck();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [scanSignal, runBedCheck]);
+
+  useEffect(() => {
+    if (openSignal === lastOpenSignalRef.current) return;
+    lastOpenSignalRef.current = openSignal;
+    const timer = window.setTimeout(() => {
+      void start();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [openSignal, start]);
 
   const unavailable = supported === false;
 
   return (
     <section
-      className={`flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-card ${
-        expanded ? "fixed inset-6 z-50 bg-card/98 shadow-pop" : ""
+      className={`flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card ${
+        expanded ? "fixed inset-5 z-50 shadow-pop" : ""
       }`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Video className="size-4 text-muted-foreground" />
-          <h2 className="text-base font-semibold">{t.printer.workbench.camera.title}</h2>
-          {state === "live" && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-2xs font-medium text-emerald-700 dark:text-emerald-300">
-              <span className="size-1.5 rounded-full bg-current" />
-              {t.printer.workbench.camera.live}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1">
-          {state === "live" && (
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={expanded ? t.printer.workbench.camera.collapse : t.printer.workbench.camera.expand}
-              onClick={() => setExpanded((v) => !v)}
-            >
-              {expanded ? <Minimize2 /> : <Maximize2 />}
-            </Button>
-          )}
-          {state === "live" || state === "connecting" ? (
-            <Button size="xs" variant="outline" onClick={() => void stop()}>
-              <VideoOff />
-              {t.printer.workbench.camera.stop}
-            </Button>
-          ) : null}
-        </div>
-      </div>
-
-      <div
-        className={`relative flex items-center justify-center overflow-hidden rounded-xl bg-neutral-950 ${
-          expanded ? "min-h-0 flex-1" : "aspect-video w-full"
-        }`}
-      >
+      <div className={`relative w-full overflow-hidden bg-neutral-950 ${expanded ? "min-h-0 flex-1" : "aspect-video"}`}>
         <div ref={containerRef} className="h-full w-full" />
 
+        {/* ROI reticle + detection bounding box */}
+        {(state === "live" || scanning) && (
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            aria-hidden="true"
+          >
+            <rect
+              x={DEFAULT_BED_ROI.x * 100}
+              y={DEFAULT_BED_ROI.y * 100}
+              width={DEFAULT_BED_ROI.width * 100}
+              height={DEFAULT_BED_ROI.height * 100}
+              rx={2}
+              fill="none"
+              stroke={
+                bedResult?.status === "occupied"
+                  ? "rgba(245,158,11,0.55)"
+                  : bedResult?.status === "clear"
+                    ? "rgba(74,222,128,0.55)"
+                    : "rgba(255,255,255,0.28)"
+              }
+              strokeWidth={0.4}
+              strokeDasharray="2 1.5"
+            />
+            {bedResult?.status === "occupied" && bedResult.boundingBox && (
+              <rect
+                x={bedResult.boundingBox.x * 100}
+                y={bedResult.boundingBox.y * 100}
+                width={bedResult.boundingBox.width * 100}
+                height={bedResult.boundingBox.height * 100}
+                rx={1.5}
+                fill="rgba(245,158,11,0.16)"
+                stroke="#f59e0b"
+                strokeWidth={0.7}
+              />
+            )}
+          </svg>
+        )}
+
+        {/* Animated scanline while analyzing the bed */}
+        <AnimatePresence>
+          {scanning && (
+            <motion.div
+              key="scanline"
+              initial={{ top: `${DEFAULT_BED_ROI.y * 100}%`, opacity: 0.9 }}
+              animate={{ top: `${(DEFAULT_BED_ROI.y + DEFAULT_BED_ROI.height) * 100}%`, opacity: 0.9 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 1.15, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" }}
+              className="pointer-events-none absolute right-[14%] left-[14%] h-0.5 bg-primary shadow-[0_0_12px_2px_var(--primary)]"
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Top floating liquid glass HUD */}
+        <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <span className="glass inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-2xs font-medium text-foreground">
+              {state === "live" ? (
+                <>
+                  <span className="size-1.5 rounded-full bg-success" />
+                  {t.printer.workbench.camera.live}
+                </>
+              ) : (
+                <>
+                  <Camera className="size-3 text-muted-foreground" />
+                  {t.printer.workbench.camera.title}
+                </>
+              )}
+            </span>
+            {jobBadge && (
+              <span className="glass rounded-full px-2.5 py-1 font-mono text-2xs font-medium text-foreground tabular-nums">
+                {jobBadge}
+              </span>
+            )}
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1">
+            {online && !unavailable && (
+              <Button
+                size="xs"
+                variant="secondary"
+                className="glass rounded-full text-foreground"
+                disabled={scanning}
+                onClick={() => void runBedCheck()}
+              >
+                {scanning ? <Loader2 className="animate-spin" /> : <ScanLine />}
+                {scanning ? t.printer.workbench.camera.checkingBed : t.printer.workbench.camera.checkBed}
+              </Button>
+            )}
+            {state === "live" && (
+              <>
+                <Hint label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}>
+                  <Button
+                    size="icon-xs"
+                    variant="secondary"
+                    className={`glass rounded-full ${lightOn ? "text-primary" : "text-foreground"}`}
+                    aria-label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}
+                    onClick={() => void onToggleLight()}
+                  >
+                    <Lightbulb />
+                  </Button>
+                </Hint>
+                <Hint label={expanded ? t.printer.workbench.camera.collapse : t.printer.workbench.camera.expand}>
+                  <Button
+                    size="icon-xs"
+                    variant="secondary"
+                    className="glass rounded-full text-foreground"
+                    aria-label={expanded ? t.printer.workbench.camera.collapse : t.printer.workbench.camera.expand}
+                    onClick={() => setExpanded((v) => !v)}
+                  >
+                    {expanded ? <Minimize2 /> : <Maximize2 />}
+                  </Button>
+                </Hint>
+                <Hint label={t.printer.workbench.camera.stop}>
+                  <Button
+                    size="icon-xs"
+                    variant="secondary"
+                    className="glass rounded-full text-foreground"
+                    aria-label={t.printer.workbench.camera.stop}
+                    onClick={() => void stop()}
+                  >
+                    <VideoOff />
+                  </Button>
+                </Hint>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Center idle / connecting state */}
         {state !== "live" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
             {state === "connecting" ? (
-              <p className="flex items-center gap-2 text-sm text-neutral-300" role="status">
+              <p className="glass flex items-center gap-2 rounded-full px-4 py-2 text-sm text-foreground" role="status">
                 <Loader2 className="size-4 animate-spin text-primary" />
-                {t.printer.workbench.camera.connecting}
+                {scanning ? t.printer.workbench.camera.waitingFrame : t.printer.workbench.camera.connecting}
               </p>
             ) : (
               <>
-                <VideoOff className="size-7 text-neutral-500" />
-                <div className="max-w-xs">
-                  <p className="text-sm font-medium text-neutral-200">{t.printer.workbench.camera.idleTitle}</p>
-                  <p className="mt-0.5 text-xs text-neutral-400">
+                <span className="flex size-12 items-center justify-center rounded-2xl bg-white/8 text-neutral-300">
+                  <VideoOff className="size-6" />
+                </span>
+                <div className="max-w-sm">
+                  <p className="text-sm font-medium text-neutral-100">{t.printer.workbench.camera.idleTitle}</p>
+                  <p className="mt-1 text-xs text-neutral-400">
                     {error ?? (unavailable ? t.printer.workbench.camera.unavailable : t.printer.workbench.camera.idleHint)}
                   </p>
                 </div>
-                <Button size="sm" disabled={!online || unavailable} onClick={() => void start()}>
-                  <Video />
-                  {t.printer.workbench.camera.start}
-                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button size="sm" disabled={!online || unavailable} onClick={() => void start()}>
+                    <Video />
+                    {t.printer.workbench.camera.start}
+                  </Button>
+                  <Button size="sm" variant="secondary" disabled={!online || unavailable || scanning} onClick={() => void runBedCheck()}>
+                    <ScanLine />
+                    {t.printer.workbench.camera.checkBed}
+                  </Button>
+                </div>
               </>
+            )}
+          </div>
+        )}
+
+        {/* Bottom floating result / calibration HUD */}
+        {(bedResult || state === "live") && (
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+              {bedResult && (
+                <div
+                  role="status"
+                  className="glass flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium text-foreground"
+                >
+                  {bedResult.status === "clear" ? (
+                    <>
+                      <CheckCircle2 className="size-3.5 text-success" />
+                      <span>
+                        {t.printer.workbench.camera.bedClear(
+                          bedResult.confidence,
+                          bedResult.mode === "calibrated"
+                            ? t.printer.workbench.camera.modeCalibrated
+                            : t.printer.workbench.camera.modeHeuristic,
+                        )}
+                      </span>
+                    </>
+                  ) : bedResult.status === "occupied" ? (
+                    <>
+                      <TriangleAlert className="size-3.5 text-warning" />
+                      <span>{t.printer.workbench.camera.bedOccupied(bedResult.regionLabel ?? "na mesa", bedResult.confidence)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <SunMedium className="size-3.5 text-warning" />
+                      <span>{t.printer.workbench.camera.bedTooDark}</span>
+                      <Button size="xs" variant="outline" className="ml-1 rounded-full" onClick={() => void lightAndRetry()}>
+                        {t.printer.workbench.camera.lightAndRetry}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {state === "live" && (
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                <Button size="xs" variant="secondary" className="glass rounded-full text-foreground" onClick={saveCleanBed}>
+                  <CheckCircle2 className={shownReference ? "text-success" : ""} />
+                  {shownReference ? t.printer.workbench.camera.calibrated : t.printer.workbench.camera.saveEmpty}
+                </Button>
+                {shownReference && (
+                  <Hint label={t.printer.workbench.camera.clearRef}>
+                    <Button
+                      size="icon-xs"
+                      variant="secondary"
+                      className="glass rounded-full text-muted-foreground hover:text-foreground"
+                      aria-label={t.printer.workbench.camera.clearRef}
+                      onClick={removeReference}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </Hint>
+                )}
+              </div>
             )}
           </div>
         )}

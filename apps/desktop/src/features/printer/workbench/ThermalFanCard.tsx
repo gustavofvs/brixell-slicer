@@ -66,16 +66,31 @@ export function ThermalFanCard({
     return Math.max(0, Math.min(100, Math.round((current / target) * 100)));
   };
 
+  const combos = [
+    { label: t.printer.workbench.thermal.presetPla, nozzle: 210, bed: 60 },
+    { label: t.printer.workbench.thermal.presetPetg, nozzle: 240, bed: 75 },
+    { label: t.printer.workbench.thermal.presetAbs, nozzle: 260, bed: 100 },
+    { label: t.printer.workbench.thermal.presetSwap, nozzle: 220, bed: 0 },
+  ];
+
   return (
     <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-card">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">{t.printer.workbench.thermal.title}</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={!online}
-          onClick={() => void onSetTemperature(0, 0)}
-        >
+      {/* Material quick combos */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {combos.map((c) => (
+            <Button
+              key={c.label}
+              size="xs"
+              variant="outline"
+              disabled={!online}
+              onClick={() => void onSetTemperature(c.nozzle, c.bed)}
+            >
+              {c.label}
+            </Button>
+          ))}
+        </div>
+        <Button variant="ghost" size="sm" disabled={!online} onClick={() => void onSetTemperature(0, 0)}>
           <Snowflake />
           {t.printer.workbench.thermal.coolDown}
         </Button>
@@ -133,7 +148,7 @@ export function ThermalFanCard({
               onChange={(e) => setNozzleInput(e.target.value)}
               placeholder={`${nozzleMin}–${nozzleMax}°C`}
               aria-label={t.printer.workbench.thermal.nozzle}
-              className="h-7 flex-1 text-xs tabular-nums"
+              className="h-7 flex-1 bg-background text-xs tabular-nums"
             />
             <Button type="submit" size="xs" variant="outline" disabled={!online || !nozzleInput.trim()}>
               {t.printer.workbench.thermal.apply}
@@ -192,7 +207,7 @@ export function ThermalFanCard({
               onChange={(e) => setBedInput(e.target.value)}
               placeholder={`${bedMin}–${bedMax}°C`}
               aria-label={t.printer.workbench.thermal.bed}
-              className="h-7 flex-1 text-xs tabular-nums"
+              className="h-7 flex-1 bg-background text-xs tabular-nums"
             />
             <Button type="submit" size="xs" variant="outline" disabled={!online || !bedInput.trim()}>
               {t.printer.workbench.thermal.apply}
@@ -205,7 +220,10 @@ export function ThermalFanCard({
       <div className="flex flex-col gap-2.5 border-t border-border pt-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Fan className={`size-4 text-muted-foreground ${fanValue > 0 ? "animate-spin" : ""}`} style={{ animationDuration: fanValue > 60 ? "1.1s" : "2.4s" }} />
+            <Fan
+              className={`size-4 text-muted-foreground ${fanValue > 0 ? "animate-spin" : ""}`}
+              style={{ animationDuration: fanValue > 60 ? "1.1s" : "2.4s" }}
+            />
             <span className="text-sm font-medium">{t.printer.workbench.thermal.fanTitle}</span>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">{fanValue}%</span>
           </div>
