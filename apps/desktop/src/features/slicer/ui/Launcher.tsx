@@ -34,6 +34,7 @@ import {
   Undo2,
   Wand2,
   type LucideIcon,
+  UserRound,
   SlidersHorizontal,
   Minus,
   Shapes,
@@ -48,6 +49,7 @@ import { t } from "@/i18n/pt-BR";
 import { modKeyLabel } from "@/lib/platform";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme } from "@/lib/theme";
+import { useAccounts } from "../../accounts/AccountsContext";
 import { hubApi } from "../../hub/api";
 import { DEFAULT_FILTERS, useHub } from "../../hub/HubContext";
 import type { CatalogSummary } from "../../hub/types";
@@ -96,6 +98,7 @@ function useActions(): LauncherAction[] {
   const { state, dispatch, actions, printers } = useSlicer();
   const shell = useShell();
   const theme = useTheme();
+  const accounts = useAccounts();
   const mod = modKeyLabel();
   const ready = state.setup !== null;
   const has = state.objects.length > 0;
@@ -369,6 +372,14 @@ function useActions(): LauncherAction[] {
         keywords: ["preferências", "custos"],
         run: () => shell.openSettings(),
       },
+      {
+        id: "accounts",
+        group: "go",
+        label: t.accounts.title,
+        icon: UserRound,
+        keywords: ["login", "entrar", "conta", "anycubic", "bambu", "nuvem"],
+        run: () => accounts.setOpen(true),
+      },
       ...(
         [
           ["system", t.theme.system, Monitor],
@@ -470,6 +481,7 @@ function useActions(): LauncherAction[] {
     theme,
     printers,
     mod,
+    accounts,
   ]);
 }
 

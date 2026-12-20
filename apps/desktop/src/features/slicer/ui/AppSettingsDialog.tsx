@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Calculator, Compass, Cpu, Info, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { Calculator, Compass, Cpu, Info, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -12,6 +12,7 @@ import { inDesktopApp } from "@/lib/tauri";
 import { useTheme, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { AboutCard } from "../../about/AboutCard";
+import { AccountsList } from "../../accounts/AccountsList";
 import { hubApi } from "../../hub/api";
 import { useHub } from "../../hub/HubContext";
 import type { CacheStats } from "../../hub/types";
@@ -25,7 +26,7 @@ import { NumberField } from "./NumberField";
 import type { SettingsSection } from "./ShellContext";
 
 const NAV: { group: string; items: { id: SettingsSection; Icon: typeof Palette }[] }[] = [
-  { group: t.appSettings.groupApp, items: [{ id: "appearance", Icon: Palette }, { id: "about", Icon: Info }] },
+  { group: t.appSettings.groupApp, items: [{ id: "appearance", Icon: Palette }, { id: "accounts", Icon: UserRound }, { id: "about", Icon: Info }] },
   { group: t.appSettings.groupWorkshop, items: [{ id: "costs", Icon: Calculator }, { id: "slicer", Icon: Cpu }, { id: "hub", Icon: Compass }] },
 ];
 
@@ -64,6 +65,11 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
             <div className="px-7 pt-5 pb-8">
               <TabsPrimitive.Content value="appearance" className="outline-none">
                 <Appearance />
+              </TabsPrimitive.Content>
+              <TabsPrimitive.Content value="accounts" className="outline-none">
+                <PageTitle title={t.accounts.title} hint={t.accounts.subtitle} />
+                <AccountsList />
+                <p className="mt-3 text-xs text-muted-foreground">{t.accounts.privacy}</p>
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="costs" className="outline-none">
                 <CostSection />

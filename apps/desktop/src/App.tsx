@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Splash } from "./components/brand/Splash";
 import { PRODUCT } from "./config/product";
+import { AccountsDialog } from "./features/accounts/AccountsDialog";
+import { AccountsProvider } from "./features/accounts/AccountsContext";
 import { SlicerProvider } from "./features/slicer/SlicerContext";
 import { AppShell } from "./features/slicer/ui/AppShell";
 import { UpdatePrompt } from "./features/updates/UpdatePrompt";
@@ -14,9 +16,18 @@ export function App() {
   const done = useCallback(() => setOpening(false), []);
 
   return (
-    <SlicerProvider>
-      <AppShell />
-      {opening ? <Splash onDone={done} /> : <UpdatePrompt />}
-    </SlicerProvider>
+    <AccountsProvider>
+      <SlicerProvider>
+        <AppShell />
+        {opening ? (
+          <Splash onDone={done} />
+        ) : (
+          <>
+            <UpdatePrompt />
+            <AccountsDialog />
+          </>
+        )}
+      </SlicerProvider>
+    </AccountsProvider>
   );
 }

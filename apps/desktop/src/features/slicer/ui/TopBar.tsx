@@ -1,4 +1,4 @@
-import { Box, Compass, Download, House, Layers, Layers2, Loader2, Printer, RefreshCw, Search, Settings } from "lucide-react";
+import { Box, Compass, Download, House, Layers, Layers2, Loader2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { isMac, modKeyLabel } from "@/lib/platform";
+import { useAccounts } from "../../accounts/AccountsContext";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
 import { SendToPrinterDialog } from "../../printer/SendToPrinterDialog";
 import { useSlicer } from "../SlicerContext";
@@ -36,6 +37,7 @@ export function TopBar() {
   const sliced = state.slice.status === "done";
   const mod = modKeyLabel();
   const [sendOpen, setSendOpen] = useState(false);
+  const accounts = useAccounts();
 
   const exportGcode = () =>
     void actions.saveGcode().then((ok) => {
@@ -138,6 +140,12 @@ export function TopBar() {
             </motion.div>
           )}
         </AnimatePresence>
+        <Hint label={t.accounts.title}>
+          <Button variant="ghost" size="icon-sm" aria-label={t.accounts.title} className="relative" onClick={() => accounts.setOpen(true)}>
+            <UserRound />
+            {accounts.connectedCount > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-success" />}
+          </Button>
+        </Hint>
         <Hint label={t.nav.settings} keys={`${mod},`}>
           <Button variant="ghost" size="icon-sm" aria-label={t.nav.settings} onClick={() => shell.openSettings()}>
             <Settings />
