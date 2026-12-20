@@ -705,6 +705,11 @@ export const ptBR = {
     light: "Claro",
     dark: "Escuro",
   },
+  language: {
+    title: "Idioma",
+    soon: "Em breve",
+    soonHint: "Novos idiomas chegam nas próximas versões.",
+  },
   spoolStyle: {
     title: "Carretel 3D",
     hint: "Escolha o modelo visual dos carretéis no painel da impressora. Segure Shift e passe o mouse sobre qualquer carretel para girar em 3D.",

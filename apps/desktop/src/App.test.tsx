@@ -62,6 +62,10 @@ describe("App outside the desktop shell", () => {
     expect(await screen.findByText(t.printer.quickMenu.filamentsTitle)).toBeInTheDocument();
     await user.click(screen.getByText(t.printer.quickMenu.filamentsTitle));
     expect(screen.getByRole("tab", { name: t.nav.printer })).toHaveAttribute("aria-selected", "true");
+
+    await user.click(screen.getByRole("button", { name: t.language.title }));
+    expect(await screen.findByText("Português (Brasil)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /English/i })).toBeDisabled();
   });
 
   it("opens and closes the settings with version and update info", async () => {

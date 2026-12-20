@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand/BrandMark";
+import { LanguageMenu } from "@/components/LanguageMenu";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -145,6 +146,7 @@ export function TopBar() {
             </motion.div>
           )}
         </AnimatePresence>
+        <LanguageMenu />
         <Hint label={t.accounts.title}>
           <Button variant="ghost" size="icon-sm" aria-label={t.accounts.title} className="relative" onClick={() => accounts.setOpen(true)}>
             <UserRound />
