@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import type { ProfileTarget } from "./ProfileEditor";
 
-export type SettingsSection = "appearance" | "accounts" | "costs" | "slicer" | "hub" | "about";
+export type SettingsSection = "appearance" | "accounts" | "costs" | "hub" | "about";
 
 /** Window-level UI state shared by the title bar, the launcher and the plate. */
 export interface Shell {

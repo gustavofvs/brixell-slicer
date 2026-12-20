@@ -1,5 +1,4 @@
-import { open } from "@tauri-apps/plugin-dialog";
-import { Calculator, Compass, Cpu, Info, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
+import { Calculator, Compass, Info, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -19,17 +18,17 @@ import { useHub } from "../../hub/HubContext";
 import type { CacheStats } from "../../hub/types";
 import { FilamentSpool } from "../../printer/workbench/FilamentSpool";
 import { UpdatesCard } from "../../updates/UpdatesCard";
-import { api, asAppError } from "../api";
+import { asAppError } from "../api";
 import { errorMessage } from "../errors";
-import { getSlicerPath, setSlicerPath, useSlicer } from "../SlicerContext";
+import { useSlicer } from "../SlicerContext";
 import { ACE_SLOTS } from "../state";
-import type { CostInputs, SlicerInstall } from "../types";
+import type { CostInputs } from "../types";
 import { NumberField } from "./NumberField";
 import type { SettingsSection } from "./ShellContext";
 
 const NAV: { group: string; items: { id: SettingsSection; Icon: typeof Palette }[] }[] = [
   { group: t.appSettings.groupApp, items: [{ id: "appearance", Icon: Palette }, { id: "accounts", Icon: UserRound }, { id: "about", Icon: Info }] },
-  { group: t.appSettings.groupWorkshop, items: [{ id: "costs", Icon: Calculator }, { id: "slicer", Icon: Cpu }, { id: "hub", Icon: Compass }] },
+  { group: t.appSettings.groupWorkshop, items: [{ id: "costs", Icon: Calculator }, { id: "hub", Icon: Compass }] },
 ];
 
 /** Settings window: left navigation, grouped rows on the right (OpenWork / OpenBot layout). */
@@ -75,9 +74,6 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="costs" className="outline-none">
                 <CostSection />
-              </TabsPrimitive.Content>
-              <TabsPrimitive.Content value="slicer" className="outline-none">
-                <SlicerSection />
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="hub" className="outline-none">
                 <HubSection />
@@ -230,69 +226,6 @@ function CostSection() {
           t.appSettings.failureRate,
           <NumberField label={t.appSettings.failureRate} hideLabel unit="%" min={0} max={90} digits={1} value={cost.failureRate * 100} onCommit={(v) => set({ failureRate: v / 100 })} />,
         )}
-      </div>
-    </>
-  );
-}
-
-function SlicerSection() {
-  const [custom, setCustom] = useState(getSlicerPath);
-  const [found, setFound] = useState<SlicerInstall[] | null>(null);
-
-  useEffect(() => {
-    if (!inDesktopApp()) return;
-    let live = true;
-    api
-      .findSlicers(custom)
-      .then((list) => live && setFound(list))
-      .catch(() => live && setFound([]));
-    return () => {
-      live = false;
-    };
-  }, [custom]);
-
-  const choose = async () => {
-    const picked = await open({ multiple: false, directory: false });
-    if (typeof picked === "string") {
-      setSlicerPath(picked);
-      setCustom(picked);
-    }
-  };
-
-  const active = found?.[0];
-  return (
-    <>
-      <PageTitle title={t.appSettings.slicerTitle} hint={t.appSettings.slicerHint} />
-      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-        <Row>
-          <span className="min-w-0 text-sm" role="status">
-            {found === null ? (
-              <span className="text-muted-foreground">{inDesktopApp() ? t.about.loading : t.about.unavailable}</span>
-            ) : active ? (
-              t.appSettings.slicerFound(active.name, active.version)
-            ) : (
-              <span className="text-warning">{t.appSettings.slicerMissing}</span>
-            )}
-            {active && <span className="selectable block font-mono text-xs break-all text-muted-foreground">{active.path}</span>}
-          </span>
-        </Row>
-        <Row className="justify-end gap-2">
-          {custom && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSlicerPath(null);
-                setCustom(null);
-              }}
-            >
-              {t.appSettings.useDefault}
-            </Button>
-          )}
-          <Button variant="outline" size="sm" onClick={() => void choose()} disabled={!inDesktopApp()}>
-            {t.appSettings.choose}
-          </Button>
-        </Row>
       </div>
     </>
   );
