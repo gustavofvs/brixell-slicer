@@ -1,5 +1,6 @@
 import { Check, Layers, Plus, X } from "lucide-react";
 import { toast } from "sonner";
+import { confirm } from "@/components/ui/confirm";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
@@ -17,8 +18,19 @@ export function PlateBar() {
   const slices = allSlices(state);
   const busy = slices.some((sl) => sl.status === "slicing");
 
-  const removeOpen = () => {
+  const removeOpen = async () => {
     const count = plates[state.plate]?.length ?? 0;
+    if (count > 0) {
+      const choice = await confirm({
+        title: t.warnings.removePlateTitle(state.plate + 1),
+        description: t.warnings.removePlateText(count),
+        choices: [
+          { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+          { id: "remove", label: t.warnings.removePlate, variant: "destructive" },
+        ],
+      });
+      if (choice !== "remove") return;
+    }
     dispatch({ type: "removePlate", index: state.plate });
     toast(t.plates.removed(state.plate + 1, count), { action: { label: t.toolbar.undo, onClick: () => dispatch({ type: "undo" }) } });
   };

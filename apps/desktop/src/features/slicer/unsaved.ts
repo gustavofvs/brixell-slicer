@@ -1,0 +1,32 @@
+import { allPlates, type SlicerState } from "./state";
+
+/**
+ * What a saved project holds, by reference. The state is never changed in
+ * place, so comparing references is enough to tell whether anything that
+ * goes in the file moved since the last save (or open).
+ */
+export interface ProjectSnapshot {
+  plates: unknown[][];
+  process: string;
+  overrides: unknown;
+  slots: unknown;
+  flush: unknown;
+}
+
+type Saved = Pick<SlicerState, "objects" | "plates" | "plate" | "process" | "overrides" | "slots" | "flush">;
+
+export function projectSnapshot(s: Saved): ProjectSnapshot {
+  return { plates: allPlates(s), process: s.process, overrides: s.overrides, slots: s.slots, flush: s.flush };
+}
+
+/** True when the project has parts that the last save doesn't have as they are now. */
+export function hasUnsavedChanges(s: Saved, saved: ProjectSnapshot): boolean {
+  const plates = allPlates(s);
+  if (plates.every((p) => p.length === 0)) return false;
+  if (s.process !== saved.process || s.overrides !== saved.overrides || s.slots !== saved.slots || s.flush !== saved.flush) return true;
+  if (plates.length !== saved.plates.length) return true;
+  return plates.some((p, i) => {
+    const before = saved.plates[i]!;
+    return p.length !== before.length || p.some((o, j) => o !== before[j]);
+  });
+}

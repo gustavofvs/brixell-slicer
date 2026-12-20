@@ -7,8 +7,10 @@ mod commands;
 mod flow_tests;
 mod workspace;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::Serialize;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// Basic facts about the running build, shown in the About area.
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -34,6 +36,16 @@ fn get_app_info() -> AppInfo {
     app_info()
 }
 
+/// Whether the open project has changes that aren't saved. While it does, a
+/// quit from the menu, Cmd+Q or the Dock waits for the window to ask first.
+#[derive(Default)]
+struct UnsavedChanges(AtomicBool);
+
+#[tauri::command]
+fn set_unsaved_changes(unsaved: bool, flag: tauri::State<'_, UnsavedChanges>) {
+    flag.0.store(unsaved, Ordering::Relaxed);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -46,10 +58,12 @@ pub fn run() {
             app.manage(state);
             app.manage(catalog_state);
             app.manage(cloud_commands::CloudState::default());
+            app.manage(UnsavedChanges::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
+            set_unsaved_changes,
             commands::get_printer_setup,
             commands::get_profile,
             commands::save_user_profile,
@@ -117,8 +131,19 @@ pub fn run() {
             catalog_commands::estimate_catalog_file,
             catalog_commands::get_recent_thumbnail,
         ])
-        .run(tauri::generate_context!())
-        .unwrap_or_else(|err| panic!("failed to start the app: {err}"));
+        .build(tauri::generate_context!())
+        .unwrap_or_else(|err| panic!("failed to start the app: {err}"))
+        .run(|app, event| {
+            // A quit the user started (no exit code); the app's own exit(0) goes through.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+                && app.state::<UnsavedChanges>().0.load(Ordering::Relaxed)
+            {
+                api.prevent_exit();
+                let _ = app.emit("brixell://quit-requested", ());
+            }
+        });
 }
 
 #[cfg(test)]

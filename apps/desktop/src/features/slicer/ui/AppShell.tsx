@@ -1,16 +1,21 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { exit } from "@tauri-apps/plugin-process";
 import { FileDown } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { saveWithToast } from "./saveWithToast";
+import { ConfirmHost, confirm } from "@/components/ui/confirm";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
-import type { Tool } from "../state";
+import { allSlices, type Tool } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { HubProvider } from "../../hub/HubContext";
 import { HubScreen } from "../../hub/ui/HubScreen";
@@ -54,6 +59,49 @@ export function AppShell() {
     }),
     [view, requestView],
   );
+
+  // Closing the window or quitting (Cmd+Q, the Dock) asks first when work would be lost.
+  const slicing = allSlices(state).some((sl) => sl.status === "slicing");
+  const slicingRef = useRef(slicing);
+  useEffect(() => {
+    slicingRef.current = slicing;
+  }, [slicing]);
+  useEffect(() => {
+    if (!desktop) return;
+    let asking = false;
+    const mayLeave = async () => {
+      if (asking) return false;
+      asking = true;
+      try {
+        if (slicingRef.current) {
+          const choice = await confirm({
+            title: t.warnings.slicingTitle,
+            description: t.warnings.slicingText,
+            choices: [
+              { id: "quit", label: t.warnings.quitAnyway, variant: "destructive" },
+              { id: "stay", label: t.warnings.keepWorking, variant: "default" },
+            ],
+          });
+          if (choice !== "quit") return false;
+        }
+        if (!(await actions.confirmDiscard())) return false;
+        await invoke("set_unsaved_changes", { unsaved: false });
+        return true;
+      } finally {
+        asking = false;
+      }
+    };
+    const stopClose = getCurrentWindow().onCloseRequested(async (e) => {
+      if (!(await mayLeave())) e.preventDefault();
+    });
+    const stopQuit = listen("brixell://quit-requested", async () => {
+      if (await mayLeave()) await exit(0);
+    });
+    return () => {
+      void stopClose.then((stop) => stop());
+      void stopQuit.then((stop) => stop());
+    };
+  }, [desktop, actions]);
 
   // Files that failed to open become one toast, so they never cover the plate.
   useEffect(() => {
@@ -180,32 +228,33 @@ export function AppShell() {
                 </motion.div>
               </AnimatePresence>
 
-            <AnimatePresence>
-              {dragging && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0, transition: { duration: 0.12 } }}
-                  transition={{ duration: 0.16 }}
-                  className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-primary/8 backdrop-blur-sm"
-                >
-                  <motion.p
-                    initial={{ scale: 0.96 }}
-                    animate={{ scale: 1 }}
-                    className="glass flex items-center gap-2 rounded-2xl px-5 py-3 text-lg font-semibold"
+              <AnimatePresence>
+                {dragging && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                    transition={{ duration: 0.16 }}
+                    className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-primary/8 backdrop-blur-sm"
                   >
-                    <FileDown className="size-5 text-primary" />
-                    {t.plate.drop}
-                  </motion.p>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                    <motion.p
+                      initial={{ scale: 0.96 }}
+                      animate={{ scale: 1 }}
+                      className="glass flex items-center gap-2 rounded-2xl px-5 py-3 text-lg font-semibold"
+                    >
+                      <FileDown className="size-5 text-primary" />
+                      {t.plate.drop}
+                    </motion.p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
-        </div>
-        <Launcher open={launcher} onOpenChange={setLauncher} />
-        <AppSettingsDialog section={settings} onSectionChange={setSettings} />
-        <ProfileEditor target={profiles} onTargetChange={setProfiles} />
-        <Toaster />
+          <Launcher open={launcher} onOpenChange={setLauncher} />
+          <AppSettingsDialog section={settings} onSectionChange={setSettings} />
+          <ProfileEditor target={profiles} onTargetChange={setProfiles} />
+          <Toaster />
+          <ConfirmHost />
         </TooltipProvider>
       </ShellContext.Provider>
     </HubProvider>

@@ -3,7 +3,10 @@ import { createContext, use, useCallback, useEffect, useMemo, useReducer, useRef
 import { forgetFile, loadRecent, recordRecentSlice, rememberFiles, type RecentFile } from "../../lib/recent";
 import { toast } from "sonner";
 import { t } from "@/i18n/pt-BR";
+import { invoke } from "@tauri-apps/api/core";
+import { confirm } from "@/components/ui/confirm";
 import { inDesktopApp } from "../../lib/tauri";
+import { hasUnsavedChanges, projectSnapshot, type ProjectSnapshot } from "./unsaved";
 import { api, asAppError } from "./api";
 import {
   arrange,
@@ -134,8 +137,13 @@ export interface Actions {
   fillPlate: (id: number) => Promise<number>;
   /** Multiplies the part's size, for files drawn in inches (25.4) or metres (1000). */
   convertUnits: (id: number, factor: number) => void;
-  /** Empty plate and no file: the next save asks where. Undo brings the old plate back. */
-  newProject: () => void;
+  /** Empty plate and no file: the next save asks where. Asks first when there are unsaved changes. */
+  newProject: () => Promise<void>;
+  /**
+   * Before something replaces the project: when it has unsaved changes, asks
+   * to save them. True to go on (saved or the user chose not to), false to stop.
+   */
+  confirmDiscard: () => Promise<boolean>;
   slice: () => Promise<void>;
   /** Slices every plate with parts, one after the other. */
   sliceAll: () => Promise<void>;
@@ -181,6 +189,10 @@ interface ContextValue {
   state: SlicerState;
   dispatch: (action: Action) => void;
   actions: Actions;
+  /** The project has parts that the last save (or open) doesn't have as they are now. */
+  unsaved: boolean;
+  /** The project's file, when it was saved or opened from one. */
+  projectPath: string | null;
   printers: MachineInfo[];
   recent: RecentFile[];
   setupError: AppError | null;
@@ -509,6 +521,21 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   );
 
   const [projectPath, setProjectPath] = useState<string | null>(null);
+  // What the file on disk holds; the next state change after an open or a new project takes its place.
+  const [saved, setSaved] = useState<ProjectSnapshot>(() => projectSnapshot(state));
+  const markSavedNext = useRef(false);
+  useEffect(() => {
+    if (!markSavedNext.current) return;
+    markSavedNext.current = false;
+    setSaved(projectSnapshot(state));
+  }, [state]);
+  const unsaved = hasUnsavedChanges(state, saved);
+  const unsavedRef = useRef(unsaved);
+  useEffect(() => {
+    unsavedRef.current = unsaved;
+    // Rust holds a quit (Cmd+Q, the Dock) while this is on, so the app can ask first.
+    if (inDesktopApp()) void invoke("set_unsaved_changes", { unsaved }).catch(() => {});
+  }, [unsaved]);
   // choosePrinter is defined further down; loading a project reaches it through this.
   const choosePrinterRef = useRef<(name: string) => Promise<void>>(async () => {});
 
@@ -547,6 +574,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(volumes.length > 0 ? { volumes } : {}),
       });
     }
+    markSavedNext.current = true;
     dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], flush: app.flush });
     setProjectPath(path);
     setRecent(rememberFiles([path]));
@@ -616,12 +644,35 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           .toArray(),
       }));
       await api.saveProject(path, [...objects, ...volumeItems], app);
+      setSaved(projectSnapshot(s));
       setProjectPath(path);
       setRecent(rememberFiles([path]));
       return true;
     },
     [projectPath],
   );
+
+  const confirmDiscard = useCallback(async () => {
+    if (!unsavedRef.current) return true;
+    const name = projectPath?.split(/[\\/]/).pop();
+    const choice = await confirm({
+      title: t.warnings.unsavedTitle,
+      description: name ? t.warnings.unsavedNamed(name) : t.warnings.unsavedNew,
+      choices: [
+        { id: "discard", label: t.warnings.discard, variant: "destructive" },
+        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+        { id: "save", label: t.warnings.save, variant: "default" },
+      ],
+    });
+    if (choice === "discard") return true;
+    if (choice !== "save") return false;
+    try {
+      if (await saveProject()) return true;
+    } catch {
+      toast.error(t.warnings.saveFailed);
+    }
+    return false;
+  }, [projectPath, saveProject]);
 
   const exportPlate = useCallback(async (ids?: number[]) => {
     const s = stateRef.current;
@@ -658,8 +709,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         }
         try {
           const project = await api.openProject(path);
-          if (project) await loadProject(path, project.app, project.models);
-          else rest.push(path);
+          if (!project) rest.push(path);
+          else if (await confirmDiscard()) await loadProject(path, project.app, project.models);
+          else for (const m of project.models) void api.removeModel(m.id);
         } catch (err) {
           setOpenErrors([{ path, error: asAppError(err) }]);
         }
@@ -677,7 +729,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
       }
     },
-    [addModels, loadProject],
+    [addModels, loadProject, confirmDiscard],
   );
 
   const addPrimitive = useCallback(
@@ -883,16 +935,33 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   }, [state]);
 
   const clearPlate = useCallback(() => {
-    for (const o of stateRef.current.objects) remove(o.id);
+    void (async () => {
+      const parts = stateRef.current.objects;
+      if (parts.length === 0) return;
+      if (parts.length > 1) {
+        const choice = await confirm({
+          title: t.warnings.clearTitle,
+          description: t.warnings.clearText(parts.length),
+          choices: [
+            { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+            { id: "clear", label: t.warnings.clear, variant: "destructive" },
+          ],
+        });
+        if (choice !== "clear") return;
+      }
+      for (const o of stateRef.current.objects) remove(o.id);
+    })();
   }, [remove]);
 
-  const newProject = useCallback(() => {
+  const newProject = useCallback(async () => {
+    if (!(await confirmDiscard())) return;
     const s = stateRef.current;
     const previousPath = projectPath;
     setProjectPath(null);
     dispatch({ type: "setView", view: "prepare" });
     if (allPlates(s).every((p) => p.length === 0) && s.plates.length === 1) return;
     // Every plate goes; the print settings stay.
+    markSavedNext.current = true;
     dispatch({ type: "projectLoaded", plates: [[]], process: s.process, overrides: s.overrides, slots: s.slots });
     toast(t.launcher.newProjectDone, {
       action: {
@@ -903,7 +972,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         },
       },
     });
-  }, [projectPath]);
+  }, [projectPath, confirmDiscard]);
 
   const slice = useCallback(async () => {
     const s = stateRef.current;
@@ -1211,6 +1280,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       fillPlate,
       convertUnits,
       newProject,
+      confirmDiscard,
       slice,
       sliceAll,
       saveAllGcode,
@@ -1257,6 +1327,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       fillPlate,
       convertUnits,
       newProject,
+      confirmDiscard,
       slice,
       sliceAll,
       saveAllGcode,
@@ -1289,13 +1360,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       state,
       dispatch,
       actions,
+      unsaved,
+      projectPath,
       printers,
       recent,
       setupError,
       openErrors,
       dismissOpenErrors: () => setOpenErrors([]),
     }),
-    [state, actions, printers, recent, setupError, openErrors],
+    [state, actions, unsaved, projectPath, printers, recent, setupError, openErrors],
   );
 
   return <SlicerContext value={value}>{children}</SlicerContext>;
