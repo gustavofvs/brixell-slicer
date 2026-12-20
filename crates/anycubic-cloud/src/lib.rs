@@ -25,9 +25,10 @@ mod sign;
 
 pub use client::{CloudClient, DEFAULT_BASE_URL, LOGIN_URL};
 pub use model::{
-    AceBox, AceFirmwareInfo, AceSlot, CameraSession, CloudJob, CloudPrinter, CloudUser, DeviceInfo,
-    DryingStatus, FanChannel, JobControl, JobState, MoveAxis, MoveDirection, PrintOptions,
-    PrinterDetail, PrinterFeatures, SlotMapping, SpeedModeOption, Temperatures,
+    AceBox, AceFeedAction, AceFirmwareInfo, AceSlot, AiSettingsInput, CameraSession, CloudJob,
+    CloudPrinter, CloudUser, DeviceInfo, DryingStatus, FanChannel, JobControl, JobState, MoveAxis,
+    MoveDirection, PrintOptions, PrinterDetail, PrinterFeatures, SlotMapping, SpeedModeOption,
+    Temperatures,
 };
 pub use prepare::prepare_gcode;
 pub use sign::{WebKeys, signature};

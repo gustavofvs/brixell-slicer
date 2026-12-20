@@ -10,8 +10,9 @@
 use crate::commands::AppState;
 use crate::workspace::AppError;
 use brixell_anycubic_cloud::{
-    CameraSession, CloudClient, CloudError, CloudJob, CloudPrinter, CloudUser, FanChannel,
-    JobControl, LOGIN_URL, MoveAxis, MoveDirection, PrintOptions, PrinterDetail, SlotMapping,
+    AceFeedAction, AiSettingsInput, CameraSession, CloudClient, CloudError, CloudJob, CloudPrinter,
+    CloudUser, FanChannel, JobControl, LOGIN_URL, MoveAxis, MoveDirection, PrintOptions,
+    PrinterDetail, SlotMapping,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -409,9 +410,84 @@ pub async fn cloud_set_light(
     printer_id: i64,
     project_id: Option<i64>,
     on: bool,
+    light_type: Option<i32>,
+    brightness: Option<u8>,
 ) -> Result<(), AppError> {
     let client = state.client()?;
-    state.check(client.set_light(printer_id, project_id, on).await)
+    state.check(
+        client
+            .set_light(printer_id, project_id, on, light_type, brightness)
+            .await,
+    )
+}
+
+#[tauri::command]
+pub async fn cloud_refresh_ace(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.refresh_ace(printer_id).await)
+}
+
+#[tauri::command]
+pub async fn cloud_ace_feed_filament(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    box_id: i64,
+    slot_index: i32,
+    action: AceFeedAction,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(
+        client
+            .feed_ace_filament(printer_id, box_id, slot_index, action)
+            .await,
+    )
+}
+
+#[tauri::command]
+pub async fn cloud_set_ai_settings(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    settings: AiSettingsInput,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.set_ai_settings(printer_id, settings).await)
+}
+
+#[tauri::command]
+pub async fn cloud_rename_printer(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    name: String,
+) -> Result<String, AppError> {
+    let client = state.client()?;
+    state.check(client.rename_printer(printer_id, &name).await)
+}
+
+#[tauri::command]
+pub async fn cloud_update_printer_firmware(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    current_version: String,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(
+        client
+            .update_printer_firmware(printer_id, &current_version)
+            .await,
+    )
+}
+
+#[tauri::command]
+pub async fn cloud_update_ace_firmware(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    box_id: i64,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.update_ace_firmware(printer_id, box_id).await)
 }
 
 #[tauri::command]

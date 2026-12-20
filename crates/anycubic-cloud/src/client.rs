@@ -1,8 +1,8 @@
 //! HTTP calls to the Anycubic Cloud.
 
 use crate::model::{
-    self, CameraSession, CloudJob, CloudPrinter, CloudUser, FanChannel, JobControl, MoveAxis,
-    MoveDirection, PrintOptions, PrinterDetail, SlotMapping,
+    self, AceFeedAction, AiSettingsInput, CameraSession, CloudJob, CloudPrinter, CloudUser,
+    FanChannel, JobControl, MoveAxis, MoveDirection, PrintOptions, PrinterDetail, SlotMapping,
 };
 use crate::sign::{WebKeys, signature};
 use crate::{CloudError, Problem};
@@ -483,15 +483,142 @@ impl CloudClient {
             .map(|_| ())
     }
 
+    pub async fn refresh_ace(&self, printer_id: i64) -> Result<(), CloudError> {
+        self.send_order(model::ace_refresh_order(printer_id))
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn feed_ace_filament(
+        &self,
+        printer_id: i64,
+        box_id: i64,
+        slot_index: i32,
+        action: AceFeedAction,
+    ) -> Result<(), CloudError> {
+        self.send_order(model::ace_feed_order(
+            printer_id, box_id, slot_index, action,
+        ))
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn set_ai_settings(
+        &self,
+        printer_id: i64,
+        settings: AiSettingsInput,
+    ) -> Result<(), CloudError> {
+        self.send_order(model::ai_settings_order(printer_id, settings))
+            .await
+            .map(|_| ())
+    }
+
+    async fn send_light_type(
+        &self,
+        printer_id: i64,
+        project_id: Option<i64>,
+        on: bool,
+        light_type: i32,
+        brightness: u8,
+    ) -> Result<(), CloudError> {
+        let first = self
+            .send_order(model::light_order(
+                printer_id, project_id, on, light_type, brightness,
+            ))
+            .await;
+        match first {
+            Err(CloudError::Refused(_)) if project_id.is_some() => self
+                .send_order(model::light_order(
+                    printer_id, None, on, light_type, brightness,
+                ))
+                .await
+                .map(|_| ()),
+            other => other.map(|_| ()),
+        }
+    }
+
     pub async fn set_light(
         &self,
         printer_id: i64,
         project_id: Option<i64>,
         on: bool,
+        light_type: Option<i32>,
+        brightness: Option<u8>,
     ) -> Result<(), CloudError> {
-        self.send_order(model::light_order(printer_id, project_id, on))
-            .await
-            .map(|_| ())
+        let bri = brightness.unwrap_or(100).min(100);
+        if let Some(ty) = light_type {
+            return self
+                .send_light_type(printer_id, project_id, on, ty, bri)
+                .await;
+        }
+        // When no specific channel is chosen, toggle both VIDEO_LIGHT (1) and BOX_LIGHT (2).
+        let r1 = self
+            .send_light_type(printer_id, project_id, on, 1, bri)
+            .await;
+        let r2 = self
+            .send_light_type(printer_id, project_id, on, 2, bri)
+            .await;
+        r1.or(r2)
+    }
+
+    pub async fn rename_printer(&self, printer_id: i64, name: &str) -> Result<String, CloudError> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(CloudError::Refused("empty printer name".into()));
+        }
+        let body = json!({
+            "id": printer_id.to_string(),
+            "name": trimmed,
+        });
+        let data = self
+            .call(Method::POST, "/work/printer/Info", &[], Some(body))
+            .await?;
+        Ok(data["name"].as_str().unwrap_or(trimmed).to_owned())
+    }
+
+    pub async fn update_printer_firmware(
+        &self,
+        printer_id: i64,
+        current_version: &str,
+    ) -> Result<(), CloudError> {
+        let data = self
+            .call(
+                Method::GET,
+                "/work/printer/update_version",
+                &[
+                    ("id", printer_id.to_string()),
+                    ("target_version", current_version.trim().to_owned()),
+                ],
+                None,
+            )
+            .await?;
+        if let Some(status) = model::int(&data["update_status"])
+            && status != 1
+        {
+            return Err(CloudError::Refused(format!(
+                "firmware update refused (status {status})"
+            )));
+        }
+        Ok(())
+    }
+
+    pub async fn update_ace_firmware(
+        &self,
+        printer_id: i64,
+        box_id: i64,
+    ) -> Result<(), CloudError> {
+        let body = json!({
+            "id": printer_id,
+            "box_id": box_id,
+        });
+        self.call(
+            Method::POST,
+            "/v2/printer/update_multi_color_box_version",
+            &[],
+            Some(body),
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn open_camera(&self, printer_id: i64) -> Result<CameraSession, CloudError> {

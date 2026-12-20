@@ -1,8 +1,8 @@
 //! Full "send to printer" and workbench flow against a fake cloud on localhost.
 
 use brixell_anycubic_cloud::{
-    CloudClient, CloudError, FanChannel, JobState, MoveAxis, MoveDirection, PrintOptions, Problem,
-    SlotMapping, WebKeys,
+    AceFeedAction, AiSettingsInput, CloudClient, CloudError, FanChannel, JobState, MoveAxis,
+    MoveDirection, PrintOptions, Problem, SlotMapping, WebKeys,
 };
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -295,6 +295,9 @@ async fn workbench_orders_and_multi_ace_merge() {
                 { "id": 1, "slots": [{ "index": 0, "type": "PETG", "color": [0, 0, 255], "status": 5 }] }
             ]
         }])),
+        ("POST", "/api/work/printer/Info") => ok(json!({ "name": "Kobra Nova" })),
+        ("GET", "/api/work/printer/update_version") => ok(json!({ "update_status": 1 })),
+        ("POST", "/api/v2/printer/update_multi_color_box_version") => ok(json!({ "target_version": "1.1" })),
         ("POST", "/api/work/operation/sendOrder") => {
             let v: Value = serde_json::from_slice(body).unwrap();
             if v["order_id"] == "1001" {
@@ -308,6 +311,8 @@ async fn workbench_orders_and_multi_ace_merge() {
                         "encryption_mode": "AES_256_GCM2"
                     }
                 }))
+            } else if v["order_id"] == 1233 {
+                (200, json!({ "code": 0, "msg": "Print task does not exist", "data": null }))
             } else {
                 ok(json!({ "msgid": "ok-1" }))
             }
@@ -342,10 +347,40 @@ async fn workbench_orders_and_multi_ace_merge() {
         .await
         .unwrap();
     client.set_ace_auto_feed(42, 0, true).await.unwrap();
-    client.set_light(42, None, true).await.unwrap();
+    client.refresh_ace(42).await.unwrap();
+    client
+        .feed_ace_filament(42, 0, 1, AceFeedAction::Feed)
+        .await
+        .unwrap();
+    client
+        .set_ai_settings(
+            42,
+            AiSettingsInput {
+                enabled: true,
+                sensitivity: 1,
+                notice_mode: 1,
+            },
+        )
+        .await
+        .unwrap();
+    // Shape J refused with project_id -> falls back to Shape P cleanly.
+    client
+        .set_light(42, Some(9), true, Some(2), Some(80))
+        .await
+        .unwrap();
+    // Auto channel (None) toggles both VIDEO_LIGHT (1) and BOX_LIGHT (2).
+    client
+        .set_light(42, None, true, None, Some(60))
+        .await
+        .unwrap();
     let cam = client.open_camera(42).await.unwrap();
     assert_eq!(cam.channel, "chan");
     assert_eq!(cam.client_uid, 7);
+
+    let renamed = client.rename_printer(42, "  Kobra Nova  ").await.unwrap();
+    assert_eq!(renamed, "Kobra Nova");
+    client.update_printer_firmware(42, "1.0.0").await.unwrap();
+    client.update_ace_firmware(42, 0).await.unwrap();
 
     let sent_orders: Vec<Value> = seen
         .lock()
@@ -354,7 +389,7 @@ async fn workbench_orders_and_multi_ace_merge() {
         .filter(|s| s.path == "/api/work/operation/sendOrder")
         .map(|s| serde_json::from_slice(&s.body).unwrap())
         .collect();
-    assert_eq!(sent_orders.len(), 10);
+    assert_eq!(sent_orders.len(), 16);
     assert_eq!(sent_orders[0]["order_id"], "1216");
     assert_eq!(sent_orders[1]["order_id"], "1221");
     assert_eq!(sent_orders[2]["order_id"], 6);
@@ -363,8 +398,18 @@ async fn workbench_orders_and_multi_ace_merge() {
     assert_eq!(sent_orders[5]["order_id"], 1207);
     assert_eq!(sent_orders[6]["order_id"], 1211);
     assert_eq!(sent_orders[7]["order_id"], 1212);
-    assert_eq!(sent_orders[8]["order_id"], "1233");
-    assert_eq!(sent_orders[9]["order_id"], "1001");
+    assert_eq!(sent_orders[8]["order_id"], 1206);
+    assert_eq!(sent_orders[9]["order_id"], 1208);
+    assert_eq!(sent_orders[10]["order_id"], "1243");
+    assert_eq!(sent_orders[11]["order_id"], 1233);
+    assert_eq!(sent_orders[12]["order_id"], "1233");
+    assert_eq!(sent_orders[12]["data"]["type"], 2);
+    assert_eq!(sent_orders[12]["data"]["brightness"], 80);
+    assert_eq!(sent_orders[13]["order_id"], "1233");
+    assert_eq!(sent_orders[13]["data"]["type"], 1);
+    assert_eq!(sent_orders[14]["order_id"], "1233");
+    assert_eq!(sent_orders[14]["data"]["type"], 2);
+    assert_eq!(sent_orders[15]["order_id"], "1001");
 }
 
 #[test]

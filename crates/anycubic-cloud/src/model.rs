@@ -83,6 +83,8 @@ pub struct PrinterFeatures {
     pub camera: Option<bool>,
     pub axis_move: Option<bool>,
     pub light: Option<bool>,
+    pub light_types: Vec<i32>,
+    pub ai_detection: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -292,6 +294,32 @@ pub enum FanChannel {
     Box,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AceFeedAction {
+    Feed,
+    Retract,
+    Finish,
+}
+
+impl AceFeedAction {
+    fn code(self) -> i32 {
+        match self {
+            Self::Feed => 1,
+            Self::Retract => 2,
+            Self::Finish => 3,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiSettingsInput {
+    pub enabled: bool,
+    pub sensitivity: u8,
+    pub notice_mode: u8,
+}
+
 pub(crate) const ORDER_START: i64 = 1;
 const ORDER_PAUSE: i64 = 2;
 const ORDER_RESUME: i64 = 3;
@@ -299,7 +327,9 @@ const ORDER_STOP: i64 = 4;
 const ORDER_PRINT_SETTINGS: i64 = 6;
 const ORDER_MOVE_AXIS: &str = "201";
 const ORDER_CAMERA_OPEN: &str = "1001";
+const ORDER_ACE_REFRESH: i64 = 1206;
 const ORDER_ACE_DRY: i64 = 1207;
+const ORDER_ACE_FEED: i64 = 1208;
 const ORDER_ACE_SET_SLOT: i64 = 1211;
 const ORDER_ACE_AUTO_FEED: i64 = 1212;
 const ORDER_DISENGAGE_MOTORS: &str = "1213";
@@ -307,6 +337,7 @@ const ORDER_SET_TEMPERATURE: &str = "1216";
 const ORDER_SET_FAN: &str = "1221";
 const ORDER_SET_LIGHT_INT: i64 = 1233;
 const ORDER_SET_LIGHT_STR: &str = "1233";
+const ORDER_AI_SETTINGS: &str = "1243";
 
 // ---- loose readers -------------------------------------------------------
 
@@ -429,10 +460,22 @@ pub(crate) fn parse_features(data: &Value) -> PrinterFeatures {
             match int(raw) {
                 Some(13) => f.axis_move = Some(true),
                 Some(22) => f.camera = Some(true),
+                Some(36) => f.ai_detection = Some(true),
                 Some(37) => f.auto_leveling = Some(true),
                 Some(38) => f.vibration_compensation = Some(true),
                 Some(39) => f.timelapse = Some(true),
-                Some(40 | 41) => f.light = Some(true),
+                Some(40) => {
+                    f.light = Some(true);
+                    if !f.light_types.contains(&1) {
+                        f.light_types.push(1);
+                    }
+                }
+                Some(41) => {
+                    f.light = Some(true);
+                    if !f.light_types.contains(&2) {
+                        f.light_types.push(2);
+                    }
+                }
                 _ => {}
             }
         }
@@ -451,10 +494,12 @@ pub(crate) fn parse_features(data: &Value) -> PrinterFeatures {
                 "vibration_compensation_support" => f.vibration_compensation = Some(val),
                 "flow_calibration_support" => f.flow_calibration = Some(val),
                 "shengwang_rtc_support" => f.camera = Some(val),
+                "fod_support" => f.ai_detection = Some(val),
                 _ => {}
             }
         }
     }
+    f.light_types.sort_unstable();
     f
 }
 
@@ -952,12 +997,77 @@ pub(crate) fn ace_auto_feed_order(printer_id: i64, box_id: i64, enabled: bool) -
     })
 }
 
+/// Shape B: ask ACE units to refresh spool/RFID sensors.
+pub(crate) fn ace_refresh_order(printer_id: i64) -> Value {
+    json!({
+        "order_id": ORDER_ACE_REFRESH,
+        "printer_id": printer_id,
+        "project_id": 0,
+    })
+}
+
+/// Shape J: feed, retract, or finish feeding filament on an ACE unit.
+pub(crate) fn ace_feed_order(
+    printer_id: i64,
+    box_id: i64,
+    slot_index: i32,
+    action: AceFeedAction,
+) -> Value {
+    let slot = match action {
+        AceFeedAction::Retract => -1,
+        AceFeedAction::Feed | AceFeedAction::Finish => slot_index.max(0),
+    };
+    json!({
+        "order_id": ORDER_ACE_FEED,
+        "printer_id": printer_id,
+        "project_id": 0,
+        "data": {
+            "multi_color_box": [{
+                "id": box_id,
+                "feed_status": {
+                    "slot_index": slot,
+                    "type": action.code(),
+                },
+            }],
+        },
+    })
+}
+
+/// Shape P: update AI failure/spaghetti detection settings (cloud only).
+pub(crate) fn ai_settings_order(printer_id: i64, cfg: AiSettingsInput) -> Value {
+    let sens = cfg.sensitivity.min(2);
+    let notice = match cfg.notice_mode {
+        0 => [0, 0],
+        2 => [1, 1],
+        _ => [0, 1],
+    };
+    json!({
+        "order_id": ORDER_AI_SETTINGS,
+        "printer_id": printer_id,
+        "data": {
+            "ai_settings": {
+                "status": if cfg.enabled { 3 } else { 0 },
+                "type": 2,
+                "count": 60,
+                "sensitivity_level": [sens, sens],
+                "notice_type": notice,
+            },
+        },
+    })
+}
+
 /// Shape J when a job id is present, else Shape P.
-pub(crate) fn light_order(printer_id: i64, project_id: Option<i64>, on: bool) -> Value {
+pub(crate) fn light_order(
+    printer_id: i64,
+    project_id: Option<i64>,
+    on: bool,
+    light_type: i32,
+    brightness: u8,
+) -> Value {
     let data = json!({
-        "type": 2,
+        "type": light_type.clamp(1, 3),
         "status": i32::from(on),
-        "brightness": if on { 100 } else { 0 },
+        "brightness": if on { brightness.min(100) } else { 0 },
     });
     match project_id {
         Some(pid) => json!({
@@ -1044,12 +1154,13 @@ mod tests {
             "multi_color_box_version": [
                 { "box_id": 7, "box_name": "ACE 2 Pro", "firmware_version": "2.0.1", "target_version": "2.0.1", "need_update": 0 }
             ],
-            "type_function_ids": [13, 22, 39, 41, 2006],
+            "type_function_ids": [13, 22, 36, 39, 40, 41, 2006],
             "features": [
                 { "name": "auto_leveling_support", "value": true },
                 { "name": "vibration_compensation_support", "value": false },
                 { "name": "flow_calibration_support", "value": true },
-                { "name": "camera_timelapse_support", "value": true }
+                { "name": "camera_timelapse_support", "value": true },
+                { "name": "fod_support", "value": true }
             ],
             "multi_color_box": [{
                 "id": 7, "loaded_slot": 0, "temp": 34, "humidity": 28, "auto_feed": 1,
@@ -1129,6 +1240,8 @@ mod tests {
         assert_eq!(d.features.camera, Some(true));
         assert_eq!(d.features.axis_move, Some(true));
         assert_eq!(d.features.light, Some(true));
+        assert_eq!(d.features.light_types, vec![1, 2]);
+        assert_eq!(d.features.ai_detection, Some(true));
     }
 
     #[test]
@@ -1330,14 +1443,55 @@ mod tests {
         assert_eq!(auto_feed["order_id"], 1212);
         assert_eq!(auto_feed["data"]["multi_color_box"][0]["auto_feed"], 1);
 
-        let light_idle = light_order(42, None, true);
+        let refresh = ace_refresh_order(42);
+        assert_eq!(refresh["order_id"], 1206);
+        assert_eq!(refresh["project_id"], 0);
+        assert!(refresh.get("data").is_none());
+
+        let feed = ace_feed_order(42, 0, 2, AceFeedAction::Feed);
+        assert_eq!(feed["order_id"], 1208);
+        assert_eq!(
+            feed["data"]["multi_color_box"][0]["feed_status"],
+            json!({ "slot_index": 2, "type": 1 })
+        );
+
+        let retract = ace_feed_order(42, 0, 2, AceFeedAction::Retract);
+        assert_eq!(
+            retract["data"]["multi_color_box"][0]["feed_status"],
+            json!({ "slot_index": -1, "type": 2 })
+        );
+
+        let ai = ai_settings_order(
+            42,
+            AiSettingsInput {
+                enabled: true,
+                sensitivity: 2,
+                notice_mode: 1,
+            },
+        );
+        assert_eq!(ai["order_id"], "1243");
+        assert!(ai.get("project_id").is_none());
+        assert_eq!(
+            ai["data"]["ai_settings"],
+            json!({
+                "status": 3,
+                "type": 2,
+                "count": 60,
+                "sensitivity_level": [2, 2],
+                "notice_type": [0, 1]
+            })
+        );
+
+        let light_idle = light_order(42, None, true, 1, 75);
         assert_eq!(light_idle["order_id"], "1233");
         assert!(light_idle.get("project_id").is_none());
-        assert_eq!(light_idle["data"]["brightness"], 100);
+        assert_eq!(light_idle["data"]["type"], 1);
+        assert_eq!(light_idle["data"]["brightness"], 75);
 
-        let light_job = light_order(42, Some(9), false);
+        let light_job = light_order(42, Some(9), false, 2, 100);
         assert_eq!(light_job["order_id"], 1233);
         assert_eq!(light_job["project_id"], 9);
+        assert_eq!(light_job["data"]["type"], 2);
         assert_eq!(light_job["data"]["brightness"], 0);
 
         let cam = camera_open_order(42);
