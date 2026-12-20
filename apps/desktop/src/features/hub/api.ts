@@ -20,15 +20,39 @@ import type {
   TokenStatus,
 } from "./types";
 
-const MAX_THUMB_CACHE = 48;
-const MAX_CONCURRENT_THUMBS = 4;
+const MAX_THUMB_CACHE = 96;
+const MAX_CONCURRENT_THUMBS = 6;
+const THUMB_RETRY_DELAY_MS = 350;
+
+interface ThumbEntry {
+  promise: Promise<string | null>;
+  subscribers: number;
+  controller: AbortController;
+}
+
 const thumbUrlCache = new Map<string, string>();
-const thumbInFlight = new Map<string, Promise<string | null>>();
+const thumbInFlight = new Map<string, ThumbEntry>();
 const recentThumbCache = new Map<string, string | null>();
 const recentThumbInFlight = new Map<string, Promise<string | null>>();
 
 let activeThumbs = 0;
 const thumbWaiters: Array<() => void> = [];
+
+function waitForRetry(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      resolve(false);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 async function withThumbSlot<T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T | null> {
   if (signal?.aborted) return null;
@@ -77,10 +101,24 @@ export const hubApi = {
       return existing;
     }
 
-    let task = thumbInFlight.get(key);
-    if (!task) {
-      task = withThumbSlot(signal, async () => {
-        const buffer = await invoke<ArrayBuffer>("catalog_thumbnail", { thingId, url });
+    let entry = thumbInFlight.get(key);
+    if (!entry) {
+      const controller = new AbortController();
+      const created: ThumbEntry = {
+        promise: Promise.resolve(null),
+        subscribers: 0,
+        controller,
+      };
+      created.promise = withThumbSlot(controller.signal, async () => {
+        let buffer: ArrayBuffer;
+        try {
+          buffer = await invoke<ArrayBuffer>("catalog_thumbnail", { thingId, url });
+        } catch {
+          const canRetry = await waitForRetry(THUMB_RETRY_DELAY_MS, controller.signal);
+          if (!canRetry) return null;
+          buffer = await invoke<ArrayBuffer>("catalog_thumbnail", { thingId, url });
+        }
+        if (controller.signal.aborted || !buffer || buffer.byteLength === 0) return null;
         const objectUrl = URL.createObjectURL(new Blob([buffer]));
         if (thumbUrlCache.size >= MAX_THUMB_CACHE) {
           const oldest = thumbUrlCache.keys().next().value;
@@ -95,20 +133,52 @@ export const hubApi = {
       })
         .catch(() => null)
         .finally(() => {
-          thumbInFlight.delete(key);
+          if (thumbInFlight.get(key) === created) {
+            thumbInFlight.delete(key);
+          }
         });
-      thumbInFlight.set(key, task);
+      thumbInFlight.set(key, created);
+      entry = created;
     }
 
-    return task;
+    const activeEntry = entry;
+    activeEntry.subscribers++;
+
+    let unsubscribed = false;
+    const onAbort = () => {
+      if (unsubscribed) return;
+      unsubscribed = true;
+      activeEntry.subscribers--;
+      if (activeEntry.subscribers <= 0) {
+        if (thumbInFlight.get(key) === activeEntry) {
+          thumbInFlight.delete(key);
+        }
+        activeEntry.controller.abort();
+      }
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const resolved = await activeEntry.promise;
+      return signal?.aborted ? null : resolved;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      if (!unsubscribed) {
+        unsubscribed = true;
+        activeEntry.subscribers--;
+      }
+    }
   },
 
   releaseThumbnails() {
+    for (const entry of thumbInFlight.values()) {
+      entry.controller.abort();
+    }
+    thumbInFlight.clear();
     for (const url of thumbUrlCache.values()) {
       URL.revokeObjectURL(url);
     }
     thumbUrlCache.clear();
-    thumbInFlight.clear();
   },
 
   downloadFile: (thingId: number, file: CatalogFile) => invoke<string>("catalog_download_file", { thingId, file }),

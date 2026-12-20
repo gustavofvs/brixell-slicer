@@ -1,11 +1,15 @@
 import { BookmarkCheck, Compass, Hammer, Library, Loader2, Search, ShieldCheck, Sparkles } from "lucide-react";
+import { motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
+import { tabPanelTransition } from "@/lib/motion";
+import { inDesktopApp } from "@/lib/tauri";
 import { errorMessage } from "../../slicer/errors";
 import { useHub, type HubTab } from "../HubContext";
 import type { CatalogSummary, PartCountFilter, SortOrder } from "../types";
@@ -21,6 +25,7 @@ const OVERSCAN_ROWS = 2;
 export function HubScreen() {
   const {
     tokenStatus,
+    tokenReady,
     tab,
     setTab,
     term,
@@ -239,7 +244,11 @@ export function HubScreen() {
         <ScrollArea className="min-h-0 flex-1">
           <div className="p-6 pb-24">
             {tab === "explore" ? (
-              !tokenStatus.configured ? (
+              !searchError && ((!tokenReady && inDesktopApp()) || (tokenStatus.configured && (page === null || (loading && page.items.length === 0)))) ? (
+                <motion.div {...tabPanelTransition} className="flex min-h-[55dvh] items-center justify-center">
+                  <BrixellLogoLoader size={64} label={t.hub.loading} />
+                </motion.div>
+              ) : !tokenStatus.configured ? (
                 <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-2xl border border-dashed border-border-strong bg-card p-8 text-center">
                   <Compass className="size-8 text-muted-foreground" />
                   <h2 className="text-base font-semibold">{t.hub.catalogUnavailableTitle}</h2>
@@ -258,46 +267,31 @@ export function HubScreen() {
                   {(() => {
                     const items = page?.items ?? [];
                     const canVirtualize = viewport.width > 0 && viewport.height > 0 && items.length > 0;
-                    if (!canVirtualize) {
-                      return (
-                        <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3">
-                          {items.map((item) => (
-                            <ModelCard
-                              key={item.id}
-                              summary={item}
-                              selected={selectedId === item.id}
-                              batchSelected={batchSet.has(item.id)}
-                              inQueue={queueIds.has(item.id)}
-                              onOpen={handleOpen}
-                              onToggleBatch={toggleBatch}
-                              onToggleFavorite={handleFavorite}
-                              onToggleQueue={handleQueue}
-                            />
-                          ))}
-                        </div>
-                      );
-                    }
-
-                    const cols = Math.max(1, Math.floor((viewport.width + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP)));
-                    const cardWidth = (viewport.width - GRID_GAP * (cols - 1)) / cols;
-                    const cardHeight = Math.ceil(cardWidth * 0.75) + 106;
-                    const rowStride = cardHeight + GRID_GAP;
-                    const totalRows = Math.ceil(items.length / cols);
-                    const totalHeight = Math.max(0, totalRows * rowStride - GRID_GAP);
-                    const startRow = Math.max(0, Math.floor(viewport.scrollTop / rowStride) - OVERSCAN_ROWS);
-                    const visibleRows = Math.ceil(viewport.height / rowStride) + OVERSCAN_ROWS * 2 + 1;
-                    const endRow = Math.min(totalRows, startRow + visibleRows);
-                    const visibleItems = items.slice(startRow * cols, endRow * cols);
+                    const cols = canVirtualize ? Math.max(1, Math.floor((viewport.width + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP))) : 1;
+                    const cardWidth = canVirtualize ? (viewport.width - GRID_GAP * (cols - 1)) / cols : 0;
+                    const cardHeight = canVirtualize ? Math.ceil(cardWidth * 0.75) + 106 : undefined;
+                    const rowStride = canVirtualize && cardHeight ? cardHeight + GRID_GAP : 0;
+                    const totalRows = canVirtualize ? Math.ceil(items.length / cols) : 0;
+                    const totalHeight = canVirtualize ? Math.max(0, totalRows * rowStride - GRID_GAP) : undefined;
+                    const startRow = canVirtualize ? Math.max(0, Math.floor(viewport.scrollTop / rowStride) - OVERSCAN_ROWS) : 0;
+                    const visibleRows = canVirtualize ? Math.ceil(viewport.height / rowStride) + OVERSCAN_ROWS * 2 + 1 : 0;
+                    const endRow = canVirtualize ? Math.min(totalRows, startRow + visibleRows) : 0;
+                    const visibleItems = canVirtualize ? items.slice(startRow * cols, endRow * cols) : items;
 
                     return (
-                      <div style={{ height: totalHeight, position: "relative" }}>
+                      <div style={canVirtualize ? { height: totalHeight, position: "relative" } : undefined}>
                         <div
-                          style={{
-                            transform: `translateY(${startRow * rowStride}px)`,
-                            display: "grid",
-                            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                            gap: GRID_GAP,
-                          }}
+                          className={canVirtualize ? undefined : "grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3"}
+                          style={
+                            canVirtualize
+                              ? {
+                                  transform: `translateY(${startRow * rowStride}px)`,
+                                  display: "grid",
+                                  gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                                  gap: GRID_GAP,
+                                }
+                              : undefined
+                          }
                         >
                           {visibleItems.map((item) => (
                             <ModelCard

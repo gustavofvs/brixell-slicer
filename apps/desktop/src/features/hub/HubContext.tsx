@@ -42,6 +42,7 @@ const EMPTY_LIBRARY: LibrarySnapshot = {
 
 interface HubContextValue {
   tokenStatus: TokenStatus;
+  tokenReady: boolean;
   tab: HubTab;
   setTab: (tab: HubTab) => void;
   term: string;
@@ -96,6 +97,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const desktop = inDesktopApp();
 
   const [tokenStatus, setTokenStatus] = useState<TokenStatus>({ configured: false, source: "none" });
+  const [tokenReady, setTokenReady] = useState(!desktop);
   const [tab, setTab] = useState<HubTab>("explore");
   const [term, setTerm] = useState("");
   const [filters, setFiltersState] = useState<SearchFilters>(DEFAULT_FILTERS);
@@ -128,8 +130,16 @@ export function HubProvider({ children }: { children: ReactNode }) {
     let live = true;
     hubApi
       .tokenStatus()
-      .then((s) => live && setTokenStatus(s))
-      .catch(() => live && setTokenStatus({ configured: false, source: "none" }));
+      .then((s) => {
+        if (!live) return;
+        setTokenStatus(s);
+        setTokenReady(true);
+      })
+      .catch(() => {
+        if (!live) return;
+        setTokenStatus({ configured: false, source: "none" });
+        setTokenReady(true);
+      });
     hubApi
       .libraryGet()
       .then((lib) => live && setLibrary(lib))
@@ -230,14 +240,19 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (!desktop || slicerState.view !== "hub" || !tokenStatus.configured || page !== null || searchError) return;
     let live = true;
     const reqSeq = ++seqRef.current;
-    hubApi
-      .search({ term, page: 1, perPage: 20, filters })
-      .then((res) => {
+    void (async () => {
+      await Promise.resolve();
+      if (!live || reqSeq !== seqRef.current) return;
+      setLoading(true);
+      try {
+        const res = await hubApi.search({ term, page: 1, perPage: 20, filters });
         if (live && reqSeq === seqRef.current) setPage(res);
-      })
-      .catch((err) => {
+      } catch (err) {
         if (live && reqSeq === seqRef.current) setSearchError(asAppError(err));
-      });
+      } finally {
+        if (live && reqSeq === seqRef.current) setLoading(false);
+      }
+    })();
     return () => {
       live = false;
     };
@@ -494,6 +509,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const value = useMemo<HubContextValue>(
     () => ({
       tokenStatus,
+      tokenReady,
       tab,
       setTab,
       term,
@@ -532,6 +548,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }),
     [
       tokenStatus,
+      tokenReady,
       tab,
       term,
       filters,

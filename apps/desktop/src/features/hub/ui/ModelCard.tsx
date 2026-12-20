@@ -8,22 +8,33 @@ import { hubApi } from "../api";
 import type { CatalogSummary } from "../types";
 
 export function HubThumbnail({ thingId, url, alt, className }: { thingId: number; url: string; alt: string; className?: string }) {
-  const [src, setSrc] = useState<string | null>(null);
+  const key = `${thingId}:${url}`;
+  const [state, setState] = useState<{ key: string; src: string | null; failed: boolean }>({ key, src: null, failed: false });
+  const desktop = inDesktopApp();
 
   useEffect(() => {
-    if (!inDesktopApp() || !url) return;
+    if (!desktop || !url) return;
     let live = true;
     const controller = new AbortController();
     void hubApi.thumbnailUrl(thingId, url, controller.signal).then((resolved) => {
-      if (live) setSrc(resolved);
+      if (!live) return;
+      if (resolved) setState({ key, src: resolved, failed: false });
+      else setState({ key, src: null, failed: true });
     });
     return () => {
       live = false;
       controller.abort();
     };
-  }, [thingId, url]);
+  }, [desktop, key, thingId, url]);
 
-  if (!src) {
+  const active = state.key === key ? state : { key, src: null, failed: false };
+  const isLoading = desktop && Boolean(url) && !active.src && !active.failed;
+
+  if (isLoading) {
+    return <div aria-hidden="true" className="h-full w-full animate-pulse bg-muted/65" />;
+  }
+
+  if (!active.src) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-muted/60 text-muted-foreground">
         <Box className="size-7 opacity-40" />
@@ -31,7 +42,17 @@ export function HubThumbnail({ thingId, url, alt, className }: { thingId: number
     );
   }
 
-  return <img src={src} alt={alt} decoding="async" loading="lazy" draggable={false} className={cn("h-full w-full object-cover", className)} />;
+  return (
+    <img
+      src={active.src}
+      alt={alt}
+      decoding="async"
+      loading="lazy"
+      draggable={false}
+      onError={() => setState({ key, src: null, failed: true })}
+      className={cn("h-full w-full object-cover transition-opacity duration-200", className)}
+    />
+  );
 }
 
 interface ModelCardProps {
