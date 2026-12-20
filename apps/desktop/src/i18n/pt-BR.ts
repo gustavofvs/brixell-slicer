@@ -552,6 +552,9 @@ export const ptBR = {
   },
   plate: {
     loading: "Preparando a mesa…",
+    loadingModel: "Carregando modelo…",
+    loadingModels: (n: number) => `Carregando ${n} modelos…`,
+    loadingProject: "Abrindo projeto…",
     setupError: "Não foi possível carregar os perfis da impressora.",
     desktopOnly: "O fatiador funciona no app instalado. Rode pnpm dev para abrir a janela do app.",
     empty: "Arraste peças para cá",

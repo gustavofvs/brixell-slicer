@@ -180,6 +180,15 @@ export interface Actions {
   applySuggestedProfile: (values: Record<string, SettingValue>, label?: string) => void;
 }
 
+export interface LoadingModelState {
+  label: string;
+  detail?: string;
+}
+
+function fileBasename(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
 interface ContextValue {
   state: SlicerState;
   dispatch: (action: Action) => void;
@@ -190,6 +199,7 @@ interface ContextValue {
   projectPath: string | null;
   printers: MachineInfo[];
   recent: RecentFile[];
+  loadingModel: LoadingModelState | null;
   setupError: AppError | null;
   openErrors: { path: string; error: AppError }[];
   dismissOpenErrors: () => void;
@@ -281,8 +291,21 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   });
   const [setupError, setSetupError] = useState<AppError | null>(null);
   const [openErrors, setOpenErrors] = useState<ContextValue["openErrors"]>([]);
+  const [loadingModel, setLoadingModel] = useState<LoadingModelState | null>(null);
+  const loadingCountRef = useRef(0);
   const [printers, setPrinters] = useState<MachineInfo[]>(setup ? [setup.machine] : []);
   const [recent, setRecent] = useState(loadRecent);
+
+  const withModelLoading = useCallback(async <T,>(info: LoadingModelState, work: () => Promise<T>): Promise<T> => {
+    loadingCountRef.current += 1;
+    setLoadingModel(info);
+    try {
+      return await work();
+    } finally {
+      loadingCountRef.current = Math.max(0, loadingCountRef.current - 1);
+      if (loadingCountRef.current === 0) setLoadingModel(null);
+    }
+  }, []);
   // Latest state for async callbacks without re-creating them.
   const stateRef = useRef(state);
   useEffect(() => {
@@ -703,10 +726,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           continue;
         }
         try {
-          const project = await api.openProject(path);
+          const project = await withModelLoading({ label: t.plate.loadingModel, detail: fileBasename(path) }, () => api.openProject(path));
           if (!project) rest.push(path);
-          else if (await confirmDiscard()) await loadProject(path, project.app, project.models);
-          else for (const m of project.models) void api.removeModel(m.id);
+          else if (await confirmDiscard()) {
+            await withModelLoading({ label: t.plate.loadingProject, detail: fileBasename(path) }, () =>
+              loadProject(path, project.app, project.models),
+            );
+          } else {
+            for (const m of project.models) void api.removeModel(m.id);
+          }
         } catch (err) {
           setOpenErrors([{ path, error: asAppError(err) }]);
         }
@@ -714,17 +742,25 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (rest.length === 0) return;
       files = rest;
       try {
-        const result = await api.openModels(files);
-        setOpenErrors(result.errors);
-        const failed = new Set(result.errors.map((e) => e.path));
-        const opened = files.filter((f) => !failed.has(f));
-        if (opened.length > 0) setRecent(rememberFiles(opened));
-        await addModels(result.models);
+        await withModelLoading(
+          {
+            label: files.length > 1 ? t.plate.loadingModels(files.length) : t.plate.loadingModel,
+            detail: files.length === 1 ? fileBasename(files[0]!) : undefined,
+          },
+          async () => {
+            const result = await api.openModels(files);
+            setOpenErrors(result.errors);
+            const failed = new Set(result.errors.map((e) => e.path));
+            const opened = files.filter((f) => !failed.has(f));
+            if (opened.length > 0) setRecent(rememberFiles(opened));
+            await addModels(result.models);
+          },
+        );
       } catch (err) {
         setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
       }
     },
-    [addModels, loadProject, confirmDiscard],
+    [addModels, loadProject, confirmDiscard, withModelLoading],
   );
 
   const addPrimitive = useCallback(
@@ -1126,16 +1162,26 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     [meshChanged],
   );
 
-  const reloadModel = useCallback(async (id: number) => meshChanged(id, await api.reloadModel(id)), [meshChanged]);
+  const reloadModel = useCallback(
+    async (id: number) => {
+      const obj = stateRef.current.objects.find((o) => o.id === id);
+      await withModelLoading({ label: t.plate.loadingModel, detail: obj ? fileBasename(obj.source) : undefined }, async () => {
+        await meshChanged(id, await api.reloadModel(id));
+      });
+    },
+    [meshChanged, withModelLoading],
+  );
 
   const replaceModel = useCallback(
     async (id: number) => {
       const path = await open({ multiple: false, filters: MODEL_FILTER });
       if (typeof path !== "string") return false;
-      await meshChanged(id, await api.replaceModel(id, path));
+      await withModelLoading({ label: t.plate.loadingModel, detail: fileBasename(path) }, async () => {
+        await meshChanged(id, await api.replaceModel(id, path));
+      });
       return true;
     },
-    [meshChanged],
+    [meshChanged, withModelLoading],
   );
 
   const scaleObjectToFit = useCallback((id: number) => {
@@ -1168,90 +1214,101 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     });
   }, []);
 
-  const importCatalogFiles = useCallback(async (items: CatalogImportItem[], options: CatalogImportOptions) => {
-    const setup = stateRef.current.setup;
-    if (!setup || items.length === 0) return;
-    const result = await api.openModels(items.map((item) => item.path));
-    if (result.errors.length > 0) setOpenErrors(result.errors);
-    if (result.models.length === 0) return;
+  const importCatalogFiles = useCallback(
+    async (items: CatalogImportItem[], options: CatalogImportOptions) => {
+      const setup = stateRef.current.setup;
+      if (!setup || items.length === 0) return;
+      await withModelLoading(
+        {
+          label: items.length > 1 ? t.plate.loadingModels(items.length) : t.plate.loadingModel,
+          detail: items.length === 1 ? (items[0]?.origin?.title ?? fileBasename(items[0]!.path)) : undefined,
+        },
+        async () => {
+          const result = await api.openModels(items.map((item) => item.path));
+          if (result.errors.length > 0) setOpenErrors(result.errors);
+          if (result.models.length === 0) return;
 
-    const byPath = new Map(items.map((item) => [item.path, item]));
-    const taken = stateRef.current.objects.map((o) => ({
-      minX: o.placement.x + o.footprint.minX,
-      maxX: o.placement.x + o.footprint.maxX,
-      minY: o.placement.y + o.footprint.minY,
-      maxY: o.placement.y + o.footprint.maxY,
-    }));
+          const byPath = new Map(items.map((item) => [item.path, item]));
+          const taken = stateRef.current.objects.map((o) => ({
+            minX: o.placement.x + o.footprint.minX,
+            maxX: o.placement.x + o.footprint.maxX,
+            minY: o.placement.y + o.footprint.minY,
+            maxY: o.placement.y + o.footprint.maxY,
+          }));
 
-    const prepared: PlateObject[] = [];
-    for (const rawModel of result.models) {
-      let model = rawModel;
-      if (options.repair && (!model.report.isWatertight || model.report.isInverted)) {
-        const repaired = await api.repairModel(model.id);
-        model = repaired.model;
-      }
-      const mesh = await api.mesh(model.id);
-      meshCache.set(model.id, mesh);
-      const spec = byPath.get(model.source);
+          const prepared: PlateObject[] = [];
+          for (const rawModel of result.models) {
+            let model = rawModel;
+            if (options.repair && (!model.report.isWatertight || model.report.isInverted)) {
+              const repaired = await api.repairModel(model.id);
+              model = repaired.model;
+            }
+            const mesh = await api.mesh(model.id);
+            meshCache.set(model.id, mesh);
+            const spec = byPath.get(model.source);
 
-      let rotation: [number, number, number] = spec?.rotation ?? [0, 0, 0];
-      if (!spec?.rotation && options.autoOrient) {
-        const normal = bestBaseNormal(mesh.positions, mesh.indices);
-        if (normal) rotation = layOnFace([0, 0, 0], normal);
-      }
+            let rotation: [number, number, number] = spec?.rotation ?? [0, 0, 0];
+            if (!spec?.rotation && options.autoOrient) {
+              const normal = bestBaseNormal(mesh.positions, mesh.indices);
+              if (normal) rotation = layOnFace([0, 0, 0], normal);
+            }
 
-      let scale = spec?.scale ?? 1;
-      const probeFp = footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale }));
-      if (options.autoFit) {
-        const unscaledFp = scale === 1 ? probeFp : footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale: 1 }));
-        const fit = scaleToFit(unscaledFp, setup.machine.bedSize, setup.machine.maxHeight);
-        if (fit < scale) scale = fit;
-      }
+            let scale = spec?.scale ?? 1;
+            const probeFp = footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale }));
+            if (options.autoFit) {
+              const unscaledFp = scale === 1 ? probeFp : footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale: 1 }));
+              const fit = scaleToFit(unscaledFp, setup.machine.bedSize, setup.machine.maxHeight);
+              if (fit < scale) scale = fit;
+            }
 
-      const base: Placement = { x: 0, y: 0, rotation, scale };
-      const fp = footprint(mesh.positions, orientMatrix(model.report, base));
-      const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
-      taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
+            const base: Placement = { x: 0, y: 0, rotation, scale };
+            const fp = footprint(mesh.positions, orientMatrix(model.report, base));
+            const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
+            taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
 
-      prepared.push({
-        ...model,
-        filament: 1,
-        placement: { ...base, ...spot },
-        footprint: fp,
-        addedAt: performance.now(),
-        origin: spec?.origin,
-      });
-    }
+            prepared.push({
+              ...model,
+              filament: 1,
+              placement: { ...base, ...spot },
+              footprint: fp,
+              addedAt: performance.now(),
+              origin: spec?.origin,
+            });
+          }
 
-    if (options.multiPlate) {
-      const existing = allPlates(stateRef.current);
-      const basePlates = existing.slice(0, -1);
-      const activeCombined = [...(existing.at(-1) ?? []), ...prepared];
-      const packed = arrangeAcrossPlates(activeCombined, setup.machine.bedSize);
-      const byId = new Map(activeCombined.map((o) => [o.id, o]));
-      const nextNewPlates: PlateObject[][] = [];
-      for (const entry of packed) {
-        while (nextNewPlates.length <= entry.plate) nextNewPlates.push([]);
-        const obj = byId.get(entry.id);
-        if (obj) nextNewPlates[entry.plate]!.push({ ...obj, placement: entry.placement });
-      }
-      dispatch({ type: "platesImported", plates: [...basePlates, ...nextNewPlates] });
-      return;
-    }
+          if (options.multiPlate) {
+            const existing = allPlates(stateRef.current);
+            const basePlates = existing.slice(0, -1);
+            const activeCombined = [...(existing.at(-1) ?? []), ...prepared];
+            const packed = arrangeAcrossPlates(activeCombined, setup.machine.bedSize);
+            const byId = new Map(activeCombined.map((o) => [o.id, o]));
+            const nextNewPlates: PlateObject[][] = [];
+            for (const entry of packed) {
+              while (nextNewPlates.length <= entry.plate) nextNewPlates.push([]);
+              const obj = byId.get(entry.id);
+              if (obj) nextNewPlates[entry.plate]!.push({ ...obj, placement: entry.placement });
+            }
+            dispatch({ type: "platesImported", plates: [...basePlates, ...nextNewPlates] });
+            return;
+          }
 
-    if (options.arrange) {
-      const combined = [...stateRef.current.objects, ...prepared];
-      const arranged = arrange(combined, setup.machine.bedSize);
-      const byId = new Map(arranged.map((a) => [a.id, a.placement]));
-      const placed = combined.map((o) => ({ ...o, placement: byId.get(o.id) ?? o.placement }));
-      const existingPlates = allPlates(stateRef.current);
-      const nextPlates = existingPlates.map((p, idx) => (idx === stateRef.current.plate ? placed : p));
-      dispatch({ type: "platesImported", plates: nextPlates });
-      return;
-    }
+          if (options.arrange) {
+            const combined = [...stateRef.current.objects, ...prepared];
+            const arranged = arrange(combined, setup.machine.bedSize);
+            const byId = new Map(arranged.map((a) => [a.id, a.placement]));
+            const placed = combined.map((o) => ({ ...o, placement: byId.get(o.id) ?? o.placement }));
+            const existingPlates = allPlates(stateRef.current);
+            const nextPlates = existingPlates.map((p, idx) => (idx === stateRef.current.plate ? placed : p));
+            dispatch({ type: "platesImported", plates: nextPlates });
+            return;
+          }
 
-    dispatch({ type: "objectsAdded", objects: prepared });
-  }, []);
+          dispatch({ type: "objectsAdded", objects: prepared });
+        },
+      );
+    },
+    [withModelLoading],
+  );
 
   const actions = useMemo<Actions>(
     () => ({
@@ -1359,11 +1416,12 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       projectPath,
       printers,
       recent,
+      loadingModel,
       setupError,
       openErrors,
       dismissOpenErrors: () => setOpenErrors([]),
     }),
-    [state, actions, unsaved, projectPath, printers, recent, setupError, openErrors],
+    [state, actions, unsaved, projectPath, printers, recent, loadingModel, setupError, openErrors],
   );
 
   return <SlicerContext value={value}>{children}</SlicerContext>;

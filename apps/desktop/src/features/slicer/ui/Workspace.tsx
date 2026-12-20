@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
@@ -239,7 +240,13 @@ export function Workspace() {
             )}
           </AnimatePresence>
 
-          {previewing && preview.loading && <CenterNote>{t.preview.loading}</CenterNote>}
+          {previewing && preview.loading && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="glass rounded-2xl px-5 py-3">
+                <InlineLoader size="sm" label={t.preview.loading} />
+              </div>
+            </div>
+          )}
           {previewing && result && preview.layers && preview.layers.length > 0 && (
             <PreviewOverlay
               layers={preview.layers}

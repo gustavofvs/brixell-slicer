@@ -9,10 +9,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { saveWithToast } from "./saveWithToast";
 import { ConfirmHost, confirm } from "@/components/ui/confirm";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Toaster } from "@/components/ui/sonner";
+import { SplashSheen } from "@/components/ui/SplashSheen";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
-import { screenTransition } from "@/lib/motion";
+import { BRIXELL_EASE, panelUnveil, screenTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
@@ -42,7 +44,7 @@ const TOOL_KEYS: Record<string, Tool> = {
 };
 
 export function AppShell() {
-  const { state, dispatch, actions, openErrors, dismissOpenErrors } = useSlicer();
+  const { state, dispatch, actions, loadingModel, openErrors, dismissOpenErrors } = useSlicer();
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const [profiles, setProfiles] = useState<ProfileTarget | null>(null);
   const [launcher, setLauncher] = useState(false);
@@ -225,6 +227,30 @@ export function AppShell() {
                 >
                   {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : state.view === "printer" ? <PrinterWorkbench /> : <Workspace />}
                 </motion.div>
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {loadingModel && (
+                  <motion.div
+                    key="loading-model"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0, transition: { duration: 0.14, ease: BRIXELL_EASE } }}
+                    transition={{ duration: 0.2, ease: BRIXELL_EASE }}
+                    className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center"
+                  >
+                    <motion.div
+                      {...panelUnveil}
+                      className="glass relative flex max-w-xs flex-col items-center gap-1.5 overflow-hidden rounded-2xl px-6 py-4 text-center"
+                    >
+                      <SplashSheen delay={0.04} className="opacity-70" />
+                      <InlineLoader size="md" label={loadingModel.label} />
+                      {loadingModel.detail && (
+                        <span className="max-w-[230px] truncate text-xs text-muted-foreground">{loadingModel.detail}</span>
+                      )}
+                    </motion.div>
+                  </motion.div>
+                )}
               </AnimatePresence>
 
               <AnimatePresence>
