@@ -16,7 +16,7 @@ export function TabsList({ className, variant = "segment", ...props }: React.Com
         variant === "segment"
           ? "h-8 gap-0.5 rounded-lg bg-muted p-0.5"
           : variant === "pill"
-            ? "h-10 gap-0.5 rounded-full border border-border-strong/75 bg-card/65 px-1.5 shadow-card backdrop-blur-xl dark:bg-white/[0.04]"
+            ? "h-10 gap-0.5 rounded-full border border-border-strong/75 bg-transparent px-1.5"
             : "h-9 gap-4 border-b border-border",
         className,
       )}
@@ -35,9 +35,9 @@ export function TabsTrigger({ className, ...props }: React.ComponentProps<typeof
         "group-data-[variant=segment]/tabs:h-7 group-data-[variant=segment]/tabs:rounded-md group-data-[variant=segment]/tabs:px-2.5",
         "group-data-[variant=segment]/tabs:data-[state=active]:bg-card group-data-[variant=segment]/tabs:data-[state=active]:shadow-card dark:group-data-[variant=segment]/tabs:data-[state=active]:bg-accent",
         "group-data-[variant=line]/tabs:h-full group-data-[variant=line]/tabs:after:absolute group-data-[variant=line]/tabs:after:inset-x-0 group-data-[variant=line]/tabs:after:-bottom-px group-data-[variant=line]/tabs:after:h-0.5 group-data-[variant=line]/tabs:after:rounded-full group-data-[variant=line]/tabs:after:bg-transparent group-data-[variant=line]/tabs:after:transition-colors group-data-[variant=line]/tabs:data-[state=active]:after:bg-foreground",
-        "group-data-[variant=pill]/tabs:h-7 group-data-[variant=pill]/tabs:rounded-full group-data-[variant=pill]/tabs:px-3.5 group-data-[variant=pill]/tabs:text-sm group-data-[variant=pill]/tabs:font-medium group-data-[variant=pill]/tabs:transition-colors",
-        "group-data-[variant=pill]/tabs:hover:bg-accent/45 group-data-[variant=pill]/tabs:hover:text-foreground",
-        "group-data-[variant=pill]/tabs:data-[state=active]:bg-accent/85 group-data-[variant=pill]/tabs:data-[state=active]:text-foreground dark:group-data-[variant=pill]/tabs:data-[state=active]:bg-white/[0.1]",
+        "group-data-[variant=pill]/tabs:h-8 group-data-[variant=pill]/tabs:rounded-full group-data-[variant=pill]/tabs:px-3.5 group-data-[variant=pill]/tabs:text-sm group-data-[variant=pill]/tabs:font-medium group-data-[variant=pill]/tabs:text-muted-foreground/75 group-data-[variant=pill]/tabs:transition-colors group-data-[variant=pill]/tabs:duration-200",
+        "group-data-[variant=pill]/tabs:hover:text-foreground",
+        "group-data-[variant=pill]/tabs:data-[state=active]:font-semibold group-data-[variant=pill]/tabs:data-[state=active]:text-foreground",
         className,
       )}
       {...props}

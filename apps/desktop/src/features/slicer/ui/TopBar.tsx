@@ -1,5 +1,5 @@
-import { Box, Compass, Download, House, Layers, Layers2, Loader2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { Download, Layers2, Loader2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand/BrandMark";
@@ -17,13 +17,14 @@ import { SendToPrinterDialog } from "../../printer/SendToPrinterDialog";
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
 import { useShell } from "./ShellContext";
+import { HomeTabIcon, HubTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
 
-const TABS: { view: View; Icon: typeof House }[] = [
-  { view: "home", Icon: House },
-  { view: "hub", Icon: Compass },
-  { view: "prepare", Icon: Box },
-  { view: "preview", Icon: Layers },
-  { view: "printer", Icon: Printer },
+const TABS: { view: View; Icon: (props: TopBarIconProps) => React.ReactNode }[] = [
+  { view: "home", Icon: HomeTabIcon },
+  { view: "hub", Icon: HubTabIcon },
+  { view: "prepare", Icon: PrepareTabIcon },
+  { view: "preview", Icon: PreviewTabIcon },
+  { view: "printer", Icon: PrinterTabIcon },
 ];
 
 const swap = {
@@ -68,27 +69,50 @@ export function TopBar() {
         </span>
       </div>
 
-      <div className="inline-flex h-10 items-center gap-0.5 rounded-full border border-border-strong/75 bg-card/65 px-1.5 shadow-card backdrop-blur-xl dark:bg-white/[0.04]">
-        <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
-          <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0 shadow-none backdrop-blur-none">
-            {TABS.map(({ view, Icon }) => {
-              const disabled = view === "preview" && !sliced;
-              const trigger = (
-                <TabsTrigger key={view} value={view} disabled={disabled}>
-                  <Icon />
-                  {t.nav[view]}
-                </TabsTrigger>
-              );
-              return disabled ? (
-                <Hint key={view} label={t.nav.sliceFirst}>
-                  <span tabIndex={-1}>{trigger}</span>
-                </Hint>
-              ) : (
-                trigger
-              );
-            })}
-          </TabsList>
-        </Tabs>
+      <div className="inline-flex h-10 items-center gap-0.5 rounded-full border border-border-strong/75 bg-transparent px-1.5">
+        <MotionConfig reducedMotion="user">
+          <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
+            <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0">
+              {TABS.map(({ view, Icon }) => {
+                const disabled = view === "preview" && !sliced;
+                const active = state.view === view;
+                const trigger = (
+                  <TabsTrigger key={view} value={view} disabled={disabled}>
+                    <motion.span
+                      className="inline-flex items-center gap-1.5"
+                      whileTap={disabled ? undefined : { scale: 0.96 }}
+                      transition={{ duration: 0.12 }}
+                    >
+                      <motion.span
+                        className={`inline-flex ${active ? "text-primary" : "text-current transition-colors duration-200"}`}
+                        animate={{ scale: active ? 1.07 : 1, y: active ? -0.5 : 0 }}
+                        transition={{ type: "spring", stiffness: 520, damping: 32, mass: 0.45 }}
+                      >
+                        <Icon active={active} />
+                      </motion.span>
+                      <span>{t.nav[view]}</span>
+                    </motion.span>
+                    {active && (
+                      <motion.span
+                        layoutId="topbar-tab-indicator"
+                        aria-hidden="true"
+                        transition={{ type: "spring", stiffness: 520, damping: 38, mass: 0.5 }}
+                        className="pointer-events-none absolute right-3.5 bottom-0.5 left-3.5 h-[2px] rounded-full bg-primary"
+                      />
+                    )}
+                  </TabsTrigger>
+                );
+                return disabled ? (
+                  <Hint key={view} label={t.nav.sliceFirst}>
+                    <span tabIndex={-1}>{trigger}</span>
+                  </Hint>
+                ) : (
+                  trigger
+                );
+              })}
+            </TabsList>
+          </Tabs>
+        </MotionConfig>
         <PrinterQuickMenu />
       </div>
 

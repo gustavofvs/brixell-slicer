@@ -111,7 +111,7 @@ export function PrinterQuickMenu() {
         <button
           type="button"
           aria-label={q.open}
-          className="inline-flex size-6.5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-accent/70 data-[state=open]:text-foreground"
+          className="inline-flex size-6.5 shrink-0 items-center justify-center rounded-full bg-transparent text-muted-foreground/75 transition-colors outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:text-foreground"
         >
           <ChevronDown className={cn("size-3.5 transition-transform duration-150", open && "rotate-180")} />
         </button>
