@@ -68,9 +68,10 @@ import {
 import { pillBtn, pillSelectTrigger } from "./workbench/pillStyles";
 import { PrinterSettingsCard, type LightChannelSelection } from "./workbench/PrinterSettingsCard";
 import { ThermalFanCard } from "./workbench/ThermalFanCard";
+import { useWorkbenchTab, type WorkbenchSideTab } from "./workbench/workbenchNav";
 
 type Phase = { kind: "checking" } | { kind: "signedOut" } | { kind: "ready"; status: CloudStatus };
-type SideTab = "overview" | "ace" | "brix" | "thermal" | "axis" | "settings" | "device";
+type SideTab = WorkbenchSideTab;
 
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 10_000;
@@ -116,7 +117,7 @@ export function PrinterWorkbench() {
   const [lightChannel, setLightChannel] = useState<LightChannelSelection>("auto");
   const [lightBrightness, setLightBrightness] = useState(100);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<SideTab>("overview");
+  const [activeTab, setActiveTab] = useWorkbenchTab();
   const [bedCheck, setBedCheck] = useState<BedCheckResult | null>(null);
   const [scanSignal, setScanSignal] = useState(0);
   const [openSignal, setOpenSignal] = useState(0);

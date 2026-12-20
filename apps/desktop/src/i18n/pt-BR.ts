@@ -1021,6 +1021,28 @@ export const ptBR = {
       flowCalibrationHint: "Ajusta o fluxo do filamento antes da primeira camada.",
     },
     openWorkbench: "Abrir painel da impressora",
+    quickMenu: {
+      open: "Atalhos da impressora",
+      badgeLive: "AO VIVO",
+      badgeReady: "PRONTA",
+      badgeOffline: "OFFLINE",
+      badgeConnect: "ANYCUBIC",
+      connectTitle: "Sua impressora",
+      connectBody: "Conecte sua conta para acompanhar ao vivo.",
+      loading: "Consultando impressora…",
+      filamentsTitle: "Filamentos & Gramas",
+      filamentsHint: "Carretéis 3D, peso restante e secagem",
+      filamentsSummary: (loaded: number, total: number, lowest: string | null) =>
+        lowest ? `${loaded}/${total} slots · Menor: ${lowest}` : `${loaded}/${total} slots carregados`,
+      thermalTitle: "Temperatura & Secagem",
+      thermalHint: "Pré-aquecimento, bico, mesa e ventoinha",
+      thermalSummary: (nozzle: string, bed: string) => `Bico ${nozzle}° · Mesa ${bed}°`,
+      settingsTitle: "Configurações & Luz",
+      settingsHint: "Luz remota, IA, ACE e firmware",
+      footerHint: "Acesso rápido ao painel ao vivo.",
+      openPanel: "Abrir painel",
+      connectAccount: "Conectar conta",
+    },
     lowFilamentWarning: (slot: number, remaining: string, needed: string) =>
       `Atenção: o slot ${slot} tem cerca de ${remaining} registrados, mas esta placa precisa de ${needed}.`,
     workbench: {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { PrinterWorkbench } from "./PrinterWorkbench";
+import { setWorkbenchTab } from "./workbench/workbenchNav";
 
 function renderWorkbench() {
   return render(
@@ -174,6 +175,7 @@ describe("PrinterWorkbench", () => {
     leaveMock.mockClear();
     setEncryptionConfigMock.mockClear();
     setClientRoleMock.mockClear();
+    setWorkbenchTab("overview");
     localStorage.clear();
   });
 

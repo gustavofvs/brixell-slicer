@@ -52,11 +52,16 @@ describe("App outside the desktop shell", () => {
     expect(screen.getByText("suporte.stl")).toBeInTheDocument();
   });
 
-  it("moves to the prepare screen", async () => {
+  it("moves to the prepare screen and opens the printer quick menu", async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("tab", { name: t.nav.prepare }));
     expect(screen.getByRole("tab", { name: t.nav.prepare })).toHaveAttribute("aria-selected", "true");
+
+    await user.click(screen.getByRole("button", { name: t.printer.quickMenu.open }));
+    expect(await screen.findByText(t.printer.quickMenu.filamentsTitle)).toBeInTheDocument();
+    await user.click(screen.getByText(t.printer.quickMenu.filamentsTitle));
+    expect(screen.getByRole("tab", { name: t.nav.printer })).toHaveAttribute("aria-selected", "true");
   });
 
   it("opens and closes the settings with version and update info", async () => {

@@ -11,6 +11,7 @@ import { t } from "@/i18n/pt-BR";
 import { isMac, modKeyLabel } from "@/lib/platform";
 import { useAccounts } from "../../accounts/AccountsContext";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
+import { PrinterQuickMenu } from "../../printer/PrinterQuickMenu";
 import { SendToPrinterDialog } from "../../printer/SendToPrinterDialog";
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
@@ -64,26 +65,29 @@ export function TopBar() {
           <Logo />
           Brixell
         </span>
-        <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
-          <TabsList variant="pill" aria-label={t.nav.home}>
-            {TABS.map(({ view, Icon }) => {
-              const disabled = view === "preview" && !sliced;
-              const trigger = (
-                <TabsTrigger key={view} value={view} disabled={disabled}>
-                  <Icon />
-                  {t.nav[view]}
-                </TabsTrigger>
-              );
-              return disabled ? (
-                <Hint key={view} label={t.nav.sliceFirst}>
-                  <span tabIndex={-1}>{trigger}</span>
-                </Hint>
-              ) : (
-                trigger
-              );
-            })}
-          </TabsList>
-        </Tabs>
+        <div className="inline-flex h-8 items-center rounded-full border border-border bg-muted/50 px-1 shadow-card backdrop-blur-md">
+          <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
+            <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0 shadow-none backdrop-blur-none">
+              {TABS.map(({ view, Icon }) => {
+                const disabled = view === "preview" && !sliced;
+                const trigger = (
+                  <TabsTrigger key={view} value={view} disabled={disabled}>
+                    <Icon />
+                    {t.nav[view]}
+                  </TabsTrigger>
+                );
+                return disabled ? (
+                  <Hint key={view} label={t.nav.sliceFirst}>
+                    <span tabIndex={-1}>{trigger}</span>
+                  </Hint>
+                ) : (
+                  trigger
+                );
+              })}
+            </TabsList>
+          </Tabs>
+          <PrinterQuickMenu />
+        </div>
       </div>
 
       <button
