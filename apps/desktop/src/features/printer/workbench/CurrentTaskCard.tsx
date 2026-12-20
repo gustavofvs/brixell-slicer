@@ -114,7 +114,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
             </div>
           </div>
         </div>
-        <span className="shrink-0 font-mono text-2xl font-semibold tracking-tight tabular-nums">{job.progress}%</span>
+        <span className="shrink-0 text-2xl font-semibold tracking-tight tabular-nums">{job.progress}%</span>
       </div>
 
       {/* Progress bar */}
@@ -233,7 +233,7 @@ function Stat({ icon, label, value, sub }: { icon?: React.ReactNode; label: stri
         {icon}
         {label}
       </dt>
-      <dd className="font-mono text-sm font-semibold tabular-nums">{value}</dd>
+      <dd className="text-sm font-semibold tabular-nums">{value}</dd>
       {sub && <span className="text-2xs text-muted-foreground tabular-nums">{sub}</span>}
     </div>
   );

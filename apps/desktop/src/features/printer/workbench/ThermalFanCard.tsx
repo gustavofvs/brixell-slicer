@@ -107,7 +107,7 @@ export function ThermalFanCard({
               <Flame className="size-4 text-orange-500" />
               {t.printer.workbench.thermal.nozzle}
             </span>
-            <span className="font-mono text-lg font-semibold tabular-nums">
+            <span className="text-lg font-semibold tabular-nums">
               {currentNozzle !== null ? `${currentNozzle}°C` : "—"}
             </span>
           </div>
@@ -166,7 +166,7 @@ export function ThermalFanCard({
               <Flame className="size-4 text-primary" />
               {t.printer.workbench.thermal.bed}
             </span>
-            <span className="font-mono text-lg font-semibold tabular-nums">
+            <span className="text-lg font-semibold tabular-nums">
               {currentBed !== null ? `${currentBed}°C` : "—"}
             </span>
           </div>
@@ -228,7 +228,7 @@ export function ThermalFanCard({
               style={{ animationDuration: fanValue > 60 ? "1.1s" : "2.4s" }}
             />
             <span className="text-sm font-medium">{t.printer.workbench.thermal.fanTitle}</span>
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">{fanValue}%</span>
+            <span className="text-xs text-muted-foreground tabular-nums">{fanValue}%</span>
           </div>
           <div className="flex items-center gap-1.5" role="group" aria-label={t.printer.workbench.thermal.fanTitle}>
             {(["part", "aux", "box"] as const).map((ch) => (

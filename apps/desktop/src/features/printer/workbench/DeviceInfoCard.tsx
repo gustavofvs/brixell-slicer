@@ -39,19 +39,19 @@ export function DeviceInfoCard({ printer, device }: DeviceInfoCardProps) {
             </span>
           }
         />
-        <Row label={t.printer.workbench.device.volume} value={volume} mono />
+        <Row label={t.printer.workbench.device.volume} value={volume} tabular />
         <Row
           label={t.printer.workbench.device.nozzle}
           value={device.nozzleDiameter ? `${formatNumber(device.nozzleDiameter, 1)} mm` : t.printer.workbench.device.none}
-          mono
+          tabular
         />
         <Row
           label={t.printer.workbench.device.prints}
           value={device.printCount !== null ? String(device.printCount) : t.printer.workbench.device.none}
-          mono
+          tabular
         />
-        <Row label={t.printer.workbench.device.totalTime} value={device.totalPrintTime ?? t.printer.workbench.device.none} mono />
-        <Row label={t.printer.workbench.device.totalFilament} value={device.materialUsed ?? t.printer.workbench.device.none} mono />
+        <Row label={t.printer.workbench.device.totalTime} value={device.totalPrintTime ?? t.printer.workbench.device.none} tabular />
+        <Row label={t.printer.workbench.device.totalFilament} value={device.materialUsed ?? t.printer.workbench.device.none} tabular />
       </dl>
 
       {device.aceFirmware.length > 0 && (
@@ -60,7 +60,7 @@ export function DeviceInfoCard({ printer, device }: DeviceInfoCardProps) {
           {device.aceFirmware.map((fw) => (
             <div key={fw.boxId} className="flex items-center justify-between text-xs">
               <span>{fw.name}</span>
-              <span className="font-mono text-muted-foreground tabular-nums">
+              <span className="text-muted-foreground tabular-nums">
                 {fw.version || t.printer.workbench.device.none}
                 {fw.updateAvailable && fw.latestVersion ? ` → ${fw.latestVersion}` : ""}
               </span>
@@ -85,11 +85,11 @@ export function DeviceInfoCard({ printer, device }: DeviceInfoCardProps) {
   );
 }
 
-function Row({ label, value, mono = false }: { label: string; value: React.ReactNode; mono?: boolean }) {
+function Row({ label, value, mono = false, tabular = false }: { label: string; value: React.ReactNode; mono?: boolean; tabular?: boolean }) {
   return (
     <div className="flex min-h-7 items-center justify-between gap-3 border-b border-border py-1 last:border-b-0">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className={`min-w-0 truncate text-right ${mono ? "font-mono tabular-nums" : ""}`}>{value}</dd>
+      <dd className={`min-w-0 truncate text-right ${mono ? "font-mono tabular-nums" : tabular ? "tabular-nums" : ""}`}>{value}</dd>
     </div>
   );
 }

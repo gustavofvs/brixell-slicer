@@ -484,7 +484,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
                           <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
                           {t.printer.slotN(s.index + 1, s.material)}
                           {tracked && (
-                            <span className="font-mono text-2xs text-muted-foreground tabular-nums">
+                            <span className="text-2xs text-muted-foreground tabular-nums">
                               · {formatGrams(tracked.remainingGrams)}
                             </span>
                           )}

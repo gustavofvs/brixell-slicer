@@ -331,7 +331,7 @@ export function CameraPanel({
               )}
             </span>
             {jobBadge && (
-              <span className="glass rounded-full px-2.5 py-1 font-mono text-2xs font-medium text-foreground tabular-nums">
+              <span className="glass rounded-full px-2.5 py-1 text-2xs font-medium text-foreground tabular-nums">
                 {jobBadge}
               </span>
             )}

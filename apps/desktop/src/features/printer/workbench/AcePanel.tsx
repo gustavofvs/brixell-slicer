@@ -478,7 +478,7 @@ function SpoolCard({
           )}
         >
           <div className="flex w-full items-center justify-between px-0.5 text-2xs text-muted-foreground">
-            <span className="font-mono font-semibold tabular-nums">#{slot.index + 1}</span>
+            <span className="font-semibold tabular-nums">#{slot.index + 1}</span>
             {slot.rfid ? (
               <span className="inline-flex items-center gap-0.5 text-muted-foreground" title={t.printer.rfid}>
                 <Tag className="size-2.5" />
@@ -511,7 +511,7 @@ function SpoolCard({
             </div>
             {slot.loaded && (
               <>
-                <span className="font-mono text-2xs text-foreground tabular-nums">
+                <span className="text-2xs text-foreground tabular-nums">
                   {formatGrams(remaining)} <span className="text-muted-foreground">· {level.percent}%</span>
                 </span>
                 <div className="h-1 w-full max-w-[84px] overflow-hidden rounded-full bg-muted">
@@ -540,7 +540,7 @@ function SpoolCard({
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold">{t.printer.workbench.ace.editSlot(slot.index + 1)}</p>
             {slot.loaded ? (
-              <p className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+              <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                 <strong className="text-foreground">{formatGrams(draftGrams)}</strong>{" "}
                 {t.printer.workbench.ace.weight.ofCapacity(formatGrams(draftCap))} · {draftLevel.percent}%
               </p>
@@ -563,7 +563,7 @@ function SpoolCard({
                   value={Math.round(draftGrams)}
                   aria-label={t.printer.workbench.ace.weight.remaining}
                   onChange={(e) => applyWeight(Number(e.target.value) || 0)}
-                  className={cn("h-7 w-20 text-right font-mono text-xs tabular-nums", pillInput)}
+                  className={cn("h-7 w-20 text-right text-xs tabular-nums", pillInput)}
                 />
                 <span className="text-xs text-muted-foreground">g</span>
               </div>

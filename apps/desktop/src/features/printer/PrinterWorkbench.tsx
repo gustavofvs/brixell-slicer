@@ -833,7 +833,7 @@ export function PrinterWorkbench() {
                               {slot.loaded && (
                                 <span
                                   className={cn(
-                                    "font-mono text-2xs tabular-nums",
+                                    "text-2xs tabular-nums",
                                     lv.status === "critical" || lv.status === "empty"
                                       ? "text-destructive"
                                       : lv.status === "low"
