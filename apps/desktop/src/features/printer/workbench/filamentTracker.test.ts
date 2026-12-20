@@ -1,0 +1,147 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { CloudJob, PrinterDetail } from "../cloudApi";
+import {
+  formatGrams,
+  loadSpoolInventory,
+  mmToGrams,
+  reconcileInventory,
+  saveSpoolInventory,
+  spoolFillLevel,
+  updateSpoolWeight,
+} from "./filamentTracker";
+
+function makeDetail(): PrinterDetail {
+  return {
+    printer: { id: 42, name: "Kobra 4", model: "Anycubic Kobra 4", online: true, busy: true },
+    ace: [
+      {
+        id: 0,
+        name: "ACE Pro",
+        temp: 30,
+        humidity: 25,
+        loadedSlot: 0,
+        autoFeed: true,
+        drying: null,
+        slots: [
+          { index: 0, material: "PLA", color: [239, 68, 68], loaded: true, rfid: true },
+          { index: 1, material: "PETG", color: [37, 99, 235], loaded: true, rfid: false },
+          { index: 2, material: "", color: [0, 0, 0], loaded: false, rfid: false },
+        ],
+      },
+    ],
+    temperatures: { nozzle: 215, targetNozzle: 215, bed: 60, targetBed: 60, nozzleLimit: [0, 320], bedLimit: [0, 110] },
+    device: {
+      firmware: "1.0",
+      latestFirmware: "1.0",
+      firmwareUpdateAvailable: false,
+      printCount: 1,
+      totalPrintTime: "1h",
+      materialUsed: "100g",
+      nozzleDiameter: 0.4,
+      buildVolume: [260, 260, 260],
+      mac: null,
+      serial: null,
+      aceFirmware: [],
+    },
+    features: {
+      autoLeveling: true,
+      timelapse: true,
+      vibrationCompensation: true,
+      flowCalibration: true,
+      camera: true,
+      axisMove: true,
+      light: true,
+      lightTypes: [1, 2],
+      aiDetection: true,
+    },
+  };
+}
+
+function makeJob(projectId: number, filamentUsedMm: number): CloudJob {
+  return {
+    projectId,
+    printerId: 42,
+    name: "peca",
+    state: "printing",
+    progress: 50,
+    remainingMinutes: 20,
+    elapsedMinutes: 20,
+    currentLayer: 50,
+    totalLayers: 100,
+    layerHeight: 0.2,
+    totalTime: "40min",
+    filamentUsedMm,
+    fanSpeed: 80,
+    targetNozzleTemp: 215,
+    targetBedTemp: 60,
+    speedMode: 2,
+    speedModes: [],
+    reason: null,
+    imageUrl: null,
+  };
+}
+
+describe("filamentTracker", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("converts 1.75 mm extruded length to grams by material density", () => {
+    const pla = mmToGrams(10_000, "PLA");
+    const petg = mmToGrams(10_000, "PETG");
+    const abs = mmToGrams(10_000, "ABS");
+    expect(pla).toBeGreaterThan(29);
+    expect(pla).toBeLessThan(31);
+    expect(petg).toBeGreaterThan(pla);
+    expect(abs).toBeLessThan(pla);
+    expect(mmToGrams(0, "PLA")).toBe(0);
+  });
+
+  it("maps remaining grams to visual 3D tiers and stock status thresholds", () => {
+    expect(spoolFillLevel(900, 1000)).toMatchObject({ tier: "full", status: "ok", percent: 90 });
+    expect(spoolFillLevel(600, 1000)).toMatchObject({ tier: "half", status: "ok", percent: 60 });
+    expect(spoolFillLevel(320, 1000)).toMatchObject({ tier: "quarter", status: "ok", percent: 32 });
+    expect(spoolFillLevel(210, 1000)).toMatchObject({ tier: "quarter", status: "low", percent: 21 });
+    expect(spoolFillLevel(120, 1000)).toMatchObject({ tier: "low", status: "critical", percent: 12 });
+    expect(spoolFillLevel(0, 1000)).toMatchObject({ tier: "empty", status: "empty", percent: 0 });
+    expect(formatGrams(0)).toBe("0 g");
+    expect(formatGrams(7.46)).toBe("7.5 g");
+    expect(formatGrams(742.3)).toBe("742 g");
+  });
+
+  it("deducts incremental extruded grams without double counting and resets on new job", () => {
+    const detail = makeDetail();
+    const first = reconcileInventory({}, detail, makeJob(101, 10_000), 1000);
+    expect(first.changed).toBe(true);
+    const afterFirst = first.inventory["0"]!.remainingGrams;
+    expect(afterFirst).toBeLessThan(972);
+    expect(afterFirst).toBeGreaterThan(969);
+    expect(first.inventory["1"]!.remainingGrams).toBe(1000);
+    expect(first.inventory["2"]).toBeUndefined();
+
+    // Same job + same mm -> no double deduction.
+    const same = reconcileInventory(first.inventory, detail, makeJob(101, 10_000), 2000);
+    expect(same.changed).toBe(false);
+    expect(same.inventory["0"]!.remainingGrams).toBe(afterFirst);
+
+    // Same job + higher mm -> deducts only delta.
+    const grown = reconcileInventory(same.inventory, detail, makeJob(101, 20_000), 3000);
+    expect(grown.changed).toBe(true);
+    expect(grown.inventory["0"]!.remainingGrams).toBeLessThan(942);
+    expect(grown.inventory["0"]!.remainingGrams).toBeGreaterThan(939);
+
+    // New job resets baseline mm from 0.
+    const nextJob = reconcileInventory(grown.inventory, detail, makeJob(202, 5_000), 4000);
+    expect(nextJob.changed).toBe(true);
+    expect(nextJob.inventory["0"]!.lastJobId).toBe(202);
+    expect(nextJob.inventory["0"]!.remainingGrams).toBeLessThan(grown.inventory["0"]!.remainingGrams - 14);
+  });
+
+  it("persists and clamps manual spool weight updates in localStorage", () => {
+    const slot = makeDetail().ace[0]!.slots[0]!;
+    const updated = updateSpoolWeight({}, slot, 1500, 1000, 5000);
+    expect(updated["0"]!.remainingGrams).toBe(1000);
+    saveSpoolInventory(42, updated);
+    expect(loadSpoolInventory(42)["0"]!.capacityGrams).toBe(1000);
+  });
+});
