@@ -42,9 +42,9 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
         onClick={() => setOpen((o) => !o)}
         aria-label={open ? t.assistant.hide : t.assistant.show}
         aria-expanded={open}
-        className="pointer-events-auto shrink-0 animate-bob rounded-2xl drop-shadow-[0_6px_14px_color-mix(in_srgb,var(--primary)_35%,transparent)] transition-transform duration-150 hover:scale-105 focus-visible:outline-2 focus-visible:outline-ring active:scale-95"
+        className="pointer-events-auto shrink-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <BrixFace size={44} busy={busy} />
+        <BrixFace size={56} busy={busy} />
       </button>
       <AnimatePresence mode="popLayout">
         {open && (

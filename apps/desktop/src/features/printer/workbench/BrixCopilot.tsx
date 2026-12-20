@@ -49,7 +49,7 @@ export function BrixCopilot({ context, busy = false, onAction }: BrixCopilotProp
     >
       <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3.5">
         <div className="flex min-w-0 items-center gap-3">
-          <BrixFace size={36} busy={busy} />
+          <BrixFace size={42} busy={busy} />
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold">{t.printer.workbench.copilot.title}</h2>
             <p className="truncate text-xs text-muted-foreground">{t.printer.workbench.copilot.subtitle}</p>
