@@ -21,13 +21,16 @@ describe("App outside the desktop shell", () => {
     expect(screen.queryByPlaceholderText(t.launcher.placeholder)).not.toBeInTheDocument();
   });
 
-  it("keeps the theme choice from the settings", async () => {
+  it("keeps the theme and 3D spool style choice from the settings", async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("button", { name: t.nav.settings }));
     await user.click(screen.getByRole("radio", { name: new RegExp(t.theme.light) }));
     expect(localStorage.getItem("brixell.theme")).toBe("light");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
+
+    await user.click(screen.getByRole("radio", { name: t.spoolStyle.classic }));
+    expect(localStorage.getItem("brixell.spoolStyle")).toBe("classic");
   });
 
   beforeEach(() => {

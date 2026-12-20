@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { t } from "@/i18n/pt-BR";
+import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,7 @@ import { AccountsList } from "../../accounts/AccountsList";
 import { hubApi } from "../../hub/api";
 import { useHub } from "../../hub/HubContext";
 import type { CacheStats } from "../../hub/types";
+import { FilamentSpool } from "../../printer/workbench/FilamentSpool";
 import { UpdatesCard } from "../../updates/UpdatesCard";
 import { api, asAppError } from "../api";
 import { errorMessage } from "../errors";
@@ -108,23 +110,51 @@ const THEMES: { id: ThemePreference; Icon: typeof Sun }[] = [
   { id: "dark", Icon: Moon },
 ];
 
+const SPOOL_STYLES: SpoolStyle[] = ["perforated", "classic"];
+
 function Appearance() {
   const theme = useTheme();
+  const spool = useSpoolStyle();
   return (
-    <>
-      <PageTitle title={t.theme.title} hint={t.theme.hint} />
-      <RadioGroup aria-label={t.theme.title} value={theme.preference} onValueChange={(v) => theme.setPreference(v as ThemePreference)} className="grid-cols-3 gap-3">
-        {THEMES.map(({ id, Icon }) => (
-          <RadioCard key={id} value={id} className="gap-2 p-2">
-            <ThemePreview kind={id} />
-            <span className="flex items-center gap-1.5 px-1 pb-0.5 text-sm font-medium">
-              <Icon className="size-4 text-muted-foreground" />
-              {t.theme[id]}
-            </span>
-          </RadioCard>
-        ))}
-      </RadioGroup>
-    </>
+    <div className="flex flex-col gap-6">
+      <div>
+        <PageTitle title={t.theme.title} hint={t.theme.hint} />
+        <RadioGroup aria-label={t.theme.title} value={theme.preference} onValueChange={(v) => theme.setPreference(v as ThemePreference)} className="grid-cols-3 gap-3">
+          {THEMES.map(({ id, Icon }) => (
+            <RadioCard key={id} value={id} className="gap-2 p-2">
+              <ThemePreview kind={id} />
+              <span className="flex items-center gap-1.5 px-1 pb-0.5 text-sm font-medium">
+                <Icon className="size-4 text-muted-foreground" />
+                {t.theme[id]}
+              </span>
+            </RadioCard>
+          ))}
+        </RadioGroup>
+      </div>
+
+      <div>
+        <PageTitle title={t.spoolStyle.title} hint={t.spoolStyle.hint} />
+        <RadioGroup aria-label={t.spoolStyle.title} value={spool.style} onValueChange={(v) => spool.setStyle(v as SpoolStyle)} className="grid-cols-2 gap-3">
+          {SPOOL_STYLES.map((id) => (
+            <RadioCard key={id} value={id} className="gap-2 p-3">
+              <div className="flex h-28 w-full items-center justify-center rounded-xl bg-muted/60">
+                <FilamentSpool
+                  spoolStyle={id}
+                  color={[37, 99, 235]}
+                  material="PLA"
+                  loaded
+                  remainingGrams={760}
+                  capacityGrams={1000}
+                  size={92}
+                  interactive
+                />
+              </div>
+              <span className="px-1 pb-0.5 text-sm font-medium">{t.spoolStyle[id]}</span>
+            </RadioCard>
+          ))}
+        </RadioGroup>
+      </div>
+    </div>
   );
 }
 
