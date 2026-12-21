@@ -138,6 +138,35 @@ function createBeadMaterial(): ShaderMaterial {
 const TRAVEL = FEATURES.indexOf("travel");
 const tmpColor = new Color();
 
+function applyUniforms(mesh: Mesh | null, hidden: ReadonlySet<string>, colorBy: ColorBy, slotColors: string[]) {
+  const mat = mesh?.material;
+  if (!(mat instanceof ShaderMaterial)) return;
+  const fVis = mat.uniforms.uFeatureVis!.value as Float32Array;
+  const tVis = mat.uniforms.uToolVis!.value as Float32Array;
+  for (let i = 0; i < MAX_PALETTE; i++) {
+    fVis[i] = hidden.has(`f${i}`) ? 0 : 1;
+    tVis[i] = hidden.has(`t${i}`) ? 0 : 1;
+  }
+  const uSlots = mat.uniforms.uSlotColors!.value as Color[];
+  const fallback = (mat.uniforms.uFeatureColors!.value as Color[])[15]!;
+  for (let i = 0; i < MAX_PALETTE; i++) {
+    const hex = slotColors[i] ?? slotColors[0];
+    if (hex) {
+      uSlots[i]!.set(hex).convertLinearToSRGB();
+    } else {
+      uSlots[i]!.copy(fallback);
+    }
+  }
+  mat.uniforms.uColorMode!.value = colorBy === "feature" ? 0 : colorBy === "filament" ? 1 : 2;
+}
+
+function applyInstanceCount(mesh: Mesh | null, count: number) {
+  const active = mesh?.geometry;
+  if (active instanceof InstancedBufferGeometry) {
+    active.instanceCount = count;
+  }
+}
+
 /** All layers in one immutable instanced buffer; slider changes instanceCount, toggles change uniforms. */
 export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, nozzleColor, interacting = false }: Props) {
   const material = useMemo(() => createBeadMaterial(), []);
@@ -260,25 +289,9 @@ export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, no
 
   // Fast path: visibility toggles and feature/filament palette switches touch only GPU uniforms.
   useLayoutEffect(() => {
-    const fVis = material.uniforms.uFeatureVis!.value as Float32Array;
-    const tVis = material.uniforms.uToolVis!.value as Float32Array;
-    for (let i = 0; i < MAX_PALETTE; i++) {
-      fVis[i] = hidden.has(`f${i}`) ? 0 : 1;
-      tVis[i] = hidden.has(`t${i}`) ? 0 : 1;
-    }
-    const uSlots = material.uniforms.uSlotColors!.value as Color[];
-    const fallback = (material.uniforms.uFeatureColors!.value as Color[])[15]!;
-    for (let i = 0; i < MAX_PALETTE; i++) {
-      const hex = slotColors[i] ?? slotColors[0];
-      if (hex) {
-        uSlots[i]!.set(hex).convertLinearToSRGB();
-      } else {
-        uSlots[i]!.copy(fallback);
-      }
-    }
-    material.uniforms.uColorMode!.value = colorBy === "feature" ? 0 : colorBy === "filament" ? 1 : 2;
+    applyUniforms(meshRef.current, hidden, colorBy, slotColors);
     invalidate();
-  }, [hidden, colorBy, slotColors, material, invalidate]);
+  }, [hidden, colorBy, slotColors, invalidate]);
 
   // Gradient path: updates only the existing aColor buffer in-place without rebuilding geometry.
   useLayoutEffect(() => {
@@ -336,10 +349,7 @@ export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, no
       : 0;
 
   useLayoutEffect(() => {
-    const active = meshRef.current?.geometry;
-    if (active instanceof InstancedBufferGeometry) {
-      active.instanceCount = useLod ? lodCount : fullCount;
-    }
+    applyInstanceCount(meshRef.current, useLod ? lodCount : fullCount);
     invalidate();
   }, [geometry, lodGeometry, fullCount, lodCount, useLod, invalidate]);
 
