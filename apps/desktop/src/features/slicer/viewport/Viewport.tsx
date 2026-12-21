@@ -103,6 +103,10 @@ export function Viewport(props: Props) {
   } = props;
   const [w, d] = bed;
   const [interacting, setInteracting] = useState(false);
+  const previewMoveCount = useMemo(
+    () => (preview ? preview.layers.reduce((sum, l) => sum + l.features.length, 0) : 0),
+    [preview],
+  );
   const scene = useMemo(() => readSceneTheme(theme), [theme]);
   const focus = useMemo(() => {
     const sel = objects.filter((o) => selection.length === 0 || selection.includes(o.id));
@@ -231,9 +235,11 @@ export function Viewport(props: Props) {
         enableDamping={false}
         maxPolarAngle={Math.PI * 0.495}
         onStart={() => {
-          if (preview !== null) setInteracting(true);
+          if (preview !== null && previewMoveCount > 350_000) setInteracting(true);
         }}
-        onEnd={() => setInteracting(false)}
+        onEnd={() => {
+          if (interacting) setInteracting(false);
+        }}
       />
       <CameraRig bed={bed} request={view} focus={focus} />
       {plates && <PlateGlide bed={bed} count={plates.all.length} open={plates.open} />}

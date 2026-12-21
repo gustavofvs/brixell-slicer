@@ -33,7 +33,7 @@ export function blankProjectState(base: SlicerState, view: View = "prepare"): Sl
     overrides: {},
     flush: DEFAULT_FLUSH,
     slice: { status: "idle" },
-    tool: "select",
+    tool: "move",
     view,
     history: { past: [], future: [], last: null },
   };

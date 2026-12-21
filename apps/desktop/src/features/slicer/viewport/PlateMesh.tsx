@@ -99,7 +99,11 @@ export function PlateMesh({
 
   const geometry = useMemo(() => sharedFlatGeometry(object.id), [object.id]);
 
-  const edges = useMemo(() => (clip ? new EdgesGeometry(geometry, 28) : null), [clip, geometry]);
+  const edges = useMemo(() => {
+    if (!clip) return null;
+    const triCount = geometry.index ? geometry.index.count / 3 : (geometry.getAttribute("position")?.count ?? 0) / 3;
+    return triCount <= 12_000 ? new EdgesGeometry(geometry, 28) : null;
+  }, [clip, geometry]);
   useEffect(() => () => edges?.dispose(), [edges]);
 
   const { min, max } = object.report.bounds;
@@ -163,6 +167,7 @@ export function PlateMesh({
       y: Math.round(g.position.y * 100) / 100,
       rotation: [deg(e.x), deg(e.y), deg(e.z)],
       scale: Math.max(0.01, g.scale.x),
+      ...(p.axes ? { axes: p.axes } : {}),
     });
   };
 
@@ -215,6 +220,7 @@ export function PlateMesh({
               return;
             }
             if (tool !== "move" && tool !== "select") return;
+            if (gizmoBusy.current) return;
             const pt = hit(e);
             if (!pt) return;
             drag.current = { dx: pt.x - p.x, dy: pt.y - p.y };
@@ -296,7 +302,7 @@ export function PlateMesh({
         <meshBasicMaterial color={accent} transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {primary && gizmoMode && (
+      {primary && gizmoMode && !clip && (
         <TransformControls
           object={group as React.RefObject<Group>}
           mode={gizmoMode}

@@ -20,8 +20,8 @@ interface Props {
   interacting?: boolean;
 }
 
-const LOD_THRESHOLD = 80_000;
-const LOD_TARGET = 70_000;
+const LOD_THRESHOLD = 350_000;
+const LOD_TARGET = 220_000;
 
 /** Unit diamond prism: 4 outward-wound shaded sides (no hidden end caps). x = 0/1 along the move, y = across, z = up. */
 function prismGeometry(): InstancedBufferGeometry {
@@ -189,13 +189,18 @@ export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, no
     let lEnds: number[] | null = null;
     let stride = 1;
     if (visible > LOD_THRESHOLD) {
-      stride = Math.ceil(visible / LOD_TARGET);
+      stride = Math.min(3, Math.max(2, Math.ceil(visible / LOD_TARGET)));
       let lodCount = 0;
-      let prev = 0;
-      for (const layerEnd of ends) {
-        const count = layerEnd - prev;
-        if (count > 0) lodCount += Math.ceil(count / stride);
-        prev = layerEnd;
+      for (const layer of layers) {
+        const len = layer.features.length;
+        let keptInLayer = 0;
+        for (let i = 0; i < len; i++) {
+          const f = layer.features[i]!;
+          if (hasHidden && (hidden.has(`f${f}`) || hidden.has(`t${layer.tools[i]}`))) continue;
+          // Always preserve outer walls (f === 0) so the silhouette never vanishes while orbiting.
+          if (f === 0 || keptInLayer % stride === 0) lodCount++;
+          keptInLayer++;
+        }
       }
       const lStart = new Float32Array(lodCount * 3);
       const lEnd = new Float32Array(lodCount * 2);
@@ -203,27 +208,35 @@ export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, no
       const lColors = new Float32Array(lodCount * 3);
       lEnds = [];
       let ls = 0;
-      prev = 0;
-      for (const layerEnd of ends) {
-        for (let k = prev; k < layerEnd; k += stride) {
-          const k2 = k * 2;
-          const k3 = k * 3;
-          const ls2 = ls * 2;
-          const ls3 = ls * 3;
-          lStart[ls3] = start[k3]!;
-          lStart[ls3 + 1] = start[k3 + 1]!;
-          lStart[ls3 + 2] = start[k3 + 2]!;
-          lEnd[ls2] = end[k2]!;
-          lEnd[ls2 + 1] = end[k2 + 1]!;
-          lSize[ls2] = size[k2]! * 1.15;
-          lSize[ls2 + 1] = size[k2 + 1]!;
-          lColors[ls3] = colors[k3]!;
-          lColors[ls3 + 1] = colors[k3 + 1]!;
-          lColors[ls3 + 2] = colors[k3 + 2]!;
-          ls++;
+      let base = 0;
+      for (const layer of layers) {
+        const len = layer.features.length;
+        let keptInLayer = 0;
+        for (let i = 0; i < len; i++) {
+          const f = layer.features[i]!;
+          if (hasHidden && (hidden.has(`f${f}`) || hidden.has(`t${layer.tools[i]}`))) continue;
+          const k = base + keptInLayer;
+          if (f === 0 || keptInLayer % stride === 0) {
+            const k2 = k * 2;
+            const k3 = k * 3;
+            const ls2 = ls * 2;
+            const ls3 = ls * 3;
+            lStart[ls3] = start[k3]!;
+            lStart[ls3 + 1] = start[k3 + 1]!;
+            lStart[ls3 + 2] = start[k3 + 2]!;
+            lEnd[ls2] = end[k2]!;
+            lEnd[ls2 + 1] = end[k2 + 1]!;
+            lSize[ls2] = f === 0 ? size[k2]! : size[k2]! * 1.15;
+            lSize[ls2 + 1] = size[k2 + 1]!;
+            lColors[ls3] = colors[k3]!;
+            lColors[ls3 + 1] = colors[k3 + 1]!;
+            lColors[ls3 + 2] = colors[k3 + 2]!;
+            ls++;
+          }
+          keptInLayer++;
         }
+        base += keptInLayer;
         lEnds.push(ls);
-        prev = layerEnd;
       }
       lod = prismGeometry();
       lod.setAttribute("aStart", new InstancedBufferAttribute(lStart, 3));

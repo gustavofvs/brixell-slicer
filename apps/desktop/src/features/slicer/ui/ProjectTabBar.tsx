@@ -6,94 +6,98 @@ import { cn } from "@/lib/utils";
 import { useSlicer } from "../SlicerContext";
 
 /**
- * Fusion 360–inspired document tab bar with high contrast and instant 0ms switching.
- * Lets users keep multiple independent projects open side-by-side and start a new one with `+`.
+ * Browser-style floating pill project tab bar with instant 0ms switching.
+ * Active tab sits in a rounded elevated pill; inactive tabs stay clean and flat.
  */
 export function ProjectTabBar() {
   const { projectTabs, activeProjectTabId, actions } = useSlicer();
   const mod = modKeyLabel();
-  const showNewLabel = projectTabs.length <= 3;
 
   return (
     <div
-      className="flex h-10 shrink-0 items-end gap-1.5 border-b border-border bg-background/95 px-2.5 pt-1.5"
+      className="flex h-10 shrink-0 items-center gap-1 border-b border-border bg-sidebar/95 px-2.5"
       aria-label={t.projects.tabListLabel}
     >
-      <div role="tablist" aria-label={t.projects.tabListLabel} className="flex min-w-0 items-end gap-1 overflow-x-auto">
+      <div role="tablist" aria-label={t.projects.tabListLabel} className="flex min-w-0 items-center gap-1 overflow-x-auto">
         {projectTabs.map((tab) => {
           const active = tab.id === activeProjectTabId;
+          const canClose = projectTabs.length > 1 || tab.partCount > 0 || tab.unsaved || tab.path !== null;
           return (
             <div
               key={tab.id}
               className={cn(
-                "group relative flex max-w-56 shrink-0 items-center gap-1.5 rounded-t-xl border pr-1.5 pl-2.5 text-xs",
+                "group flex h-7.5 max-w-56 shrink-0 items-center gap-2 rounded-xl pr-2 pl-2.5 text-xs",
                 active
-                  ? "z-10 -mb-px h-8.5 border-border-strong border-b-card bg-card text-foreground"
-                  : "h-8 border-border/55 border-b-transparent bg-muted/45 text-muted-foreground hover:border-border hover:bg-card/70 hover:text-foreground",
+                  ? "bg-accent/95 text-foreground"
+                  : "bg-transparent text-muted-foreground hover:bg-accent/45 hover:text-foreground",
               )}
             >
-              {active && (
-                <span aria-hidden="true" className="pointer-events-none absolute inset-x-2 top-0 h-[2px] rounded-full bg-primary" />
-              )}
-
               <button
                 type="button"
                 role="tab"
                 aria-selected={active}
                 onMouseDown={(e) => {
-                  if (e.button === 1) {
+                  if (e.button === 1 && canClose) {
                     e.preventDefault();
+                    e.stopPropagation();
                     void actions.closeProjectTab(tab.id);
                   }
                 }}
                 onClick={() => actions.switchProjectTab(tab.id)}
-                className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:outline-2 focus-visible:outline-ring"
               >
                 {tab.slicing ? (
-                  <Loader2 className="size-3 shrink-0 animate-spin text-primary" />
+                  <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
                 ) : (
-                  <Box className={cn("size-3 shrink-0", active ? "text-primary" : "text-muted-foreground")} />
+                  <Box className={cn("size-3.5 shrink-0", active ? "text-primary" : "text-muted-foreground")} />
                 )}
                 <span className="truncate font-medium">{tab.title}</span>
                 {tab.partCount > 0 && (
-                  <span className="font-num shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-foreground/80">
+                  <span className="font-num shrink-0 rounded-md bg-background/60 px-1.5 py-0.5 text-[10px] font-semibold text-foreground/80">
                     {tab.partCount}
                   </span>
                 )}
                 {tab.unsaved && (
                   <span
-                    className="size-2 shrink-0 rounded-full bg-primary"
+                    className="size-1.5 shrink-0 rounded-full bg-primary"
                     title={t.projects.unsavedDot}
                     aria-label={t.projects.unsavedDot}
                   />
                 )}
               </button>
 
-              <button
-                type="button"
-                aria-label={t.projects.closeTab(tab.title)}
-                onClick={() => void actions.closeProjectTab(tab.id)}
-                className="flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-65 outline-none hover:bg-destructive/15 hover:text-destructive hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <X className="size-3" />
-              </button>
+              {canClose && (
+                <button
+                  type="button"
+                  aria-label={t.projects.closeTab(tab.title)}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void actions.closeProjectTab(tab.id);
+                  }}
+                  className={cn(
+                    "flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-background/70 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring",
+                    active ? "opacity-80 hover:opacity-100" : "opacity-0 group-hover:opacity-80 hover:opacity-100",
+                  )}
+                >
+                  <X className="size-3" />
+                </button>
+              )}
             </div>
           );
         })}
       </div>
+
+      <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border-strong/70" />
 
       <Hint label={t.projects.newTabHint} keys={`${mod}N`}>
         <button
           type="button"
           aria-label={t.projects.newTab}
           onClick={actions.newProjectTab}
-          className={cn(
-            "mb-1 flex h-7.5 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card/80 text-xs font-medium text-foreground/85 outline-none hover:border-border-strong hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-            showNewLabel ? "px-2.5" : "w-7.5 justify-center",
-          )}
+          className="flex size-7.5 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <Plus className="size-3.5" />
-          {showNewLabel && <span>{t.projects.newTab}</span>}
+          <Plus className="size-4" />
         </button>
       </Hint>
     </div>

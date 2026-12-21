@@ -20,6 +20,7 @@ import {
   packMaxCopies,
   partsOnPlate,
   placementMatrix,
+  rotateFootprint90,
   scaleToFit,
   volumeMatrix,
   type Placement,
@@ -586,6 +587,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const [activeTabId, setActiveTabId] = useState("tab-1");
   const activeTabIdRef = useRef("tab-1");
   const nextTabNumRef = useRef(2);
+  const closingTabRef = useRef(false);
   const markSavedNext = useRef(false);
   useEffect(() => {
     if (!markSavedNext.current) return;
@@ -1081,11 +1083,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const s = stateRef.current;
     if (!s.setup) return;
     const withAlt = s.objects.map((o) => {
-      const mesh = meshCache.get(o.id);
-      if (!mesh) return o;
-      const [rx, ry, rz] = o.placement.rotation;
-      const fp90 = footprint(mesh.positions, orientMatrix(o.report, { ...o.placement, rotation: [rx, ry, rz + 90] }));
-      return { ...o, footprint90: fp90 };
+      const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
+      return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
     });
     const packed = arrangeSmart(withAlt, s.setup.machine.bedSize, 5);
     const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
@@ -1149,7 +1148,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const mesh = meshCache.get(id);
     const [rx, ry, rz] = object.placement.rotation;
     const fp0 = object.footprint;
-    const fp90 = mesh ? footprint(mesh.positions, orientMatrix(object.report, { ...object.placement, rotation: [rx, ry, rz + 90] })) : fp0;
+    const flatZ = Math.abs(rx) < 0.01 && Math.abs(ry) < 0.01;
+    const fp90 = flatZ ? rotateFootprint90(fp0) : fp0;
 
     const otherTaken = s.objects
       .filter((o) => o.id !== id)
@@ -1259,103 +1259,109 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const closeProjectTab = useCallback(
     async (tabId: string) => {
-      const s = stateRef.current;
-      if (allSlices(s).some((sl) => sl.status === "slicing")) {
-        toast(t.projects.waitSlicing);
-        return;
-      }
-      const withSaved = snapshotActiveInto(tabsRef.current);
-      const idx = withSaved.findIndex((tab) => tab.id === tabId);
-      if (idx === -1) return;
-      const target = withSaved[idx]!;
-      const title = deriveTabTitle(target);
-      const partCount = allPlates(target.state).reduce((sum, plate) => sum + plate.length, 0);
-      const isDirty = hasUnsavedChanges(target.state, target.saved);
-
-      if (isDirty) {
-        const choice = await confirm({
-          tone: "warning",
-          title: t.projects.closeTabTitle(title),
-          description: t.projects.closeUnsavedDesc(partCount),
-          choices: [
-            { id: "discard", label: t.warnings.discard, variant: "destructive" },
-            { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
-            { id: "save", label: t.projects.saveAndClose, variant: "default" },
-          ],
-        });
-        if (choice === "save") {
-          if (tabId !== activeTabIdRef.current) {
-            switchProjectTab(tabId);
-          }
-          try {
-            if (!(await saveProject())) return;
-          } catch {
-            toast.error(t.warnings.saveFailed);
-            return;
-          }
-        } else if (choice !== "discard") {
+      if (closingTabRef.current) return;
+      closingTabRef.current = true;
+      try {
+        const s = stateRef.current;
+        if (allSlices(s).some((sl) => sl.status === "slicing")) {
+          toast(t.projects.waitSlicing);
           return;
         }
-      } else if (partCount > 0) {
-        const choice = await confirm({
-          tone: "warning",
-          title: t.projects.closeTabTitle(title),
-          description: t.projects.closeSavedDesc(partCount),
-          choices: [
-            { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
-            { id: "close", label: t.projects.closeConfirm, variant: "destructive" },
-          ],
-        });
-        if (choice !== "close") return;
-      } else {
-        if (withSaved.length === 1) return;
-        const choice = await confirm({
-          tone: "info",
-          title: t.projects.closeTabTitle(title),
-          description: t.projects.closeEmptyDesc,
-          choices: [
-            { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
-            { id: "close", label: t.projects.closeConfirm, variant: "default" },
-          ],
-        });
-        if (choice !== "close") return;
-      }
+        const withSaved = snapshotActiveInto(tabsRef.current);
+        const idx = withSaved.findIndex((tab) => tab.id === tabId);
+        if (idx === -1) return;
+        const target = withSaved[idx]!;
+        const title = deriveTabTitle(target);
+        const partCount = allPlates(target.state).reduce((sum, plate) => sum + plate.length, 0);
+        const isDirty = hasUnsavedChanges(target.state, target.saved);
 
-      const freshList = snapshotActiveInto(tabsRef.current).filter((tab) => tab.id !== tabId);
-      if (freshList.length === 0) {
-        const num = nextTabNumRef.current++;
-        const freshState = blankProjectState(stateRef.current, "prepare");
-        const freshSaved = projectSnapshot(freshState);
-        const replacement: ProjectTabRecord = {
-          id: `tab-${num}`,
-          untitledLabel: t.projects.untitled(num),
-          path: null,
-          state: freshState,
-          saved: freshSaved,
-        };
-        commitTabs([replacement]);
-        activeTabIdRef.current = replacement.id;
-        setActiveTabId(replacement.id);
-        updateProjectPath(null);
-        savedRef.current = freshSaved;
-        setSaved(freshSaved);
-        markSavedNext.current = false;
-        stateRef.current = freshState;
-        dispatch({ type: "restoreSession", session: freshState });
-        return;
-      }
+        if (isDirty) {
+          const choice = await confirm({
+            tone: "warning",
+            title: t.projects.closeTabTitle(title),
+            description: t.projects.closeUnsavedDesc(partCount),
+            choices: [
+              { id: "discard", label: t.warnings.discard, variant: "destructive" },
+              { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+              { id: "save", label: t.projects.saveAndClose, variant: "default" },
+            ],
+          });
+          if (choice === "save") {
+            if (tabId !== activeTabIdRef.current) {
+              switchProjectTab(tabId);
+            }
+            try {
+              if (!(await saveProject())) return;
+            } catch {
+              toast.error(t.warnings.saveFailed);
+              return;
+            }
+          } else if (choice !== "discard") {
+            return;
+          }
+        } else if (partCount > 0) {
+          const choice = await confirm({
+            tone: "warning",
+            title: t.projects.closeTabTitle(title),
+            description: t.projects.closeSavedDesc(partCount),
+            choices: [
+              { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+              { id: "close", label: t.projects.closeConfirm, variant: "destructive" },
+            ],
+          });
+          if (choice !== "close") return;
+        } else {
+          if (withSaved.length === 1) return;
+          const choice = await confirm({
+            tone: "info",
+            title: t.projects.closeTabTitle(title),
+            description: t.projects.closeEmptyDesc,
+            choices: [
+              { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+              { id: "close", label: t.projects.closeConfirm, variant: "default" },
+            ],
+          });
+          if (choice !== "close") return;
+        }
 
-      commitTabs(freshList);
-      if (tabId === activeTabIdRef.current) {
-        const nextTab = freshList[Math.min(idx, freshList.length - 1)]!;
-        activeTabIdRef.current = nextTab.id;
-        setActiveTabId(nextTab.id);
-        updateProjectPath(nextTab.path);
-        savedRef.current = nextTab.saved;
-        setSaved(nextTab.saved);
-        markSavedNext.current = false;
-        stateRef.current = nextTab.state;
-        dispatch({ type: "restoreSession", session: nextTab.state });
+        const freshList = snapshotActiveInto(tabsRef.current).filter((tab) => tab.id !== tabId);
+        if (freshList.length === 0) {
+          nextTabNumRef.current = 2;
+          const freshState = blankProjectState(stateRef.current, "prepare");
+          const freshSaved = projectSnapshot(freshState);
+          const replacement: ProjectTabRecord = {
+            id: "tab-1",
+            untitledLabel: t.projects.untitled(1),
+            path: null,
+            state: freshState,
+            saved: freshSaved,
+          };
+          commitTabs([replacement]);
+          activeTabIdRef.current = replacement.id;
+          setActiveTabId(replacement.id);
+          updateProjectPath(null);
+          savedRef.current = freshSaved;
+          setSaved(freshSaved);
+          markSavedNext.current = false;
+          stateRef.current = freshState;
+          dispatch({ type: "restoreSession", session: freshState });
+          return;
+        }
+
+        commitTabs(freshList);
+        if (tabId === activeTabIdRef.current) {
+          const nextTab = freshList[Math.min(idx, freshList.length - 1)]!;
+          activeTabIdRef.current = nextTab.id;
+          setActiveTabId(nextTab.id);
+          updateProjectPath(nextTab.path);
+          savedRef.current = nextTab.saved;
+          setSaved(nextTab.saved);
+          markSavedNext.current = false;
+          stateRef.current = nextTab.state;
+          dispatch({ type: "restoreSession", session: nextTab.state });
+        }
+      } finally {
+        closingTabRef.current = false;
       }
     },
     [commitTabs, saveProject, snapshotActiveInto, switchProjectTab, updateProjectPath],
@@ -1510,6 +1516,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const preparePerfect = useCallback(async (): Promise<PreparePerfectReport | null> => {
     const initial = stateRef.current;
     if (!initial.setup || initial.objects.length === 0) return null;
+    const t0 = performance.now();
+    // Yield one frame so the button spinner paints immediately before mesh analysis.
+    await new Promise<void>((r) => window.setTimeout(r, 0));
 
     let repaired = 0;
     const brokenIds = initial.objects
@@ -1537,7 +1546,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }
     }
 
-    return { ...plan.report, repaired };
+    return { ...plan.report, repaired, durationMs: Math.round(performance.now() - t0) };
   }, [repairModel]);
 
   /** A part's shape changed in Rust (same id): fetch it and keep it where it was. */
@@ -1717,21 +1726,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
           if (options.arrange) {
             const combined = [...stateRef.current.objects, ...prepared];
-            const withAlt: (PlateObject & { footprint90?: typeof combined[number]["footprint"] })[] = [];
-            for (let i = 0; i < combined.length; i++) {
-              const o = combined[i]!;
-              const mesh = meshCache.get(o.id);
-              if (!mesh) {
-                withAlt.push(o);
-              } else {
-                const [rx, ry, rz] = o.placement.rotation;
-                withAlt.push({
-                  ...o,
-                  footprint90: footprint(mesh.positions, orientMatrix(o.report, { ...o.placement, rotation: [rx, ry, rz + 90] })),
-                });
-              }
-              if (combined.length > 4 && i % 3 === 2) await yieldToUi();
-            }
+            const withAlt = combined.map((o) => {
+              const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
+              return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
+            });
             const arranged = arrangeSmart(withAlt, setup.machine.bedSize, 5);
             const byId = new Map(arranged.map((a) => [a.id, a]));
             const placed = combined.map((o) => {

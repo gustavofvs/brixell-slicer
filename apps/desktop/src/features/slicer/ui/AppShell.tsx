@@ -53,6 +53,13 @@ export function AppShell() {
   const isWorkspace = state.view === "prepare" || state.view === "preview";
   const [workspaceAlive, setWorkspaceAlive] = useState(isWorkspace);
   if (isWorkspace && !workspaceAlive) setWorkspaceAlive(true);
+  // Preload the heavy 3D Viewport chunk during idle time so first entry into Prepare is instant and glitch-free.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import("../viewport/Viewport");
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, []);
   const desktop = inDesktopApp();
 
   const requestView = useCallback((kind: ViewKind) => setView((v) => ({ kind, n: v.n + 1 })), []);
@@ -231,10 +238,10 @@ export function AppShell() {
             <TopBar />
             <div className="relative min-h-0 flex-1">
               {/* Keep the 3D workspace alive after its first visit so returning to Prepare/Preview is instant. */}
-              {workspaceAlive && (
+              {(workspaceAlive || isWorkspace) && (
                 <div
                   aria-hidden={!isWorkspace}
-                  className={`absolute inset-0 transition-opacity duration-200 ${isWorkspace ? "opacity-100" : "invisible pointer-events-none opacity-0"}`}
+                  className={`absolute inset-0 transition-opacity duration-200 ${isWorkspace ? "z-10 opacity-100" : "z-0 invisible pointer-events-none opacity-0"}`}
                 >
                   <Workspace />
                 </div>
@@ -247,7 +254,7 @@ export function AppShell() {
                   <motion.div
                     key={state.view}
                     {...screenTransition}
-                    className="absolute inset-0"
+                    className={`absolute inset-0 ${isWorkspace ? "z-0 pointer-events-none" : "z-10"}`}
                   >
                     {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : <PrinterWorkbench />}
                   </motion.div>
