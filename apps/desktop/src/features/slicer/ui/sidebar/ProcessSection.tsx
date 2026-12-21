@@ -24,11 +24,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ActivePill, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
 import { groupLabels, sectionLabels, settingTexts, strengthLabels } from "@/i18n/settings.pt-BR";
 import { formatNumber } from "@/lib/format";
-import { APPLE_SPRING, tabPanelTransition } from "@/lib/motion";
+import { tabPanelTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
@@ -120,15 +120,7 @@ function SimpleProcess() {
                 value={process.name}
                 className="items-center gap-1 rounded-[6px] border-transparent bg-transparent px-1 py-1.5 dark:bg-transparent hover:border-transparent hover:bg-accent/50 dark:hover:bg-white/[0.04] data-[state=checked]:border-transparent data-[state=checked]:bg-transparent dark:data-[state=checked]:border-transparent dark:data-[state=checked]:bg-transparent"
               >
-                {current === i && (
-                  <motion.span
-                    layoutId="quality-active-pill"
-                    aria-hidden="true"
-                    transition={APPLE_SPRING}
-                    style={{ willChange: "transform" }}
-                    className="pointer-events-none absolute inset-0 rounded-[6px] border border-border-strong/70 bg-card shadow-xs dark:border-white/[0.12] dark:bg-white/[0.09]"
-                  />
-                )}
+                {current === i && <ActivePill layoutId="quality-active-pill" variant="segment" className="rounded-[6px]" />}
                 <span className="relative z-10 flex flex-col items-center gap-1">
                   <LayerGlyph lines={i + 2} />
                   <span className="text-xs font-medium">{t.simple.qualityLevels[level]?.label}</span>
