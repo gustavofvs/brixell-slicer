@@ -6,6 +6,7 @@ import {
   Maximize2,
   Minimize2,
   ScanLine,
+  SlidersHorizontal,
   SunMedium,
   Trash2,
   TriangleAlert,
@@ -18,30 +19,46 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EncryptionMode, IAgoraRTCClient, IAgoraRTCRemoteUser } from "agora-rtc-sdk-ng";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Hint } from "@/components/ui/tooltip";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n/pt-BR";
 import { asAppError } from "../../slicer/api";
-import { cloudApi } from "../cloudApi";
+import { cloudApi, type MoveAxis, type MoveDirection } from "../cloudApi";
 import { errorText } from "../SendToPrinterDialog";
 import {
-  analyzeBed,
   captureVideoFrame,
   clearBedReference,
   computeGridSignature,
   DEFAULT_BED_ROI,
+  loadBedCheckConfig,
   loadBedReference,
+  saveBedCheckConfig,
   saveBedReference,
+  type BedCheckConfig,
   type BedCheckResult,
   type BedSignature,
 } from "./bedCheck";
+import {
+  runSafeBedInspection,
+  runSafeCleanCalibration,
+  type BedCheckStage,
+} from "./bedPositioning";
+import { pillBtn } from "./pillStyles";
+
+const Z_CLEARANCE_OPTIONS = [50, 100, 150] as const;
 
 interface CameraPanelProps {
   printerId: number;
   online: boolean;
+  busy?: boolean;
   supported: boolean | null;
+  axisMoveSupported?: boolean | null;
+  lightSupported?: boolean | null;
+  bedDepthMm?: number | null;
   lightOn: boolean;
   onToggleLight: () => Promise<void>;
+  onMoveAxis?: (axis: MoveAxis, direction: MoveDirection, distanceMm: number) => Promise<void>;
   /** Incremented by the top bar or Brix to run a bed-clearance scan. */
   scanSignal: number;
   /** Incremented by Brix to open the live stream. */
@@ -65,9 +82,14 @@ function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
 export function CameraPanel({
   printerId,
   online,
+  busy = false,
   supported,
+  axisMoveSupported = null,
+  lightSupported = null,
+  bedDepthMm = null,
   lightOn,
   onToggleLight,
+  onMoveAxis,
   scanSignal,
   openSignal,
   onBedCheckResult,
@@ -77,19 +99,36 @@ export function CameraPanel({
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [scanStage, setScanStage] = useState<BedCheckStage>("connecting");
+  const [showPositionConfig, setShowPositionConfig] = useState(false);
   const [bedResult, setBedResult] = useState<BedCheckResult | null>(null);
   const [referenceEntry, setReferenceEntry] = useState<{ printerId: number; sig: BedSignature | null }>(() => ({
     printerId,
     sig: loadBedReference(printerId),
   }));
-  const shownReference = referenceEntry.printerId === printerId ? referenceEntry.sig : null;
+  const [configEntry, setConfigEntry] = useState<{ printerId: number; config: BedCheckConfig }>(() => ({
+    printerId,
+    config: loadBedCheckConfig(printerId, bedDepthMm),
+  }));
+  const shownReference = referenceEntry.printerId === printerId ? referenceEntry.sig : loadBedReference(printerId);
+  const activeConfig = configEntry.printerId === printerId ? configEntry.config : loadBedCheckConfig(printerId, bedDepthMm);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<IAgoraRTCClient | null>(null);
   const remoteRef = useRef<IAgoraRTCRemoteUser | null>(null);
+  const scanAbortRef = useRef<AbortController | null>(null);
   const lastScanSignalRef = useRef(scanSignal);
   const lastOpenSignalRef = useRef(openSignal);
   const stateRef = useRef<StreamState>(state);
+
+  const updateBedConfig = useCallback(
+    (patch: Partial<BedCheckConfig>) => {
+      const next: BedCheckConfig = { ...activeConfig, ...patch };
+      saveBedCheckConfig(printerId, next);
+      setConfigEntry({ printerId, config: next });
+    },
+    [activeConfig, printerId],
+  );
 
   useEffect(() => {
     stateRef.current = state;
@@ -113,6 +152,8 @@ export function CameraPanel({
 
   useEffect(() => {
     return () => {
+      scanAbortRef.current?.abort();
+      scanAbortRef.current = null;
       void stop();
     };
   }, [printerId, stop]);
@@ -173,52 +214,123 @@ export function CameraPanel({
     }
   }, [printerId, stop]);
 
-  const waitForFrame = useCallback(async (timeoutMs = 4500) => {
-    const startAt = Date.now();
-    while (Date.now() - startAt < timeoutMs) {
-      const frame = captureVideoFrame(containerRef.current);
-      if (frame) return frame;
-      await new Promise((r) => setTimeout(r, 250));
+  const cancelScan = useCallback(() => {
+    if (scanAbortRef.current) {
+      scanAbortRef.current.abort();
+      scanAbortRef.current = null;
+      toast(t.printer.workbench.camera.cancelledToast);
     }
-    return null;
   }, []);
 
-  const runBedCheck = useCallback(async () => {
-    if (!online || supported === false) return;
-    setScanning(true);
-    setError(null);
-    try {
-      if (stateRef.current !== "live") {
-        const ok = await start();
-        if (!ok) return;
-      }
-      const frame = await waitForFrame();
-      if (!frame) {
-        setError(t.printer.workbench.camera.noFrame);
-        return;
-      }
-      const activeRef = referenceEntry.printerId === printerId ? referenceEntry.sig : loadBedReference(printerId);
-      const res = analyzeBed(frame, activeRef, DEFAULT_BED_ROI);
-      setBedResult(res);
-      onBedCheckResult(res);
-    } finally {
-      setScanning(false);
-    }
-  }, [online, supported, start, waitForFrame, printerId, referenceEntry, onBedCheckResult]);
+  const canMoveAxes = online && !busy && axisMoveSupported !== false && typeof onMoveAxis === "function";
 
-  const saveCleanBed = useCallback(() => {
+  const makeSafeDeps = useCallback(
+    (signal: AbortSignal, configOverride?: BedCheckConfig) => ({
+      online,
+      busy,
+      axisMoveSupported: axisMoveSupported !== false && typeof onMoveAxis === "function",
+      lightSupported: lightSupported !== false,
+      lightOn,
+      config: configOverride ?? activeConfig,
+      signal,
+      onStage: (stage: BedCheckStage) => setScanStage(stage),
+      ensureCameraLive: async () => (stateRef.current === "live" ? true : start()),
+      captureFrame: () => captureVideoFrame(containerRef.current),
+      turnLightOn: async () => {
+        if (!lightOn) await onToggleLight();
+      },
+      moveAxis: async (axis: MoveAxis, direction: MoveDirection, distanceMm: number) => {
+        if (onMoveAxis) await onMoveAxis(axis, direction, distanceMm);
+      },
+    }),
+    [online, busy, axisMoveSupported, lightSupported, lightOn, activeConfig, start, onToggleLight, onMoveAxis],
+  );
+
+  const runBedCheck = useCallback(
+    async (opts?: { forcePosition?: boolean; quickOnly?: boolean }) => {
+      if (!online || supported === false) return;
+      scanAbortRef.current?.abort();
+      const controller = new AbortController();
+      scanAbortRef.current = controller;
+
+      const config: BedCheckConfig = opts?.quickOnly
+        ? { ...activeConfig, autoPosition: false }
+        : opts?.forcePosition
+          ? { ...activeConfig, autoPosition: true }
+          : activeConfig;
+
+      setScanning(true);
+      setScanStage("connecting");
+      setShowPositionConfig(false);
+      setError(null);
+      try {
+        const activeRef = referenceEntry.printerId === printerId ? referenceEntry.sig : loadBedReference(printerId);
+        const outcome = await runSafeBedInspection(makeSafeDeps(controller.signal, config), activeRef);
+        if (outcome.kind === "done") {
+          setBedResult(outcome.result);
+          onBedCheckResult(outcome.result);
+        } else if (outcome.kind === "noFrame") {
+          setError(t.printer.workbench.camera.noFrame);
+        } else if (outcome.kind === "motionError") {
+          toast.error(t.printer.workbench.camera.motionErrorToast);
+        }
+      } finally {
+        if (scanAbortRef.current === controller) {
+          scanAbortRef.current = null;
+          setScanning(false);
+        }
+      }
+    },
+    [online, supported, activeConfig, referenceEntry, printerId, makeSafeDeps, onBedCheckResult],
+  );
+
+  const saveCleanBedCurrent = useCallback(() => {
     const frame = captureVideoFrame(containerRef.current);
     if (!frame) {
       toast.error(t.printer.workbench.camera.noFrame);
       return;
     }
-    const sig = computeGridSignature(frame, DEFAULT_BED_ROI);
+    const sig = computeGridSignature(frame, activeConfig.roi, activeConfig.centerYMm);
     saveBedReference(printerId, sig);
     setReferenceEntry({ printerId, sig });
     setBedResult(null);
+    setShowPositionConfig(false);
     onBedCheckResult(null);
     toast.success(t.printer.workbench.camera.calibratedToast);
-  }, [printerId, onBedCheckResult]);
+  }, [activeConfig.roi, activeConfig.centerYMm, printerId, onBedCheckResult]);
+
+  const saveCleanBedCentered = useCallback(async () => {
+    if (!online || supported === false) return;
+    scanAbortRef.current?.abort();
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
+
+    setScanning(true);
+    setScanStage("connecting");
+    setShowPositionConfig(false);
+    setError(null);
+    try {
+      const outcome = await runSafeCleanCalibration(
+        makeSafeDeps(controller.signal, { ...activeConfig, autoPosition: true }),
+      );
+      if (outcome.kind === "done") {
+        saveBedReference(printerId, outcome.signature);
+        setReferenceEntry({ printerId, sig: outcome.signature });
+        setBedResult(null);
+        onBedCheckResult(null);
+        toast.success(t.printer.workbench.camera.calibratedToast);
+      } else if (outcome.kind === "noFrame") {
+        toast.error(t.printer.workbench.camera.noFrame);
+      } else if (outcome.kind === "motionError") {
+        toast.error(t.printer.workbench.camera.motionErrorToast);
+      }
+    } finally {
+      if (scanAbortRef.current === controller) {
+        scanAbortRef.current = null;
+        setScanning(false);
+      }
+    }
+  }, [online, supported, makeSafeDeps, activeConfig, printerId, onBedCheckResult]);
 
   const removeReference = useCallback(() => {
     clearBedReference(printerId);
@@ -229,7 +341,7 @@ export function CameraPanel({
   const lightAndRetry = useCallback(async () => {
     if (!lightOn) await onToggleLight();
     await new Promise((r) => setTimeout(r, 500));
-    await runBedCheck();
+    await runBedCheck({ quickOnly: true });
   }, [lightOn, onToggleLight, runBedCheck]);
 
   // External triggers (top bar / Brix Copilot) via incrementing signal counters.
@@ -261,11 +373,12 @@ export function CameraPanel({
   }, [expanded]);
 
   const unavailable = supported === false;
-  const rx = DEFAULT_BED_ROI.x * 100;
-  const ry = DEFAULT_BED_ROI.y * 100;
-  const rw = DEFAULT_BED_ROI.width * 100;
-  const rh = DEFAULT_BED_ROI.height * 100;
-  const showOverlayHud = scanning || bedResult !== null;
+  const activeRoi = activeConfig.roi ?? DEFAULT_BED_ROI;
+  const rx = activeRoi.x * 100;
+  const ry = activeRoi.y * 100;
+  const rw = activeRoi.width * 100;
+  const rh = activeRoi.height * 100;
+  const showOverlayHud = scanning || bedResult !== null || showPositionConfig;
 
   return (
     <section
@@ -324,8 +437,29 @@ export function CameraPanel({
               animate={{ top: `${ry + rh}%`, opacity: 0.9 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 1.15, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" }}
-              className="pointer-events-none absolute right-[14%] left-[14%] h-0.5 bg-primary shadow-[0_0_12px_2px_var(--primary)]"
+              style={{ left: `${rx}%`, right: `${100 - rx - rw}%` }}
+              className="pointer-events-none absolute h-0.5 bg-primary shadow-[0_0_12px_2px_var(--primary)]"
             />
+          )}
+        </AnimatePresence>
+
+        {/* Live safe-positioning & scan stage pill with Cancel button */}
+        <AnimatePresence>
+          {scanning && state === "live" && (
+            <motion.div
+              key="scan-stage"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              className="pointer-events-auto absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3 text-xs font-medium text-foreground glass"
+              role="status"
+            >
+              <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
+              <span className="whitespace-nowrap">{t.printer.workbench.camera.stages[scanStage]}</span>
+              <Button size="xs" variant="outline" className="ml-1 rounded-full" onClick={cancelScan}>
+                {t.printer.workbench.camera.cancelScan}
+              </Button>
+            </motion.div>
           )}
         </AnimatePresence>
 
@@ -481,6 +615,22 @@ export function CameraPanel({
                       <TriangleAlert className="size-3.5 shrink-0 text-warning" />
                       <span>{t.printer.workbench.camera.bedOccupied(bedResult.regionLabel ?? "na mesa", bedResult.confidence)}</span>
                     </>
+                  ) : bedResult.status === "misaligned" ? (
+                    <>
+                      <TriangleAlert className="size-3.5 shrink-0 text-warning" />
+                      <span>{t.printer.workbench.camera.bedMisaligned}</span>
+                      {canMoveAxes && (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          className="ml-1 rounded-full"
+                          disabled={scanning}
+                          onClick={() => void runBedCheck({ forcePosition: true })}
+                        >
+                          {t.printer.workbench.camera.recenterAndRetry}
+                        </Button>
+                      )}
+                    </>
                   ) : (
                     <>
                       <SunMedium className="size-3.5 shrink-0 text-warning" />
@@ -506,11 +656,29 @@ export function CameraPanel({
             </div>
 
             {state === "live" && (
-              <div className="pointer-events-auto flex items-center gap-1.5">
-                <Button size="xs" variant="secondary" className="glass rounded-full text-foreground" onClick={saveCleanBed}>
+              <div className="pointer-events-auto relative flex items-center gap-1.5">
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  className="glass rounded-full text-foreground"
+                  disabled={scanning}
+                  onClick={() => (canMoveAxes && activeConfig.autoPosition ? void saveCleanBedCentered() : saveCleanBedCurrent())}
+                >
                   <CheckCircle2 className={shownReference ? "text-success" : ""} />
                   {shownReference ? t.printer.workbench.camera.calibrated : t.printer.workbench.camera.saveEmpty}
                 </Button>
+                <Hint label={t.printer.workbench.camera.positionSettings}>
+                  <Button
+                    size="icon-xs"
+                    variant="secondary"
+                    className={`glass rounded-full ${showPositionConfig ? "text-primary" : "text-foreground"}`}
+                    aria-label={t.printer.workbench.camera.positionSettings}
+                    aria-expanded={showPositionConfig}
+                    onClick={() => setShowPositionConfig((v) => !v)}
+                  >
+                    <SlidersHorizontal />
+                  </Button>
+                </Hint>
                 {shownReference && (
                   <Hint label={t.printer.workbench.camera.clearRef}>
                     <Button
@@ -524,6 +692,102 @@ export function CameraPanel({
                     </Button>
                   </Hint>
                 )}
+
+                <AnimatePresence>
+                  {showPositionConfig && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                      transition={{ duration: 0.16 }}
+                      className="glass absolute right-0 bottom-9 z-20 flex w-72 flex-col gap-3 rounded-2xl border border-border-strong/70 p-3.5 text-xs text-foreground shadow-pop"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold">{t.printer.workbench.camera.autoPositionLabel}</p>
+                          <p className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">
+                            {t.printer.workbench.camera.autoPositionHint}
+                          </p>
+                        </div>
+                        <Switch
+                          checked={activeConfig.autoPosition}
+                          onCheckedChange={(checked) => updateBedConfig({ autoPosition: checked })}
+                        />
+                      </div>
+
+                      {busy && (
+                        <p className="rounded-lg border border-border bg-muted/45 px-2.5 py-1.5 text-2xs text-muted-foreground">
+                          {t.printer.workbench.camera.motionBusyNote}
+                        </p>
+                      )}
+
+                      <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2.5">
+                        <span className="text-2xs font-medium text-muted-foreground">{t.printer.workbench.camera.zClearanceLabel}</span>
+                        <div className="flex items-center gap-1.5">
+                          {Z_CLEARANCE_OPTIONS.map((mm) => (
+                            <Button
+                              key={mm}
+                              size="xs"
+                              variant="ghost"
+                              className={pillBtn(activeConfig.zClearanceMm === mm ? "active" : "default")}
+                              onClick={() => updateBedConfig({ zClearanceMm: mm })}
+                            >
+                              +{mm} mm
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-2xs font-medium text-muted-foreground">{t.printer.workbench.camera.centerYLabel}</span>
+                          <span className="font-num text-2xs font-semibold">{activeConfig.centerYMm} mm</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={60}
+                          max={220}
+                          step={5}
+                          value={activeConfig.centerYMm}
+                          onChange={(e) => updateBedConfig({ centerYMm: Number(e.target.value) })}
+                          className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2.5">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          className="w-full rounded-full"
+                          disabled={!canMoveAxes || scanning}
+                          onClick={() => void saveCleanBedCentered()}
+                        >
+                          {t.printer.workbench.camera.saveEmptyCentered}
+                        </Button>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            className="flex-1 rounded-full border border-border/70"
+                            disabled={scanning}
+                            onClick={saveCleanBedCurrent}
+                          >
+                            {t.printer.workbench.camera.saveEmptyCurrent}
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            className="rounded-full border border-border/70"
+                            disabled={scanning}
+                            onClick={() => void runBedCheck({ quickOnly: true })}
+                          >
+                            {t.printer.workbench.camera.quickScanOnly}
+                          </Button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             )}
           </div>

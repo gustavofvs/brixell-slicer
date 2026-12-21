@@ -93,6 +93,13 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
       text: `Vi algo ${ctx.bedCheck.regionLabel ?? "na mesa"} (${ctx.bedCheck.confidence}%). Confira e retire antes de iniciar outro trabalho.`,
       actions: [{ id: "checkBed", label: "Verificar de novo" }],
     });
+  } else if (ctx.bedCheck?.status === "misaligned") {
+    tips.push({
+      id: "tip-bed-misaligned",
+      role: "brix",
+      text: "A mesa parece fora de posição na câmera. Posso subir o Z com segurança, centralizar a mesa e checar de novo.",
+      actions: [{ id: "checkBed", label: "Centralizar e verificar" }],
+    });
   } else if (ctx.bedCheck?.status === "tooDark") {
     tips.push({
       id: "tip-bed-dark",
@@ -190,6 +197,14 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
         role: "brix",
         text: `Detectei um possível objeto ${ctx.bedCheck.regionLabel ?? "na mesa"} (${ctx.bedCheck.confidence}%). Vale retirar antes de imprimir.`,
         actions: [{ id: "checkBed", label: "Verificar de novo" }, { id: "openCamera", label: "Abrir câmera" }],
+      };
+    }
+    if (ctx.bedCheck?.status === "misaligned") {
+      return {
+        id,
+        role: "brix",
+        text: "A mesa parece fora de posição na imagem da câmera. Posso subir o Z com segurança, alinhar XY, centralizar a mesa e verificar novamente.",
+        actions: [{ id: "checkBed", label: "Centralizar e verificar" }, { id: "openCamera", label: "Abrir câmera" }],
       };
     }
     return {

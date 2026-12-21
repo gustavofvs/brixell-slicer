@@ -923,9 +923,14 @@ export function PrinterWorkbench() {
                       <CameraPanel
                         printerId={shownDetail.printer.id}
                         online={online}
+                        busy={busy}
                         supported={shownDetail.features.camera}
+                        axisMoveSupported={shownDetail.features.axisMove}
+                        lightSupported={shownDetail.features.light}
+                        bedDepthMm={shownDetail.device.buildVolume?.[1] ?? null}
                         lightOn={lightOn}
                         onToggleLight={toggleLight}
+                        onMoveAxis={(axis, dir, dist) => cloudApi.moveAxis(shownDetail.printer.id, axis, dir, dist)}
                         scanSignal={scanSignal}
                         openSignal={openSignal}
                         onBedCheckResult={setBedCheck}
@@ -1056,14 +1061,16 @@ export function PrinterWorkbench() {
                           <span className="block truncate text-2xs text-muted-foreground">
                             {bedCheck?.status === "occupied"
                               ? t.printer.workbench.camera.bedOccupied(bedCheck.regionLabel ?? "na mesa", bedCheck.confidence)
-                              : bedCheck?.status === "clear"
-                                ? t.printer.workbench.camera.bedClear(
-                                    bedCheck.confidence,
-                                    bedCheck.mode === "calibrated"
-                                      ? t.printer.workbench.camera.modeCalibrated
-                                      : t.printer.workbench.camera.modeHeuristic,
-                                  )
-                                : t.printer.workbench.camera.idleHint}
+                              : bedCheck?.status === "misaligned"
+                                ? t.printer.workbench.camera.bedMisaligned
+                                : bedCheck?.status === "clear"
+                                  ? t.printer.workbench.camera.bedClear(
+                                      bedCheck.confidence,
+                                      bedCheck.mode === "calibrated"
+                                        ? t.printer.workbench.camera.modeCalibrated
+                                        : t.printer.workbench.camera.modeHeuristic,
+                                    )
+                                  : t.printer.workbench.camera.idleHint}
                           </span>
                         </span>
                         <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" />
