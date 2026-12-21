@@ -28,6 +28,7 @@ import { meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
 import { isEmptyPaint } from "./paint";
 import { flushRequest } from "./flush";
+import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
 import {
   allPlates,
   allSlices,
@@ -36,6 +37,7 @@ import {
   type ColorChange,
   changedOverrides,
   DEFAULT_COST,
+  effectiveValues,
   idsInHistory,
   initialState,
   reducer,
@@ -178,6 +180,8 @@ export interface Actions {
   replaceModel: (id: number) => Promise<boolean>;
   /** Applies suggested profile overrides with a 1-click undo toast. */
   applySuggestedProfile: (values: Record<string, SettingValue>, label?: string) => void;
+  /** Repairs broken meshes, orients all parts, packs them smartly, and auto-tunes supports & brim. */
+  preparePerfect: () => Promise<PreparePerfectReport | null>;
 }
 
 export interface LoadingModelState {
@@ -1199,6 +1203,39 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     return report;
   }, []);
 
+  const preparePerfect = useCallback(async (): Promise<PreparePerfectReport | null> => {
+    const initial = stateRef.current;
+    if (!initial.setup || initial.objects.length === 0) return null;
+
+    let repaired = 0;
+    const brokenIds = initial.objects
+      .filter((o) => o.report.openEdges > 0 || !o.report.isWatertight || o.report.isInverted)
+      .map((o) => o.id);
+    for (const id of brokenIds) {
+      try {
+        const rep = await repairModel(id);
+        if (rep) repaired += 1;
+      } catch {
+        // Non-blocking: continue optimizing remaining parts even if one mesh fails repair.
+      }
+    }
+
+    const latest = stateRef.current;
+    if (!latest.setup || latest.objects.length === 0) return null;
+
+    const currentVals = effectiveValues(latest);
+    const plan = planPerfectPlate(latest.objects, (id) => meshCache.get(id), latest.setup.machine, currentVals);
+
+    dispatch({ type: "placeMany", places: plan.places });
+    for (const [id, value] of Object.entries(plan.overrides)) {
+      if (currentVals[id] !== value) {
+        dispatch({ type: "setOverride", id, value });
+      }
+    }
+
+    return { ...plan.report, repaired };
+  }, [repairModel]);
+
   /** A part's shape changed in Rust (same id): fetch it and keep it where it was. */
   const meshChanged = useCallback(async (id: number, model: ModelInfo) => {
     const obj = stateRef.current.objects.find((o) => o.id === id);
@@ -1424,6 +1461,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       reloadModel,
       replaceModel,
       applySuggestedProfile,
+      preparePerfect,
     }),
     [
       openFiles,
@@ -1471,6 +1509,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       reloadModel,
       replaceModel,
       applySuggestedProfile,
+      preparePerfect,
     ],
   );
 

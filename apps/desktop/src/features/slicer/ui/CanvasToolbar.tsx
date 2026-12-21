@@ -1,10 +1,12 @@
-import { ArrowDownToLine, Paintbrush, Copy, Ruler, Scissors, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "lucide-react";
+import { ArrowDownToLine, Loader2, Paintbrush, Copy, Ruler, Scissors, Sparkles, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "lucide-react";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { modKeyLabel } from "@/lib/platform";
 import { cn } from "@/lib/utils";
+import { formatPreparePerfectSummary } from "../preparePerfect";
 import { useSlicer } from "../SlicerContext";
 import type { Tool } from "../state";
 import { ShapeMenu } from "./ShapeMenu";
@@ -37,9 +39,20 @@ const item =
  */
 export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
   const { state, dispatch, actions } = useSlicer();
+  const [optimizing, setOptimizing] = useState(false);
   const has = state.objects.length > 0;
   const any = state.selection.length > 0;
   const mod = modKeyLabel();
+
+  const runPreparePerfect = async () => {
+    setOptimizing(true);
+    try {
+      const report = await actions.preparePerfect();
+      if (report) toast.success(formatPreparePerfectSummary(report));
+    } finally {
+      setOptimizing(false);
+    }
+  };
 
   return (
     <ToolbarPrimitive.Root
@@ -77,6 +90,17 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
           className={item}
         >
           <Wand2 />
+        </ToolbarPrimitive.Button>
+      </Hint>
+      <Hint label={t.toolbar.preparePerfectHint}>
+        <ToolbarPrimitive.Button
+          aria-label={t.toolbar.preparePerfect}
+          disabled={!has || optimizing}
+          onClick={() => void runPreparePerfect()}
+          className="flex h-9 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-medium text-primary outline-none transition-[color,background-color,border-color,transform] duration-150 ease-out-soft hover:border-primary/40 hover:bg-primary/16 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
+        >
+          {optimizing ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+          <span className="hidden xl:inline">{optimizing ? t.toolbar.preparingPerfect : t.toolbar.preparePerfect}</span>
         </ToolbarPrimitive.Button>
       </Hint>
       <Divider />

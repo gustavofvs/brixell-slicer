@@ -62,6 +62,27 @@ export const ptBR = {
     addShape: "Forma pronta",
     arrange: "Organizar",
     arrangeHint: "Espalha as peças na mesa sem encostar",
+    preparePerfect: "Preparar perfeito",
+    preparePerfectHint: "Repara malhas, orienta na melhor face, organiza tudo na mesa e ajusta suportes e aba automaticamente",
+    preparingPerfect: "Otimizando…",
+    perfectDone: (r: {
+      totalParts: number;
+      repaired: number;
+      oriented: number;
+      scaledToFit: number;
+      overflowCount: number;
+      supports: "tree" | "off";
+      brim: "brim" | "auto";
+    }) => {
+      const parts: string[] = [];
+      if (r.repaired > 0) parts.push(`${r.repaired} reparada${r.repaired === 1 ? "" : "s"}`);
+      if (r.oriented > 0) parts.push(`${r.oriented} orientada${r.oriented === 1 ? "" : "s"}`);
+      if (r.scaledToFit > 0) parts.push(`${r.scaledToFit} ajustada${r.scaledToFit === 1 ? "" : "s"}`);
+      parts.push(r.supports === "tree" ? "suporte árvore ativado" : "sem suporte");
+      if (r.brim === "brim") parts.push("aba reforçada");
+      if (r.overflowCount > 0) parts.push(`${r.overflowCount} fora da mesa`);
+      return `Mesa otimizada (${r.totalParts} ${r.totalParts === 1 ? "peça" : "peças"}): ${parts.join(" · ")}.`;
+    },
     layFace: "Deitar na face",
     layFaceHint: "Clique numa face da peça para ela ficar apoiada nela",
     autoOrient: "Orientar sozinho",

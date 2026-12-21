@@ -27,6 +27,7 @@ import {
   Scissors,
   Scaling,
   Settings,
+  Sparkles,
   Square,
   SquareArrowDown,
   Sun,
@@ -53,7 +54,9 @@ import { useAccounts } from "../../accounts/AccountsContext";
 import { hubApi } from "../../hub/api";
 import { DEFAULT_FILTERS, useHub } from "../../hub/HubContext";
 import type { CatalogSummary } from "../../hub/types";
+import { toast } from "sonner";
 import { allSlices } from "../state";
+import { formatPreparePerfectSummary } from "../preparePerfect";
 import { useSlicer } from "../SlicerContext";
 import { splitWithToast } from "./splitWithToast";
 import { saveWithToast } from "./saveWithToast";
@@ -220,6 +223,19 @@ function useActions(): LauncherAction[] {
         keywords: ["organizar", "auto"],
         disabled: !has,
         run: actions.arrangeAll,
+      },
+      {
+        id: "preparePerfect",
+        group: "plate",
+        label: t.toolbar.preparePerfect,
+        icon: Sparkles,
+        keywords: ["otimizar", "perfeito", "organizar", "orientar", "suporte", "tudo", "preparar"],
+        disabled: !has,
+        run: () => {
+          void actions.preparePerfect().then((report) => {
+            if (report) toast.success(formatPreparePerfectSummary(report));
+          });
+        },
       },
       {
         id: "autoOrient",

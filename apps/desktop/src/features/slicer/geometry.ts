@@ -139,7 +139,8 @@ function boxOverlaps(x: number, y: number, fp: Footprint, taken: Box[], gap: num
   const maxX = x + fp.maxX;
   const minY = y + fp.minY;
   const maxY = y + fp.maxY;
-  return taken.some((b) => minX < b.maxX + gap && maxX > b.minX - gap && minY < b.maxY + gap && maxY > b.minY - gap);
+  const eps = 1e-4;
+  return taken.some((b) => minX < b.maxX + gap - eps && maxX > b.minX - gap + eps && minY < b.maxY + gap - eps && maxY > b.minY - gap + eps);
 }
 
 function boxFitsBed(x: number, y: number, fp: Footprint, bed: [number, number], margin = 0): boolean {

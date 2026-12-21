@@ -23,6 +23,7 @@ import { BRIXELL_EASE, panelUnveil } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
 import { meshCache } from "../meshCache";
+import { formatPreparePerfectSummary } from "../preparePerfect";
 import { answerSlicerQuestion, diagnosePlate, type SlicerBrixActionId, type SlicerBrixReply } from "../slicerBrixAdvisor";
 import { useSlicer } from "../SlicerContext";
 import { BrixFace } from "./Brix";
@@ -149,12 +150,8 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
       if (state.objects.length === 0) return;
       setActionBusy(true);
       try {
-        actions.autoOrient(state.objects.map((o) => o.id));
-        for (const oid of diagnosis.outOfBoundsIds) {
-          actions.scaleObjectToFit(oid);
-        }
-        actions.arrangeAll();
-        toast.success(t.assistant.toasts.smartPrepDone(state.objects.length));
+        const report = await actions.preparePerfect();
+        if (report) toast.success(formatPreparePerfectSummary(report));
       } finally {
         setActionBusy(false);
       }
