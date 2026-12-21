@@ -454,7 +454,8 @@ fn change_costs(
             let r = cfgs[t].filament_diameter / 2.0;
             let purge = volume / (std::f64::consts::PI * r * r);
             let text = change_text(cfg, job, from, to, purge, (cfg.bed_max.0 / 2.0, 0.0, 0.2))?;
-            costs[f * n + t] = (colors::change_seconds(&text, 0.2), purge);
+            let consumed = colors::change_filament_mm(&text).unwrap_or(purge);
+            costs[f * n + t] = (colors::change_seconds(&text, 0.2), consumed);
         }
     }
     Ok(costs)

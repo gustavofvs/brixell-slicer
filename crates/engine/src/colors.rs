@@ -308,6 +308,34 @@ fn add_tower(cfg: &Config, shape: &TowerShape, lp: &mut LayerPaths, changes: &[u
     lp.paths = out;
 }
 
+/// Net filament (mm) pushed during a filament change macro, counting `;;;`
+/// printer-side moves and subtracting retractions so the estimate matches
+/// what Anycubic Slicer Next reports. Returns `None` if no `E` move appears.
+pub fn change_filament_mm(text: &str) -> Option<f64> {
+    let mut net = 0.0f64;
+    let mut seen = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        let line = match line.strip_prefix(";;;") {
+            Some(ghost) => ghost.trim(),
+            None if line.starts_with(';') => continue,
+            None => line,
+        };
+        let code = line.split(';').next().unwrap_or("").trim();
+        let mut words = code.split_whitespace();
+        let Some(cmd @ ("G0" | "G1")) = words.next() else {
+            continue;
+        };
+        let _ = cmd;
+        if let Some(e) = words.find_map(|w| w.strip_prefix('E').and_then(|v| v.parse::<f64>().ok()))
+        {
+            net += e;
+            seen = true;
+        }
+    }
+    seen.then(|| net.max(0.0))
+}
+
 /// Time a filament change takes and the filament it pushes out, from the
 /// filled-in change G-code. Lines written as `;;; G1 ...` are moves the
 /// printer makes on its own (the ACE purge); they count for time too.
@@ -466,5 +494,24 @@ mod tests {
         let text = "T1\n;;; G1 E30 F300\n;;; M400 P3000\n; G1 X10 F60\nG1 X10 F600\nG1 X20\n";
         // 6 s pushing, 3 s waiting, 1 s moving 10 mm (the first XY sets the start).
         assert!((change_seconds(text, 0.2) - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn measures_net_filament_consumed_by_change_macro() {
+        let text = "\
+;;; G1 E-3 F3600\n\
+;;; G1 E-1 F3600\n\
+;;; G1 E-30 F300\n\
+;;; G1 E-30 F300\n\
+T1\n\
+;;; G1 E30 F300\n\
+;;; G1 E34.65 F300\n\
+;;; G1 E81.7605 F300\n\
+;;; G1 E-2 F3600\n\
+;;; G1 E2 F1800\n";
+        let net = change_filament_mm(text).expect("has E moves");
+        // -64 + 30 + 34.65 + 81.7605 = 82.4105 mm
+        assert!((net - 82.4105).abs() < 1e-4, "got {net}");
+        assert!(change_filament_mm("T1\nM400\n").is_none());
     }
 }
