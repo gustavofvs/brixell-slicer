@@ -125,6 +125,7 @@ function SimpleProcess() {
                     layoutId="quality-active-pill"
                     aria-hidden="true"
                     transition={APPLE_SPRING}
+                    style={{ willChange: "transform" }}
                     className="pointer-events-none absolute inset-0 rounded-[6px] border border-border-strong/70 bg-card shadow-xs dark:border-white/[0.12] dark:bg-white/[0.09]"
                   />
                 )}
