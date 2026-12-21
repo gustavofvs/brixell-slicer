@@ -11,7 +11,7 @@ export function CollapsibleContent({ className, ...props }: React.ComponentProps
     <CollapsiblePrimitive.Content
       data-slot="collapsible-content"
       className={cn(
-        "overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down",
+        "overflow-hidden duration-300 ease-[var(--ease-apple)] data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down",
         className,
       )}
       {...props}
