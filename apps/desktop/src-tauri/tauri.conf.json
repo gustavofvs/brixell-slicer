@@ -37,7 +37,9 @@
     "targets": [
       "app",
       "dmg",
-      "nsis"
+      "nsis",
+      "deb",
+      "appimage"
     ],
     "createUpdaterArtifacts": true,
     "category": "Productivity",
@@ -56,6 +58,11 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": []
       }
     },
     "resources": {
