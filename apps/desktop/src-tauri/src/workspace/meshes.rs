@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 
 /// Half a millimetre of slack for rounding at the bed edges.
 const FIT_TOLERANCE: f32 = 0.5;
+/// Above this triangle count, Prepare viewport lazily requests a simplified display mesh.
+pub const DISPLAY_LOD_THRESHOLD: usize = 150_000;
+const DISPLAY_LOD_TARGET: usize = 75_000;
 
 impl Workspace {
     /// Parses a model file and computes its report without holding the workspace lock.
@@ -205,6 +208,24 @@ impl Workspace {
     /// positions (f32 x, y, z) and indices (u32), little-endian.
     pub fn mesh_bytes(&self, id: u32) -> Result<Vec<u8>, AppError> {
         Ok(Self::pack_mesh_bytes(&self.model(id)?.mesh))
+    }
+
+    /// Returns a lazily simplified display mesh for high-poly models while
+    /// keeping `model.mesh` completely untouched for slicing, CSG, and export.
+    /// Returns `Ok(None)` when the mesh is below `DISPLAY_LOD_THRESHOLD`.
+    pub fn display_mesh_bytes(&mut self, id: u32) -> Result<Option<Vec<u8>>, AppError> {
+        let model = self
+            .models
+            .get_mut(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+        if model.mesh.triangles.len() <= DISPLAY_LOD_THRESHOLD {
+            return Ok(None);
+        }
+        if model.display_mesh.is_none() {
+            let (welded, _) = repair_mesh(&model.mesh);
+            model.display_mesh = Some(brixell_mesh::simplify(&welded, DISPLAY_LOD_TARGET));
+        }
+        Ok(model.display_mesh.as_ref().map(Self::pack_mesh_bytes))
     }
 
     pub fn pack_mesh_bytes(m: &Mesh) -> Vec<u8> {

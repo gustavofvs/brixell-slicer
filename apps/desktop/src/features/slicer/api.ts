@@ -24,6 +24,10 @@ export const api = {
   printerSetup: (machine?: string) => invoke<PrinterSetup>("get_printer_setup", { machine }),
   openModels: (paths: string[]) => invoke<OpenResult>("open_models", { paths }),
   mesh: async (id: number) => decodeMesh(await invoke<ArrayBuffer>("get_mesh", { id })),
+  meshLod: async (id: number): Promise<MeshData | null> => {
+    const buf = await invoke<ArrayBuffer>("get_mesh_lod", { id });
+    return buf.byteLength === 0 ? null : decodeMesh(buf);
+  },
   removeModel: (id: number) => invoke<void>("remove_model", { id }),
   addPrimitive: (kind: PrimitiveKind, size: number) => invoke<ModelInfo>("add_primitive", { kind, size }),
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),

@@ -2,6 +2,7 @@ import { TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, Group, Mesh, Plane, Vector3 } from "three";
+import { api } from "../api";
 import { checkFit, type Placement } from "../geometry";
 import { meshCache } from "../meshCache";
 import { centroids, isEmptyPaint, underBrush, type ObjectPaint } from "../paint";
@@ -43,8 +44,20 @@ interface Props {
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
 const DEG = Math.PI / 180;
 const DROP_MS = 650;
+const DISPLAY_LOD_THRESHOLD = 150_000;
 const EMPTY_GEOMETRY = new BufferGeometry();
 const flatGeometryCache = new WeakMap<Float32Array, BufferGeometry>();
+
+function geometryFromMeshData(data: { positions: Float32Array; indices: Uint32Array }): BufferGeometry {
+  const cached = flatGeometryCache.get(data.positions);
+  if (cached) return cached;
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(data.positions, 3));
+  g.setIndex(new BufferAttribute(data.indices, 1));
+  g.computeBoundingSphere();
+  flatGeometryCache.set(data.positions, g);
+  return g;
+}
 
 /**
  * Shared indexed geometry cached by the mesh's positions array.
@@ -54,15 +67,7 @@ const flatGeometryCache = new WeakMap<Float32Array, BufferGeometry>();
  */
 export function sharedFlatGeometry(id: number): BufferGeometry {
   const data = meshCache.get(id);
-  if (!data) return EMPTY_GEOMETRY;
-  const cached = flatGeometryCache.get(data.positions);
-  if (cached) return cached;
-  const g = new BufferGeometry();
-  g.setAttribute("position", new BufferAttribute(data.positions, 3));
-  g.setIndex(new BufferAttribute(data.indices, 1));
-  g.computeBoundingSphere();
-  flatGeometryCache.set(data.positions, g);
-  return g;
+  return data ? geometryFromMeshData(data) : EMPTY_GEOMETRY;
 }
 
 /** Overshoots a little at the end, like a part settling on the plate. */
@@ -94,10 +99,39 @@ export function PlateMesh({
   const rightDown = useRef<{ x: number; y: number } | null>(null);
   const painting = useRef<{ erase: boolean } | null>(null);
   const [hovered, setHovered] = useState(false);
+  const [lodVersion, setLodVersion] = useState(0);
   const getThree = useThree((s) => s.get);
   const { placement: p, footprint: fp } = object;
 
-  const geometry = useMemo(() => sharedFlatGeometry(object.id), [object.id]);
+  const needsFullMesh = tool === "paint" || Boolean(paint && !isEmptyPaint(paint));
+  const useDisplayLod = object.report.triangleCount > DISPLAY_LOD_THRESHOLD && !needsFullMesh;
+
+  useEffect(() => {
+    if (!useDisplayLod || meshCache.getLod(object.id)) return;
+    let alive = true;
+    Promise.resolve(api.meshLod?.(object.id))
+      .then((lod) => {
+        if (!alive || !lod) return;
+        meshCache.setLod(object.id, lod);
+        setLodVersion((v) => v + 1);
+      })
+      .catch(() => {
+        // Ignore in headless tests or environments without Tauri IPC.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [object.id, useDisplayLod, object.report.triangleCount]);
+
+  const fullGeometry = useMemo(() => sharedFlatGeometry(object.id), [object.id]);
+  const geometry = useMemo(() => {
+    if (useDisplayLod) {
+      const lod = meshCache.getLod(object.id);
+      if (lod) return geometryFromMeshData(lod);
+    }
+    return fullGeometry;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [object.id, useDisplayLod, fullGeometry, lodVersion]);
 
   const edges = useMemo(() => {
     if (!clip) return null;

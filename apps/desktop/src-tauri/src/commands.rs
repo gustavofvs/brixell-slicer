@@ -17,6 +17,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
 
+type ToolpathsCache = Arc<Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>>;
+
 pub struct AppState {
     pub workspace: Arc<Mutex<Workspace>>,
     pub cancel: Mutex<Option<CancelToken>>,
@@ -26,7 +28,7 @@ pub struct AppState {
     /// Recent slices by what went in, so slicing the same plate again is instant.
     pub slice_cache: Arc<Mutex<Vec<(u64, SliceOutput)>>>,
     /// Packed binary toolpaths of the last viewed G-code, avoiding disk re-read and re-parse.
-    pub toolpaths_cache: Arc<Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>>,
+    pub toolpaths_cache: ToolpathsCache,
     /// Persistent Brixell engine holding the 4-stage incremental slicing cache.
     pub brixell_engine: BrixellEngine,
 }
@@ -217,6 +219,15 @@ pub async fn get_mesh(state: State<'_, AppState>, id: u32) -> Result<Response, A
         .await
         .map_err(|e| AppError::new("readFailed", e))??;
     Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn get_mesh_lod(state: State<'_, AppState>, id: u32) -> Result<Response, AppError> {
+    let ws = Arc::clone(&state.workspace);
+    let bytes = tauri::async_runtime::spawn_blocking(move || lock(&ws).display_mesh_bytes(id))
+        .await
+        .map_err(|e| AppError::new("readFailed", e))??;
+    Ok(Response::new(bytes.unwrap_or_default()))
 }
 
 #[tauri::command]

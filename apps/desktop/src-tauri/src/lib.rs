@@ -70,6 +70,7 @@ pub fn run() {
             commands::delete_user_profile,
             commands::open_models,
             commands::get_mesh,
+            commands::get_mesh_lod,
             commands::remove_model,
             commands::add_primitive,
             commands::duplicate_model,
