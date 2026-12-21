@@ -149,7 +149,7 @@ function Appearance() {
         <RadioGroup aria-label={t.spoolStyle.title} value={spool.style} onValueChange={(v) => spool.setStyle(v as SpoolStyle)} className="grid-cols-2 gap-3">
           {SPOOL_STYLES.map((id) => (
             <RadioCard key={id} value={id} className="gap-2 p-3">
-              <div className="flex h-28 w-full items-center justify-center rounded-xl bg-muted/60">
+              <div className="flex h-28 w-full items-center justify-center rounded-lg bg-muted/60">
                 <FilamentSpool
                   spoolStyle={id}
                   color={[37, 99, 235]}
