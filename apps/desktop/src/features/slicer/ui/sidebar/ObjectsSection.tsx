@@ -50,7 +50,7 @@ export function ObjectsSection({ onExtras }: { onExtras: (target: ExtrasTarget) 
                     type="button"
                     aria-pressed={selected}
                     onClick={(e) => dispatch({ type: "select", id: o.id, additive: e.shiftKey || e.metaKey || e.ctrlKey })}
-                    className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left outline-none transition-colors duration-100 hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary/12 aria-pressed:text-foreground"
+                    className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left outline-none transition-colors duration-100 hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-accent/90 aria-pressed:text-foreground dark:aria-pressed:bg-white/[0.08]"
                   >
                     <span
                       aria-hidden="true"
