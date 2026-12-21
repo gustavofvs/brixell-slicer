@@ -24,6 +24,9 @@ pub struct Island {
     /// Parts thinner than the outer wall, printed as one line of their own
     /// width (variable-width walls only).
     pub thin: Shapes,
+    /// Narrow interior cores between walls, printed as continuous variable-width
+    /// inner walls when `wall_generator = "arachne"`.
+    pub var_inner: Shapes,
     pub top: Shapes,
     pub bottom: Shapes,
     /// Skin over air (bottom surfaces above the first layer).
@@ -115,13 +118,23 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
     };
     // Gaps between walls are always filled, as in Orca; `gap_fill_target`
     // only decides about gaps inside the infill ("nowhere" turns all off).
-    let gaps = if cfg.gap_fill == GapFill::Nowhere || walls.is_empty() {
-        Vec::new()
+    // In Arachne mode, narrow wall cores become variable-width inner walls
+    // instead of fragmented gap fill.
+    let (gaps, var_inner) = if walls.is_empty() {
+        (Vec::new(), Vec::new())
+    } else if cfg.thin_walls.is_some() {
+        let spacings: Vec<f64> = (0..walls.len())
+            .map(|k| if k == 0 { so } else { si })
+            .collect();
+        let found = gapfill::find(&walls, &spacings, &fill_area, w.inner);
+        (Vec::new(), found)
+    } else if cfg.gap_fill == GapFill::Nowhere {
+        (Vec::new(), Vec::new())
     } else {
         let spacings: Vec<f64> = (0..walls.len())
             .map(|k| if k == 0 { so } else { si })
             .collect();
-        gapfill::find(&walls, &spacings, &fill_area, w.inner)
+        (gapfill::find(&walls, &spacings, &fill_area, w.inner), Vec::new())
     };
     let thin = match cfg.thin_walls {
         Some(t) => thin_parts(shape, w.outer, t.min_feature),
@@ -132,6 +145,7 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
         fill_area,
         gaps,
         thin,
+        var_inner,
         ..Island::default()
     }
 }
@@ -361,6 +375,7 @@ pub fn translate_regions(
                     object,
                     gaps: geom::translate_shapes(&isl.gaps, dx, dy),
                     thin: geom::translate_shapes(&isl.thin, dx, dy),
+                    var_inner: geom::translate_shapes(&isl.var_inner, dx, dy),
                     top: geom::translate_shapes(&isl.top, dx, dy),
                     bottom: geom::translate_shapes(&isl.bottom, dx, dy),
                     bridge: geom::translate_shapes(&isl.bridge, dx, dy),

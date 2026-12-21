@@ -436,6 +436,9 @@ pub fn regions_cfg_hash(cfg: &Config) -> u64 {
         h.add_word(1);
         hash_f64(&mut h, tw.min_feature);
         hash_f64(&mut h, tw.min_bead);
+        hash_f64(&mut h, tw.transition_length);
+        hash_f64(&mut h, tw.transition_angle);
+        hash_f64(&mut h, tw.transition_filter);
     } else {
         h.add_word(0);
     }

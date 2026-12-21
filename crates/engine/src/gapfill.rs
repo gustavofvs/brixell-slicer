@@ -69,6 +69,14 @@ pub fn centerlines(gap: &Shape, min_width: f64, max_width: f64) -> Vec<Bead> {
     }
     for bead in &mut out {
         *bead = merge_short(bead);
+        // Smooth abrupt width spikes from sharp inner corners.
+        let n = bead.1.len();
+        if n >= 4 {
+            let prev = bead.1.clone();
+            for i in 2..n - 1 {
+                bead.1[i] = (prev[i - 1] + 2.0 * prev[i] + prev[i + 1]) * 0.25;
+            }
+        }
     }
     out.retain(|(pts, _)| {
         pts.len() >= 2
@@ -193,12 +201,44 @@ fn strip(c: &Contour) -> Option<Bead> {
     let a = densify(&side_a, STEP, false);
     let mut points = Vec::with_capacity(a.len());
     let mut widths = Vec::with_capacity(a.len());
+    let mut prev_w: Option<f64> = None;
     for &p in &a {
         let (q, d) = nearest_on(&side_b, false, p);
+        let w = d / geom::SCALE;
+        // Clamp anomalous spikes where a pairing jumps across an L/U inner corner.
+        let w = match prev_w {
+            Some(pw) if w > pw * 2.5 && pw > 0.05 => pw * 1.5,
+            _ => w,
+        };
+        prev_w = Some(w);
         points.push(mid(p, q));
-        widths.push(d / geom::SCALE);
+        widths.push(w);
     }
     Some((points, widths))
+}
+
+/// Limits how fast a variable-width bead can grow or shrink along its length
+/// (`transition_len_mm`), preventing pressure-advance blobs on tapered walls.
+pub fn smooth_widths(points: &[Point], widths: &mut [f64], transition_len_mm: f64) {
+    let n = points.len().min(widths.len());
+    if n < 3 || transition_len_mm <= 1e-4 {
+        return;
+    }
+    let max_rate = 1.0 / transition_len_mm; // mm of width change per mm of travel
+    // Forward pass.
+    for i in 2..n {
+        let seg = (geom::dist2(points[i - 1], points[i]) as f64).sqrt() / geom::SCALE;
+        let max_delta = seg * max_rate;
+        let prev = widths[i - 1];
+        widths[i] = widths[i].clamp((prev - max_delta).max(0.05), prev + max_delta);
+    }
+    // Backward pass for symmetry.
+    for i in (1..n - 1).rev() {
+        let seg = (geom::dist2(points[i], points[i + 1]) as f64).sqrt() / geom::SCALE;
+        let max_delta = seg * max_rate;
+        let next = widths[i + 1];
+        widths[i] = widths[i].clamp((next - max_delta).max(0.05), next + max_delta);
+    }
 }
 
 fn ring(outer: &Contour, hole: &Contour) -> Option<Bead> {

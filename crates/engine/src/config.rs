@@ -172,6 +172,12 @@ pub struct ThinWalls {
     pub min_feature: f64,
     /// A thin part prints at least this wide, mm.
     pub min_bead: f64,
+    /// Distance over which bead width transitions smoothly, mm.
+    pub transition_length: f64,
+    /// Threshold angle for transitioning between wall counts, degrees.
+    pub transition_angle: f64,
+    /// Deviation filter for minor width fluctuations, mm.
+    pub transition_filter: f64,
 }
 
 /// Which surfaces get ironed: the nozzle passes again over them with a
@@ -684,6 +690,13 @@ impl Config {
             thin_walls: (l.str("wall_generator") == Some("arachne")).then(|| ThinWalls {
                 min_feature: l.num_or_percent("min_feature_size", nozzle, nozzle * 0.25),
                 min_bead: l.num_or_percent("min_bead_width", nozzle, nozzle * 0.85),
+                transition_length: l
+                    .num_or_percent("wall_transition_length", nozzle, nozzle)
+                    .max(0.0),
+                transition_angle: l.num("wall_transition_angle", 10.0).clamp(0.1, 89.0),
+                transition_filter: l
+                    .num_or_percent("wall_transition_filter_deviation", nozzle, nozzle * 0.25)
+                    .max(0.0),
             }),
             top_layers: shell_layers("top_shell_layers", "top_shell_thickness"),
             bottom_layers: shell_layers("bottom_shell_layers", "bottom_shell_thickness"),

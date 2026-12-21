@@ -12,6 +12,7 @@
 //! by profile once it matches Orca on time, grams and quality.
 
 mod anchor;
+mod arachne;
 mod cache;
 mod colors;
 mod config;

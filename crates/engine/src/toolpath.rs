@@ -3,6 +3,7 @@
 //! infill.
 
 use crate::anchor;
+use crate::arachne;
 use crate::config::{Config, Fuzzy, FuzzyWhere, IronWhere, Pattern, Seam};
 use crate::curves;
 use crate::gapfill;
@@ -491,26 +492,35 @@ fn island_paths(
         }
     }
 
-    // Parts too thin for a wall: one line as wide as the part.
+    // Variable-width walls (Arachne): thin exterior features as OuterWall and
+    // narrow cores between walls as continuous InnerWall beads.
     if let Some(t) = cfg.thin_walls {
-        for part in &island.thin {
-            for (points, mut widths) in gapfill::centerlines(part, t.min_feature, w.outer * 2.0) {
-                for v in widths.iter_mut().skip(1) {
-                    *v = v.max(t.min_bead);
-                }
-                out.push(Path {
-                    role: Role::OuterWall,
-                    width: w.outer,
-                    points,
-                    overhang: 0,
-                    widths,
-                    travel_inside: false,
-                    tool: None,
-                    object: 0,
-                    region: Default::default(),
-                });
-            }
-        }
+        let at = out.last().and_then(|p| p.points.last().copied());
+        out.extend(arachne::build_beads(
+            &island.thin,
+            arachne::BeadSpec {
+                role: Role::OuterWall,
+                min_feature: t.min_feature,
+                min_bead: t.min_bead,
+                max_bead: w.outer * 2.0,
+                transition_len: t.transition_length,
+                default_width: w.outer,
+            },
+            at,
+        ));
+        let at = out.last().and_then(|p| p.points.last().copied());
+        out.extend(arachne::build_beads(
+            &island.var_inner,
+            arachne::BeadSpec {
+                role: Role::InnerWall,
+                min_feature: t.min_feature,
+                min_bead: t.min_bead * 0.6,
+                max_bead: w.inner * 2.0,
+                transition_len: t.transition_length,
+                default_width: w.inner,
+            },
+            at,
+        ));
     }
 
     // Gaps between the walls, right after them, nearest first.
