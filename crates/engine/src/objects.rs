@@ -15,15 +15,17 @@ use brixell_core::engine::{PlacedObject, SliceJob, VolumeKind};
 use rayon::prelude::*;
 use serde_json::{Map, Value};
 
+use std::sync::{Arc, Mutex};
+
 /// Every object's outline per layer, its parts added and its negative
 /// parts taken away, plus the plate's blockers and enforcers.
 pub struct Cut {
-    pub per_object: Vec<Vec<Shapes>>,
+    pub per_object: Vec<Arc<Vec<Shapes>>>,
     pub masks: Masks,
     /// Painted seam spots per layer, per object (empty when none).
-    pub seams: Vec<Vec<SeamHints>>,
+    pub seams: Vec<Arc<Vec<SeamHints>>>,
     /// Painted colours per object: per layer, (slot from 1, area) pairs.
-    pub colors: Vec<Option<ColorLayers>>,
+    pub colors: Vec<Arc<Option<ColorLayers>>>,
 }
 
 /// Slices the objects in parallel with their parts, negative parts and support volumes.
@@ -77,36 +79,35 @@ fn cut_single(object: &PlacedObject, layers: &[Layer], tolerance: i32) -> crate:
     let colors = (!paint.colors.is_empty()).then(|| {
         paint::split_colors(&object.mesh, &paint.colors, object.filament, layers, &shape)
     });
-    let origin = object
-        .mesh
-        .bounds()
-        .map_or((0, 0), |b| (geom::to_units(f64::from(b.min.x)), geom::to_units(f64::from(b.min.y))));
-    let canonical_hash = canonical_cut_hash(&shape, origin.0, origin.1);
+    let origin = object.mesh.bounds().map_or((0, 0), |b| {
+        (
+            geom::to_units(f64::from(b.min.x)),
+            geom::to_units(f64::from(b.min.y)),
+        )
+    });
     crate::cache::CachedCutObject {
         origin,
-        shape,
-        block: obj_block,
-        enforce: obj_enforce,
-        seams,
-        colors,
-        canonical_hash,
+        shape: Arc::new(shape),
+        block: Arc::new(obj_block),
+        enforce: Arc::new(obj_enforce),
+        seams: Arc::new(seams),
+        colors: Arc::new(colors),
     }
 }
 
-/// Stage 1 cut output plus per-object cache keys, origins (µm), and canonical contour hashes.
+/// Stage 1 cut output plus per-object cache keys and origins (µm).
 pub struct CutOutput {
     pub cut: Cut,
     pub cut_keys: Vec<u64>,
     pub origins: Vec<(i32, i32)>,
-    pub canonical_hashes: Vec<u64>,
 }
 
-/// Slices objects using Stage 1 per-object cache (translating cached cuts on XY moves).
+/// Slices objects using Stage 1 per-object cache and within-plate deduplication.
 pub fn cut_cached(
     job: &SliceJob,
     layers: &[Layer],
     tolerance: i32,
-    cache: Option<&std::sync::Mutex<crate::cache::SliceCache>>,
+    cache: Option<&Mutex<crate::cache::SliceCache>>,
     layers_sig: u64,
 ) -> CutOutput {
     let n = layers.len();
@@ -115,61 +116,43 @@ pub fn cut_cached(
         .iter()
         .map(|o| crate::cache::object_cut_key(o, layers_sig, tolerance))
         .collect();
-    let cached_hits: Vec<Option<crate::cache::CachedCutObject>> = match cache {
+    let cached_hits: Vec<Option<Arc<crate::cache::CachedCutObject>>> = match cache {
         Some(c) => {
             let guard = c.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            keys_and_origins.iter().map(|&(k, _)| guard.get_cut(k)).collect()
+            keys_and_origins
+                .iter()
+                .map(|&(k, _)| guard.get_cut(k))
+                .collect()
         }
         None => vec![None; job.objects.len()],
     };
 
-    let mut newly_built: Vec<(u64, crate::cache::CachedCutObject)> = Vec::new();
-    let built: Vec<_> = job
-        .objects
-        .par_iter()
-        .zip(keys_and_origins.par_iter())
-        .zip(cached_hits.into_par_iter())
-        .map(|((object, &(key, origin)), hit)| {
-            if let Some(entry) = hit {
-                let canonical = entry.canonical_hash;
-                let data = entry.translate_to(origin);
-                (data, key, origin, canonical, None)
-            } else {
-                let entry = cut_single(object, layers, tolerance);
-                let canonical = entry.canonical_hash;
-                let data = crate::cache::TranslatedCut {
-                    shape: entry.shape.clone(),
-                    block: entry.block.clone(),
-                    enforce: entry.enforce.clone(),
-                    seams: entry.seams.clone(),
-                    colors: entry.colors.clone(),
-                };
-                (data, key, origin, canonical, Some((key, entry)))
-            }
+    // Deduplicate identical misses within the same plate (e.g. 3× Benchy slices Benchy once).
+    let mut miss_reps: Vec<usize> = Vec::new();
+    let mut seen_misses: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    for (&(key, _), hit) in keys_and_origins.iter().zip(&cached_hits) {
+        if hit.is_none() && seen_misses.insert(key) {
+            miss_reps.push(
+                keys_and_origins
+                    .iter()
+                    .position(|&(k, _)| k == key)
+                    .expect("key present"),
+            );
+        }
+    }
+
+    let newly_built: Vec<(u64, Arc<crate::cache::CachedCutObject>)> = miss_reps
+        .into_par_iter()
+        .map(|i| {
+            let key = keys_and_origins[i].0;
+            (key, Arc::new(cut_single(&job.objects[i], layers, tolerance)))
         })
         .collect();
 
-    let mut block: Vec<Shapes> = vec![Vec::new(); n];
-    let mut enforce: Vec<Shapes> = vec![Vec::new(); n];
-    let mut per_object = Vec::with_capacity(built.len());
-    let mut seams = Vec::with_capacity(built.len());
-    let mut colors = Vec::with_capacity(built.len());
-    let mut cut_keys = Vec::with_capacity(built.len());
-    let mut origins = Vec::with_capacity(built.len());
-    let mut canonical_hashes = Vec::with_capacity(built.len());
-
-    for (data, key, origin, canonical, new_entry) in built {
-        merge(&mut block, &data.block, Op::Union);
-        merge(&mut enforce, &data.enforce, Op::Union);
-        per_object.push(data.shape);
-        seams.push(data.seams);
-        colors.push(data.colors);
-        cut_keys.push(key);
-        origins.push(origin);
-        canonical_hashes.push(canonical);
-        if let Some(pair) = new_entry {
-            newly_built.push(pair);
-        }
+    let mut entry_by_key: std::collections::HashMap<u64, Arc<crate::cache::CachedCutObject>> =
+        std::collections::HashMap::with_capacity(newly_built.len());
+    for (k, entry) in &newly_built {
+        entry_by_key.insert(*k, Arc::clone(entry));
     }
 
     if let Some(c) = cache
@@ -179,6 +162,37 @@ pub fn cut_cached(
         for (k, entry) in newly_built {
             guard.insert_cut(k, entry);
         }
+    }
+
+    let translated: Vec<crate::cache::TranslatedCut> = keys_and_origins
+        .par_iter()
+        .zip(cached_hits.into_par_iter())
+        .map(|(&(key, origin), hit)| {
+            let entry = hit.as_deref().unwrap_or_else(|| &entry_by_key[&key]);
+            entry.translate_to(origin)
+        })
+        .collect();
+
+    let mut block: Vec<Shapes> = vec![Vec::new(); n];
+    let mut enforce: Vec<Shapes> = vec![Vec::new(); n];
+    let mut per_object = Vec::with_capacity(translated.len());
+    let mut seams = Vec::with_capacity(translated.len());
+    let mut colors = Vec::with_capacity(translated.len());
+    let mut cut_keys = Vec::with_capacity(translated.len());
+    let mut origins = Vec::with_capacity(translated.len());
+
+    for (data, &(key, origin)) in translated.into_iter().zip(&keys_and_origins) {
+        if data.block.iter().any(|l| !l.is_empty()) {
+            merge(&mut block, &data.block, Op::Union);
+        }
+        if data.enforce.iter().any(|l| !l.is_empty()) {
+            merge(&mut enforce, &data.enforce, Op::Union);
+        }
+        per_object.push(data.shape);
+        seams.push(data.seams);
+        colors.push(data.colors);
+        cut_keys.push(key);
+        origins.push(origin);
     }
 
     CutOutput {
@@ -194,7 +208,6 @@ pub fn cut_cached(
         },
         cut_keys,
         origins,
-        canonical_hashes,
     }
 }
 
@@ -379,7 +392,7 @@ impl Plan {
 
 /// Settings of every region; index 0 is the plate's and stays unused.
 pub struct RegionConfigs {
-    pub cfgs: Vec<Config>,
+    pub cfgs: Arc<Vec<Config>>,
 }
 
 /// Walls and fill areas of every layer with each object's own settings.
@@ -392,12 +405,11 @@ pub fn build(
     layers: &[Layer],
     cut: &Cut,
     merged: &[Shapes],
-) -> Result<(Vec<LayerRegions>, RegionConfigs), String> {
-    build_cached(cfg, job, layers, cut, merged, None, &[], &[], &[], 0)
-        .map(|(r, c, _)| (r, c))
+) -> Result<(Arc<Vec<LayerRegions>>, RegionConfigs), String> {
+    build_cached(cfg, job, layers, cut, merged, None, &[], &[], 0).map(|(r, c, _)| (r, c))
 }
 
-/// [`build`] backed by Stage 2 per-object and plate-level caches.
+/// [`build`] backed by Stage 2 per-object and plate-level `Arc` caches.
 #[allow(clippy::too_many_arguments)]
 pub fn build_cached(
     cfg: &Config,
@@ -405,12 +417,11 @@ pub fn build_cached(
     layers: &[Layer],
     cut: &Cut,
     merged: &[Shapes],
-    cache: Option<&std::sync::Mutex<crate::cache::SliceCache>>,
+    cache: Option<&Mutex<crate::cache::SliceCache>>,
     cut_keys: &[u64],
     origins: &[(i32, i32)],
-    canonical_hashes: &[u64],
     layers_sig: u64,
-) -> Result<(Vec<LayerRegions>, RegionConfigs, u64), String> {
+) -> Result<(Arc<Vec<LayerRegions>>, RegionConfigs, u64), String> {
     let mut cfgs: Vec<Config> = vec![cfg.clone()];
     let mut keys: Vec<(u8, Map<String, Value>)> = vec![(0, Map::new())];
     let mut region = |filament: u8, over: Map<String, Value>| -> Result<u16, String> {
@@ -451,8 +462,44 @@ pub fn build_cached(
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_regions_plate(regions_sig);
         if let Some((r, rc)) = hit {
-            return Ok((r, rc, regions_sig));
+            return Ok((r, RegionConfigs { cfgs: rc }, regions_sig));
         }
+    }
+
+    // Fast path for a single plain object with no modifiers/paint: zero cloning on cold insert.
+    if plain.len() == 1 && plans.len() == 1 {
+        let obj_origin = origins.first().copied().unwrap_or((0, 0));
+        let obj_key = cut_keys
+            .first()
+            .map(|&ck| crate::cache::regions_obj_key(ck, cfg, layers_sig));
+        if let (Some(c), Some(k)) = (cache, obj_key) {
+            let hit = c
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_regions_obj(k, obj_origin, 0);
+            if let Some(r) = hit {
+                return Ok((
+                    r,
+                    RegionConfigs {
+                        cfgs: Arc::new(cfgs),
+                    },
+                    regions_sig,
+                ));
+            }
+        }
+        let r = Arc::new(regions::build(cfg, layers, merged));
+        if let (Some(c), Some(k)) = (cache, obj_key) {
+            c.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert_regions_obj(k, obj_origin, Arc::clone(&r));
+        }
+        return Ok((
+            r,
+            RegionConfigs {
+                cfgs: Arc::new(cfgs),
+            },
+            regions_sig,
+        ));
     }
 
     let mut out: Vec<LayerRegions> = if plain.is_empty() {
@@ -460,9 +507,9 @@ pub fn build_cached(
     } else if plain.len() == 1 {
         let obj = plain[0];
         let obj_origin = origins.get(obj).copied().unwrap_or((0, 0));
-        let obj_key = canonical_hashes
+        let obj_key = cut_keys
             .get(obj)
-            .map(|&ch| crate::cache::regions_obj_key(ch, cfg, layers_sig));
+            .map(|&ck| crate::cache::regions_obj_key(ck, cfg, layers_sig));
         let cached = match (cache, obj_key) {
             (Some(c), Some(k)) => c
                 .lock()
@@ -471,18 +518,15 @@ pub fn build_cached(
             _ => None,
         };
         if let Some(r) = cached {
-            r
+            r.as_ref().clone()
         } else {
-            let mut r = if plans.len() == 1 {
-                regions::build(cfg, layers, merged)
-            } else {
-                regions::build(cfg, layers, &cut.per_object[obj])
-            };
+            let built = Arc::new(regions::build(cfg, layers, &cut.per_object[obj]));
             if let (Some(c), Some(k)) = (cache, obj_key) {
                 c.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert_regions_obj(k, obj_origin, r.clone());
+                    .insert_regions_obj(k, obj_origin, Arc::clone(&built));
             }
+            let mut r = built.as_ref().clone();
             if obj != 0 {
                 for isl in r.iter_mut().flat_map(|l| l.islands.iter_mut()) {
                     isl.object = obj;
@@ -496,6 +540,7 @@ pub fn build_cached(
             layers,
             &cut.per_object,
             &plain,
+            cut_keys,
             cache.map(|c| (c, layers_sig)),
         )
     };
@@ -512,7 +557,7 @@ pub fn build_cached(
                 isl.seam_block.clone_from(&h.block);
             }
         };
-        if let Some(colors) = &cut.colors[i] {
+        if let Some(colors) = cut.colors[i].as_ref() {
             // One set of walls and fill per painted colour.
             let mut slots: Vec<u8> = colors.iter().flatten().map(|(s, _)| *s).collect();
             slots.sort_unstable();
@@ -615,12 +660,14 @@ pub fn build_cached(
             layer.islands.extend(islands);
         }
     }
+    let out = Arc::new(out);
+    let cfgs = Arc::new(cfgs);
     if plain.len() != plans.len()
         && let Some(c) = cache
     {
         c.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert_regions_plate(regions_sig, out.clone(), cfgs.clone());
+            .insert_regions_plate(regions_sig, Arc::clone(&out), Arc::clone(&cfgs));
     }
     Ok((out, RegionConfigs { cfgs }, regions_sig))
 }
@@ -709,9 +756,10 @@ fn clip(isl: &Island, zone: &Shapes, object: usize, region: u16) -> Island {
 fn build_plain_disjoint(
     cfg: &Config,
     layers: &[Layer],
-    per_object: &[Vec<Shapes>],
+    per_object: &[Arc<Vec<Shapes>>],
     plain: &[usize],
-    cache: Option<(&std::sync::Mutex<crate::cache::SliceCache>, u64)>,
+    cut_keys: &[u64],
+    cache: Option<(&Mutex<crate::cache::SliceCache>, u64)>,
 ) -> Vec<LayerRegions> {
     let n = layers.len();
     let bounds: Vec<Option<(geom::Point, geom::Point)>> = plain
@@ -757,15 +805,19 @@ fn build_plain_disjoint(
 
     struct SingletonGroup {
         rep: usize,
+        cut_key: u64,
         origin: (i32, i32),
         dups: Vec<(usize, i32, i32)>,
     }
 
-    // Group identical singletons by translation-invariant canonical contour hash.
+    // Group identical singletons by Stage 1 cut key (already normalized and immune to float drift).
     let mut unique_singletons: Vec<SingletonGroup> = Vec::new();
     let mut by_hash: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
     for (obj, (lo, _hi)) in singletons {
-        let h = canonical_cut_hash(&per_object[obj], lo.x, lo.y);
+        let h = cut_keys
+            .get(obj)
+            .copied()
+            .unwrap_or_else(|| canonical_cut_hash(&per_object[obj], lo.x, lo.y));
         if let Some(&idx) = by_hash.get(&h) {
             let group = &mut unique_singletons[idx];
             group.dups.push((obj, lo.x - group.origin.0, lo.y - group.origin.1));
@@ -773,6 +825,7 @@ fn build_plain_disjoint(
             by_hash.insert(h, unique_singletons.len());
             unique_singletons.push(SingletonGroup {
                 rep: obj,
+                cut_key: h,
                 origin: (lo.x, lo.y),
                 dups: Vec::new(),
             });
@@ -780,16 +833,16 @@ fn build_plain_disjoint(
     }
 
     struct BuiltSingleton {
-        regions: Vec<LayerRegions>,
+        rep: usize,
+        regions: Arc<Vec<LayerRegions>>,
         dups: Vec<(usize, i32, i32)>,
     }
 
     let built_singletons: Vec<BuiltSingleton> = unique_singletons
         .into_par_iter()
         .map(|g| {
-            let mut r = if let Some((c, layers_sig)) = cache {
-                let ch = canonical_cut_hash(&per_object[g.rep], g.origin.0, g.origin.1);
-                let k = crate::cache::regions_obj_key(ch, cfg, layers_sig);
+            let r = if let Some((c, layers_sig)) = cache {
+                let k = crate::cache::regions_obj_key(g.cut_key, cfg, layers_sig);
                 let hit = c
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -797,21 +850,17 @@ fn build_plain_disjoint(
                 if let Some(cached) = hit {
                     cached
                 } else {
-                    let built = regions::build(cfg, layers, &per_object[g.rep]);
+                    let built = Arc::new(regions::build(cfg, layers, &per_object[g.rep]));
                     c.lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .insert_regions_obj(k, g.origin, built.clone());
+                        .insert_regions_obj(k, g.origin, Arc::clone(&built));
                     built
                 }
             } else {
-                regions::build(cfg, layers, &per_object[g.rep])
+                Arc::new(regions::build(cfg, layers, &per_object[g.rep]))
             };
-            if g.rep != 0 {
-                for isl in r.iter_mut().flat_map(|l| l.islands.iter_mut()) {
-                    isl.object = g.rep;
-                }
-            }
             BuiltSingleton {
+                rep: g.rep,
                 regions: r,
                 dups: g.dups,
             }
@@ -826,7 +875,10 @@ fn build_plain_disjoint(
                 merge(&mut slices, &per_object[id], Op::Union);
             }
             let mut r = regions::build(cfg, layers, &slices);
-            let subset: Vec<Vec<Shapes>> = ids.iter().map(|&id| per_object[id].clone()).collect();
+            let subset: Vec<Vec<Shapes>> = ids
+                .iter()
+                .map(|&id| per_object[id].as_ref().clone())
+                .collect();
             assign_objects(&mut r, &subset, &ids);
             r
         })
@@ -840,7 +892,12 @@ fn build_plain_disjoint(
                 dst.islands.extend(src.islands);
             }
         }
-        for (dst, src) in out.iter_mut().zip(built.regions) {
+        let own = if built.rep == 0 {
+            built.regions.as_ref().clone()
+        } else {
+            regions::translate_regions(&built.regions, 0, 0, built.rep)
+        };
+        for (dst, src) in out.iter_mut().zip(own) {
             dst.islands.extend(src.islands);
         }
     }
@@ -923,10 +980,10 @@ mod tests {
         let cfg = config();
         let layers = plan_layers(&cfg, 10.0);
         let tol = geom::to_units(cfg.resolution).max(1);
-        let c0 = slicer::slice_mesh(&cube(20.0, 20.0, 10.0, 10.0), &layers, tol);
-        let c1 = slicer::slice_mesh(&cube(60.0, 20.0, 10.0, 10.0), &layers, tol);
-        let c2 = slicer::slice_mesh(&cube(100.0, 20.0, 10.0, 10.0), &layers, tol);
-        let regions = build_plain_disjoint(&cfg, &layers, &[c0, c1, c2], &[0, 1, 2], None);
+        let c0 = Arc::new(slicer::slice_mesh(&cube(20.0, 20.0, 10.0, 10.0), &layers, tol));
+        let c1 = Arc::new(slicer::slice_mesh(&cube(60.0, 20.0, 10.0, 10.0), &layers, tol));
+        let c2 = Arc::new(slicer::slice_mesh(&cube(100.0, 20.0, 10.0, 10.0), &layers, tol));
+        let regions = build_plain_disjoint(&cfg, &layers, &[c0, c1, c2], &[0, 1, 2], &[], None);
         let mid = &regions[25];
         assert_eq!(mid.islands.len(), 3);
         let mut objs: Vec<usize> = mid.islands.iter().map(|i| i.object).collect();

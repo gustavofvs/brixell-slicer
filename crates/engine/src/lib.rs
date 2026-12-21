@@ -212,12 +212,11 @@ impl BrixellEngine {
         let tolerance = geom::to_units(cfg.resolution).max(1);
         let layers_sig = cache::layers_signature(&layers);
 
-        // 1. Cut every object with its parts (Stage 1 cache), then merge layer by layer.
+        // 1. Cut every object with its parts (Stage 1 cache + within-plate dedup), then merge.
         let objects::CutOutput {
             mut cut,
             cut_keys,
             origins,
-            canonical_hashes,
         } = objects::cut_cached(job, &layers, tolerance, Some(&self.cache), layers_sig);
         let mut slices: Vec<geom::Shapes> = vec![Vec::new(); layers.len()];
         for shape in &cut.per_object {
@@ -251,7 +250,6 @@ impl BrixellEngine {
             Some(&self.cache),
             &cut_keys,
             &origins,
-            &canonical_hashes,
             layers_sig,
         )
         .map_err(|e| {
@@ -266,8 +264,8 @@ impl BrixellEngine {
             cfg.support = Some(cfg.support_rules.clone());
             cut.masks.only_enforced = true;
         }
-        let slices_sig = cache::shapes_layers_hash(&slices);
-        let supports_sig = cache::supports_key(&cfg, slices_sig, layers_sig, &cut.masks);
+        let supports_sig =
+            cache::supports_key(&cfg, &cut_keys, &origins, layers_sig, &cut.masks);
         let supports = {
             let hit = self
                 .cache
@@ -277,15 +275,15 @@ impl BrixellEngine {
             if let Some(cached) = hit {
                 cached
             } else {
-                let built = support::with_raft(
+                let built = Arc::new(support::with_raft(
                     &cfg,
                     &slices,
                     support::generate_masked(&cfg, &layers, &slices, &cut.masks),
-                );
+                ));
                 self.cache
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert_supports(supports_sig, built.clone());
+                    .insert_supports(supports_sig, Arc::clone(&built));
                 built
             }
         };
@@ -337,10 +335,11 @@ impl BrixellEngine {
                     ..Default::default()
                 }
             };
+            let paths = Arc::new(paths);
             self.cache
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert_toolpaths(tp_key, paths.clone(), plan.clone());
+                .insert_toolpaths(tp_key, Arc::clone(&paths), plan.clone());
             (paths, plan)
         };
         let support = cfg.support.clone();
@@ -361,7 +360,7 @@ impl BrixellEngine {
         let tools = gcode::Tools {
             cfgs,
             costs,
-            regions: region_cfgs.cfgs,
+            regions: region_cfgs.cfgs.as_ref().clone(),
         };
         lap(&mut stats, "toolpaths");
         check()?;

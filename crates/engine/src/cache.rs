@@ -1,16 +1,19 @@
 //! Bounded, thread-safe 4-stage incremental slicing cache.
 //!
-//! Each stage caches pure geometric outputs keyed only by the inputs that
-//! affect that stage, so:
+//! Each stage stores `Arc`-wrapped geometric outputs keyed by a fast Fx-style
+//! hash of only the inputs affecting that stage, so cold inserts and zero-offset
+//! hits avoid deep cloning:
 //! - Moving an object in XY translates its cached Stage 1 (`Cut`) and Stage 2
 //!   (`LayerRegions`) outputs in O(points) without re-slicing or rebuilding walls.
 //! - Changing infill/seam/skirt/brim reuses Stage 1, Stage 2, and Stage 3 (`Supports`).
 //! - Changing speeds/temps/cooling/templates reuses Stages 1-4 and re-runs only G-code.
 
 use crate::colors;
-use crate::config::{Brim, Config, Fuzzy, FuzzyWhere, GapFill, IronWhere, Ironing, Pattern, Raft, Seam, Support, Tree};
+use crate::config::{
+    Brim, Config, Fuzzy, FuzzyWhere, GapFill, IronWhere, Ironing, Pattern, Raft, Seam, Support,
+    Tree,
+};
 use crate::geom::{self, Point, Shapes, to_units};
-use crate::objects::RegionConfigs;
 use crate::paint::{ColorLayers, SeamHints};
 use crate::regions::{self, LayerRegions};
 use crate::slicer::Layer;
@@ -18,8 +21,8 @@ use crate::support::{Masks, SupportLayer};
 use crate::toolpath;
 use brixell_core::engine::{PlacedObject, Volume, VolumeKind};
 use brixell_mesh::Mesh;
-use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 const CUT_CAP: usize = 32;
 const REGIONS_OBJ_CAP: usize = 32;
@@ -27,26 +30,83 @@ const REGIONS_PLATE_CAP: usize = 8;
 const SUPPORTS_CAP: usize = 8;
 const TOOLPATHS_CAP: usize = 8;
 
+/// Fast deterministic Fx-style hasher (no `unsafe`, no extra dependencies).
+#[derive(Default)]
+pub struct FastHash(u64);
+
+const FX_K: u64 = 0x517c_c1b7_2722_0a95;
+
+impl FastHash {
+    #[inline]
+    fn add_word(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(FX_K);
+    }
+}
+
+impl Hasher for FastHash {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let (chunks, rem) = bytes.as_chunks::<8>();
+        for &c in chunks {
+            self.add_word(u64::from_ne_bytes(c));
+        }
+        if !rem.is_empty() {
+            let mut tail = 0u64;
+            for (i, &b) in rem.iter().enumerate() {
+                tail |= u64::from(b) << (i * 8);
+            }
+            self.add_word(tail);
+        }
+    }
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.add_word(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.add_word(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.add_word(i);
+    }
+
+    #[inline]
+    fn write_i32(&mut self, i: i32) {
+        self.add_word(i as u64);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.add_word(i as u64);
+    }
+}
+
 /// Cached Stage 1 output for a single object, normalized to `origin` (µm).
-#[derive(Clone)]
 pub struct CachedCutObject {
     pub origin: (i32, i32),
-    pub shape: Vec<Shapes>,
-    pub block: Vec<Shapes>,
-    pub enforce: Vec<Shapes>,
-    pub seams: Vec<SeamHints>,
-    pub colors: Option<ColorLayers>,
-    /// Translation-invariant hash of `shape` (reused as Stage 2 input key).
-    pub canonical_hash: u64,
+    pub shape: Arc<Vec<Shapes>>,
+    pub block: Arc<Vec<Shapes>>,
+    pub enforce: Arc<Vec<Shapes>>,
+    pub seams: Arc<Vec<SeamHints>>,
+    pub colors: Arc<Option<ColorLayers>>,
 }
 
 /// Translated geometry payload returned from a Stage 1 cache entry.
 pub struct TranslatedCut {
-    pub shape: Vec<Shapes>,
-    pub block: Vec<Shapes>,
-    pub enforce: Vec<Shapes>,
-    pub seams: Vec<SeamHints>,
-    pub colors: Option<ColorLayers>,
+    pub shape: Arc<Vec<Shapes>>,
+    pub block: Arc<Vec<Shapes>>,
+    pub enforce: Arc<Vec<Shapes>>,
+    pub seams: Arc<Vec<SeamHints>>,
+    pub colors: Arc<Option<ColorLayers>>,
 }
 
 impl CachedCutObject {
@@ -55,45 +115,58 @@ impl CachedCutObject {
         let dy = target_origin.1 - self.origin.1;
         if dx == 0 && dy == 0 {
             return TranslatedCut {
-                shape: self.shape.clone(),
-                block: self.block.clone(),
-                enforce: self.enforce.clone(),
-                seams: self.seams.clone(),
-                colors: self.colors.clone(),
+                shape: Arc::clone(&self.shape),
+                block: Arc::clone(&self.block),
+                enforce: Arc::clone(&self.enforce),
+                seams: Arc::clone(&self.seams),
+                colors: Arc::clone(&self.colors),
             };
         }
-        let shift_layers = |layers: &[Shapes]| -> Vec<Shapes> {
-            layers
-                .iter()
-                .map(|s| geom::translate_shapes(s, dx, dy))
-                .collect()
+        let shift_layers = |layers: &[Shapes]| -> Arc<Vec<Shapes>> {
+            if layers.iter().all(Vec::is_empty) {
+                return Arc::new(vec![Vec::new(); layers.len()]);
+            }
+            Arc::new(
+                layers
+                    .iter()
+                    .map(|s| geom::translate_shapes(s, dx, dy))
+                    .collect(),
+            )
         };
-        let seams = self
-            .seams
-            .iter()
-            .map(|h| SeamHints {
-                enforce: h
-                    .enforce
+        let seams = if self.seams.is_empty() {
+            Arc::clone(&self.seams)
+        } else {
+            Arc::new(
+                self.seams
                     .iter()
-                    .map(|p| Point::new(p.x + dx, p.y + dy))
+                    .map(|h| SeamHints {
+                        enforce: h
+                            .enforce
+                            .iter()
+                            .map(|p| Point::new(p.x + dx, p.y + dy))
+                            .collect(),
+                        block: h
+                            .block
+                            .iter()
+                            .map(|p| Point::new(p.x + dx, p.y + dy))
+                            .collect(),
+                    })
                     .collect(),
-                block: h
-                    .block
+            )
+        };
+        let colors = match self.colors.as_ref() {
+            None => Arc::clone(&self.colors),
+            Some(layers) => Arc::new(Some(
+                layers
                     .iter()
-                    .map(|p| Point::new(p.x + dx, p.y + dy))
+                    .map(|l| {
+                        l.iter()
+                            .map(|(slot, s)| (*slot, geom::translate_shapes(s, dx, dy)))
+                            .collect()
+                    })
                     .collect(),
-            })
-            .collect();
-        let colors = self.colors.as_ref().map(|layers| {
-            layers
-                .iter()
-                .map(|l| {
-                    l.iter()
-                        .map(|(slot, s)| (*slot, geom::translate_shapes(s, dx, dy)))
-                        .collect()
-                })
-                .collect()
-        });
+            )),
+        };
         TranslatedCut {
             shape: shift_layers(&self.shape),
             block: shift_layers(&self.block),
@@ -104,51 +177,67 @@ impl CachedCutObject {
     }
 }
 
-#[derive(Clone)]
 struct CachedRegionsObject {
     origin: (i32, i32),
-    regions: Vec<LayerRegions>,
+    regions: Arc<Vec<LayerRegions>>,
 }
 
-#[derive(Clone)]
+pub type PlateRegions = (Arc<Vec<LayerRegions>>, Arc<Vec<Config>>);
+
 struct CachedRegionsPlate {
-    regions: Vec<LayerRegions>,
-    cfgs: Vec<Config>,
+    regions: Arc<Vec<LayerRegions>>,
+    cfgs: Arc<Vec<Config>>,
 }
 
-#[derive(Clone)]
 struct CachedToolpaths {
-    paths: Vec<toolpath::LayerPaths>,
+    paths: Arc<Vec<toolpath::LayerPaths>>,
     plan: colors::Plan,
 }
 
 #[derive(Default)]
 pub struct SliceCache {
-    cut: Vec<(u64, CachedCutObject)>,
+    cut: Vec<(u64, Arc<CachedCutObject>)>,
     regions_obj: Vec<(u64, CachedRegionsObject)>,
     regions_plate: Vec<(u64, CachedRegionsPlate)>,
-    supports: Vec<(u64, Vec<SupportLayer>)>,
+    supports: Vec<(u64, Arc<Vec<SupportLayer>>)>,
     toolpaths: Vec<(u64, CachedToolpaths)>,
 }
 
 impl SliceCache {
-    pub fn get_cut(&self, key: u64) -> Option<CachedCutObject> {
-        self.cut.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone())
+    pub fn get_cut(&self, key: u64) -> Option<Arc<CachedCutObject>> {
+        self.cut
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| Arc::clone(v))
     }
 
-    pub fn insert_cut(&mut self, key: u64, value: CachedCutObject) {
+    pub fn insert_cut(&mut self, key: u64, value: Arc<CachedCutObject>) {
         lru_insert(&mut self.cut, key, value, CUT_CAP);
     }
 
-    pub fn get_regions_obj(&self, key: u64, target_origin: (i32, i32), object: usize) -> Option<Vec<LayerRegions>> {
+    pub fn get_regions_obj(
+        &self,
+        key: u64,
+        target_origin: (i32, i32),
+        object: usize,
+    ) -> Option<Arc<Vec<LayerRegions>>> {
         self.regions_obj.iter().find(|(k, _)| *k == key).map(|(_, v)| {
             let dx = target_origin.0 - v.origin.0;
             let dy = target_origin.1 - v.origin.1;
-            regions::translate_regions(&v.regions, dx, dy, object)
+            if dx == 0 && dy == 0 && object == 0 {
+                Arc::clone(&v.regions)
+            } else {
+                Arc::new(regions::translate_regions(&v.regions, dx, dy, object))
+            }
         })
     }
 
-    pub fn insert_regions_obj(&mut self, key: u64, origin: (i32, i32), regions: Vec<LayerRegions>) {
+    pub fn insert_regions_obj(
+        &mut self,
+        key: u64,
+        origin: (i32, i32),
+        regions: Arc<Vec<LayerRegions>>,
+    ) {
         lru_insert(
             &mut self.regions_obj,
             key,
@@ -157,14 +246,19 @@ impl SliceCache {
         );
     }
 
-    pub fn get_regions_plate(&self, key: u64) -> Option<(Vec<LayerRegions>, RegionConfigs)> {
+    pub fn get_regions_plate(&self, key: u64) -> Option<PlateRegions> {
         self.regions_plate
             .iter()
             .find(|(k, _)| *k == key)
-            .map(|(_, v)| (v.regions.clone(), RegionConfigs { cfgs: v.cfgs.clone() }))
+            .map(|(_, v)| (Arc::clone(&v.regions), Arc::clone(&v.cfgs)))
     }
 
-    pub fn insert_regions_plate(&mut self, key: u64, regions: Vec<LayerRegions>, cfgs: Vec<Config>) {
+    pub fn insert_regions_plate(
+        &mut self,
+        key: u64,
+        regions: Arc<Vec<LayerRegions>>,
+        cfgs: Arc<Vec<Config>>,
+    ) {
         lru_insert(
             &mut self.regions_plate,
             key,
@@ -173,25 +267,30 @@ impl SliceCache {
         );
     }
 
-    pub fn get_supports(&self, key: u64) -> Option<Vec<SupportLayer>> {
+    pub fn get_supports(&self, key: u64) -> Option<Arc<Vec<SupportLayer>>> {
         self.supports
             .iter()
             .find(|(k, _)| *k == key)
-            .map(|(_, v)| v.clone())
+            .map(|(_, v)| Arc::clone(v))
     }
 
-    pub fn insert_supports(&mut self, key: u64, supports: Vec<SupportLayer>) {
+    pub fn insert_supports(&mut self, key: u64, supports: Arc<Vec<SupportLayer>>) {
         lru_insert(&mut self.supports, key, supports, SUPPORTS_CAP);
     }
 
-    pub fn get_toolpaths(&self, key: u64) -> Option<(Vec<toolpath::LayerPaths>, colors::Plan)> {
+    pub fn get_toolpaths(&self, key: u64) -> Option<(Arc<Vec<toolpath::LayerPaths>>, colors::Plan)> {
         self.toolpaths
             .iter()
             .find(|(k, _)| *k == key)
-            .map(|(_, v)| (v.paths.clone(), v.plan.clone()))
+            .map(|(_, v)| (Arc::clone(&v.paths), v.plan.clone()))
     }
 
-    pub fn insert_toolpaths(&mut self, key: u64, paths: Vec<toolpath::LayerPaths>, plan: colors::Plan) {
+    pub fn insert_toolpaths(
+        &mut self,
+        key: u64,
+        paths: Arc<Vec<toolpath::LayerPaths>>,
+        plan: colors::Plan,
+    ) {
         lru_insert(
             &mut self.toolpaths,
             key,
@@ -209,17 +308,25 @@ fn lru_insert<V>(entries: &mut Vec<(u64, V)>, key: u64, value: V, cap: usize) {
     }
 }
 
-fn hash_f64(h: &mut DefaultHasher, v: f64) {
-    v.to_bits().hash(h);
+#[inline]
+fn hash_f64(h: &mut FastHash, v: f64) {
+    h.add_word(v.to_bits());
 }
 
-fn hash_opt_f64(h: &mut DefaultHasher, v: Option<f64>) {
-    v.map(f64::to_bits).hash(h);
+#[inline]
+fn hash_opt_f64(h: &mut FastHash, v: Option<f64>) {
+    match v {
+        Some(x) => {
+            h.add_word(1);
+            h.add_word(x.to_bits());
+        }
+        None => h.add_word(0),
+    }
 }
 
 pub fn layers_signature(layers: &[Layer]) -> u64 {
-    let mut h = DefaultHasher::new();
-    layers.len().hash(&mut h);
+    let mut h = FastHash::default();
+    h.add_word(layers.len() as u64);
     for l in layers {
         hash_f64(&mut h, l.slice_z);
         hash_f64(&mut h, l.print_z);
@@ -235,13 +342,13 @@ pub fn object_cut_key(obj: &PlacedObject, layers_sig: u64, tolerance: i32) -> (u
     let (ox_f, oy_f) = bounds.map_or((0.0f32, 0.0f32), |b| (b.min.x, b.min.y));
     let origin = (to_units(f64::from(ox_f)), to_units(f64::from(oy_f)));
 
-    let mut h = DefaultHasher::new();
-    layers_sig.hash(&mut h);
-    tolerance.hash(&mut h);
-    obj.filament.hash(&mut h);
+    let mut h = FastHash::default();
+    h.add_word(layers_sig);
+    h.add_word(tolerance as u64);
+    h.add_word(u64::from(obj.filament));
     hash_mesh_normalized(&mut h, &obj.mesh, ox_f, oy_f);
 
-    obj.extras.volumes.len().hash(&mut h);
+    h.add_word(obj.extras.volumes.len() as u64);
     for v in &obj.extras.volumes {
         hash_volume(&mut h, v, ox_f, oy_f);
     }
@@ -254,43 +361,46 @@ pub fn object_cut_key(obj: &PlacedObject, layers_sig: u64, tolerance: i32) -> (u
     (h.finish(), origin)
 }
 
-fn hash_mesh_normalized(h: &mut DefaultHasher, mesh: &Mesh, ox: f32, oy: f32) {
-    mesh.vertices.len().hash(h);
+#[inline]
+fn hash_mesh_normalized(h: &mut FastHash, mesh: &Mesh, ox: f32, oy: f32) {
+    h.add_word(mesh.vertices.len() as u64);
     for v in &mesh.vertices {
-        to_units(f64::from(v.x - ox)).hash(h);
-        to_units(f64::from(v.y - oy)).hash(h);
-        v.z.to_bits().hash(h);
+        // Round to nearest µm so f32 placement shifts don't flip across truncation boundaries.
+        let qx = ((v.x - ox) * 1000.0).round() as i32 as u32;
+        let qy = ((v.y - oy) * 1000.0).round() as i32 as u32;
+        h.add_word((u64::from(qx) << 32) | u64::from(qy));
+        h.add_word(u64::from(v.z.to_bits()));
     }
-    mesh.triangles.len().hash(h);
+    h.add_word(mesh.triangles.len() as u64);
     for t in &mesh.triangles {
-        t.hash(h);
+        h.add_word((u64::from(t[0]) << 32) | u64::from(t[1]));
+        h.add_word(u64::from(t[2]));
     }
 }
 
-fn hash_volume(h: &mut DefaultHasher, v: &Volume, ox: f32, oy: f32) {
-    let disc: u8 = match v.kind {
+fn hash_volume(h: &mut FastHash, v: &Volume, ox: f32, oy: f32) {
+    let disc: u64 = match v.kind {
         VolumeKind::Part => 0,
         VolumeKind::Negative => 1,
         VolumeKind::Modifier => 2,
         VolumeKind::SupportBlocker => 3,
         VolumeKind::SupportEnforcer => 4,
     };
-    disc.hash(h);
+    h.add_word(disc);
     hash_mesh_normalized(h, &v.mesh, ox, oy);
 }
 
-pub fn shapes_layers_hash(layers: &[Shapes]) -> u64 {
-    let mut h = DefaultHasher::new();
-    layers.len().hash(&mut h);
+fn shapes_layers_hash(layers: &[Shapes]) -> u64 {
+    let mut h = FastHash::default();
+    h.add_word(layers.len() as u64);
     for shapes in layers {
-        shapes.len().hash(&mut h);
+        h.add_word(shapes.len() as u64);
         for shape in shapes {
-            shape.len().hash(&mut h);
+            h.add_word(shape.len() as u64);
             for c in shape {
-                c.len().hash(&mut h);
+                h.add_word(c.len() as u64);
                 for p in c {
-                    p.x.hash(&mut h);
-                    p.y.hash(&mut h);
+                    h.add_word((u64::from(p.x as u32) << 32) | u64::from(p.y as u32));
                 }
             }
         }
@@ -299,15 +409,20 @@ pub fn shapes_layers_hash(layers: &[Shapes]) -> u64 {
 }
 
 pub fn masks_hash(masks: &Masks) -> u64 {
-    let mut h = DefaultHasher::new();
-    masks.only_enforced.hash(&mut h);
-    shapes_layers_hash(&masks.block).hash(&mut h);
-    shapes_layers_hash(&masks.enforce).hash(&mut h);
+    let mut h = FastHash::default();
+    h.add_word(u64::from(masks.only_enforced));
+    if masks.block.iter().all(Vec::is_empty) && masks.enforce.iter().all(Vec::is_empty) {
+        h.add_word(0);
+        return h.finish();
+    }
+    h.add_word(1);
+    h.add_word(shapes_layers_hash(&masks.block));
+    h.add_word(shapes_layers_hash(&masks.enforce));
     h.finish()
 }
 
 pub fn regions_cfg_hash(cfg: &Config) -> u64 {
-    let mut h = DefaultHasher::new();
+    let mut h = FastHash::default();
     hash_f64(&mut h, cfg.layer_height);
     hash_f64(&mut h, cfg.first_layer_height);
     hash_f64(&mut h, cfg.first_layer_width);
@@ -316,39 +431,39 @@ pub fn regions_cfg_hash(cfg: &Config) -> u64 {
     hash_f64(&mut h, cfg.sparse_width);
     hash_f64(&mut h, cfg.solid_width);
     hash_f64(&mut h, cfg.top_width);
-    cfg.wall_loops.hash(&mut h);
+    h.add_word(cfg.wall_loops as u64);
     if let Some(tw) = cfg.thin_walls {
-        true.hash(&mut h);
+        h.add_word(1);
         hash_f64(&mut h, tw.min_feature);
         hash_f64(&mut h, tw.min_bead);
     } else {
-        false.hash(&mut h);
+        h.add_word(0);
     }
-    cfg.top_layers.hash(&mut h);
-    cfg.bottom_layers.hash(&mut h);
+    h.add_word(cfg.top_layers as u64);
+    h.add_word(cfg.bottom_layers as u64);
     hash_f64(&mut h, cfg.infill_overlap);
     hash_f64(&mut h, cfg.elephant_foot);
-    cfg.elephant_foot_layers.hash(&mut h);
+    h.add_word(cfg.elephant_foot_layers as u64);
     hash_f64(&mut h, cfg.xy_contour);
     hash_f64(&mut h, cfg.xy_hole);
-    cfg.one_wall_first_layer.hash(&mut h);
+    h.add_word(u64::from(cfg.one_wall_first_layer));
     hash_f64(&mut h, cfg.resolution);
-    (cfg.density > 0.0).hash(&mut h);
+    h.add_word(u64::from(cfg.density > 0.0));
     hash_f64(&mut h, cfg.min_sparse_area);
-    let gf: u8 = match cfg.gap_fill {
+    let gf: u64 = match cfg.gap_fill {
         GapFill::Everywhere => 0,
         GapFill::TopBottom => 1,
         GapFill::Nowhere => 2,
     };
-    gf.hash(&mut h);
+    h.add_word(gf);
     h.finish()
 }
 
-pub fn regions_obj_key(canonical_cut_hash: u64, cfg: &Config, layers_sig: u64) -> u64 {
-    let mut h = DefaultHasher::new();
-    canonical_cut_hash.hash(&mut h);
-    regions_cfg_hash(cfg).hash(&mut h);
-    layers_sig.hash(&mut h);
+pub fn regions_obj_key(cut_key: u64, cfg: &Config, layers_sig: u64) -> u64 {
+    let mut h = FastHash::default();
+    h.add_word(cut_key);
+    h.add_word(regions_cfg_hash(cfg));
+    h.add_word(layers_sig);
     h.finish()
 }
 
@@ -359,60 +474,66 @@ pub fn regions_plate_key(
     layers_sig: u64,
     extras_sig: u64,
 ) -> u64 {
-    let mut h = DefaultHasher::new();
+    let mut h = FastHash::default();
     cut_keys.hash(&mut h);
     origins.hash(&mut h);
-    regions_cfg_hash(cfg).hash(&mut h);
-    layers_sig.hash(&mut h);
-    extras_sig.hash(&mut h);
+    h.add_word(regions_cfg_hash(cfg));
+    h.add_word(layers_sig);
+    h.add_word(extras_sig);
     h.finish()
 }
 
 pub fn object_extras_signature(objects: &[PlacedObject]) -> u64 {
-    let mut h = DefaultHasher::new();
-    objects.len().hash(&mut h);
+    let mut h = FastHash::default();
+    h.add_word(objects.len() as u64);
     for o in objects {
-        o.filament.hash(&mut h);
-        format!("{:?}", o.extras.settings).hash(&mut h);
-        format!("{:?}", o.extras.ranges).hash(&mut h);
+        h.add_word(u64::from(o.filament));
+        if !o.extras.settings.is_empty() {
+            format!("{:?}", o.extras.settings).hash(&mut h);
+        }
+        if !o.extras.ranges.is_empty() {
+            format!("{:?}", o.extras.ranges).hash(&mut h);
+        }
         for v in &o.extras.volumes {
-            format!("{:?}", v.settings).hash(&mut h);
+            if !v.settings.is_empty() {
+                format!("{:?}", v.settings).hash(&mut h);
+            }
         }
     }
     h.finish()
 }
 
-fn hash_support(h: &mut DefaultHasher, s: &Support) {
+fn hash_support(h: &mut FastHash, s: &Support) {
     hash_f64(h, s.threshold_angle);
     hash_f64(h, s.top_z_distance);
     hash_f64(h, s.bottom_z_distance);
     hash_f64(h, s.xy_distance);
-    s.top_interface_layers.hash(h);
-    s.bottom_interface_layers.hash(h);
+    h.add_word(s.top_interface_layers as u64);
+    h.add_word(s.bottom_interface_layers as u64);
     hash_f64(h, s.base_spacing);
     hash_f64(h, s.interface_spacing);
     hash_f64(h, s.width);
     hash_f64(h, s.angle);
     hash_f64(h, s.expansion);
-    s.plate_only.hash(h);
-    s.remove_small.hash(h);
+    h.add_word(u64::from(s.plate_only));
+    h.add_word(u64::from(s.remove_small));
     if let Some(t) = &s.tree {
-        true.hash(h);
+        h.add_word(1);
         hash_tree(h, t);
     } else {
-        false.hash(h);
+        h.add_word(0);
     }
 }
 
-fn hash_tree(h: &mut DefaultHasher, t: &Tree) {
+fn hash_tree(h: &mut FastHash, t: &Tree) {
     hash_f64(h, t.tip_diameter);
     hash_f64(h, t.branch_distance);
     hash_f64(h, t.branch_angle);
     hash_f64(h, t.diameter_angle);
 }
 
-fn hash_raft(h: &mut DefaultHasher, r: &Raft) {
-    r.layers.hash(h);
+fn hash_raft(h: &mut FastHash, r: &Raft) {
+    h.add_word(r.layers as u64);
     hash_f64(h, r.contact);
     hash_f64(h, r.expansion);
     hash_f64(h, r.first_expansion);
@@ -420,69 +541,76 @@ fn hash_raft(h: &mut DefaultHasher, r: &Raft) {
     hash_support(h, &r.support);
 }
 
-pub fn supports_key(cfg: &Config, slices_sig: u64, layers_sig: u64, masks: &Masks) -> u64 {
-    let mut h = DefaultHasher::new();
-    slices_sig.hash(&mut h);
-    layers_sig.hash(&mut h);
-    masks_hash(masks).hash(&mut h);
+pub fn supports_key(
+    cfg: &Config,
+    cut_keys: &[u64],
+    origins: &[(i32, i32)],
+    layers_sig: u64,
+    masks: &Masks,
+) -> u64 {
+    let mut h = FastHash::default();
+    cut_keys.hash(&mut h);
+    origins.hash(&mut h);
+    h.add_word(layers_sig);
+    h.add_word(masks_hash(masks));
     hash_f64(&mut h, cfg.layer_height);
     hash_f64(&mut h, cfg.first_layer_height);
     hash_f64(&mut h, cfg.first_layer_width);
     if let Some(sup) = &cfg.support {
-        true.hash(&mut h);
+        h.add_word(1);
         hash_support(&mut h, sup);
     } else {
-        false.hash(&mut h);
+        h.add_word(0);
     }
     if let Some(raft) = &cfg.raft {
-        true.hash(&mut h);
+        h.add_word(1);
         hash_raft(&mut h, raft);
     } else {
-        false.hash(&mut h);
+        h.add_word(0);
     }
     h.finish()
 }
 
-fn hash_pattern(h: &mut DefaultHasher, p: Pattern) {
-    (p as u8).hash(h);
+fn hash_pattern(h: &mut FastHash, p: Pattern) {
+    h.add_word(p as u64);
 }
 
-fn hash_fuzzy(h: &mut DefaultHasher, f: Option<Fuzzy>) {
+fn hash_fuzzy(h: &mut FastHash, f: Option<Fuzzy>) {
     if let Some(f) = f {
-        true.hash(h);
-        let w: u8 = match f.walls {
+        h.add_word(1);
+        let w: u64 = match f.walls {
             FuzzyWhere::Outside => 0,
             FuzzyWhere::Outer => 1,
             FuzzyWhere::All => 2,
         };
-        w.hash(h);
+        h.add_word(w);
         hash_f64(h, f.thickness);
         hash_f64(h, f.point_distance);
-        f.first_layer.hash(h);
+        h.add_word(u64::from(f.first_layer));
     } else {
-        false.hash(h);
+        h.add_word(0);
     }
 }
 
-fn hash_ironing(h: &mut DefaultHasher, iron: Option<&Ironing>) {
+fn hash_ironing(h: &mut FastHash, iron: Option<&Ironing>) {
     if let Some(ir) = iron {
-        true.hash(h);
-        let w: u8 = match ir.surfaces {
+        h.add_word(1);
+        let w: u64 = match ir.surfaces {
             IronWhere::Top => 0,
             IronWhere::Topmost => 1,
             IronWhere::Solid => 2,
         };
-        w.hash(h);
+        h.add_word(w);
         hash_f64(h, ir.flow);
         hash_f64(h, ir.spacing);
         hash_f64(h, ir.inset);
         hash_opt_f64(h, ir.angle);
     } else {
-        false.hash(h);
+        h.add_word(0);
     }
 }
 
-fn hash_toolpath_cfg(h: &mut DefaultHasher, cfg: &Config) {
+fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
     hash_f64(h, cfg.layer_height);
     hash_f64(h, cfg.first_layer_height);
     hash_f64(h, cfg.first_layer_width);
@@ -493,24 +621,24 @@ fn hash_toolpath_cfg(h: &mut DefaultHasher, cfg: &Config) {
     hash_f64(h, cfg.top_width);
     hash_f64(h, cfg.infill_anchor);
     hash_f64(h, cfg.infill_anchor_max);
-    cfg.wall_loops.hash(h);
+    h.add_word(cfg.wall_loops as u64);
     hash_f64(h, cfg.bridge_angle);
     hash_f64(h, cfg.internal_bridge_angle);
     hash_f64(h, cfg.bridge_density);
     hash_f64(h, cfg.internal_bridge_density);
-    cfg.infill_first.hash(h);
+    h.add_word(u64::from(cfg.infill_first));
     cfg.wall_ccw.hash(h);
-    cfg.one_wall_first_layer.hash(h);
+    h.add_word(u64::from(cfg.one_wall_first_layer));
     hash_fuzzy(h, cfg.fuzzy);
-    cfg.spiral.hash(h);
+    h.add_word(u64::from(cfg.spiral));
     hash_f64(h, cfg.resolution);
-    cfg.outer_wall_first.hash(h);
-    let seam: u8 = match cfg.seam {
+    h.add_word(u64::from(cfg.outer_wall_first));
+    let seam: u64 = match cfg.seam {
         Seam::Aligned => 0,
         Seam::Back => 1,
         Seam::Random => 2,
     };
-    seam.hash(h);
+    h.add_word(seam);
     hash_f64(h, cfg.density);
     hash_pattern(h, cfg.sparse_pattern);
     hash_f64(h, cfg.infill_angle);
@@ -518,28 +646,28 @@ fn hash_toolpath_cfg(h: &mut DefaultHasher, cfg: &Config) {
     hash_pattern(h, cfg.top_pattern);
     hash_pattern(h, cfg.bottom_pattern);
     hash_pattern(h, cfg.solid_pattern);
-    cfg.detect_overhangs.hash(h);
-    let gf: u8 = match cfg.gap_fill {
+    h.add_word(u64::from(cfg.detect_overhangs));
+    let gf: u64 = match cfg.gap_fill {
         GapFill::Everywhere => 0,
         GapFill::TopBottom => 1,
         GapFill::Nowhere => 2,
     };
-    gf.hash(h);
-    cfg.by_object.hash(h);
+    h.add_word(gf);
+    h.add_word(u64::from(cfg.by_object));
     hash_f64(h, cfg.clearance_radius);
     hash_f64(h, cfg.clearance_height);
-    cfg.skirt_loops.hash(h);
+    h.add_word(cfg.skirt_loops as u64);
     hash_f64(h, cfg.skirt_distance);
-    cfg.skirt_height.hash(h);
+    h.add_word(cfg.skirt_height as u64);
     hash_f64(h, cfg.min_skirt_length);
-    let brim: u8 = match cfg.brim {
+    let brim: u64 = match cfg.brim {
         Brim::None => 0,
         Brim::Outer => 1,
         Brim::Inner => 2,
         Brim::Both => 3,
         Brim::Auto => 4,
     };
-    brim.hash(h);
+    h.add_word(brim);
     hash_f64(h, cfg.brim_width);
     hash_f64(h, cfg.brim_gap);
     hash_ironing(h, cfg.ironing.as_ref());
@@ -553,26 +681,26 @@ fn hash_toolpath_cfg(h: &mut DefaultHasher, cfg: &Config) {
     }
     hash_f64(h, cfg.flush_multiplier);
     if let Some(sup) = &cfg.support {
-        true.hash(h);
+        h.add_word(1);
         hash_support(h, sup);
     } else {
-        false.hash(h);
+        h.add_word(0);
     }
     if let Some(raft) = &cfg.raft {
-        true.hash(h);
+        h.add_word(1);
         hash_raft(h, raft);
     } else {
-        false.hash(h);
+        h.add_word(0);
     }
     if let Some(pt) = &cfg.prime_tower {
-        true.hash(h);
+        h.add_word(1);
         hash_f64(h, pt.x);
         hash_f64(h, pt.y);
         hash_f64(h, pt.width);
         hash_f64(h, pt.volume);
         hash_f64(h, pt.brim_width);
     } else {
-        false.hash(h);
+        h.add_word(0);
     }
 }
 
@@ -585,20 +713,20 @@ pub fn toolpaths_key(
     color_changes: &[(f64, u8)],
     layers_sig: u64,
 ) -> u64 {
-    let mut h = DefaultHasher::new();
-    regions_sig.hash(&mut h);
-    supports_sig.hash(&mut h);
-    layers_sig.hash(&mut h);
+    let mut h = FastHash::default();
+    h.add_word(regions_sig);
+    h.add_word(supports_sig);
+    h.add_word(layers_sig);
     hash_toolpath_cfg(&mut h, cfg);
-    region_cfgs.len().hash(&mut h);
+    h.add_word(region_cfgs.len() as u64);
     for rc in region_cfgs.iter().skip(1) {
         hash_toolpath_cfg(&mut h, rc);
     }
     object_tool.hash(&mut h);
-    color_changes.len().hash(&mut h);
+    h.add_word(color_changes.len() as u64);
     for &(z, slot) in color_changes {
         hash_f64(&mut h, z);
-        slot.hash(&mut h);
+        h.add_word(u64::from(slot));
     }
     h.finish()
 }
@@ -610,6 +738,7 @@ mod tests {
     use brixell_mesh::Transform;
     use serde_json::{Map, Value};
     use std::path::Path;
+    use std::time::Instant;
 
     fn profile(kind: &str, name: &str) -> Map<String, Value> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -704,5 +833,87 @@ mod tests {
         assert!((s_walls.grams - s_walls_fresh.grams).abs() < 0.01);
         assert!((s_walls.print_seconds - s_walls_fresh.print_seconds).abs() < 1.0);
         assert!(s_walls.grams > s0.grams);
+    }
+
+    #[test]
+    fn bench_incremental_benchy() {
+        let benchy_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench-modelos/benchy.stl");
+        if !benchy_path.exists() {
+            return;
+        }
+        let loaded = brixell_mesh::load(&benchy_path).expect("benchy loads");
+        let base_mesh = loaded[0].mesh.clone();
+        let b = base_mesh.bounds().expect("bounds");
+        let c = b.center();
+        let make_job = |dx: f32, dy: f32| {
+            let mut t = Transform::IDENTITY;
+            t.m[0][3] = 130.0 - c.x + dx;
+            t.m[1][3] = 130.0 - c.y + dy;
+            t.m[2][3] = -b.min.z;
+            SliceJob {
+                objects: vec![PlacedObject {
+                    name: "benchy".into(),
+                    mesh: base_mesh.transformed(&t),
+                    filament: 1,
+                    extras: Default::default(),
+                }],
+                machine: profile("machine", "Anycubic Kobra 4 0.4 nozzle"),
+                process: profile("process", "0.20mm Standard @Anycubic Kobra 4 0.4 nozzle"),
+                filaments: vec![profile(
+                    "filament",
+                    "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle",
+                )],
+                work_dir: std::env::temp_dir().join("brixell-inc-benchy"),
+                plate: Default::default(),
+            }
+        };
+
+        let engine = BrixellEngine::new();
+        let cancel = CancelToken::default();
+        let print_run = |label: &str, job: &SliceJob| {
+            let t0 = Instant::now();
+            let (_, stats) = engine.slice_to_string(job, &cancel).unwrap();
+            let total = t0.elapsed().as_secs_f64() * 1000.0;
+            println!(
+                "{label:<22} total {:>6.1} ms | slice {:>5.1} | regions {:>5.1} | sup {:>4.1} | tp {:>5.1} | gcode {:>5.1} | {:.2} g",
+                total,
+                timing(&stats, "slice"),
+                timing(&stats, "regions"),
+                timing(&stats, "supports"),
+                timing(&stats, "toolpaths"),
+                timing(&stats, "gcode"),
+                stats.grams,
+            );
+        };
+
+        let j0 = make_job(0.0, 0.0);
+        print_run("cold", &j0);
+
+        let j_move = make_job(35.0, 20.0);
+        print_run("move XY (+35,+20)", &j_move);
+
+        let mut j_infill = j0.clone();
+        j_infill
+            .process
+            .insert("sparse_infill_density".into(), Value::String("35%".into()));
+        print_run("infill 15%->35%", &j_infill);
+
+        let mut j_seam = j_infill.clone();
+        j_seam
+            .process
+            .insert("seam_position".into(), Value::String("random".into()));
+        print_run("seam aligned->random", &j_seam);
+
+        let mut j_speed = j_seam.clone();
+        j_speed
+            .process
+            .insert("outer_wall_speed".into(), Value::String("120".into()));
+        print_run("speed 200->120", &j_speed);
+
+        let mut j_walls = j0.clone();
+        j_walls
+            .process
+            .insert("wall_loops".into(), Value::String("4".into()));
+        print_run("wall_loops 2->4", &j_walls);
     }
 }
