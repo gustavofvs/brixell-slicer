@@ -1,3 +1,5 @@
+import { PhysicalPosition } from "@tauri-apps/api/dpi";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { inDesktopApp } from "./tauri";
 
 const SHAKE_OFFSETS: readonly [number, number][] = [
@@ -30,10 +32,6 @@ export async function shakeAppWindow(): Promise<void> {
 
   shaking = true;
   try {
-    const [{ getCurrentWindow }, { PhysicalPosition }] = await Promise.all([
-      import("@tauri-apps/api/window"),
-      import("@tauri-apps/api/dpi"),
-    ]);
     const win = getCurrentWindow();
     const [maximized, fullscreen] = await Promise.all([win.isMaximized(), win.isFullscreen()]);
     if (maximized || fullscreen) return;
