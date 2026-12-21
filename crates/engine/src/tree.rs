@@ -19,12 +19,18 @@ use std::collections::HashMap;
 const MAX_RADIUS: f64 = 3.0;
 /// Sides of the polygon drawn for a branch.
 const CIRCLE_SIDES: usize = 16;
+/// Layers below a tip where the branch stays slender for easier removal.
+const NECK_LAYERS: u16 = 2;
+/// Extra radius added on layer 0 for stronger trunk bed adhesion.
+const BED_FLARE_MM: f64 = 0.6;
 
 #[derive(Debug, Clone, Copy)]
 struct Node {
     x: f64,
     y: f64,
     r: f64,
+    /// Layers descended below the contact tip (keeps removal necks slender).
+    age: u16,
 }
 
 pub fn generate(
@@ -54,10 +60,18 @@ pub fn generate(
         // Existing branches move down one layer.
         let pull = attraction(&nodes, tree.branch_distance);
         for (node, (dx, dy)) in nodes.iter().zip(pull) {
+            let age = node.age.saturating_add(1);
+            // Keep the first NECK_LAYERS slender right under the overhang so tips snap off cleanly.
+            let next_r = if age < NECK_LAYERS {
+                node.r
+            } else {
+                (node.r + thicken * layers[j].height).min(MAX_RADIUS)
+            };
             let mut nd = Node {
                 x: node.x + dx.clamp(-step, step),
                 y: node.y + dy.clamp(-step, step),
-                r: (node.r + thicken * layers[j].height).min(MAX_RADIUS),
+                r: next_r,
+                age,
             };
             // Step aside from the model (and its top just below).
             let mut blocked = false;
@@ -75,12 +89,13 @@ pub fn generate(
             }
             // A blocked branch ends here: it rests on the model below.
         }
-        next.extend(
-            tips[j]
-                .iter()
-                .copied()
-                .filter(|t| clear[j].clearance(t.x, t.y) >= t.r),
-        );
+        // Nudge tips that sit slightly too close to a vertical wall instead of dropping them.
+        for &(mut t) in &tips[j] {
+            let max_nudge = sup.xy_distance + t.r;
+            if clear[j].clearance(t.x, t.y) >= t.r || clear[j].push_out(&mut t, max_nudge) {
+                next.push(t);
+            }
+        }
         nodes = merge(next);
         circles[j] = nodes.clone();
     }
@@ -114,7 +129,20 @@ pub fn generate(
             } else {
                 geom::difference(&geom::union_all(&interface), &clear[j].shapes)
             };
-            let branches: Shapes = circles[j].iter().map(|c| vec![circle(c)]).collect();
+            let branches: Shapes = circles[j]
+                .iter()
+                .map(|c| {
+                    let flared = if j == 0 {
+                        Node {
+                            r: (c.r + BED_FLARE_MM).min(MAX_RADIUS + BED_FLARE_MM),
+                            ..*c
+                        }
+                    } else {
+                        *c
+                    };
+                    vec![circle(&flared)]
+                })
+                .collect();
             let base = if branches.is_empty() {
                 Vec::new()
             } else {
@@ -161,6 +189,7 @@ fn tips(contact: &Shapes, tree: &Tree) -> Vec<Node> {
                             x: geom::to_mm(x),
                             y: geom::to_mm(y),
                             r,
+                            age: 0,
                         });
                     }
                     x += p;
@@ -182,6 +211,7 @@ fn tips(contact: &Shapes, tree: &Tree) -> Vec<Node> {
                 x: geom::to_mm(at.x),
                 y: geom::to_mm(at.y),
                 r,
+                age: 0,
             });
         }
     }
@@ -253,6 +283,7 @@ fn merge(mut nodes: Vec<Node>) -> Vec<Node> {
                     y: (a.y * wa + b.y * wb) / w,
                     // Area of both, as one round branch.
                     r: w.sqrt().min(MAX_RADIUS).max(a.r.max(b.r)),
+                    age: a.age.max(b.age),
                 };
                 used[k] = true;
             }
@@ -292,6 +323,28 @@ impl Obstacle {
         Self { shapes, contours }
     }
 
+    /// Bounding-box accelerated even-odd point-in-obstacle test.
+    fn contains(&self, p: Point) -> bool {
+        let mut odd = false;
+        for (lo, hi, c) in &self.contours {
+            if p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y {
+                continue;
+            }
+            let n = c.len();
+            for i in 0..n {
+                let (a, b) = (c[i], c[(i + 1) % n]);
+                if (a.y > p.y) != (b.y > p.y) {
+                    let t = f64::from(p.y - a.y) / f64::from(b.y - a.y);
+                    let x = f64::from(a.x) + t * f64::from(b.x - a.x);
+                    if f64::from(p.x) < x {
+                        odd = !odd;
+                    }
+                }
+            }
+        }
+        odd
+    }
+
     /// Distance (mm) from a point to the area: negative inside.
     fn clearance(&self, x: f64, y: f64) -> f64 {
         if self.contours.is_empty() {
@@ -299,7 +352,7 @@ impl Obstacle {
         }
         let p = Point::new(to_units(x), to_units(y));
         let (d, _) = self.nearest(p, f64::MAX);
-        if inside(&self.shapes, p) { -d } else { d }
+        if self.contains(p) { -d } else { d }
     }
 
     /// Nearest point on the outline within `limit` mm (distance, point).
@@ -359,7 +412,7 @@ impl Obstacle {
         let Some((qx, qy)) = q else {
             return true;
         };
-        let is_in = inside(&self.shapes, p);
+        let is_in = self.contains(p);
         let clearance = if is_in { -d } else { d };
         if clearance >= n.r {
             return true;
@@ -476,18 +529,52 @@ mod tests {
             x: 0.0,
             y: 0.0,
             r: 1.0,
+            age: 0,
         };
         let b = Node {
             x: 0.5,
             y: 0.0,
             r: 1.0,
+            age: 0,
         };
         let c = Node {
             x: 10.0,
             y: 0.0,
             r: 1.0,
+            age: 0,
         };
         let m = merge(vec![a, b, c]);
         assert_eq!(m.len(), 2);
+    }
+
+    #[test]
+    fn tip_near_wall_nudges_clear_and_neck_stays_slender() {
+        let cfg = tree_cfg();
+        let layers = plan_layers(&cfg, 6.0);
+        // Vertical wall at x=0..10; overhang extends immediately beside it from x=10..14.
+        let slices: Vec<Shapes> = layers
+            .iter()
+            .map(|l| {
+                if l.slice_z < 5.0 {
+                    vec![rect(0.0, 0.0, 10.0, 10.0)]
+                } else {
+                    vec![rect(0.0, 0.0, 14.0, 10.0)]
+                }
+            })
+            .collect();
+        let s = crate::support::generate(&cfg, &layers, &slices);
+        let top = layers
+            .iter()
+            .position(|l| l.slice_z >= 5.0)
+            .expect("overhang");
+        // Neck layer right below interface stays thin; base layer 0 flares for bed adhesion.
+        let neck_area = geom::area_mm2(&s[top - 3].base);
+        let bed_area = geom::area_mm2(&s[0].base);
+        assert!(bed_area > neck_area, "bed {bed_area} should flare > neck {neck_area}");
+        // Branch never enters the wall clearance zone.
+        for (j, layer) in s.iter().enumerate().take(top) {
+            let wall = geom::offset(&slices[j], to_units(0.3));
+            assert!(geom::intersect(&layer.base, &wall).is_empty(), "layer {j}");
+        }
     }
 }
