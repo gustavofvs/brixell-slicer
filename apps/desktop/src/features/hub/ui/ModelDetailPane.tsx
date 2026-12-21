@@ -28,7 +28,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
@@ -54,9 +54,10 @@ import { isPrintableCatalogFile, useHub } from "../HubContext";
 import type { CatalogEstimate, CatalogFile, PrintabilityReport, PrintOutcome } from "../types";
 import { parseDetailContent } from "./detailParts";
 import { HubThumbnail } from "./ModelCard";
-import { Preview3DCanvas } from "./Preview3DCanvas";
 import { RichDescription } from "./RichDescription";
 import { SuggestedSettingsCard } from "./SuggestedSettingsCard";
+
+const Preview3DCanvas = lazy(() => import("./Preview3DCanvas").then((m) => ({ default: m.Preview3DCanvas })));
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -478,18 +479,26 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                     )}
                   </>
                 ) : previewMesh && printability && activeMachine ? (
-                  <Preview3DCanvas
-                    mesh={previewMesh}
-                    report={printability.mesh}
-                    scale={previewScale}
-                    rotationDeg={previewRotation}
-                    bedSize={activeMachine.bedSize}
-                    maxHeight={activeMachine.maxHeight}
-                    overflows={previewFit?.overflows ?? false}
-                    bedModel={bedModelFor(activeMachine.name)}
-                    plateText={activeMachine.model}
-                    className="h-full rounded-none border-0"
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="flex h-full items-center justify-center">
+                        <InlineLoader vertical size="md" label={t.hub.detail.importing} />
+                      </div>
+                    }
+                  >
+                    <Preview3DCanvas
+                      mesh={previewMesh}
+                      report={printability.mesh}
+                      scale={previewScale}
+                      rotationDeg={previewRotation}
+                      bedSize={activeMachine.bedSize}
+                      maxHeight={activeMachine.maxHeight}
+                      overflows={previewFit?.overflows ?? false}
+                      bedModel={bedModelFor(activeMachine.name)}
+                      plateText={activeMachine.model}
+                      className="h-full rounded-none border-0"
+                    />
+                  </Suspense>
                 ) : (
                   <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
                     {inspecting ? (
