@@ -8,27 +8,27 @@ const EASE_IN_OUT = [0.77, 0, 0.175, 1] as const;
 const BED_Y = 480;
 const TOP_Y = 32;
 
-const FILL_AT_S = 0.82;
-const FILL_DURATION_S = 0.8;
-const SHINE_AT_S = 1.5;
-const SHINE_DURATION_S = 0.65;
-const EXPAND_AT_MS = 2220;
-const EXPAND_DURATION_S = 0.7;
-const EXPAND_DELAY_S = 0.06;
+const FILL_AT_S = 0.34;
+const FILL_DURATION_S = 0.38;
+const SHINE_AT_S = 0.64;
+const SHINE_DURATION_S = 0.32;
+const EXPAND_AT_MS = 960;
+const EXPAND_DURATION_S = 0.32;
+const EXPAND_DELAY_S = 0.02;
 
 const REDUCED_HOLD_MS = 450;
 const REDUCED_EXIT_S = 0.22;
 
 const TRACE_TIMING: Record<string, { delayMs: number; durationMs: number }> = {
-  front: { delayMs: 0, durationMs: 920 },
-  top: { delayMs: 60, durationMs: 620 },
-  "upper-tab": { delayMs: 150, durationMs: 560 },
-  "lower-tab": { delayMs: 210, durationMs: 560 },
-  "front-brick": { delayMs: 265, durationMs: 420 },
-  "brick-4": { delayMs: 310, durationMs: 400 },
-  "brick-3": { delayMs: 350, durationMs: 380 },
-  "brick-2": { delayMs: 385, durationMs: 360 },
-  "brick-1": { delayMs: 410, durationMs: 340 },
+  front: { delayMs: 0, durationMs: 420 },
+  top: { delayMs: 30, durationMs: 280 },
+  "upper-tab": { delayMs: 70, durationMs: 250 },
+  "lower-tab": { delayMs: 95, durationMs: 250 },
+  "front-brick": { delayMs: 120, durationMs: 190 },
+  "brick-4": { delayMs: 140, durationMs: 180 },
+  "brick-3": { delayMs: 160, durationMs: 170 },
+  "brick-2": { delayMs: 175, durationMs: 160 },
+  "brick-1": { delayMs: 190, durationMs: 150 },
 };
 
 /**
@@ -102,11 +102,11 @@ export function Splash({ onDone }: { onDone: () => void }) {
           leaving
             ? reduced
               ? { opacity: 0 }
-              : { scale: 2.6, opacity: 0, filter: "blur(8px)" }
-            : { opacity: 1, scale: 1, filter: "blur(0px)" }
+              : { scale: 1.8, opacity: 0 }
+            : { opacity: 1, scale: 1 }
         }
         transition={{
-          duration: leaving ? (reduced ? REDUCED_EXIT_S : 0.65) : 0.35,
+          duration: leaving ? (reduced ? REDUCED_EXIT_S : 0.32) : 0.24,
           ease: leaving && !reduced ? EASE_IN_OUT : EASE_OUT,
         }}
       >
@@ -166,7 +166,7 @@ export function Splash({ onDone }: { onDone: () => void }) {
             <motion.g
               initial={{ opacity: 1 }}
               animate={{ opacity: 0 }}
-              transition={{ delay: 1.42, duration: 0.3, ease: EASE_OUT }}
+              transition={{ delay: 0.65, duration: 0.2, ease: EASE_OUT }}
             >
               {MARK_PIECES.map((piece) => {
                 const timing = TRACE_TIMING[piece.id] ?? { delayMs: 0, durationMs: 900 };
