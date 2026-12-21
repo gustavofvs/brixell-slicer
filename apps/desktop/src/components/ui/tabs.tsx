@@ -2,10 +2,42 @@ import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { createContext, useContext, useId, useState } from "react";
 import type * as React from "react";
-import { APPLE_SPRING } from "@/lib/motion";
+import { APPLE_SPRING, type TAB_SPRING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 type TabsVariant = "segment" | "line" | "pill";
+export type ActivePillVariant = TabsVariant | "nav" | "tab";
+
+const ACTIVE_PILL_STYLES: Record<ActivePillVariant, string> = {
+  segment: "inset-0 rounded-md border border-border-strong/60 bg-card shadow-xs dark:border-white/[0.12] dark:bg-white/[0.09]",
+  pill: "inset-0 rounded-lg border border-foreground/10 bg-foreground/[0.08] dark:border-white/[0.1] dark:bg-white/[0.09]",
+  nav: "inset-0 rounded-lg border border-foreground/10 bg-accent dark:border-white/[0.1] dark:bg-white/[0.08]",
+  tab: "inset-0 rounded-lg border border-foreground/15 bg-accent/95 shadow-xs dark:border-white/[0.12] dark:bg-white/[0.08]",
+  line: "inset-x-0 -bottom-px h-0.5 rounded-full bg-foreground",
+};
+
+/** Shared GPU-promoted sliding active indicator for tabs, segmented controls, and nav sidebars. */
+export function ActivePill({
+  layoutId,
+  variant = "nav",
+  transition = APPLE_SPRING,
+  className,
+}: {
+  layoutId: string;
+  variant?: ActivePillVariant;
+  transition?: typeof APPLE_SPRING | typeof TAB_SPRING;
+  className?: string;
+}) {
+  return (
+    <motion.span
+      layoutId={layoutId}
+      aria-hidden="true"
+      transition={transition}
+      style={{ willChange: "transform" }}
+      className={cn("pointer-events-none absolute", ACTIVE_PILL_STYLES[variant], className)}
+    />
+  );
+}
 
 const TabsContext = createContext<{ value: string | undefined; groupId: string }>({
   value: undefined,
@@ -95,22 +127,7 @@ export function TabsTrigger({ className, children, ...props }: React.ComponentPr
       )}
       {...props}
     >
-      {active && (
-        <motion.span
-          layoutId={`tabs-${groupId}-indicator`}
-          aria-hidden="true"
-          transition={APPLE_SPRING}
-          style={{ willChange: "transform" }}
-          className={cn(
-            "pointer-events-none absolute",
-            variant === "segment"
-              ? "inset-0 rounded-md border border-border-strong/60 bg-card shadow-xs dark:border-white/[0.12] dark:bg-white/[0.09]"
-              : variant === "pill"
-                ? "inset-0 rounded-lg border border-foreground/10 bg-foreground/[0.08] dark:border-white/[0.1] dark:bg-white/[0.09]"
-                : "inset-x-0 -bottom-px h-0.5 rounded-full bg-foreground",
-          )}
-        />
-      )}
+      {active && <ActivePill layoutId={`tabs-${groupId}-indicator`} variant={variant} />}
       <span className="relative z-10 inline-flex items-center gap-1.5">{children}</span>
     </TabsPrimitive.Trigger>
   );
