@@ -4,6 +4,7 @@ import {
   analyzeMeshPrintability,
   arrange,
   arrangeAcrossPlates,
+  arrangeSmart,
   partsOnPlate,
   bestBaseNormal,
   checkFit,
@@ -256,5 +257,51 @@ describe("overhang-aware auto orient and max copy packing", () => {
     const fp90 = { minX: -27.5, maxX: 27.5, minY: -57.5, maxY: 57.5, lift: 0, height: 10 };
     const mixed = packMaxCopies(fp0, fp90, [], [250, 180], 4);
     expect(1 + mixed.copies.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("packs multiple large parts side-by-side and stages overflow outside the bed without overlap", () => {
+    const bed: [number, number] = [260, 260];
+    const mk = (id: number, w: number, d: number) => ({
+      id,
+      placement: { x: 130, y: 130, rotation: [0, 0, 0] as [number, number, number], scale: 1 },
+      footprint: { minX: -w / 2, maxX: w / 2, minY: -d / 2, maxY: d / 2, lift: 0, height: 10 },
+    });
+
+    type TestFp = { minX: number; maxX: number; minY: number; maxY: number; lift: number; height: number };
+    const overlaps = (a: { placement: Placement; footprint: TestFp }, b: { placement: Placement; footprint: TestFp }) => {
+      const aMinX = a.placement.x + a.footprint.minX;
+      const aMaxX = a.placement.x + a.footprint.maxX;
+      const aMinY = a.placement.y + a.footprint.minY;
+      const aMaxY = a.placement.y + a.footprint.maxY;
+      const bMinX = b.placement.x + b.footprint.minX;
+      const bMaxX = b.placement.x + b.footprint.maxX;
+      const bMinY = b.placement.y + b.footprint.minY;
+      const bMaxY = b.placement.y + b.footprint.maxY;
+      return aMinX < bMaxX - 1e-4 && aMaxX > bMinX + 1e-4 && aMinY < bMaxY - 1e-4 && aMaxY > bMinY + 1e-4;
+    };
+
+    // 1) Two large parts (150x150 + 100x100) fit cleanly side-by-side inside a 260x260 bed.
+    const two = arrangeSmart([mk(1, 150, 150), mk(2, 100, 100)], bed, 5);
+    expect(two).toHaveLength(2);
+    expect(overlaps(two[0]!, two[1]!)).toBe(false);
+    for (const p of two) {
+      expect(checkFit(p.placement, p.footprint, bed, 260)).toBeNull();
+    }
+
+    // 2) Five 140x140 parts: 1 fits inside the bed, 4 stage neatly outside the right edge with zero overlap.
+    const five = arrangeSmart([mk(1, 140, 140), mk(2, 140, 140), mk(3, 140, 140), mk(4, 140, 140), mk(5, 140, 140)], bed, 5);
+    expect(five).toHaveLength(5);
+    for (let i = 0; i < five.length; i++) {
+      for (let j = i + 1; j < five.length; j++) {
+        expect(overlaps(five[i]!, five[j]!)).toBe(false);
+      }
+    }
+    const inside = five.filter((p) => checkFit(p.placement, p.footprint, bed, 260) === null);
+    const outside = five.filter((p) => checkFit(p.placement, p.footprint, bed, 260) !== null);
+    expect(inside).toHaveLength(1);
+    expect(outside).toHaveLength(4);
+    for (const p of outside) {
+      expect(p.placement.x + p.footprint.minX).toBeGreaterThanOrEqual(bed[0]);
+    }
   });
 });

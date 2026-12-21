@@ -203,8 +203,35 @@ export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: [number, numbe
   return null;
 }
 
+/**
+ * Stages an object cleanly outside the right edge of the bed without overlapping
+ * the bed, any in-bed object, or any other staged overflow object.
+ */
+export function findOutsideSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 6): { x: number; y: number } {
+  const startX = bed[0] + 16;
+  const w = Math.max(1, fp.maxX - fp.minX);
+  const stepX = w + gap;
+  for (let col = 0; col < 50; col++) {
+    const x = startX + col * stepX - fp.minX;
+    for (let y = -fp.minY; y + fp.maxY <= Math.max(bed[1], fp.maxY - fp.minY); y += 4) {
+      if (!boxOverlaps(x, y, fp, taken, gap)) return { x, y };
+    }
+    // Check right after any blocking box's maxY in this column.
+    let bestY: number | null = null;
+    for (const b of taken) {
+      const y = b.maxY + gap - fp.minY;
+      if (y < -fp.minY - 1e-4) continue;
+      if (boxOverlaps(x, y, fp, taken, gap)) continue;
+      if (bestY === null || y < bestY) bestY = y;
+    }
+    if (bestY !== null) return { x, y: bestY };
+  }
+  const maxTakenX = taken.reduce((m, b) => Math.max(m, b.maxX), startX);
+  return { x: maxTakenX + gap - fp.minX, y: -fp.minY };
+}
+
 export function findFreeSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 5): { x: number; y: number } {
-  return tryFindFreeSpot(fp, taken, bed, gap) ?? { x: bed[0] / 2, y: bed[1] / 2 };
+  return tryFindFreeSpot(fp, taken, bed, gap) ?? findOutsideSpot(fp, taken, bed, gap);
 }
 
 /** Uniform scale factor to fit an object inside `bed` × `maxHeight` with `marginMm` clearance. */
@@ -663,8 +690,10 @@ export function arrange<T extends { id: number; placement: Placement; footprint:
 }
 
 /**
- * Smart arrange allowing 0° or 90° Z-rotation per part (keeping print orientation
- * and supports untouched) and centering the arranged group cleanly on the bed.
+ * Smart arrange using corner-first bottom-left edge-candidate packing with
+ * optional 0°/90° Z-rotation per part (keeping print orientation and supports
+ * untouched). Centers the packed in-bed group cleanly, and stages any parts
+ * that cannot fit cleanly outside the right edge of the bed with zero overlap.
  */
 export function arrangeSmart<T extends { id: number; placement: Placement; footprint: Footprint; footprint90?: Footprint }>(
   objects: T[],
@@ -672,73 +701,127 @@ export function arrangeSmart<T extends { id: number; placement: Placement; footp
   gap = 5,
 ): { id: number; placement: Placement; footprint: Footprint }[] {
   if (objects.length === 0) return [];
-  const margin = 2;
-  const area = (o: T) => (o.footprint.maxX - o.footprint.minX) * (o.footprint.maxY - o.footprint.minY);
-  const sorted = [...objects].sort((a, b) => area(b) - area(a));
-  const taken: Box[] = [];
-  const placed: { id: number; placement: Placement; footprint: Footprint }[] = [];
+  const defaultMargin = 2;
+  const dims = (o: T) => {
+    const w = o.footprint.maxX - o.footprint.minX;
+    const d = o.footprint.maxY - o.footprint.minY;
+    return { area: w * d, side: Math.max(w, d) };
+  };
+  const sorted = [...objects].sort((a, b) => {
+    const da = dims(a);
+    const db = dims(b);
+    return db.area - da.area || db.side - da.side;
+  });
+
+  const inBedTaken: Box[] = [];
+  const overflowTaken: Box[] = [];
+  const inBedPlaced: { id: number; placement: Placement; footprint: Footprint }[] = [];
+  const overflowPlaced: { id: number; placement: Placement; footprint: Footprint }[] = [];
+  let groupMaxX = 0;
+  let groupMaxY = 0;
+
+  const findBestCorner = (
+    fp0: Footprint,
+    fp90: Footprint,
+    margin: number,
+  ): { x: number; y: number; fp: Footprint; deltaRz: 0 | 90 } | null => {
+    const variants: { fp: Footprint; deltaRz: 0 | 90 }[] =
+      fp90 !== fp0
+        ? [
+            { fp: fp0, deltaRz: 0 },
+            { fp: fp90, deltaRz: 90 },
+          ]
+        : [{ fp: fp0, deltaRz: 0 }];
+
+    let best: { x: number; y: number; fp: Footprint; deltaRz: 0 | 90; score: number } | null = null;
+    for (const v of variants) {
+      const fp = v.fp;
+      const xs = new Set<number>([margin - fp.minX]);
+      const ys = new Set<number>([margin - fp.minY]);
+      for (const b of inBedTaken) {
+        xs.add(b.maxX + gap - fp.minX);
+        xs.add(b.minX - fp.minX);
+        ys.add(b.maxY + gap - fp.minY);
+        ys.add(b.minY - fp.minY);
+      }
+      for (const x of xs) {
+        if (x + fp.minX < margin - 1e-4 || x + fp.maxX > bed[0] - margin + 1e-4) continue;
+        for (const y of ys) {
+          if (y + fp.minY < margin - 1e-4 || y + fp.maxY > bed[1] - margin + 1e-4) continue;
+          if (boxOverlaps(x, y, fp, inBedTaken, gap)) continue;
+          const newMaxX = Math.max(groupMaxX, x + fp.maxX);
+          const newMaxY = Math.max(groupMaxY, y + fp.maxY);
+          const score = Math.max(newMaxX, newMaxY) * 100 + newMaxY * 10 + newMaxX;
+          if (!best || score < best.score) {
+            best = { x, y, fp, deltaRz: v.deltaRz, score };
+          }
+        }
+      }
+    }
+    return best ? { x: best.x, y: best.y, fp: best.fp, deltaRz: best.deltaRz } : null;
+  };
 
   for (const o of sorted) {
     const fp0 = o.footprint;
     const fp90 = o.footprint90 ?? fp0;
-    const spot0 = tryFindFreeSpot(fp0, taken, bed, gap);
-    const spot90 = fp90 !== fp0 ? tryFindFreeSpot(fp90, taken, bed, gap) : null;
-
-    let chosenSpot = spot0;
-    let chosenFp = fp0;
-    let deltaRz: 0 | 90 = 0;
-
-    if (!spot0 && spot90) {
-      chosenSpot = spot90;
-      chosenFp = fp90;
-      deltaRz = 90;
-    } else if (spot0 && spot90) {
-      // Pick whichever keeps the part closer to the bed center.
-      const cx = bed[0] / 2;
-      const cy = bed[1] / 2;
-      const d0 = Math.hypot(spot0.x - cx, spot0.y - cy);
-      const d90 = Math.hypot(spot90.x - cx, spot90.y - cy);
-      if (d90 + 1 < d0) {
-        chosenSpot = spot90;
-        chosenFp = fp90;
-        deltaRz = 90;
-      }
-    }
-
-    const spot = chosenSpot ?? { x: bed[0] / 2, y: bed[1] / 2 };
-    taken.push({
-      minX: spot.x + chosenFp.minX,
-      maxX: spot.x + chosenFp.maxX,
-      minY: spot.y + chosenFp.minY,
-      maxY: spot.y + chosenFp.maxY,
-    });
+    const chosen = findBestCorner(fp0, fp90, defaultMargin) ?? findBestCorner(fp0, fp90, 0);
     const [rx, ry, rz] = o.placement.rotation;
-    placed.push({
-      id: o.id,
-      footprint: chosenFp,
-      placement: { ...o.placement, x: spot.x, y: spot.y, rotation: [rx, ry, rz + deltaRz] },
-    });
-  }
 
-  // Center the full bounding group on the bed if it fits comfortably.
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const p of placed) {
-    if (p.placement.x + p.footprint.minX < minX) minX = p.placement.x + p.footprint.minX;
-    if (p.placement.x + p.footprint.maxX > maxX) maxX = p.placement.x + p.footprint.maxX;
-    if (p.placement.y + p.footprint.minY < minY) minY = p.placement.y + p.footprint.minY;
-    if (p.placement.y + p.footprint.maxY > maxY) maxY = p.placement.y + p.footprint.maxY;
-  }
-  const dx = bed[0] / 2 - (minX + maxX) / 2;
-  const dy = bed[1] / 2 - (minY + maxY) / 2;
-  if (minX + dx >= margin && maxX + dx <= bed[0] - margin && minY + dy >= margin && maxY + dy <= bed[1] - margin) {
-    for (const p of placed) {
-      p.placement = { ...p.placement, x: p.placement.x + dx, y: p.placement.y + dy };
+    if (chosen) {
+      inBedTaken.push({
+        minX: chosen.x + chosen.fp.minX,
+        maxX: chosen.x + chosen.fp.maxX,
+        minY: chosen.y + chosen.fp.minY,
+        maxY: chosen.y + chosen.fp.maxY,
+      });
+      groupMaxX = Math.max(groupMaxX, chosen.x + chosen.fp.maxX);
+      groupMaxY = Math.max(groupMaxY, chosen.y + chosen.fp.maxY);
+      inBedPlaced.push({
+        id: o.id,
+        footprint: chosen.fp,
+        placement: { ...o.placement, x: chosen.x, y: chosen.y, rotation: [rx, ry, rz + chosen.deltaRz] },
+      });
+    } else {
+      const spot = findOutsideSpot(fp0, overflowTaken, bed, gap);
+      overflowTaken.push({
+        minX: spot.x + fp0.minX,
+        maxX: spot.x + fp0.maxX,
+        minY: spot.y + fp0.minY,
+        maxY: spot.y + fp0.maxY,
+      });
+      overflowPlaced.push({
+        id: o.id,
+        footprint: fp0,
+        placement: { ...o.placement, x: spot.x, y: spot.y },
+      });
     }
   }
-  return placed;
+
+  // Center ONLY the in-bed packed group on the bed (keeping it inside margins).
+  if (inBedPlaced.length > 0) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of inBedPlaced) {
+      minX = Math.min(minX, p.placement.x + p.footprint.minX);
+      maxX = Math.max(maxX, p.placement.x + p.footprint.maxX);
+      minY = Math.min(minY, p.placement.y + p.footprint.minY);
+      maxY = Math.max(maxY, p.placement.y + p.footprint.maxY);
+    }
+    const rawDx = bed[0] / 2 - (minX + maxX) / 2;
+    const rawDy = bed[1] / 2 - (minY + maxY) / 2;
+    const dx = Math.min(bed[0] - maxX, Math.max(-minX, rawDx));
+    const dy = Math.min(bed[1] - maxY, Math.max(-minY, rawDy));
+    const fitsMargin = minX + rawDx >= defaultMargin && maxX + rawDx <= bed[0] - defaultMargin && minY + rawDy >= defaultMargin && maxY + rawDy <= bed[1] - defaultMargin;
+    const finalDx = fitsMargin ? rawDx : dx;
+    const finalDy = fitsMargin ? rawDy : dy;
+    for (const p of inBedPlaced) {
+      p.placement = { ...p.placement, x: p.placement.x + finalDx, y: p.placement.y + finalDy };
+    }
+  }
+
+  return [...inBedPlaced, ...overflowPlaced];
 }
 
 /** Model-to-bed matrix of a volume attached to a part: it sits at the part's center plus its offset. */
