@@ -1,5 +1,5 @@
 import { Calculator, Compass, Info, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
-import { motion } from "motion/react";
+import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -11,7 +11,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n/pt-BR";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
-import { tabPanelTransition } from "@/lib/motion";
+import { APPLE_SPRING, tabPanelTransition } from "@/lib/motion";
 import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme, type ThemePreference } from "@/lib/theme";
@@ -49,23 +49,38 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
         >
           <nav className="flex flex-col gap-4 border-r border-border bg-sidebar/60 p-3 pt-4">
             <DialogTitle className="px-2 text-base">{t.appSettings.title}</DialogTitle>
-            <TabsPrimitive.List aria-label={t.appSettings.title} className="flex flex-col gap-4">
-              {NAV.map(({ group, items }) => (
-                <div key={group} className="flex flex-col gap-0.5">
-                  <span className="px-2 pb-1 text-xs text-muted-foreground">{group}</span>
-                  {items.map(({ id, Icon }) => (
-                    <TabsPrimitive.Trigger
-                      key={id}
-                      value={id}
-                      className="flex h-8 items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground outline-none transition-colors duration-100 hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:bg-accent data-[state=active]:text-foreground"
-                    >
-                      <Icon className="size-4" />
-                      {t.appSettings.sections[id]}
-                    </TabsPrimitive.Trigger>
-                  ))}
-                </div>
-              ))}
-            </TabsPrimitive.List>
+            <LayoutGroup id="settings-nav">
+              <TabsPrimitive.List aria-label={t.appSettings.title} className="flex flex-col gap-4">
+                {NAV.map(({ group, items }) => (
+                  <div key={group} className="flex flex-col gap-0.5">
+                    <span className="px-2 pb-1 text-xs text-muted-foreground">{group}</span>
+                    {items.map(({ id, Icon }) => {
+                      const active = (section ?? "appearance") === id;
+                      return (
+                        <TabsPrimitive.Trigger
+                          key={id}
+                          value={id}
+                          className="relative flex h-8 items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:text-foreground"
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="settings-nav-pill"
+                              aria-hidden="true"
+                              transition={APPLE_SPRING}
+                              className="pointer-events-none absolute inset-0 rounded-lg border border-foreground/10 bg-accent dark:border-white/[0.1] dark:bg-white/[0.08]"
+                            />
+                          )}
+                          <span className="relative z-10 flex items-center gap-2">
+                            <Icon className="size-4" />
+                            {t.appSettings.sections[id]}
+                          </span>
+                        </TabsPrimitive.Trigger>
+                      );
+                    })}
+                  </div>
+                ))}
+              </TabsPrimitive.List>
+            </LayoutGroup>
           </nav>
           <ScrollArea className="h-full">
             <div className="px-7 pt-5 pb-8">
