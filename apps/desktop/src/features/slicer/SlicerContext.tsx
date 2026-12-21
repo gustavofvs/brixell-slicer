@@ -1857,6 +1857,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     ],
   );
 
+  const dismissOpenErrors = useCallback(() => setOpenErrors([]), []);
+
   const value = useMemo<ContextValue>(
     () => ({
       state,
@@ -1871,9 +1873,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       loadingModel,
       setupError,
       openErrors,
-      dismissOpenErrors: () => setOpenErrors([]),
+      dismissOpenErrors,
     }),
-    [state, actions, unsaved, projectPath, projectTabs, activeTabId, printers, recent, loadingModel, setupError, openErrors],
+    [state, actions, unsaved, projectPath, projectTabs, activeTabId, printers, recent, loadingModel, setupError, openErrors, dismissOpenErrors],
   );
 
   return <SlicerContext value={value}>{children}</SlicerContext>;
