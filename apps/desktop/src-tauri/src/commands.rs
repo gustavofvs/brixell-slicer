@@ -27,6 +27,8 @@ pub struct AppState {
     pub slice_cache: Arc<Mutex<Vec<(u64, SliceOutput)>>>,
     /// Packed binary toolpaths of the last viewed G-code, avoiding disk re-read and re-parse.
     pub toolpaths_cache: Arc<Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>>,
+    /// Persistent Brixell engine holding the 4-stage incremental slicing cache.
+    pub brixell_engine: BrixellEngine,
 }
 
 /// How many slices the cache keeps.
@@ -109,6 +111,7 @@ impl AppState {
             gcode_lines: Mutex::new(None),
             slice_cache: Arc::new(Mutex::new(Vec::new())),
             toolpaths_cache: Arc::new(Mutex::new(None)),
+            brixell_engine: BrixellEngine::new(),
         }
     }
 }
@@ -546,10 +549,13 @@ fn work_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
 /// The Brixell engine is the default (decided 2026-12-18). `BRIXELL_ENGINE=orca`
 /// forces OrcaSlicer or Anycubic Slicer Next. When Brixell refuses a job it
 /// cannot do yet, the slice falls back to Orca if one is installed.
-fn pick_engine(slicer_path: Option<&str>) -> Result<Box<dyn SlicerEngine>, AppError> {
+fn pick_engine(
+    brixell: &BrixellEngine,
+    slicer_path: Option<&str>,
+) -> Result<Box<dyn SlicerEngine>, AppError> {
     let forced = std::env::var("BRIXELL_ENGINE").unwrap_or_default();
     if forced != "orca" {
-        return Ok(Box::new(BrixellEngine::new()));
+        return Ok(Box::new(brixell.clone()));
     }
     orca_engine(slicer_path).ok_or_else(|| {
         AppError::new(
@@ -572,7 +578,7 @@ pub async fn slice(
     state: State<'_, AppState>,
     args: SliceArgs,
 ) -> Result<SliceResult, AppError> {
-    let engine = pick_engine(args.slicer_path.as_deref())?;
+    let engine = pick_engine(&state.brixell_engine, args.slicer_path.as_deref())?;
     let engine_id = engine.info().id;
     let work = work_dir(&app)?;
     let ws = Arc::clone(&state.workspace);
