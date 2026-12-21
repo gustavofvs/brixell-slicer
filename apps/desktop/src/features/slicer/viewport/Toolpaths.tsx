@@ -22,6 +22,7 @@ interface Props {
 
 const LOD_THRESHOLD = 350_000;
 const LOD_TARGET = 220_000;
+const MAX_PALETTE = 16;
 
 /** Unit diamond prism: 4 outward-wound shaded sides (no hidden end caps). x = 0/1 along the move, y = across, z = up. */
 function prismGeometry(): InstancedBufferGeometry {
@@ -60,95 +61,107 @@ function prismGeometry(): InstancedBufferGeometry {
 
 /**
  * Each move drawn as a shaded bead of plastic with its real width and layer
- * height, as Orca's preview draws it: one instance per move, the shape built
- * in the vertex shader, so a million moves stay a few dozen MB.
+ * height, as Orca's preview draws it: one instance per move, geometry built
+ * once per slice and uploaded to the GPU. Visibility toggles and feature/slot
+ * palette switches update only shader uniforms (<1 ms, zero buffer rebuilds).
  */
-const beadMaterial = new ShaderMaterial({
-  side: FrontSide,
-  vertexShader: /* glsl */ `
-    attribute vec3 aFace;
-    attribute vec3 aStart;
-    attribute vec2 aEnd;
-    attribute vec2 aSize;
-    attribute vec3 aColor;
-    varying vec3 vColor;
-    varying vec3 vNormal;
-    void main() {
-      vec2 d2 = aEnd - aStart.xy;
-      float len = length(d2);
-      vec2 dir = len > 1e-5 ? d2 / len : vec2(1.0, 0.0);
-      vec3 D = vec3(dir, 0.0);
-      vec3 P = vec3(-dir.y, dir.x, 0.0);
-      vec3 U = vec3(0.0, 0.0, 1.0);
-      float hw = aSize.x * 0.5;
-      float hh = aSize.y * 0.5;
-      // Ends reach half a width past the point, so corners close like real plastic.
-      vec3 p = aStart + D * (position.x * len + (position.x * 2.0 - 1.0) * hw) + P * (position.y * hw) + U * (position.z * hh);
-      vNormal = normalize(normalMatrix * normalize(P * aFace.x * hh + U * aFace.y * hw + D * aFace.z));
-      vColor = aColor;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    varying vec3 vColor;
-    varying vec3 vNormal;
-    const vec3 L = vec3(-0.3495, 0.5493, 0.7590);
-    const vec3 H = vec3(-0.1864, 0.2929, 0.9378);
-    void main() {
-      vec3 n = normalize(vNormal);
-      float diff = max(dot(n, L), 0.0);
-      float ndh = max(dot(n, H), 0.0);
-      float s2 = ndh * ndh;
-      float s4 = s2 * s2;
-      float s8 = s4 * s4;
-      float spec = s8 * s8;
-      gl_FragColor = vec4(vColor * (0.42 + 0.68 * diff) + vec3(0.1) * spec, 1.0);
-    }
-  `,
-});
+function createBeadMaterial(): ShaderMaterial {
+  const featureColors = Array.from({ length: MAX_PALETTE }, (_, i) => {
+    const f = FEATURES[i] ?? FEATURES[15]!;
+    return new Color(FEATURE_COLORS[f]).convertLinearToSRGB();
+  });
+  const slotColors = Array.from({ length: MAX_PALETTE }, () => featureColors[15]!.clone());
+  return new ShaderMaterial({
+    side: FrontSide,
+    uniforms: {
+      uFeatureVis: { value: new Float32Array(MAX_PALETTE).fill(1) },
+      uToolVis: { value: new Float32Array(MAX_PALETTE).fill(1) },
+      uFeatureColors: { value: featureColors },
+      uSlotColors: { value: slotColors },
+      uColorMode: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uFeatureVis[16];
+      uniform float uToolVis[16];
+      uniform vec3 uFeatureColors[16];
+      uniform vec3 uSlotColors[16];
+      uniform int uColorMode;
+      attribute vec3 aFace;
+      attribute vec3 aStart;
+      attribute vec2 aEnd;
+      attribute vec2 aSize;
+      attribute vec2 aMeta;
+      attribute vec3 aColor;
+      varying vec3 vColor;
+      varying vec3 vNormal;
+      void main() {
+        int fi = int(clamp(aMeta.x + 0.5, 0.0, 15.0));
+        int ti = int(clamp(aMeta.y + 0.5, 0.0, 15.0));
+        if (uFeatureVis[fi] < 0.5 || uToolVis[ti] < 0.5) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          return;
+        }
+        vec2 d2 = aEnd - aStart.xy;
+        float len = length(d2);
+        vec2 dir = len > 1e-5 ? d2 / len : vec2(1.0, 0.0);
+        vec3 D = vec3(dir, 0.0);
+        vec3 P = vec3(-dir.y, dir.x, 0.0);
+        vec3 U = vec3(0.0, 0.0, 1.0);
+        float hw = aSize.x * 0.5;
+        float hh = aSize.y * 0.5;
+        // Ends reach half a width past the point, so corners close like real plastic.
+        vec3 p = aStart + D * (position.x * len + (position.x * 2.0 - 1.0) * hw) + P * (position.y * hw) + U * (position.z * hh);
+        vNormal = normalize(normalMatrix * normalize(P * aFace.x * hh + U * aFace.y * hw + D * aFace.z));
+        vColor = uColorMode == 0 ? uFeatureColors[fi] : (uColorMode == 1 ? uSlotColors[ti] : aColor);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+      varying vec3 vNormal;
+      const vec3 L = vec3(-0.3495, 0.5493, 0.7590);
+      const vec3 H = vec3(-0.1864, 0.2929, 0.9378);
+      void main() {
+        vec3 n = normalize(vNormal);
+        float diff = max(dot(n, L), 0.0);
+        float ndh = max(dot(n, H), 0.0);
+        float s2 = ndh * ndh;
+        float s4 = s2 * s2;
+        float s8 = s4 * s4;
+        float spec = s8 * s8;
+        gl_FragColor = vec4(vColor * (0.42 + 0.68 * diff) + vec3(0.1) * spec, 1.0);
+      }
+    `,
+  });
+}
 
 const TRAVEL = FEATURES.indexOf("travel");
+const tmpColor = new Color();
 
-/** All layers in one instanced buffer; the slider only changes how many are drawn. */
+/** All layers in one immutable instanced buffer; slider changes instanceCount, toggles change uniforms. */
 export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, nozzleColor, interacting = false }: Props) {
-  const { geometry, ends, lodGeometry, lodEnds, lodStride } = useMemo(() => {
-    const hasHidden = hidden.size > 0;
-    let visible = 0;
-    for (const layer of layers) {
-      const len = layer.features.length;
-      if (!hasHidden) {
-        visible += len;
-        continue;
-      }
-      for (let i = 0; i < len; i++) {
-        if (!hidden.has(`f${layer.features[i]}`) && !hidden.has(`t${layer.tools[i]}`)) visible++;
-      }
-    }
+  const material = useMemo(() => createBeadMaterial(), []);
+  useEffect(() => () => material.dispose(), [material]);
 
-    const start = new Float32Array(visible * 3);
-    const end = new Float32Array(visible * 2);
-    const size = new Float32Array(visible * 2);
-    const colors = new Float32Array(visible * 3);
+  const { geometry, ends, lodGeometry, lodEnds, lodMap, lodStride } = useMemo(() => {
+    let total = 0;
+    for (const layer of layers) total += layer.features.length;
+
+    const start = new Float32Array(total * 3);
+    const end = new Float32Array(total * 2);
+    const size = new Float32Array(total * 2);
+    const meta = new Float32Array(total * 2);
+    const colors = new Float32Array(total * 3);
     const ends: number[] = [];
-
-    // The shader writes colors as they are, so they go in display (sRGB) values.
-    const display = (c: Color) => c.clone().convertLinearToSRGB();
-    const featureRgb = FEATURES.map((f) => display(new Color(FEATURE_COLORS[f])));
-    const slotRgb = slotColors.map((c) => display(new Color(c)));
-    const fallbackRgb = featureRgb[15]!;
-    const ramp = isGradient(colorBy) ? colorBy : null;
-    const [lo, hi] = ramp ? valueRange(ramp, layers) : [0, 0];
-    const tmp = new Color();
 
     let s = 0;
     let prevZ = 0;
     for (const layer of layers) {
-      const time = ramp === "layerTime" ? layerSeconds(layer) : 0;
       const layerH = Math.max(0.05, layer.z - prevZ);
       const len = layer.features.length;
       for (let i = 0; i < len; i++) {
         const f = layer.features[i]!;
-        if (hasHidden && (hidden.has(`f${f}`) || hidden.has(`t${layer.tools[i]}`))) continue;
+        const t = layer.tools[i] ?? 0;
         const travel = f === TRAVEL;
         const h = travel ? 0.12 : layer.heights[i] || layerH;
         const w = travel ? 0.12 : layer.widths[i] || 0.42;
@@ -162,16 +175,8 @@ export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, no
         end[s2 + 1] = layer.segments[seg4 + 3]!;
         size[s2] = w;
         size[s2 + 1] = h;
-        let c: Color;
-        if (ramp) {
-          const [r, g, b] = rampColor(valueOf(ramp, layer, i, time), lo, hi);
-          c = tmp.setRGB(r, g, b).convertLinearToSRGB();
-        } else {
-          c = colorBy === "feature" ? (featureRgb[f] ?? fallbackRgb) : (slotRgb[layer.tools[i]!] ?? slotRgb[0] ?? fallbackRgb);
-        }
-        colors[s3] = c.r;
-        colors[s3 + 1] = c.g;
-        colors[s3 + 2] = c.b;
+        meta[s2] = f;
+        meta[s2 + 1] = t;
         s++;
       }
       prevZ = layer.z;
@@ -182,41 +187,39 @@ export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, no
     g.setAttribute("aStart", new InstancedBufferAttribute(start, 3));
     g.setAttribute("aEnd", new InstancedBufferAttribute(end, 2));
     g.setAttribute("aSize", new InstancedBufferAttribute(size, 2));
+    g.setAttribute("aMeta", new InstancedBufferAttribute(meta, 2));
     g.setAttribute("aColor", new InstancedBufferAttribute(colors, 3));
-    g.instanceCount = visible;
+    g.instanceCount = total;
 
     let lod: InstancedBufferGeometry | null = null;
     let lEnds: number[] | null = null;
+    let lMap: Uint32Array | null = null;
     let stride = 1;
-    if (visible > LOD_THRESHOLD) {
-      stride = Math.min(3, Math.max(2, Math.ceil(visible / LOD_TARGET)));
+    if (total > LOD_THRESHOLD) {
+      stride = Math.min(3, Math.max(2, Math.ceil(total / LOD_TARGET)));
       let lodCount = 0;
       for (const layer of layers) {
         const len = layer.features.length;
-        let keptInLayer = 0;
         for (let i = 0; i < len; i++) {
-          const f = layer.features[i]!;
-          if (hasHidden && (hidden.has(`f${f}`) || hidden.has(`t${layer.tools[i]}`))) continue;
           // Always preserve outer walls (f === 0) so the silhouette never vanishes while orbiting.
-          if (f === 0 || keptInLayer % stride === 0) lodCount++;
-          keptInLayer++;
+          if (layer.features[i] === 0 || i % stride === 0) lodCount++;
         }
       }
       const lStart = new Float32Array(lodCount * 3);
       const lEnd = new Float32Array(lodCount * 2);
       const lSize = new Float32Array(lodCount * 2);
+      const lMeta = new Float32Array(lodCount * 2);
       const lColors = new Float32Array(lodCount * 3);
+      lMap = new Uint32Array(lodCount);
       lEnds = [];
       let ls = 0;
       let base = 0;
       for (const layer of layers) {
         const len = layer.features.length;
-        let keptInLayer = 0;
         for (let i = 0; i < len; i++) {
           const f = layer.features[i]!;
-          if (hasHidden && (hidden.has(`f${f}`) || hidden.has(`t${layer.tools[i]}`))) continue;
-          const k = base + keptInLayer;
-          if (f === 0 || keptInLayer % stride === 0) {
+          if (f === 0 || i % stride === 0) {
+            const k = base + i;
             const k2 = k * 2;
             const k3 = k * 3;
             const ls2 = ls * 2;
@@ -228,63 +231,109 @@ export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, no
             lEnd[ls2 + 1] = end[k2 + 1]!;
             lSize[ls2] = f === 0 ? size[k2]! : size[k2]! * 1.15;
             lSize[ls2 + 1] = size[k2 + 1]!;
-            lColors[ls3] = colors[k3]!;
-            lColors[ls3 + 1] = colors[k3 + 1]!;
-            lColors[ls3 + 2] = colors[k3 + 2]!;
+            lMeta[ls2] = meta[k2]!;
+            lMeta[ls2 + 1] = meta[k2 + 1]!;
+            lMap[ls] = k;
             ls++;
           }
-          keptInLayer++;
         }
-        base += keptInLayer;
+        base += len;
         lEnds.push(ls);
       }
       lod = prismGeometry();
       lod.setAttribute("aStart", new InstancedBufferAttribute(lStart, 3));
       lod.setAttribute("aEnd", new InstancedBufferAttribute(lEnd, 2));
       lod.setAttribute("aSize", new InstancedBufferAttribute(lSize, 2));
+      lod.setAttribute("aMeta", new InstancedBufferAttribute(lMeta, 2));
       lod.setAttribute("aColor", new InstancedBufferAttribute(lColors, 3));
       lod.instanceCount = ls;
     }
 
-    return { geometry: g, ends, lodGeometry: lod, lodEnds: lEnds, lodStride: stride };
-  }, [layers, colorBy, hidden, slotColors]);
+    return { geometry: g, ends, lodGeometry: lod, lodEnds: lEnds, lodMap: lMap, lodStride: stride };
+  }, [layers]);
 
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => lodGeometry?.dispose(), [lodGeometry]);
 
   const meshRef = useRef<Mesh>(null);
   const invalidate = useThree((s) => s.invalidate);
+
+  // Fast path: visibility toggles and feature/filament palette switches touch only GPU uniforms.
+  useLayoutEffect(() => {
+    const fVis = material.uniforms.uFeatureVis!.value as Float32Array;
+    const tVis = material.uniforms.uToolVis!.value as Float32Array;
+    for (let i = 0; i < MAX_PALETTE; i++) {
+      fVis[i] = hidden.has(`f${i}`) ? 0 : 1;
+      tVis[i] = hidden.has(`t${i}`) ? 0 : 1;
+    }
+    const uSlots = material.uniforms.uSlotColors!.value as Color[];
+    const fallback = (material.uniforms.uFeatureColors!.value as Color[])[15]!;
+    for (let i = 0; i < MAX_PALETTE; i++) {
+      const hex = slotColors[i] ?? slotColors[0];
+      if (hex) {
+        uSlots[i]!.set(hex).convertLinearToSRGB();
+      } else {
+        uSlots[i]!.copy(fallback);
+      }
+    }
+    material.uniforms.uColorMode!.value = colorBy === "feature" ? 0 : colorBy === "filament" ? 1 : 2;
+    invalidate();
+  }, [hidden, colorBy, slotColors, material, invalidate]);
+
+  // Gradient path: updates only the existing aColor buffer in-place without rebuilding geometry.
+  useLayoutEffect(() => {
+    if (!isGradient(colorBy)) return;
+    const colorAttr = geometry.getAttribute("aColor") as InstancedBufferAttribute;
+    const colors = colorAttr.array as Float32Array;
+    const [lo, hi] = valueRange(colorBy, layers);
+    let s = 0;
+    for (const layer of layers) {
+      const time = colorBy === "layerTime" ? layerSeconds(layer) : 0;
+      const len = layer.features.length;
+      for (let i = 0; i < len; i++) {
+        const [r, g, b] = rampColor(valueOf(colorBy, layer, i, time), lo, hi);
+        tmpColor.setRGB(r, g, b).convertLinearToSRGB();
+        const s3 = s * 3;
+        colors[s3] = tmpColor.r;
+        colors[s3 + 1] = tmpColor.g;
+        colors[s3 + 2] = tmpColor.b;
+        s++;
+      }
+    }
+    colorAttr.needsUpdate = true;
+
+    if (lodGeometry && lodMap) {
+      const lodAttr = lodGeometry.getAttribute("aColor") as InstancedBufferAttribute;
+      const lColors = lodAttr.array as Float32Array;
+      for (let ls = 0; ls < lodMap.length; ls++) {
+        const k3 = lodMap[ls]! * 3;
+        const ls3 = ls * 3;
+        lColors[ls3] = colors[k3]!;
+        lColors[ls3 + 1] = colors[k3 + 1]!;
+        lColors[ls3 + 2] = colors[k3 + 2]!;
+      }
+      lodAttr.needsUpdate = true;
+    }
+    invalidate();
+  }, [layers, colorBy, geometry, lodGeometry, lodMap, invalidate]);
+
   const top = Math.min(upTo, ends.length - 1);
   const layer = layers[top];
   const rawInLayer = layer ? layer.features.length : 0;
   const shownRaw = moves === null ? rawInLayer : Math.min(Math.max(moves, 0) + 1, rawInLayer);
 
   const visStart = top > 0 ? (ends[top - 1] ?? 0) : 0;
-  const visEnd = top >= 0 ? (ends[top] ?? 0) : 0;
-  const visInLayer =
-    moves === null
-      ? visEnd - visStart
-      : layer
-        ? (() => {
-            if (hidden.size === 0) return shownRaw;
-            let count = 0;
-            for (let i = 0; i < shownRaw; i++) {
-              if (!hidden.has(`f${layer.features[i]}`) && !hidden.has(`t${layer.tools[i]}`)) count++;
-            }
-            return count;
-          })()
-        : 0;
-
-  const fullCount = visStart + visInLayer;
+  const fullCount = visStart + shownRaw;
   const useLod = Boolean(interacting && lodGeometry && lodEnds);
-  const lodCount = useLod && lodEnds
-    ? (() => {
-        const lStart = top > 0 ? (lodEnds[top - 1] ?? 0) : 0;
-        const lEnd = top >= 0 ? (lodEnds[top] ?? 0) : 0;
-        const lCount = moves === null ? lEnd - lStart : Math.min(Math.ceil(visInLayer / lodStride), lEnd - lStart);
-        return lStart + lCount;
-      })()
-    : 0;
+  const lodCount =
+    useLod && lodEnds
+      ? (() => {
+          const lStart = top > 0 ? (lodEnds[top - 1] ?? 0) : 0;
+          const lEnd = top >= 0 ? (lodEnds[top] ?? 0) : 0;
+          const lCount = moves === null ? lEnd - lStart : Math.min(Math.ceil(shownRaw / lodStride), lEnd - lStart);
+          return lStart + lCount;
+        })()
+      : 0;
 
   useLayoutEffect(() => {
     const active = meshRef.current?.geometry;
@@ -300,7 +349,7 @@ export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, no
 
   return (
     <>
-      <mesh ref={meshRef} geometry={useLod && lodGeometry ? lodGeometry : geometry} material={beadMaterial} frustumCulled={false} raycast={() => null} />
+      <mesh ref={meshRef} geometry={useLod && lodGeometry ? lodGeometry : geometry} material={material} frustumCulled={false} raycast={() => null} />
       {tip && (
         <mesh position={[tip[0]!, tip[1]!, tip[2]! + 3.6]} rotation={[-Math.PI / 2, 0, 0]}>
           <coneGeometry args={[3, 7, 24]} />
