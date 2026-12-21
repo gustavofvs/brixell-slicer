@@ -40,21 +40,27 @@ pub struct CachedCutObject {
     pub canonical_hash: u64,
 }
 
+/// Translated geometry payload returned from a Stage 1 cache entry.
+pub struct TranslatedCut {
+    pub shape: Vec<Shapes>,
+    pub block: Vec<Shapes>,
+    pub enforce: Vec<Shapes>,
+    pub seams: Vec<SeamHints>,
+    pub colors: Option<ColorLayers>,
+}
+
 impl CachedCutObject {
-    pub fn translate_to(
-        &self,
-        target_origin: (i32, i32),
-    ) -> (Vec<Shapes>, Vec<Shapes>, Vec<Shapes>, Vec<SeamHints>, Option<ColorLayers>) {
+    pub fn translate_to(&self, target_origin: (i32, i32)) -> TranslatedCut {
         let dx = target_origin.0 - self.origin.0;
         let dy = target_origin.1 - self.origin.1;
         if dx == 0 && dy == 0 {
-            return (
-                self.shape.clone(),
-                self.block.clone(),
-                self.enforce.clone(),
-                self.seams.clone(),
-                self.colors.clone(),
-            );
+            return TranslatedCut {
+                shape: self.shape.clone(),
+                block: self.block.clone(),
+                enforce: self.enforce.clone(),
+                seams: self.seams.clone(),
+                colors: self.colors.clone(),
+            };
         }
         let shift_layers = |layers: &[Shapes]| -> Vec<Shapes> {
             layers
@@ -88,13 +94,13 @@ impl CachedCutObject {
                 })
                 .collect()
         });
-        (
-            shift_layers(&self.shape),
-            shift_layers(&self.block),
-            shift_layers(&self.enforce),
+        TranslatedCut {
+            shape: shift_layers(&self.shape),
+            block: shift_layers(&self.block),
+            enforce: shift_layers(&self.enforce),
             seams,
             colors,
-        )
+        }
     }
 }
 

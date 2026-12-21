@@ -213,8 +213,12 @@ impl BrixellEngine {
         let layers_sig = cache::layers_signature(&layers);
 
         // 1. Cut every object with its parts (Stage 1 cache), then merge layer by layer.
-        let (mut cut, cut_keys, origins, canonical_hashes) =
-            objects::cut_cached(job, &layers, tolerance, Some(&self.cache), layers_sig);
+        let objects::CutOutput {
+            mut cut,
+            cut_keys,
+            origins,
+            canonical_hashes,
+        } = objects::cut_cached(job, &layers, tolerance, Some(&self.cache), layers_sig);
         let mut slices: Vec<geom::Shapes> = vec![Vec::new(); layers.len()];
         for shape in &cut.per_object {
             slices = slices

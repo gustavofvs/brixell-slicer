@@ -30,7 +30,7 @@ pub struct Cut {
 #[cfg(test)]
 #[allow(dead_code)]
 pub fn cut(job: &SliceJob, layers: &[Layer], tolerance: i32) -> Cut {
-    cut_cached(job, layers, tolerance, None, 0).0
+    cut_cached(job, layers, tolerance, None, 0).cut
 }
 
 fn cut_single(object: &PlacedObject, layers: &[Layer], tolerance: i32) -> crate::cache::CachedCutObject {
@@ -93,15 +93,22 @@ fn cut_single(object: &PlacedObject, layers: &[Layer], tolerance: i32) -> crate:
     }
 }
 
+/// Stage 1 cut output plus per-object cache keys, origins (µm), and canonical contour hashes.
+pub struct CutOutput {
+    pub cut: Cut,
+    pub cut_keys: Vec<u64>,
+    pub origins: Vec<(i32, i32)>,
+    pub canonical_hashes: Vec<u64>,
+}
+
 /// Slices objects using Stage 1 per-object cache (translating cached cuts on XY moves).
-/// Returns `(cut, cut_keys, origins, canonical_hashes)`.
 pub fn cut_cached(
     job: &SliceJob,
     layers: &[Layer],
     tolerance: i32,
     cache: Option<&std::sync::Mutex<crate::cache::SliceCache>>,
     layers_sig: u64,
-) -> (Cut, Vec<u64>, Vec<(i32, i32)>, Vec<u64>) {
+) -> CutOutput {
     let n = layers.len();
     let keys_and_origins: Vec<(u64, (i32, i32))> = job
         .objects
@@ -130,13 +137,13 @@ pub fn cut_cached(
             } else {
                 let entry = cut_single(object, layers, tolerance);
                 let canonical = entry.canonical_hash;
-                let data = (
-                    entry.shape.clone(),
-                    entry.block.clone(),
-                    entry.enforce.clone(),
-                    entry.seams.clone(),
-                    entry.colors.clone(),
-                );
+                let data = crate::cache::TranslatedCut {
+                    shape: entry.shape.clone(),
+                    block: entry.block.clone(),
+                    enforce: entry.enforce.clone(),
+                    seams: entry.seams.clone(),
+                    colors: entry.colors.clone(),
+                };
                 (data, key, origin, canonical, Some((key, entry)))
             }
         })
@@ -151,12 +158,12 @@ pub fn cut_cached(
     let mut origins = Vec::with_capacity(built.len());
     let mut canonical_hashes = Vec::with_capacity(built.len());
 
-    for ((shape, obj_block, obj_enforce, seam, color), key, origin, canonical, new_entry) in built {
-        merge(&mut block, &obj_block, Op::Union);
-        merge(&mut enforce, &obj_enforce, Op::Union);
-        per_object.push(shape);
-        seams.push(seam);
-        colors.push(color);
+    for (data, key, origin, canonical, new_entry) in built {
+        merge(&mut block, &data.block, Op::Union);
+        merge(&mut enforce, &data.enforce, Op::Union);
+        per_object.push(data.shape);
+        seams.push(data.seams);
+        colors.push(data.colors);
         cut_keys.push(key);
         origins.push(origin);
         canonical_hashes.push(canonical);
@@ -174,8 +181,8 @@ pub fn cut_cached(
         }
     }
 
-    (
-        Cut {
+    CutOutput {
+        cut: Cut {
             per_object,
             masks: Masks {
                 block,
@@ -188,7 +195,7 @@ pub fn cut_cached(
         cut_keys,
         origins,
         canonical_hashes,
-    )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -748,51 +755,68 @@ fn build_plain_disjoint(
         }
     }
 
+    struct SingletonGroup {
+        rep: usize,
+        origin: (i32, i32),
+        dups: Vec<(usize, i32, i32)>,
+    }
+
     // Group identical singletons by translation-invariant canonical contour hash.
-    let mut unique_singletons: Vec<(usize, (i32, i32), Vec<(usize, i32, i32)>)> = Vec::new();
+    let mut unique_singletons: Vec<SingletonGroup> = Vec::new();
     let mut by_hash: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
     for (obj, (lo, _hi)) in singletons {
         let h = canonical_cut_hash(&per_object[obj], lo.x, lo.y);
         if let Some(&idx) = by_hash.get(&h) {
-            let (_, (rx, ry), ref mut dups) = unique_singletons[idx];
-            dups.push((obj, lo.x - rx, lo.y - ry));
+            let group = &mut unique_singletons[idx];
+            group.dups.push((obj, lo.x - group.origin.0, lo.y - group.origin.1));
         } else {
             by_hash.insert(h, unique_singletons.len());
-            unique_singletons.push((obj, (lo.x, lo.y), Vec::new()));
+            unique_singletons.push(SingletonGroup {
+                rep: obj,
+                origin: (lo.x, lo.y),
+                dups: Vec::new(),
+            });
         }
     }
 
-    let built_singletons: Vec<(Vec<LayerRegions>, usize, Vec<(usize, i32, i32)>)> =
-        unique_singletons
-            .into_par_iter()
-            .map(|(rep, origin, dups)| {
-                let mut r = if let Some((c, layers_sig)) = cache {
-                    let ch = canonical_cut_hash(&per_object[rep], origin.0, origin.1);
-                    let k = crate::cache::regions_obj_key(ch, cfg, layers_sig);
-                    let hit = c
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .get_regions_obj(k, origin, rep);
-                    if let Some(cached) = hit {
-                        cached
-                    } else {
-                        let built = regions::build(cfg, layers, &per_object[rep]);
-                        c.lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .insert_regions_obj(k, origin, built.clone());
-                        built
-                    }
+    struct BuiltSingleton {
+        regions: Vec<LayerRegions>,
+        dups: Vec<(usize, i32, i32)>,
+    }
+
+    let built_singletons: Vec<BuiltSingleton> = unique_singletons
+        .into_par_iter()
+        .map(|g| {
+            let mut r = if let Some((c, layers_sig)) = cache {
+                let ch = canonical_cut_hash(&per_object[g.rep], g.origin.0, g.origin.1);
+                let k = crate::cache::regions_obj_key(ch, cfg, layers_sig);
+                let hit = c
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get_regions_obj(k, g.origin, g.rep);
+                if let Some(cached) = hit {
+                    cached
                 } else {
-                    regions::build(cfg, layers, &per_object[rep])
-                };
-                if rep != 0 {
-                    for isl in r.iter_mut().flat_map(|l| l.islands.iter_mut()) {
-                        isl.object = rep;
-                    }
+                    let built = regions::build(cfg, layers, &per_object[g.rep]);
+                    c.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert_regions_obj(k, g.origin, built.clone());
+                    built
                 }
-                (r, rep, dups)
-            })
-            .collect();
+            } else {
+                regions::build(cfg, layers, &per_object[g.rep])
+            };
+            if g.rep != 0 {
+                for isl in r.iter_mut().flat_map(|l| l.islands.iter_mut()) {
+                    isl.object = g.rep;
+                }
+            }
+            BuiltSingleton {
+                regions: r,
+                dups: g.dups,
+            }
+        })
+        .collect();
 
     let built_groups: Vec<Vec<LayerRegions>> = groups
         .into_par_iter()
@@ -809,14 +833,14 @@ fn build_plain_disjoint(
         .collect();
 
     let mut out = vec![LayerRegions::default(); n];
-    for (rep_regions, _rep, dups) in built_singletons {
-        for (dup_obj, dx, dy) in dups {
-            let translated = regions::translate_regions(&rep_regions, dx, dy, dup_obj);
+    for built in built_singletons {
+        for (dup_obj, dx, dy) in built.dups {
+            let translated = regions::translate_regions(&built.regions, dx, dy, dup_obj);
             for (dst, src) in out.iter_mut().zip(translated) {
                 dst.islands.extend(src.islands);
             }
         }
-        for (dst, src) in out.iter_mut().zip(rep_regions) {
+        for (dst, src) in out.iter_mut().zip(built.regions) {
             dst.islands.extend(src.islands);
         }
     }
