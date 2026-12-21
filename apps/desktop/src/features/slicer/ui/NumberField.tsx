@@ -14,6 +14,8 @@ interface Props {
   className?: string;
   /** Keep the label for screen readers only, when it is already shown nearby. */
   hideLabel?: boolean;
+  /** Compact OrcaSlicer-style right-aligned inline box. */
+  compact?: boolean;
 }
 
 /**
@@ -28,7 +30,7 @@ export function NumberField(props: Props) {
   return <Field key={props.value} {...props} />;
 }
 
-function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, className = "", hideLabel = false }: Props) {
+function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, className = "", hideLabel = false, compact = false }: Props) {
   const id = useId();
   const shown = Number.isInteger(value) ? String(value) : value.toFixed(digits).replace(/\.?0+$/, "");
   const [draft, setDraft] = useState(shown);
@@ -54,11 +56,19 @@ function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, c
   return (
     <label htmlFor={id} className={cn("flex min-w-0 flex-col gap-1 text-xs text-muted-foreground", className)}>
       {hideLabel ? <span className="sr-only">{label}</span> : label}
-      <span className="flex h-8 items-center rounded-lg border border-input bg-card px-2.5 shadow-card transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20 hover:border-border-strong dark:bg-white/[0.03]">
+      <span
+        className={cn(
+          "flex items-center border border-input bg-card shadow-card transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20 hover:border-border-strong dark:bg-white/[0.03]",
+          compact ? "h-7 rounded-md px-2" : "h-8 rounded-lg px-2.5",
+        )}
+      >
         <input
           id={id}
           inputMode="decimal"
-          className="w-full min-w-0 bg-transparent text-sm text-foreground tabular-nums outline-none"
+          className={cn(
+            "w-full min-w-0 bg-transparent text-foreground tabular-nums outline-none",
+            compact ? "text-right text-xs font-medium" : "text-sm",
+          )}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
@@ -75,7 +85,7 @@ function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, c
             }
           }}
         />
-        {unit && <span className="ml-1 shrink-0 text-xs text-muted-foreground">{unit}</span>}
+        {unit && <span className={cn("ml-1 shrink-0 text-muted-foreground", compact ? "text-[10px]" : "text-xs")}>{unit}</span>}
       </span>
     </label>
   );

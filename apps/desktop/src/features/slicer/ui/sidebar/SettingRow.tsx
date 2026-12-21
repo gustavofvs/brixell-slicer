@@ -17,35 +17,31 @@ interface Props {
   onReset: () => void;
 }
 
-/** One setting: name and plain explanation on the left, its control on the right (Orca/Anycubic row layout). */
+/** One setting in an OrcaSlicer-inspired horizontal row: label/hint on left, compact control on right. */
 export function SettingRow({ def, value, modified, onChange, onReset }: Props) {
   const text = settingTexts[def.id];
   const label = text?.label ?? def.id;
   return (
-    <div className="flex flex-col gap-2 py-3">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-sm font-medium">
-            {label}
-            {modified && <span className="rounded-full bg-primary/12 px-1.5 text-2xs font-semibold text-primary">{t.sidebar.modified}</span>}
-          </p>
-          {text && <p className="mt-0.5 text-xs text-pretty text-muted-foreground">{text.what}</p>}
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+    <div className="flex items-center justify-between gap-2.5 px-3 py-2 transition-colors hover:bg-muted/25">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate text-xs font-medium text-foreground">{label}</span>
           {modified && (
-            <Hint label={t.sidebar.reset}>
-              <Button variant="ghost" size="icon-xs" onClick={onReset} aria-label={`${t.sidebar.reset}: ${label}`}>
-                <RotateCcw />
-              </Button>
-            </Hint>
+            <span className="rounded-full bg-primary/14 px-1.5 py-px text-[10px] leading-none font-semibold text-primary">
+              {t.sidebar.modified}
+            </span>
           )}
           {text && (
             <Popover>
               <Hint label={t.sidebar.more}>
                 <PopoverTrigger asChild>
-                  <Button variant="ghost" size="icon-xs" aria-label={t.sidebar.whatIs(label)}>
-                    <CircleHelp />
-                  </Button>
+                  <button
+                    type="button"
+                    aria-label={t.sidebar.whatIs(label)}
+                    className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <CircleHelp className="size-3" />
+                  </button>
                 </PopoverTrigger>
               </Hint>
               <PopoverContent side="right" align="start" className="flex flex-col gap-2 text-sm">
@@ -63,8 +59,25 @@ export function SettingRow({ def, value, modified, onChange, onReset }: Props) {
             </Popover>
           )}
         </div>
+        {text && <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted-foreground">{text.what}</p>}
       </div>
-      <Control def={def} label={label} value={value} onChange={onChange} options={text?.options} />
+
+      <div className="flex shrink-0 items-center gap-1">
+        {modified && (
+          <Hint label={t.sidebar.reset}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="size-6 text-primary hover:bg-primary/12 hover:text-primary"
+              onClick={onReset}
+              aria-label={`${t.sidebar.reset}: ${label}`}
+            >
+              <RotateCcw className="size-3" />
+            </Button>
+          </Hint>
+        )}
+        <Control def={def} label={label} value={value} onChange={onChange} options={text?.options} />
+      </div>
     </div>
   );
 }
@@ -86,20 +99,17 @@ function Control({
   switch (kind.type) {
     case "toggle":
       return (
-        <label className="flex w-fit items-center gap-2 text-sm">
-          <Switch aria-label={label} checked={value === true} onCheckedChange={(on) => onChange(on)} />
-          {value === true ? t.sidebar.on : t.sidebar.off}
-        </label>
+        <Switch aria-label={label} checked={value === true} onCheckedChange={(on) => onChange(on)} />
       );
     case "choice":
       return (
         <Select value={String(value ?? "")} onValueChange={onChange}>
-          <SelectTrigger aria-label={label}>
+          <SelectTrigger aria-label={label} className="h-7 w-28 rounded-md px-2 text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {kind.options.map((opt) => (
-              <SelectItem key={opt} value={opt}>
+              <SelectItem key={opt} value={opt} className="text-xs">
                 {options?.[opt] ?? opt}
               </SelectItem>
             ))}
@@ -109,6 +119,8 @@ function Control({
     case "integer":
       return (
         <NumberField
+          compact
+          className="w-24"
           label={label}
           hideLabel
           value={typeof value === "number" ? value : kind.min}
@@ -122,6 +134,8 @@ function Control({
     case "number":
       return (
         <NumberField
+          compact
+          className="w-24"
           label={label}
           hideLabel
           value={typeof value === "number" ? value : kind.min}

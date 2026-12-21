@@ -1,7 +1,23 @@
-import { BookmarkPlus, Layers3, Search } from "lucide-react";
+import {
+  BookmarkPlus,
+  ChevronRight,
+  CircleSlash,
+  Gauge,
+  Grid2X2,
+  Layers,
+  Layers3,
+  Palette,
+  Search,
+  Shield,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Wrench,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
@@ -12,9 +28,9 @@ import { t } from "@/i18n/pt-BR";
 import { groupLabels, sectionLabels, settingTexts, strengthLabels } from "@/i18n/settings.pt-BR";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { isHighQuality, matchChoice, qualityLevels, ADHESION_CHOICES, SUPPORT_CHOICES, type Choice } from "../../simple";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
+import { ADHESION_CHOICES, isHighQuality, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
 import { useSlicer } from "../../SlicerContext";
 import { currentStrength, effectiveValues } from "../../state";
 import type { SettingDef, SettingGroup, SettingValue } from "../../types";
@@ -46,6 +62,14 @@ function Heading({ children }: { children: React.ReactNode }) {
   return <h3 className="text-xs font-medium text-muted-foreground">{children}</h3>;
 }
 
+const CHOICE_ICONS: Record<string, typeof Shield> = {
+  none: CircleSlash,
+  auto: Sparkles,
+  everywhere: Layers,
+  brim: Shield,
+  raft: Layers3,
+};
+
 function SimpleProcess() {
   const { state, dispatch } = useSlicer();
   const setup = state.setup!;
@@ -55,8 +79,28 @@ function SimpleProcess() {
   const strength = currentStrength(values, setup.strengths);
   const apply = (values: Record<string, SettingValue>) => dispatch({ type: "setOverrides", values });
 
+  const layerMm = current >= 0 ? levels[current]!.process.layerHeight : Number(values.layer_height ?? 0.2);
+  const wallLoops = values.wall_loops ?? 2;
+  const infillPct = values.sparse_infill_density ?? 15;
+
   return (
     <div className="flex flex-col gap-5 pt-1">
+      {/* Read-only Live Recipe Summary bar (zero textboxes) */}
+      <dl className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-muted/40 p-2 text-center">
+        <div className="rounded-lg bg-card/85 px-1.5 py-1.5 shadow-card">
+          <dt className="text-[10px] text-muted-foreground">Camada</dt>
+          <dd className="font-num text-xs text-foreground">{formatNumber(Number.isFinite(layerMm) ? layerMm : 0.2, 2)} mm</dd>
+        </div>
+        <div className="rounded-lg bg-card/85 px-1.5 py-1.5 shadow-card">
+          <dt className="text-[10px] text-muted-foreground">Paredes</dt>
+          <dd className="font-num text-xs text-foreground">{String(wallLoops)}×</dd>
+        </div>
+        <div className="rounded-lg bg-card/85 px-1.5 py-1.5 shadow-card">
+          <dt className="text-[10px] text-muted-foreground">Miolo</dt>
+          <dd className="font-num text-xs text-foreground">{String(infillPct)}%</dd>
+        </div>
+      </dl>
+
       <div className="flex flex-col gap-2">
         <Heading>{t.simple.quality}</Heading>
         <RadioGroup
@@ -69,10 +113,11 @@ function SimpleProcess() {
             <RadioCard
               key={level}
               value={process.name}
-              className="items-center gap-1 rounded-lg border-transparent bg-transparent px-1 py-1.5 shadow-none dark:bg-transparent data-[state=checked]:bg-card data-[state=checked]:shadow-card dark:data-[state=checked]:bg-accent"
+              className="items-center gap-1 rounded-lg border-transparent bg-transparent px-1 py-2 shadow-none dark:bg-transparent data-[state=checked]:bg-card data-[state=checked]:shadow-card dark:data-[state=checked]:bg-accent"
             >
               <LayerGlyph lines={i + 2} />
               <span className="text-xs font-medium">{t.simple.qualityLevels[level]?.label}</span>
+              <span className="font-num text-[10px] text-muted-foreground">{formatNumber(process.layerHeight, 2)} mm</span>
             </RadioCard>
           ))}
         </RadioGroup>
@@ -95,20 +140,31 @@ function SimpleProcess() {
             }}
             className="grid-cols-2"
           >
-            {setup.strengths.map((s, i) => (
-              <RadioCard key={s.id} value={s.id}>
-                <span className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{strengthLabels[s.id].label}</span>
-                  <RadioDot />
-                </span>
-                <span aria-hidden="true" className="my-1 flex gap-0.5">
-                  {setup.strengths.map((_, j) => (
-                    <span key={j} className={cn("h-1 flex-1 rounded-full", j <= i ? "bg-success" : "bg-foreground/10")} />
-                  ))}
-                </span>
-                <span className="text-xs leading-snug text-muted-foreground">{strengthLabels[s.id].detail}</span>
-              </RadioCard>
-            ))}
+            {setup.strengths.map((s, i) => {
+              const walls = s.values.wall_loops;
+              const infill = s.values.sparse_infill_density;
+              return (
+                <RadioCard key={s.id} value={s.id}>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">{strengthLabels[s.id].label}</span>
+                    <RadioDot />
+                  </span>
+                  <span aria-hidden="true" className="my-1 flex gap-0.5">
+                    {setup.strengths.map((_, j) => (
+                      <span key={j} className={cn("h-1 flex-1 rounded-full", j <= i ? "bg-success" : "bg-foreground/10")} />
+                    ))}
+                  </span>
+                  {(walls !== undefined || infill !== undefined) && (
+                    <span className="font-num text-[10px] text-primary">
+                      {walls !== undefined ? `${String(walls)} paredes` : ""}
+                      {walls !== undefined && infill !== undefined ? " · " : ""}
+                      {infill !== undefined ? `${String(infill)}%` : ""}
+                    </span>
+                  )}
+                  <span className="text-xs leading-snug text-muted-foreground">{strengthLabels[s.id].detail}</span>
+                </RadioCard>
+              );
+            })}
           </RadioGroup>
           {strength === null && <p className="text-xs text-warning">{t.simple.custom}</p>}
         </div>
@@ -145,15 +201,21 @@ function ChoiceGroup({
           if (c) onPick(c.values);
         }}
       >
-        {choices.map((c) => (
-          <RadioCard key={c.id} value={c.id} className="flex-row items-center gap-3">
-            <RadioDot />
-            <span className="flex min-w-0 flex-col">
-              <span className="text-sm font-medium">{texts[c.id]?.label ?? c.id}</span>
-              <span className="text-xs leading-snug text-muted-foreground">{texts[c.id]?.detail ?? ""}</span>
-            </span>
-          </RadioCard>
-        ))}
+        {choices.map((c) => {
+          const Icon = CHOICE_ICONS[c.id] ?? ShieldCheck;
+          return (
+            <RadioCard key={c.id} value={c.id} className="flex-row items-center gap-3">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground group-data-[state=checked]/radio:bg-primary/14 group-data-[state=checked]/radio:text-primary">
+                <Icon aria-hidden="true" className="size-3.5" />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-sm font-medium">{texts[c.id]?.label ?? c.id}</span>
+                <span className="text-xs leading-snug text-muted-foreground">{texts[c.id]?.detail ?? ""}</span>
+              </span>
+              <RadioDot />
+            </RadioCard>
+          );
+        })}
       </RadioGroup>
       {picked === null && <p className="text-xs text-warning">{t.simple.custom}</p>}
     </div>
@@ -173,6 +235,16 @@ function LayerGlyph({ lines }: { lines: number }) {
 
 const GROUPS = Object.keys(groupLabels) as SettingGroup[];
 
+const GROUP_ICONS: Record<SettingGroup, typeof Sparkles> = {
+  quality: Sparkles,
+  strength: Grid2X2,
+  speed: Gauge,
+  support: Shield,
+  adhesion: ShieldCheck,
+  multiColor: Palette,
+  special: Wrench,
+};
+
 function AdvancedProcess() {
   const { state, dispatch } = useSlicer();
   const setup = state.setup!;
@@ -181,7 +253,8 @@ function AdvancedProcess() {
   const values = effectiveValues(state);
   const preset = setup.processes.find((p) => p.name === state.process);
   const processes = [...setup.processes].sort((a, b) => b.layerHeight - a.layerHeight);
-  const changed = Object.keys(state.overrides).filter((id) => preset?.values[id] !== state.overrides[id]).length;
+  const isModified = (id: string) => id in state.overrides && preset?.values[id] !== state.overrides[id];
+  const changed = Object.keys(state.overrides).filter(isModified).length;
   const [query, setQuery] = useState("");
   const found = searchSettings(setup.settings, query);
   const row = (def: SettingDef) => (
@@ -189,7 +262,7 @@ function AdvancedProcess() {
       key={def.id}
       def={def}
       value={values[def.id]}
-      modified={def.id in state.overrides && preset?.values[def.id] !== state.overrides[def.id]}
+      modified={isModified(def.id)}
       onChange={(value) => dispatch({ type: "setOverride", id: def.id, value })}
       onReset={() => dispatch({ type: "clearOverride", id: def.id })}
     />
@@ -202,7 +275,7 @@ function AdvancedProcess() {
           {t.sidebar.preset}
         </span>
         <Select value={state.process} onValueChange={(process) => dispatch({ type: "setProcess", process })}>
-          <SelectTrigger aria-labelledby="preset-label">
+          <SelectTrigger aria-labelledby="preset-label" className="rounded-xl">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -227,16 +300,16 @@ function AdvancedProcess() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t.sidebar.searchSettings}
           aria-label={t.sidebar.searchSettings}
-          className="h-8 pl-8 text-sm"
+          className="h-8 rounded-full pl-8 text-xs"
         />
       </div>
 
       {query.trim() ? (
-        <div className="flex flex-col divide-y divide-border">
-          {found.length === 0 && <p className="py-3 text-xs text-muted-foreground">{t.sidebar.noSettingFound}</p>}
+        <div className="overflow-hidden rounded-xl border border-border bg-card/65 divide-y divide-border">
+          {found.length === 0 && <p className="px-3 py-3 text-xs text-muted-foreground">{t.sidebar.noSettingFound}</p>}
           {found.map((def) => (
             <div key={def.id}>
-              <p className="pt-2 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+              <p className="bg-muted/35 px-3 pt-1.5 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
                 {groupLabels[def.group]} · {sectionLabels[def.section] ?? ""}
               </p>
               {row(def)}
@@ -245,21 +318,48 @@ function AdvancedProcess() {
         </div>
       ) : (
         <Tabs value={tab} onValueChange={(v) => setTab(v as SettingGroup)}>
-          <TabsList variant="line" aria-label={t.sidebar.process} className="flex w-full justify-start gap-3 overflow-x-auto [scrollbar-width:none]">
-            {groups.map((g) => (
-              <TabsTrigger key={g} value={g} className="shrink-0 text-xs">
-                {groupLabels[g]}
-              </TabsTrigger>
-            ))}
+          <TabsList variant="line" aria-label={t.sidebar.process} className="flex w-full justify-start gap-2.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+            {groups.map((g) => {
+              const Icon = GROUP_ICONS[g] ?? SlidersHorizontal;
+              const groupHasChange = setup.settings.some((s) => s.group === g && isModified(s.id));
+              return (
+                <TabsTrigger key={g} value={g} className="relative inline-flex shrink-0 items-center gap-1 text-xs">
+                  <Icon aria-hidden="true" className="size-3.5" />
+                  <span>{groupLabels[g]}</span>
+                  {groupHasChange && <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />}
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
           {groups.map((g) => (
-            <TabsContent key={g} value={g} className="flex flex-col outline-none">
-              {sectionsOf(setup.settings.filter((s) => s.group === g)).map(([section, defs]) => (
-                <section key={section} aria-label={sectionLabels[section] ?? section} className="flex flex-col pt-3">
-                  {section && <h4 className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{sectionLabels[section] ?? section}</h4>}
-                  <div className="flex flex-col divide-y divide-border">{defs.map(row)}</div>
-                </section>
-              ))}
+            <TabsContent key={g} value={g} className="flex flex-col gap-2.5 pt-2.5 outline-none">
+              {sectionsOf(setup.settings.filter((s) => s.group === g)).map(([section, defs]) => {
+                const modCount = defs.filter((d) => isModified(d.id)).length;
+                return (
+                  <Collapsible
+                    key={section || "default"}
+                    defaultOpen
+                    className="overflow-hidden rounded-xl border border-border bg-card/65"
+                  >
+                    {section && (
+                      <CollapsibleTrigger className="group flex h-8 w-full items-center gap-1.5 border-b border-border/60 bg-muted/35 px-2.5 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                        <ChevronRight className="size-3 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-90" />
+                        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                          {sectionLabels[section] ?? section}
+                        </span>
+                        {modCount > 0 && (
+                          <span className="rounded-full bg-primary/14 px-1.5 py-px font-num text-[10px] leading-none text-primary">
+                            {modCount}
+                          </span>
+                        )}
+                      </CollapsibleTrigger>
+                    )}
+                    <CollapsibleContent>
+                      <div className="flex flex-col divide-y divide-border/70">{defs.map(row)}</div>
+                    </CollapsibleContent>
+                  </Collapsible>
+                );
+              })}
             </TabsContent>
           ))}
         </Tabs>
