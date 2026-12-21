@@ -14,6 +14,7 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
+import { LayoutGroup, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
 import { groupLabels, sectionLabels, settingTexts, strengthLabels } from "@/i18n/settings.pt-BR";
 import { formatNumber } from "@/lib/format";
+import { APPLE_SPRING, tabPanelTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
@@ -53,7 +55,9 @@ export function ProcessSection() {
         </label>
       }
     >
-      {advanced ? <AdvancedProcess /> : <SimpleProcess />}
+      <motion.div key={advanced ? "advanced" : "simple"} {...tabPanelTransition}>
+        {advanced ? <AdvancedProcess /> : <SimpleProcess />}
+      </motion.div>
     </Section>
   );
 }
@@ -103,24 +107,36 @@ function SimpleProcess() {
 
       <div className="flex flex-col gap-2">
         <Heading>{t.simple.quality}</Heading>
-        <RadioGroup
-          aria-label={t.simple.quality}
-          value={current >= 0 ? levels[current]!.process.name : ""}
-          onValueChange={(process) => dispatch({ type: "setProcess", process })}
-          className="grid-cols-3 gap-0.5 rounded-lg border border-border/70 bg-muted/45 p-0.5 dark:bg-white/[0.025]"
-        >
-          {levels.map(({ level, process }, i) => (
-            <RadioCard
-              key={level}
-              value={process.name}
-              className="items-center gap-1 rounded-[6px] border-transparent bg-transparent px-1 py-1.5 dark:bg-transparent hover:border-transparent hover:bg-accent/50 dark:hover:bg-white/[0.04] data-[state=checked]:border-border-strong/70 data-[state=checked]:bg-card data-[state=checked]:shadow-xs dark:data-[state=checked]:border-white/[0.12] dark:data-[state=checked]:bg-white/[0.09]"
-            >
-              <LayerGlyph lines={i + 2} />
-              <span className="text-xs font-medium">{t.simple.qualityLevels[level]?.label}</span>
-              <span className="font-num text-[10px] text-muted-foreground">{formatNumber(process.layerHeight, 2)} mm</span>
-            </RadioCard>
-          ))}
-        </RadioGroup>
+        <LayoutGroup id="quality-segment">
+          <RadioGroup
+            aria-label={t.simple.quality}
+            value={current >= 0 ? levels[current]!.process.name : ""}
+            onValueChange={(process) => dispatch({ type: "setProcess", process })}
+            className="grid-cols-3 gap-0.5 rounded-lg border border-border/70 bg-muted/45 p-0.5 dark:bg-white/[0.025]"
+          >
+            {levels.map(({ level, process }, i) => (
+              <RadioCard
+                key={level}
+                value={process.name}
+                className="items-center gap-1 rounded-[6px] border-transparent bg-transparent px-1 py-1.5 dark:bg-transparent hover:border-transparent hover:bg-accent/50 dark:hover:bg-white/[0.04] data-[state=checked]:border-transparent data-[state=checked]:bg-transparent dark:data-[state=checked]:border-transparent dark:data-[state=checked]:bg-transparent"
+              >
+                {current === i && (
+                  <motion.span
+                    layoutId="quality-active-pill"
+                    aria-hidden="true"
+                    transition={APPLE_SPRING}
+                    className="pointer-events-none absolute inset-0 rounded-[6px] border border-border-strong/70 bg-card shadow-xs dark:border-white/[0.12] dark:bg-white/[0.09]"
+                  />
+                )}
+                <span className="relative z-10 flex flex-col items-center gap-1">
+                  <LayerGlyph lines={i + 2} />
+                  <span className="text-xs font-medium">{t.simple.qualityLevels[level]?.label}</span>
+                  <span className="font-num text-[10px] text-muted-foreground">{formatNumber(process.layerHeight, 2)} mm</span>
+                </span>
+              </RadioCard>
+            ))}
+          </RadioGroup>
+        </LayoutGroup>
         <p className="text-xs text-pretty text-muted-foreground">
           {current >= 0
             ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${formatNumber(levels[current]!.process.layerHeight, 2)} mm por camada.`
