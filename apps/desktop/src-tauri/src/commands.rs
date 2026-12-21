@@ -18,7 +18,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
 
 pub struct AppState {
-    pub workspace: Mutex<Workspace>,
+    pub workspace: Arc<Mutex<Workspace>>,
     pub cancel: Mutex<Option<CancelToken>>,
     /// Lines of the last G-code read for the preview panel, kept so scrolling
     /// through moves does not read the file again.
@@ -70,7 +70,7 @@ impl AppState {
             workspace = loaded;
         }
         Self {
-            workspace: Mutex::new(workspace),
+            workspace: Arc::new(Mutex::new(workspace)),
             cancel: Mutex::new(None),
             gcode_lines: Mutex::new(None),
             slice_cache: Mutex::new(Vec::new()),
@@ -145,28 +145,40 @@ pub struct OpenResult {
     pub errors: Vec<FileError>,
 }
 
-/// Opens several files; one bad file does not stop the others.
+/// Opens several files off the UI thread; parsing happens outside the workspace lock.
 #[tauri::command]
 pub async fn open_models(
     state: State<'_, AppState>,
     paths: Vec<String>,
 ) -> Result<OpenResult, AppError> {
-    let mut result = OpenResult {
-        models: Vec::new(),
-        errors: Vec::new(),
-    };
-    for path in paths {
-        match lock(&state.workspace).open(Path::new(&path)) {
-            Ok(models) => result.models.extend(models),
-            Err(error) => result.errors.push(FileError { path, error }),
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut result = OpenResult {
+            models: Vec::new(),
+            errors: Vec::new(),
+        };
+        for path in paths {
+            match Workspace::read_file_models(Path::new(&path)) {
+                Ok(loaded) => {
+                    let infos = lock(&ws).insert_loaded_models(loaded);
+                    result.models.extend(infos);
+                }
+                Err(error) => result.errors.push(FileError { path, error }),
+            }
         }
-    }
-    Ok(result)
+        result
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))
 }
 
 #[tauri::command]
-pub fn get_mesh(state: State<'_, AppState>, id: u32) -> Result<Response, AppError> {
-    Ok(Response::new(lock(&state.workspace).mesh_bytes(id)?))
+pub async fn get_mesh(state: State<'_, AppState>, id: u32) -> Result<Response, AppError> {
+    let ws = Arc::clone(&state.workspace);
+    let bytes = tauri::async_runtime::spawn_blocking(move || lock(&ws).mesh_bytes(id))
+        .await
+        .map_err(|e| AppError::new("readFailed", e))??;
+    Ok(Response::new(bytes))
 }
 
 #[tauri::command]
@@ -186,9 +198,17 @@ pub struct RepairResult {
 }
 
 #[tauri::command]
-pub fn repair_model(state: State<'_, AppState>, id: u32) -> Result<RepairResult, AppError> {
-    let (model, report) = lock(&state.workspace).repair_model(id)?;
-    Ok(RepairResult { model, report })
+pub async fn repair_model(state: State<'_, AppState>, id: u32) -> Result<RepairResult, AppError> {
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mesh = lock(&ws).clone_mesh(id)?;
+        let (repaired, report) = brixell_mesh::repair_mesh(&mesh);
+        let mesh_report = repaired.report();
+        let model = lock(&ws).apply_repaired_mesh(id, repaired, mesh_report)?;
+        Ok(RepairResult { model, report })
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command]
@@ -380,7 +400,10 @@ pub async fn open_project(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<Option<OpenedProject>, AppError> {
-    lock(&state.workspace).open_project(Path::new(&path))
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).open_project(Path::new(&path)))
+        .await
+        .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command]

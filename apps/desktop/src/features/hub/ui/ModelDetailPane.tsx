@@ -287,10 +287,24 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
     setImporting(true);
     try {
       const items: { path: string; origin: { provider: "thingiverse"; thingId: number; fileId: number; title: string }; rotation?: [number, number, number]; scale?: number }[] = [];
-      for (const file of picked) {
-        const path = file.cachedPath ?? (await downloadFile(summary.id, file));
-        if (!path) continue;
-        await hubApi.pinFile(summary, path);
+      const MAX_PARALLEL = 4;
+      let cursor = 0;
+      const results = new Array<{ file: CatalogFile; path: string } | null>(picked.length).fill(null);
+      const worker = async () => {
+        while (cursor < picked.length) {
+          const idx = cursor++;
+          const file = picked[idx]!;
+          const path = file.cachedPath ?? (await downloadFile(summary.id, file));
+          if (path) results[idx] = { file, path };
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, picked.length) }, () => worker()));
+
+      const downloadedPaths: string[] = [];
+      for (const entry of results) {
+        if (!entry) continue;
+        const { file, path } = entry;
+        downloadedPaths.push(path);
         const isPreviewed = activeFile?.id === file.id;
         items.push({
           path,
@@ -299,6 +313,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
           scale: isPreviewed && previewScale !== 1 ? previewScale : undefined,
         });
       }
+
       if (items.length > 0) {
         await slicerActions.importCatalogFiles(items, {
           arrange: true,
@@ -307,6 +322,8 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
           autoOrient: true,
           repair: autoRepair,
         });
+        // Pin downloaded files asynchronously so library writes never stall the import.
+        void Promise.allSettled(downloadedPaths.map((p) => hubApi.pinFile(summary, p)));
         closeDetail();
         triggerBrixCelebration(summary.title);
       }

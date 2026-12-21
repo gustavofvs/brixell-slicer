@@ -434,7 +434,12 @@ pub async fn estimate_catalog_file(
     catalog_state: State<'_, CatalogState>,
     args: EstimateArgs,
 ) -> Result<CatalogEstimate, AppError> {
-    let file_hash = sha256_file(Path::new(&args.path)).map_err(map_catalog_err)?;
+    let path_for_hash = args.path.clone();
+    let file_hash = tauri::async_runtime::spawn_blocking(move || {
+        sha256_file(Path::new(&path_for_hash)).map_err(map_catalog_err)
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))??;
     let profile_sig = serde_json::json!({
         "machine": args.machine,
         "process": args.process,
@@ -463,24 +468,34 @@ pub async fn estimate_catalog_file(
         .join(stamp.to_string());
     std::fs::create_dir_all(&work_dir).map_err(|e| AppError::new("cacheDir", e))?;
 
-    let estimate = lock(&app_state.workspace).estimate_file(
-        Path::new(&args.path),
-        &args.machine,
-        &args.process,
-        &args.overrides,
-        &args.filament,
-        &args.cost,
-        args.scale,
-        work_dir,
-    )?;
+    let ws = std::sync::Arc::clone(&app_state.workspace);
+    let estimate = tauri::async_runtime::spawn_blocking(move || {
+        lock(&ws).estimate_file(
+            Path::new(&args.path),
+            &args.machine,
+            &args.process,
+            &args.overrides,
+            &args.filament,
+            &args.cost,
+            args.scale,
+            work_dir,
+        )
+    })
+    .await
+    .map_err(|e| AppError::new("sliceFailed", e))??;
 
     lock(&catalog_state.estimate_cache).insert(cache_key, estimate.clone());
     Ok(estimate)
 }
 
 #[tauri::command]
-pub fn get_recent_thumbnail(path: String) -> Response {
-    Response::new(brixell_mesh::extract_3mf_thumbnail(Path::new(&path)).unwrap_or_default())
+pub async fn get_recent_thumbnail(path: String) -> Response {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        brixell_mesh::extract_3mf_thumbnail(Path::new(&path)).unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    Response::new(bytes)
 }
 
 #[cfg(test)]

@@ -96,9 +96,10 @@ export function decodeMesh(buffer: ArrayBuffer): MeshData {
   if (buffer.byteLength !== expected) {
     throw new Error(`mesh buffer is ${buffer.byteLength} bytes, expected ${expected}`);
   }
+  // Zero-copy views directly over the IPC ArrayBuffer (offsets are 4-byte aligned).
   return {
-    positions: new Float32Array(buffer.slice(8, 8 + vertices * 12)),
-    indices: new Uint32Array(buffer.slice(8 + vertices * 12)),
+    positions: new Float32Array(buffer, 8, vertices * 3),
+    indices: new Uint32Array(buffer, 8 + vertices * 12, triangles * 3),
   };
 }
 

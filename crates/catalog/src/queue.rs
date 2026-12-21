@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
-const MAX_CONCURRENT_DOWNLOADS: usize = 3;
+const MAX_CONCURRENT_DOWNLOADS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,7 +121,7 @@ impl DownloadQueue {
         let mut last_emit = Instant::now() - Duration::from_millis(200);
         let result = client
             .download_file_streaming(thing_id, &file, &cancel, |downloaded, total| {
-                if last_emit.elapsed() >= Duration::from_millis(100) || total == Some(downloaded) {
+                if last_emit.elapsed() >= Duration::from_millis(150) || total == Some(downloaded) {
                     last_emit = Instant::now();
                     emit(DownloadProgress {
                         task_id: task_id.clone(),

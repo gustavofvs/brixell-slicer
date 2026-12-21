@@ -356,7 +356,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       maxY: o.placement.y + o.footprint.maxY,
     }));
     const added: PlateObject[] = [];
-    for (const model of models) {
+    for (let idx = 0; idx < models.length; idx++) {
+      const model = models[idx]!;
       const mesh = await api.mesh(model.id);
       meshCache.set(model.id, mesh);
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
@@ -375,6 +376,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         footprint: fp,
         addedAt: performance.now(),
       });
+      if (models.length > 4 && idx % 2 === 1) {
+        await new Promise<void>((r) => window.setTimeout(r, 0));
+      }
     }
     if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
   }, []);
@@ -1492,10 +1496,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           detail: items.length === 1 ? (items[0]?.origin?.title ?? fileBasename(items[0]!.path)) : undefined,
         },
         async () => {
-          const result = await api.openModels(items.map((item) => item.path));
-          if (result.errors.length > 0) setOpenErrors(result.errors);
-          if (result.models.length === 0) return;
-
+          const yieldToUi = () => new Promise<void>((r) => window.setTimeout(r, 0));
+          const OPEN_BATCH_SIZE = 4;
           const byPath = new Map(items.map((item) => [item.path, item]));
           const taken = stateRef.current.objects.map((o) => ({
             minX: o.placement.x + o.footprint.minX,
@@ -1503,46 +1505,66 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             minY: o.placement.y + o.footprint.minY,
             maxY: o.placement.y + o.footprint.maxY,
           }));
-
+          const allErrors: ContextValue["openErrors"] = [];
           const prepared: PlateObject[] = [];
-          for (const rawModel of result.models) {
-            let model = rawModel;
-            if (options.repair && (!model.report.isWatertight || model.report.isInverted)) {
-              const repaired = await api.repairModel(model.id);
-              model = repaired.model;
+          let processed = 0;
+
+          for (let start = 0; start < items.length; start += OPEN_BATCH_SIZE) {
+            const batch = items.slice(start, start + OPEN_BATCH_SIZE);
+            const result = await api.openModels(batch.map((item) => item.path));
+            if (result.errors.length > 0) allErrors.push(...result.errors);
+
+            for (const rawModel of result.models) {
+              processed += 1;
+              if (items.length > 1) {
+                setLoadingModel({
+                  label: t.plate.loadingModels(items.length),
+                  detail: `${processed} / ${items.length} · ${rawModel.name}`,
+                });
+              }
+              let model = rawModel;
+              if (options.repair && (!model.report.isWatertight || model.report.isInverted)) {
+                const repaired = await api.repairModel(model.id);
+                model = repaired.model;
+              }
+              const mesh = await api.mesh(model.id);
+              meshCache.set(model.id, mesh);
+              const spec = byPath.get(model.source);
+
+              let rotation: [number, number, number] = spec?.rotation ?? [0, 0, 0];
+              if (!spec?.rotation && options.autoOrient) {
+                const normal = bestBaseNormal(mesh.positions, mesh.indices);
+                if (normal) rotation = layOnFace([0, 0, 0], normal);
+              }
+
+              let scale = spec?.scale ?? 1;
+              const initialScale = scale;
+              const probeFp = footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale }));
+              if (options.autoFit) {
+                const unscaledFp = scale === 1 ? probeFp : footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale: 1 }));
+                const fit = scaleToFit(unscaledFp, setup.machine.bedSize, setup.machine.maxHeight);
+                if (fit < scale) scale = fit;
+              }
+
+              const base: Placement = { x: 0, y: 0, rotation, scale };
+              const fp = scale === initialScale ? probeFp : footprint(mesh.positions, orientMatrix(model.report, base));
+              const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
+              taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
+
+              prepared.push({
+                ...model,
+                filament: 1,
+                placement: { ...base, ...spot },
+                footprint: fp,
+                addedAt: performance.now(),
+                origin: spec?.origin,
+              });
+              await yieldToUi();
             }
-            const mesh = await api.mesh(model.id);
-            meshCache.set(model.id, mesh);
-            const spec = byPath.get(model.source);
-
-            let rotation: [number, number, number] = spec?.rotation ?? [0, 0, 0];
-            if (!spec?.rotation && options.autoOrient) {
-              const normal = bestBaseNormal(mesh.positions, mesh.indices);
-              if (normal) rotation = layOnFace([0, 0, 0], normal);
-            }
-
-            let scale = spec?.scale ?? 1;
-            const probeFp = footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale }));
-            if (options.autoFit) {
-              const unscaledFp = scale === 1 ? probeFp : footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale: 1 }));
-              const fit = scaleToFit(unscaledFp, setup.machine.bedSize, setup.machine.maxHeight);
-              if (fit < scale) scale = fit;
-            }
-
-            const base: Placement = { x: 0, y: 0, rotation, scale };
-            const fp = footprint(mesh.positions, orientMatrix(model.report, base));
-            const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
-            taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
-
-            prepared.push({
-              ...model,
-              filament: 1,
-              placement: { ...base, ...spot },
-              footprint: fp,
-              addedAt: performance.now(),
-              origin: spec?.origin,
-            });
           }
+
+          if (allErrors.length > 0) setOpenErrors(allErrors);
+          if (prepared.length === 0) return;
 
           if (options.multiPlate) {
             const existing = allPlates(stateRef.current);
@@ -1562,12 +1584,21 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
           if (options.arrange) {
             const combined = [...stateRef.current.objects, ...prepared];
-            const withAlt = combined.map((o) => {
+            const withAlt: (PlateObject & { footprint90?: typeof combined[number]["footprint"] })[] = [];
+            for (let i = 0; i < combined.length; i++) {
+              const o = combined[i]!;
               const mesh = meshCache.get(o.id);
-              if (!mesh) return o;
-              const [rx, ry, rz] = o.placement.rotation;
-              return { ...o, footprint90: footprint(mesh.positions, orientMatrix(o.report, { ...o.placement, rotation: [rx, ry, rz + 90] })) };
-            });
+              if (!mesh) {
+                withAlt.push(o);
+              } else {
+                const [rx, ry, rz] = o.placement.rotation;
+                withAlt.push({
+                  ...o,
+                  footprint90: footprint(mesh.positions, orientMatrix(o.report, { ...o.placement, rotation: [rx, ry, rz + 90] })),
+                });
+              }
+              if (combined.length > 4 && i % 3 === 2) await yieldToUi();
+            }
             const arranged = arrangeSmart(withAlt, setup.machine.bedSize, 5);
             const byId = new Map(arranged.map((a) => [a.id, a]));
             const placed = combined.map((o) => {

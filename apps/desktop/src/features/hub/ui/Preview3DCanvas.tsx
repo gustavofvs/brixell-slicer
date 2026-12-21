@@ -62,10 +62,8 @@ function PreviewMesh({
     const geo = new BufferGeometry();
     geo.setAttribute("position", new BufferAttribute(mesh.positions, 3));
     geo.setIndex(new BufferAttribute(mesh.indices, 1));
-    const flat = geo.toNonIndexed();
-    geo.dispose();
-    flat.computeVertexNormals();
-    return flat;
+    geo.computeBoundingSphere();
+    return geo;
   }, [mesh]);
 
   useEffect(() => () => geometry.dispose(), [geometry]);
@@ -84,7 +82,7 @@ function PreviewMesh({
   return (
     <group position={position} rotation={euler} scale={[scale, scale, scale]}>
       <mesh geometry={geometry} position={[-center.x, -center.y, -center.z]} castShadow receiveShadow>
-        <meshStandardMaterial color={color} roughness={0.55} metalness={0.05} envMapIntensity={0.55} />
+        <meshStandardMaterial color={color} flatShading roughness={0.55} metalness={0.05} envMapIntensity={0.55} />
       </mesh>
     </group>
   );

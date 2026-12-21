@@ -110,7 +110,7 @@ function StaticPart({ object, color }: { object: PlateObject; color: string }) {
   return (
     <group position={[p.x, p.y, fp.lift]} rotation={[p.rotation[0] * DEG, p.rotation[1] * DEG, p.rotation[2] * DEG]} scale={p.scale}>
       <mesh geometry={geometry} position={[-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2]} raycast={() => null}>
-        <meshStandardMaterial color={color} roughness={0.72} metalness={0} envMapIntensity={0.45} />
+        <meshStandardMaterial color={color} flatShading roughness={0.72} metalness={0} envMapIntensity={0.45} />
       </mesh>
     </group>
   );

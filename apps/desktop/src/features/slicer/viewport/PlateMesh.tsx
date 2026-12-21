@@ -47,8 +47,9 @@ const EMPTY_GEOMETRY = new BufferGeometry();
 const flatGeometryCache = new WeakMap<Float32Array, BufferGeometry>();
 
 /**
- * Shared non-indexed flat-shaded geometry cached by the mesh's positions array.
- * Copies and closed-plate previews reuse the same GPU buffers without extra copies.
+ * Shared indexed geometry cached by the mesh's positions array.
+ * Uses hardware flatShading on materials instead of CPU `toNonIndexed()`, cutting
+ * RAM/VRAM by 4x-6x and removing mount freezes on high-poly STLs.
  * Never dispose the returned geometry on unmount.
  */
 export function sharedFlatGeometry(id: number): BufferGeometry {
@@ -59,15 +60,9 @@ export function sharedFlatGeometry(id: number): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute("position", new BufferAttribute(data.positions, 3));
   g.setIndex(new BufferAttribute(data.indices, 1));
-  // One normal per triangle, as Orca draws parts: every flat face is one even
-  // tone. Averaged (smooth) normals smeared light across flat faces around
-  // holes and showed the triangles as streaks.
-  const flat = g.toNonIndexed();
-  g.dispose();
-  flat.computeVertexNormals();
-  flat.computeBoundingSphere();
-  flatGeometryCache.set(data.positions, flat);
-  return flat;
+  g.computeBoundingSphere();
+  flatGeometryCache.set(data.positions, g);
+  return g;
 }
 
 /** Overshoots a little at the end, like a part settling on the plate. */
@@ -267,6 +262,7 @@ export function PlateMesh({
           ) : (
             <meshStandardMaterial
               color={base}
+              flatShading
               // Matte plastic: no glossy highlights jumping from facet to facet.
               roughness={0.72}
               metalness={0}

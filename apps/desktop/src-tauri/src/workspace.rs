@@ -72,7 +72,7 @@ impl From<ProfileError> for AppError {
 
 /// A model on the plate.
 #[derive(Debug, Clone)]
-struct Model {
+pub(crate) struct Model {
     name: String,
     source: PathBuf,
     mesh: Mesh,
@@ -758,8 +758,8 @@ impl Workspace {
         })
     }
 
-    /// Loads a model file. A 3MF may hold several objects.
-    pub fn open(&mut self, path: &Path) -> Result<Vec<ModelInfo>, AppError> {
+    /// Parses a model file and computes its report without holding the workspace lock.
+    pub(crate) fn read_file_models(path: &Path) -> Result<Vec<Model>, AppError> {
         let objects = brixell_mesh::load(path).map_err(|e| {
             let code = match e {
                 brixell_mesh::LoadError::UnsupportedFormat(_) => "unsupportedFormat",
@@ -769,21 +769,36 @@ impl Workspace {
             };
             AppError::new(code, e)
         })?;
-        let mut infos = Vec::with_capacity(objects.len());
-        for object in objects {
+        Ok(objects
+            .into_iter()
+            .map(|object| {
+                let report = object.mesh.report();
+                Model {
+                    name: object.name,
+                    source: path.to_owned(),
+                    mesh: object.mesh,
+                    report,
+                }
+            })
+            .collect())
+    }
+
+    /// Inserts already-parsed models into the workspace map and assigns unique IDs.
+    pub(crate) fn insert_loaded_models(&mut self, loaded: Vec<Model>) -> Vec<ModelInfo> {
+        let mut infos = Vec::with_capacity(loaded.len());
+        for model in loaded {
             self.next_id += 1;
             let id = self.next_id;
-            let report = object.mesh.report();
-            let model = Model {
-                name: object.name,
-                source: path.to_owned(),
-                mesh: object.mesh,
-                report,
-            };
             infos.push(model.info(id));
             self.models.insert(id, model);
         }
-        Ok(infos)
+        infos
+    }
+
+    /// Loads a model file. A 3MF may hold several objects.
+    pub fn open(&mut self, path: &Path) -> Result<Vec<ModelInfo>, AppError> {
+        let loaded = Self::read_file_models(path)?;
+        Ok(self.insert_loaded_models(loaded))
     }
 
     /// Saves the plate as a 3MF that other slicers also open, with the Brixell
@@ -1102,15 +1117,30 @@ impl Workspace {
         out
     }
 
-    pub fn repair_model(&mut self, id: u32) -> Result<(ModelInfo, RepairReport), AppError> {
+    pub fn clone_mesh(&self, id: u32) -> Result<Mesh, AppError> {
+        Ok(self.model(id)?.mesh.clone())
+    }
+
+    pub fn apply_repaired_mesh(
+        &mut self,
+        id: u32,
+        repaired: Mesh,
+        mesh_report: MeshReport,
+    ) -> Result<ModelInfo, AppError> {
         let model = self
             .models
             .get_mut(&id)
             .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
-        let (repaired, report) = repair_mesh(&model.mesh);
         model.mesh = repaired;
-        model.report = model.mesh.report();
-        let info = model.info(id);
+        model.report = mesh_report;
+        Ok(model.info(id))
+    }
+
+    pub fn repair_model(&mut self, id: u32) -> Result<(ModelInfo, RepairReport), AppError> {
+        let mesh = self.clone_mesh(id)?;
+        let (repaired, report) = repair_mesh(&mesh);
+        let mesh_report = repaired.report();
+        let info = self.apply_repaired_mesh(id, repaired, mesh_report)?;
         Ok((info, report))
     }
 
