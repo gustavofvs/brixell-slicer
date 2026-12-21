@@ -93,14 +93,6 @@ export function TopBar() {
                     </motion.span>
                     <span>{t.nav[view]}</span>
                   </motion.span>
-                  {active && (
-                    <motion.span
-                      layoutId="topbar-tab-indicator"
-                      aria-hidden="true"
-                      transition={{ type: "spring", stiffness: 460, damping: 36, mass: 0.55 }}
-                      className="pointer-events-none absolute right-3.5 bottom-0.5 left-3.5 h-[2px] rounded-full bg-primary"
-                    />
-                  )}
                 </TabsTrigger>
               );
               return disabled ? (
