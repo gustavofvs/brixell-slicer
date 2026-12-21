@@ -380,3 +380,198 @@ fn compares_two_process_profiles() {
     assert_eq!(lh.b.as_deref(), Some("0.28"));
     assert!(diff.iter().all(|d| d.a != d.b));
 }
+
+#[test]
+fn kobra4_combo_multicolor_with_pauses_and_cloud_prepare_is_print_ready() {
+    use brixell_anycubic_cloud::{SlotMapping, prepare_gcode};
+    use brixell_core::cost::CostInputs;
+    use brixell_core::engine::SlicerEngine;
+    use crate::workspace::FlushRequest;
+
+    let (_d, dir) = work_dir();
+    let mut ws = workspace();
+    let tall = ws.add_primitive(Primitive::Cube, 16.0).unwrap();
+    let short = ws.add_primitive(Primitive::Cube, 10.0).unwrap();
+    let tb = tall.report.bounds;
+    let sb = short.report.bounds;
+
+    let mut req = request(vec![
+        PlacedRequest {
+            id: tall.id,
+            matrix: matrix(90.0 - tb.min.x, 110.0 - tb.min.y, -tb.min.z, 1.0),
+            filament: 1,
+            extras: Default::default(),
+        },
+        PlacedRequest {
+            id: short.id,
+            matrix: matrix(150.0 - sb.min.x, 110.0 - sb.min.y, -sb.min.z, 1.0),
+            filament: 3,
+            extras: Default::default(),
+        },
+    ]);
+    req.filaments = vec![FILAMENT.into(); 3];
+    req.color_changes = vec![(12.0, 2)];
+    req.flush = Some(FlushRequest {
+        volumes: vec![0.0, 200.0, 260.0, 220.0, 0.0, 240.0, 280.0, 220.0, 0.0],
+        multiplier: 1.0,
+    });
+    let cost_inputs = CostInputs {
+        price_per_kg: vec![100.0, 140.0, 180.0],
+        ..Default::default()
+    };
+
+    let job = ws.build_job(&req, dir.join("kobra4")).unwrap();
+    let out = BrixellEngine::new()
+        .slice(&job, &CancelToken::default())
+        .unwrap();
+    let result = ws.finish_slice(out, &cost_inputs).unwrap();
+
+    let raw = std::fs::read_to_string(&result.gcode_path).unwrap();
+    let pause_cmd = ws.pause_gcode(DEFAULT_MACHINE);
+    assert_eq!(pause_cmd, "M600");
+    let with_pause = brixell_core::gcode::insert_pauses(&raw, &[6.0], &pause_cmd);
+
+    let mapping = vec![
+        SlotMapping {
+            filament: 0,
+            slot: 0,
+            material: "PLA".into(),
+            color: [255, 255, 255],
+            grams: result.summary.grams_per_filament[0],
+        },
+        SlotMapping {
+            filament: 1,
+            slot: 1,
+            material: "PLA".into(),
+            color: [255, 80, 0],
+            grams: result.summary.grams_per_filament[1],
+        },
+        SlotMapping {
+            filament: 2,
+            slot: 2,
+            material: "PLA".into(),
+            color: [0, 120, 255],
+            grams: result.summary.grams_per_filament[2],
+        },
+    ];
+    let prepared = String::from_utf8(prepare_gcode(with_pause.into_bytes(), &mapping)).unwrap();
+
+    // 1. ACE paint_info header with all 3 slots.
+    let paint_line = prepared
+        .lines()
+        .next()
+        .expect("paint_info header missing");
+    assert!(paint_line.starts_with("; paint_info = ["));
+    let paint_json: serde_json::Value =
+        serde_json::from_str(paint_line.strip_prefix("; paint_info = ").unwrap()).unwrap();
+    let paint_indices: Vec<i64> = paint_json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["paint_index"].as_i64().unwrap())
+        .collect();
+    assert_eq!(paint_indices, vec![0, 1, 2]);
+
+    // 2. Header metadata, embedded thumbnail, Kobra 4 startup & ACE tools.
+    assert!(prepared.contains("; HEADER_BLOCK_START"));
+    assert!(prepared.contains("; max_z_height:"));
+    assert!(prepared.contains("; HEADER_BLOCK_END"));
+    assert!(prepared.contains("; thumbnail begin 230x110"));
+    assert!(prepared.contains("; thumbnail end"));
+    assert!(prepared.contains("G9111 bedTemp=60 extruderTemp=215"));
+    assert!(prepared.contains("\nM83\n"));
+    for tool in ["T0", "T1", "T2"] {
+        assert!(
+            prepared.lines().any(|l| l.trim() == tool),
+            "missing tool change {tool}"
+        );
+    }
+
+    // 3. No unexpanded template placeholders outside the paint_info JSON header.
+    for line in prepared.lines().skip(1) {
+        assert!(
+            !line.contains('{') && !line.contains('}'),
+            "unexpanded brace template: {line}"
+        );
+        for token in [
+            "[layer",
+            "[next_extruder",
+            "[initial_",
+            "[bed_temperature",
+            "[first_layer_temperature",
+        ] {
+            assert!(!line.contains(token), "unexpanded token {token}: {line}");
+        }
+    }
+
+    // 4. Pause inserted exactly once at Z=6 before EXCLUDE_OBJECT_START / unretract.
+    let lines: Vec<&str> = prepared.lines().collect();
+    let m600_lines: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| (l.trim() == "M600").then_some(i))
+        .collect();
+    assert_eq!(m600_lines.len(), 1, "expected exactly one M600 pause");
+    let pause_idx = m600_lines[0];
+    let z6_idx = lines
+        .iter()
+        .position(|l| l.trim() == ";Z:6")
+        .expect("layer Z:6 missing");
+    assert!(pause_idx > z6_idx);
+    let next_move = lines[pause_idx + 1];
+    assert!(
+        next_move.starts_with("EXCLUDE_OBJECT_START")
+            || next_move.starts_with(";TYPE:")
+            || next_move.contains(" X")
+            || next_move.contains(" Y"),
+        "unexpected line after M600: {next_move}"
+    );
+    assert!(
+        lines[z6_idx..pause_idx]
+            .iter()
+            .any(|l| l.starts_with("G1 Z6")),
+        "missing G1 Z6 before M600"
+    );
+
+    // 5. Anycubic Cloud statistics block.
+    assert!(prepared.contains("; statistics = begin"));
+    assert!(prepared.contains("; used_filament ="));
+    assert!(prepared.contains("; print_time ="));
+    assert!(prepared.contains("; model_size ="));
+    assert!(prepared.contains("; total_layers ="));
+    assert!(prepared.contains("; statistics = end"));
+
+    // 6. Summary, purge accounting, preview toolpaths, and real cost.
+    let summary = brixell_core::gcode::summarize(&prepared);
+    assert_eq!(summary.grams_per_filament.len(), 3);
+    assert!(
+        summary.grams_per_filament.iter().all(|&g| g > 0.0),
+        "expected all 3 slots used: {:?}",
+        summary.grams_per_filament
+    );
+    assert!(summary.filament_changes > 0);
+    assert!(summary.purge_grams > 0.0);
+
+    let paths = brixell_core::gcode::toolpaths(&prepared);
+    assert_eq!(paths.len(), summary.layer_count as usize);
+    for t in 0u8..3 {
+        assert!(
+            paths.iter().any(|l| l.tools.contains(&t)),
+            "preview missing tool {t}"
+        );
+    }
+
+    let expected_filament_cost: f64 = result
+        .summary
+        .grams_per_filament
+        .iter()
+        .zip(&cost_inputs.price_per_kg)
+        .map(|(g, p)| g * p / 1000.0)
+        .sum();
+    assert!(
+        (result.cost.filament - expected_filament_cost).abs() <= 0.02,
+        "filament cost mismatch: got {}, expected {}",
+        result.cost.filament,
+        expected_filament_cost
+    );
+}
