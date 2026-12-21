@@ -1537,7 +1537,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!latest.setup || latest.objects.length === 0) return null;
 
     const currentVals = effectiveValues(latest);
-    const plan = planPerfectPlate(latest.objects, (id) => meshCache.get(id), latest.setup.machine, currentVals);
+    const plan = planPerfectPlate(latest.objects, (id) => meshCache.get(id), latest.setup.machine, currentVals, {
+      slotColors: latest.slots.map((s) => s.color),
+      flush: latest.flush,
+      colorChanges: colorsOf(latest.slice),
+    });
 
     dispatch({ type: "placeMany", places: plan.places });
     for (const [id, value] of Object.entries(plan.overrides)) {

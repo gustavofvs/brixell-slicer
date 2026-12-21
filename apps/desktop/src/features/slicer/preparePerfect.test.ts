@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BoxGeometry } from "three";
 import { footprint, orientMatrix } from "./geometry";
-import { planPerfectPlate, type MeshBuffers } from "./preparePerfect";
+import { formatPreparePerfectSummary, planPerfectPlate, type MeshBuffers } from "./preparePerfect";
 import type { PlateObject } from "./state";
 
 function makeBox(wx: number, wy: number, wz: number, offsetZ = wz / 2): MeshBuffers {
@@ -192,5 +192,119 @@ describe("planPerfectPlate", () => {
 
     expect(plan.report.overflowCount).toBeGreaterThanOrEqual(2);
     expect(plan.places).toHaveLength(3);
+  });
+
+  it("reports overhang, adhesion, filament, and time savings when flipping a T-shape", () => {
+    const tMesh = makeTShape();
+    const obj = makeObj(1, tMesh, { rotation: [0, 0, 0] });
+    const plan = planPerfectPlate([obj], () => tMesh, machine, {});
+
+    expect(plan.report.savings.overhangReductionPct).toBeGreaterThan(80);
+    expect(plan.report.savings.adhesionGainPct).toBeGreaterThan(100);
+    expect(plan.report.savings.filamentSavedGrams).toBeGreaterThan(0);
+    expect(plan.report.savings.timeSavedMinutes).toBeGreaterThan(0);
+  });
+
+  it("lays a tall secondary-color bar flat on a multicolor plate to minimize ACE swaps", () => {
+    const base = makeBox(30, 30, 40);
+    const bar = makeBox(12, 12, 50);
+    const meshes = new Map<number, MeshBuffers>([
+      [1, base],
+      [2, bar],
+    ]);
+    const obj1 = { ...makeObj(1, base, { x: 80, y: 120 }), filament: 1 };
+    const obj2 = { ...makeObj(2, bar, { x: 150, y: 120 }), filament: 2 };
+
+    const plan = planPerfectPlate([obj1, obj2], (id) => meshes.get(id), machine, { layer_height: 0.2 }, {
+      slotColors: ["#111111", "#ffffff"],
+    });
+
+    expect(plan.report.savings.aceSwapsBefore).toBeGreaterThan(plan.report.savings.aceSwapsAfter);
+    expect(plan.report.savings.aceSwapsSaved).toBeGreaterThan(50);
+    expect(plan.report.savings.filamentSavedGrams).toBeGreaterThan(10);
+    expect(plan.report.savings.timeSavedMinutes).toBeGreaterThan(50);
+  });
+
+  it("lays a painted vertical plaque flat to slash multicolor ACE toolchanges", () => {
+    // 40 mm wide (X) × 4 mm thick (Y) × 50 mm tall (Z).
+    // Painted triangles are on the front +Y face (normal ~ (0, 1, 0)).
+    const plaque = makeBox(40, 4, 50);
+    const colors: [number, number][] = [];
+    const triCount = Math.floor(plaque.indices.length / 3);
+    for (let t = 0; t < triCount; t++) {
+      const i0 = plaque.indices[t * 3]! * 3;
+      const i1 = plaque.indices[t * 3 + 1]! * 3;
+      const i2 = plaque.indices[t * 3 + 2]! * 3;
+      const avgY = (plaque.positions[i0 + 1]! + plaque.positions[i1 + 1]! + plaque.positions[i2 + 1]!) / 3;
+      if (avgY > 1.9) colors.push([t, 2]);
+    }
+    expect(colors.length).toBeGreaterThan(0);
+
+    const obj: PlateObject = {
+      ...makeObj(1, plaque, { rotation: [0, 0, 0] }),
+      filament: 1,
+      paint: {
+        supportEnforce: [],
+        supportBlock: [],
+        seamEnforce: [],
+        seamBlock: [],
+        colors,
+      },
+    };
+
+    const plan = planPerfectPlate([obj], () => plaque, machine, { layer_height: 0.2 }, {
+      slotColors: ["#111111", "#eeeeee"],
+    });
+
+    expect(plan.report.oriented).toBe(1);
+    expect(plan.report.savings.aceSwapsBefore).toBeGreaterThan(100);
+    expect(plan.report.savings.aceSwapsAfter).toBeLessThan(10);
+    expect(plan.report.savings.aceSwapsSaved).toBeGreaterThan(100);
+  });
+
+  it("formats preparePerfect summaries clearly with and without savings", () => {
+    const withSavings = formatPreparePerfectSummary({
+      totalParts: 2,
+      repaired: 1,
+      oriented: 2,
+      scaledToFit: 0,
+      overflowCount: 0,
+      supports: "off",
+      brim: "auto",
+      savings: {
+        timeSavedMinutes: 42,
+        filamentSavedGrams: 12.4,
+        overhangReductionPct: 90,
+        adhesionGainPct: 250,
+        aceSwapsBefore: 120,
+        aceSwapsAfter: 20,
+        aceSwapsSaved: 100,
+      },
+    });
+    expect(withSavings).toContain("-100 trocas ACE");
+    expect(withSavings).toContain("-12,4 g");
+    expect(withSavings).toContain("-42 min");
+    expect(withSavings).toContain("+250% adesão");
+
+    const plain = formatPreparePerfectSummary({
+      totalParts: 1,
+      repaired: 0,
+      oriented: 0,
+      scaledToFit: 0,
+      overflowCount: 0,
+      supports: "off",
+      brim: "auto",
+      savings: {
+        timeSavedMinutes: 0,
+        filamentSavedGrams: 0,
+        overhangReductionPct: 0,
+        adhesionGainPct: 0,
+        aceSwapsBefore: 0,
+        aceSwapsAfter: 0,
+        aceSwapsSaved: 0,
+      },
+    });
+    expect(plain).toContain("sem suporte");
+    expect(plain).not.toContain("trocas ACE");
   });
 });

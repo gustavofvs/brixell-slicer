@@ -63,7 +63,8 @@ export const ptBR = {
     arrange: "Organizar",
     arrangeHint: "Espalha as peças na mesa sem encostar",
     preparePerfect: "Preparar perfeito",
-    preparePerfectHint: "Repara malhas, orienta na melhor face, organiza tudo na mesa e ajusta suportes e aba automaticamente",
+    preparePerfectHint:
+      "Repara malhas, orienta para menos suporte e trocas ACE, melhora adesão, organiza tudo na mesa e estima a economia",
     preparingPerfect: "Otimizando…",
     perfectDone: (r: {
       totalParts: number;
@@ -73,6 +74,15 @@ export const ptBR = {
       overflowCount: number;
       supports: "tree" | "off";
       brim: "brim" | "auto";
+      savings?: {
+        timeSavedMinutes: number;
+        filamentSavedGrams: number;
+        overhangReductionPct: number;
+        adhesionGainPct: number;
+        aceSwapsBefore: number;
+        aceSwapsAfter: number;
+        aceSwapsSaved: number;
+      };
     }) => {
       const parts: string[] = [];
       if (r.repaired > 0) parts.push(`${r.repaired} reparada${r.repaired === 1 ? "" : "s"}`);
@@ -81,6 +91,20 @@ export const ptBR = {
       parts.push(r.supports === "tree" ? "suporte árvore ativado" : "sem suporte");
       if (r.brim === "brim") parts.push("aba reforçada");
       if (r.overflowCount > 0) parts.push(`${r.overflowCount} fora da mesa`);
+      if (r.savings) {
+        if (r.savings.aceSwapsSaved > 0) {
+          parts.push(`-${r.savings.aceSwapsSaved} trocas ACE`);
+        }
+        if (r.savings.filamentSavedGrams >= 0.5) {
+          parts.push(`-${r.savings.filamentSavedGrams.toFixed(1).replace(".", ",")} g`);
+        }
+        if (r.savings.timeSavedMinutes >= 1) {
+          parts.push(`-${r.savings.timeSavedMinutes} min`);
+        }
+        if (r.savings.adhesionGainPct >= 20) {
+          parts.push(`+${r.savings.adhesionGainPct}% adesão`);
+        }
+      }
       return `Mesa otimizada (${r.totalParts} ${r.totalParts === 1 ? "peça" : "peças"}): ${parts.join(" · ")}.`;
     },
     layFace: "Deitar na face",
