@@ -110,6 +110,24 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function stripHtml(raw: string): string {
+  if (!raw.includes("<") && !raw.includes("&")) return raw;
+  return raw
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&micro;/gi, "µ")
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#([0-9]+);/g, (_m, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/\n{3,}/g, "\n\n");
+}
+
 function cleanString(value: unknown): string {
   if (typeof value !== "string") {
     if (typeof value === "number" || typeof value === "boolean") return String(value);
@@ -132,7 +150,7 @@ function cleanString(value: unknown): string {
     text = text.slice(0, -3);
   }
 
-  text = text.trim();
+  text = stripHtml(text).trim();
   const afterLower = text.toLowerCase();
   if (!text || afterLower === "null" || afterLower === "undefined") return "";
   return text;

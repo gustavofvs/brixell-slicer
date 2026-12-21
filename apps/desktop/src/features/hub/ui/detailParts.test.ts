@@ -103,4 +103,41 @@ describe("parseDetailContent", () => {
       },
     ]);
   });
+
+  it("strips HTML wrapper tags and decodes entities in Thingiverse author print settings", () => {
+    const result = parseDetailContent({
+      description: "<p>Cute Mini Octopus</p>",
+      instructions: "",
+      detailsParts: [
+        {
+          kind: "settings",
+          name: "Print Settings",
+          data: JSON.stringify([
+            {
+              printer: "<div><p>Hephestos 2</p></div>",
+              resolution: "<div><p>200 &micro;m</p></div>",
+              infill: "<div><p>Tentacles 0%; Head 15%</p></div>",
+              supports: "No",
+              rafts: "No",
+              filament_material: "<div><p>PLA</p></div>",
+              filament_brand: "<div><p>BQ</p></div>",
+              filament_color: "<div><p>Printed in many colors</p></div>",
+            },
+          ]),
+        },
+      ],
+    });
+
+    expect(result.description).toBe("Cute Mini Octopus");
+    expect(result.printSettings?.specs).toEqual([
+      { key: "printer", label: "Impressora", value: "Hephestos 2", tone: "neutral" },
+      { key: "resolution", label: "Resolução", value: "200 µm", tone: "neutral" },
+      { key: "infill", label: "Preenchimento", value: "Tentacles 0%; Head 15%", tone: "neutral" },
+      { key: "supports", label: "Suportes", value: "Não", tone: "good" },
+      { key: "rafts", label: "Raft", value: "Não", tone: "neutral" },
+      { key: "filament_material", label: "Material", value: "PLA", tone: "neutral" },
+      { key: "filament_brand", label: "Marca do filamento", value: "BQ", tone: "neutral" },
+      { key: "filament_color", label: "Cor", value: "Printed in many colors", tone: "neutral" },
+    ]);
+  });
 });
