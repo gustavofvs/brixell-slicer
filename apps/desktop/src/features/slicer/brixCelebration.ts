@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
+import { t } from "@/i18n/pt-BR";
 
 export interface BrixCelebrationEvent {
   seq: number;
   title?: string;
+  cheer: string;
 }
 
-const DURATION_MS = 920;
+const DURATION_MS = 1450;
 
 let nextSeq = 0;
 let current: BrixCelebrationEvent | null = null;
@@ -17,7 +19,10 @@ function notify() {
 
 /** Triggers a one-shot joyful Brix mascot celebration when models land on the plate. */
 export function triggerBrixCelebration(title?: string) {
-  current = { seq: ++nextSeq, title };
+  const cheers = t.assistant.celebrations;
+  const seq = ++nextSeq;
+  const cheer = cheers[(seq - 1) % cheers.length] ?? t.assistant.addedToPlate;
+  current = { seq, title, cheer };
   notify();
 }
 

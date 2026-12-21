@@ -710,6 +710,7 @@ export const ptBR = {
       plateSummary: (parts: number, plates: number) => `${parts === 1 ? "1 peça" : `${parts} peças`}${plates > 1 ? ` · ${plates} placas` : ""}`,
     },
     addedToPlate: "Peça na mesa! Vamos preparar!",
+    celebrations: ["IUUUUPI! 🎉", "UHUUL! Na mesa!", "EBA! Bora imprimir!", "IUUUUP! Pronto!"],
     tips: {
       home: "Oi! Eu sou o Brix. Abra uma peça ou escolha uma forma pronta para começar.",
       noSetup: "Estou carregando os perfis da sua impressora…",
