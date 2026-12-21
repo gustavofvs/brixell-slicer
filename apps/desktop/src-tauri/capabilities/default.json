@@ -13,6 +13,10 @@
     "dialog:allow-open",
     "core:window:allow-start-dragging",
     "core:window:allow-destroy",
+    "core:window:allow-outer-position",
+    "core:window:allow-set-position",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-fullscreen",
     "dialog:allow-save"
   ]
 }

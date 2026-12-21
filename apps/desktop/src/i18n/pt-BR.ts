@@ -777,6 +777,14 @@ export const ptBR = {
     perforated: "Perfurado (Cinza claro)",
     classic: "Clássico (Grafite)",
   },
+  brixMotion: {
+    title: "Animações do Brix",
+    hint: "Comportamento do mascote ao adicionar modelos à mesa.",
+    celebration: "Animação ao adicionar peças",
+    celebrationHint: "Mostra o Brix comemorando na tela quando um modelo é importado.",
+    windowShake: "Balançar a janela",
+    windowShakeHint: "Sacode suavemente a janela do app (Windows e macOS) durante a animação.",
+  },
   accounts: {
     title: "Suas contas",
     subtitle: "Conecte as contas das suas impressoras uma vez. O Brixell mantém todas ligadas para a produção.",

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "@/i18n/pt-BR";
+import { getCelebrationPrefs } from "@/lib/celebrationPrefs";
+import { shakeAppWindow } from "@/lib/windowShake";
 
 export interface BrixCelebrationEvent {
   seq: number;
@@ -7,7 +9,8 @@ export interface BrixCelebrationEvent {
   cheer: string;
 }
 
-const DURATION_MS = 1450;
+const DURATION_MS = 1350;
+const SHAKE_DELAY_MS = 120;
 
 let nextSeq = 0;
 let current: BrixCelebrationEvent | null = null;
@@ -17,13 +20,22 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
-/** Triggers a one-shot joyful Brix mascot celebration when models land on the plate. */
+/** Triggers a one-shot Astro Bot–style Brix mascot celebration when models land on the plate. */
 export function triggerBrixCelebration(title?: string) {
+  const prefs = getCelebrationPrefs();
+  if (!prefs.celebrationEnabled) return;
+
   const cheers = t.assistant.celebrations;
   const seq = ++nextSeq;
   const cheer = cheers[(seq - 1) % cheers.length] ?? t.assistant.addedToPlate;
   current = { seq, title, cheer };
   notify();
+
+  if (prefs.windowShakeEnabled && typeof window !== "undefined") {
+    window.setTimeout(() => {
+      if (current?.seq === seq) void shakeAppWindow();
+    }, SHAKE_DELAY_MS);
+  }
 }
 
 export function useBrixCelebration(): BrixCelebrationEvent | null {

@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n/pt-BR";
+import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
 import { inDesktopApp } from "@/lib/tauri";
@@ -123,6 +125,7 @@ const SPOOL_STYLES: SpoolStyle[] = ["perforated", "classic"];
 function Appearance() {
   const theme = useTheme();
   const spool = useSpoolStyle();
+  const brixMotion = useCelebrationPrefs();
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -161,6 +164,35 @@ function Appearance() {
             </RadioCard>
           ))}
         </RadioGroup>
+      </div>
+
+      <div>
+        <PageTitle title={t.brixMotion.title} hint={t.brixMotion.hint} />
+        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+          <Row>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">{t.brixMotion.celebration}</p>
+              <p className="text-xs text-muted-foreground">{t.brixMotion.celebrationHint}</p>
+            </div>
+            <Switch
+              aria-label={t.brixMotion.celebration}
+              checked={brixMotion.celebrationEnabled}
+              onCheckedChange={brixMotion.setCelebrationEnabled}
+            />
+          </Row>
+          <Row>
+            <div className={cn("min-w-0 transition-opacity", !brixMotion.celebrationEnabled && "opacity-50")}>
+              <p className="text-sm font-medium text-foreground">{t.brixMotion.windowShake}</p>
+              <p className="text-xs text-muted-foreground">{t.brixMotion.windowShakeHint}</p>
+            </div>
+            <Switch
+              aria-label={t.brixMotion.windowShake}
+              checked={brixMotion.windowShakeEnabled}
+              disabled={!brixMotion.celebrationEnabled}
+              onCheckedChange={brixMotion.setWindowShakeEnabled}
+            />
+          </Row>
+        </div>
       </div>
     </div>
   );
