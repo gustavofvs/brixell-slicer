@@ -18,7 +18,6 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { SplashSheen } from "@/components/ui/SplashSheen";
 import { t } from "@/i18n/pt-BR";
 import { BRIXELL_EASE, panelUnveil } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -192,8 +191,6 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
             {...panelUnveil}
             className="glass pointer-events-auto relative flex w-[min(360px,calc(100vw-2rem))] origin-bottom-left flex-col overflow-hidden rounded-3xl shadow-pop"
           >
-            <SplashSheen delay={0.04} className="opacity-70" />
-
             {/* Header */}
             <header className="flex items-center justify-between gap-2.5 border-b border-border/70 px-4 py-3">
               <div className="flex min-w-0 items-center gap-2.5">

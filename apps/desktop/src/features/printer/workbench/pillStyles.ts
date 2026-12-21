@@ -1,19 +1,19 @@
 /**
- * Shared outlined pill styling matching the TopBar "Search actions" button:
- * unfilled surfaces, crisp rounded-full borders, quiet hover.
+ * Minimalist liquid-glass controls: quiet hairline borders, translucent glass
+ * surfaces, soft rounded-xl geometry, and zero glow shadows.
  */
 export function pillBtn(tone: "default" | "active" | "danger" = "default"): string {
   if (tone === "active") {
-    return "rounded-full border border-primary/70 bg-primary/8 text-primary shadow-none hover:border-primary hover:bg-primary/14";
+    return "rounded-xl border border-primary/40 bg-primary/10 text-primary shadow-none hover:border-primary/55 hover:bg-primary/15";
   }
   if (tone === "danger") {
-    return "rounded-full border border-destructive/45 bg-transparent text-destructive shadow-none hover:border-destructive hover:bg-destructive/10";
+    return "rounded-xl border border-destructive/35 bg-transparent text-destructive shadow-none hover:border-destructive/55 hover:bg-destructive/10";
   }
-  return "rounded-full border border-border bg-transparent text-foreground shadow-none hover:border-border-strong hover:bg-muted/60";
+  return "rounded-xl border border-border/80 bg-card/55 text-foreground shadow-none backdrop-blur-sm hover:border-border-strong hover:bg-accent/65";
 }
 
 export const pillSelectTrigger =
-  "rounded-full border border-border bg-transparent px-3.5 shadow-none hover:border-border-strong hover:bg-muted/60 dark:bg-transparent";
+  "rounded-xl border border-border/80 bg-card/55 px-3 shadow-none backdrop-blur-sm hover:border-border-strong hover:bg-accent/65";
 
 export const pillInput =
-  "rounded-full border border-border bg-transparent px-3.5 shadow-none focus-visible:border-ring dark:bg-transparent";
+  "rounded-xl border border-border/80 bg-card/55 px-3 shadow-none backdrop-blur-sm focus-visible:border-ring";

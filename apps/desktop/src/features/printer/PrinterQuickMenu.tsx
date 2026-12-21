@@ -5,7 +5,6 @@ import quickFilamentsImg from "@/assets/printers/quick-filaments.webp";
 import quickSettingsImg from "@/assets/printers/quick-settings.webp";
 import quickThermalImg from "@/assets/printers/quick-thermal.webp";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { SplashSheen } from "@/components/ui/SplashSheen";
 import { t } from "@/i18n/pt-BR";
 import { BRIXELL_EASE, panelUnveil, staggerRise } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
@@ -123,52 +122,49 @@ export function PrinterQuickMenu() {
         </button>
       </PopoverTrigger>
 
-      <PopoverContent align="start" sideOffset={10} className="w-[min(500px,calc(100vw-2rem))] overflow-hidden rounded-3xl p-0">
+      <PopoverContent align="start" sideOffset={10} className="glass w-[min(500px,calc(100vw-2rem))] overflow-hidden rounded-3xl p-0">
         <motion.div {...panelUnveil} className="relative overflow-hidden">
-          <SplashSheen delay={0.04} className="opacity-70" />
           <div className="grid grid-cols-[196px_minmax(0,1fr)] gap-3 p-3.5 max-[520px]:grid-cols-1">
-            {/* Left featured card */}
+            {/* Left minimalist liquid-glass stage card */}
             <motion.button
               type="button"
               {...staggerRise(0, 0.02)}
-              whileHover={{ scale: 1.012 }}
+              whileHover={{ scale: 1.01 }}
               whileTap={{ scale: 0.985 }}
               onClick={() => goTo("overview")}
-              className="group relative flex min-h-[196px] flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 via-blue-700 to-slate-950 p-3.5 text-left text-white shadow-card focus-visible:outline-2 focus-visible:outline-ring"
+              className="group relative flex min-h-[196px] flex-col justify-between overflow-hidden rounded-2xl border border-border bg-muted/55 p-3.5 text-left text-foreground transition-colors hover:border-border-strong hover:bg-muted/75 focus-visible:outline-2 focus-visible:outline-ring"
             >
-              <SplashSheen delay={0.12} />
-              <div className="pointer-events-none absolute -top-10 -right-10 size-36 rounded-full bg-sky-300/25 blur-2xl" aria-hidden="true" />
               {photo && (
                 <img
                   src={photo.src}
                   alt=""
                   draggable={false}
-                  className="pointer-events-none absolute -right-4 bottom-8 size-28 object-contain opacity-30 transition-transform duration-300 group-hover:scale-105"
+                  className="pointer-events-none absolute -right-4 bottom-8 size-28 object-contain opacity-35 transition-transform duration-300 group-hover:scale-105"
                 />
               )}
 
-              <span className="relative inline-flex w-fit items-center gap-1.5 rounded-full border border-white/25 bg-white/12 px-2.5 py-0.5 text-2xs font-semibold tracking-wide backdrop-blur-md">
-                {badgeText === q.badgeLive && <span className="size-1.5 rounded-full bg-emerald-300" />}
+              <span className="relative inline-flex w-fit items-center gap-1.5 rounded-lg border border-border bg-card/70 px-2 py-0.5 text-2xs font-medium tracking-wide text-foreground backdrop-blur-sm">
+                {badgeText === q.badgeLive && <span className="size-1.5 rounded-full bg-success" />}
                 {badgeText}
               </span>
 
               <div className="relative flex flex-col gap-1">
                 <p className="truncate text-sm font-semibold">{detail?.printer.name ?? q.connectTitle}</p>
                 {loading && !detail ? (
-                  <p className="text-xs text-white/75">{q.loading}</p>
+                  <p className="text-xs text-muted-foreground">{q.loading}</p>
                 ) : activeJob ? (
                   <>
-                    <p className="truncate text-xs text-white/85">
-                      {job.name} · <span className="font-num">{job.progress}%</span>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {job.name} · <span className="font-num text-foreground">{job.progress}%</span>
                     </p>
-                    <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/20">
-                      <div className="h-full rounded-full bg-white" style={{ width: `${job.progress}%` }} />
+                    <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-border">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${job.progress}%` }} />
                     </div>
                   </>
                 ) : detail ? (
-                  <p className="text-xs text-white/80 font-num">{thermalSub}</p>
+                  <p className="text-xs text-muted-foreground font-num">{thermalSub}</p>
                 ) : (
-                  <p className="text-xs leading-snug text-white/80">{q.connectBody}</p>
+                  <p className="text-xs leading-snug text-muted-foreground">{q.connectBody}</p>
                 )}
               </div>
             </motion.button>

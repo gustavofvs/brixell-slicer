@@ -71,7 +71,7 @@ export function TopBar() {
         </span>
       </div>
 
-      <div className="inline-flex h-10 shrink-0 items-center gap-0.5 rounded-full border border-border-strong/75 bg-transparent px-1.5">
+      <div className="glass inline-flex h-9 shrink-0 items-center gap-0.5 rounded-xl px-1">
         <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
           <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0">
             {TABS.map(({ view, Icon }) => {
@@ -113,7 +113,7 @@ export function TopBar() {
           type="button"
           onClick={shell.openLauncher}
           aria-label={t.launcher.open}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-strong/75 bg-transparent px-2.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring xl:px-3"
+          className="inline-flex h-8.5 shrink-0 items-center gap-1.5 rounded-xl bg-transparent px-2.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring xl:px-3"
         >
           <Search className="size-3.5" />
           <Kbd className="hidden xl:inline-flex">{mod}K</Kbd>
@@ -123,7 +123,7 @@ export function TopBar() {
           {mode === "slicing" && (
             <motion.div key="slicing" {...swap} className="flex items-center gap-2">
               <InlineLoader size="sm" label={t.slice.slicing} />
-              <Button variant="outline" size="sm" className="h-9 rounded-full px-3.5" onClick={actions.cancelSlice}>
+              <Button variant="outline" size="sm" className="h-8.5 rounded-xl px-3" onClick={actions.cancelSlice}>
                 {t.slice.cancel}
               </Button>
             </motion.div>
@@ -131,17 +131,17 @@ export function TopBar() {
           {mode === "export" && (
             <motion.div key="export" {...swap} className="flex items-center gap-1.5">
               {state.slice.status === "done" && state.slice.stale && (
-                <Button variant="outline" size="sm" className="h-9 rounded-full px-3.5" onClick={() => void actions.slice()}>
+                <Button variant="outline" size="sm" className="h-8.5 rounded-xl px-3" onClick={() => void actions.slice()}>
                   <RefreshCw />
                   {t.slice.again}
                 </Button>
               )}
               <Hint label={t.slice.export}>
-                <Button variant="outline" size="icon-sm" className="size-9 rounded-full border-border-strong/75" aria-label={t.slice.export} onClick={exportGcode}>
+                <Button variant="ghost" size="icon-sm" className="size-8.5 rounded-xl" aria-label={t.slice.export} onClick={exportGcode}>
                   <Download />
                 </Button>
               </Hint>
-              <Button size="sm" className="h-9 rounded-full px-4" onClick={() => setSendOpen(true)}>
+              <Button size="sm" className="h-8.5 rounded-xl px-3.5" onClick={() => setSendOpen(true)}>
                 <Printer />
                 {t.printer.send}
               </Button>
@@ -150,7 +150,7 @@ export function TopBar() {
           {mode === "slice" && (
             <motion.div key="slice" {...swap}>
               <Hint label={t.slice.button} keys={`${mod}R`}>
-                <Button size="sm" className="h-9 rounded-full px-4" disabled={!state.setup || state.objects.length === 0} onClick={() => void actions.slice()}>
+                <Button size="sm" className="h-8.5 rounded-xl px-3.5" disabled={!state.setup || state.objects.length === 0} onClick={() => void actions.slice()}>
                   <Layers2 />
                   {t.slice.button}
                 </Button>
@@ -164,7 +164,7 @@ export function TopBar() {
             variant="ghost"
             size="icon-sm"
             aria-label={t.accounts.title}
-            className="relative size-9 rounded-full border border-border-strong/75 bg-transparent hover:bg-muted/60"
+            className="relative size-8.5 rounded-xl bg-transparent hover:bg-accent/70"
             onClick={() => accounts.setOpen(true)}
           >
             <UserRound />
@@ -176,7 +176,7 @@ export function TopBar() {
             variant="ghost"
             size="icon-sm"
             aria-label={t.nav.settings}
-            className="size-9 rounded-full border border-border-strong/75 bg-transparent hover:bg-muted/60"
+            className="size-8.5 rounded-xl bg-transparent hover:bg-accent/70"
             onClick={() => shell.openSettings()}
           >
             <Settings />

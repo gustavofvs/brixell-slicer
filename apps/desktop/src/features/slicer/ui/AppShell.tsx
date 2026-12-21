@@ -11,7 +11,6 @@ import { saveWithToast } from "./saveWithToast";
 import { ConfirmHost, confirm } from "@/components/ui/confirm";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Toaster } from "@/components/ui/sonner";
-import { SplashSheen } from "@/components/ui/SplashSheen";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { BRIXELL_EASE, panelUnveil, screenTransition } from "@/lib/motion";
@@ -259,7 +258,6 @@ export function AppShell() {
                       {...panelUnveil}
                       className="glass relative flex max-w-xs flex-col items-center gap-1.5 overflow-hidden rounded-2xl px-6 py-4 text-center"
                     >
-                      <SplashSheen delay={0.04} className="opacity-70" />
                       <InlineLoader size="md" label={loadingModel.label} />
                       {loadingModel.detail && (
                         <span className="max-w-[230px] truncate text-xs text-muted-foreground">{loadingModel.detail}</span>

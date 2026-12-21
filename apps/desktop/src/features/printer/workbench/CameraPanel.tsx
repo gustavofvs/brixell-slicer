@@ -438,7 +438,7 @@ export function CameraPanel({
               exit={{ opacity: 0 }}
               transition={{ duration: 1.15, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" }}
               style={{ left: `${rx}%`, right: `${100 - rx - rw}%` }}
-              className="pointer-events-none absolute h-0.5 bg-primary shadow-[0_0_12px_2px_var(--primary)]"
+              className="pointer-events-none absolute h-0.5 bg-primary/70"
             />
           )}
         </AnimatePresence>
