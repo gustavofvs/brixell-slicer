@@ -20,6 +20,8 @@ pub struct GcodeSummary {
     pub layer_count: u32,
     /// Times the printer switches filament during the print.
     pub filament_changes: u32,
+    /// Net purge filament used across all tool changes, in grams.
+    pub purge_grams: f64,
     pub max_z: f64,
 }
 
@@ -81,6 +83,14 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
                     }
                     "filament used [g]" => s.grams_per_filament = list(value),
                     "filament used [mm]" => s.mm_per_filament = list(value),
+                    "total purge used [g]" => {
+                        if let Ok(g) = value.parse::<f64>()
+                            && g.is_finite()
+                            && g >= 0.0
+                        {
+                            s.purge_grams = g;
+                        }
+                    }
                     "total layers count" | "total layer number" => {
                         if let Ok(n) = value.parse() {
                             layers = layers.max(n);
@@ -361,8 +371,18 @@ pub fn insert_pauses(gcode: &str, heights: &[f64], pause_gcode: &str) -> String 
     let mut next = 0;
     let mut in_change = false;
     let mut armed: Option<f64> = None;
+    let emit_pause = |out: &mut String, armed: &mut Option<f64>| {
+        if let Some(z) = armed.take() {
+            out.push_str(&format!("; BRIXELL_PAUSE before layer at {z:.2} mm\n"));
+            for l in pause_gcode.lines() {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+    };
     for line in gcode.lines() {
-        let comment = line.trim().strip_prefix(';').map(str::trim);
+        let trimmed = line.trim();
+        let comment = trimmed.strip_prefix(';').map(str::trim);
         match comment {
             Some("LAYER_CHANGE") => in_change = true,
             Some(c) if in_change && c.starts_with("Z:") => {
@@ -377,13 +397,16 @@ pub fn insert_pauses(gcode: &str, heights: &[f64], pause_gcode: &str) -> String 
                     }
                 }
             }
-            Some(c) if c.starts_with("TYPE:") => {
-                if let Some(z) = armed.take() {
-                    out.push_str(&format!("; BRIXELL_PAUSE before layer at {z:.2} mm\n"));
-                    for l in pause_gcode.lines() {
-                        out.push_str(l);
-                        out.push('\n');
-                    }
+            Some(c) if c.starts_with("TYPE:") => emit_pause(&mut out, &mut armed),
+            None if armed.is_some() => {
+                let code = trimmed.split(';').next().unwrap_or("").trim();
+                let is_xy_move = (code.starts_with("G0 ") || code.starts_with("G1 "))
+                    && code
+                        .split_ascii_whitespace()
+                        .skip(1)
+                        .any(|w| w.starts_with('X') || w.starts_with('Y'));
+                if code.starts_with("EXCLUDE_OBJECT_START") || is_xy_move {
+                    emit_pause(&mut out, &mut armed);
                 }
             }
             _ => {}
@@ -531,5 +554,51 @@ T0
             "a height above the print adds nothing"
         );
         assert_eq!(insert_pauses(g, &[], "M600"), g);
+    }
+
+    #[test]
+    fn reads_purge_grams_from_summary() {
+        let g = format!("{SAMPLE}; total purge used [g] = 16.52\n");
+        let s = summarize(&g);
+        assert!((s.purge_grams - 16.52).abs() < 1e-9);
+    }
+
+    #[test]
+    fn pauses_before_exclude_object_and_xy_move_but_after_z_and_retract() {
+        let g = "\
+;LAYER_CHANGE
+;Z:0.4
+G1 E-0.8 F1800
+G1 Z0.4 F600
+EXCLUDE_OBJECT_START NAME=cubo_id_0
+G1 X10 Y10 F12000
+G1 E0.8 F1800
+;TYPE:Outer wall
+G1 X20 Y10 E0.5
+;LAYER_CHANGE
+;Z:0.6
+G1 Z0.6 F600
+G1 X10 Y10 F12000
+G1 E0.8 F1800
+;TYPE:Outer wall
+G1 X20 Y10 E0.5
+";
+        let out = insert_pauses(g, &[0.4, 0.6], "M600");
+        let lines: Vec<&str> = out.lines().collect();
+        let pause_positions: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| (*l == "M600").then_some(i))
+            .collect();
+        assert_eq!(pause_positions.len(), 2);
+        // First pause goes after G1 Z0.4 and before EXCLUDE_OBJECT_START.
+        assert_eq!(lines[pause_positions[0] - 2], "G1 Z0.4 F600");
+        assert_eq!(
+            lines[pause_positions[0] + 1],
+            "EXCLUDE_OBJECT_START NAME=cubo_id_0"
+        );
+        // Second pause goes after G1 Z0.6 and before the XY travel + unretract.
+        assert_eq!(lines[pause_positions[1] - 2], "G1 Z0.6 F600");
+        assert_eq!(lines[pause_positions[1] + 1], "G1 X10 Y10 F12000");
     }
 }
