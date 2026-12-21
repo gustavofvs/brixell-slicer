@@ -25,6 +25,8 @@ pub struct AppState {
     pub gcode_lines: Mutex<Option<(PathBuf, Arc<Vec<String>>)>>,
     /// Recent slices by what went in, so slicing the same plate again is instant.
     pub slice_cache: Arc<Mutex<Vec<(u64, SliceOutput)>>>,
+    /// Packed binary toolpaths of the last viewed G-code, avoiding disk re-read and re-parse.
+    pub toolpaths_cache: Arc<Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>>,
 }
 
 /// How many slices the cache keeps.
@@ -106,6 +108,7 @@ impl AppState {
             cancel: Mutex::new(None),
             gcode_lines: Mutex::new(None),
             slice_cache: Arc::new(Mutex::new(Vec::new())),
+            toolpaths_cache: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -244,62 +247,87 @@ pub async fn repair_model(state: State<'_, AppState>, id: u32) -> Result<RepairR
 }
 
 #[tauri::command]
-pub fn import_profiles(
+pub async fn import_profiles(
     state: State<'_, AppState>,
     path: String,
     machine: String,
 ) -> Result<Vec<crate::workspace::ImportedProfile>, AppError> {
-    lock(&state.workspace).import_profiles(Path::new(&path), &machine)
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || {
+        lock(&ws).import_profiles(Path::new(&path), &machine)
+    })
+    .await
+    .map_err(|e| AppError::new("profileImport", e))?
 }
 
 #[tauri::command]
-pub fn adaptive_layers(
+pub async fn adaptive_layers(
     state: State<'_, AppState>,
     id: u32,
     matrix: [f32; 16],
     machine: String,
     quality: f64,
 ) -> Result<Vec<(f64, f64)>, AppError> {
-    lock(&state.workspace).adaptive_layers(id, &matrix, &machine, quality)
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || {
+        lock(&ws).adaptive_layers(id, &matrix, &machine, quality)
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command]
-pub fn simplify_model(
+pub async fn simplify_model(
     state: State<'_, AppState>,
     id: u32,
     share: f64,
 ) -> Result<ModelInfo, AppError> {
-    lock(&state.workspace).simplify_model(id, share)
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).simplify_model(id, share))
+        .await
+        .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command]
-pub fn reload_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo, AppError> {
-    lock(&state.workspace).reload_model(id)
+pub async fn reload_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo, AppError> {
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).reload_model(id))
+        .await
+        .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command]
-pub fn replace_model(
+pub async fn replace_model(
     state: State<'_, AppState>,
     id: u32,
     path: String,
 ) -> Result<ModelInfo, AppError> {
-    lock(&state.workspace).replace_model(id, Path::new(&path))
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).replace_model(id, Path::new(&path)))
+        .await
+        .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command]
-pub fn duplicate_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo, AppError> {
-    lock(&state.workspace).duplicate(id)
+pub async fn duplicate_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo, AppError> {
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).duplicate(id))
+        .await
+        .map_err(|e| AppError::new("readFailed", e))?
 }
 
 /// Cuts a part with a plane and maybe connectors; see `Workspace::cut`.
 #[tauri::command]
-pub fn cut_model(
+pub async fn cut_model(
     state: State<'_, AppState>,
     id: u32,
     matrix: [f32; 16],
     options: brixell_mesh::CutOptions,
 ) -> Result<Vec<ModelInfo>, AppError> {
-    lock(&state.workspace).cut(id, &matrix, &options)
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).cut(id, &matrix, &options))
+        .await
+        .map_err(|e| AppError::new("booleanFailed", e))?
 }
 
 /// One part of a boolean: a model where it sits, and how it joins the ones before it.
@@ -312,33 +340,44 @@ pub struct BooleanItem {
 
 /// Union, subtraction or intersection of placed parts; see `Workspace::boolean`.
 #[tauri::command]
-pub fn boolean_models(
+pub async fn boolean_models(
     state: State<'_, AppState>,
     base: u32,
     matrix: [f32; 16],
     others: Vec<BooleanItem>,
 ) -> Result<ModelInfo, AppError> {
+    let ws = Arc::clone(&state.workspace);
     let others: Vec<_> = others.into_iter().map(|o| (o.id, o.matrix, o.op)).collect();
-    lock(&state.workspace).boolean((base, &matrix), &others)
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).boolean((base, &matrix), &others))
+        .await
+        .map_err(|e| AppError::new("booleanFailed", e))?
 }
 
 #[tauri::command]
-pub fn add_calibration(
+pub async fn add_calibration(
     state: State<'_, AppState>,
     shape: brixell_mesh::CalibrationShape,
     labels: Vec<String>,
     height: f32,
     name: String,
 ) -> Result<ModelInfo, AppError> {
-    lock(&state.workspace).add_calibration(shape, &labels, height, &name)
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || {
+        lock(&ws).add_calibration(shape, &labels, height, &name)
+    })
+    .await
+    .map_err(|e| AppError::new("invalidJob", e))?
 }
 
 #[tauri::command]
-pub fn add_text(
+pub async fn add_text(
     state: State<'_, AppState>,
     options: brixell_mesh::TextOptions,
 ) -> Result<ModelInfo, AppError> {
-    lock(&state.workspace).add_text(&options)
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).add_text(&options))
+        .await
+        .map_err(|e| AppError::new("textFailed", e))?
 }
 
 /// Font families on this computer, for the 3D text tool.
@@ -348,12 +387,15 @@ pub async fn font_families() -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn split_model(
+pub async fn split_model(
     state: State<'_, AppState>,
     id: u32,
     matrix: [f32; 16],
 ) -> Result<Vec<ModelInfo>, AppError> {
-    lock(&state.workspace).split(id, &matrix)
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).split(id, &matrix))
+        .await
+        .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command]
@@ -414,7 +456,12 @@ pub async fn save_project(
     objects: Vec<ProjectObject>,
     app: serde_json::Value,
 ) -> Result<(), AppError> {
-    lock(&state.workspace).save_project(Path::new(&path), &objects, app)
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || {
+        lock(&ws).save_project(Path::new(&path), &objects, app)
+    })
+    .await
+    .map_err(|e| AppError::new("saveFailed", e))?
 }
 
 #[tauri::command]
@@ -423,7 +470,12 @@ pub async fn export_plate(
     path: String,
     objects: Vec<ProjectObject>,
 ) -> Result<(), AppError> {
-    lock(&state.workspace).export_plate(Path::new(&path), &objects)
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || {
+        lock(&ws).export_plate(Path::new(&path), &objects)
+    })
+    .await
+    .map_err(|e| AppError::new("saveFailed", e))?
 }
 
 /// `None` when the file is a plain 3MF without Brixell settings.
@@ -628,13 +680,25 @@ pub async fn get_toolpaths(
     gcode: Option<String>,
 ) -> Result<Response, AppError> {
     let path = lock(&state.workspace).gcode(gcode.as_deref())?;
+    let cached = lock(&state.toolpaths_cache)
+        .as_ref()
+        .filter(|(p, _)| *p == path)
+        .map(|(_, bytes)| Arc::clone(bytes));
+    if let Some(bytes) = cached {
+        return Ok(Response::new((*bytes).clone()));
+    }
+    let read_path = path.clone();
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        let text = std::fs::read_to_string(&path).map_err(|e| AppError::new("readFailed", e))?;
-        Ok::<_, AppError>(pack_toolpaths(&brixell_core::gcode::toolpaths(&text)))
+        let text =
+            std::fs::read_to_string(&read_path).map_err(|e| AppError::new("readFailed", e))?;
+        Ok::<_, AppError>(Arc::new(pack_toolpaths(&brixell_core::gcode::toolpaths(
+            &text,
+        ))))
     })
     .await
     .map_err(|e| AppError::new("readFailed", e))??;
-    Ok(Response::new(bytes))
+    *lock(&state.toolpaths_cache) = Some((path, Arc::clone(&bytes)));
+    Ok(Response::new((*bytes).clone()))
 }
 
 /// G-code lines `from..from+count` (from 1) of the last slice, for the preview panel.
