@@ -33,7 +33,7 @@ export function HomeCatalogStrip() {
     if (!desktop || mode !== "trending" || !tokenStatus.configured || cachedTrending !== null) return;
     let live = true;
     hubApi
-      .popular(1, 6)
+      .popular(1, 8)
       .then((res) => {
         cachedTrending = res.items;
         if (live) {
@@ -49,7 +49,7 @@ export function HomeCatalogStrip() {
     };
   }, [desktop, mode, tokenStatus.configured]);
 
-  const items = (mode === "queue" ? queueItems : trending ?? []).slice(0, 3);
+  const items = (mode === "queue" ? queueItems : trending ?? []).slice(0, 4);
   const openInHub = (targetTab: "queue" | "explore" | "library", thingId?: number) => {
     setTab(targetTab);
     dispatch({ type: "setView", view: "hub" });
@@ -118,23 +118,26 @@ export function HomeCatalogStrip() {
           </Button>
         </div>
       ) : mode === "trending" && trending === null ? (
-        <div className="grid grid-cols-3 gap-3 max-[680px]:grid-cols-1">
-          {[0, 1, 2].map((idx) => (
+        <div className="grid grid-cols-4 gap-3 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1">
+          {[0, 1, 2, 3].map((idx) => (
             <div key={idx} className="h-44 animate-pulse rounded-2xl border border-border bg-card/60" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-3 gap-3 max-[680px]:grid-cols-1">
+        <div className="grid grid-cols-4 gap-3 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1">
           {items.map((item) => {
             const busy = busyId === item.id;
             return (
-              <article key={item.id} className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+              <article
+                key={item.id}
+                className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card transition-[border-color,box-shadow] duration-150 hover:border-border-strong hover:shadow-pop"
+              >
                 <button
                   type="button"
                   onClick={() => openInHub(mode === "queue" ? "queue" : "explore", item.id)}
                   className="block aspect-[16/10] w-full overflow-hidden border-b border-border bg-muted/40 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 >
-                  <HubThumbnail thingId={item.id} url={item.thumbnailUrl} alt={item.title} />
+                  <HubThumbnail thingId={item.id} url={item.thumbnailUrl} alt={item.title} className="transition-transform duration-300 group-hover:scale-[1.03]" />
                 </button>
                 <div className="flex flex-1 flex-col gap-2 p-3">
                   <button
@@ -149,10 +152,10 @@ export function HomeCatalogStrip() {
                   </button>
                   <Button
                     size="xs"
-                    variant="secondary"
+                    variant="outline"
                     disabled={busy}
                     onClick={() => void handleDirectImport(item)}
-                    className="mt-auto w-full"
+                    className="mt-auto w-full rounded-full"
                   >
                     {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Box className="size-3.5" />}
                     {t.home.stripOpenOnPlate}
@@ -161,6 +164,21 @@ export function HomeCatalogStrip() {
               </article>
             );
           })}
+          {mode === "queue" && items.length > 0 && items.length < 4 && (
+            <button
+              type="button"
+              onClick={() => openInHub("explore")}
+              className="group flex min-h-44 flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-border-strong bg-muted/20 p-4 text-center transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <span className="flex size-10 items-center justify-center rounded-2xl border border-border bg-card text-primary shadow-card transition-transform duration-200 group-hover:scale-105">
+                <Compass className="size-5" />
+              </span>
+              <span>
+                <span className="block text-sm font-semibold text-foreground">Ver mais modelos</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">{t.home.exploreModelsHint}</span>
+              </span>
+            </button>
+          )}
         </div>
       )}
     </section>
