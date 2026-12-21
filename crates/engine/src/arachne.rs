@@ -72,6 +72,8 @@ pub fn build_beads(shapes: &[Shape], spec: BeadSpec, start: Option<Point>) -> Ve
             tool: None,
             object: 0,
             region: Default::default(),
+            scarf_z: Vec::new(),
+            scarf_flow: Vec::new(),
         });
     }
     out

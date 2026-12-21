@@ -10,8 +10,8 @@
 
 use crate::colors;
 use crate::config::{
-    Brim, Config, Fuzzy, FuzzyWhere, GapFill, IronWhere, Ironing, Pattern, Raft, Seam, Support,
-    Tree,
+    Brim, Config, Fuzzy, FuzzyWhere, GapFill, IronWhere, Ironing, Pattern, Raft, ScarfSeam,
+    ScarfType, Seam, Support, Tree,
 };
 use crate::geom::{self, Point, Shapes, to_units};
 use crate::paint::{ColorLayers, SeamHints};
@@ -595,6 +595,25 @@ fn hash_fuzzy(h: &mut FastHash, f: Option<Fuzzy>) {
     }
 }
 
+fn hash_scarf(h: &mut FastHash, s: Option<ScarfSeam>) {
+    if let Some(s) = s {
+        h.add_word(1);
+        let k: u64 = match s.kind {
+            ScarfType::Contour => 0,
+            ScarfType::ContourAndHole => 1,
+        };
+        h.add_word(k);
+        h.add_word(u64::from(s.conditional));
+        h.add_word(u64::from(s.entire_loop));
+        h.add_word(u64::from(s.inner_walls));
+        hash_f64(h, s.length);
+        hash_f64(h, s.start_height);
+        h.add_word(s.steps as u64);
+    } else {
+        h.add_word(0);
+    }
+}
+
 fn hash_ironing(h: &mut FastHash, iron: Option<&Ironing>) {
     if let Some(ir) = iron {
         h.add_word(1);
@@ -642,6 +661,7 @@ fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
         Seam::Random => 2,
     };
     h.add_word(seam);
+    hash_scarf(h, cfg.scarf);
     hash_f64(h, cfg.density);
     hash_pattern(h, cfg.sparse_pattern);
     hash_f64(h, cfg.infill_angle);

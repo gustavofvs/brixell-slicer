@@ -4,7 +4,7 @@
 
 use crate::anchor;
 use crate::arachne;
-use crate::config::{Config, Fuzzy, FuzzyWhere, IronWhere, Pattern, Seam};
+use crate::config::{Config, Fuzzy, FuzzyWhere, IronWhere, Pattern, ScarfSeam, ScarfType, Seam};
 use crate::curves;
 use crate::gapfill;
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
@@ -92,6 +92,12 @@ pub struct Path {
     /// Settings it prints with: 0 is the plate's, n is `Tools::regions[n]`
     /// (an object's own settings, a height range or a modifier).
     pub region: u16,
+    /// Scarf seam Z offset (mm, relative to `layer.print_z`, <= 0) per point.
+    /// Empty when scarf seam is not applied to this path.
+    pub scarf_z: Vec<f64>,
+    /// Scarf seam flow multiplier (0.0..=1.0) for the segment ending at each point.
+    /// Empty when scarf seam is not applied to this path.
+    pub scarf_flow: Vec<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -467,6 +473,35 @@ fn island_paths(
                     points = fuzz(&points, f, seed);
                 }
             }
+            let scarf_data = if index > 0 && !cfg.spiral {
+                cfg.scarf.as_ref().and_then(|sc| {
+                    let wall_ok = k == 0 || sc.inner_walls;
+                    let kind_ok = sc.kind == ScarfType::ContourAndHole || !hole;
+                    if wall_ok && kind_ok {
+                        apply_scarf(&points, layer.height, sc)
+                    } else {
+                        None
+                    }
+                })
+            } else {
+                None
+            };
+            if let Some((s_pts, s_z, s_flow)) = scarf_data {
+                out.push(Path {
+                    role,
+                    width,
+                    points: s_pts,
+                    overhang: 0,
+                    widths: Vec::new(),
+                    travel_inside: false,
+                    tool: None,
+                    object: 0,
+                    region: Default::default(),
+                    scarf_z: s_z,
+                    scarf_flow: s_flow,
+                });
+                continue;
+            }
             let runs = match below {
                 Some(b) => overhang::split(&points, &b.support, to_units(1.0)),
                 None => vec![(0, points)],
@@ -487,6 +522,8 @@ fn island_paths(
                     tool: None,
                     object: 0,
                     region: Default::default(),
+                    scarf_z: Vec::new(),
+                    scarf_flow: Vec::new(),
                 });
             }
         }
@@ -564,6 +601,8 @@ fn island_paths(
             tool: None,
             object: 0,
             region: Default::default(),
+            scarf_z: Vec::new(),
+            scarf_flow: Vec::new(),
         });
     }
 
@@ -634,6 +673,8 @@ fn island_paths(
                 tool: None,
                 object: 0,
                 region: Default::default(),
+                scarf_z: Vec::new(),
+                scarf_flow: Vec::new(),
             });
         }
     };
@@ -992,6 +1033,117 @@ fn seam_vertex(cfg: &Config, c: &Contour, target: Point, layer: usize) -> usize 
     }
 }
 
+/// Builds a progressive scarf seam ramp with complementary start/overlap wedges
+/// so total extruded volume over the seam matches a standard closed loop.
+fn apply_scarf(
+    points: &[Point],
+    h: f64,
+    scarf: &ScarfSeam,
+) -> Option<(Vec<Point>, Vec<f64>, Vec<f64>)> {
+    if points.len() < 4 || points.first() != points.last() {
+        return None;
+    }
+    let n = points.len();
+    let mut cum = Vec::with_capacity(n);
+    cum.push(0.0f64);
+    for w in points.windows(2) {
+        let len = (geom::dist2(w[0], w[1]) as f64).sqrt() / geom::SCALE;
+        cum.push(cum.last().copied().unwrap_or(0.0) + len);
+    }
+    let perimeter = *cum.last()?;
+    if perimeter < 2.0 {
+        return None;
+    }
+    if scarf.conditional {
+        let prev = points[..n - 1]
+            .iter()
+            .rev()
+            .copied()
+            .find(|&p| p != points[0])?;
+        let next = points[1..].iter().copied().find(|&p| p != points[0])?;
+        let (ax, ay) = (
+            f64::from(points[0].x - prev.x),
+            f64::from(points[0].y - prev.y),
+        );
+        let (bx, by) = (
+            f64::from(next.x - points[0].x),
+            f64::from(next.y - points[0].y),
+        );
+        let denom = ax.hypot(ay) * bx.hypot(by);
+        if denom > 1e-6 {
+            let cos = ((ax * bx + ay * by) / denom).clamp(-1.0, 1.0);
+            // Skip sharp corners (> 45°) because they already hide the seam.
+            if cos < std::f64::consts::FRAC_1_SQRT_2 {
+                return None;
+            }
+        }
+    }
+
+    let ramp_len = if scarf.entire_loop {
+        perimeter
+    } else {
+        scarf.length.min(perimeter * 0.5)
+    };
+    let steps = scarf.steps.max(2);
+    let step = ramp_len / steps as f64;
+    let s = scarf.start_height.clamp(0.0, 0.5);
+
+    let at_dist = |d: f64| -> Point {
+        let d = d.clamp(0.0, perimeter);
+        let idx = cum.partition_point(|&c| c < d).clamp(1, n - 1);
+        let c0 = cum[idx - 1];
+        let c1 = cum[idx];
+        let span = c1 - c0;
+        let t = if span > 1e-9 { (d - c0) / span } else { 0.0 };
+        let (a, b) = (points[idx - 1], points[idx]);
+        Point::new(
+            (f64::from(a.x) + f64::from(b.x - a.x) * t).round() as i32,
+            (f64::from(a.y) + f64::from(b.y - a.y) * t).round() as i32,
+        )
+    };
+
+    let cap = steps * 2 + n + 2;
+    let mut out_pts = Vec::with_capacity(cap);
+    let mut out_z = Vec::with_capacity(cap);
+    let mut out_flow = Vec::with_capacity(cap);
+
+    // Part 1: Ramp Z up from -h*(1 - s) to 0.0 and flow up from s to 1.0.
+    out_pts.push(points[0]);
+    out_z.push(-h * (1.0 - s));
+    out_flow.push(0.0);
+    for i in 1..=steps {
+        let t = i as f64 / steps as f64;
+        let tm = (i as f64 - 0.5) / steps as f64;
+        out_pts.push(at_dist(i as f64 * step));
+        out_z.push(-h * (1.0 - s) * (1.0 - t));
+        out_flow.push(s + (1.0 - s) * tm);
+    }
+
+    // Part 2: Full-height, full-flow middle of the loop.
+    if !scarf.entire_loop {
+        for (idx, &p) in points.iter().enumerate().take(n - 1).skip(1) {
+            if cum[idx] > ramp_len + 1e-4 {
+                out_pts.push(p);
+                out_z.push(0.0);
+                out_flow.push(1.0);
+            }
+        }
+        out_pts.push(points[0]);
+        out_z.push(0.0);
+        out_flow.push(1.0);
+    }
+
+    // Part 3: Complementary closing overlap tail at full Z (ramps flow down to 0.0).
+    for i in 1..=steps {
+        let tm = (i as f64 - 0.5) / steps as f64;
+        out_pts.push(at_dist(i as f64 * step));
+        out_z.push(0.0);
+        out_flow.push((1.0 - s) * (1.0 - tm));
+    }
+
+    Some((out_pts, out_z, out_flow))
+}
+
 /// How many mm closer a fully folded corner counts for the aligned seam.
 const SEAM_CONCAVE_PULL: f64 = 12.0;
 const SEAM_CONVEX_PULL: f64 = 5.0;
@@ -1106,5 +1258,97 @@ mod tests {
             p(0.0, 10.0),
         ]]];
         assert!(!point_inside_travel(&u, p(1.0, 9.0), p(9.0, 9.0)));
+    }
+
+    #[test]
+    fn scarf_seam_ramps_smooth_cylinder_and_skips_sharp_corners() {
+        use crate::BrixellEngine;
+        use brixell_core::engine::{CancelToken, PlacedObject, SliceJob};
+        use brixell_mesh::{Primitive, Transform};
+        use serde_json::{Map, Value};
+        use std::path::Path;
+
+        let profile = |kind: &str, name: &str| -> Map<String, Value> {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../resources/profiles/anycubic-kobra-4")
+                .join(kind)
+                .join(format!("{name}.json"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let make_job = |mesh: brixell_mesh::Mesh, scarf: &str, conditional: &str| {
+            let mut process = profile("process", "0.20mm Standard @Anycubic Kobra 4 0.4 nozzle");
+            process.insert("seam_slope_type".into(), Value::String(scarf.into()));
+            process.insert(
+                "seam_slope_conditional".into(),
+                Value::String(conditional.into()),
+            );
+            SliceJob {
+                objects: vec![PlacedObject {
+                    name: "part".into(),
+                    mesh,
+                    filament: 1,
+                    extras: Default::default(),
+                }],
+                machine: profile("machine", "Anycubic Kobra 4 0.4 nozzle"),
+                process,
+                filaments: vec![profile(
+                    "filament",
+                    "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle",
+                )],
+                work_dir: dir.path().to_owned(),
+                plate: Default::default(),
+            }
+        };
+
+        // Centered cylinder (smooth perimeter): scarf applies and conserves volume within ±2%.
+        let mut t = Transform::IDENTITY;
+        t.m[0][3] = 130.0;
+        t.m[1][3] = 130.0;
+        let cyl = Primitive::Cylinder.mesh(20.0).transformed(&t);
+        let b = cyl.bounds().unwrap();
+        let mut lift = Transform::IDENTITY;
+        lift.m[2][3] = -b.min.z;
+        let cyl = cyl.transformed(&lift);
+
+        let engine = BrixellEngine::new();
+        let (plain_g, plain_s) = engine
+            .slice_to_string(&make_job(cyl.clone(), "none", "1"), &CancelToken::default())
+            .unwrap();
+        let (scarf_g, scarf_s) = engine
+            .slice_to_string(
+                &make_job(cyl, "contour", "1"),
+                &CancelToken::default(),
+            )
+            .unwrap();
+        let diff_pct = ((scarf_s.grams - plain_s.grams) / plain_s.grams).abs() * 100.0;
+        assert!(
+            diff_pct < 2.0,
+            "scarf volume diverged by {diff_pct:.2}% ({} vs {})",
+            scarf_s.grams,
+            plain_s.grams
+        );
+        // Verify progressive Z ramp moves exist inside upper layers' outer wall.
+        let mid_plain = plain_g.split(";LAYER_CHANGE").nth(15).unwrap();
+        let mid_scarf = scarf_g.split(";LAYER_CHANGE").nth(15).unwrap();
+        let count_z_extrude = |s: &str| {
+            s.lines()
+                .filter(|l| l.starts_with("G1 X") && l.contains(" Z") && l.contains(" E"))
+                .count()
+        };
+        assert_eq!(count_z_extrude(mid_plain), 0);
+        assert!(count_z_extrude(mid_scarf) >= 5, "expected scarf Z ramp moves");
+
+        // Sharp cube: conditional skips 90° corners; unconditional applies scarf.
+        let cube = crate::testing::cube(120.0, 120.0, 20.0, 10.0);
+        let (cube_cond, _) = engine
+            .slice_to_string(&make_job(cube.clone(), "contour", "1"), &CancelToken::default())
+            .unwrap();
+        let (cube_uncond, _) = engine
+            .slice_to_string(&make_job(cube, "contour", "0"), &CancelToken::default())
+            .unwrap();
+        assert_eq!(count_z_extrude(cube_cond.split(";LAYER_CHANGE").nth(15).unwrap()), 0);
+        assert!(count_z_extrude(cube_uncond.split(";LAYER_CHANGE").nth(15).unwrap()) >= 5);
     }
 }

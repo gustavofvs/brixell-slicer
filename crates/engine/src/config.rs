@@ -216,6 +216,29 @@ pub enum Seam {
     Random,
 }
 
+/// Which contours receive a scarf seam ramp (`seam_slope_type`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScarfType {
+    Contour,
+    ContourAndHole,
+}
+
+/// Progressive Z + E ramp along wall seams to eliminate visible vertical scars.
+#[derive(Debug, Clone, Copy)]
+pub struct ScarfSeam {
+    pub kind: ScarfType,
+    /// Skip scarf when the seam already sits in a sharp corner (> 45°).
+    pub conditional: bool,
+    /// Ramp over the full loop perimeter instead of `length`.
+    pub entire_loop: bool,
+    pub inner_walls: bool,
+    /// Target ramp length, mm.
+    pub length: f64,
+    /// Starting height/flow share of the layer (0.0..=0.5).
+    pub start_height: f64,
+    pub steps: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     // Layers
@@ -273,6 +296,8 @@ pub struct Config {
     pub resolution: f64,
     pub outer_wall_first: bool,
     pub seam: Seam,
+    /// Progressive scarf seam ramp, when enabled (`seam_slope_type != "none"`).
+    pub scarf: Option<ScarfSeam>,
     // Infill
     pub density: f64,
     pub sparse_pattern: Pattern,
@@ -530,7 +555,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("only_one_wall_top", "0"),
     ("precise_outer_wall", "0"),
     ("slicing_mode", "regular"),
-    ("seam_slope_type", "none"),
     ("staggered_inner_seams", "0"),
     ("thick_bridges", "0"),
     ("thick_internal_bridges", "0"),
@@ -739,6 +763,33 @@ impl Config {
                 "back" => Seam::Back,
                 "random" => Seam::Random,
                 _ => Seam::Aligned,
+            },
+            scarf: {
+                let kind = match l.str("seam_slope_type").unwrap_or("none") {
+                    "contour" => Some(ScarfType::Contour),
+                    "all" => Some(ScarfType::ContourAndHole),
+                    _ => None,
+                };
+                kind.map(|kind| {
+                    let start_raw = l.num("seam_slope_start_height", 10.0);
+                    let start_height = if l.is_percent("seam_slope_start_height") {
+                        start_raw / 100.0
+                    } else if layer_height > 0.0 {
+                        start_raw / layer_height
+                    } else {
+                        0.1
+                    }
+                    .clamp(0.0, 0.5);
+                    ScarfSeam {
+                        kind,
+                        conditional: l.flag("seam_slope_conditional", true),
+                        entire_loop: l.flag("seam_slope_entire_loop", false),
+                        inner_walls: l.flag("seam_slope_inner_walls", true),
+                        length: l.num("seam_slope_min_length", 10.0).clamp(1.0, 200.0),
+                        start_height,
+                        steps: l.count("seam_slope_steps", 10).clamp(2, 40),
+                    }
+                })
             },
             outer_wall_first: l
                 .str("wall_sequence")

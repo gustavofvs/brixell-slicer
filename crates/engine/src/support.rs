@@ -270,6 +270,8 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
             travel_inside: false,
             tool: None,
             region: Default::default(),
+            scarf_z: Vec::new(),
+            scarf_flow: Vec::new(),
         });
     };
 

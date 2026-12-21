@@ -361,6 +361,11 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             });
             retracted = false;
         }
+        if let Some(&dz0) = path.scarf_z.first()
+            && dz0.abs() > 1e-4
+        {
+            push_z(&mut moves, x, y, z + dz0);
+        }
         // An object's own settings, a height range or a modifier.
         let cfg = tools
             .regions
@@ -408,13 +413,16 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 ),
                 _ => (e_per_mm, speed),
             };
-            let e = len * e_per_mm;
+            let scarf_mult = path.scarf_flow.get(i).copied().unwrap_or(1.0);
+            let e = len * e_per_mm * scarf_mult;
             filament += e;
             if let Some(slot) = per_tool.get_mut(usize::from(tool)) {
                 *slot += e;
             }
             walked += len;
-            let mz = if climb && total > 0.0 {
+            let mz = if let Some(&dz) = path.scarf_z.get(i) {
+                z + dz
+            } else if climb && total > 0.0 {
                 z + h * (walked / total).min(1.0)
             } else {
                 z

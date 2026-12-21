@@ -186,6 +186,8 @@ fn tower_path(points: Vec<Point>, width: f64, tool: Option<u8>, inside: bool) ->
         travel_inside: inside,
         tool,
         region: Default::default(),
+        scarf_z: Vec::new(),
+        scarf_flow: Vec::new(),
     }
 }
 
