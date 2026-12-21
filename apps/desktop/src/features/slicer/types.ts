@@ -151,6 +151,7 @@ export interface GcodeSummary {
   mmPerFilament: number[];
   layerCount: number;
   filamentChanges: number;
+  purgeGrams?: number;
   maxZ: number;
 }
 

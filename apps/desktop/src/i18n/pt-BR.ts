@@ -625,6 +625,8 @@ export const ptBR = {
     filament: "Filamento",
     layers: "Camadas",
     changes: "Trocas de cor",
+    aceChanges: "Trocas ACE",
+    aceChangesValue: (count: number, purge?: string) => (purge ? `${count}× · ${purge} purga` : `${count}×`),
     cost: "Custo real",
     costFilament: "Filamento",
     costEnergy: "Energia",

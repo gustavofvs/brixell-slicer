@@ -177,6 +177,15 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
                   <Line label={t.slice.costEnergy} value={formatMoney(cost.energy)} />
                   <Line label={t.slice.costWear} value={formatMoney(cost.machineWear)} />
                   <Line label={t.slice.costFailures} value={formatMoney(cost.failures)} />
+                  {summary.filamentChanges > 0 && (
+                    <Line
+                      label={t.slice.aceChanges}
+                      value={t.slice.aceChangesValue(
+                        summary.filamentChanges,
+                        summary.purgeGrams && summary.purgeGrams > 0 ? formatGrams(summary.purgeGrams) : undefined,
+                      )}
+                    />
+                  )}
                   {summary.gramsPerFilament.length > 1 &&
                     summary.gramsPerFilament.map((g, i) => <Line key={i} label={t.slice.perSlot(i + 1)} value={formatGrams(g)} dot={state.slots[i]?.color} />)}
                   <p className="mt-1 text-muted-foreground">
