@@ -1,7 +1,9 @@
 import { BookmarkCheck, Box, ChevronRight, Compass, Flame, Loader2 } from "lucide-react";
+import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n/pt-BR";
+import { BRIXELL_EASE } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 import { useSlicer } from "../../slicer/SlicerContext";
@@ -33,7 +35,7 @@ export function HomeCatalogStrip() {
     if (!desktop || mode !== "trending" || !tokenStatus.configured || cachedTrending !== null) return;
     let live = true;
     hubApi
-      .popular(1, 8)
+      .popular(1, 6)
       .then((res) => {
         cachedTrending = res.items;
         if (live) {
@@ -49,7 +51,7 @@ export function HomeCatalogStrip() {
     };
   }, [desktop, mode, tokenStatus.configured]);
 
-  const items = (mode === "queue" ? queueItems : trending ?? []).slice(0, 4);
+  const items = (mode === "queue" ? queueItems : trending ?? []).slice(0, 3);
   const openInHub = (targetTab: "queue" | "explore" | "library", thingId?: number) => {
     setTab(targetTab);
     dispatch({ type: "setView", view: "hub" });
@@ -66,87 +68,93 @@ export function HomeCatalogStrip() {
   };
 
   return (
-    <section aria-label={t.hub.title} className="flex flex-col gap-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-1 rounded-xl bg-muted/70 p-1">
-          <button
-            type="button"
+    <section aria-label={t.hub.title} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div className="relative inline-flex items-center gap-0.5 rounded-full border border-border/80 bg-muted/55 p-1">
+          <StripTab
+            active={mode === "queue"}
             onClick={() => setUserMode("queue")}
-            className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
-              mode === "queue" ? "bg-card text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <BookmarkCheck className="size-3.5" />
-            {t.home.stripQueueTab}
-            {queueItems.length > 0 && (
-              <span className="rounded-full bg-primary/15 px-1.5 text-2xs font-semibold text-primary tabular-nums">{queueItems.length}</span>
-            )}
-          </button>
-          <button
-            type="button"
+            icon={BookmarkCheck}
+            label={t.home.stripQueueTab}
+            count={queueItems.length}
+          />
+          <StripTab
+            active={mode === "trending"}
             onClick={() => setUserMode("trending")}
-            className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
-              mode === "trending" ? "bg-card text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Flame className="size-3.5" />
-            {t.home.stripTrendingTab}
-          </button>
+            icon={Flame}
+            label={t.home.stripTrendingTab}
+          />
         </div>
 
-        <Button variant="ghost" size="xs" onClick={() => openInHub(mode === "queue" ? "queue" : "explore")}>
+        <Button
+          variant="ghost"
+          size="xs"
+          className="rounded-full text-muted-foreground hover:text-foreground"
+          onClick={() => openInHub(mode === "queue" ? "queue" : "explore")}
+        >
           {t.home.stripSeeAll}
           <ChevronRight className="size-3.5" />
         </Button>
       </div>
 
       {mode === "queue" && items.length === 0 ? (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-border-strong px-4 py-5 text-sm text-muted-foreground">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-border-strong/75 bg-card/45 px-5 py-6 text-sm text-muted-foreground">
           <span>{t.home.stripQueueEmpty}</span>
-          <Button variant="outline" size="xs" onClick={() => openInHub("explore")}>
+          <Button variant="outline" size="xs" className="shrink-0 rounded-full" onClick={() => openInHub("explore")}>
             <Compass className="size-3.5" />
-            {t.home.exploreModels}
+            Ver catálogo
           </Button>
         </div>
       ) : mode === "trending" && (!desktop || !tokenStatus.configured || (trendingError && items.length === 0)) ? (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-border-strong px-4 py-5 text-sm text-muted-foreground">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-border-strong/75 bg-card/45 px-5 py-6 text-sm text-muted-foreground">
           <span>{t.home.stripTrendingUnavailable}</span>
-          <Button variant="outline" size="xs" onClick={() => openInHub("library")}>
+          <Button variant="outline" size="xs" className="shrink-0 rounded-full" onClick={() => openInHub("library")}>
             {t.home.stripOpenLibrary}
           </Button>
         </div>
       ) : mode === "trending" && trending === null ? (
-        <div className="grid grid-cols-4 gap-3 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1">
-          {[0, 1, 2, 3].map((idx) => (
-            <div key={idx} className="h-44 animate-pulse rounded-2xl border border-border bg-card/60" />
+        <div className="grid grid-cols-3 gap-3.5 max-[760px]:grid-cols-2 max-[520px]:grid-cols-1">
+          {[0, 1, 2].map((idx) => (
+            <div key={idx} className="h-52 animate-pulse rounded-2xl border border-border bg-card/55" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-4 gap-3 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1">
-          {items.map((item) => {
+        <div className="grid grid-cols-3 gap-3.5 max-[760px]:grid-cols-2 max-[520px]:grid-cols-1">
+          {items.map((item, idx) => {
             const busy = busyId === item.id;
             return (
-              <article
-                key={item.id}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card transition-[border-color,box-shadow] duration-150 hover:border-border-strong hover:shadow-pop"
+              <motion.article
+                key={`${mode}-${item.id}`}
+                initial={{ opacity: 0, y: 10, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ delay: idx * 0.045, duration: 0.28, ease: BRIXELL_EASE }}
+                whileHover={{ y: -3 }}
+                className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card transition-[border-color,box-shadow] duration-200 hover:border-border-strong hover:shadow-pop"
               >
                 <button
                   type="button"
                   onClick={() => openInHub(mode === "queue" ? "queue" : "explore", item.id)}
-                  className="block aspect-[16/10] w-full overflow-hidden border-b border-border bg-muted/40 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  className="relative block aspect-[16/10] w-full overflow-hidden border-b border-border/80 bg-muted/35 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 >
-                  <HubThumbnail thingId={item.id} url={item.thumbnailUrl} alt={item.title} className="transition-transform duration-300 group-hover:scale-[1.03]" />
+                  <HubThumbnail
+                    thingId={item.id}
+                    url={item.thumbnailUrl}
+                    alt={item.title}
+                    className="transition-transform duration-300 ease-out group-hover:scale-[1.05]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/25 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+                  />
                 </button>
-                <div className="flex flex-1 flex-col gap-2 p-3">
+                <div className="flex flex-1 flex-col gap-2.5 p-3">
                   <button
                     type="button"
                     onClick={() => openInHub(mode === "queue" ? "queue" : "explore", item.id)}
                     className="text-left outline-none focus-visible:text-primary"
                   >
-                    <p className="truncate text-sm font-medium">{item.title}</p>
-                    <p className="truncate text-xs text-muted-foreground tabular-nums">
+                    <p className="truncate text-sm font-medium tracking-tight">{item.title}</p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">
                       {item.creator} · {t.hub.badges.makes(item.makeCount)}
                     </p>
                   </button>
@@ -155,32 +163,55 @@ export function HomeCatalogStrip() {
                     variant="outline"
                     disabled={busy}
                     onClick={() => void handleDirectImport(item)}
-                    className="mt-auto w-full rounded-full"
+                    className="mt-auto w-full rounded-full border-border-strong/80 hover:border-primary/50 hover:bg-primary/8 hover:text-foreground"
                   >
                     {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Box className="size-3.5" />}
                     {t.home.stripOpenOnPlate}
                   </Button>
                 </div>
-              </article>
+              </motion.article>
             );
           })}
-          {mode === "queue" && items.length > 0 && items.length < 4 && (
-            <button
-              type="button"
-              onClick={() => openInHub("explore")}
-              className="group flex min-h-44 flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-border-strong bg-muted/20 p-4 text-center transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <span className="flex size-10 items-center justify-center rounded-2xl border border-border bg-card text-primary shadow-card transition-transform duration-200 group-hover:scale-105">
-                <Compass className="size-5" />
-              </span>
-              <span>
-                <span className="block text-sm font-semibold text-foreground">Ver mais modelos</span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">{t.home.exploreModelsHint}</span>
-              </span>
-            </button>
-          )}
         </div>
       )}
     </section>
+  );
+}
+
+function StripTab({
+  active,
+  onClick,
+  icon: Icon,
+  label,
+  count,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: typeof Flame;
+  label: string;
+  count?: number;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "relative inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring",
+        active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {active && (
+        <motion.span
+          layoutId="home-strip-tab"
+          transition={{ type: "spring", stiffness: 460, damping: 34 }}
+          className="absolute inset-0 rounded-full border border-border/80 bg-card shadow-card"
+        />
+      )}
+      <Icon className={cn("relative size-3.5", active && "text-primary")} />
+      <span className="relative">{label}</span>
+      {count !== undefined && count > 0 && (
+        <span className="relative rounded-full bg-primary/15 px-1.5 text-2xs font-semibold text-primary tabular-nums">{count}</span>
+      )}
+    </button>
   );
 }
