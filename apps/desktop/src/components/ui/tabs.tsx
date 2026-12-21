@@ -100,6 +100,7 @@ export function TabsTrigger({ className, children, ...props }: React.ComponentPr
           layoutId={`tabs-${groupId}-indicator`}
           aria-hidden="true"
           transition={APPLE_SPRING}
+          style={{ willChange: "transform" }}
           className={cn(
             "pointer-events-none absolute",
             variant === "segment"
