@@ -24,9 +24,10 @@ import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ActivePill } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
-import { APPLE_SPRING, BRIXELL_EASE, tabPanelTransition } from "@/lib/motion";
+import { BRIXELL_EASE, tabPanelTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 import { useAccounts } from "../accounts/AccountsContext";
@@ -768,15 +769,7 @@ export function PrinterWorkbench() {
                       value={id}
                       className="relative flex h-9 w-full items-center justify-between gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent/55 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:font-medium data-[state=active]:text-foreground max-[860px]:w-auto max-[860px]:shrink-0"
                     >
-                      {activeTab === id && (
-                        <motion.span
-                          layoutId="printer-workbench-pill"
-                          aria-hidden="true"
-                          transition={APPLE_SPRING}
-                          style={{ willChange: "transform" }}
-                          className="pointer-events-none absolute inset-0 rounded-lg border border-foreground/10 bg-accent dark:border-white/[0.1] dark:bg-white/[0.08]"
-                        />
-                      )}
+                      {activeTab === id && <ActivePill layoutId="printer-workbench-pill" variant="nav" />}
                       <span className="relative z-10 flex items-center gap-2.5 truncate">
                         <Icon className="size-4 shrink-0" />
                         <span className="truncate">{t.printer.workbench.tabs[id]}</span>
