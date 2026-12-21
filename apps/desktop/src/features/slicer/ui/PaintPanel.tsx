@@ -47,8 +47,8 @@ export function PaintPanel({ mode, onMode, radius, onRadius, slotColors, paint, 
             aria-checked={mode === m}
             onClick={() => onMode(m)}
             className={cn(
-              "flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent",
-              mode === m && "bg-primary/10 font-medium ring-1 ring-primary",
+              "flex items-center gap-2 rounded-lg border border-transparent px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent/60",
+              mode === m && "border-foreground/20 bg-accent/90 font-medium text-foreground dark:border-white/[0.16] dark:bg-white/[0.08]",
             )}
           >
             <span className="size-3 shrink-0 rounded-full" style={{ background: PAINT_COLORS[m] }} />
@@ -72,7 +72,7 @@ export function PaintPanel({ mode, onMode, radius, onRadius, slotColors, paint, 
                   aria-label={t.paint.slot(i + 1)}
                   title={t.paint.slot(i + 1)}
                   onClick={() => onMode({ color: i + 1 })}
-                  className={cn("flex size-8 items-center justify-center rounded-lg text-[11px] font-semibold ring-1 ring-border", on && "ring-2 ring-primary")}
+                  className={cn("flex size-8 items-center justify-center rounded-lg text-[11px] font-semibold ring-1 ring-border", on && "ring-2 ring-foreground ring-offset-1 ring-offset-background")}
                   style={{ background: c, color: luminance(c) > 0.55 ? "#111" : "#fff" }}
                 >
                   {i + 1}
