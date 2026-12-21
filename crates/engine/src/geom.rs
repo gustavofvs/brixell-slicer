@@ -140,6 +140,12 @@ pub fn union(a: &[Shape], b: &[Shape]) -> Shapes {
     if b.is_empty() {
         return union_all(a);
     }
+    if boxes_disjoint(a, b) {
+        let mut out = Vec::with_capacity(a.len() + b.len());
+        out.extend_from_slice(a);
+        out.extend_from_slice(b);
+        return out;
+    }
     overlay(a, b, OverlayRule::Union)
 }
 
@@ -151,12 +157,47 @@ pub fn union_all(a: &[Shape]) -> Shapes {
     Overlay::from_subj(&a.to_vec()).overlay(OverlayRule::Subject, FillRule::NonZero)
 }
 
+/// Returns true when two precomputed axis-aligned bounding boxes cannot overlap.
+pub fn boxes_disjoint_bounds(a: (Point, Point), b: (Point, Point)) -> bool {
+    a.1.x < b.0.x || b.1.x < a.0.x || a.1.y < b.0.y || b.1.y < a.0.y
+}
+
 /// Returns true when the axis-aligned bounding boxes of `a` and `b` cannot overlap.
 pub fn boxes_disjoint(a: &[Shape], b: &[Shape]) -> bool {
-    let (Some((alo, ahi)), Some((blo, bhi))) = (bounds(a), bounds(b)) else {
+    let (Some(ab), Some(bb)) = (bounds(a), bounds(b)) else {
         return true;
     };
-    ahi.x < blo.x || bhi.x < alo.x || ahi.y < blo.y || bhi.y < alo.y
+    boxes_disjoint_bounds(ab, bb)
+}
+
+/// Bounding box (min, max) of a single shape.
+pub fn shape_bounds(shape: &Shape) -> Option<(Point, Point)> {
+    bounds(std::slice::from_ref(shape))
+}
+
+/// Returns clones of only the shapes in `candidates` whose bounding boxes overlap `target`.
+pub fn filter_overlapping(candidates: &[Shape], target: (Point, Point)) -> Shapes {
+    candidates
+        .iter()
+        .filter(|s| shape_bounds(s).is_some_and(|b| !boxes_disjoint_bounds(b, target)))
+        .cloned()
+        .collect()
+}
+
+/// Translates every point in `shapes` by `(dx, dy)` micrometres.
+pub fn translate_shapes(shapes: &[Shape], dx: i32, dy: i32) -> Shapes {
+    if dx == 0 && dy == 0 {
+        return shapes.to_vec();
+    }
+    shapes
+        .iter()
+        .map(|shape| {
+            shape
+                .iter()
+                .map(|c| c.iter().map(|p| Point::new(p.x + dx, p.y + dy)).collect())
+                .collect()
+        })
+        .collect()
 }
 
 pub fn intersect(a: &[Shape], b: &[Shape]) -> Shapes {
@@ -331,5 +372,25 @@ mod tests {
         pts.push(point_mm(0.0, 10.0));
         let s = simplify_loop(&pts, 12);
         assert_eq!(s.len(), 4);
+    }
+
+    #[test]
+    fn disjoint_union_and_helpers() {
+        let a = vec![rect(0.0, 0.0, 10.0, 10.0)];
+        let b = vec![rect(20.0, 0.0, 30.0, 10.0)];
+        let u = union(&a, &b);
+        assert_eq!(u.len(), 2);
+        assert!((area_mm2(&u) - 200.0).abs() < 0.01);
+
+        let moved = translate_shapes(&a, to_units(20.0), to_units(5.0));
+        assert_eq!(
+            bounds(&moved),
+            Some((point_mm(20.0, 5.0), point_mm(30.0, 15.0)))
+        );
+
+        let target = bounds(&b).unwrap();
+        let kept = filter_overlapping(&u, target);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(bounds(&kept), Some(target));
     }
 }
