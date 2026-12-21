@@ -5,9 +5,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { exit } from "@tauri-apps/plugin-process";
 import { FileDown } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { saveWithToast } from "./saveWithToast";
+import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { ConfirmHost, confirm } from "@/components/ui/confirm";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Toaster } from "@/components/ui/sonner";
@@ -20,16 +21,18 @@ import { useSlicer } from "../SlicerContext";
 import { allSlices, type Tool } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { HubProvider } from "../../hub/HubContext";
-import { HubScreen } from "../../hub/ui/HubScreen";
-import { PrinterWorkbench } from "../../printer/PrinterWorkbench";
 import { AppSettingsDialog } from "./AppSettingsDialog";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
-import { ProfileEditor, type ProfileTarget } from "./ProfileEditor";
+import type { ProfileTarget } from "./ProfileEditor";
 import { HomeScreen } from "./HomeScreen";
 import { Launcher } from "./Launcher";
 import { ShellContext, type SettingsSection, type Shell } from "./ShellContext";
 import { TopBar } from "./TopBar";
 import { Workspace } from "./Workspace";
+
+const HubScreen = lazy(() => import("../../hub/ui/HubScreen").then((m) => ({ default: m.HubScreen })));
+const PrinterWorkbench = lazy(() => import("../../printer/PrinterWorkbench").then((m) => ({ default: m.PrinterWorkbench })));
+const ProfileEditor = lazy(() => import("./ProfileEditor").then((m) => ({ default: m.ProfileEditor })));
 
 const MODEL_EXT = /\.(stl|3mf|obj|amf|svg)$/i;
 const TOOL_KEYS: Record<string, Tool> = {
@@ -55,11 +58,13 @@ export function AppShell() {
   const [hiddenAfterExit, setHiddenAfterExit] = useState(false);
   if (isWorkspace && !workspaceAlive) setWorkspaceAlive(true);
   const hideWorkspace = !isWorkspace && hiddenAfterExit;
-  // Preload the heavy 3D Viewport chunk during idle time so first entry into Prepare is instant and glitch-free.
+  // Preload heavy deferred chunks after first paint so switching views feels instant without slowing startup.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void import("../viewport/Viewport");
-    }, 500);
+      void import("../../hub/ui/HubScreen");
+      void import("../../printer/PrinterWorkbench");
+    }, 700);
     return () => window.clearTimeout(timer);
   }, []);
   const desktop = inDesktopApp();
@@ -276,7 +281,19 @@ export function AppShell() {
                     style={{ willChange: "transform, opacity" }}
                     className={`absolute inset-0 ${isWorkspace ? "z-0 pointer-events-none" : "z-10"}`}
                   >
-                    {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : <PrinterWorkbench />}
+                    {state.view === "home" ? (
+                      <HomeScreen />
+                    ) : (
+                      <Suspense
+                        fallback={
+                          <div className="flex h-full items-center justify-center">
+                            <BrixellLogoLoader size={48} />
+                          </div>
+                        }
+                      >
+                        {state.view === "hub" ? <HubScreen /> : <PrinterWorkbench />}
+                      </Suspense>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -330,7 +347,11 @@ export function AppShell() {
           </div>
           <Launcher open={launcher} onOpenChange={setLauncher} />
           <AppSettingsDialog section={settings} onSectionChange={setSettings} />
-          <ProfileEditor target={profiles} onTargetChange={setProfiles} />
+          {profiles && (
+            <Suspense fallback={null}>
+              <ProfileEditor target={profiles} onTargetChange={setProfiles} />
+            </Suspense>
+          )}
           <Toaster />
           <ConfirmHost />
         </TooltipProvider>
