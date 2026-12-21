@@ -25,6 +25,7 @@ import { PrinterWorkbench } from "../../printer/PrinterWorkbench";
 import { AppSettingsDialog } from "./AppSettingsDialog";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
 import { ProfileEditor, type ProfileTarget } from "./ProfileEditor";
+import { ProjectTabBar } from "./ProjectTabBar";
 import { HomeScreen } from "./HomeScreen";
 import { Launcher } from "./Launcher";
 import { ShellContext, type SettingsSection, type Shell } from "./ShellContext";
@@ -170,7 +171,7 @@ export function AppShell() {
         actions.newProjectTab();
         return;
       }
-      if (mod && key === "w" && isWorkspace && projectTabs.length > 1) {
+      if (mod && key === "w" && projectTabs.length > 1) {
         e.preventDefault();
         void actions.closeProjectTab(activeProjectTabId);
         return;
@@ -228,7 +229,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.view, state.selection, state.objects.length, actions, dispatch, isWorkspace, projectTabs.length, activeProjectTabId]);
+  }, [state.view, state.selection, state.objects.length, actions, dispatch, projectTabs.length, activeProjectTabId]);
 
   return (
     <HubProvider>
@@ -236,6 +237,7 @@ export function AppShell() {
         <TooltipProvider>
           <div className="flex h-dvh flex-col overflow-hidden bg-background">
             <TopBar />
+            <ProjectTabBar />
             <div className="relative min-h-0 flex-1">
               {/* Keep the 3D workspace alive after its first visit so returning to Prepare/Preview is instant. */}
               {(workspaceAlive || isWorkspace) && (
