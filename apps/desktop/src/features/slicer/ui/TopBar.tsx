@@ -10,7 +10,7 @@ import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
-import { BRIXELL_EASE } from "@/lib/motion";
+import { APPLE_SPRING, BRIXELL_EASE } from "@/lib/motion";
 import { isMac, modKeyLabel } from "@/lib/platform";
 import { useAccounts } from "../../accounts/AccountsContext";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
@@ -85,9 +85,9 @@ export function TopBar() {
                     transition={{ duration: 0.12 }}
                   >
                     <motion.span
-                      className={`inline-flex ${active ? "text-primary" : "text-current transition-colors duration-200"}`}
+                      className={`inline-flex ${active ? "text-foreground" : "text-current transition-colors duration-200"}`}
                       animate={{ scale: active ? 1.07 : 1, y: active ? -0.5 : 0 }}
-                      transition={{ type: "spring", stiffness: 460, damping: 34, mass: 0.5 }}
+                      transition={APPLE_SPRING}
                     >
                       <Icon active={active} />
                     </motion.span>
