@@ -773,6 +773,7 @@ export function PrinterWorkbench() {
                           layoutId="printer-workbench-pill"
                           aria-hidden="true"
                           transition={APPLE_SPRING}
+                          style={{ willChange: "transform" }}
                           className="pointer-events-none absolute inset-0 rounded-lg border border-foreground/10 bg-accent dark:border-white/[0.1] dark:bg-white/[0.08]"
                         />
                       )}
