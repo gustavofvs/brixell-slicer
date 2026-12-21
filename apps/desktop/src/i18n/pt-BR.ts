@@ -873,7 +873,8 @@ export const ptBR = {
     detail: {
       modalTitle: "Detalhes do modelo",
       galleryTab: (current: number, total: number) => (total > 0 ? `Galeria ${current}/${total}` : "Galeria"),
-      view3dTab: "3D",
+      view3dTab: "Ver na mesa",
+      viewOnBed: "Visualizar na mesa",
       prevImage: "Foto anterior",
       nextImage: "Próxima foto",
       descriptionTitle: "Descrição",
@@ -889,7 +890,7 @@ export const ptBR = {
       publishedAt: (date: string) => `Publicado em ${date}`,
       selectAllFiles: "Selecionar todos",
       clearFiles: "Limpar seleção",
-      inspect3d: "Ver em 3D",
+      inspect3d: "Visualizar na mesa",
       stats: {
         likes: "Curtidas",
         makes: "Makes",

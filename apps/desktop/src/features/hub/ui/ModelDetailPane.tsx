@@ -26,7 +26,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -154,6 +154,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
   const [selectedFileIds, setSelectedFileIds] = useState<number[]>(() => (printableFiles.length === 1 ? [printableFiles[0]!.id] : []));
   const [activeFile, setActiveFile] = useState<CatalogFile | null>(() => printableFiles[0] ?? null);
   const [mediaMode, setMediaMode] = useState<"gallery" | "3d">(() => (galleryPhotos.length > 0 ? "gallery" : "3d"));
+  const previewRef = useRef<HTMLElement | null>(null);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [previewMesh, setPreviewMesh] = useState<MeshData | null>(null);
   const [printability, setPrintability] = useState<PrintabilityReport | null>(null);
@@ -316,6 +317,13 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
     }
   };
 
+  const openOnBed = (file?: CatalogFile) => {
+    if (file) setActiveFile(file);
+    else if (!activeFile && printableFiles[0]) setActiveFile(printableFiles[0]);
+    setMediaMode("3d");
+    previewRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
   const stepPhoto = (delta: number) => {
     if (galleryPhotos.length <= 1) return;
     setMediaMode("gallery");
@@ -361,6 +369,17 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {printableFiles.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={pillBtn(mediaMode === "3d" ? "active" : "default")}
+              onClick={() => openOnBed()}
+            >
+              <Box className="size-4" />
+              <span className="max-[780px]:hidden">{t.hub.detail.viewOnBed}</span>
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
@@ -405,7 +424,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
         <div className="grid grid-cols-[minmax(0,1.32fr)_minmax(340px,0.88fr)] items-start gap-6 p-6 max-[920px]:grid-cols-1">
           {/* Left column: Hero gallery/3D, thumbnails, description, settings diff, journal, variants */}
           <div className="flex min-w-0 flex-col gap-5">
-            <section aria-label={t.hub.detail.previewTitle} className="flex flex-col gap-3">
+            <section ref={previewRef} aria-label={t.hub.detail.previewTitle} className="flex flex-col gap-3">
               <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border bg-muted/40">
                 {mediaMode === "gallery" && activePhotoUrl ? (
                   <>
@@ -571,7 +590,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
               <div className="flex flex-col gap-2">
                 <h4 className="text-base font-semibold">{t.hub.detail.descriptionTitle}</h4>
                 {descriptionText ? (
-                  <RichDescription text={descriptionText} />
+                  <RichDescription text={descriptionText} thingId={summary.id} />
                 ) : extraParts.length === 0 ? (
                   <p className="text-sm text-muted-foreground">{t.hub.detail.noDescription}</p>
                 ) : null}
@@ -580,14 +599,14 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
               {showInstructions && (
                 <div className="flex flex-col gap-2 border-t border-border pt-4">
                   <h4 className="text-sm font-semibold">{t.hub.detail.instructionsTitle}</h4>
-                  <RichDescription text={instructionsText} />
+                  <RichDescription text={instructionsText} thingId={summary.id} />
                 </div>
               )}
 
               {extraParts.map((part, idx) => (
                 <div key={`${part.name}-${idx}`} className="flex flex-col gap-2 border-t border-border pt-4">
                   {part.name && <h4 className="text-sm font-semibold">{part.name}</h4>}
-                  <RichDescription text={part.data} />
+                  <RichDescription text={part.data} thingId={summary.id} />
                 </div>
               ))}
 
@@ -812,10 +831,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                             type="button"
                             aria-label={t.hub.detail.inspect3d}
                             title={t.hub.detail.inspect3d}
-                            onClick={() => {
-                              setActiveFile(file);
-                              setMediaMode("3d");
-                            }}
+                            onClick={() => openOnBed(file)}
                             className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                           >
                             <Box className="size-3.5" />
@@ -845,6 +861,16 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                             ? t.hub.detail.addToPlateCount(selectedFileIds.length)
                             : t.hub.detail.addToPlate}
                       </span>
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 w-full rounded-full"
+                      disabled={importing || printableFiles.length === 0}
+                      onClick={() => openOnBed()}
+                    >
+                      <Box className="size-4" />
+                      <span className="truncate">{t.hub.detail.viewOnBed}</span>
                     </Button>
                     <Button
                       variant="outline"
