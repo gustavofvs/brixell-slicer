@@ -86,16 +86,16 @@ function SimpleProcess() {
   return (
     <div className="flex flex-col gap-5 pt-1">
       {/* Read-only Live Recipe Summary bar (zero textboxes) */}
-      <dl className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-muted/40 p-2 text-center">
-        <div className="rounded-lg bg-card/85 px-1.5 py-1.5 shadow-card">
+      <dl className="grid grid-cols-3 divide-x divide-border/80 rounded-lg border border-border/80 bg-muted/25 py-1.5 text-center dark:bg-white/[0.02]">
+        <div className="px-1.5">
           <dt className="text-[10px] text-muted-foreground">Camada</dt>
           <dd className="font-num text-xs text-foreground">{formatNumber(Number.isFinite(layerMm) ? layerMm : 0.2, 2)} mm</dd>
         </div>
-        <div className="rounded-lg bg-card/85 px-1.5 py-1.5 shadow-card">
+        <div className="px-1.5">
           <dt className="text-[10px] text-muted-foreground">Paredes</dt>
           <dd className="font-num text-xs text-foreground">{String(wallLoops)}×</dd>
         </div>
-        <div className="rounded-lg bg-card/85 px-1.5 py-1.5 shadow-card">
+        <div className="px-1.5">
           <dt className="text-[10px] text-muted-foreground">Miolo</dt>
           <dd className="font-num text-xs text-foreground">{String(infillPct)}%</dd>
         </div>
@@ -107,13 +107,13 @@ function SimpleProcess() {
           aria-label={t.simple.quality}
           value={current >= 0 ? levels[current]!.process.name : ""}
           onValueChange={(process) => dispatch({ type: "setProcess", process })}
-          className="grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+          className="grid-cols-3 gap-0.5 rounded-lg border border-border/70 bg-muted/45 p-0.5 dark:bg-white/[0.025]"
         >
           {levels.map(({ level, process }, i) => (
             <RadioCard
               key={level}
               value={process.name}
-              className="items-center gap-1 rounded-lg border-transparent bg-transparent px-1 py-2 shadow-none dark:bg-transparent data-[state=checked]:bg-card data-[state=checked]:shadow-card dark:data-[state=checked]:bg-accent"
+              className="items-center gap-1 rounded-[6px] border-transparent bg-transparent px-1 py-1.5 dark:bg-transparent hover:border-transparent hover:bg-accent/50 dark:hover:bg-white/[0.04] data-[state=checked]:border-border-strong/70 data-[state=checked]:bg-card data-[state=checked]:shadow-xs dark:data-[state=checked]:border-white/[0.12] dark:data-[state=checked]:bg-white/[0.09]"
             >
               <LayerGlyph lines={i + 2} />
               <span className="text-xs font-medium">{t.simple.qualityLevels[level]?.label}</span>
@@ -144,24 +144,32 @@ function SimpleProcess() {
               const walls = s.values.wall_loops;
               const infill = s.values.sparse_infill_density;
               return (
-                <RadioCard key={s.id} value={s.id}>
+                <RadioCard key={s.id} value={s.id} className="gap-1">
                   <span className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">{strengthLabels[s.id].label}</span>
+                    <span className="text-xs font-medium text-foreground/90 group-data-[state=checked]/radio:text-foreground">
+                      {strengthLabels[s.id].label}
+                    </span>
                     <RadioDot />
                   </span>
                   <span aria-hidden="true" className="my-1 flex gap-0.5">
                     {setup.strengths.map((_, j) => (
-                      <span key={j} className={cn("h-1 flex-1 rounded-full", j <= i ? "bg-success" : "bg-foreground/10")} />
+                      <span
+                        key={j}
+                        className={cn(
+                          "h-[3px] flex-1 rounded-full transition-colors",
+                          j <= i ? "bg-foreground/30 group-data-[state=checked]/radio:bg-foreground/75" : "bg-foreground/10",
+                        )}
+                      />
                     ))}
                   </span>
                   {(walls !== undefined || infill !== undefined) && (
-                    <span className="font-num text-[10px] text-primary">
+                    <span className="font-num text-[11px] font-medium text-muted-foreground group-data-[state=checked]/radio:text-foreground/85">
                       {walls !== undefined ? `${String(walls)} paredes` : ""}
                       {walls !== undefined && infill !== undefined ? " · " : ""}
                       {infill !== undefined ? `${String(infill)}%` : ""}
                     </span>
                   )}
-                  <span className="text-xs leading-snug text-muted-foreground">{strengthLabels[s.id].detail}</span>
+                  <span className="text-[11px] leading-snug text-muted-foreground/85">{strengthLabels[s.id].detail}</span>
                 </RadioCard>
               );
             })}
@@ -200,17 +208,21 @@ function ChoiceGroup({
           const c = choices.find((x) => x.id === id);
           if (c) onPick(c.values);
         }}
+        className="gap-1"
       >
         {choices.map((c) => {
           const Icon = CHOICE_ICONS[c.id] ?? ShieldCheck;
           return (
-            <RadioCard key={c.id} value={c.id} className="flex-row items-center gap-3">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground group-data-[state=checked]/radio:bg-primary/14 group-data-[state=checked]/radio:text-primary">
-                <Icon aria-hidden="true" className="size-3.5" />
-              </span>
+            <RadioCard key={c.id} value={c.id} className="flex-row items-center gap-2.5 px-2.5 py-2">
+              <Icon
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-muted-foreground/75 transition-colors group-data-[state=checked]/radio:text-foreground"
+              />
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-sm font-medium">{texts[c.id]?.label ?? c.id}</span>
-                <span className="text-xs leading-snug text-muted-foreground">{texts[c.id]?.detail ?? ""}</span>
+                <span className="text-xs font-medium text-foreground/90 group-data-[state=checked]/radio:text-foreground">
+                  {texts[c.id]?.label ?? c.id}
+                </span>
+                <span className="text-[11px] leading-snug text-muted-foreground/85">{texts[c.id]?.detail ?? ""}</span>
               </span>
               <RadioDot />
             </RadioCard>
@@ -225,7 +237,7 @@ function ChoiceGroup({
 function LayerGlyph({ lines }: { lines: number }) {
   const gap = 14 / lines;
   return (
-    <svg width="18" height="16" viewBox="0 0 18 16" aria-hidden="true" className="text-muted-foreground group-data-[state=checked]/radio:text-primary">
+    <svg width="18" height="16" viewBox="0 0 18 16" aria-hidden="true" className="text-muted-foreground group-data-[state=checked]/radio:text-foreground">
       {Array.from({ length: lines }, (_, i) => (
         <rect key={i} x="1" y={1 + i * gap} width="16" height={Math.max(0.8, gap - 1)} rx="0.6" fill="currentColor" opacity={0.5 + i / (2 * lines)} />
       ))}
