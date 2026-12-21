@@ -275,7 +275,10 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
 
     if !layer.base.is_empty() {
         // The loop sits half a line inside the area; lines fill what is left.
-        let ring = geom::offset(&layer.base, -to_units(w / 2.0));
+        let ring = geom::clean(
+            geom::offset(&layer.base, -to_units(w / 2.0)),
+            to_units(cfg.resolution),
+        );
         for contour in ring.iter().flatten() {
             let mut pts = contour.clone();
             if let Some(&first) = pts.first() {
@@ -283,18 +286,34 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
             }
             push(Role::Support, pts, &mut pos);
         }
-        let inside = geom::offset(&ring, -to_units(spacing));
-        // The first layer is denser so the columns stick to the plate.
-        let pitch = if let (0, Some(r)) = (index, raft_layer) {
-            spacing / r.first_density
-        } else if index == 0 {
-            spacing * 2.0
+        let spacing_u = to_units(spacing);
+        let min_span = spacing_u.saturating_mul(2);
+        let wide_ring: Shapes = ring
+            .iter()
+            .filter(|s| {
+                geom::shape_bounds(s)
+                    .is_some_and(|(lo, hi)| hi.x - lo.x > min_span && hi.y - lo.y > min_span)
+            })
+            .cloned()
+            .collect();
+        let inside = if wide_ring.is_empty() {
+            Vec::new()
         } else {
-            sup.base_spacing + spacing
+            geom::offset(&wide_ring, -spacing_u)
         };
-        let lines = infill::lines(&inside, sup.angle + 90.0, to_units(pitch), to_units(w), 0);
-        for p in infill::connect(lines, to_units(pitch * 1.5), pos) {
-            push(Role::Support, p, &mut pos);
+        if !inside.is_empty() {
+            // The first layer is denser so the columns stick to the plate.
+            let pitch = if let (0, Some(r)) = (index, raft_layer) {
+                spacing / r.first_density
+            } else if index == 0 {
+                spacing * 2.0
+            } else {
+                sup.base_spacing + spacing
+            };
+            let lines = infill::lines(&inside, sup.angle + 90.0, to_units(pitch), to_units(w), 0);
+            for p in infill::connect(lines, to_units(pitch * 1.5), pos) {
+                push(Role::Support, p, &mut pos);
+            }
         }
     }
     if !layer.interface.is_empty() {
