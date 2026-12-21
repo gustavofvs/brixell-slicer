@@ -104,9 +104,9 @@ export function ConfirmHost() {
                       autoFocus={i === mainChoices.length - 1}
                       onClick={() => answer(c.id)}
                       className={cn(
-                        "flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring",
+                        "flex w-full items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring",
                         isDefault
-                          ? "border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15"
+                          ? "border-foreground/22 bg-accent/85 text-foreground hover:bg-accent dark:border-white/[0.16] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]"
                           : c.variant === "destructive"
                             ? "border-destructive/35 bg-destructive/10 text-destructive hover:bg-destructive/15"
                             : "border-border bg-card/70 text-foreground hover:border-border-strong hover:bg-accent/70",
