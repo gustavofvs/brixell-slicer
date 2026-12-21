@@ -54,20 +54,54 @@ export function valueOf(mode: GradientMode, layer: LayerPaths, i: number, layerT
  * otherwise squeeze every other color into one end of the ramp.
  */
 export function valueRange(mode: GradientMode, layers: LayerPaths[]): [number, number] {
-  const values: number[] = [];
-  for (const layer of layers) {
-    const time = mode === "layerTime" ? layerSeconds(layer) : 0;
-    if (mode === "layerTime") {
-      if (layer.features.length > 0) values.push(time);
-      continue;
-    }
-    for (let i = 0; i < layer.features.length; i++) values.push(valueOf(mode, layer, i, time));
-  }
-  if (values.length === 0) return [0, 0];
-  values.sort((a, b) => a - b);
   const trim = mode === "width" || mode === "flow";
-  const lo = values[trim ? Math.floor(values.length * 0.01) : 0]!;
-  const hi = values[trim ? Math.ceil(values.length * 0.99) - 1 : values.length - 1]!;
+  if (!trim) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    let found = false;
+    for (const layer of layers) {
+      const len = layer.features.length;
+      if (len === 0) continue;
+      if (mode === "layerTime") {
+        const time = layerSeconds(layer);
+        if (time < lo) lo = time;
+        if (time > hi) hi = time;
+        found = true;
+        continue;
+      }
+      for (let i = 0; i < len; i++) {
+        const v = valueOf(mode, layer, i, 0);
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+        found = true;
+      }
+    }
+    return found ? [lo, hi] : [0, 0];
+  }
+
+  let total = 0;
+  for (const layer of layers) total += layer.features.length;
+  if (total === 0) return [0, 0];
+  // Subsample huge prints into a typed array to avoid multi-MB JS sort overhead.
+  const MAX_SAMPLES = 100_000;
+  const stride = total > MAX_SAMPLES ? Math.ceil(total / MAX_SAMPLES) : 1;
+  const capacity = Math.ceil(total / stride);
+  const values = new Float32Array(capacity);
+  let k = 0;
+  let seen = 0;
+  for (const layer of layers) {
+    const len = layer.features.length;
+    for (let i = 0; i < len; i++) {
+      if (seen % stride === 0 && k < capacity) {
+        values[k++] = valueOf(mode, layer, i, 0);
+      }
+      seen++;
+    }
+  }
+  const sample = k === values.length ? values : values.subarray(0, k);
+  sample.sort();
+  const lo = sample[Math.floor(sample.length * 0.01)]!;
+  const hi = sample[Math.max(0, Math.ceil(sample.length * 0.99) - 1)]!;
   return [lo, hi];
 }
 
