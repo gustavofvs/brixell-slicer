@@ -232,7 +232,8 @@ export type Action =
   | { type: "platesImported"; plates: PlateObject[][] }
   | { type: "modelRepaired"; id: number; model: ModelInfo; footprint: Footprint }
   | { type: "undo" }
-  | { type: "redo" };
+  | { type: "redo" }
+  | { type: "restoreSession"; session: SlicerState };
 
 /** Anything that changes what would be printed makes the last slice out of date. */
 /** Pauses set on a plate's preview; they carry over when it is sliced again. */
@@ -362,6 +363,9 @@ export function idsInHistory(state: SlicerState): Set<number> {
 }
 
 export function reducer(state: SlicerState, action: Action): SlicerState {
+  if (action.type === "restoreSession") {
+    return { ...action.session, setup: state.setup, cost: state.cost };
+  }
   if (action.type === "undo") {
     const prev = state.history.past.at(-1);
     if (!prev) return state;
@@ -704,6 +708,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     }
     case "undo":
     case "redo":
+    case "restoreSession":
       return state;
   }
 }

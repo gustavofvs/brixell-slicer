@@ -28,6 +28,13 @@ import { meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
 import { isEmptyPaint } from "./paint";
 import { flushRequest } from "./flush";
+import {
+  allLiveModelIds,
+  blankProjectState,
+  summarizeProjectTabs,
+  type ProjectTabRecord,
+  type ProjectTabSummary,
+} from "./projectTabs";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
 import {
   allPlates,
@@ -38,7 +45,6 @@ import {
   changedOverrides,
   DEFAULT_COST,
   effectiveValues,
-  idsInHistory,
   initialState,
   reducer,
   usedSlotCount,
@@ -182,6 +188,12 @@ export interface Actions {
   applySuggestedProfile: (values: Record<string, SettingValue>, label?: string) => void;
   /** Repairs broken meshes, orients all parts, packs them smartly, and auto-tunes supports & brim. */
   preparePerfect: () => Promise<PreparePerfectReport | null>;
+  /** Opens a new independent Fusion-style project tab. */
+  newProjectTab: () => void;
+  /** Switches immediately to another open project tab. */
+  switchProjectTab: (tabId: string) => void;
+  /** Closes a project tab (asking to save when it has unsaved changes). */
+  closeProjectTab: (tabId: string) => Promise<void>;
 }
 
 export interface LoadingModelState {
@@ -201,6 +213,10 @@ interface ContextValue {
   unsaved: boolean;
   /** The project's file, when it was saved or opened from one. */
   projectPath: string | null;
+  /** Summaries of all open Fusion-style project tabs. */
+  projectTabs: ProjectTabSummary[];
+  /** Currently active project tab ID. */
+  activeProjectTabId: string;
   printers: MachineInfo[];
   recent: RecentFile[];
   loadingModel: LoadingModelState | null;
@@ -543,23 +559,120 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   );
 
   const [projectPath, setProjectPath] = useState<string | null>(null);
+  const projectPathRef = useRef<string | null>(null);
+  const updateProjectPath = useCallback((next: string | null) => {
+    projectPathRef.current = next;
+    setProjectPath(next);
+  }, []);
   // What the file on disk holds; the next state change after an open or a new project takes its place.
   const [saved, setSaved] = useState<ProjectSnapshot>(() => projectSnapshot(state));
+  const savedRef = useRef<ProjectSnapshot>(saved);
+  useEffect(() => {
+    savedRef.current = saved;
+  }, [saved]);
+  const [tabs, setTabs] = useState<ProjectTabRecord[]>(() => [
+    { id: "tab-1", untitledLabel: t.projects.untitled(1), path: null, state, saved },
+  ]);
+  const tabsRef = useRef<ProjectTabRecord[]>(tabs);
+  const [activeTabId, setActiveTabId] = useState("tab-1");
+  const activeTabIdRef = useRef("tab-1");
+  const nextTabNumRef = useRef(2);
   const markSavedNext = useRef(false);
   useEffect(() => {
     if (!markSavedNext.current) return;
     markSavedNext.current = false;
-    setSaved(projectSnapshot(state));
+    const snap = projectSnapshot(state);
+    savedRef.current = snap;
+    setSaved(snap);
   }, [state]);
-  const unsaved = hasUnsavedChanges(state, saved);
-  const unsavedRef = useRef(unsaved);
+  const activeUnsaved = hasUnsavedChanges(state, saved);
+  const unsaved =
+    activeUnsaved ||
+    tabs.some((tab) => tab.id !== activeTabId && hasUnsavedChanges(tab.state, tab.saved));
+  const unsavedRef = useRef(activeUnsaved);
   useEffect(() => {
-    unsavedRef.current = unsaved;
-    // Rust holds a quit (Cmd+Q, the Dock) while this is on, so the app can ask first.
+    unsavedRef.current = activeUnsaved;
+  }, [activeUnsaved]);
+  useEffect(() => {
+    // Rust holds a quit (Cmd+Q, the Dock) while any open tab has unsaved changes.
     if (inDesktopApp()) void invoke("set_unsaved_changes", { unsaved }).catch(() => {});
   }, [unsaved]);
+  const projectTabs = useMemo(
+    () => summarizeProjectTabs(tabs, activeTabId, state, projectPath, saved),
+    [tabs, activeTabId, state, projectPath, saved],
+  );
   // choosePrinter is defined further down; loading a project reaches it through this.
   const choosePrinterRef = useRef<(name: string) => Promise<void>>(async () => {});
+
+  const commitTabs = useCallback((next: ProjectTabRecord[]) => {
+    tabsRef.current = next;
+    setTabs(next);
+  }, []);
+
+  const snapshotActiveInto = useCallback((list: readonly ProjectTabRecord[]): ProjectTabRecord[] => {
+    const activeId = activeTabIdRef.current;
+    return list.map((tab) =>
+      tab.id === activeId
+        ? { ...tab, path: projectPathRef.current, state: stateRef.current, saved: savedRef.current }
+        : tab,
+    );
+  }, []);
+
+  const newProjectTab = useCallback(() => {
+    const s = stateRef.current;
+    if (allSlices(s).some((sl) => sl.status === "slicing")) {
+      toast(t.projects.waitSlicing);
+      return;
+    }
+    const withSaved = snapshotActiveInto(tabsRef.current);
+    const num = nextTabNumRef.current++;
+    const freshState = blankProjectState(s, "prepare");
+    const freshSaved = projectSnapshot(freshState);
+    const newTab: ProjectTabRecord = {
+      id: `tab-${num}`,
+      untitledLabel: t.projects.untitled(num),
+      path: null,
+      state: freshState,
+      saved: freshSaved,
+    };
+    const nextTabs = [...withSaved, newTab];
+    commitTabs(nextTabs);
+    activeTabIdRef.current = newTab.id;
+    setActiveTabId(newTab.id);
+    updateProjectPath(null);
+    savedRef.current = freshSaved;
+    setSaved(freshSaved);
+    markSavedNext.current = false;
+    stateRef.current = freshState;
+    dispatch({ type: "restoreSession", session: freshState });
+  }, [commitTabs, snapshotActiveInto, updateProjectPath]);
+
+  const switchProjectTab = useCallback(
+    (tabId: string) => {
+      const s = stateRef.current;
+      if (tabId === activeTabIdRef.current) {
+        if (s.view !== "prepare" && s.view !== "preview") dispatch({ type: "setView", view: "prepare" });
+        return;
+      }
+      if (allSlices(s).some((sl) => sl.status === "slicing")) {
+        toast(t.projects.waitSlicing);
+        return;
+      }
+      const withSaved = snapshotActiveInto(tabsRef.current);
+      const target = withSaved.find((tab) => tab.id === tabId);
+      if (!target) return;
+      commitTabs(withSaved);
+      activeTabIdRef.current = target.id;
+      setActiveTabId(target.id);
+      updateProjectPath(target.path);
+      savedRef.current = target.saved;
+      setSaved(target.saved);
+      markSavedNext.current = false;
+      stateRef.current = target.state;
+      dispatch({ type: "restoreSession", session: target.state });
+    },
+    [commitTabs, snapshotActiveInto, updateProjectPath],
+  );
 
   const loadProject = useCallback(async (path: string, app: ProjectFile, models: ModelInfo[]) => {
     if (app.printer && app.printer !== stateRef.current.setup?.machine.name) await choosePrinterRef.current(app.printer);
@@ -598,9 +711,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
     markSavedNext.current = true;
     dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], flush: app.flush });
-    setProjectPath(path);
+    updateProjectPath(path);
     setRecent(rememberFiles([path]));
-  }, []);
+  }, [updateProjectPath]);
 
   const saveProject = useCallback(
     async (as = false) => {
@@ -666,12 +779,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           .toArray(),
       }));
       await api.saveProject(path, [...objects, ...volumeItems], app);
-      setSaved(projectSnapshot(s));
-      setProjectPath(path);
+      savedRef.current = projectSnapshot(s);
+      setSaved(savedRef.current);
+      updateProjectPath(path);
       setRecent(rememberFiles([path]));
       return true;
     },
-    [projectPath],
+    [projectPath, updateProjectPath],
   );
 
   const confirmDiscard = useCallback(async () => {
@@ -731,13 +845,24 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         }
         try {
           const project = await withModelLoading({ label: t.plate.loadingModel, detail: fileBasename(path) }, () => api.openProject(path));
-          if (!project) rest.push(path);
-          else if (await confirmDiscard()) {
-            await withModelLoading({ label: t.plate.loadingProject, detail: fileBasename(path) }, () =>
-              loadProject(path, project.app, project.models),
-            );
+          if (!project) {
+            rest.push(path);
           } else {
-            for (const m of project.models) void api.removeModel(m.id);
+            const currentTabs = snapshotActiveInto(tabsRef.current);
+            const existing = currentTabs.find((tab) => tab.path === path);
+            if (existing) {
+              for (const m of project.models) void api.removeModel(m.id);
+              switchProjectTab(existing.id);
+            } else {
+              const hasContent =
+                allPlates(stateRef.current).some((p) => p.length > 0) || projectPathRef.current !== null;
+              if (hasContent) {
+                newProjectTab();
+              }
+              await withModelLoading({ label: t.plate.loadingProject, detail: fileBasename(path) }, () =>
+                loadProject(path, project.app, project.models),
+              );
+            }
           }
         } catch (err) {
           setOpenErrors([{ path, error: asAppError(err) }]);
@@ -764,7 +889,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
       }
     },
-    [addModels, loadProject, confirmDiscard, withModelLoading],
+    [addModels, loadProject, withModelLoading, snapshotActiveInto, switchProjectTab, newProjectTab],
   );
 
   const addPrimitive = useCallback(
@@ -1014,10 +1139,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   );
   const redo = useCallback(() => dispatch({ type: "redo" }), []);
 
-  // Frees the models that neither the plate nor the undo history uses any more.
+  // Frees the models that no open project tab (or its undo history) uses any more.
   const liveIds = useRef(new Set<number>());
   useEffect(() => {
-    const now = idsInHistory(state);
+    const now = allLiveModelIds(tabs, activeTabId, state);
     for (const id of liveIds.current) {
       if (!now.has(id)) {
         meshCache.delete(id);
@@ -1025,7 +1150,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }
     }
     liveIds.current = now;
-  }, [state]);
+  }, [tabs, activeTabId, state]);
 
   const clearPlate = useCallback(() => {
     void (async () => {
@@ -1046,26 +1171,74 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     })();
   }, [remove]);
 
+  const closeProjectTab = useCallback(
+    async (tabId: string) => {
+      const s = stateRef.current;
+      if (allSlices(s).some((sl) => sl.status === "slicing")) {
+        toast(t.projects.waitSlicing);
+        return;
+      }
+      const withSaved = snapshotActiveInto(tabsRef.current);
+      const idx = withSaved.findIndex((tab) => tab.id === tabId);
+      if (idx === -1) return;
+      const target = withSaved[idx]!;
+      const isDirty = hasUnsavedChanges(target.state, target.saved);
+      if (isDirty) {
+        if (tabId !== activeTabIdRef.current) {
+          switchProjectTab(tabId);
+        }
+        if (!(await confirmDiscard())) return;
+      }
+
+      const freshList = snapshotActiveInto(tabsRef.current).filter((tab) => tab.id !== tabId);
+      if (freshList.length === 0) {
+        const num = nextTabNumRef.current++;
+        const freshState = blankProjectState(stateRef.current, "prepare");
+        const freshSaved = projectSnapshot(freshState);
+        const replacement: ProjectTabRecord = {
+          id: `tab-${num}`,
+          untitledLabel: t.projects.untitled(num),
+          path: null,
+          state: freshState,
+          saved: freshSaved,
+        };
+        commitTabs([replacement]);
+        activeTabIdRef.current = replacement.id;
+        setActiveTabId(replacement.id);
+        updateProjectPath(null);
+        savedRef.current = freshSaved;
+        setSaved(freshSaved);
+        markSavedNext.current = false;
+        stateRef.current = freshState;
+        dispatch({ type: "restoreSession", session: freshState });
+        return;
+      }
+
+      commitTabs(freshList);
+      if (tabId === activeTabIdRef.current) {
+        const nextTab = freshList[Math.min(idx, freshList.length - 1)]!;
+        activeTabIdRef.current = nextTab.id;
+        setActiveTabId(nextTab.id);
+        updateProjectPath(nextTab.path);
+        savedRef.current = nextTab.saved;
+        setSaved(nextTab.saved);
+        markSavedNext.current = false;
+        stateRef.current = nextTab.state;
+        dispatch({ type: "restoreSession", session: nextTab.state });
+      }
+    },
+    [commitTabs, confirmDiscard, snapshotActiveInto, switchProjectTab, updateProjectPath],
+  );
+
   const newProject = useCallback(async () => {
-    if (!(await confirmDiscard())) return;
     const s = stateRef.current;
-    const previousPath = projectPath;
-    setProjectPath(null);
-    dispatch({ type: "setView", view: "prepare" });
-    if (allPlates(s).every((p) => p.length === 0) && s.plates.length === 1) return;
-    // Every plate goes; the print settings stay.
-    markSavedNext.current = true;
-    dispatch({ type: "projectLoaded", plates: [[]], process: s.process, overrides: s.overrides, slots: s.slots });
-    toast(t.launcher.newProjectDone, {
-      action: {
-        label: t.toolbar.undo,
-        onClick: () => {
-          dispatch({ type: "undo" });
-          setProjectPath(previousPath);
-        },
-      },
-    });
-  }, [projectPath, confirmDiscard]);
+    const isEmpty = allPlates(s).every((p) => p.length === 0) && s.plates.length === 1 && projectPathRef.current === null;
+    if (isEmpty) {
+      dispatch({ type: "setView", view: "prepare" });
+      return;
+    }
+    newProjectTab();
+  }, [newProjectTab]);
 
   const slice = useCallback(async () => {
     const s = stateRef.current;
@@ -1462,6 +1635,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       replaceModel,
       applySuggestedProfile,
       preparePerfect,
+      newProjectTab,
+      switchProjectTab,
+      closeProjectTab,
     }),
     [
       openFiles,
@@ -1510,6 +1686,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       replaceModel,
       applySuggestedProfile,
       preparePerfect,
+      newProjectTab,
+      switchProjectTab,
+      closeProjectTab,
     ],
   );
 
@@ -1520,6 +1699,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       actions,
       unsaved,
       projectPath,
+      projectTabs,
+      activeProjectTabId: activeTabId,
       printers,
       recent,
       loadingModel,
@@ -1527,7 +1708,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       openErrors,
       dismissOpenErrors: () => setOpenErrors([]),
     }),
-    [state, actions, unsaved, projectPath, printers, recent, loadingModel, setupError, openErrors],
+    [state, actions, unsaved, projectPath, projectTabs, activeTabId, printers, recent, loadingModel, setupError, openErrors],
   );
 
   return <SlicerContext value={value}>{children}</SlicerContext>;

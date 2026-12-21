@@ -44,7 +44,7 @@ const TOOL_KEYS: Record<string, Tool> = {
 };
 
 export function AppShell() {
-  const { state, dispatch, actions, loadingModel, openErrors, dismissOpenErrors } = useSlicer();
+  const { state, dispatch, actions, loadingModel, openErrors, dismissOpenErrors, projectTabs, activeProjectTabId } = useSlicer();
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const [profiles, setProfiles] = useState<ProfileTarget | null>(null);
   const [launcher, setLauncher] = useState(false);
@@ -158,6 +158,16 @@ export function AppShell() {
         return;
       }
       if (typing) return;
+      if (mod && key === "n") {
+        e.preventDefault();
+        actions.newProjectTab();
+        return;
+      }
+      if (mod && key === "w" && isWorkspace && projectTabs.length > 1) {
+        e.preventDefault();
+        void actions.closeProjectTab(activeProjectTabId);
+        return;
+      }
       if (mod && key === "s") {
         e.preventDefault();
         if (state.objects.length > 0) void saveWithToast(() => actions.saveProject(e.shiftKey));
@@ -211,7 +221,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.view, state.selection, state.objects.length, actions, dispatch]);
+  }, [state.view, state.selection, state.objects.length, actions, dispatch, isWorkspace, projectTabs.length, activeProjectTabId]);
 
   return (
     <HubProvider>

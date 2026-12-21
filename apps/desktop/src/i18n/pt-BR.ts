@@ -1484,6 +1484,15 @@ export const ptBR = {
       },
     },
   },
+  projects: {
+    untitled: (n: number) => `Projeto ${n}`,
+    newTab: "Novo projeto",
+    newTabHint: "Abrir um novo projeto em outra aba",
+    closeTab: (title: string) => `Fechar ${title}`,
+    tabListLabel: "Projetos abertos",
+    waitSlicing: "Aguarde o fatiamento terminar antes de trocar ou fechar a aba.",
+    unsavedDot: "Alterações não salvas",
+  },
   updates: {
     title: "Atualizações",
     check: "Procurar atualizações",
