@@ -108,7 +108,7 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
     let fill_area = match walls.last() {
         Some(inner) => {
             let inside = geom::offset(inner, -to_units(last_spacing / 2.0));
-            let (wide, _thin) = split_thin(&inside, to_units(si * 0.9));
+            let wide = geom::open(&inside, to_units(si * 0.9));
             geom::offset(&wide, to_units(cfg.infill_overlap.min(last_spacing / 2.0)))
         }
         None => Vec::new(),
@@ -263,7 +263,18 @@ fn shells(cfg: &Config, regions: &mut [LayerRegions]) {
             if island.sparse.is_empty() {
                 continue;
             }
-            let add = geom::intersect(&island.sparse, &skins);
+            let local_skins = if skins.len() > 1 {
+                let Some(b) = geom::bounds(&island.sparse) else {
+                    continue;
+                };
+                geom::filter_overlapping(&skins, b)
+            } else {
+                skins.clone()
+            };
+            if local_skins.is_empty() {
+                continue;
+            }
+            let add = geom::intersect(&island.sparse, &local_skins);
             if add.is_empty() {
                 continue;
             }
@@ -300,7 +311,18 @@ fn internal_bridges(cfg: &Config, regions: &mut [LayerRegions]) {
                 if island.solid.is_empty() {
                     continue;
                 }
-                let over = geom::open(&geom::intersect(&island.solid, below), sliver);
+                let local_below = if below.len() > 1 {
+                    let Some(b) = geom::bounds(&island.solid) else {
+                        continue;
+                    };
+                    geom::filter_overlapping(below, b)
+                } else {
+                    below.clone()
+                };
+                if local_below.is_empty() {
+                    continue;
+                }
+                let over = geom::open(&geom::intersect(&island.solid, &local_below), sliver);
                 if !over.is_empty() {
                     island.solid = geom::difference(&island.solid, &over);
                     island.internal_bridge = over;
@@ -309,14 +331,50 @@ fn internal_bridges(cfg: &Config, regions: &mut [LayerRegions]) {
         });
 }
 
-/// (wide enough for straight lines, the thin rest)
-fn split_thin(area: &Shapes, half_width: i32) -> (Shapes, Shapes) {
-    if area.is_empty() {
-        return (Vec::new(), Vec::new());
-    }
-    let wide = geom::open(area, half_width);
-    let thin = geom::difference(area, &wide);
-    (wide, thin)
+/// Translates every point in `regions` by `(dx, dy)` micrometres and assigns `object`.
+pub fn translate_regions(
+    regions: &[LayerRegions],
+    dx: i32,
+    dy: i32,
+    object: usize,
+) -> Vec<LayerRegions> {
+    let shift_pts = |pts: &[Point]| -> Vec<Point> {
+        if dx == 0 && dy == 0 {
+            pts.to_vec()
+        } else {
+            pts.iter().map(|p| Point::new(p.x + dx, p.y + dy)).collect()
+        }
+    };
+    regions
+        .iter()
+        .map(|layer| LayerRegions {
+            islands: layer
+                .islands
+                .iter()
+                .map(|isl| Island {
+                    walls: isl
+                        .walls
+                        .iter()
+                        .map(|w| geom::translate_shapes(w, dx, dy))
+                        .collect(),
+                    fill_area: geom::translate_shapes(&isl.fill_area, dx, dy),
+                    object,
+                    gaps: geom::translate_shapes(&isl.gaps, dx, dy),
+                    thin: geom::translate_shapes(&isl.thin, dx, dy),
+                    top: geom::translate_shapes(&isl.top, dx, dy),
+                    bottom: geom::translate_shapes(&isl.bottom, dx, dy),
+                    bridge: geom::translate_shapes(&isl.bridge, dx, dy),
+                    internal_bridge: geom::translate_shapes(&isl.internal_bridge, dx, dy),
+                    solid: geom::translate_shapes(&isl.solid, dx, dy),
+                    sparse: geom::translate_shapes(&isl.sparse, dx, dy),
+                    region: isl.region,
+                    tool: isl.tool,
+                    seam_enforce: shift_pts(&isl.seam_enforce),
+                    seam_block: shift_pts(&isl.seam_block),
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 /// Splits fill areas into top, bottom, solid and sparse.
@@ -399,31 +457,64 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
             if fill.is_empty() {
                 continue;
             }
+            let fill_bounds = geom::bounds(fill);
+            let local = |src: &Shapes| -> Shapes {
+                if src.len() > 1
+                    && let Some(b) = fill_bounds
+                {
+                    geom::filter_overlapping(src, b)
+                } else {
+                    src.clone()
+                }
+            };
+            let local_covered = if top_layers == 0 && bottom_layers == 0 {
+                Vec::new()
+            } else {
+                local(&covered)
+            };
             let solid_all = if top_layers == 0 && bottom_layers == 0 {
                 Vec::new()
             } else {
-                geom::difference(fill, &covered)
+                geom::difference(fill, &local_covered)
             };
-            let (top, bottom) = if i == 0 {
+            let (top_raw, bottom_raw) = if i == 0 {
                 (Vec::new(), fill.clone())
             } else {
-                let top = geom::difference(fill, above);
-                let bottom = geom::difference(&geom::difference(fill, below), &top);
+                let local_above = local(above);
+                let local_below = local(below);
+                let top = geom::difference(fill, &local_above);
+                let bottom = geom::difference(&geom::difference(fill, &local_below), &top);
                 (top, bottom)
             };
             // Skin strips too thin for straight lines get a gap-fill line.
-            let (top, thin_top) = split_thin(&top, sliver);
-            let (bottom, thin_bottom) = split_thin(&bottom, sliver);
-            let mut solid = geom::difference(&solid_all, &geom::union(&top, &bottom));
-            solid = geom::difference(&solid, &geom::union(&thin_top, &thin_bottom));
-            let (kept_solid, thin_solid) = split_thin(&solid, sliver);
-            solid = kept_solid;
+            let raw_skins = geom::union(&top_raw, &bottom_raw);
+            let solid_raw = geom::difference(&solid_all, &raw_skins);
+            let top = if top_raw.is_empty() {
+                Vec::new()
+            } else {
+                geom::open(&top_raw, sliver)
+            };
+            let bottom = if bottom_raw.is_empty() {
+                Vec::new()
+            } else {
+                geom::open(&bottom_raw, sliver)
+            };
+            let mut solid = if solid_raw.is_empty() {
+                Vec::new()
+            } else {
+                geom::open(&solid_raw, sliver)
+            };
             if cfg.gap_fill != GapFill::Nowhere {
+                let thin_top = geom::difference(&top_raw, &top);
+                let thin_bottom = geom::difference(&bottom_raw, &bottom);
                 let mut thin = geom::union(&thin_top, &thin_bottom);
                 if cfg.gap_fill == GapFill::Everywhere {
+                    let thin_solid = geom::difference(&solid_raw, &solid);
                     thin = geom::union(&thin, &thin_solid);
                 }
-                island.gaps = geom::union(&island.gaps, &thin);
+                if !thin.is_empty() {
+                    island.gaps = geom::union(&island.gaps, &thin);
+                }
             }
             // Top and bridge skins reach a little into the solid around
             // them, so their edges rest on solid lines instead of ending
