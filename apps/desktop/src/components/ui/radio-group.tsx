@@ -13,9 +13,9 @@ export function RadioCard({ className, children, ...props }: React.ComponentProp
     <RadioPrimitive.Item
       data-slot="radio-card"
       className={cn(
-        "group/radio relative flex flex-col gap-0.5 rounded-xl border border-border bg-card px-3 py-2 text-left shadow-card outline-none dark:bg-white/[0.02]",
-        "transition-[border-color,background-color,box-shadow,transform] duration-150 ease-out-soft hover:border-border-strong active:scale-[0.985]",
-        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[state=checked]:border-primary data-[state=checked]:bg-primary/[0.07] data-[state=checked]:shadow-[0_0_0_1px_var(--primary)]",
+        "group/radio relative flex flex-col gap-0.5 rounded-lg border border-border/80 bg-transparent px-2.5 py-2 text-left outline-none dark:bg-white/[0.015]",
+        "transition-[border-color,background-color,color,transform] duration-150 ease-out-soft hover:border-border-strong hover:bg-accent/55 dark:hover:bg-white/[0.04] active:scale-[0.99]",
+        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[state=checked]:border-foreground/22 data-[state=checked]:bg-accent/85 dark:data-[state=checked]:border-white/[0.16] dark:data-[state=checked]:bg-white/[0.07]",
         className,
       )}
       {...props}
@@ -30,9 +30,9 @@ export function RadioDot() {
   return (
     <span
       aria-hidden="true"
-      className="flex size-4 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border-strong transition-colors duration-150 group-data-[state=checked]/radio:border-primary group-data-[state=checked]/radio:bg-primary"
+      className="flex size-3.5 shrink-0 items-center justify-center rounded-full border border-foreground/25 bg-transparent transition-colors duration-150 group-hover/radio:border-foreground/40 group-data-[state=checked]/radio:border-foreground group-data-[state=checked]/radio:bg-foreground"
     >
-      <span className="size-1.5 scale-0 rounded-full bg-white transition-transform duration-150 group-data-[state=checked]/radio:scale-100" />
+      <span className="size-1.5 scale-0 rounded-full bg-background transition-transform duration-150 group-data-[state=checked]/radio:scale-100" />
     </span>
   );
 }
