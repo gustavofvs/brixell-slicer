@@ -1,6 +1,7 @@
 import { Box, Loader2, Plus, X } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useRef } from "react";
+import { ActivePill } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { BRIXELL_EASE, TAB_SPRING } from "@/lib/motion";
@@ -70,15 +71,7 @@ export function ProjectTabBar() {
                       : "text-muted-foreground hover:bg-accent/50 hover:text-foreground dark:hover:bg-white/[0.04]",
                   )}
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="project-tab-active-pill"
-                      aria-hidden="true"
-                      transition={TAB_SPRING}
-                      style={{ willChange: "transform" }}
-                      className="pointer-events-none absolute inset-0 rounded-lg border border-foreground/15 bg-accent/95 shadow-xs dark:border-white/[0.12] dark:bg-white/[0.08]"
-                    />
-                  )}
+                  {active && <ActivePill layoutId="project-tab-active-pill" variant="tab" transition={TAB_SPRING} />}
                   <button
                     type="button"
                     role="tab"
