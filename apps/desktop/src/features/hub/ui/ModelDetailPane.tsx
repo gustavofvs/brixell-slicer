@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  FileText,
   FolderPlus,
   Hammer,
   Heart,
@@ -21,6 +22,7 @@ import {
   RotateCw,
   Scaling,
   ShieldCheck,
+  SlidersHorizontal,
   Tag,
   Trash2,
   Wrench,
@@ -49,6 +51,7 @@ import { triggerBrixCelebration } from "../../slicer/brixCelebration";
 import { hubApi } from "../api";
 import { isPrintableCatalogFile, useHub } from "../HubContext";
 import type { CatalogEstimate, CatalogFile, PrintabilityReport, PrintOutcome } from "../types";
+import { parseDetailContent } from "./detailParts";
 import { HubThumbnail } from "./ModelCard";
 import { Preview3DCanvas } from "./Preview3DCanvas";
 import { RichDescription } from "./RichDescription";
@@ -245,12 +248,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
   const safePhotoIndex = galleryPhotos.length > 0 ? photoIndex % galleryPhotos.length : 0;
   const activePhotoUrl = galleryPhotos[safePhotoIndex] ?? "";
 
-  const descriptionText = currentDetail.description.trim();
-  const instructionsText = currentDetail.instructions.trim();
-  const showInstructions = instructionsText.length > 0 && instructionsText !== descriptionText;
-  const extraParts = currentDetail.detailsParts.filter(
-    (p) => p.data.trim().length > 0 && !(p.name.toLowerCase() === "summary" && p.data.trim() === descriptionText),
-  );
+  const parsedContent = useMemo(() => parseDetailContent(currentDetail), [currentDetail]);
   const tags = currentDetail.tags.length > 0 ? currentDetail.tags : summary.tags;
 
   const stats: { label: string; value: number; Icon: typeof Heart }[] = [
@@ -585,34 +583,92 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
               )}
             </section>
 
-            {/* Full Description, Print Instructions, Structured Sections & Tags */}
-            <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-card">
-              <div className="flex flex-col gap-2">
-                <h4 className="text-base font-semibold">{t.hub.detail.descriptionTitle}</h4>
-                {descriptionText ? (
-                  <RichDescription text={descriptionText} thingId={summary.id} />
-                ) : extraParts.length === 0 ? (
+            {/* Structured Author Print Settings Card */}
+            {parsedContent.printSettings && (
+              <section className="overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-card via-card to-muted/30 p-5 shadow-card">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/12 text-primary">
+                      <SlidersHorizontal className="size-4" />
+                    </span>
+                    <h4 className="text-sm font-semibold tracking-tight">{t.hub.detail.authorSettingsTitle}</h4>
+                  </div>
+                  <span className="rounded-full border border-border bg-muted/50 px-2.5 py-0.5 text-2xs font-medium text-muted-foreground">
+                    {t.hub.detail.authorSettingsBadge}
+                  </span>
+                </div>
+
+                {parsedContent.printSettings.specs.length > 0 && (
+                  <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                    {parsedContent.printSettings.specs.map((spec) => (
+                      <div
+                        key={spec.key}
+                        className="flex min-w-0 flex-col gap-1 rounded-xl border border-border/80 bg-background/55 px-3.5 py-2.5"
+                      >
+                        <dt className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                          {spec.label}
+                        </dt>
+                        <dd className="flex items-start gap-1.5 text-sm leading-snug font-medium text-foreground break-words">
+                          {spec.tone === "good" && (
+                            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
+                          )}
+                          {spec.tone === "warn" && (
+                            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-warning" aria-hidden="true" />
+                          )}
+                          <span className="min-w-0">{spec.value}</span>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+
+                {parsedContent.printSettings.notes && (
+                  <div className={cn("rounded-xl border border-border/75 bg-muted/25 p-3.5", parsedContent.printSettings.specs.length > 0 && "mt-3")}>
+                    <p className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                      {t.hub.detail.authorNotesLabel}
+                    </p>
+                    <RichDescription text={parsedContent.printSettings.notes} thingId={summary.id} />
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Full Description, Print Instructions, Cleaned Sections & Tags */}
+            <section className="flex flex-col gap-5 rounded-2xl border border-border bg-card p-5 shadow-card">
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/60 text-foreground/85">
+                    <FileText className="size-4" />
+                  </span>
+                  <h4 className="text-base font-semibold tracking-tight">{t.hub.detail.descriptionTitle}</h4>
+                </div>
+                {parsedContent.description ? (
+                  <RichDescription text={parsedContent.description} thingId={summary.id} />
+                ) : !parsedContent.instructions && parsedContent.sections.length === 0 && !parsedContent.printSettings ? (
                   <p className="text-sm text-muted-foreground">{t.hub.detail.noDescription}</p>
                 ) : null}
               </div>
 
-              {showInstructions && (
-                <div className="flex flex-col gap-2 border-t border-border pt-4">
-                  <h4 className="text-sm font-semibold">{t.hub.detail.instructionsTitle}</h4>
-                  <RichDescription text={instructionsText} thingId={summary.id} />
+              {parsedContent.instructions && (
+                <div className="flex flex-col gap-2.5 border-t border-border/75 pt-5">
+                  <h4 className="text-sm font-semibold tracking-tight">{t.hub.detail.instructionsTitle}</h4>
+                  <RichDescription text={parsedContent.instructions} thingId={summary.id} />
                 </div>
               )}
 
-              {extraParts.map((part, idx) => (
-                <div key={`${part.name}-${idx}`} className="flex flex-col gap-2 border-t border-border pt-4">
-                  {part.name && <h4 className="text-sm font-semibold">{part.name}</h4>}
-                  <RichDescription text={part.data} thingId={summary.id} />
+              {parsedContent.sections.map((section, idx) => (
+                <div key={`${section.title}-${idx}`} className="flex flex-col gap-2.5 border-t border-border/75 pt-5">
+                  {section.title && <h4 className="text-sm font-semibold tracking-tight">{section.title}</h4>}
+                  {section.body && <RichDescription text={section.body} thingId={summary.id} />}
+                  {section.videos.length > 0 && (
+                    <RichDescription text={section.videos.join("\n")} thingId={summary.id} />
+                  )}
                 </div>
               ))}
 
               {tags.length > 0 && (
-                <div className="flex flex-col gap-2 border-t border-border pt-4">
-                  <h4 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                <div className="flex flex-col gap-2.5 border-t border-border/75 pt-5">
+                  <h4 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     <Tag className="size-3.5" />
                     {t.hub.detail.tagsTitle}
                   </h4>

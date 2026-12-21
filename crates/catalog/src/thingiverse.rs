@@ -645,16 +645,13 @@ impl RawThingDetail {
         let details_parts = self
             .details_parts
             .into_iter()
-            .map(|p| {
-                let data = match p.data {
-                    serde_json::Value::String(s) => s,
-                    other => other.to_string(),
-                };
-                DetailPart {
+            .filter_map(|p| {
+                let data = extract_detail_part_data(&p.data)?;
+                Some(DetailPart {
                     kind: p.kind,
                     name: p.name,
                     data,
-                }
+                })
             })
             .collect();
 
@@ -771,5 +768,67 @@ impl RawThingFile {
             thumbnail_url: self.thumbnail.filter(|u| !u.trim().is_empty()),
             cached_path: None,
         }
+    }
+}
+
+fn is_empty_detail_value(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null => true,
+        serde_json::Value::String(s) => {
+            let trimmed = s.trim();
+            trimmed.is_empty() || trimmed.eq_ignore_ascii_case("null")
+        }
+        serde_json::Value::Array(items) => items.iter().all(is_empty_detail_value),
+        serde_json::Value::Object(map) => map.values().all(is_empty_detail_value),
+        _ => false,
+    }
+}
+
+fn extract_detail_part_data(value: &serde_json::Value) -> Option<String> {
+    if is_empty_detail_value(value) {
+        return None;
+    }
+    match value {
+        serde_json::Value::String(s) => {
+            let trimmed = s.trim();
+            (!trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("null"))
+                .then(|| trimmed.to_owned())
+        }
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
+            serde_json::to_string(value).ok()
+        }
+        other => Some(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_detail_part_data;
+    use serde_json::json;
+
+    #[test]
+    fn omits_null_and_empty_detail_parts() {
+        assert_eq!(extract_detail_part_data(&json!(null)), None);
+        assert_eq!(extract_detail_part_data(&json!("")), None);
+        assert_eq!(extract_detail_part_data(&json!("  null  ")), None);
+        assert_eq!(extract_detail_part_data(&json!([])), None);
+        assert_eq!(extract_detail_part_data(&json!([{"video": ""}])), None);
+        assert_eq!(
+            extract_detail_part_data(&json!([{"video": ""}, {"notes": "   "}])),
+            None
+        );
+    }
+
+    #[test]
+    fn preserves_plain_strings_and_non_empty_structured_parts() {
+        assert_eq!(
+            extract_detail_part_data(&json!("  0.16 mm  ")),
+            Some("0.16 mm".to_owned())
+        );
+        let structured = json!([{"printer": "Kobra 4", "supports": "No"}]);
+        assert_eq!(
+            extract_detail_part_data(&structured),
+            Some(r#"[{"printer":"Kobra 4","supports":"No"}]"#.to_owned())
+        );
     }
 }
