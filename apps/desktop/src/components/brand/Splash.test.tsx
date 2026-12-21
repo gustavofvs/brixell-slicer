@@ -42,12 +42,12 @@ describe("Splash", () => {
     render(<Splash onDone={onDone} />);
 
     act(() => {
-      vi.advanceTimersByTime(2220);
+      vi.advanceTimersByTime(960);
     });
     expect(onDone).not.toHaveBeenCalled();
 
     act(() => {
-      vi.advanceTimersByTime(900);
+      vi.advanceTimersByTime(500);
     });
     expect(onDone).toHaveBeenCalledTimes(1);
   });
