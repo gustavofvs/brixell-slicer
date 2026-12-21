@@ -324,23 +324,23 @@ pub fn build(
 
     let n = layers.len();
     let plain: Vec<usize> = (0..plans.len()).filter(|&i| plans[i].plain()).collect();
-    let mut out: Vec<LayerRegions> = if plain.len() == plans.len() {
-        let mut r = regions::build(cfg, layers, merged);
-        if plans.len() > 1 {
-            assign_objects(&mut r, &cut.per_object, &plain);
-        }
-        r
-    } else if plain.is_empty() {
+    let mut out: Vec<LayerRegions> = if plain.is_empty() {
         vec![LayerRegions::default(); n]
-    } else {
-        let mut slices: Vec<Shapes> = vec![Vec::new(); n];
-        for &i in &plain {
-            merge(&mut slices, &cut.per_object[i], Op::Union);
+    } else if plain.len() == 1 {
+        let obj = plain[0];
+        let mut r = if plans.len() == 1 {
+            regions::build(cfg, layers, merged)
+        } else {
+            regions::build(cfg, layers, &cut.per_object[obj])
+        };
+        if obj != 0 {
+            for isl in r.iter_mut().flat_map(|l| l.islands.iter_mut()) {
+                isl.object = obj;
+            }
         }
-        let mut r = regions::build(cfg, layers, &slices);
-        let subset: Vec<Vec<Shapes>> = plain.iter().map(|&i| cut.per_object[i].clone()).collect();
-        assign_objects(&mut r, &subset, &plain);
         r
+    } else {
+        build_plain_disjoint(cfg, layers, &cut.per_object, &plain)
     };
 
     for (i, plan) in plans.iter().enumerate() {
@@ -540,6 +540,154 @@ fn clip(isl: &Island, zone: &Shapes, object: usize, region: u16) -> Island {
     }
 }
 
+/// Builds regions for multiple plain objects by splitting them into XY-disjoint
+/// connected components and deduplicating identical singleton instances.
+fn build_plain_disjoint(
+    cfg: &Config,
+    layers: &[Layer],
+    per_object: &[Vec<Shapes>],
+    plain: &[usize],
+) -> Vec<LayerRegions> {
+    let n = layers.len();
+    let bounds: Vec<Option<(geom::Point, geom::Point)>> = plain
+        .iter()
+        .map(|&obj| object_xy_bounds(&per_object[obj]))
+        .collect();
+
+    // Partition plain objects into XY-overlapping connected components.
+    let m = plain.len();
+    let mut visited = vec![false; m];
+    let mut singletons: Vec<(usize, (geom::Point, geom::Point))> = Vec::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+
+    for start in 0..m {
+        if visited[start] {
+            continue;
+        }
+        visited[start] = true;
+        let Some(sb) = bounds[start] else {
+            continue;
+        };
+        let mut queue = vec![start];
+        let mut comp = vec![start];
+        while let Some(u) = queue.pop() {
+            let ub = bounds[u].expect("non-empty");
+            for v in 0..m {
+                if !visited[v]
+                    && let Some(vb) = bounds[v]
+                    && !geom::boxes_disjoint_bounds(ub, vb)
+                {
+                    visited[v] = true;
+                    queue.push(v);
+                    comp.push(v);
+                }
+            }
+        }
+        if comp.len() == 1 {
+            singletons.push((plain[start], sb));
+        } else {
+            groups.push(comp.into_iter().map(|k| plain[k]).collect());
+        }
+    }
+
+    // Group identical singletons by translation-invariant canonical contour hash.
+    let mut unique_singletons: Vec<(usize, (i32, i32), Vec<(usize, i32, i32)>)> = Vec::new();
+    let mut by_hash: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
+    for (obj, (lo, _hi)) in singletons {
+        let h = canonical_cut_hash(&per_object[obj], lo.x, lo.y);
+        if let Some(&idx) = by_hash.get(&h) {
+            let (_, (rx, ry), ref mut dups) = unique_singletons[idx];
+            dups.push((obj, lo.x - rx, lo.y - ry));
+        } else {
+            by_hash.insert(h, unique_singletons.len());
+            unique_singletons.push((obj, (lo.x, lo.y), Vec::new()));
+        }
+    }
+
+    let built_singletons: Vec<(Vec<LayerRegions>, usize, Vec<(usize, i32, i32)>)> =
+        unique_singletons
+            .into_par_iter()
+            .map(|(rep, _origin, dups)| {
+                let mut r = regions::build(cfg, layers, &per_object[rep]);
+                if rep != 0 {
+                    for isl in r.iter_mut().flat_map(|l| l.islands.iter_mut()) {
+                        isl.object = rep;
+                    }
+                }
+                (r, rep, dups)
+            })
+            .collect();
+
+    let built_groups: Vec<Vec<LayerRegions>> = groups
+        .into_par_iter()
+        .map(|ids| {
+            let mut slices: Vec<Shapes> = vec![Vec::new(); n];
+            for &id in &ids {
+                merge(&mut slices, &per_object[id], Op::Union);
+            }
+            let mut r = regions::build(cfg, layers, &slices);
+            let subset: Vec<Vec<Shapes>> = ids.iter().map(|&id| per_object[id].clone()).collect();
+            assign_objects(&mut r, &subset, &ids);
+            r
+        })
+        .collect();
+
+    let mut out = vec![LayerRegions::default(); n];
+    for (rep_regions, _rep, dups) in built_singletons {
+        for (dup_obj, dx, dy) in dups {
+            let translated = regions::translate_regions(&rep_regions, dx, dy, dup_obj);
+            for (dst, src) in out.iter_mut().zip(translated) {
+                dst.islands.extend(src.islands);
+            }
+        }
+        for (dst, src) in out.iter_mut().zip(rep_regions) {
+            dst.islands.extend(src.islands);
+        }
+    }
+    for group_regions in built_groups {
+        for (dst, src) in out.iter_mut().zip(group_regions) {
+            dst.islands.extend(src.islands);
+        }
+    }
+    out
+}
+
+pub(crate) fn object_xy_bounds(layers: &[Shapes]) -> Option<(geom::Point, geom::Point)> {
+    let mut acc: Option<(geom::Point, geom::Point)> = None;
+    for shapes in layers {
+        if let Some((lo, hi)) = geom::bounds(shapes) {
+            acc = Some(match acc {
+                None => (lo, hi),
+                Some((alo, ahi)) => (
+                    geom::Point::new(alo.x.min(lo.x), alo.y.min(lo.y)),
+                    geom::Point::new(ahi.x.max(hi.x), ahi.y.max(hi.y)),
+                ),
+            });
+        }
+    }
+    acc
+}
+
+pub(crate) fn canonical_cut_hash(layers: &[Shapes], ox: i32, oy: i32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    layers.len().hash(&mut h);
+    for shapes in layers {
+        shapes.len().hash(&mut h);
+        for shape in shapes {
+            shape.len().hash(&mut h);
+            for contour in shape {
+                contour.len().hash(&mut h);
+                for p in contour {
+                    (p.x - ox).hash(&mut h);
+                    (p.y - oy).hash(&mut h);
+                }
+            }
+        }
+    }
+    h.finish()
+}
+
 /// Tells each island which object it came from, for exclude-object labels.
 /// `shapes[k]` is the outline of object `ids[k]`.
 pub fn assign_objects(regions: &mut [LayerRegions], shapes: &[Vec<Shapes>], ids: &[usize]) {
@@ -562,4 +710,34 @@ pub fn assign_objects(regions: &mut [LayerRegions], shapes: &[Vec<Shapes>], ids:
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::slicer::plan_layers;
+    use crate::testing::{config, cube};
+
+    #[test]
+    fn three_displaced_identical_cubes_dedup_regions() {
+        let cfg = config();
+        let layers = plan_layers(&cfg, 10.0);
+        let tol = geom::to_units(cfg.resolution).max(1);
+        let c0 = slicer::slice_mesh(&cube(20.0, 20.0, 10.0, 10.0), &layers, tol);
+        let c1 = slicer::slice_mesh(&cube(60.0, 20.0, 10.0, 10.0), &layers, tol);
+        let c2 = slicer::slice_mesh(&cube(100.0, 20.0, 10.0, 10.0), &layers, tol);
+        let regions = build_plain_disjoint(&cfg, &layers, &[c0, c1, c2], &[0, 1, 2]);
+        let mid = &regions[25];
+        assert_eq!(mid.islands.len(), 3);
+        let mut objs: Vec<usize> = mid.islands.iter().map(|i| i.object).collect();
+        objs.sort_unstable();
+        assert_eq!(objs, vec![0, 1, 2]);
+        let areas: Vec<f64> = mid
+            .islands
+            .iter()
+            .map(|i| geom::area_mm2(&i.sparse))
+            .collect();
+        assert!((areas[0] - areas[1]).abs() < 0.01);
+        assert!((areas[1] - areas[2]).abs() < 0.01);
+    }
 }
