@@ -1,0 +1,544 @@
+//! Model loading, primitives, CSG/mesh editing, inspection, and viewport packing.
+
+use super::profiles::allow_printer;
+use super::{AppError, CatalogEstimate, Model, ModelInfo, Workspace};
+use brixell_core::cost::{self, CostInputs};
+use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SlicerEngine};
+use brixell_core::profiles::{FilamentInfo, MachineInfo, ProfileKind};
+use brixell_core::settings::{self, Overrides, SettingValue};
+use brixell_engine::BrixellEngine;
+use brixell_mesh::{
+    BoolOp, CutError, CutOptions, Mesh, MeshReport, Primitive, PrintabilityReport, TextOptions,
+    Transform, analyze_printability, repair_mesh,
+};
+use std::path::{Path, PathBuf};
+
+/// Half a millimetre of slack for rounding at the bed edges.
+const FIT_TOLERANCE: f32 = 0.5;
+
+impl Workspace {
+    /// Parses a model file and computes its report without holding the workspace lock.
+    pub(crate) fn read_file_models(path: &Path) -> Result<Vec<Model>, AppError> {
+        let objects = brixell_mesh::load(path).map_err(|e| {
+            let code = match e {
+                brixell_mesh::LoadError::UnsupportedFormat(_) => "unsupportedFormat",
+                brixell_mesh::LoadError::Empty => "emptyModel",
+                brixell_mesh::LoadError::Io(_) => "readFailed",
+                _ => "invalidModel",
+            };
+            AppError::new(code, e)
+        })?;
+        Ok(objects
+            .into_iter()
+            .map(|object| {
+                let report = object.mesh.report();
+                Model::new(object.name, path.to_owned(), object.mesh, report)
+            })
+            .collect())
+    }
+
+    /// Inserts already-parsed models into the workspace map and assigns unique IDs.
+    pub(crate) fn insert_loaded_models(&mut self, loaded: Vec<Model>) -> Vec<ModelInfo> {
+        let mut infos = Vec::with_capacity(loaded.len());
+        for model in loaded {
+            self.next_id += 1;
+            let id = self.next_id;
+            infos.push(model.info(id));
+            self.models.insert(id, model);
+        }
+        infos
+    }
+
+    /// Loads a model file. A 3MF may hold several objects.
+    #[cfg(test)]
+    pub fn open(&mut self, path: &Path) -> Result<Vec<ModelInfo>, AppError> {
+        let loaded = Self::read_file_models(path)?;
+        Ok(self.insert_loaded_models(loaded))
+    }
+
+    pub(crate) fn insert(&mut self, model: Model) -> ModelInfo {
+        self.next_id += 1;
+        let info = model.info(self.next_id);
+        self.models.insert(self.next_id, model);
+        info
+    }
+
+    /// Adds a ready-made shape, `size` mm across.
+    pub fn add_primitive(&mut self, kind: Primitive, size: f32) -> Result<ModelInfo, AppError> {
+        if !(1.0..=1000.0).contains(&size) {
+            return Err(AppError::new("invalidJob", format!("size {size}")));
+        }
+        let mesh = kind.mesh(size);
+        let report = mesh.report();
+        Ok(self.insert(Model::new(
+            kind.name().to_owned(),
+            PathBuf::new(),
+            mesh,
+            report,
+        )))
+    }
+
+    /// A second copy of a model, without reading its file again.
+    pub fn duplicate(&mut self, id: u32) -> Result<ModelInfo, AppError> {
+        let copy = self.model(id)?.clone();
+        Ok(self.insert(copy))
+    }
+
+    /// Splits a part into its loose pieces where it sits on the plate
+    /// (`matrix`, as the slicer gets it). Pieces come in plate coordinates,
+    /// biggest first, named "{name} 1", "{name} 2"…; the original stays for undo.
+    pub fn split(&mut self, id: u32, matrix: &[f32; 16]) -> Result<Vec<ModelInfo>, AppError> {
+        let model = self.model(id)?;
+        let placed = model.mesh.transformed(&from_three(matrix));
+        let parts = brixell_mesh::split_parts(&placed);
+        if parts.len() < 2 {
+            return Err(AppError::new("splitOnePiece", model.name.clone()));
+        }
+        let stem = stem(&model.name);
+        let source = model.source.clone();
+        Ok(parts
+            .into_iter()
+            .enumerate()
+            .map(|(i, mesh)| {
+                let report = mesh.report();
+                self.insert(Model::new(
+                    format!("{stem} {}", i + 1),
+                    source.clone(),
+                    mesh,
+                    report,
+                ))
+            })
+            .collect())
+    }
+
+    /// Cuts a part where it sits on the plate (`matrix`, as the slicer gets
+    /// it) with a plane, maybe tilted, and adds connectors (see
+    /// `brixell_mesh::cut_with`). Returns the bottom half, the top half and
+    /// any loose pins, in plate coordinates; the original stays for undo.
+    pub fn cut(
+        &mut self,
+        id: u32,
+        matrix: &[f32; 16],
+        opts: &CutOptions,
+    ) -> Result<Vec<ModelInfo>, AppError> {
+        let model = self.model(id)?;
+        let placed = model.mesh.transformed(&from_three(matrix));
+        let parts = brixell_mesh::cut_with(&placed, opts).map_err(|e| match e {
+            CutError::Missed => AppError::new("cutMissed", model.name.clone()),
+            CutError::ConnectorsDontFit => AppError::new("connectorsDontFit", model.name.clone()),
+            CutError::Boolean(b) => AppError::new("booleanFailed", b),
+        })?;
+        let stem = stem(&model.name);
+        let source = model.source.clone();
+        let mut out = vec![
+            (parts.below, format!("{stem} (A)")),
+            (parts.above, format!("{stem} (B)")),
+        ];
+        for (i, pin) in parts.dowels.into_iter().enumerate() {
+            out.push((pin, format!("{stem} pino {}", i + 1)));
+        }
+        Ok(out
+            .into_iter()
+            .map(|(mesh, name)| {
+                let report = mesh.report();
+                self.insert(Model::new(name, source.clone(), mesh, report))
+            })
+            .collect())
+    }
+
+    /// Orca's boolean tool: `base` and then each of `others` in turn (union,
+    /// subtraction or intersection), all where they sit on the plate. The
+    /// result is a new part in plate coordinates; the originals stay for undo.
+    pub fn boolean(
+        &mut self,
+        base: (u32, &[f32; 16]),
+        others: &[(u32, [f32; 16], BoolOp)],
+    ) -> Result<ModelInfo, AppError> {
+        let first = self.model(base.0)?;
+        let name = first.name.clone();
+        let source = first.source.clone();
+        let mut mesh = first.mesh.transformed(&from_three(base.1));
+        for (id, matrix, op) in others {
+            let other = self.model(*id)?.mesh.transformed(&from_three(matrix));
+            mesh = brixell_mesh::boolean(&mesh, &other, *op).map_err(|e| match e {
+                brixell_mesh::BooleanError::NotClosed(d) => AppError::new("booleanNotClosed", d),
+                brixell_mesh::BooleanError::Empty => AppError::new("booleanEmpty", ""),
+                brixell_mesh::BooleanError::Failed(d) => AppError::new("booleanFailed", d),
+            })?;
+        }
+        let report = mesh.report();
+        Ok(self.insert(Model::new(name, source, mesh, report)))
+    }
+
+    /// A calibration test shape (see `brixell_mesh::calibration_mesh`).
+    pub fn add_calibration(
+        &mut self,
+        shape: brixell_mesh::CalibrationShape,
+        labels: &[String],
+        height: f32,
+        name: &str,
+    ) -> Result<ModelInfo, AppError> {
+        let mesh = brixell_mesh::calibration_mesh(shape, labels, height);
+        if mesh.triangles.is_empty() {
+            return Err(AppError::new("invalidJob", "empty calibration shape"));
+        }
+        let report = mesh.report();
+        Ok(self.insert(Model::new(name.to_owned(), PathBuf::new(), mesh, report)))
+    }
+
+    /// 3D text in one of the computer's fonts, lying on the plate.
+    pub fn add_text(&mut self, opts: &TextOptions) -> Result<ModelInfo, AppError> {
+        let mesh = brixell_mesh::text_mesh(opts).map_err(|e| AppError::new("textFailed", e))?;
+        let report = mesh.report();
+        let name: String = opts
+            .text
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(24)
+            .collect();
+        Ok(self.insert(Model::new(name, PathBuf::new(), mesh, report)))
+    }
+
+    /// Packs a mesh for the 3D view: vertex count, triangle count (u32),
+    /// positions (f32 x, y, z) and indices (u32), little-endian.
+    pub fn mesh_bytes(&self, id: u32) -> Result<Vec<u8>, AppError> {
+        Ok(Self::pack_mesh_bytes(&self.model(id)?.mesh))
+    }
+
+    pub fn pack_mesh_bytes(m: &Mesh) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + m.vertices.len() * 12 + m.triangles.len() * 12);
+        out.extend_from_slice(&(m.vertices.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(m.triangles.len() as u32).to_le_bytes());
+        for v in &m.vertices {
+            for f in [v.x, v.y, v.z] {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        for t in &m.triangles {
+            for i in t {
+                out.extend_from_slice(&i.to_le_bytes());
+            }
+        }
+        out
+    }
+
+    pub fn clone_mesh(&self, id: u32) -> Result<Mesh, AppError> {
+        Ok(self.model(id)?.mesh.clone())
+    }
+
+    pub fn apply_repaired_mesh(
+        &mut self,
+        id: u32,
+        repaired: Mesh,
+        mesh_report: MeshReport,
+    ) -> Result<ModelInfo, AppError> {
+        let model = self
+            .models
+            .get_mut(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+        model.mesh = repaired;
+        model.report = mesh_report;
+        model.display_mesh = None;
+        Ok(model.info(id))
+    }
+
+    /// Fewer triangles for a part (Orca's "Simplify model"): `share` of
+    /// them is kept, 0.01 to 1.
+    pub fn simplify_model(&mut self, id: u32, share: f64) -> Result<ModelInfo, AppError> {
+        let model = self
+            .models
+            .get_mut(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+        // The simplifier works on shared vertices: weld a soup (STL) first.
+        let (welded, _) = repair_mesh(&model.mesh);
+        let target = (welded.triangles.len() as f64 * share.clamp(0.01, 1.0)).round() as usize;
+        model.mesh = brixell_mesh::simplify(&welded, target);
+        model.report = model.mesh.report();
+        model.display_mesh = None;
+        Ok(model.info(id))
+    }
+
+    /// Reads the part's file again (Orca's "Reload from disk"), keeping its
+    /// place on the plate. From a file with several objects, the one with
+    /// the same name is taken, or all of them together.
+    pub fn reload_model(&mut self, id: u32) -> Result<ModelInfo, AppError> {
+        let (source, name) = {
+            let m = self.model(id)?;
+            (m.source.clone(), m.name.clone())
+        };
+        if source.as_os_str().is_empty() || !source.exists() {
+            return Err(AppError::new("sourceMissing", source.display().to_string()));
+        }
+        let objects = load_objects(&source)?;
+        let mesh = match objects.iter().find(|o| o.name == name) {
+            Some(o) if objects.len() > 1 => o.mesh.clone(),
+            _ => merge(objects),
+        };
+        self.put_mesh(id, None, mesh)
+    }
+
+    /// Swaps the part's shape for another file (Orca's "Replace with STL"),
+    /// keeping its place, turn, size and filament.
+    pub fn replace_model(&mut self, id: u32, path: &Path) -> Result<ModelInfo, AppError> {
+        let (name, mesh) = Self::load_merged_mesh(path)?;
+        let model = self
+            .models
+            .get_mut(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+        model.source = path.to_owned();
+        self.put_mesh(id, Some(name), mesh)
+    }
+
+    fn put_mesh(
+        &mut self,
+        id: u32,
+        name: Option<String>,
+        mesh: Mesh,
+    ) -> Result<ModelInfo, AppError> {
+        let model = self
+            .models
+            .get_mut(&id)
+            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+        if let Some(name) = name {
+            model.name = name;
+        }
+        model.mesh = mesh;
+        model.report = model.mesh.report();
+        model.display_mesh = None;
+        Ok(model.info(id))
+    }
+
+    pub fn load_merged_mesh(path: &Path) -> Result<(String, Mesh), AppError> {
+        let objects = load_objects(path)?;
+        let name = objects
+            .first()
+            .map(|o| o.name.clone())
+            .unwrap_or_else(|| "model".to_owned());
+        Ok((name, merge(objects)))
+    }
+
+    pub fn inspect_file(
+        path: &Path,
+        nozzle_diameter: f32,
+        overhang_angle_deg: f32,
+    ) -> Result<PrintabilityReport, AppError> {
+        let (_, mesh) = Self::load_merged_mesh(path)?;
+        Ok(analyze_printability(
+            &mesh,
+            nozzle_diameter,
+            overhang_angle_deg,
+        ))
+    }
+
+    pub fn preview_mesh_bytes(path: &Path) -> Result<Vec<u8>, AppError> {
+        let (_, mesh) = Self::load_merged_mesh(path)?;
+        Ok(Self::pack_mesh_bytes(&mesh))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn estimate_file(
+        &self,
+        path: &Path,
+        machine_name: &str,
+        process_name: &str,
+        overrides: &Overrides,
+        filament_name: &str,
+        cost_inputs: &CostInputs,
+        scale: f32,
+        work_dir: PathBuf,
+    ) -> Result<CatalogEstimate, AppError> {
+        let (name, raw_mesh) = Self::load_merged_mesh(path)?;
+        let scale = if scale.is_finite() && scale > 0.01 {
+            scale
+        } else {
+            1.0
+        };
+        let mut mesh = if (scale - 1.0).abs() > 1e-4 {
+            raw_mesh.transformed(&Transform::scale(scale))
+        } else {
+            raw_mesh
+        };
+
+        let machine_profile = self.library.get(ProfileKind::Machine, machine_name)?;
+        let machine = MachineInfo::from_profile(machine_profile)?;
+        let process = self.library.get(ProfileKind::Process, process_name)?;
+        let mut process_values =
+            settings::apply(process, overrides).map_err(|e| AppError::new("invalidSetting", e))?;
+        allow_printer(&mut process_values, machine_name);
+
+        let filament_profile = self.library.get(ProfileKind::Filament, filament_name)?;
+        let filament_info = FilamentInfo::from_profile(filament_profile);
+        let mut filament_values = filament_profile.values.clone();
+        allow_printer(&mut filament_values, machine_name);
+
+        if let Some(b) = mesh.bounds() {
+            let center = b.center();
+            let shift = Transform {
+                m: [
+                    [1.0, 0.0, 0.0, machine.bed_size[0] as f32 * 0.5 - center.x],
+                    [0.0, 1.0, 0.0, machine.bed_size[1] as f32 * 0.5 - center.y],
+                    [0.0, 0.0, 1.0, -b.min.z],
+                ],
+            };
+            mesh = mesh.transformed(&shift);
+        }
+
+        if check_fits(&name, &mesh, &machine).is_ok() {
+            let job = SliceJob {
+                objects: vec![PlacedObject {
+                    name: name.clone(),
+                    mesh: mesh.clone(),
+                    filament: 1,
+                    extras: Default::default(),
+                }],
+                machine: machine_profile.values.clone(),
+                process: process_values.clone(),
+                filaments: vec![filament_values],
+                work_dir: work_dir.clone(),
+                plate: Default::default(),
+            };
+            if job.validate().is_ok()
+                && let Ok(out) = BrixellEngine::new().slice(&job, &CancelToken::default())
+                && let Ok(cost) = cost::compute(
+                    &out.summary.grams_per_filament,
+                    out.summary.print_seconds,
+                    cost_inputs,
+                )
+            {
+                let grams_total: f64 = out.summary.grams_per_filament.iter().sum();
+                let _ = std::fs::remove_dir_all(&work_dir);
+                return Ok(CatalogEstimate {
+                    mode: "sliced",
+                    print_seconds: out.summary.print_seconds,
+                    grams_total: (grams_total * 10.0).round() / 10.0,
+                    layer_count: out.summary.layer_count,
+                    cost,
+                });
+            }
+        }
+        let _ = std::fs::remove_dir_all(&work_dir);
+
+        // Fast volumetric fallback when mesh is non-manifold or larger than bed before scaling.
+        let report = mesh.report();
+        let infill_pct = overrides
+            .get("sparse_infill_density")
+            .and_then(|v| match v {
+                SettingValue::Number(n) => Some(*n),
+                _ => None,
+            })
+            .unwrap_or(15.0)
+            .clamp(0.0, 100.0)
+            / 100.0;
+        let walls = overrides
+            .get("wall_loops")
+            .and_then(|v| match v {
+                SettingValue::Number(n) => Some(*n),
+                _ => None,
+            })
+            .unwrap_or(2.0)
+            .clamp(1.0, 10.0);
+        let layer_h = overrides
+            .get("layer_height")
+            .and_then(|v| match v {
+                SettingValue::Number(n) => Some(*n),
+                _ => None,
+            })
+            .unwrap_or(0.2)
+            .clamp(0.04, 0.36);
+
+        let shell_mm3 = report.surface_area_mm2 * walls * machine.nozzle_diameter * 0.9;
+        let vol_mm3 = if report.volume_mm3 > 1.0 {
+            report.volume_mm3
+        } else {
+            let s = report.bounds.size();
+            f64::from(s.x * s.y * s.z) * 0.35
+        };
+        let used_mm3 = shell_mm3.min(vol_mm3) + (vol_mm3 - shell_mm3.min(vol_mm3)) * infill_pct;
+        let grams_total = ((used_mm3 / 1000.0) * filament_info.density).max(0.1);
+        let flow_mm3_s = 10.0;
+        let print_seconds = ((used_mm3 / flow_mm3_s) * 1.35).round().max(60.0) as u64;
+        let layer_count = (f64::from(report.bounds.size().z) / layer_h)
+            .ceil()
+            .max(1.0) as u32;
+        let cost = cost::compute(&[grams_total], print_seconds, cost_inputs)
+            .map_err(|e| AppError::new("invalidCost", e))?;
+
+        Ok(CatalogEstimate {
+            mode: "fast",
+            print_seconds,
+            grams_total: (grams_total * 10.0).round() / 10.0,
+            layer_count,
+            cost,
+        })
+    }
+}
+
+fn load_objects(path: &Path) -> Result<Vec<brixell_mesh::LoadedObject>, AppError> {
+    brixell_mesh::load(path).map_err(|e| {
+        let code = match e {
+            brixell_mesh::LoadError::UnsupportedFormat(_) => "unsupportedFormat",
+            brixell_mesh::LoadError::Empty => "emptyModel",
+            brixell_mesh::LoadError::Io(_) => "readFailed",
+            _ => "invalidModel",
+        };
+        AppError::new(code, e)
+    })
+}
+
+fn merge(objects: Vec<brixell_mesh::LoadedObject>) -> Mesh {
+    let mut merged = Mesh::default();
+    for obj in objects {
+        merged.append(&obj.mesh);
+    }
+    merged
+}
+
+/// A part's name without the file extension.
+fn stem(name: &str) -> String {
+    name.rsplit_once('.').map_or(name, |(s, _)| s).to_owned()
+}
+
+/// three.js matrices are column-major: element 12 is the x translation.
+pub(crate) fn from_three(e: &[f32; 16]) -> Transform {
+    Transform {
+        m: [
+            [e[0], e[4], e[8], e[12]],
+            [e[1], e[5], e[9], e[13]],
+            [e[2], e[6], e[10], e[14]],
+        ],
+    }
+}
+
+/// Moves the mesh so its lowest point touches the bed.
+pub(crate) fn drop_to_bed(mesh: Mesh) -> Mesh {
+    let Some(b) = mesh.bounds() else { return mesh };
+    if b.min.z == 0.0 {
+        return mesh;
+    }
+    let lift = Transform {
+        m: [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, -b.min.z],
+        ],
+    };
+    mesh.transformed(&lift)
+}
+
+pub(crate) fn check_fits(name: &str, mesh: &Mesh, machine: &MachineInfo) -> Result<(), AppError> {
+    let b = mesh
+        .bounds()
+        .ok_or_else(|| AppError::new("emptyModel", name.to_owned()))?;
+    let [w, d] = machine.bed_size;
+    let (w, d, h) = (w as f32, d as f32, machine.max_height as f32);
+    let t = FIT_TOLERANCE;
+    if b.min.x < -t || b.min.y < -t || b.max.x > w + t || b.max.y > d + t {
+        return Err(AppError::new("outsideBed", name.to_owned()));
+    }
+    if b.max.z > h + t {
+        return Err(AppError::new("tooTall", name.to_owned()));
+    }
+    Ok(())
+}

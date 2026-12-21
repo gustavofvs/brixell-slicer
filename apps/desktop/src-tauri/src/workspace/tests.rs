@@ -1,0 +1,789 @@
+use super::profiles::allow_printer;
+use super::slicing::apply_flush;
+use super::*;
+use brixell_core::cost::CostInputs;
+use brixell_core::engine::{SliceOutput, VolumeKind};
+use brixell_core::gcode::LayerPaths;
+use brixell_core::profiles::{ProfileKind, ProfileLibrary};
+use brixell_core::settings::{self, Overrides, SettingValue};
+use brixell_mesh::{BoolOp, CutOptions, Mesh, Primitive, Transform, WriteItem};
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+
+fn library() -> ProfileLibrary {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../resources/profiles");
+    ProfileLibrary::load_dir(&dir).unwrap()
+}
+
+fn write_cube(dir: &Path, name: &str, size: f32) -> PathBuf {
+    use brixell_mesh::Vec3;
+    let s = size;
+    let v = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+    let mesh = Mesh {
+        vertices: vec![
+            v(0.0, 0.0, 0.0),
+            v(s, 0.0, 0.0),
+            v(s, s, 0.0),
+            v(0.0, s, 0.0),
+            v(0.0, 0.0, s),
+            v(s, 0.0, s),
+            v(s, s, s),
+            v(0.0, s, s),
+        ],
+        triangles: vec![
+            [0, 2, 1],
+            [0, 3, 2],
+            [4, 5, 6],
+            [4, 6, 7],
+            [0, 1, 5],
+            [0, 5, 4],
+            [1, 2, 6],
+            [1, 6, 5],
+            [2, 3, 7],
+            [2, 7, 6],
+            [3, 0, 4],
+            [3, 4, 7],
+        ],
+    };
+    let path = dir.join(name);
+    brixell_mesh::write_stl(&mesh, std::fs::File::create(&path).unwrap()).unwrap();
+    path
+}
+
+fn translate(x: f32, y: f32, z: f32) -> [f32; 16] {
+    [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0,
+    ]
+}
+
+fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
+    SliceRequest {
+        machine: DEFAULT_MACHINE.into(),
+        process: DEFAULT_PROCESS.into(),
+        overrides: Overrides::from([("wall_loops".into(), SettingValue::Number(3.0))]),
+        filaments: vec![DEFAULT_FILAMENT.into()],
+        objects,
+        cost: CostInputs::default(),
+        color_changes: Default::default(),
+        calibration: Default::default(),
+        flush: None,
+    }
+}
+
+#[test]
+fn flush_volumes_go_into_the_process() {
+    let mut values = Map::new();
+    let flush = FlushRequest {
+        volumes: vec![0.0, 150.4, 320.0, 0.0],
+        multiplier: 1.2,
+    };
+    apply_flush(&mut values, &flush, 2);
+    assert_eq!(
+        values["flush_volumes_matrix"],
+        serde_json::json!(["0", "150", "320", "0"])
+    );
+    assert_eq!(values["flush_multiplier"], serde_json::json!("1.2"));
+
+    // A matrix that does not match the filaments sent is left out.
+    let mut values = Map::new();
+    apply_flush(&mut values, &flush, 3);
+    apply_flush(&mut values, &flush, 1);
+    assert!(values.is_empty());
+}
+
+#[test]
+fn setup_lists_kobra_presets_and_defaults() {
+    let ws = Workspace::new(library());
+    let setup = ws.printer_setup(DEFAULT_MACHINE).unwrap();
+    assert_eq!(setup.processes.len(), 9);
+    assert_eq!(setup.default_process, DEFAULT_PROCESS);
+    assert_eq!(setup.default_filament, DEFAULT_FILAMENT);
+    let p = setup
+        .processes
+        .iter()
+        .find(|p| p.name == DEFAULT_PROCESS)
+        .unwrap();
+    assert_eq!(p.values["wall_loops"], SettingValue::Number(2.0));
+    assert_eq!(p.values.len(), settings::SETTINGS.len());
+}
+
+#[test]
+fn opens_models_and_packs_meshes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let infos = ws.open(&write_cube(dir.path(), "cubo.stl", 20.0)).unwrap();
+    assert_eq!(infos.len(), 1);
+    assert_eq!(infos[0].name, "cubo");
+    assert!(infos[0].report.is_watertight);
+    let bytes = ws.mesh_bytes(infos[0].id).unwrap();
+    assert_eq!(&bytes[..4], &8u32.to_le_bytes());
+    assert_eq!(bytes.len(), 8 + 8 * 12 + 12 * 12);
+}
+
+#[test]
+fn reloads_replaces_and_simplifies_a_part() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let path = write_cube(dir.path(), "a.stl", 20.0);
+    let id = ws.open(&path).unwrap()[0].id;
+    // The file changes on disk: reload picks up the new size, same id.
+    write_cube(dir.path(), "a.stl", 30.0);
+    let info = ws.reload_model(id).unwrap();
+    assert_eq!(info.id, id);
+    assert!((info.report.bounds.size().x - 30.0).abs() < 1e-4);
+    // Replace with another file: new name and shape.
+    let other = write_cube(dir.path(), "b.stl", 5.0);
+    let info = ws.replace_model(id, &other).unwrap();
+    assert_eq!(info.name, "b");
+    assert!((info.report.bounds.size().x - 5.0).abs() < 1e-4);
+    // A gone file says so.
+    std::fs::remove_file(&other).unwrap();
+    assert_eq!(ws.reload_model(id).unwrap_err().code, "sourceMissing");
+    // A cube cannot get simpler than its 12 triangles' outline; it stays a closed box.
+    let info = ws.simplify_model(id, 0.5).unwrap();
+    assert!(info.report.triangle_count <= 12);
+}
+
+#[test]
+fn builds_a_job_with_positions_and_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
+    // Placed in the middle of the bed and lifted 5 mm: it must drop to the bed.
+    let job = ws
+        .build_job(
+            &request(vec![PlacedRequest {
+                id,
+                matrix: translate(120.0, 120.0, 5.0),
+                filament: 1,
+                extras: Default::default(),
+            }]),
+            dir.path().join("w"),
+        )
+        .unwrap();
+    let b = job.objects[0].mesh.bounds().unwrap();
+    assert_eq!((b.min.x, b.min.y, b.min.z), (120.0, 120.0, 0.0));
+    assert_eq!(job.process["wall_loops"], "3");
+    assert_eq!(job.filaments.len(), 1);
+}
+
+#[test]
+fn builds_a_job_with_object_settings_ranges_and_volumes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
+    let hole = ws.open(&write_cube(dir.path(), "b.stl", 5.0)).unwrap()[0].id;
+    let extras = ExtrasRequest {
+        settings: Overrides::from([(
+            "sparse_infill_density".into(),
+            SettingValue::Number(40.0),
+        )]),
+        ranges: vec![RangeRequest {
+            from_z: 0.0,
+            to_z: 4.0,
+            settings: Overrides::from([("wall_loops".into(), SettingValue::Number(5.0))]),
+        }],
+        volumes: vec![VolumeRequest {
+            id: hole,
+            kind: VolumeKindRequest::Negative,
+            matrix: translate(125.0, 125.0, 7.0),
+            settings: Overrides::new(),
+        }],
+        layer_heights: Default::default(),
+        paint: Default::default(),
+    };
+    let job = ws
+        .build_job(
+            &request(vec![PlacedRequest {
+                id,
+                matrix: translate(120.0, 120.0, 5.0),
+                filament: 1,
+                extras,
+            }]),
+            dir.path().join("w"),
+        )
+        .unwrap();
+    let e = &job.objects[0].extras;
+    assert_eq!(e.settings["sparse_infill_density"], "40%");
+    assert_eq!(e.ranges[0].settings["wall_loops"], "5");
+    assert_eq!(e.volumes[0].kind, VolumeKind::Negative);
+    // The object dropped 5 mm to the bed; its hole went with it.
+    let b = e.volumes[0].mesh.bounds().unwrap();
+    assert_eq!((b.min.x, b.min.z), (125.0, 2.0));
+}
+
+#[test]
+fn suggests_adaptive_layers_for_a_part() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
+    let p = ws
+        .adaptive_layers(id, &translate(100.0, 100.0, 3.0), DEFAULT_MACHINE, 0.5)
+        .unwrap();
+    // A box has only flat faces and walls: thick layers all the way.
+    assert!(p.iter().all(|&(_, h)| h > 0.2), "{p:?}");
+    assert!((p.last().unwrap().0 - 20.0).abs() < 1e-3);
+}
+
+#[test]
+fn refuses_objects_outside_the_bed_or_too_tall() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
+    let err = ws
+        .build_job(
+            &request(vec![PlacedRequest {
+                id,
+                matrix: translate(250.0, 10.0, 0.0),
+                filament: 1,
+                extras: Default::default(),
+            }]),
+            dir.path().into(),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "outsideBed");
+
+    let tall = ws.open(&write_cube(dir.path(), "t.stl", 270.0)).unwrap()[0].id;
+    let err = ws
+        .build_job(
+            &request(vec![PlacedRequest {
+                id: tall,
+                matrix: translate(0.0, 0.0, 0.0),
+                filament: 1,
+                extras: Default::default(),
+            }]),
+            dir.path().into(),
+        )
+        .unwrap_err();
+    assert!(err.code == "tooTall" || err.code == "outsideBed");
+}
+
+#[test]
+fn refuses_bad_settings_and_unknown_models() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Workspace::new(library());
+    let err = ws
+        .build_job(
+            &request(vec![PlacedRequest {
+                id: 99,
+                matrix: translate(0.0, 0.0, 0.0),
+                filament: 1,
+                extras: Default::default(),
+            }]),
+            dir.path().into(),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "modelNotFound");
+
+    let mut req = request(vec![]);
+    req.overrides
+        .insert("layer_height".into(), SettingValue::Number(3.0));
+    assert_eq!(
+        ws.build_job(&req, dir.path().into()).unwrap_err().code,
+        "invalidSetting"
+    );
+}
+
+#[test]
+fn packs_toolpaths_aligned() {
+    let layers = vec![LayerPaths {
+        z: 0.2,
+        segments: vec![0.0, 0.0, 1.0, 1.0],
+        features: vec![3],
+        tools: vec![1],
+        lines: vec![42],
+        seconds: vec![0.5],
+        travel_seconds: 1.5,
+        speeds: vec![120.0],
+        widths: vec![0.42],
+        heights: vec![0.2],
+        fans: vec![100.0],
+        temps: vec![210.0],
+        flows: vec![12.5],
+    }];
+    let bytes = pack_toolpaths(&layers);
+    assert_eq!(bytes.len() % 4, 0);
+    assert_eq!(&bytes[..4], &1u32.to_le_bytes());
+    assert_eq!(&bytes[12..16], &1.5f32.to_le_bytes());
+    assert_eq!(bytes.len(), 4 + 4 + 4 + 4 + 16 + 2 + 2 + 4 + 4 + 12);
+    let colors = bytes.len() - 12;
+    assert_eq!(&bytes[colors - 8..colors - 4], &42u32.to_le_bytes());
+    assert_eq!(&bytes[colors - 4..colors], &0.5f32.to_le_bytes());
+    assert_eq!(&bytes[colors..colors + 2], &1200u16.to_le_bytes());
+    assert_eq!(&bytes[colors + 2..colors + 4], &420u16.to_le_bytes());
+    assert_eq!(&bytes[colors + 10..colors + 12], &1250u16.to_le_bytes());
+}
+
+#[test]
+fn imports_orca_presets_onto_the_closest_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut ws, _) = Workspace::new(library()).with_user_profiles(dir.path().join("profiles"));
+    let file = dir.path().join("meu.json");
+    std::fs::write(
+        &file,
+        r#"{"type": "process", "name": "0.12 fino", "inherits": "0.12mm Standard @BBL X1C",
+            "layer_height": "0.12", "wall_loops": "4", "unknown_key": "1"}"#,
+    )
+    .unwrap();
+    let got = ws.import_profiles(&file, DEFAULT_MACHINE).unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].name, "0.12 fino");
+    assert!(got[0].base.starts_with("0.12mm"), "{}", got[0].base);
+    let p = ws.library.get(ProfileKind::Process, "0.12 fino").unwrap();
+    assert_eq!(p.get_f64("wall_loops"), Some(4.0));
+    assert!(p.user && !p.values.contains_key("unknown_key"));
+    // Importing again keeps both.
+    let again = ws.import_profiles(&file, DEFAULT_MACHINE).unwrap();
+    assert_eq!(again[0].name, "0.12 fino (importado)");
+    // A file with nothing usable says so.
+    std::fs::write(&file, "{}").unwrap();
+    assert_eq!(
+        ws.import_profiles(&file, DEFAULT_MACHINE).unwrap_err().code,
+        "profileImport"
+    );
+}
+
+#[test]
+fn saves_edits_and_deletes_user_profiles() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut ws, errors) =
+        Workspace::new(library()).with_user_profiles(dir.path().join("profiles"));
+    assert!(errors.is_empty());
+    let changes = |v: Value| v.as_object().unwrap().clone();
+
+    // A printer with a taller frame keeps the Kobra 4's filaments and processes.
+    let saved = ws
+        .save_user_profile(
+            ProfileKind::Machine,
+            DEFAULT_MACHINE,
+            "Minha Kobra",
+            &changes(json!({"printable_height": 300})),
+        )
+        .unwrap();
+    assert!(saved.user);
+    assert_eq!(saved.base.as_deref(), Some(DEFAULT_MACHINE));
+    let setup = ws.printer_setup("Minha Kobra").unwrap();
+    assert_eq!(setup.machine.max_height, 300.0);
+    assert!(setup.machine.user);
+    assert_eq!(setup.default_filament, DEFAULT_FILAMENT);
+    assert!(ws.printers().iter().any(|p| p.name == "Minha Kobra"));
+
+    // Filament edits, then saving again under the same name updates it.
+    ws.save_user_profile(
+        ProfileKind::Filament,
+        DEFAULT_FILAMENT,
+        "Meu PLA",
+        &changes(json!({"nozzle_temperature": 210})),
+    )
+    .unwrap();
+    let again = ws
+        .save_user_profile(
+            ProfileKind::Filament,
+            "Meu PLA",
+            "Meu PLA",
+            &changes(json!({"nozzle_temperature": 215})),
+        )
+        .unwrap();
+    assert_eq!(again.values["nozzle_temperature"], json!(215.0));
+    assert_eq!(again.base.as_deref(), Some(DEFAULT_FILAMENT));
+
+    // The settings panel's values become a process preset.
+    let process = ws
+        .save_user_profile(
+            ProfileKind::Process,
+            DEFAULT_PROCESS,
+            "Minha 0.20",
+            &changes(json!({"wall_loops": 4})),
+        )
+        .unwrap();
+    assert!(process.user);
+    let setup = ws.printer_setup("Minha Kobra").unwrap();
+    let mine = setup
+        .processes
+        .iter()
+        .find(|p| p.name == "Minha 0.20")
+        .unwrap();
+    assert_eq!(mine.values["wall_loops"], SettingValue::Number(4.0));
+
+    // Orca must accept the bundled process for the user's printer.
+    let req = SliceRequest {
+        machine: "Minha Kobra".into(),
+        process: DEFAULT_PROCESS.into(),
+        overrides: Overrides::new(),
+        filaments: vec!["Meu PLA".into()],
+        objects: vec![],
+        cost: CostInputs::default(),
+        color_changes: Default::default(),
+        calibration: Default::default(),
+        flush: None,
+    };
+    let mut values = ws
+        .library
+        .get(ProfileKind::Process, &req.process)
+        .unwrap()
+        .values
+        .clone();
+    allow_printer(&mut values, &req.machine);
+    assert!(
+        values["compatible_printers"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Minha Kobra"))
+    );
+
+    // The engine gets them as system profiles listing the user's printer.
+    let dir2 = tempfile::tempdir().unwrap();
+    let id = ws.open(&write_cube(dir2.path(), "c.stl", 10.0)).unwrap()[0].id;
+    let mut req = req;
+    req.objects = vec![PlacedRequest {
+        id,
+        matrix: translate(100.0, 100.0, 0.0),
+        filament: 1,
+        extras: Default::default(),
+    }];
+    let job = ws.build_job(&req, dir2.path().join("w")).unwrap();
+    assert_eq!(job.machine["from"], json!("system"));
+    assert_eq!(job.filaments[0]["from"], json!("system"));
+    assert!(
+        job.process["compatible_printers"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Minha Kobra"))
+    );
+
+    // Reloading finds them; bundled names and bad values are refused.
+    let (reloaded, errors) =
+        Workspace::new(library()).with_user_profiles(dir.path().join("profiles"));
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(
+        reloaded
+            .profile_detail(ProfileKind::Filament, "Meu PLA")
+            .unwrap()
+            .user
+    );
+    let err = ws
+        .save_user_profile(
+            ProfileKind::Filament,
+            DEFAULT_FILAMENT,
+            DEFAULT_FILAMENT,
+            &Map::new(),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "profileNameTaken");
+    let err = ws
+        .save_user_profile(
+            ProfileKind::Filament,
+            DEFAULT_FILAMENT,
+            "Quente",
+            &changes(json!({"nozzle_temperature": 999})),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "invalidSetting");
+
+    ws.delete_user_profile(ProfileKind::Filament, "Meu PLA")
+        .unwrap();
+    assert!(ws.profile_detail(ProfileKind::Filament, "Meu PLA").is_err());
+    assert!(!dir.path().join("profiles/filament/Meu PLA.json").exists());
+    assert!(
+        ws.delete_user_profile(ProfileKind::Filament, DEFAULT_FILAMENT)
+            .is_err()
+    );
+}
+
+/// Slices with the OrcaSlicer or Anycubic Slicer Next installed on this
+/// computer, using a printer and a filament the user saved: the CLI must
+/// accept them. Run on the Mac with `cargo test -p brixell-desktop -- --ignored`.
+#[test]
+#[ignore = "needs OrcaSlicer or Anycubic Slicer Next installed"]
+fn installed_slicer_accepts_user_profiles() {
+    use brixell_core::engine::{CancelToken, SlicerEngine};
+    use serde_json::json;
+    let install = brixell_orca_bridge::find_installations(None)
+        .into_iter()
+        .next()
+        .expect("no slicer installed");
+    let dir = tempfile::tempdir().unwrap();
+    let (mut ws, _) = Workspace::new(library()).with_user_profiles(dir.path().join("profiles"));
+    let changes = |v: Value| v.as_object().unwrap().clone();
+    ws.save_user_profile(
+        ProfileKind::Machine,
+        DEFAULT_MACHINE,
+        "Minha Kobra",
+        &changes(json!({"z_hop": 0.2})),
+    )
+    .unwrap();
+    ws.save_user_profile(
+        ProfileKind::Filament,
+        DEFAULT_FILAMENT,
+        "Meu PLA",
+        &changes(json!({"nozzle_temperature": 211})),
+    )
+    .unwrap();
+    let id = ws.open(&write_cube(dir.path(), "cubo.stl", 20.0)).unwrap()[0].id;
+    let mut req = request(vec![PlacedRequest {
+        id,
+        matrix: translate(120.0, 120.0, 0.0),
+        filament: 1,
+        extras: Default::default(),
+    }]);
+    req.machine = "Minha Kobra".into();
+    req.filaments = vec!["Meu PLA".into()];
+    let job = ws.build_job(&req, dir.path().join("w")).unwrap();
+    let out = brixell_orca_bridge::OrcaEngine::new(install)
+        .slice(&job, &CancelToken::default())
+        .expect("the slicer refused the user's profiles");
+    let gcode = std::fs::read_to_string(&out.gcode_path).unwrap();
+    assert!(
+        // Kobra 4 heats with its own G9111 line; the config block at the end lists it too.
+        gcode.contains("M104 S211")
+            || gcode.contains("M109 S211")
+            || gcode.contains("extruderTemp=211")
+            || gcode.contains("nozzle_temperature = 211"),
+        "filament temperature not used"
+    );
+    assert!(out.summary.print_seconds > 0);
+}
+
+#[test]
+fn splits_loose_pieces_into_parts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dois.stl");
+    let mut both = brixell_mesh::Primitive::Cube.mesh(10.0);
+    let far = both.transformed(&Transform {
+        m: [
+            [1.0, 0.0, 0.0, 30.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ],
+    });
+    both.append(&far);
+    brixell_mesh::write_stl(&both, std::fs::File::create(&path).unwrap()).unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.open(&path).unwrap()[0].id;
+    let parts = ws.split(id, &translate(100.0, 100.0, 0.0)).unwrap();
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].name, "dois 1");
+    assert!(parts.iter().all(|p| p.report.is_watertight));
+    // The cube is centred on x = 0, so in plate coordinates it starts at 95.
+    assert!((parts[0].report.bounds.min.x - 95.0).abs() < 1e-3);
+
+    let single = ws.open(&write_cube(dir.path(), "um.stl", 10.0)).unwrap()[0].id;
+    assert_eq!(
+        ws.split(single, &translate(0.0, 0.0, 0.0))
+            .unwrap_err()
+            .code,
+        "splitOnePiece"
+    );
+}
+
+#[test]
+fn cuts_a_placed_part_in_two() {
+    let mut ws = Workspace::new(library());
+    let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+    // Lifted 5 mm: the cut at z = 15 is 10 mm up the cube.
+    let opts = |z: f32| CutOptions {
+        z,
+        tilt_x: 0.0,
+        tilt_y: 0.0,
+        upper_on_cut: true,
+        lower_on_cut: false,
+        connectors: None,
+    };
+    let parts = ws
+        .cut(cube.id, &translate(0.0, 0.0, 5.0), &opts(15.0))
+        .unwrap();
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].name, "Cubo (A)");
+    for p in &parts {
+        assert!(p.report.is_watertight);
+        assert!(
+            (p.report.volume_mm3 - 4000.0).abs() < 0.1,
+            "{}",
+            p.report.volume_mm3
+        );
+    }
+    assert!(ws.model(cube.id).is_ok(), "the original stays for undo");
+    assert!(
+        ws.cut(cube.id, &translate(0.0, 0.0, 0.0), &opts(50.0))
+            .is_err()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn post_process_scripts_get_the_gcode_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let gcode = dir.path().join("a b.gcode");
+    std::fs::write(&gcode, "G1 X1\n").unwrap();
+    run_post_process(&["sed -i.bak 's/X1/X2/'".to_owned()], &gcode).unwrap();
+    assert_eq!(std::fs::read_to_string(&gcode).unwrap(), "G1 X2\n");
+    let err = run_post_process(&["false".to_owned()], &gcode).unwrap_err();
+    assert_eq!(err.code, "postProcessFailed");
+}
+
+#[test]
+fn compares_two_profiles() {
+    let ws = Workspace::new(library());
+    let names: Vec<String> = ws
+        .library
+        .of_kind(ProfileKind::Filament)
+        .take(2)
+        .map(|p| p.name.clone())
+        .collect();
+    let diff = ws
+        .compare_profiles(ProfileKind::Filament, &names[0], &names[1])
+        .unwrap();
+    assert!(diff.iter().all(|d| d.a != d.b && d.key != "name"));
+    assert!(
+        ws.compare_profiles(ProfileKind::Filament, &names[0], &names[0])
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn subtracts_one_placed_part_from_another() {
+    let mut ws = Workspace::new(library());
+    let a = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+    let b = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+    // The second cube 10 mm over: half of the first is left.
+    let out = ws
+        .boolean(
+            (a.id, &translate(0.0, 0.0, 0.0)),
+            &[(b.id, translate(10.0, 0.0, 0.0), BoolOp::Subtract)],
+        )
+        .unwrap();
+    assert!(
+        (out.report.volume_mm3 - 4000.0).abs() < 1.0,
+        "{}",
+        out.report.volume_mm3
+    );
+    assert!(
+        ws.model(a.id).is_ok() && ws.model(b.id).is_ok(),
+        "the originals stay for undo"
+    );
+    let empty = ws.boolean(
+        (a.id, &translate(0.0, 0.0, 0.0)),
+        &[(b.id, translate(100.0, 0.0, 0.0), BoolOp::Intersect)],
+    );
+    assert_eq!(empty.unwrap_err().code, "booleanEmpty");
+}
+
+#[test]
+fn reads_only_gcode_it_sliced() {
+    use brixell_core::cost::CostInputs;
+    use brixell_core::engine::EngineInfo;
+    let mut ws = Workspace::new(library());
+    assert!(ws.gcode(None).is_err());
+    let out = |p: &str| SliceOutput {
+        gcode_path: PathBuf::from(p),
+        summary: Default::default(),
+        engine: EngineInfo {
+            id: "test".into(),
+            name: "Test".into(),
+            version: None,
+        },
+    };
+    ws.finish_slice(out("/slices/1/plate_1.gcode"), &CostInputs::default())
+        .unwrap();
+    ws.finish_slice(out("/slices/2/plate_1.gcode"), &CostInputs::default())
+        .unwrap();
+    assert_eq!(
+        ws.gcode(None).unwrap(),
+        Path::new("/slices/2/plate_1.gcode")
+    );
+    assert_eq!(
+        ws.gcode(Some("/slices/1/plate_1.gcode")).unwrap(),
+        Path::new("/slices/1/plate_1.gcode")
+    );
+    assert!(ws.gcode(Some("/etc/passwd")).is_err());
+}
+
+#[test]
+fn primitives_and_duplicates_get_new_ids() {
+    let mut ws = Workspace::new(library());
+    let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+    assert_eq!(cube.name, "Cubo");
+    assert!(cube.report.is_watertight);
+    let copy = ws.duplicate(cube.id).unwrap();
+    assert_ne!(copy.id, cube.id);
+    assert_eq!(copy.report, cube.report);
+    assert!(ws.add_primitive(Primitive::Sphere, 0.0).is_err());
+}
+
+#[test]
+fn saves_and_reopens_a_project_with_parts_in_their_own_coordinates() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+    let mut matrix = translate(100.0, 80.0, 0.0);
+    matrix[0] = -1.0; // mirrored on X
+    let path = dir.path().join("plate.3mf");
+    let app = serde_json::json!({ "process": "0.20", "objects": [{ "filament": 2 }] });
+    ws.save_project(
+        &path,
+        &[ProjectObject {
+            id: cube.id,
+            matrix,
+        }],
+        app.clone(),
+    )
+    .unwrap();
+    assert!(!dir.path().join("plate.3mf.part").exists());
+
+    let opened = ws.open_project(&path).unwrap().unwrap();
+    assert_eq!(opened.app, app);
+    assert_eq!(opened.models.len(), 1);
+    assert_eq!(opened.models[0].name, "Cubo");
+    let back = ws
+        .model(opened.models[0].id)
+        .unwrap()
+        .mesh
+        .bounds()
+        .unwrap();
+    let orig = ws.model(cube.id).unwrap().mesh.bounds().unwrap();
+    assert!((back.min - orig.min).length() < 1e-3 && (back.max - orig.max).length() < 1e-3);
+    assert!(opened.models[0].report.is_watertight);
+
+    // A plain 3MF is not a project.
+    let plain = dir.path().join("plain.3mf");
+    let mesh = ws.model(cube.id).unwrap().mesh.clone();
+    brixell_mesh::write_3mf(
+        std::fs::File::create(&plain).unwrap(),
+        &[WriteItem {
+            name: "x",
+            mesh: &mesh,
+            transform: Transform::IDENTITY,
+        }],
+        &[],
+    )
+    .unwrap();
+    assert!(ws.open_project(&plain).unwrap().is_none());
+
+    // Exporting as STL merges the parts where they sit.
+    let stl = dir.path().join("plate.stl");
+    ws.export_plate(
+        &stl,
+        &[ProjectObject {
+            id: cube.id,
+            matrix: translate(100.0, 0.0, 0.0),
+        }],
+    )
+    .unwrap();
+    let loaded = brixell_mesh::load(&stl).unwrap();
+    let b = loaded[0].mesh.bounds().unwrap();
+    assert!(
+        (b.center().x - 100.0 - ws.model(cube.id).unwrap().mesh.bounds().unwrap().center().x)
+            .abs()
+            < 1e-3
+    );
+    assert!(ws.export_plate(&stl, &[]).is_err());
+}
+
+#[test]
+fn lists_the_bundled_printer() {
+    let ws = Workspace::new(library());
+    let names: Vec<_> = ws.printers().into_iter().map(|p| p.name).collect();
+    assert_eq!(names, vec![DEFAULT_MACHINE.to_owned()]);
+}
