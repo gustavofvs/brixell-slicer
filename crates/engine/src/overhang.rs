@@ -138,26 +138,28 @@ pub fn split(points: &[Point], support: &Support, min_run: i32) -> Vec<(u8, Vec<
 }
 
 /// The bridge direction: the angle whose lines land on support at both ends
-/// most often, and among those the one with the shortest lines.
+/// most often, and among those the one with the shortest average span.
 pub fn bridge_angle(area: &Shapes, below: &Shapes, spacing: i32, width: i32) -> f64 {
     let anchors = ShapeIndex::new(&geom::offset(below, width));
     let mut best = (f64::MIN, 0.0);
-    for step in 0..12 {
-        let angle = f64::from(step) * 15.0;
+    for step in 0..24 {
+        let angle = f64::from(step) * 7.5;
         let lines = infill::lines(area, angle, spacing, 0, 0);
         if lines.is_empty() {
             continue;
         }
-        let (mut held, mut total) = (0.0, 0.0);
+        let (mut held, mut total, mut max_span) = (0.0, 0.0, 0.0f64);
         for l in &lines {
             let len = (geom::dist2(l.a, l.b) as f64).sqrt();
             total += len;
+            max_span = max_span.max(len);
             if anchors.contains(l.a) && anchors.contains(l.b) {
                 held += len;
             }
         }
-        // Mostly "how much is held"; then prefer shorter spans.
-        let score = held / total.max(1.0) - total / (total + 1e6) * 0.01;
+        let max_span_mm = max_span / geom::SCALE;
+        // Mostly "how much is held"; penalise longest unsupported span so corner slivers don't fool it.
+        let score = held / total.max(1.0) - 0.05 * (max_span_mm / (max_span_mm + 10.0));
         if score > best.0 {
             best = (score, angle);
         }
@@ -202,5 +204,19 @@ mod tests {
         let gap = vec![rect(5.0, 0.0, 15.0, 20.0)];
         let a = bridge_angle(&gap, &below, 400, 400);
         assert!(a == 0.0 || a == 180.0, "{a}");
+    }
+
+    #[test]
+    fn bridge_angle_checks_fine_steps_for_shortest_span() {
+        // Narrow 6 mm gap spanned between four surrounding walls: 0° is shorter than 90° or 45°.
+        let below = vec![
+            rect(0.0, 0.0, 2.0, 24.0),
+            rect(8.0, 0.0, 10.0, 24.0),
+            rect(2.0, 0.0, 8.0, 2.0),
+            rect(2.0, 22.0, 8.0, 24.0),
+        ];
+        let gap = vec![rect(2.0, 2.0, 8.0, 22.0)];
+        let a = bridge_angle(&gap, &below, 400, 400);
+        assert!((a - 0.0).abs() < 1e-6 || (a - 180.0).abs() < 1e-6, "got {a}");
     }
 }
