@@ -107,6 +107,7 @@ export function Workspace() {
 
   // Camera shortcuts, as in Orca: 0 3D, 1 top, 3 front, Z fit.
   useEffect(() => {
+    if (state.view !== "prepare" && state.view !== "preview") return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
       const kind = ({ "0": "iso", "1": "top", "3": "front", z: "fit", Z: "fit" } as Record<string, ViewKind>)[e.key];

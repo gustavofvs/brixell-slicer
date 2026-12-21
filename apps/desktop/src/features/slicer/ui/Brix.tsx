@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import brixMascot from "@/assets/brand/brix-mascot.webp";
 
-/** Brix, the Brixell assistant: original 3D print-head cube mascot with lively motion. */
+/** Brix, the Brixell assistant: original 3D print-head cube mascot with lively GPU-only motion. */
 export function BrixFace({ size = 56, busy = false }: { size?: number; busy?: boolean }) {
   return (
     <motion.span
@@ -12,15 +12,9 @@ export function BrixFace({ size = 56, busy = false }: { size?: number; busy?: bo
       className="relative inline-flex shrink-0 items-center justify-center select-none"
       style={{ width: size, height: size }}
     >
-      {/* Ambient cobalt/cyan aura */}
-      <motion.span
-        className="pointer-events-none absolute inset-1 rounded-full bg-radial from-primary/40 via-cyan-400/20 to-transparent blur-md"
-        animate={
-          busy
-            ? { opacity: [0.45, 0.9, 0.45], scale: [0.94, 1.18, 0.94] }
-            : { opacity: [0.22, 0.42, 0.22], scale: [0.95, 1.07, 0.95] }
-        }
-        transition={{ duration: busy ? 1.15 : 3.2, repeat: Infinity, ease: "easeInOut" }}
+      {/* Static ambient cobalt/cyan radial glow (no blur filter cost) */}
+      <span
+        className={`pointer-events-none absolute inset-0 rounded-full bg-radial from-primary/35 via-cyan-400/15 to-transparent transition-opacity duration-300 ${busy ? "opacity-85" : "opacity-45"}`}
       />
 
       {/* Rising filament sparks above the brass nozzle while slicing or printing */}
@@ -39,18 +33,12 @@ export function BrixFace({ size = 56, busy = false }: { size?: number; busy?: bo
         </>
       )}
 
-      {/* Floating 3D mascot */}
-      <motion.img
+      {/* Floating 3D mascot (pure CSS keyframes) */}
+      <img
         src={brixMascot}
         alt=""
         draggable={false}
-        className="relative z-10 h-full w-full object-contain drop-shadow-[0_6px_12px_rgba(37,99,235,0.28)]"
-        animate={
-          busy
-            ? { y: [0, -5, 0], rotate: [-4, 4, -4], scale: [1, 1.05, 1] }
-            : { y: [0, -3.5, 0], rotate: [-2, 2, -2], scale: [1, 1.025, 1] }
-        }
-        transition={{ duration: busy ? 1.2 : 3.1, repeat: Infinity, ease: "easeInOut" }}
+        className={`relative z-10 h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(37,99,235,0.24)] ${busy ? "brix-float-busy" : "brix-float"}`}
       />
     </motion.span>
   );

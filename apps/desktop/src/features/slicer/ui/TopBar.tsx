@@ -62,7 +62,7 @@ export function TopBar() {
   return (
     <header
       data-tauri-drag-region
-      className={`relative z-30 grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-sidebar/85 pr-3 backdrop-blur-xl ${isMac() ? "pl-21" : "pl-4"}`}
+      className={`relative z-30 grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-sidebar/98 pr-3 ${isMac() ? "pl-21" : "pl-4"}`}
     >
       <div data-tauri-drag-region className="flex min-w-0 items-center">
         <span data-tauri-drag-region className="flex items-center gap-2 text-sm font-semibold tracking-tight">

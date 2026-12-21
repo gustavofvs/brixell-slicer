@@ -51,6 +51,9 @@ export function AppShell() {
   const [launcher, setLauncher] = useState(false);
   const [view, setView] = useState<ViewRequest>({ kind: "iso", n: 0 });
   const [dragging, setDragging] = useState(false);
+  const isWorkspace = state.view === "prepare" || state.view === "preview";
+  const [workspaceAlive, setWorkspaceAlive] = useState(isWorkspace);
+  if (isWorkspace && !workspaceAlive) setWorkspaceAlive(true);
   const desktop = inDesktopApp();
 
   const requestView = useCallback((kind: ViewKind) => setView((v) => ({ kind, n: v.n + 1 })), []);
@@ -218,16 +221,28 @@ export function AppShell() {
           <div className="flex h-dvh flex-col overflow-hidden bg-background">
             <TopBar />
             <div className="relative min-h-0 flex-1">
+              {/* Keep the 3D workspace alive after its first visit so returning to Prepare/Preview is instant. */}
+              {workspaceAlive && (
+                <div
+                  aria-hidden={!isWorkspace}
+                  className={`absolute inset-0 transition-opacity duration-200 ${isWorkspace ? "opacity-100" : "invisible pointer-events-none opacity-0"}`}
+                >
+                  <Workspace />
+                </div>
+              )}
+
               {/* No mode="wait": the next screen must mount even when the window is in the
                   background and animation frames are paused (macOS stops them). */}
               <AnimatePresence initial={false}>
-                <motion.div
-                  key={state.view === "home" ? "home" : state.view === "hub" ? "hub" : state.view === "printer" ? "printer" : "workspace"}
-                  {...screenTransition}
-                  className="absolute inset-0"
-                >
-                  {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : state.view === "printer" ? <PrinterWorkbench /> : <Workspace />}
-                </motion.div>
+                {!isWorkspace && (
+                  <motion.div
+                    key={state.view}
+                    {...screenTransition}
+                    className="absolute inset-0"
+                  >
+                    {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : <PrinterWorkbench />}
+                  </motion.div>
+                )}
               </AnimatePresence>
 
               <AnimatePresence>

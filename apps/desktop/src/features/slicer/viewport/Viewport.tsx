@@ -1,7 +1,7 @@
 import type { ColorBy } from "../colorModes";
 import { Environment, GizmoHelper, GizmoViewcube, Lightformer, OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { NeutralToneMapping, type Vector3 } from "three";
 import type { ResolvedTheme } from "@/lib/theme";
 import type { Placement } from "../geometry";
@@ -102,6 +102,7 @@ export function Viewport(props: Props) {
     bedModel,
   } = props;
   const [w, d] = bed;
+  const [interacting, setInteracting] = useState(false);
   const scene = useMemo(() => readSceneTheme(theme), [theme]);
   const focus = useMemo(() => {
     const sel = objects.filter((o) => selection.length === 0 || selection.includes(o.id));
@@ -123,9 +124,9 @@ export function Viewport(props: Props) {
   return (
     <Canvas
       frameloop="demand"
-      dpr={[1, 2]}
-      shadows="percentage"
-      gl={{ alpha: true, antialias: true, localClippingEnabled: true }}
+      dpr={[1, 1.5]}
+      shadows="soft"
+      gl={{ alpha: true, antialias: true, localClippingEnabled: true, powerPreference: "high-performance" }}
       camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
       onPointerMissed={(e) => e.button === 0 && onSelect(null)}
       onContextMenu={(e) => e.preventDefault()}
@@ -139,7 +140,7 @@ export function Viewport(props: Props) {
       {/* The room dims while slicing, so the neon carries the scene. */}
       <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 0.9 : 0.35]} />
       {/* A soft studio made of light panels (no image to download): gives the parts plastic highlights. */}
-      <Environment resolution={128} environmentIntensity={slicingSince === null ? 0.75 : 0.2}>
+      <Environment resolution={64} environmentIntensity={slicingSince === null ? 0.75 : 0.2}>
         <Lightformer form="rect" intensity={2.4} color="#ffffff" position={[0, 0, 6]} scale={[10, 10, 1]} />
         <Lightformer form="rect" intensity={1.2} color="#ffffff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
         <Lightformer form="rect" intensity={1} color="#ffffff" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
@@ -148,8 +149,8 @@ export function Viewport(props: Props) {
       <directionalLight
         position={[w * 0.35, -d * 0.25, 520]}
         intensity={slicingSince === null ? 1.8 : 0.5}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
+        castShadow={preview === null}
+        shadow-mapSize={[1024, 1024]}
         shadow-camera-left={-w * 0.6}
         shadow-camera-right={w * 0.6}
         shadow-camera-top={d * 0.6}
@@ -157,7 +158,6 @@ export function Viewport(props: Props) {
         shadow-camera-near={100}
         shadow-camera-far={1200}
         shadow-normalBias={0.6}
-        shadow-radius={6}
         target-position={[w / 2, d / 2, 0]}
       />
       <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.15} />
@@ -188,6 +188,7 @@ export function Viewport(props: Props) {
           hidden={preview.hidden}
           slotColors={slotColors}
           nozzleColor={scene.accent}
+          interacting={interacting}
         />
       ) : (
         <>
@@ -224,7 +225,16 @@ export function Viewport(props: Props) {
           {slicingSince !== null && objects.length > 0 && <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} />}
         </>
       )}
-      <OrbitControls makeDefault target={[w / 2, d / 2, 0]} enableDamping={false} maxPolarAngle={Math.PI * 0.495} />
+      <OrbitControls
+        makeDefault
+        target={[w / 2, d / 2, 0]}
+        enableDamping={false}
+        maxPolarAngle={Math.PI * 0.495}
+        onStart={() => {
+          if (preview !== null) setInteracting(true);
+        }}
+        onEnd={() => setInteracting(false)}
+      />
       <CameraRig bed={bed} request={view} focus={focus} />
       {plates && <PlateGlide bed={bed} count={plates.all.length} open={plates.open} />}
       {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}

@@ -43,6 +43,32 @@ interface Props {
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
 const DEG = Math.PI / 180;
 const DROP_MS = 650;
+const EMPTY_GEOMETRY = new BufferGeometry();
+const flatGeometryCache = new WeakMap<Float32Array, BufferGeometry>();
+
+/**
+ * Shared non-indexed flat-shaded geometry cached by the mesh's positions array.
+ * Copies and closed-plate previews reuse the same GPU buffers without extra copies.
+ * Never dispose the returned geometry on unmount.
+ */
+export function sharedFlatGeometry(id: number): BufferGeometry {
+  const data = meshCache.get(id);
+  if (!data) return EMPTY_GEOMETRY;
+  const cached = flatGeometryCache.get(data.positions);
+  if (cached) return cached;
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(data.positions, 3));
+  g.setIndex(new BufferAttribute(data.indices, 1));
+  // One normal per triangle, as Orca draws parts: every flat face is one even
+  // tone. Averaged (smooth) normals smeared light across flat faces around
+  // holes and showed the triangles as streaks.
+  const flat = g.toNonIndexed();
+  g.dispose();
+  flat.computeVertexNormals();
+  flat.computeBoundingSphere();
+  flatGeometryCache.set(data.positions, flat);
+  return flat;
+}
 
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
@@ -76,21 +102,7 @@ export function PlateMesh({
   const getThree = useThree((s) => s.get);
   const { placement: p, footprint: fp } = object;
 
-  const geometry = useMemo(() => {
-    const data = meshCache.get(object.id);
-    const g = new BufferGeometry();
-    if (!data) return g;
-    g.setAttribute("position", new BufferAttribute(data.positions, 3));
-    g.setIndex(new BufferAttribute(data.indices, 1));
-    // One normal per triangle, as Orca draws parts: every flat face is one even
-    // tone. Averaged (smooth) normals smeared light across flat faces around
-    // holes and showed the triangles as streaks.
-    const flat = g.toNonIndexed();
-    g.dispose();
-    flat.computeVertexNormals();
-    flat.computeBoundingSphere();
-    return flat;
-  }, [object.id]);
+  const geometry = useMemo(() => sharedFlatGeometry(object.id), [object.id]);
 
   const edges = useMemo(() => (clip ? new EdgesGeometry(geometry, 28) : null), [clip, geometry]);
   useEffect(() => () => edges?.dispose(), [edges]);
@@ -99,7 +111,8 @@ export function PlateMesh({
   const center: [number, number, number] = [-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2];
   const problem = checkFit(p, fp, bed, maxHeight);
   const accent = useMemo(() => new Color(scene.accent), [scene.accent]);
-  const base = problem ? new Color(scene.danger) : new Color(color);
+  const baseColorHex = problem ? scene.danger : color;
+  const base = useMemo(() => new Color(baseColorHex), [baseColorHex]);
 
   // Drop-in when the part arrives: falls from above, squashes and settles.
   useFrame(({ invalidate }) => {
@@ -344,6 +357,7 @@ function CornerBrackets({ x, y, fp, color }: { x: number; y: number; fp: PlateOb
     g.setAttribute("position", new BufferAttribute(new Float32Array(pts), 3));
     return g;
   }, [x, y, fp]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   return (
     <lineSegments geometry={geometry}>
       <lineBasicMaterial color={color} transparent opacity={0.9} depthTest={false} />

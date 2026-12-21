@@ -1,10 +1,10 @@
 import type { ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useState } from "react";
-import { BufferAttribute, BufferGeometry, CanvasTexture, SRGBColorSpace } from "three";
-import { meshCache } from "../meshCache";
+import { CanvasTexture, SRGBColorSpace } from "three";
 import type { PlateObject } from "../state";
 import { Bed } from "./Bed";
 import type { BedModel } from "./bedModels";
+import { sharedFlatGeometry } from "./PlateMesh";
 import type { SceneTheme } from "./sceneTheme";
 
 const DEG = Math.PI / 180;
@@ -104,18 +104,7 @@ function PickArea({ bed: [w, d], onPick }: { bed: [number, number]; onPick: () =
 
 /** A part on a closed plate: same look as on the open one, no handles. */
 function StaticPart({ object, color }: { object: PlateObject; color: string }) {
-  const geometry = useMemo(() => {
-    const data = meshCache.get(object.id);
-    const g = new BufferGeometry();
-    if (!data) return g;
-    g.setAttribute("position", new BufferAttribute(data.positions, 3));
-    g.setIndex(new BufferAttribute(data.indices, 1));
-    const flat = g.toNonIndexed();
-    g.dispose();
-    flat.computeVertexNormals();
-    return flat;
-  }, [object.id]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
+  const geometry = useMemo(() => sharedFlatGeometry(object.id), [object.id]);
   const { placement: p, footprint: fp } = object;
   const { min, max } = object.report.bounds;
   return (

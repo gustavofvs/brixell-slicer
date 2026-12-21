@@ -25,6 +25,73 @@ interface Props {
 const PX_PER_MM = 4;
 const FONT = 'ui-sans-serif, -apple-system, "Segoe UI", sans-serif';
 
+// Shared caches across plates, previews and tab switches; never disposed on unmount.
+const plateTexCache = new Map<string, CanvasTexture>();
+const stlCache = new Map<string, Promise<BufferGeometry | null>>();
+const svgTexCache = new Map<string, Promise<CanvasTexture | null>>();
+let speckleCanvas: HTMLCanvasElement | null = null;
+
+function getSpeckleCanvas(): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  if (speckleCanvas) return speckleCanvas;
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  let seed = 11;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 68; i++) {
+    const a = rand() * 0.08;
+    ctx.fillStyle = rand() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a * 1.6})`;
+    ctx.fillRect(rand() * 64, rand() * 64, 1.2, 1.2);
+  }
+  speckleCanvas = c;
+  return c;
+}
+
+function loadBedStl(url: string): Promise<BufferGeometry | null> {
+  const existing = stlCache.get(url);
+  if (existing) return existing;
+  const promise = fetch(url)
+    .then((r) => r.arrayBuffer())
+    .then((buf) => {
+      const g = new STLLoader().parse(buf);
+      g.computeVertexNormals();
+      g.computeBoundingBox();
+      return g;
+    })
+    .catch(() => {
+      stlCache.delete(url);
+      return null;
+    });
+  stlCache.set(url, promise);
+  return promise;
+}
+
+function loadBedSvgTexture(url: string): Promise<CanvasTexture | null> {
+  const existing = svgTexCache.get(url);
+  if (existing) return existing;
+  const promise = new Promise<CanvasTexture | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      // Drawn 2x bigger so printed marks stay sharp while using 4x less memory and time than 4x.
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, img.width * 2);
+      c.height = Math.max(1, img.height * 2);
+      c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+      resolve(finish(c));
+    };
+    img.onerror = () => {
+      svgTexCache.delete(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+  svgTexCache.set(url, promise);
+  return promise;
+}
+
 function roundedRect(x: number, y: number, w: number, h: number, r: number): Shape {
   const s = new Shape();
   s.moveTo(x + r, y);
@@ -68,6 +135,9 @@ function sheetOutline(x: number, y: number, w: number, h: number, r: number): Sh
  */
 function plateTexture(w: number, d: number, text: string, look: SceneTheme["plate"]): CanvasTexture | null {
   if (typeof document === "undefined") return null;
+  const key = `${w}x${d}:${text}:${look.top}:${look.bottom}:${look.major}:${look.minor}:${look.text}`;
+  const cached = plateTexCache.get(key);
+  if (cached) return cached;
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(w * PX_PER_MM);
   canvas.height = Math.round(d * PX_PER_MM);
@@ -82,13 +152,14 @@ function plateTexture(w: number, d: number, text: string, look: SceneTheme["plat
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  // PEI texture: tiny light and dark specks, seeded so it never changes.
-  let seed = 11;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < (W * H) / 60; i++) {
-    const a = rand() * 0.08;
-    ctx.fillStyle = rand() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a * 1.6})`;
-    ctx.fillRect(rand() * W, rand() * H, 1.2, 1.2);
+  // PEI texture: repeatable 64×64 speckle tile painted in one fillRect.
+  const tile = getSpeckleCanvas();
+  if (tile) {
+    const pattern = ctx.createPattern(tile, "repeat");
+    if (pattern) {
+      ctx.fillStyle = pattern;
+      ctx.fillRect(0, 0, W, H);
+    }
   }
 
   // Grid. Canvas Y runs down and bed Y runs up, so rows are mirrored.
@@ -111,24 +182,27 @@ function plateTexture(w: number, d: number, text: string, look: SceneTheme["plat
   }
 
   // Printed text on the front edge, with a rule on each side (the real plate texture brings its own).
-  if (!text) return finish(canvas);
-  const y = H - 5 * PX_PER_MM;
-  ctx.font = `600 ${4.4 * PX_PER_MM}px ${FONT}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = look.text;
-  ctx.fillText(text, W / 2, y);
-  const half = ctx.measureText(text).width / 2 + 4 * PX_PER_MM;
-  ctx.strokeStyle = look.major;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(8 * PX_PER_MM, y);
-  ctx.lineTo(W / 2 - half, y);
-  ctx.moveTo(W / 2 + half, y);
-  ctx.lineTo(W - 8 * PX_PER_MM, y);
-  ctx.stroke();
+  if (text) {
+    const y = H - 5 * PX_PER_MM;
+    ctx.font = `600 ${4.4 * PX_PER_MM}px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = look.text;
+    ctx.fillText(text, W / 2, y);
+    const half = ctx.measureText(text).width / 2 + 4 * PX_PER_MM;
+    ctx.strokeStyle = look.major;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(8 * PX_PER_MM, y);
+    ctx.lineTo(W / 2 - half, y);
+    ctx.moveTo(W / 2 + half, y);
+    ctx.lineTo(W - 8 * PX_PER_MM, y);
+    ctx.stroke();
+  }
 
-  return finish(canvas);
+  const tex = finish(canvas);
+  plateTexCache.set(key, tex);
+  return tex;
 }
 
 function finish(canvas: HTMLCanvasElement): CanvasTexture {
@@ -144,33 +218,16 @@ function RealPlate({ model, w, d, color }: { model: BedModel; w: number; d: numb
   const [texture, setTexture] = useState<CanvasTexture | null>(null);
   useEffect(() => {
     let live = true;
-    void fetch(model.stl)
-      .then((r) => r.arrayBuffer())
-      .then((buf) => {
-        if (!live) return;
-        const g = new STLLoader().parse(buf);
-        g.computeVertexNormals();
-        g.computeBoundingBox();
-        setGeometry(g);
-      })
-      .catch(() => undefined);
-    const img = new Image();
-    img.onload = () => {
-      if (!live) return;
-      // The SVG is small; drawn 4x bigger so the printed marks stay sharp up close.
-      const c = document.createElement("canvas");
-      c.width = img.width * 4;
-      c.height = img.height * 4;
-      c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
-      setTexture(finish(c));
-    };
-    img.src = model.texture;
+    void loadBedStl(model.stl).then((g) => {
+      if (live && g) setGeometry(g);
+    });
+    void loadBedSvgTexture(model.texture).then((tex) => {
+      if (live && tex) setTexture(tex);
+    });
     return () => {
       live = false;
     };
   }, [model]);
-  useEffect(() => () => geometry?.dispose(), [geometry]);
-  useEffect(() => () => texture?.dispose(), [texture]);
   const box = geometry?.boundingBox;
   return (
     <group position={[w / 2, d / 2, -0.1]}>
@@ -241,25 +298,32 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
     () => (plateNumber > 0 ? labelTexture(String(plateNumber).padStart(2, "0"), dim ? scene.muted : scene.accent, 800) : null),
     [plateNumber, dim, scene.accent, scene.muted],
   );
+  useEffect(() => () => name?.texture.dispose(), [name]);
+  useEffect(() => () => number?.texture.dispose(), [number]);
+
+  const hasModel = model !== null;
 
   // The steel sheet: slightly larger than the printable area, rounded, with a grab tab at
   // the front and the two locating notches at the back, like a real spring-steel sheet.
   const sheet = useMemo(() => {
+    if (hasModel) return null;
     const m = 3;
     const s = sheetOutline(-m, -m, w + 2 * m, d + 2 * m, 7);
     const g = new ExtrudeGeometry(s, { depth: 1.2, bevelEnabled: true, bevelSize: 0.6, bevelThickness: 0.6, bevelSegments: 2, curveSegments: 12 });
     g.translate(0, 0, -1.9);
     return g;
-  }, [w, d]);
+  }, [hasModel, w, d]);
 
   const tab = useMemo(() => {
+    if (hasModel) return null;
     const g = new ExtrudeGeometry(roundedRect(w * 0.72, -14, 36, 14, 4), { depth: 1.2, bevelEnabled: false, curveSegments: 8 });
     g.translate(0, 0, -1.9);
     return g;
-  }, [w]);
+  }, [hasModel, w]);
 
   // The heated bed under the sheet: a thicker aluminium slab, a little larger.
   const heater = useMemo(() => {
+    if (hasModel) return null;
     const m = 9;
     const g = new ExtrudeGeometry(roundedRect(-m, -m, w + 2 * m, d + 2 * m, 10), {
       depth: 5,
@@ -271,7 +335,11 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
     });
     g.translate(0, 0, -10);
     return g;
-  }, [w, d]);
+  }, [hasModel, w, d]);
+
+  useEffect(() => () => sheet?.dispose(), [sheet]);
+  useEffect(() => () => tab?.dispose(), [tab]);
+  useEffect(() => () => heater?.dispose(), [heater]);
 
   const labelH = 10;
   return (
@@ -279,17 +347,21 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
       {model ? (
         <RealPlate model={model} w={w} d={d} color={scene.plate.bottom} />
       ) : (
-        <>
-          <mesh geometry={heater} receiveShadow>
-            <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} />
-          </mesh>
-          <mesh geometry={sheet}>
-            <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} />
-          </mesh>
-          <mesh geometry={tab}>
-            <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} />
-          </mesh>
-        </>
+        heater &&
+        sheet &&
+        tab && (
+          <>
+            <mesh geometry={heater} receiveShadow>
+              <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} />
+            </mesh>
+            <mesh geometry={sheet}>
+              <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} />
+            </mesh>
+            <mesh geometry={tab}>
+              <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} />
+            </mesh>
+          </>
+        )
       )}
       <mesh position={[w / 2, d / 2, -0.06]}>
         <planeGeometry args={[w, d]} />
