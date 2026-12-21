@@ -15,7 +15,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { motion } from "motion/react";
+import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -26,7 +26,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
-import { BRIXELL_EASE, tabPanelTransition } from "@/lib/motion";
+import { APPLE_SPRING, BRIXELL_EASE, tabPanelTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 import { useAccounts } from "../accounts/AccountsContext";
@@ -753,59 +753,69 @@ export function PrinterWorkbench() {
           </div>
         </div>
 
-        <TabsPrimitive.List className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto max-[860px]:flex-row max-[860px]:overflow-x-auto">
-          {visibleGroups.map(({ groupKey, items }, groupIndex) => (
-            <div key={groupKey} className="flex flex-col gap-0.5 max-[860px]:flex-row">
-              {groupIndex > 0 && (
-                <span className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-muted-foreground max-[860px]:hidden">
-                  {t.printer.workbench.groups[groupKey]}
-                </span>
-              )}
-              {items.map(({ id, Icon, subMatches }) => (
-                <div key={id} className="flex flex-col gap-0.5">
-                  <TabsPrimitive.Trigger
-                    value={id}
-                    className="flex h-9 w-full items-center justify-between gap-2.5 rounded-xl px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent/55 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:bg-accent data-[state=active]:font-medium data-[state=active]:text-foreground max-[860px]:w-auto max-[860px]:shrink-0"
-                  >
-                    <span className="flex items-center gap-2.5 truncate">
-                      <Icon className="size-4 shrink-0" />
-                      <span className="truncate">{t.printer.workbench.tabs[id]}</span>
-                    </span>
-                    {id === "ace" && lowSpoolCount > 0 && (
-                      <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-label={`${lowSpoolCount}`} />
-                    )}
-                    {id === "device" && shownDetail?.device.firmwareUpdateAvailable && (
-                      <span className="size-2 shrink-0 rounded-full bg-primary" />
-                    )}
-                  </TabsPrimitive.Trigger>
-
-                  {normalizedQuery && subMatches.length > 0 && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.18, ease: BRIXELL_EASE }}
-                      className="ml-4 flex flex-col gap-0.5 border-l border-border/80 py-0.5 pl-2.5 max-[860px]:hidden"
+        <LayoutGroup id="printer-workbench-nav">
+          <TabsPrimitive.List className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto max-[860px]:flex-row max-[860px]:overflow-x-auto">
+            {visibleGroups.map(({ groupKey, items }, groupIndex) => (
+              <div key={groupKey} className="flex flex-col gap-0.5 max-[860px]:flex-row">
+                {groupIndex > 0 && (
+                  <span className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-muted-foreground max-[860px]:hidden">
+                    {t.printer.workbench.groups[groupKey]}
+                  </span>
+                )}
+                {items.map(({ id, Icon, subMatches }) => (
+                  <div key={id} className="flex flex-col gap-0.5">
+                    <TabsPrimitive.Trigger
+                      value={id}
+                      className="relative flex h-9 w-full items-center justify-between gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent/55 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:font-medium data-[state=active]:text-foreground max-[860px]:w-auto max-[860px]:shrink-0"
                     >
-                      {subMatches.map((feat) => (
-                        <button
-                          key={feat.id}
-                          type="button"
-                          onClick={() => handleSelectSubFeature(feat)}
-                          className="flex h-7 w-full items-center rounded-lg px-2 text-left text-xs text-muted-foreground transition-colors outline-none hover:bg-accent/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                          <span className="truncate">{t.printer.workbench.subFeatures[feat.id]}</span>
-                        </button>
-                      ))}
-                    </motion.div>
-                  )}
-                </div>
-              ))}
-            </div>
-          ))}
-          {visibleGroups.length === 0 && (
-            <p className="px-2.5 py-2 text-xs text-muted-foreground">{t.launcher.empty}</p>
-          )}
-        </TabsPrimitive.List>
+                      {activeTab === id && (
+                        <motion.span
+                          layoutId="printer-workbench-pill"
+                          aria-hidden="true"
+                          transition={APPLE_SPRING}
+                          className="pointer-events-none absolute inset-0 rounded-lg border border-foreground/10 bg-accent dark:border-white/[0.1] dark:bg-white/[0.08]"
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-2.5 truncate">
+                        <Icon className="size-4 shrink-0" />
+                        <span className="truncate">{t.printer.workbench.tabs[id]}</span>
+                      </span>
+                      {id === "ace" && lowSpoolCount > 0 && (
+                        <span className="relative z-10 size-2 shrink-0 rounded-full bg-amber-500" aria-label={`${lowSpoolCount}`} />
+                      )}
+                      {id === "device" && shownDetail?.device.firmwareUpdateAvailable && (
+                        <span className="relative z-10 size-2 shrink-0 rounded-full bg-primary" />
+                      )}
+                    </TabsPrimitive.Trigger>
+
+                    {normalizedQuery && subMatches.length > 0 && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.18, ease: BRIXELL_EASE }}
+                        className="ml-4 flex flex-col gap-0.5 border-l border-border/80 py-0.5 pl-2.5 max-[860px]:hidden"
+                      >
+                        {subMatches.map((feat) => (
+                          <button
+                            key={feat.id}
+                            type="button"
+                            onClick={() => handleSelectSubFeature(feat)}
+                            className="flex h-7 w-full items-center rounded-lg px-2 text-left text-xs text-muted-foreground transition-colors outline-none hover:bg-accent/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            <span className="truncate">{t.printer.workbench.subFeatures[feat.id]}</span>
+                          </button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ))}
+            {visibleGroups.length === 0 && (
+              <p className="px-2.5 py-2 text-xs text-muted-foreground">{t.launcher.empty}</p>
+            )}
+          </TabsPrimitive.List>
+        </LayoutGroup>
 
         <div className="mt-auto pt-2 max-[860px]:hidden">
           <button
