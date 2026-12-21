@@ -52,7 +52,9 @@ export function AppShell() {
   const [dragging, setDragging] = useState(false);
   const isWorkspace = state.view === "prepare" || state.view === "preview";
   const [workspaceAlive, setWorkspaceAlive] = useState(isWorkspace);
+  const [hiddenAfterExit, setHiddenAfterExit] = useState(false);
   if (isWorkspace && !workspaceAlive) setWorkspaceAlive(true);
+  const hideWorkspace = !isWorkspace && hiddenAfterExit;
   // Preload the heavy 3D Viewport chunk during idle time so first entry into Prepare is instant and glitch-free.
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -244,11 +246,20 @@ export function AppShell() {
                   initial={false}
                   animate={{
                     opacity: isWorkspace ? 1 : 0,
-                    scale: isWorkspace ? 1 : 0.976,
-                    y: isWorkspace ? 0 : 12,
+                    y: isWorkspace ? 0 : 8,
                   }}
-                  transition={{ duration: 0.34, ease: BRIXELL_EASE }}
-                  style={{ pointerEvents: isWorkspace ? "auto" : "none" }}
+                  transition={{ duration: 0.22, ease: BRIXELL_EASE }}
+                  onAnimationStart={() => {
+                    if (isWorkspace) setHiddenAfterExit(false);
+                  }}
+                  onAnimationComplete={() => {
+                    if (!isWorkspace) setHiddenAfterExit(true);
+                  }}
+                  style={{
+                    pointerEvents: isWorkspace ? "auto" : "none",
+                    visibility: hideWorkspace ? "hidden" : "visible",
+                    willChange: "transform, opacity",
+                  }}
                   className={`absolute inset-0 ${isWorkspace ? "z-10" : "z-0"}`}
                 >
                   <Workspace />
@@ -262,6 +273,7 @@ export function AppShell() {
                   <motion.div
                     key={state.view}
                     {...screenTransition}
+                    style={{ willChange: "transform, opacity" }}
                     className={`absolute inset-0 ${isWorkspace ? "z-0 pointer-events-none" : "z-10"}`}
                   >
                     {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : <PrinterWorkbench />}
