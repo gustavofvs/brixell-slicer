@@ -28,9 +28,9 @@ const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Move }[] = [
 ];
 
 const item =
-  "flex size-9 items-center justify-center rounded-xl text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 ease-out-soft " +
+  "flex size-9 items-center justify-center rounded-lg text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 ease-out-soft " +
   "hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35 " +
-  "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground [&_svg]:size-[18px]";
+  "data-[state=on]:bg-foreground data-[state=on]:text-background [&_svg]:size-[18px]";
 
 /**
  * Floating glass toolbar over the plate, in the same order as Anycubic Slicer
@@ -67,7 +67,7 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
       className="glass pointer-events-auto absolute top-3 left-3 z-20 flex items-center gap-0.5 rounded-2xl p-1"
     >
       <ShapeMenu onPick={(kind) => void actions.addPrimitive(kind)} onOpenFile={() => void actions.openFiles()} onText={onText}>
-        <ToolbarPrimitive.Button className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-medium text-primary-foreground outline-none transition-[background-color,transform] duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95">
+        <ToolbarPrimitive.Button className="flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3 text-sm font-medium text-background outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/88 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95">
           <Plus className="size-4" />
           {t.toolbar.add}
         </ToolbarPrimitive.Button>
@@ -104,7 +104,7 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
           aria-label={t.toolbar.preparePerfect}
           disabled={!has || optimizing}
           onClick={() => void runPreparePerfect()}
-          className="flex h-9 items-center gap-1.5 rounded-xl border border-border-strong/80 bg-transparent px-3 text-xs font-medium whitespace-nowrap text-foreground outline-none transition-[color,border-color,transform] duration-150 ease-out-soft hover:border-foreground/45 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
+          className="flex h-9 items-center gap-1.5 rounded-lg border border-border-strong/80 bg-transparent px-3 text-xs font-medium whitespace-nowrap text-foreground outline-none transition-[color,border-color,background-color,transform] duration-150 ease-out-soft hover:border-foreground/30 hover:bg-accent/60 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
         >
           {optimizing && <Loader2 className="size-3.5 animate-spin" />}
           <span>{optimizing ? t.toolbar.preparingPerfect : t.toolbar.preparePerfect}</span>
