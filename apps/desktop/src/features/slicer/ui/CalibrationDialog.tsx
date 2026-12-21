@@ -57,8 +57,8 @@ export function CalibrationDialog({ open, onClose }: { open: boolean; onClose: (
               aria-checked={kind === k}
               onClick={() => setKind(k)}
               className={cn(
-                "rounded-xl border border-border px-3 py-2 text-left text-sm transition-colors hover:border-border-strong hover:bg-accent/60",
-                kind === k && "border-primary/70 bg-primary/10 font-medium text-foreground",
+                "rounded-lg border border-border/80 bg-transparent px-3 py-2 text-left text-sm transition-colors hover:border-border-strong hover:bg-accent/55 dark:bg-white/[0.015] dark:hover:bg-white/[0.04]",
+                kind === k && "border-foreground/22 bg-accent/85 font-medium text-foreground dark:border-white/[0.16] dark:bg-white/[0.08]",
               )}
             >
               {c.kinds[k]}
