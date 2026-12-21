@@ -12,6 +12,7 @@
 //! by profile once it matches Orca on time, grams and quality.
 
 mod anchor;
+mod cache;
 mod colors;
 mod config;
 mod curves;
@@ -42,12 +43,21 @@ use config::Config;
 use rayon::prelude::*;
 use serde_json::Value;
 use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 pub const ENGINE_ID: &str = "brixell";
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct BrixellEngine;
+#[derive(Clone, Default)]
+pub struct BrixellEngine {
+    cache: Arc<Mutex<cache::SliceCache>>,
+}
+
+impl std::fmt::Debug for BrixellEngine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BrixellEngine").finish_non_exhaustive()
+    }
+}
 
 /// Numbers about a slice, for the benchmark against Orca.
 #[derive(Debug, Clone, Default)]
@@ -62,7 +72,7 @@ pub struct Stats {
 
 impl BrixellEngine {
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 
     /// Slices `job` into G-code text without touching the disk.
@@ -200,9 +210,11 @@ impl BrixellEngine {
         }
         let layers = slicer::plan_variable_layers(&cfg, top, &profile);
         let tolerance = geom::to_units(cfg.resolution).max(1);
+        let layers_sig = cache::layers_signature(&layers);
 
-        // 1. Cut every object with its parts, then merge them layer by layer.
-        let mut cut = objects::cut(job, &layers, tolerance);
+        // 1. Cut every object with its parts (Stage 1 cache), then merge layer by layer.
+        let (mut cut, cut_keys, origins, canonical_hashes) =
+            objects::cut_cached(job, &layers, tolerance, Some(&self.cache), layers_sig);
         let mut slices: Vec<geom::Shapes> = vec![Vec::new(); layers.len()];
         for shape in &cut.per_object {
             slices = slices
@@ -225,54 +237,107 @@ impl BrixellEngine {
         lap(&mut stats, "slice");
         check()?;
 
-        // 2. Walls and fill areas, with each object's own settings.
-        let (regions, region_cfgs) =
-            objects::build(&cfg, job, &layers, &cut, &slices).map_err(|e| {
-                SliceError::Engine(format!("this engine does not follow the setting {e} yet"))
-            })?;
+        // 2. Walls and fill areas, with each object's own settings (Stage 2 cache).
+        let (regions, region_cfgs, regions_sig) = objects::build_cached(
+            &cfg,
+            job,
+            &layers,
+            &cut,
+            &slices,
+            Some(&self.cache),
+            &cut_keys,
+            &origins,
+            &canonical_hashes,
+            layers_sig,
+        )
+        .map_err(|e| {
+            SliceError::Engine(format!("this engine does not follow the setting {e} yet"))
+        })?;
         lap(&mut stats, "regions");
         check()?;
 
-        // 3. Supports, then printing order. Enforcers ask for support even
-        // when it is off.
+        // 3. Supports (Stage 3 cache), then printing order (Stage 4 cache).
+        // Enforcers ask for support even when it is off.
         if cfg.support.is_none() && cut.masks.enforce.iter().any(|e| !e.is_empty()) {
             cfg.support = Some(cfg.support_rules.clone());
             cut.masks.only_enforced = true;
         }
-        let supports = support::with_raft(
-            &cfg,
-            &slices,
-            support::generate_masked(&cfg, &layers, &slices, &cut.masks),
-        );
+        let slices_sig = cache::shapes_layers_hash(&slices);
+        let supports_sig = cache::supports_key(&cfg, slices_sig, layers_sig, &cut.masks);
+        let supports = {
+            let hit = self
+                .cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_supports(supports_sig);
+            if let Some(cached) = hit {
+                cached
+            } else {
+                let built = support::with_raft(
+                    &cfg,
+                    &slices,
+                    support::generate_masked(&cfg, &layers, &slices, &cut.masks),
+                );
+                self.cache
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert_supports(supports_sig, built.clone());
+                built
+            }
+        };
         lap(&mut stats, "supports");
         check()?;
-        let mut paths = toolpath::plan_with(
+
+        let tp_key = cache::toolpaths_key(
             &cfg,
             &region_cfgs.cfgs,
-            &layers,
-            &regions,
-            &slices,
-            &supports,
+            regions_sig,
+            supports_sig,
+            &object_tool,
+            &color_changes,
+            layers_sig,
         );
-        if cfg.by_object && job.objects.len() > 1 {
-            // Supports, rafts and colour changes belong to every object at
-            // once; Orca handles those.
-            if several || cfg.support.is_some() || cfg.raft.is_some() {
-                return Err(SliceError::Engine(
-                    "printing one object at a time with supports, a raft or several colours is not done by this engine yet"
-                        .into(),
-                ));
-            }
-            paths =
-                sequence::by_object(&cfg, paths, job.objects.len()).map_err(SliceError::Engine)?;
-        }
-        let plan = if several {
-            colors::assign(&cfg, &mut paths, &object_tool, &color_changes)
+        let cached_tp = self
+            .cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_toolpaths(tp_key);
+        let (paths, plan) = if let Some(hit) = cached_tp {
+            hit
         } else {
-            colors::Plan {
-                first_tool: object_tool[0],
-                ..Default::default()
+            let mut paths = toolpath::plan_with(
+                &cfg,
+                &region_cfgs.cfgs,
+                &layers,
+                &regions,
+                &slices,
+                &supports,
+            );
+            if cfg.by_object && job.objects.len() > 1 {
+                // Supports, rafts and colour changes belong to every object at
+                // once; Orca handles those.
+                if several || cfg.support.is_some() || cfg.raft.is_some() {
+                    return Err(SliceError::Engine(
+                        "printing one object at a time with supports, a raft or several colours is not done by this engine yet"
+                            .into(),
+                    ));
+                }
+                paths = sequence::by_object(&cfg, paths, job.objects.len())
+                    .map_err(SliceError::Engine)?;
             }
+            let plan = if several {
+                colors::assign(&cfg, &mut paths, &object_tool, &color_changes)
+            } else {
+                colors::Plan {
+                    first_tool: object_tool[0],
+                    ..Default::default()
+                }
+            };
+            self.cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert_toolpaths(tp_key, paths.clone(), plan.clone());
+            (paths, plan)
         };
         let support = cfg.support.clone();
         cfg = cfgs[usize::from(plan.first_tool)].clone();
@@ -860,7 +925,7 @@ mod tests {
     #[test]
     fn slices_a_cube_to_gcode() {
         let dir = tempfile::tempdir().unwrap();
-        let out = BrixellEngine
+        let out = BrixellEngine::new()
             .slice(&one_cube(dir.path()), &CancelToken::default())
             .unwrap();
         assert_eq!(out.engine.id, "brixell");
@@ -888,7 +953,7 @@ mod tests {
     #[test]
     fn extrusion_stays_inside_the_cube() {
         let dir = tempfile::tempdir().unwrap();
-        let (text, _) = BrixellEngine
+        let (text, _) = BrixellEngine::new()
             .slice_to_string(&one_cube(dir.path()), &CancelToken::default())
             .unwrap();
         for layer in brixell_core::gcode::toolpaths(&text) {
@@ -909,7 +974,7 @@ mod tests {
             extras: Default::default(),
         });
         j.filaments.push(j.filaments[0].clone());
-        let (text, stats) = BrixellEngine
+        let (text, stats) = BrixellEngine::new()
             .slice_to_string(&j, &CancelToken::default())
             .unwrap();
         // Up to 10 mm both colours print on every layer: one change each.
@@ -935,7 +1000,7 @@ mod tests {
         let mut j = one_cube(dir.path());
         j.process
             .insert("ironing_type".into(), Value::String("topmost".into()));
-        let (text, _) = BrixellEngine
+        let (text, _) = BrixellEngine::new()
             .slice_to_string(&j, &CancelToken::default())
             .unwrap();
         let layers: Vec<&str> = text.split(";LAYER_CHANGE").skip(1).collect();
@@ -962,7 +1027,7 @@ mod tests {
         ] {
             let mut j = one_cube(dir.path());
             j.process.insert(key.into(), Value::String(value.into()));
-            let (text, _) = BrixellEngine
+            let (text, _) = BrixellEngine::new()
                 .slice_to_string(&j, &CancelToken::default())
                 .unwrap_or_else(|e| panic!("{key}={value}: {e}"));
             assert!(text.contains(";TYPE:Sparse infill"), "{key}={value}");
@@ -973,7 +1038,7 @@ mod tests {
         ] {
             let mut j = one_cube(dir.path());
             j.process.insert(key.into(), Value::String(value.into()));
-            let r = BrixellEngine.slice_to_string(&j, &CancelToken::default());
+            let r = BrixellEngine::new().slice_to_string(&j, &CancelToken::default());
             assert!(matches!(r, Err(SliceError::Engine(_))), "{key}={value}");
         }
     }
@@ -984,7 +1049,7 @@ mod tests {
         let mut j = one_cube(dir.path());
         j.process
             .insert("spiral_mode".into(), Value::String("1".into()));
-        let (text, _) = BrixellEngine
+        let (text, _) = BrixellEngine::new()
             .slice_to_string(&j, &CancelToken::default())
             .unwrap();
         let layers: Vec<&str> = text.split(";LAYER_CHANGE").skip(1).collect();
@@ -1010,7 +1075,7 @@ mod tests {
         let mut j = one_cube(dir.path());
         j.filaments.push(j.filaments[0].clone());
         j.plate.color_changes = vec![(10.0, 2)];
-        let (text, _) = BrixellEngine
+        let (text, _) = BrixellEngine::new()
             .slice_to_string(&j, &CancelToken::default())
             .unwrap();
         let summary = brixell_core::gcode::summarize(&text);
@@ -1044,7 +1109,7 @@ mod tests {
     }
 
     fn run(j: &SliceJob) -> (String, Stats) {
-        BrixellEngine
+        BrixellEngine::new()
             .slice_to_string(j, &CancelToken::default())
             .unwrap()
     }
@@ -1260,7 +1325,7 @@ mod tests {
             .extras
             .settings
             .insert("layer_height".into(), Value::String("0.1".into()));
-        let err = BrixellEngine
+        let err = BrixellEngine::new()
             .slice_to_string(&j, &CancelToken::default())
             .unwrap_err();
         assert!(err.to_string().contains("layer_height"), "{err}");
@@ -1272,7 +1337,7 @@ mod tests {
         let mut j = one_cube(dir.path());
         j.process
             .insert("raft_layers".into(), Value::String("3".into()));
-        let (text, _) = BrixellEngine
+        let (text, _) = BrixellEngine::new()
             .slice_to_string(&j, &CancelToken::default())
             .unwrap();
         let layers: Vec<&str> = text.split(";LAYER_CHANGE").skip(1).collect();
@@ -1312,7 +1377,7 @@ mod tests {
         let mut j = job(objects(150.0), dir.path().to_owned());
         j.process
             .insert("print_sequence".into(), Value::String("by object".into()));
-        let (text, _) = BrixellEngine
+        let (text, _) = BrixellEngine::new()
             .slice_to_string(&j, &CancelToken::default())
             .unwrap();
         // The low one is printed whole first, then the head rises over it.
@@ -1328,7 +1393,7 @@ mod tests {
         near.process
             .insert("print_sequence".into(), Value::String("by object".into()));
         assert!(
-            BrixellEngine
+            BrixellEngine::new()
                 .slice_to_string(&near, &CancelToken::default())
                 .is_err()
         );
@@ -1356,11 +1421,11 @@ mod tests {
             }],
             dir.path().to_owned(),
         );
-        let classic = BrixellEngine.slice_to_string(&j, &CancelToken::default());
+        let classic = BrixellEngine::new().slice_to_string(&j, &CancelToken::default());
         assert!(classic.is_err() || !classic.unwrap().0.contains(";TYPE:Outer wall"));
         j.process
             .insert("wall_generator".into(), Value::String("arachne".into()));
-        let (text, stats) = BrixellEngine
+        let (text, stats) = BrixellEngine::new()
             .slice_to_string(&j, &CancelToken::default())
             .unwrap();
         assert!(text.contains(";TYPE:Outer wall"));
@@ -1374,7 +1439,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cancel = CancelToken::default();
         cancel.cancel();
-        let err = BrixellEngine
+        let err = BrixellEngine::new()
             .slice(&one_cube(dir.path()), &cancel)
             .unwrap_err();
         assert!(matches!(err, SliceError::Cancelled));

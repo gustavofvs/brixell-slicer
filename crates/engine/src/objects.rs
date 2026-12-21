@@ -27,80 +27,168 @@ pub struct Cut {
 }
 
 /// Slices the objects in parallel with their parts, negative parts and support volumes.
+#[cfg(test)]
+#[allow(dead_code)]
 pub fn cut(job: &SliceJob, layers: &[Layer], tolerance: i32) -> Cut {
+    cut_cached(job, layers, tolerance, None, 0).0
+}
+
+fn cut_single(object: &PlacedObject, layers: &[Layer], tolerance: i32) -> crate::cache::CachedCutObject {
     let n = layers.len();
-    let per_item: Vec<_> = job
+    let mut obj_block: Vec<Shapes> = vec![Vec::new(); n];
+    let mut obj_enforce: Vec<Shapes> = vec![Vec::new(); n];
+    let mut shape = slicer::slice_mesh(&object.mesh, layers, tolerance);
+    for v in &object.extras.volumes {
+        let cut = slicer::slice_mesh(&v.mesh, layers, tolerance);
+        let target = match v.kind {
+            VolumeKind::Part => {
+                merge(&mut shape, &cut, Op::Union);
+                continue;
+            }
+            VolumeKind::Negative => {
+                merge(&mut shape, &cut, Op::Difference);
+                continue;
+            }
+            VolumeKind::Modifier => continue,
+            VolumeKind::SupportBlocker => &mut obj_block,
+            VolumeKind::SupportEnforcer => &mut obj_enforce,
+        };
+        merge(target, &cut, Op::Union);
+    }
+    let paint = &object.extras.paint;
+    // Painted support: the faces seen from above, a little wider.
+    for (tris, target) in [
+        (&paint.support_enforce, &mut obj_enforce),
+        (&paint.support_block, &mut obj_block),
+    ] {
+        if !tris.is_empty() {
+            merge(
+                target,
+                &paint::support_mask(&object.mesh, tris, layers, 0.5),
+                Op::Union,
+            );
+        }
+    }
+    let seams = if paint.seam_enforce.is_empty() && paint.seam_block.is_empty() {
+        Vec::new()
+    } else {
+        paint::seam_hints(&object.mesh, paint, layers)
+    };
+    let colors = (!paint.colors.is_empty()).then(|| {
+        paint::split_colors(&object.mesh, &paint.colors, object.filament, layers, &shape)
+    });
+    let origin = object
+        .mesh
+        .bounds()
+        .map_or((0, 0), |b| (geom::to_units(f64::from(b.min.x)), geom::to_units(f64::from(b.min.y))));
+    let canonical_hash = canonical_cut_hash(&shape, origin.0, origin.1);
+    crate::cache::CachedCutObject {
+        origin,
+        shape,
+        block: obj_block,
+        enforce: obj_enforce,
+        seams,
+        colors,
+        canonical_hash,
+    }
+}
+
+/// Slices objects using Stage 1 per-object cache (translating cached cuts on XY moves).
+/// Returns `(cut, cut_keys, origins, canonical_hashes)`.
+pub fn cut_cached(
+    job: &SliceJob,
+    layers: &[Layer],
+    tolerance: i32,
+    cache: Option<&std::sync::Mutex<crate::cache::SliceCache>>,
+    layers_sig: u64,
+) -> (Cut, Vec<u64>, Vec<(i32, i32)>, Vec<u64>) {
+    let n = layers.len();
+    let keys_and_origins: Vec<(u64, (i32, i32))> = job
+        .objects
+        .iter()
+        .map(|o| crate::cache::object_cut_key(o, layers_sig, tolerance))
+        .collect();
+    let cached_hits: Vec<Option<crate::cache::CachedCutObject>> = match cache {
+        Some(c) => {
+            let guard = c.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            keys_and_origins.iter().map(|&(k, _)| guard.get_cut(k)).collect()
+        }
+        None => vec![None; job.objects.len()],
+    };
+
+    let mut newly_built: Vec<(u64, crate::cache::CachedCutObject)> = Vec::new();
+    let built: Vec<_> = job
         .objects
         .par_iter()
-        .map(|object| {
-            let mut obj_block: Vec<Shapes> = vec![Vec::new(); n];
-            let mut obj_enforce: Vec<Shapes> = vec![Vec::new(); n];
-            let mut shape = slicer::slice_mesh(&object.mesh, layers, tolerance);
-            for v in &object.extras.volumes {
-                let cut = slicer::slice_mesh(&v.mesh, layers, tolerance);
-                let target = match v.kind {
-                    VolumeKind::Part => {
-                        merge(&mut shape, &cut, Op::Union);
-                        continue;
-                    }
-                    VolumeKind::Negative => {
-                        merge(&mut shape, &cut, Op::Difference);
-                        continue;
-                    }
-                    VolumeKind::Modifier => continue,
-                    VolumeKind::SupportBlocker => &mut obj_block,
-                    VolumeKind::SupportEnforcer => &mut obj_enforce,
-                };
-                merge(target, &cut, Op::Union);
-            }
-            let paint = &object.extras.paint;
-            // Painted support: the faces seen from above, a little wider.
-            for (tris, target) in [
-                (&paint.support_enforce, &mut obj_enforce),
-                (&paint.support_block, &mut obj_block),
-            ] {
-                if !tris.is_empty() {
-                    merge(
-                        target,
-                        &paint::support_mask(&object.mesh, tris, layers, 0.5),
-                        Op::Union,
-                    );
-                }
-            }
-            let seam = if paint.seam_enforce.is_empty() && paint.seam_block.is_empty() {
-                Vec::new()
+        .zip(keys_and_origins.par_iter())
+        .zip(cached_hits.into_par_iter())
+        .map(|((object, &(key, origin)), hit)| {
+            if let Some(entry) = hit {
+                let canonical = entry.canonical_hash;
+                let data = entry.translate_to(origin);
+                (data, key, origin, canonical, None)
             } else {
-                paint::seam_hints(&object.mesh, paint, layers)
-            };
-            let color = (!paint.colors.is_empty()).then(|| {
-                paint::split_colors(&object.mesh, &paint.colors, object.filament, layers, &shape)
-            });
-            (shape, obj_block, obj_enforce, seam, color)
+                let entry = cut_single(object, layers, tolerance);
+                let canonical = entry.canonical_hash;
+                let data = (
+                    entry.shape.clone(),
+                    entry.block.clone(),
+                    entry.enforce.clone(),
+                    entry.seams.clone(),
+                    entry.colors.clone(),
+                );
+                (data, key, origin, canonical, Some((key, entry)))
+            }
         })
         .collect();
 
     let mut block: Vec<Shapes> = vec![Vec::new(); n];
     let mut enforce: Vec<Shapes> = vec![Vec::new(); n];
-    let mut per_object = Vec::with_capacity(per_item.len());
-    let mut seams = Vec::with_capacity(per_item.len());
-    let mut colors = Vec::with_capacity(per_item.len());
-    for (shape, obj_block, obj_enforce, seam, color) in per_item {
+    let mut per_object = Vec::with_capacity(built.len());
+    let mut seams = Vec::with_capacity(built.len());
+    let mut colors = Vec::with_capacity(built.len());
+    let mut cut_keys = Vec::with_capacity(built.len());
+    let mut origins = Vec::with_capacity(built.len());
+    let mut canonical_hashes = Vec::with_capacity(built.len());
+
+    for ((shape, obj_block, obj_enforce, seam, color), key, origin, canonical, new_entry) in built {
         merge(&mut block, &obj_block, Op::Union);
         merge(&mut enforce, &obj_enforce, Op::Union);
         per_object.push(shape);
         seams.push(seam);
         colors.push(color);
+        cut_keys.push(key);
+        origins.push(origin);
+        canonical_hashes.push(canonical);
+        if let Some(pair) = new_entry {
+            newly_built.push(pair);
+        }
     }
-    Cut {
-        per_object,
-        masks: Masks {
-            block,
-            enforce,
-            only_enforced: false,
+
+    if let Some(c) = cache
+        && !newly_built.is_empty()
+    {
+        let mut guard = c.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (k, entry) in newly_built {
+            guard.insert_cut(k, entry);
+        }
+    }
+
+    (
+        Cut {
+            per_object,
+            masks: Masks {
+                block,
+                enforce,
+                only_enforced: false,
+            },
+            seams,
+            colors,
         },
-        seams,
-        colors,
-    }
+        cut_keys,
+        origins,
+        canonical_hashes,
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -289,6 +377,8 @@ pub struct RegionConfigs {
 
 /// Walls and fill areas of every layer with each object's own settings.
 /// Islands of objects with settings of their own carry their region.
+#[cfg(test)]
+#[allow(dead_code)]
 pub fn build(
     cfg: &Config,
     job: &SliceJob,
@@ -296,6 +386,24 @@ pub fn build(
     cut: &Cut,
     merged: &[Shapes],
 ) -> Result<(Vec<LayerRegions>, RegionConfigs), String> {
+    build_cached(cfg, job, layers, cut, merged, None, &[], &[], &[], 0)
+        .map(|(r, c, _)| (r, c))
+}
+
+/// [`build`] backed by Stage 2 per-object and plate-level caches.
+#[allow(clippy::too_many_arguments)]
+pub fn build_cached(
+    cfg: &Config,
+    job: &SliceJob,
+    layers: &[Layer],
+    cut: &Cut,
+    merged: &[Shapes],
+    cache: Option<&std::sync::Mutex<crate::cache::SliceCache>>,
+    cut_keys: &[u64],
+    origins: &[(i32, i32)],
+    canonical_hashes: &[u64],
+    layers_sig: u64,
+) -> Result<(Vec<LayerRegions>, RegionConfigs, u64), String> {
     let mut cfgs: Vec<Config> = vec![cfg.clone()];
     let mut keys: Vec<(u8, Map<String, Value>)> = vec![(0, Map::new())];
     let mut region = |filament: u8, over: Map<String, Value>| -> Result<u16, String> {
@@ -324,23 +432,65 @@ pub fn build(
 
     let n = layers.len();
     let plain: Vec<usize> = (0..plans.len()).filter(|&i| plans[i].plain()).collect();
+    let extras_sig = crate::cache::object_extras_signature(&job.objects);
+    let regions_sig = crate::cache::regions_plate_key(cut_keys, origins, cfg, layers_sig, extras_sig);
+
+    // Plate-level fast hit for non-plain plates (modifiers, painted, ranges).
+    if plain.len() != plans.len()
+        && let Some(c) = cache
+    {
+        let hit = c
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_regions_plate(regions_sig);
+        if let Some((r, rc)) = hit {
+            return Ok((r, rc, regions_sig));
+        }
+    }
+
     let mut out: Vec<LayerRegions> = if plain.is_empty() {
         vec![LayerRegions::default(); n]
     } else if plain.len() == 1 {
         let obj = plain[0];
-        let mut r = if plans.len() == 1 {
-            regions::build(cfg, layers, merged)
-        } else {
-            regions::build(cfg, layers, &cut.per_object[obj])
+        let obj_origin = origins.get(obj).copied().unwrap_or((0, 0));
+        let obj_key = canonical_hashes
+            .get(obj)
+            .map(|&ch| crate::cache::regions_obj_key(ch, cfg, layers_sig));
+        let cached = match (cache, obj_key) {
+            (Some(c), Some(k)) => c
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_regions_obj(k, obj_origin, obj),
+            _ => None,
         };
-        if obj != 0 {
-            for isl in r.iter_mut().flat_map(|l| l.islands.iter_mut()) {
-                isl.object = obj;
+        if let Some(r) = cached {
+            r
+        } else {
+            let mut r = if plans.len() == 1 {
+                regions::build(cfg, layers, merged)
+            } else {
+                regions::build(cfg, layers, &cut.per_object[obj])
+            };
+            if let (Some(c), Some(k)) = (cache, obj_key) {
+                c.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert_regions_obj(k, obj_origin, r.clone());
             }
+            if obj != 0 {
+                for isl in r.iter_mut().flat_map(|l| l.islands.iter_mut()) {
+                    isl.object = obj;
+                }
+            }
+            r
         }
-        r
     } else {
-        build_plain_disjoint(cfg, layers, &cut.per_object, &plain)
+        build_plain_disjoint(
+            cfg,
+            layers,
+            &cut.per_object,
+            &plain,
+            cache.map(|c| (c, layers_sig)),
+        )
     };
 
     for (i, plan) in plans.iter().enumerate() {
@@ -458,7 +608,14 @@ pub fn build(
             layer.islands.extend(islands);
         }
     }
-    Ok((out, RegionConfigs { cfgs }))
+    if plain.len() != plans.len()
+        && let Some(c) = cache
+    {
+        c.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert_regions_plate(regions_sig, out.clone(), cfgs.clone());
+    }
+    Ok((out, RegionConfigs { cfgs }, regions_sig))
 }
 
 fn plan_object(
@@ -547,6 +704,7 @@ fn build_plain_disjoint(
     layers: &[Layer],
     per_object: &[Vec<Shapes>],
     plain: &[usize],
+    cache: Option<(&std::sync::Mutex<crate::cache::SliceCache>, u64)>,
 ) -> Vec<LayerRegions> {
     let n = layers.len();
     let bounds: Vec<Option<(geom::Point, geom::Point)>> = plain
@@ -607,8 +765,26 @@ fn build_plain_disjoint(
     let built_singletons: Vec<(Vec<LayerRegions>, usize, Vec<(usize, i32, i32)>)> =
         unique_singletons
             .into_par_iter()
-            .map(|(rep, _origin, dups)| {
-                let mut r = regions::build(cfg, layers, &per_object[rep]);
+            .map(|(rep, origin, dups)| {
+                let mut r = if let Some((c, layers_sig)) = cache {
+                    let ch = canonical_cut_hash(&per_object[rep], origin.0, origin.1);
+                    let k = crate::cache::regions_obj_key(ch, cfg, layers_sig);
+                    let hit = c
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .get_regions_obj(k, origin, rep);
+                    if let Some(cached) = hit {
+                        cached
+                    } else {
+                        let built = regions::build(cfg, layers, &per_object[rep]);
+                        c.lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .insert_regions_obj(k, origin, built.clone());
+                        built
+                    }
+                } else {
+                    regions::build(cfg, layers, &per_object[rep])
+                };
                 if rep != 0 {
                     for isl in r.iter_mut().flat_map(|l| l.islands.iter_mut()) {
                         isl.object = rep;
@@ -726,7 +902,7 @@ mod tests {
         let c0 = slicer::slice_mesh(&cube(20.0, 20.0, 10.0, 10.0), &layers, tol);
         let c1 = slicer::slice_mesh(&cube(60.0, 20.0, 10.0, 10.0), &layers, tol);
         let c2 = slicer::slice_mesh(&cube(100.0, 20.0, 10.0, 10.0), &layers, tol);
-        let regions = build_plain_disjoint(&cfg, &layers, &[c0, c1, c2], &[0, 1, 2]);
+        let regions = build_plain_disjoint(&cfg, &layers, &[c0, c1, c2], &[0, 1, 2], None);
         let mid = &regions[25];
         assert_eq!(mid.islands.len(), 3);
         let mut objs: Vec<usize> = mid.islands.iter().map(|i| i.object).collect();
