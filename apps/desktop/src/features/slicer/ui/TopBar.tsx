@@ -62,16 +62,16 @@ export function TopBar() {
   return (
     <header
       data-tauri-drag-region
-      className={`relative z-30 grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border bg-sidebar/98 pr-3 ${isMac() ? "pl-21" : "pl-4"}`}
+      className={`relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar/98 pr-3 ${isMac() ? "pl-21" : "pl-4"}`}
     >
-      <div data-tauri-drag-region className="flex min-w-0 items-center">
+      <div data-tauri-drag-region className="flex min-w-max flex-1 items-center">
         <span data-tauri-drag-region className="flex items-center gap-2 text-sm font-semibold tracking-tight">
           <Logo />
           Brixell
         </span>
       </div>
 
-      <div className="inline-flex h-10 items-center gap-0.5 rounded-full border border-border-strong/75 bg-transparent px-1.5">
+      <div className="inline-flex h-10 shrink-0 items-center gap-0.5 rounded-full border border-border-strong/75 bg-transparent px-1.5">
         <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
           <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0">
             {TABS.map(({ view, Icon }) => {
@@ -116,15 +116,15 @@ export function TopBar() {
         <PrinterQuickMenu />
       </div>
 
-      <div data-tauri-drag-region className="flex min-w-0 items-center justify-end gap-2">
+      <div data-tauri-drag-region className="flex min-w-max flex-1 items-center justify-end gap-1.5">
         <button
           type="button"
           onClick={shell.openLauncher}
           aria-label={t.launcher.open}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-strong/75 bg-transparent px-3 text-xs text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-strong/75 bg-transparent px-2.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring xl:px-3"
         >
           <Search className="size-3.5" />
-          <Kbd>{mod}K</Kbd>
+          <Kbd className="hidden xl:inline-flex">{mod}K</Kbd>
         </button>
         <DownloadQueuePopover />
         <AnimatePresence mode="popLayout" initial={false}>

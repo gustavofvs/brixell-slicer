@@ -84,12 +84,15 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
     onMoves(m);
   };
   usePreviewKeys({ current, total, move, layerMoves, onUpTo: userUpTo, onMoves: userMoves, onPlay: play.toggle });
-  const present = new Set<number>();
-  const tools = new Set<number>();
-  for (const l of layers) {
-    for (const f of l.features) present.add(f);
-    for (const f of l.tools) tools.add(f);
-  }
+  const { present, tools } = useMemo(() => {
+    const p = new Set<number>();
+    const tl = new Set<number>();
+    for (const l of layers) {
+      for (const f of l.features) p.add(f);
+      for (const f of l.tools) tl.add(f);
+    }
+    return { present: p, tools: tl };
+  }, [layers]);
   const slotColors = state.slots.map((s) => s.color);
   const { summary, cost, engine } = result;
   const grams = summary.gramsPerFilament.reduce((a, b) => a + b, 0);
@@ -100,7 +103,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
 
   return (
     <>
-      <div className="pointer-events-none absolute top-3 right-16 bottom-18 z-10 flex w-72 flex-col gap-2">
+      <div className="pointer-events-none absolute top-3 right-20 bottom-18 z-10 flex w-72 flex-col gap-2">
         <motion.section
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -187,7 +190,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
         {gcodeLine > 0 && <GcodePanel line={gcodeLine} gcode={result.gcodePath} />}
       </div>
 
-      <div className="glass pointer-events-auto absolute right-16 bottom-4 left-[300px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
+      <div className="glass pointer-events-auto absolute right-20 bottom-4 left-[300px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
         <Hint label={play.playing ? t.preview.pause : t.preview.play} keys="Espaço">
           <button
             type="button"
@@ -225,8 +228,8 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
         </Hint>
       </div>
 
-      <div className="pointer-events-auto absolute top-3 right-3 bottom-3 z-10 flex w-11 flex-col items-center gap-2">
-        <span className="glass rounded-lg px-1.5 py-1 text-2xs font-medium tabular-nums">{formatNumber(layers[current]?.z ?? 0, 2)}</span>
+      <div className="pointer-events-auto absolute top-3 right-3 bottom-3 z-10 flex w-14 flex-col items-center gap-2">
+        <span className="glass min-w-12 rounded-lg px-1.5 py-1 text-center text-2xs font-medium whitespace-nowrap tabular-nums">{formatNumber(layers[current]?.z ?? 0, 2)}</span>
         <div className="glass relative flex min-h-0 flex-1 justify-center rounded-full py-3">
           {/* A mark on the track for each pause, like Orca's. */}
           {pauses.map((z) => {
@@ -267,7 +270,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
             thumbLabel={`${t.preview.layerSlider} ${t.preview.layer(current + 1, total)}`}
           />
         </div>
-        <span className="glass rounded-lg px-1.5 py-1 text-2xs tabular-nums">{current + 1}</span>
+        <span className="glass min-w-12 rounded-lg px-1.5 py-1 text-center text-2xs whitespace-nowrap tabular-nums">{current + 1}</span>
         <Hint label={pausedHere ? t.preview.removePause : t.preview.addPause}>
           <button
             type="button"

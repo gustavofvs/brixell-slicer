@@ -83,7 +83,18 @@ mod tests {
 
     #[test]
     fn text_becomes_a_solid_of_the_asked_depth() {
-        let Some(font) = font_families().into_iter().next() else {
+        let families = font_families();
+        let Some(font) = families
+            .iter()
+            .find(|f| {
+                f.contains("DejaVu Sans")
+                    || f.contains("Liberation Sans")
+                    || f.contains("Arial")
+                    || f.contains("Segoe UI")
+            })
+            .or_else(|| families.first())
+            .cloned()
+        else {
             return; // A machine without fonts (some CI images) can't lay out text.
         };
         let mesh = text_mesh(&TextOptions {

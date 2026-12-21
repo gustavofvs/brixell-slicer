@@ -429,7 +429,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: -4, scale: 0.97, transition: { duration: 0.12 } }}
               transition={{ duration: 0.24, ease: BRIXELL_EASE }}
-              className="glass group pointer-events-auto mb-2 flex max-w-[360px] items-center gap-1.5 rounded-full border border-white/12 py-1.5 pr-1.5 pl-3 shadow-pop"
+              className="glass group pointer-events-auto mb-2 flex max-w-[min(460px,calc(100vw-38rem))] min-w-0 items-center gap-1.5 rounded-full border border-white/12 py-1.5 pr-1.5 pl-3 shadow-pop"
             >
               <button
                 type="button"

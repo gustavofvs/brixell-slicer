@@ -19,7 +19,7 @@ export function Section({ title, icon: Icon, aside, defaultOpen = true, children
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
       <section className={cn("border-b border-border", className)}>
-        <div className="sticky top-0 z-10 flex h-11 items-center gap-2 bg-sidebar pr-3 pl-2">
+        <div className="sticky top-0 z-10 flex h-11 items-center gap-1.5 bg-sidebar pr-2.5 pl-1.5">
           <CollapsibleTrigger className="group flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring">
             <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-soft group-data-[state=open]:rotate-90" />
             <Icon className="size-4 shrink-0 text-primary" />

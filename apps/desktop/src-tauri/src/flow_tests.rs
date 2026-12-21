@@ -235,7 +235,12 @@ fn text_becomes_a_printable_part() {
     let mut ws = workspace();
     let font = brixell_mesh::font_families()
         .into_iter()
-        .find(|f| f.contains("DejaVu Sans") || f.contains("Liberation Sans"))
+        .find(|f| {
+            f.contains("DejaVu Sans")
+                || f.contains("Liberation Sans")
+                || f.contains("Arial")
+                || f.contains("Segoe UI")
+        })
         .or_else(|| brixell_mesh::font_families().into_iter().next())
         .expect("no fonts on this computer");
     let text = ws

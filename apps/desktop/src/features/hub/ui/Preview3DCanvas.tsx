@@ -121,8 +121,8 @@ export function Preview3DCanvas({
       <Canvas
         frameloop="demand"
         dpr={[1, 1.5]}
-        shadows="percentage"
-        gl={{ alpha: true, antialias: true, powerPreference: "low-power", preserveDrawingBuffer: false }}
+        shadows="soft"
+        gl={{ alpha: true, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: false }}
         camera={{
           position: [target[0] + camDist * 0.72, target[1] - camDist * 0.88, target[2] + camDist * 0.62],
           fov: 38,
@@ -136,7 +136,7 @@ export function Preview3DCanvas({
       >
         <CameraFramer target={target} camDist={camDist} />
         <hemisphereLight args={[theme.hemiSky, theme.hemiGround, 0.9]} />
-        <Environment resolution={128} environmentIntensity={0.75}>
+        <Environment resolution={64} environmentIntensity={0.75}>
           <Lightformer form="rect" intensity={2.4} color="#ffffff" position={[0, 0, 6]} scale={[10, 10, 1]} />
           <Lightformer form="rect" intensity={1.2} color="#ffffff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
           <Lightformer form="rect" intensity={1} color="#ffffff" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
@@ -154,7 +154,6 @@ export function Preview3DCanvas({
           shadow-camera-near={100}
           shadow-camera-far={1200}
           shadow-normalBias={0.6}
-          shadow-radius={5}
           target-position={[w / 2, d / 2, 0]}
         />
         <directionalLight position={[-w, d * 1.4, 240]} intensity={0.48} />

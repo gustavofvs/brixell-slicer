@@ -91,6 +91,7 @@ export function Workspace() {
   );
   const previewing = state.view === "preview";
   const has = state.objects.length > 0;
+  const slotColors = useMemo(() => state.slots.map((s) => s.color), [state.slots]);
 
   // Shortcuts on the floor beside the plate, like Anycubic Slicer Next's plate icons.
   const plateButtons = useMemo<PlateButton[]>(
@@ -160,7 +161,7 @@ export function Workspace() {
               plateName={t.plate.name(state.plate + 1)}
               plateText={t.sidebar.plateText}
               objects={state.objects}
-              slotColors={state.slots.map((s) => s.color)}
+              slotColors={slotColors}
               selection={state.selection}
               primaryId={state.selectedId}
               tool={state.tool}
@@ -223,7 +224,7 @@ export function Workspace() {
                 onMode={setPaintMode}
                 radius={paintRadius}
                 onRadius={setPaintRadius}
-                slotColors={state.slots.map((s) => s.color)}
+                slotColors={slotColors}
                 paint={selected ? (selected.paint ?? EMPTY_PAINT) : undefined}
                 onClear={selected ? () => dispatch({ type: "setObjectExtras", id: selected.id, extras: { paint: undefined } }) : null}
               />

@@ -61,7 +61,7 @@ export function FilamentSection() {
       icon={Disc3}
       aside={
         multi && (
-          <Button variant="secondary" size="xs" className="rounded-full" onClick={() => setFlushing(true)}>
+          <Button variant="secondary" size="xs" className="h-6 shrink-0 gap-1 rounded-full px-2 text-[11px]" onClick={() => setFlushing(true)}>
             <Droplets />
             {f.flushing}
           </Button>
