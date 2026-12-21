@@ -2,6 +2,7 @@ import { ArrowRight, Clock, Layers, Pause, Play, Square } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
@@ -28,19 +29,32 @@ function formatFilamentLength(mm: number): string {
 }
 
 export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onGoPrepare }: CurrentTaskCardProps) {
-  const [confirmStop, setConfirmStop] = useState(false);
   const [pending, setPending] = useState(false);
 
   const active = job && (job.state === "printing" || job.state === "paused" || job.state === "preparing");
 
   const runControl = async (c: JobControl) => {
     setPending(true);
-    setConfirmStop(false);
     try {
       await onControl(c);
     } finally {
       setPending(false);
     }
+  };
+
+  const askStop = async () => {
+    if (!job) return;
+    const choice = await confirm({
+      tone: "danger",
+      title: t.warnings.stopPrintTitle,
+      description: t.warnings.stopPrintDesc(job.name || t.printer.workbench.task.title),
+      choices: [
+        { id: "cancel", label: t.printer.keep, variant: "ghost" },
+        { id: "stop", label: t.warnings.stopPrintConfirm, variant: "destructive" },
+      ],
+    });
+    if (choice !== "stop") return;
+    await runControl("stop");
   };
 
   if (!active) {
@@ -197,35 +211,23 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
           <span />
         )}
 
-        {confirmStop ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-foreground">{t.printer.stopConfirm}</span>
-            <Button size="sm" variant="ghost" className={pillBtn("danger")} disabled={pending} onClick={() => void runControl("stop")}>
-              {t.printer.stopYes}
+        <div className="flex items-center gap-2">
+          {job.state === "paused" ? (
+            <Button size="sm" variant="ghost" className={pillBtn("active")} disabled={pending} onClick={() => void runControl("resume")}>
+              <Play />
+              {t.printer.resume}
             </Button>
-            <Button size="sm" variant="ghost" className={pillBtn()} disabled={pending} onClick={() => setConfirmStop(false)}>
-              {t.printer.keep}
+          ) : (
+            <Button size="sm" variant="ghost" className={pillBtn()} disabled={pending || job.state !== "printing"} onClick={() => void runControl("pause")}>
+              <Pause />
+              {t.printer.pause}
             </Button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            {job.state === "paused" ? (
-              <Button size="sm" variant="ghost" className={pillBtn("active")} disabled={pending} onClick={() => void runControl("resume")}>
-                <Play />
-                {t.printer.resume}
-              </Button>
-            ) : (
-              <Button size="sm" variant="ghost" className={pillBtn()} disabled={pending || job.state !== "printing"} onClick={() => void runControl("pause")}>
-                <Pause />
-                {t.printer.pause}
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" className={pillBtn("danger")} disabled={pending} onClick={() => setConfirmStop(true)}>
-              <Square />
-              {t.printer.stop}
-            </Button>
-          </div>
-        )}
+          )}
+          <Button size="sm" variant="ghost" className={pillBtn("danger")} disabled={pending} onClick={() => void askStop()}>
+            <Square />
+            {t.printer.stop}
+          </Button>
+        </div>
       </div>
     </section>
   );

@@ -22,6 +22,7 @@ export function PlateBar() {
     const count = plates[state.plate]?.length ?? 0;
     if (count > 0) {
       const choice = await confirm({
+        tone: "danger",
         title: t.warnings.removePlateTitle(state.plate + 1),
         description: t.warnings.removePlateText(count),
         choices: [

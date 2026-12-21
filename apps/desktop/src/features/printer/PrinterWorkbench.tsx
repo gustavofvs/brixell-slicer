@@ -21,6 +21,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
@@ -375,6 +376,16 @@ export function PrinterWorkbench() {
 
   const onDisengage = async () => {
     if (printerId === null) return;
+    const choice = await confirm({
+      tone: "warning",
+      title: t.warnings.disengageTitle,
+      description: t.warnings.disengageDesc,
+      choices: [
+        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+        { id: "confirm", label: t.warnings.disengageConfirm, variant: "destructive" },
+      ],
+    });
+    if (choice !== "confirm") return;
     try {
       await cloudApi.disengageMotors(printerId);
       toast.success(t.printer.workbench.axis.disengaged);
@@ -474,6 +485,17 @@ export function PrinterWorkbench() {
 
   const onUpdatePrinterFirmware = async (currentVersion: string) => {
     if (printerId === null) return;
+    const targetName = shownDetail?.printer.name ?? "Impressora";
+    const choice = await confirm({
+      tone: "warning",
+      title: t.warnings.firmwareTitle(targetName),
+      description: t.warnings.firmwareDesc,
+      choices: [
+        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+        { id: "update", label: t.warnings.firmwareConfirm, variant: "default" },
+      ],
+    });
+    if (choice !== "update") return;
     try {
       await cloudApi.updatePrinterFirmware(printerId, currentVersion);
       toast.success(t.printer.workbench.settings.identity.updatingPrinter);
@@ -484,6 +506,16 @@ export function PrinterWorkbench() {
 
   const onUpdateAceFirmware = async (boxId: number, name: string) => {
     if (printerId === null) return;
+    const choice = await confirm({
+      tone: "warning",
+      title: t.warnings.firmwareTitle(name),
+      description: t.warnings.firmwareDesc,
+      choices: [
+        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+        { id: "update", label: t.warnings.firmwareConfirm, variant: "default" },
+      ],
+    });
+    if (choice !== "update") return;
     try {
       await cloudApi.updateAceFirmware(printerId, boxId);
       toast.success(t.printer.workbench.settings.identity.updatingAce(name));

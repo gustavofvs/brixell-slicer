@@ -4,6 +4,7 @@ import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -314,6 +315,16 @@ function HubSection() {
   };
 
   const clearCache = async () => {
+    const choice = await confirm({
+      tone: "danger",
+      title: t.warnings.clearCacheTitle,
+      description: t.warnings.clearCacheDesc,
+      choices: [
+        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+        { id: "clear", label: t.warnings.clearCacheConfirm, variant: "destructive" },
+      ],
+    });
+    if (choice !== "clear") return;
     setBusy(true);
     try {
       setCacheStats(await hubApi.clearCache());

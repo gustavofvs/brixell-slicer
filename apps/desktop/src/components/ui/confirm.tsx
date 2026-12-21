@@ -1,18 +1,28 @@
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, FolderInput } from "lucide-react";
 import { useSyncExternalStore } from "react";
+import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog";
+
+export type ConfirmTone = "warning" | "danger" | "info";
+export type ConfirmLayout = "row" | "stack";
 
 export interface ConfirmChoice<T extends string> {
   id: T;
   label: string;
   variant?: "default" | "outline" | "ghost" | "destructive";
+  /** Optional secondary line rendered in stacked picker layouts. */
+  hint?: string;
+  /** Optional pill badge rendered on the right in stacked picker layouts. */
+  badge?: string;
 }
 
 export interface ConfirmOptions<T extends string> {
   title: string;
   description?: string;
-  /** Left to right; the last one gets the focus. Escape or the × answers null. */
+  tone?: ConfirmTone;
+  layout?: ConfirmLayout;
+  /** Left to right (or top to bottom when stacked); the last choice gets focus by default. Escape or × answers null. */
   choices: ConfirmChoice<T>[];
 }
 
@@ -55,26 +65,85 @@ export function ConfirmHost() {
     () => pending,
   );
   const options = current?.options;
+  const tone: ConfirmTone = options?.tone ?? "warning";
+  const layout: ConfirmLayout = options?.layout ?? "row";
+  const Icon = tone === "info" ? FolderInput : AlertTriangle;
+  const toneClass =
+    tone === "danger"
+      ? "bg-destructive/15 text-destructive"
+      : tone === "info"
+        ? "bg-primary/12 text-primary"
+        : "bg-warning/15 text-warning";
+
+  const mainChoices = layout === "stack" ? (options?.choices.filter((c) => c.variant !== "ghost") ?? []) : [];
+  const footerChoices = layout === "stack" ? (options?.choices.filter((c) => c.variant === "ghost") ?? []) : [];
+
   return (
     <Dialog open={!!current} onOpenChange={(open) => !open && answer(null)}>
       {options && (
-        <DialogContent className="max-w-md gap-0 p-6" role="alertdialog">
+        <DialogContent className="max-w-md gap-0 border border-border-strong/80 p-6" role="alertdialog">
           <div className="flex gap-4">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-warning/15 text-warning">
-              <AlertTriangle className="size-5" aria-hidden="true" />
+            <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-2xl", toneClass)}>
+              <Icon className="size-5" aria-hidden="true" />
             </span>
             <div className="flex min-w-0 flex-col gap-1.5 pr-6">
               <DialogTitle className="text-base">{options.title}</DialogTitle>
               {options.description && <DialogDescription>{options.description}</DialogDescription>}
             </div>
           </div>
-          <div className="mt-6 flex flex-wrap justify-end gap-2">
-            {options.choices.map((c, i) => (
-              <Button key={c.id} variant={c.variant ?? "outline"} autoFocus={i === options.choices.length - 1} onClick={() => answer(c.id)}>
-                {c.label}
-              </Button>
-            ))}
-          </div>
+
+          {layout === "stack" ? (
+            <>
+              <div className="mt-5 flex max-h-72 flex-col gap-1.5 overflow-y-auto">
+                {mainChoices.map((c, i) => {
+                  const isDefault = c.variant === "default";
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      autoFocus={i === mainChoices.length - 1}
+                      onClick={() => answer(c.id)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring",
+                        isDefault
+                          ? "border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15"
+                          : c.variant === "destructive"
+                            ? "border-destructive/35 bg-destructive/10 text-destructive hover:bg-destructive/15"
+                            : "border-border bg-card/70 text-foreground hover:border-border-strong hover:bg-accent/70",
+                      )}
+                    >
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate text-sm font-medium">{c.label}</span>
+                        {c.hint && <span className="truncate text-xs text-muted-foreground">{c.hint}</span>}
+                      </span>
+                      {c.badge && (
+                        <span className="shrink-0 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          {c.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {footerChoices.length > 0 && (
+                <div className="mt-4 flex justify-end gap-2">
+                  {footerChoices.map((c) => (
+                    <Button key={c.id} variant="ghost" onClick={() => answer(c.id)}>
+                      {c.label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              {options.choices.map((c, i) => (
+                <Button key={c.id} variant={c.variant ?? "outline"} autoFocus={i === options.choices.length - 1} onClick={() => answer(c.id)}>
+                  {c.label}
+                </Button>
+              ))}
+            </div>
+          )}
         </DialogContent>
       )}
     </Dialog>

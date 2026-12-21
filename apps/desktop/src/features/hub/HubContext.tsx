@@ -439,13 +439,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
         }
       }
       if (paths.length > 0) {
-        await slicerActions.importCatalogFiles(
+        const imported = await slicerActions.importCatalogFiles(
           paths.map((path) => ({
             path,
             origin: { provider: "thingiverse", thingId: entry.thingId, title: saved?.summary.title ?? `#${entry.thingId}` },
           })),
           { arrange: true, multiPlate: true, autoFit: false, autoOrient: false, repair: false },
         );
+        if (!imported) return;
       } else {
         slicerDispatch({ type: "setView", view: "prepare" });
       }
@@ -461,6 +462,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const quickImportThing = useCallback(
     async (summary: CatalogSummary) => {
+      const ok = await slicerActions.pickImportTarget(1, summary.title);
+      if (!ok) return;
       const res = await hubApi.detail(summary.id);
       const first = res.detail.files.find(isPrintableCatalogFile);
       if (!first) {
@@ -470,18 +473,22 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const path = first.cachedPath ?? (await downloadFile(summary.id, first));
       if (!path) return;
       await hubApi.pinFile(summary, path);
-      await slicerActions.importCatalogFiles(
+      const imported = await slicerActions.importCatalogFiles(
         [{ path, origin: { provider: "thingiverse", thingId: summary.id, fileId: first.id, title: summary.title } }],
-        { arrange: true, multiPlate: false, autoFit: false, autoOrient: true, repair: true },
+        { arrange: true, multiPlate: false, autoFit: false, autoOrient: true, repair: true, targetResolved: true },
       );
-      triggerBrixCelebration(summary.title);
-      await refreshLibrary();
+      if (imported) {
+        triggerBrixCelebration(summary.title);
+        await refreshLibrary();
+      }
     },
     [downloadFile, slicerActions, refreshLibrary],
   );
 
   const importBatchToPlate = useCallback(async () => {
     if (batchIds.length === 0) return;
+    const ok = await slicerActions.pickImportTarget(batchIds.length);
+    if (!ok) return;
     const importItems: { path: string; origin: { provider: "thingiverse"; thingId: number; fileId: number; title: string } }[] = [];
     for (const id of batchIds) {
       const res = await hubApi.detail(id);
@@ -496,15 +503,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
       });
     }
     if (importItems.length > 0) {
-      await slicerActions.importCatalogFiles(importItems, {
+      const imported = await slicerActions.importCatalogFiles(importItems, {
         arrange: true,
         multiPlate: true,
         autoFit: false,
         autoOrient: true,
         repair: true,
+        targetResolved: true,
       });
-      setBatchIds([]);
-      await refreshLibrary();
+      if (imported) {
+        setBatchIds([]);
+        await refreshLibrary();
+      }
     }
   }, [batchIds, downloadFile, slicerActions, refreshLibrary]);
 

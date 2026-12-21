@@ -3,6 +3,7 @@ import { Disc3, FileDown, GitCompareArrows, Printer, Trash2, UserRound } from "l
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input, inputClass } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -101,6 +102,16 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
 
   const remove = async () => {
     if (!detail?.user) return;
+    const choice = await confirm({
+      tone: "danger",
+      title: t.warnings.deleteProfileTitle(detail.name),
+      description: t.warnings.deleteProfileDesc,
+      choices: [
+        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+        { id: "delete", label: t.warnings.deleteProfileConfirm, variant: "destructive" },
+      ],
+    });
+    if (choice !== "delete") return;
     setBusy(true);
     try {
       await api.deleteUserProfile(detail.kind, detail.name);

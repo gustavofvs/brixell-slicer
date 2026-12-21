@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfirmHost } from "@/components/ui/confirm";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { PrinterWorkbench } from "./PrinterWorkbench";
@@ -10,6 +11,7 @@ function renderWorkbench() {
   return render(
     <TooltipProvider>
       <PrinterWorkbench />
+      <ConfirmHost />
     </TooltipProvider>,
   );
 }
@@ -430,6 +432,36 @@ describe("PrinterWorkbench", () => {
         on: true,
         lightType: null,
         brightness: 100,
+      }),
+    );
+  });
+
+  it("asks for confirmation in a modal before stopping an active print", async () => {
+    const user = userEvent.setup();
+    mockCloud(true);
+    renderWorkbench();
+    await screen.findByText("suporte-vaso");
+
+    await user.click(screen.getByRole("button", { name: t.printer.stop }));
+    expect(await screen.findByText(t.warnings.stopPrintTitle)).toBeInTheDocument();
+
+    // Cancel keeps printing and does not call cloud_control stop.
+    await user.click(screen.getByRole("button", { name: t.printer.keep }));
+    await waitFor(() => expect(screen.queryByText(t.warnings.stopPrintTitle)).not.toBeInTheDocument());
+    expect(invokeMock).not.toHaveBeenCalledWith("cloud_control", {
+      printerId: 42,
+      projectId: 99,
+      control: "stop",
+    });
+
+    // Confirm sends the stop command.
+    await user.click(screen.getByRole("button", { name: t.printer.stop }));
+    await user.click(await screen.findByRole("button", { name: t.warnings.stopPrintConfirm }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_control", {
+        printerId: 42,
+        projectId: 99,
+        control: "stop",
       }),
     );
   });

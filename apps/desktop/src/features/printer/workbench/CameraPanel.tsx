@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EncryptionMode, IAgoraRTCClient, IAgoraRTCRemoteUser } from "agora-rtc-sdk-ng";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
 import { Switch } from "@/components/ui/switch";
 import { Hint } from "@/components/ui/tooltip";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
@@ -332,7 +333,17 @@ export function CameraPanel({
     }
   }, [online, supported, makeSafeDeps, activeConfig, printerId, onBedCheckResult]);
 
-  const removeReference = useCallback(() => {
+  const removeReference = useCallback(async () => {
+    const choice = await confirm({
+      tone: "warning",
+      title: t.warnings.clearBedRefTitle,
+      description: t.warnings.clearBedRefDesc,
+      choices: [
+        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+        { id: "clear", label: t.warnings.clearBedRefConfirm, variant: "destructive" },
+      ],
+    });
+    if (choice !== "clear") return;
     clearBedReference(printerId);
     setReferenceEntry({ printerId, sig: null });
     toast.success(t.printer.workbench.camera.refClearedToast);
@@ -686,7 +697,7 @@ export function CameraPanel({
                       variant="secondary"
                       className="glass rounded-full text-muted-foreground hover:text-foreground"
                       aria-label={t.printer.workbench.camera.clearRef}
-                      onClick={removeReference}
+                      onClick={() => void removeReference()}
                     >
                       <Trash2 />
                     </Button>

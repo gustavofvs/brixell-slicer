@@ -1,5 +1,6 @@
 import { Check, Loader2, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
 import { useAccounts, type ProviderState } from "./AccountsContext";
@@ -46,7 +47,26 @@ function ProviderRow({ provider: p }: { provider: ProviderState }) {
             <Check className="size-3.5" />
             {t.accounts.connected}
           </span>
-          <Button variant="ghost" size="icon-sm" aria-label={t.accounts.disconnect(p.name)} onClick={() => void disconnect(p.id)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t.accounts.disconnect(p.name)}
+            onClick={() => {
+              void (async () => {
+                const choice = await confirm({
+                  tone: "danger",
+                  title: t.warnings.disconnectAccountTitle(p.name),
+                  description: t.warnings.disconnectAccountDesc,
+                  choices: [
+                    { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+                    { id: "disconnect", label: t.warnings.disconnectAccountConfirm, variant: "destructive" },
+                  ],
+                });
+                if (choice !== "disconnect") return;
+                await disconnect(p.id);
+              })();
+            }}
+          >
             <LogOut />
           </Button>
         </div>

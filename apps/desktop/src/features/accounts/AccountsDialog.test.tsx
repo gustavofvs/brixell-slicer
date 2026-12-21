@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfirmHost } from "@/components/ui/confirm";
 import { t } from "@/i18n/pt-BR";
 import { AccountsProvider, WELCOME_KEY } from "./AccountsContext";
 import { AccountsDialog } from "./AccountsDialog";
@@ -41,6 +42,7 @@ function renderDialog() {
   return render(
     <AccountsProvider>
       <AccountsDialog />
+      <ConfirmHost />
     </AccountsProvider>,
   );
 }
@@ -86,6 +88,8 @@ describe("AccountsDialog", () => {
     expect(screen.getByRole("button", { name: t.accounts.done })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: t.accounts.disconnect("Anycubic") }));
+    expect(await screen.findByText(t.warnings.disconnectAccountTitle("Anycubic"))).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: t.warnings.disconnectAccountConfirm }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("cloud_logout"));
     expect(await screen.findByText(t.accounts.notConnected)).toBeInTheDocument();
   });

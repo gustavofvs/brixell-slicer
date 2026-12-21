@@ -553,6 +553,36 @@ export const ptBR = {
     clearTitle: "Tirar todas as peças da placa?",
     clearText: (parts: number) => `${parts} ${parts === 1 ? "peça sai" : "peças saem"} desta placa. Dá para desfazer logo depois.`,
     clear: "Esvaziar placa",
+    stopPrintTitle: "Cancelar impressão em andamento?",
+    stopPrintDesc: (name: string) => `A impressão de “${name}” será interrompida imediatamente e não poderá ser retomada.`,
+    stopPrintConfirm: "Sim, cancelar impressão",
+    disengageTitle: "Desligar motores da impressora?",
+    disengageDesc: "Os motores X, Y e Z serão destravados. Evite fazer isso com o cabeçote ou mesa em posição instável.",
+    disengageConfirm: "Desligar motores",
+    firmwareTitle: (target: string) => `Atualizar firmware (${target})?`,
+    firmwareDesc: "Não desligue a impressora nem desconecte a energia durante a atualização.",
+    firmwareConfirm: "Iniciar atualização",
+    clearBedRefTitle: "Remover referência de mesa limpa?",
+    clearBedRefDesc: "A detecção por câmera voltará ao modo padrão até você salvar uma nova foto da mesa limpa.",
+    clearBedRefConfirm: "Remover referência",
+    disconnectAccountTitle: (name: string) => `Desconectar conta ${name}?`,
+    disconnectAccountDesc: "Você deixará de monitorar e enviar impressões remotamente até entrar novamente.",
+    disconnectAccountConfirm: "Desconectar",
+    clearCacheTitle: "Limpar cache de modelos?",
+    clearCacheDesc: "Todos os arquivos STL/3MF e miniaturas baixados localmente serão removidos e precisarão ser baixados novamente quando usados.",
+    clearCacheConfirm: "Limpar cache",
+    deleteProfileTitle: (name: string) => `Excluir perfil “${name}”?`,
+    deleteProfileDesc: "Este perfil personalizado será removido permanentemente do computador.",
+    deleteProfileConfirm: "Excluir perfil",
+    deleteCollectionTitle: (name: string) => `Excluir coleção “${name}”?`,
+    deleteCollectionDesc: "A coleção será removida da sua biblioteca. Os modelos salvos continuam disponíveis.",
+    deleteCollectionConfirm: "Excluir coleção",
+    deleteJournalTitle: "Excluir registro do diário?",
+    deleteJournalDesc: "As anotações e métricas desta impressão serão apagadas permanentemente.",
+    deleteJournalConfirm: "Excluir registro",
+    deleteVariantTitle: (name: string) => `Excluir variante “${name}”?`,
+    deleteVariantDesc: "Esta configuração salva será removida permanentemente.",
+    deleteVariantConfirm: "Excluir variante",
   },
   plates: {
     label: "Placas do projeto",
@@ -1492,6 +1522,30 @@ export const ptBR = {
     tabListLabel: "Projetos abertos",
     waitSlicing: "Aguarde o fatiamento terminar antes de trocar ou fechar a aba.",
     unsavedDot: "Alterações não salvas",
+    closeTabTitle: (title: string) => `Fechar “${title}”?`,
+    closeUnsavedDesc: (parts: number) =>
+      parts > 0
+        ? `Este projeto tem ${parts} ${parts === 1 ? "peça" : "peças"} e alterações não salvas. Se fechar sem salvar, esse trabalho será perdido.`
+        : "Este projeto tem alterações não salvas. Se fechar sem salvar, elas serão perdidas.",
+    closeSavedDesc: (parts: number) =>
+      `O projeto com ${parts} ${parts === 1 ? "peça" : "peças"} será fechado da barra de abas. O arquivo salvo no computador continua intacto.`,
+    closeEmptyDesc: "Esta aba de projeto vazia será fechada.",
+    saveAndClose: "Salvar e fechar",
+    closeConfirm: "Fechar aba",
+    importTargetTitle: (count: number) =>
+      count > 1 ? `Em qual projeto importar ${count} modelos?` : "Em qual projeto importar o modelo?",
+    importTargetDesc: (count: number, label?: string) =>
+      label
+        ? `Escolha onde colocar “${label}” ou abra uma nova aba de projeto.`
+        : `Escolha qual projeto aberto recebe ${count > 1 ? "os modelos" : "o modelo"} ou abra uma nova aba.`,
+    activeTabBadge: "Aba ativa",
+    tabPartsHint: (parts: number) =>
+      parts === 0 ? "Mesa vazia" : `${parts} ${parts === 1 ? "peça" : "peças"} na mesa`,
+    importToNewTab: "Novo projeto (nova aba)",
+    importToNewTabHint: "Abre uma mesa limpa em uma aba separada",
+    unsavedManyTitle: (count: number) => `${count} projetos têm alterações não salvas`,
+    unsavedManyDesc: (names: string) =>
+      `Projetos pendentes: ${names}. Se sair agora sem salvar, essas alterações serão perdidas.`,
   },
   updates: {
     title: "Atualizações",

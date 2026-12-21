@@ -31,6 +31,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
@@ -284,6 +285,8 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
         : printableFiles
       : printableFiles.filter((f) => selectedFileIds.includes(f.id));
     if (picked.length === 0) return;
+    const targetOk = await slicerActions.pickImportTarget(picked.length, summary.title);
+    if (!targetOk) return;
     setImporting(true);
     try {
       const items: { path: string; origin: { provider: "thingiverse"; thingId: number; fileId: number; title: string }; rotation?: [number, number, number]; scale?: number }[] = [];
@@ -315,17 +318,20 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
       }
 
       if (items.length > 0) {
-        await slicerActions.importCatalogFiles(items, {
+        const imported = await slicerActions.importCatalogFiles(items, {
           arrange: true,
           multiPlate: arrangeMultiPlate,
           autoFit: false,
           autoOrient: true,
           repair: autoRepair,
+          targetResolved: true,
         });
         // Pin downloaded files asynchronously so library writes never stall the import.
         void Promise.allSettled(downloadedPaths.map((p) => hubApi.pinFile(summary, p)));
-        closeDetail();
-        triggerBrixCelebration(summary.title);
+        if (imported) {
+          closeDetail();
+          triggerBrixCelebration(summary.title);
+        }
       }
     } finally {
       setImporting(false);
@@ -765,7 +771,21 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                             size="icon-xs"
                             variant="ghost"
                             aria-label={t.toolbar.remove}
-                            onClick={() => void deleteJournalEntry(entry.id)}
+                            onClick={() => {
+                              void (async () => {
+                                const choice = await confirm({
+                                  tone: "danger",
+                                  title: t.warnings.deleteJournalTitle,
+                                  description: t.warnings.deleteJournalDesc,
+                                  choices: [
+                                    { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+                                    { id: "delete", label: t.warnings.deleteJournalConfirm, variant: "destructive" },
+                                  ],
+                                });
+                                if (choice !== "delete") return;
+                                await deleteJournalEntry(entry.id);
+                              })();
+                            }}
                           >
                             <Trash2 />
                           </Button>
@@ -810,7 +830,26 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                       <span className="font-medium">
                         {v.name} · <span className="font-num">{Math.round(v.scale * 100)}%</span>
                       </span>
-                      <Button size="icon-xs" variant="ghost" aria-label={t.toolbar.remove} onClick={() => void deleteVariant(v.id)}>
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={t.toolbar.remove}
+                        onClick={() => {
+                          void (async () => {
+                            const choice = await confirm({
+                              tone: "danger",
+                              title: t.warnings.deleteVariantTitle(v.name),
+                              description: t.warnings.deleteVariantDesc,
+                              choices: [
+                                { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+                                { id: "delete", label: t.warnings.deleteVariantConfirm, variant: "destructive" },
+                              ],
+                            });
+                            if (choice !== "delete") return;
+                            await deleteVariant(v.id);
+                          })();
+                        }}
+                      >
                         <Trash2 />
                       </Button>
                     </li>

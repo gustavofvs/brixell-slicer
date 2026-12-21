@@ -1,6 +1,7 @@
 import { FolderPlus, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { confirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n/pt-BR";
 import { useHub } from "../HubContext";
@@ -99,8 +100,20 @@ export function LibraryView({ queueOnly = false }: { queueOnly?: boolean }) {
                 variant="ghost"
                 aria-label={`${t.toolbar.remove}: ${col.name}`}
                 onClick={() => {
-                  if (selectedCollection === col.id) setSelectedCollection("all");
-                  void deleteCollection(col.id);
+                  void (async () => {
+                    const choice = await confirm({
+                      tone: "danger",
+                      title: t.warnings.deleteCollectionTitle(col.name),
+                      description: t.warnings.deleteCollectionDesc,
+                      choices: [
+                        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+                        { id: "delete", label: t.warnings.deleteCollectionConfirm, variant: "destructive" },
+                      ],
+                    });
+                    if (choice !== "delete") return;
+                    if (selectedCollection === col.id) setSelectedCollection("all");
+                    await deleteCollection(col.id);
+                  })();
                 }}
               >
                 <Trash2 />

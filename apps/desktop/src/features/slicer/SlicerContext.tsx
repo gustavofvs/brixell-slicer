@@ -31,6 +31,7 @@ import { flushRequest } from "./flush";
 import {
   allLiveModelIds,
   blankProjectState,
+  deriveTabTitle,
   summarizeProjectTabs,
   type ProjectTabRecord,
   type ProjectTabSummary,
@@ -107,6 +108,8 @@ export interface CatalogImportOptions {
   autoFit: boolean;
   autoOrient: boolean;
   repair: boolean;
+  /** Skip the project-tab picker when the caller already ran `pickImportTarget`. */
+  targetResolved?: boolean;
 }
 
 export interface Actions {
@@ -172,8 +175,10 @@ export interface Actions {
   exportPlate: (ids?: number[]) => Promise<boolean>;
   /** Turns each selected part (or all parts when nothing is selected) to minimize overhangs and maximize bed contact. Returns how many changed. */
   autoOrient: (ids?: number[]) => number;
-  /** Imports local cached files from the 3D Model Hub onto one or multiple plates. */
-  importCatalogFiles: (items: CatalogImportItem[], options: CatalogImportOptions) => Promise<void>;
+  /** Prompts the user to pick which open project tab (or a new tab) receives imported model(s). Returns false if cancelled. */
+  pickImportTarget: (itemCount: number, itemLabel?: string) => Promise<boolean>;
+  /** Imports local cached files from the 3D Model Hub onto one or multiple plates. Returns true when models were imported. */
+  importCatalogFiles: (items: CatalogImportItem[], options: CatalogImportOptions) => Promise<boolean>;
   /** Scales an object on the plate uniformly so it fits the active printer volume. */
   scaleObjectToFit: (id: number) => void;
   /** Repairs a loaded model's mesh deterministically in Rust. */
@@ -665,6 +670,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const withSaved = snapshotActiveInto(tabsRef.current);
       const target = withSaved.find((tab) => tab.id === tabId);
       if (!target) return;
+      const nextState: SlicerState =
+        target.state.view === "preview" || target.state.view === "prepare"
+          ? target.state
+          : { ...target.state, view: "prepare" };
       commitTabs(withSaved);
       activeTabIdRef.current = target.id;
       setActiveTabId(target.id);
@@ -672,10 +681,64 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       savedRef.current = target.saved;
       setSaved(target.saved);
       markSavedNext.current = false;
-      stateRef.current = target.state;
-      dispatch({ type: "restoreSession", session: target.state });
+      stateRef.current = nextState;
+      dispatch({ type: "restoreSession", session: nextState });
     },
     [commitTabs, snapshotActiveInto, updateProjectPath],
+  );
+
+  const pickImportTarget = useCallback(
+    async (itemCount: number, itemLabel?: string): Promise<boolean> => {
+      const withSaved = snapshotActiveInto(tabsRef.current);
+      const summaries = summarizeProjectTabs(
+        withSaved,
+        activeTabIdRef.current,
+        stateRef.current,
+        projectPathRef.current,
+        savedRef.current,
+      );
+      if (summaries.length === 1 && summaries[0]!.partCount === 0 && summaries[0]!.path === null) {
+        return true;
+      }
+      const choices = [
+        ...summaries.map((tab) => ({
+          id: `tab:${tab.id}`,
+          label: tab.title,
+          hint: t.projects.tabPartsHint(tab.partCount),
+          badge: tab.id === activeTabIdRef.current ? t.projects.activeTabBadge : undefined,
+          variant: "outline" as const,
+        })),
+        {
+          id: "__new__",
+          label: t.projects.importToNewTab,
+          hint: t.projects.importToNewTabHint,
+          variant: "default" as const,
+        },
+        {
+          id: "__cancel__",
+          label: t.warnings.cancel,
+          variant: "ghost" as const,
+        },
+      ];
+      const choice = await confirm({
+        tone: "info",
+        layout: "stack",
+        title: t.projects.importTargetTitle(itemCount),
+        description: t.projects.importTargetDesc(itemCount, itemLabel),
+        choices,
+      });
+      if (!choice || choice === "__cancel__") return false;
+      if (choice === "__new__") {
+        newProjectTab();
+        return true;
+      }
+      if (choice.startsWith("tab:")) {
+        switchProjectTab(choice.slice(4));
+        return true;
+      }
+      return false;
+    },
+    [newProjectTab, snapshotActiveInto, switchProjectTab],
   );
 
   const loadProject = useCallback(async (path: string, app: ProjectFile, models: ModelInfo[]) => {
@@ -793,9 +856,28 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   );
 
   const confirmDiscard = useCallback(async () => {
-    if (!unsavedRef.current) return true;
-    const name = projectPath?.split(/[\\/]/).pop();
+    const allTabs = snapshotActiveInto(tabsRef.current);
+    const dirtyTabs = allTabs.filter((tab) => hasUnsavedChanges(tab.state, tab.saved));
+    if (dirtyTabs.length === 0) return true;
+    if (dirtyTabs.length > 1) {
+      const choice = await confirm({
+        tone: "warning",
+        title: t.projects.unsavedManyTitle(dirtyTabs.length),
+        description: t.projects.unsavedManyDesc(dirtyTabs.map(deriveTabTitle).join(", ")),
+        choices: [
+          { id: "discard", label: t.warnings.discard, variant: "destructive" },
+          { id: "cancel", label: t.warnings.cancel, variant: "default" },
+        ],
+      });
+      return choice === "discard";
+    }
+    const onlyDirty = dirtyTabs[0]!;
+    if (onlyDirty.id !== activeTabIdRef.current) {
+      switchProjectTab(onlyDirty.id);
+    }
+    const name = onlyDirty.path?.split(/[\\/]/).pop();
     const choice = await confirm({
+      tone: "warning",
       title: t.warnings.unsavedTitle,
       description: name ? t.warnings.unsavedNamed(name) : t.warnings.unsavedNew,
       choices: [
@@ -812,7 +894,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       toast.error(t.warnings.saveFailed);
     }
     return false;
-  }, [projectPath, saveProject]);
+  }, [saveProject, snapshotActiveInto, switchProjectTab]);
 
   const exportPlate = useCallback(async (ids?: number[]) => {
     const s = stateRef.current;
@@ -874,6 +956,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }
       if (rest.length === 0) return;
       files = rest;
+      if (!(await pickImportTarget(files.length, files.length === 1 ? fileBasename(files[0]!) : undefined))) return;
       try {
         await withModelLoading(
           {
@@ -893,7 +976,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
       }
     },
-    [addModels, loadProject, withModelLoading, snapshotActiveInto, switchProjectTab, newProjectTab],
+    [addModels, loadProject, withModelLoading, snapshotActiveInto, switchProjectTab, newProjectTab, pickImportTarget],
   );
 
   const addPrimitive = useCallback(
@@ -1160,17 +1243,16 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     void (async () => {
       const parts = stateRef.current.objects;
       if (parts.length === 0) return;
-      if (parts.length > 1) {
-        const choice = await confirm({
-          title: t.warnings.clearTitle,
-          description: t.warnings.clearText(parts.length),
-          choices: [
-            { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
-            { id: "clear", label: t.warnings.clear, variant: "destructive" },
-          ],
-        });
-        if (choice !== "clear") return;
-      }
+      const choice = await confirm({
+        tone: "danger",
+        title: t.warnings.clearTitle,
+        description: t.warnings.clearText(parts.length),
+        choices: [
+          { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+          { id: "clear", label: t.warnings.clear, variant: "destructive" },
+        ],
+      });
+      if (choice !== "clear") return;
       for (const o of stateRef.current.objects) remove(o.id);
     })();
   }, [remove]);
@@ -1186,12 +1268,57 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const idx = withSaved.findIndex((tab) => tab.id === tabId);
       if (idx === -1) return;
       const target = withSaved[idx]!;
+      const title = deriveTabTitle(target);
+      const partCount = allPlates(target.state).reduce((sum, plate) => sum + plate.length, 0);
       const isDirty = hasUnsavedChanges(target.state, target.saved);
+
       if (isDirty) {
-        if (tabId !== activeTabIdRef.current) {
-          switchProjectTab(tabId);
+        const choice = await confirm({
+          tone: "warning",
+          title: t.projects.closeTabTitle(title),
+          description: t.projects.closeUnsavedDesc(partCount),
+          choices: [
+            { id: "discard", label: t.warnings.discard, variant: "destructive" },
+            { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+            { id: "save", label: t.projects.saveAndClose, variant: "default" },
+          ],
+        });
+        if (choice === "save") {
+          if (tabId !== activeTabIdRef.current) {
+            switchProjectTab(tabId);
+          }
+          try {
+            if (!(await saveProject())) return;
+          } catch {
+            toast.error(t.warnings.saveFailed);
+            return;
+          }
+        } else if (choice !== "discard") {
+          return;
         }
-        if (!(await confirmDiscard())) return;
+      } else if (partCount > 0) {
+        const choice = await confirm({
+          tone: "warning",
+          title: t.projects.closeTabTitle(title),
+          description: t.projects.closeSavedDesc(partCount),
+          choices: [
+            { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+            { id: "close", label: t.projects.closeConfirm, variant: "destructive" },
+          ],
+        });
+        if (choice !== "close") return;
+      } else {
+        if (withSaved.length === 1) return;
+        const choice = await confirm({
+          tone: "info",
+          title: t.projects.closeTabTitle(title),
+          description: t.projects.closeEmptyDesc,
+          choices: [
+            { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+            { id: "close", label: t.projects.closeConfirm, variant: "default" },
+          ],
+        });
+        if (choice !== "close") return;
       }
 
       const freshList = snapshotActiveInto(tabsRef.current).filter((tab) => tab.id !== tabId);
@@ -1231,7 +1358,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         dispatch({ type: "restoreSession", session: nextTab.state });
       }
     },
-    [commitTabs, confirmDiscard, snapshotActiveInto, switchProjectTab, updateProjectPath],
+    [commitTabs, saveProject, snapshotActiveInto, switchProjectTab, updateProjectPath],
   );
 
   const newProject = useCallback(async () => {
@@ -1487,9 +1614,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   }, []);
 
   const importCatalogFiles = useCallback(
-    async (items: CatalogImportItem[], options: CatalogImportOptions) => {
+    async (items: CatalogImportItem[], options: CatalogImportOptions): Promise<boolean> => {
       const setup = stateRef.current.setup;
-      if (!setup || items.length === 0) return;
+      if (!setup || items.length === 0) return false;
+      if (!options.targetResolved) {
+        const ok = await pickImportTarget(items.length, items.length === 1 ? items[0]?.origin?.title : undefined);
+        if (!ok) return false;
+      }
+      let importedAny = false;
       await withModelLoading(
         {
           label: items.length > 1 ? t.plate.loadingModels(items.length) : t.plate.loadingModel,
@@ -1565,6 +1697,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
           if (allErrors.length > 0) setOpenErrors(allErrors);
           if (prepared.length === 0) return;
+          importedAny = true;
 
           if (options.multiPlate) {
             const existing = allPlates(stateRef.current);
@@ -1614,8 +1747,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           dispatch({ type: "objectsAdded", objects: prepared });
         },
       );
+      return importedAny;
     },
-    [withModelLoading],
+    [pickImportTarget, withModelLoading],
   );
 
   const actions = useMemo<Actions>(
@@ -1658,6 +1792,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       saveProject,
       exportPlate,
       autoOrient,
+      pickImportTarget,
       importCatalogFiles,
       scaleObjectToFit,
       repairModel,
@@ -1709,6 +1844,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       saveProject,
       exportPlate,
       autoOrient,
+      pickImportTarget,
       importCatalogFiles,
       scaleObjectToFit,
       repairModel,
