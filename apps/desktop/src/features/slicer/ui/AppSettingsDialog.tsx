@@ -9,9 +9,10 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
+import { ActivePill } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
-import { APPLE_SPRING, tabPanelTransition } from "@/lib/motion";
+import { tabPanelTransition } from "@/lib/motion";
 import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme, type ThemePreference } from "@/lib/theme";
@@ -62,15 +63,7 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
                           value={id}
                           className="relative flex h-8 items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:text-foreground"
                         >
-                          {active && (
-                            <motion.span
-                              layoutId="settings-nav-pill"
-                              aria-hidden="true"
-                              transition={APPLE_SPRING}
-                              style={{ willChange: "transform" }}
-                              className="pointer-events-none absolute inset-0 rounded-lg border border-foreground/10 bg-accent dark:border-white/[0.1] dark:bg-white/[0.08]"
-                            />
-                          )}
+                          {active && <ActivePill layoutId="settings-nav-pill" variant="nav" />}
                           <span className="relative z-10 flex items-center gap-2">
                             <Icon className="size-4" />
                             {t.appSettings.sections[id]}
