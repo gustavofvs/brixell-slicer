@@ -54,24 +54,36 @@ pub struct LayerMoves {
     pub filament_mm: f64,
     /// The same, per filament (ACE slot from 0).
     pub per_tool: Vec<f64>,
+    /// Net purge filament per slot (ACE slot from 0), mm.
+    pub purge_per_tool: Vec<f64>,
+}
+
+/// Time and filament accounting for one filament change.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChangeCost {
+    pub seconds: f64,
+    /// Nominal `flush_length` (mm) passed into `change_filament_gcode`.
+    pub flush_mm: f64,
+    /// Net filament actually consumed (mm) after retract/reload accounting.
+    pub consumed_mm: f64,
 }
 
 /// The settings of every filament on the plate and what each change costs.
 pub struct Tools {
     pub cfgs: Vec<Config>,
-    /// Seconds and purged filament (mm) for a change, `[from * n + to]`.
-    pub costs: Vec<(f64, f64)>,
+    /// Cost for a change, `[from * n + to]`.
+    pub costs: Vec<ChangeCost>,
     /// Settings of the paths with `region` n > 0 (index 0 is unused).
     pub regions: Vec<Config>,
 }
 
 impl Tools {
-    pub fn cost(&self, from: u8, to: u8) -> (f64, f64) {
+    pub fn cost(&self, from: u8, to: u8) -> ChangeCost {
         let n = self.cfgs.len();
         self.costs
             .get(usize::from(from) * n + usize::from(to))
             .copied()
-            .unwrap_or((0.0, 0.0))
+            .unwrap_or_default()
     }
 }
 
@@ -183,6 +195,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
     let mut tool = start.tool;
     let mut cfg = tools.cfgs.get(usize::from(tool)).unwrap_or(base);
     let mut per_tool = vec![0.0; tools.cfgs.len().max(usize::from(tool) + 1)];
+    let mut purge_per_tool = vec![0.0; tools.cfgs.len().max(usize::from(tool) + 1)];
     let mut change_seconds = 0.0;
     let first = lp.index == 0;
     let h = lp.layer.height;
@@ -280,12 +293,15 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 speed: 0.0,
                 accel: 0.0,
             });
-            let (secs, purge) = tools.cost(tool, t);
-            change_seconds += secs;
+            let cost = tools.cost(tool, t);
+            change_seconds += cost.seconds;
             if let Some(slot) = per_tool.get_mut(usize::from(t)) {
-                *slot += purge;
+                *slot += cost.consumed_mm;
             }
-            filament += purge;
+            if let Some(slot) = purge_per_tool.get_mut(usize::from(t)) {
+                *slot += cost.consumed_mm;
+            }
+            filament += cost.consumed_mm;
             tool = t;
             cfg = tools.cfgs.get(usize::from(t)).unwrap_or(base);
             // The change ends with the filament pulled back; no wipe over
@@ -454,6 +470,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         fan: 0,
         filament_mm: filament,
         per_tool,
+        purge_per_tool,
     };
     layer.seconds = estimate(base, &layer.moves, start.x, start.y);
     cool(base, &mut layer, start);
