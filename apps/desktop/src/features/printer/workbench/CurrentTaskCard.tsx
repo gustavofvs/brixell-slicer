@@ -45,11 +45,11 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
 
   if (!active) {
     return (
-      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 shadow-card">
+      <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card/90 p-5 shadow-card">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">{t.printer.workbench.task.title}</h2>
+          <h2 className="text-sm font-semibold">{t.printer.workbench.task.title}</h2>
           <span
-            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
               !online
                 ? "bg-muted text-muted-foreground"
                 : busy
@@ -57,21 +57,26 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
                   : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
             }`}
           >
+            {online && !busy && <span className="size-1.5 rounded-full bg-current" />}
             {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.online}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 py-2">
-          <div className="min-w-0 flex-1">
-            <p className="font-medium">{t.printer.workbench.task.idleTitle}</p>
-            <p className="mt-0.5 text-sm text-muted-foreground">{t.printer.workbench.task.idleBody}</p>
-            {job && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                {t.printer.workbench.task.lastJob(job.name || "—", t.printer.jobState[job.state])}
-              </p>
-            )}
+        <div className="flex flex-col gap-3">
+          <div>
+            <p className="text-base font-semibold tracking-tight">{t.printer.workbench.task.idleTitle}</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t.printer.workbench.task.idleBody}</p>
           </div>
-          <Button variant="ghost" size="sm" className={pillBtn()} onClick={onGoPrepare}>
+          {job && (
+            <p className="w-fit rounded-full border border-border bg-muted/45 px-2.5 py-1 text-2xs text-muted-foreground">
+              {t.printer.workbench.task.lastJob(job.name || "—", t.printer.jobState[job.state])}
+            </p>
+          )}
+          <Button
+            size="sm"
+            className="w-fit rounded-full bg-primary px-4 text-primary-foreground hover:bg-primary-hover"
+            onClick={onGoPrepare}
+          >
             {t.printer.workbench.task.goPrepare}
             <ArrowRight />
           </Button>
@@ -88,7 +93,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
         : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
 
   return (
-    <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-card" aria-live="polite">
+    <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card/90 p-5 shadow-card" aria-live="polite">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3.5">
           {job.imageUrl && (
@@ -134,7 +139,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
       </div>
 
       {/* Stats row */}
-      <dl className="grid grid-cols-4 gap-3 max-[640px]:grid-cols-2">
+      <dl className="grid grid-cols-2 gap-2.5">
         <Stat
           icon={<Layers className="size-3.5" />}
           label={t.printer.workbench.task.layers}

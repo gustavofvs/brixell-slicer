@@ -368,7 +368,7 @@ async fn workbench_orders_and_multi_ace_merge() {
         .set_light(42, Some(9), true, Some(2), Some(80))
         .await
         .unwrap();
-    // Auto channel (None) toggles both VIDEO_LIGHT (1) and BOX_LIGHT (2).
+    // Auto channel (None) toggles VIDEO_LIGHT (1), BOX_LIGHT (2) and aux light (3).
     client
         .set_light(42, None, true, None, Some(60))
         .await
@@ -389,7 +389,7 @@ async fn workbench_orders_and_multi_ace_merge() {
         .filter(|s| s.path == "/api/work/operation/sendOrder")
         .map(|s| serde_json::from_slice(&s.body).unwrap())
         .collect();
-    assert_eq!(sent_orders.len(), 16);
+    assert_eq!(sent_orders.len(), 17);
     assert_eq!(sent_orders[0]["order_id"], "1216");
     assert_eq!(sent_orders[1]["order_id"], "1221");
     assert_eq!(sent_orders[2]["order_id"], 6);
@@ -409,7 +409,9 @@ async fn workbench_orders_and_multi_ace_merge() {
     assert_eq!(sent_orders[13]["data"]["type"], 1);
     assert_eq!(sent_orders[14]["order_id"], "1233");
     assert_eq!(sent_orders[14]["data"]["type"], 2);
-    assert_eq!(sent_orders[15]["order_id"], "1001");
+    assert_eq!(sent_orders[15]["order_id"], "1233");
+    assert_eq!(sent_orders[15]["data"]["type"], 3);
+    assert_eq!(sent_orders[16]["order_id"], "1001");
 }
 
 #[test]

@@ -414,4 +414,23 @@ describe("PrinterWorkbench", () => {
     await user.click(drySub);
     expect(screen.getByRole("tab", { name: t.printer.workbench.tabs.ace })).toHaveAttribute("data-state", "active");
   });
+
+  it("sends projectId null when toggling light while idle after a finished job", async () => {
+    const user = userEvent.setup();
+    const finishedJob = { ...activeJob, projectId: 77, state: "finished", progress: 100 };
+    mockCloud(true, { ...detail, printer: { ...kobra, busy: false } }, finishedJob);
+    renderWorkbench();
+    await screen.findByText(t.printer.workbench.task.idleTitle);
+
+    await user.click(screen.getByRole("button", { name: t.printer.workbench.lightOn }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_set_light", {
+        printerId: 42,
+        projectId: null,
+        on: true,
+        lightType: null,
+        brightness: 100,
+      }),
+    );
+  });
 });

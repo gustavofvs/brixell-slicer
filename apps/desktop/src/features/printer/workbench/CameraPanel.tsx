@@ -11,6 +11,7 @@ import {
   TriangleAlert,
   Video,
   VideoOff,
+  X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -131,7 +132,7 @@ export function CameraPanel({
         void client.subscribe(user, mediaType).then(() => {
           remoteRef.current = user;
           if (containerRef.current && user.videoTrack) {
-            user.videoTrack.play(containerRef.current);
+            user.videoTrack.play(containerRef.current, { fit: "contain" });
             setState("live");
           }
         });
@@ -250,42 +251,55 @@ export function CameraPanel({
     return () => clearTimeout(timer);
   }, [openSignal, start]);
 
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded]);
+
   const unavailable = supported === false;
+  const rx = DEFAULT_BED_ROI.x * 100;
+  const ry = DEFAULT_BED_ROI.y * 100;
+  const rw = DEFAULT_BED_ROI.width * 100;
+  const rh = DEFAULT_BED_ROI.height * 100;
+  const showOverlayHud = scanning || bedResult !== null;
 
   return (
     <section
-      className={`flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card ${
-        expanded ? "fixed inset-5 z-50 shadow-pop" : ""
+      className={`group/cam flex flex-col overflow-hidden ${
+        expanded
+          ? "fixed inset-0 z-50 rounded-none border-0 bg-black"
+          : state === "live" || state === "connecting"
+            ? "rounded-2xl bg-black"
+            : "rounded-2xl border border-border/80 bg-gradient-to-b from-card via-card to-muted/45 shadow-card"
       }`}
     >
-      <div className={`relative w-full overflow-hidden bg-neutral-950 ${expanded ? "min-h-0 flex-1" : "aspect-video"}`}>
+      <div
+        className={`relative w-full overflow-hidden ${
+          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : "aspect-video"
+        }`}
+      >
         <div ref={containerRef} className="h-full w-full" />
 
-        {/* ROI reticle + detection bounding box */}
-        {(state === "live" || scanning) && (
+        {/* Subtle corner brackets while actively scanning, and highlight box only when occupied */}
+        {(scanning || (bedResult?.status === "occupied" && bedResult.boundingBox)) && (
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
             className="pointer-events-none absolute inset-0 h-full w-full"
             aria-hidden="true"
           >
-            <rect
-              x={DEFAULT_BED_ROI.x * 100}
-              y={DEFAULT_BED_ROI.y * 100}
-              width={DEFAULT_BED_ROI.width * 100}
-              height={DEFAULT_BED_ROI.height * 100}
-              rx={2}
-              fill="none"
-              stroke={
-                bedResult?.status === "occupied"
-                  ? "rgba(245,158,11,0.55)"
-                  : bedResult?.status === "clear"
-                    ? "rgba(74,222,128,0.55)"
-                    : "rgba(255,255,255,0.28)"
-              }
-              strokeWidth={0.4}
-              strokeDasharray="2 1.5"
-            />
+            {scanning && (
+              <g stroke="var(--primary)" strokeWidth={0.55} fill="none" opacity={0.85}>
+                <path d={`M ${rx} ${ry + 6} L ${rx} ${ry} L ${rx + 6} ${ry}`} />
+                <path d={`M ${rx + rw - 6} ${ry} L ${rx + rw} ${ry} L ${rx + rw} ${ry + 6}`} />
+                <path d={`M ${rx} ${ry + rh - 6} L ${rx} ${ry + rh} L ${rx + 6} ${ry + rh}`} />
+                <path d={`M ${rx + rw - 6} ${ry + rh} L ${rx + rw} ${ry + rh} L ${rx + rw} ${ry + rh - 6}`} />
+              </g>
+            )}
             {bedResult?.status === "occupied" && bedResult.boundingBox && (
               <rect
                 x={bedResult.boundingBox.x * 100}
@@ -295,7 +309,7 @@ export function CameraPanel({
                 rx={1.5}
                 fill="rgba(245,158,11,0.16)"
                 stroke="#f59e0b"
-                strokeWidth={0.7}
+                strokeWidth={0.65}
               />
             )}
           </svg>
@@ -306,8 +320,8 @@ export function CameraPanel({
           {scanning && (
             <motion.div
               key="scanline"
-              initial={{ top: `${DEFAULT_BED_ROI.y * 100}%`, opacity: 0.9 }}
-              animate={{ top: `${(DEFAULT_BED_ROI.y + DEFAULT_BED_ROI.height) * 100}%`, opacity: 0.9 }}
+              initial={{ top: `${ry}%`, opacity: 0.9 }}
+              animate={{ top: `${ry + rh}%`, opacity: 0.9 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 1.15, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" }}
               className="pointer-events-none absolute right-[14%] left-[14%] h-0.5 bg-primary shadow-[0_0_12px_2px_var(--primary)]"
@@ -318,41 +332,38 @@ export function CameraPanel({
         {/* Top floating liquid glass HUD */}
         <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
           <div className="pointer-events-auto flex items-center gap-1.5">
-            <span className="glass inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-2xs font-medium text-foreground">
-              {state === "live" ? (
-                <>
-                  <span className="size-1.5 rounded-full bg-success" />
-                  {t.printer.workbench.camera.live}
-                </>
-              ) : (
-                <>
-                  <Camera className="size-3 text-muted-foreground" />
-                  {t.printer.workbench.camera.title}
-                </>
-              )}
-            </span>
-            {jobBadge && (
+            {state === "live" && (
+              <span className="glass inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-2xs font-medium text-foreground">
+                <span className="size-1.5 rounded-full bg-success" />
+                {t.printer.workbench.camera.live}
+              </span>
+            )}
+            {state === "live" && jobBadge && (
               <span className="glass rounded-full px-2.5 py-1 font-num text-2xs text-foreground">
                 {jobBadge}
               </span>
             )}
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-1">
-            {online && !unavailable && (
-              <Button
-                size="xs"
-                variant="secondary"
-                className="glass rounded-full text-foreground"
-                disabled={scanning}
-                onClick={() => void runBedCheck()}
-              >
-                {scanning ? <Loader2 className="animate-spin" /> : <ScanLine />}
-                {scanning ? t.printer.workbench.camera.checkingBed : t.printer.workbench.camera.checkBed}
-              </Button>
-            )}
-            {state === "live" && (
-              <>
+          {state === "live" && (
+            <div
+              className={`pointer-events-auto flex items-center gap-1 transition-opacity duration-200 ${
+                showOverlayHud ? "opacity-100" : "opacity-0 group-focus-within/cam:opacity-100 group-hover/cam:opacity-100"
+              }`}
+            >
+              {expanded && online && !unavailable && (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  className="glass rounded-full text-foreground"
+                  disabled={scanning}
+                  onClick={() => void runBedCheck()}
+                >
+                  {scanning ? <Loader2 className="animate-spin" /> : <ScanLine />}
+                  {scanning ? t.printer.workbench.camera.checkingBed : t.printer.workbench.camera.checkBed}
+                </Button>
+              )}
+              {expanded && (
                 <Hint label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}>
                   <Button
                     size="icon-xs"
@@ -364,36 +375,39 @@ export function CameraPanel({
                     <Lightbulb />
                   </Button>
                 </Hint>
-                <Hint label={expanded ? t.printer.workbench.camera.collapse : t.printer.workbench.camera.expand}>
-                  <Button
-                    size="icon-xs"
-                    variant="secondary"
-                    className="glass rounded-full text-foreground"
-                    aria-label={expanded ? t.printer.workbench.camera.collapse : t.printer.workbench.camera.expand}
-                    onClick={() => setExpanded((v) => !v)}
-                  >
-                    {expanded ? <Minimize2 /> : <Maximize2 />}
-                  </Button>
-                </Hint>
-                <Hint label={t.printer.workbench.camera.stop}>
-                  <Button
-                    size="icon-xs"
-                    variant="secondary"
-                    className="glass rounded-full text-foreground"
-                    aria-label={t.printer.workbench.camera.stop}
-                    onClick={() => void stop()}
-                  >
-                    <VideoOff />
-                  </Button>
-                </Hint>
-              </>
-            )}
-          </div>
+              )}
+              <Hint label={expanded ? t.printer.workbench.camera.collapse : t.printer.workbench.camera.expand}>
+                <Button
+                  size="icon-xs"
+                  variant="secondary"
+                  className="glass rounded-full text-foreground"
+                  aria-label={expanded ? t.printer.workbench.camera.collapse : t.printer.workbench.camera.expand}
+                  onClick={() => setExpanded((v) => !v)}
+                >
+                  {expanded ? <Minimize2 /> : <Maximize2 />}
+                </Button>
+              </Hint>
+              <Hint label={t.printer.workbench.camera.stop}>
+                <Button
+                  size="icon-xs"
+                  variant="secondary"
+                  className="glass rounded-full text-foreground"
+                  aria-label={t.printer.workbench.camera.stop}
+                  onClick={() => {
+                    setExpanded(false);
+                    void stop();
+                  }}
+                >
+                  <VideoOff />
+                </Button>
+              </Hint>
+            </div>
+          )}
         </div>
 
         {/* Center idle / connecting state */}
         {state !== "live" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3.5 p-6 text-center">
             {state === "connecting" ? (
               <InlineLoader
                 size="sm"
@@ -402,20 +416,19 @@ export function CameraPanel({
               />
             ) : (
               <>
-                <span className="flex size-12 items-center justify-center rounded-2xl bg-white/8 text-neutral-300">
-                  <VideoOff className="size-6" />
+                <span className="flex size-12 items-center justify-center rounded-2xl border border-border bg-muted/70 text-muted-foreground shadow-card">
+                  <Camera className="size-5.5" />
                 </span>
                 <div className="max-w-sm">
-                  <p className="text-sm font-medium text-neutral-100">{t.printer.workbench.camera.idleTitle}</p>
-                  <p className="mt-1 text-xs text-neutral-400">
+                  <p className="text-sm font-semibold text-foreground">{t.printer.workbench.camera.idleTitle}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {error ?? (unavailable ? t.printer.workbench.camera.unavailable : t.printer.workbench.camera.idleHint)}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <Button
                     size="sm"
-                    variant="ghost"
-                    className="rounded-full border border-white/30 bg-transparent text-neutral-100 hover:border-white/60 hover:bg-white/10"
+                    className="rounded-full bg-primary px-4 text-primary-foreground hover:bg-primary-hover"
                     disabled={!online || unavailable}
                     onClick={() => void start()}
                   >
@@ -424,8 +437,8 @@ export function CameraPanel({
                   </Button>
                   <Button
                     size="sm"
-                    variant="ghost"
-                    className="rounded-full border border-white/25 bg-transparent text-neutral-200 hover:border-white/55 hover:bg-white/10"
+                    variant="outline"
+                    className="rounded-full px-4"
                     disabled={!online || unavailable || scanning}
                     onClick={() => void runBedCheck()}
                   >
@@ -440,16 +453,20 @@ export function CameraPanel({
 
         {/* Bottom floating result / calibration HUD */}
         {(bedResult || state === "live") && (
-          <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2">
+          <div
+            className={`pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2 transition-opacity duration-200 ${
+              showOverlayHud ? "opacity-100" : "opacity-0 group-focus-within/cam:opacity-100 group-hover/cam:opacity-100"
+            }`}
+          >
             <div className="pointer-events-auto flex flex-wrap items-center gap-2">
               {bedResult && (
                 <div
                   role="status"
-                  className="glass flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium text-foreground"
+                  className="glass flex items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3 text-xs font-medium text-foreground"
                 >
                   {bedResult.status === "clear" ? (
                     <>
-                      <CheckCircle2 className="size-3.5 text-success" />
+                      <CheckCircle2 className="size-3.5 shrink-0 text-success" />
                       <span>
                         {t.printer.workbench.camera.bedClear(
                           bedResult.confidence,
@@ -461,18 +478,29 @@ export function CameraPanel({
                     </>
                   ) : bedResult.status === "occupied" ? (
                     <>
-                      <TriangleAlert className="size-3.5 text-warning" />
+                      <TriangleAlert className="size-3.5 shrink-0 text-warning" />
                       <span>{t.printer.workbench.camera.bedOccupied(bedResult.regionLabel ?? "na mesa", bedResult.confidence)}</span>
                     </>
                   ) : (
                     <>
-                      <SunMedium className="size-3.5 text-warning" />
+                      <SunMedium className="size-3.5 shrink-0 text-warning" />
                       <span>{t.printer.workbench.camera.bedTooDark}</span>
                       <Button size="xs" variant="outline" className="ml-1 rounded-full" onClick={() => void lightAndRetry()}>
                         {t.printer.workbench.camera.lightAndRetry}
                       </Button>
                     </>
                   )}
+                  <button
+                    type="button"
+                    aria-label={t.appSettings.close}
+                    onClick={() => {
+                      setBedResult(null);
+                      onBedCheckResult(null);
+                    }}
+                    className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <X className="size-3" />
+                  </button>
                 </div>
               )}
             </div>

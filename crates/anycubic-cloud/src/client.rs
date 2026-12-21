@@ -527,9 +527,21 @@ impl CloudClient {
             ))
             .await;
         match first {
+            // Some firmware rejects Shape J with a job id when idle -> fall back to Shape P.
             Err(CloudError::Refused(_)) if project_id.is_some() => self
                 .send_order(model::light_order(
                     printer_id, None, on, light_type, brightness,
+                ))
+                .await
+                .map(|_| ()),
+            // Others require Shape J with project_id: 0 -> fall back to Shape J(0).
+            Err(CloudError::Refused(_)) => self
+                .send_order(model::light_order(
+                    printer_id,
+                    Some(0),
+                    on,
+                    light_type,
+                    brightness,
                 ))
                 .await
                 .map(|_| ()),
@@ -551,14 +563,17 @@ impl CloudClient {
                 .send_light_type(printer_id, project_id, on, ty, bri)
                 .await;
         }
-        // When no specific channel is chosen, toggle both VIDEO_LIGHT (1) and BOX_LIGHT (2).
+        // When no specific channel is chosen, toggle VIDEO_LIGHT (1), BOX_LIGHT (2) and aux (3).
         let r1 = self
             .send_light_type(printer_id, project_id, on, 1, bri)
             .await;
         let r2 = self
             .send_light_type(printer_id, project_id, on, 2, bri)
             .await;
-        r1.or(r2)
+        let r3 = self
+            .send_light_type(printer_id, project_id, on, 3, bri)
+            .await;
+        r1.or(r2).or(r3)
     }
 
     pub async fn rename_printer(&self, printer_id: i64, name: &str) -> Result<String, CloudError> {

@@ -229,7 +229,10 @@ export function PrinterWorkbench() {
 
   const shownDetail = detail && detail.printer.id === printerId ? detail : null;
   const shownJob = job && job.printerId === printerId ? job : null;
-  const activeJob = shownJob && (shownJob.state === "printing" || shownJob.state === "paused" || shownJob.state === "preparing");
+  const activeJob =
+    shownJob && (shownJob.state === "printing" || shownJob.state === "paused" || shownJob.state === "preparing")
+      ? shownJob
+      : null;
   const dryingActive = !!shownDetail?.ace.some((b) => b.drying?.active);
   const pollMs = activeJob || dryingActive ? POLL_ACTIVE_MS : POLL_IDLE_MS;
 
@@ -279,8 +282,7 @@ export function PrinterWorkbench() {
 
   const resolveLightType = (channel: LightChannelSelection): number | null => {
     if (channel !== "auto") return channel;
-    const detected = shownDetail?.features.lightTypes ?? [];
-    return detected.length === 1 ? (detected[0] ?? null) : null;
+    return null;
   };
 
   const sendLight = async (on: boolean, channel = lightChannel, brightness = lightBrightness) => {
@@ -288,7 +290,7 @@ export function PrinterWorkbench() {
     try {
       await cloudApi.setLight(
         shownDetail.printer.id,
-        shownJob?.projectId ?? null,
+        activeJob?.projectId ?? null,
         on,
         resolveLightType(channel),
         brightness,
@@ -599,10 +601,10 @@ export function PrinterWorkbench() {
   const busy = !!shownDetail && (shownDetail.printer.busy || !!activeJob);
   const timeText = updatedAt?.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const jobBadge =
-    activeJob && shownJob.currentLayer !== null && shownJob.totalLayers !== null
-      ? `${shownJob.progress}% · ${shownJob.currentLayer}/${shownJob.totalLayers}`
+    activeJob && activeJob.currentLayer !== null && activeJob.totalLayers !== null
+      ? `${activeJob.progress}% · ${activeJob.currentLayer}/${activeJob.totalLayers}`
       : activeJob
-        ? `${shownJob.progress}%`
+        ? `${activeJob.progress}%`
         : undefined;
 
   const allSlots = shownDetail?.ace.flatMap((b) => b.slots) ?? [];
@@ -891,7 +893,7 @@ export function PrinterWorkbench() {
         </header>
 
         <ScrollArea className="min-h-0 flex-1">
-          <div className="mx-auto flex max-w-4xl flex-col gap-4 p-5">
+          <div className={cn("mx-auto flex flex-col gap-4 p-5", activeTab === "overview" ? "max-w-6xl" : "max-w-4xl")}>
             {error && (
               <p role="alert" className="rounded-xl border border-destructive/40 px-3.5 py-2 text-sm text-destructive">
                 {error}
@@ -913,80 +915,160 @@ export function PrinterWorkbench() {
             {shownDetail && (
               <>
                 <TabsPrimitive.Content value="overview" className="outline-none">
-                  <motion.div {...tabPanelTransition} className="flex flex-col gap-4">
-                    <CameraPanel
-                      printerId={shownDetail.printer.id}
-                      online={online}
-                      supported={shownDetail.features.camera}
-                      lightOn={lightOn}
-                      onToggleLight={toggleLight}
-                      scanSignal={scanSignal}
-                      openSignal={openSignal}
-                      onBedCheckResult={setBedCheck}
-                      jobBadge={jobBadge}
-                    />
+                  <motion.div
+                    {...tabPanelTransition}
+                    className="grid grid-cols-[minmax(0,1.45fr)_minmax(310px,0.85fr)] items-start gap-4 max-[1040px]:grid-cols-1"
+                  >
+                    <div className="flex min-w-0 flex-col gap-4">
+                      <CameraPanel
+                        printerId={shownDetail.printer.id}
+                        online={online}
+                        supported={shownDetail.features.camera}
+                        lightOn={lightOn}
+                        onToggleLight={toggleLight}
+                        scanSignal={scanSignal}
+                        openSignal={openSignal}
+                        onBedCheckResult={setBedCheck}
+                        jobBadge={jobBadge}
+                      />
 
-                    <CurrentTaskCard
-                      job={shownJob}
-                      online={online}
-                      busy={busy}
-                      onControl={onControl}
-                      onSpeedMode={onSpeedMode}
-                      onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
-                    />
-
-                    {allSlots.length > 0 && (
-                      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-card">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-sm font-semibold">{t.printer.workbench.ace.title}</h3>
-                          <Button size="xs" variant="ghost" className={pillBtn()} onClick={() => setActiveTab("ace")}>
-                            {t.printer.workbench.tabs.ace}
-                          </Button>
-                        </div>
-                        <div className="grid grid-cols-4 gap-2.5 max-[680px]:grid-cols-2">
-                          {allSlots.slice(0, 8).map((slot) => {
-                            const tracked = activeSpools[String(slot.index)];
-                            const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
-                            const rem = tracked?.remainingGrams ?? cap;
-                            const lv = spoolFillLevel(rem, cap);
-                            return (
-                              <button
-                                key={slot.index}
-                                type="button"
-                                onClick={() => setActiveTab("ace")}
-                                className="group flex flex-col items-center gap-1 rounded-2xl border border-border bg-transparent px-2 py-2.5 text-center transition-colors hover:border-border-strong hover:bg-muted/40"
-                              >
-                                <FilamentSpool
-                                  color={slot.color}
-                                  material={slot.material}
-                                  loaded={slot.loaded}
-                                  remainingGrams={rem}
-                                  capacityGrams={cap}
-                                  size={64}
-                                />
-                                <span className="text-2xs font-semibold">
-                                  {slot.loaded ? slot.material || "PLA" : t.printer.workbench.ace.empty}
+                      {allSlots.length > 0 && (
+                        <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card/90 p-4 shadow-card">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <h3 className="text-sm font-semibold">{t.printer.workbench.ace.title}</h3>
+                              {(shownDetail.ace[0]?.temp !== null && shownDetail.ace[0]?.temp !== undefined) ||
+                              (shownDetail.ace[0]?.humidity !== null && shownDetail.ace[0]?.humidity !== undefined) ? (
+                                <span className="rounded-full border border-border bg-muted/45 px-2 py-0.5 font-num text-2xs text-muted-foreground">
+                                  {shownDetail.ace[0]?.temp !== null && shownDetail.ace[0]?.temp !== undefined ? `${shownDetail.ace[0].temp}°C` : "—"}
+                                  {" · "}
+                                  {shownDetail.ace[0]?.humidity !== null && shownDetail.ace[0]?.humidity !== undefined ? `${shownDetail.ace[0].humidity}%` : "—"}
                                 </span>
-                                {slot.loaded && (
-                                  <span
-                                    className={cn(
-                                      "font-num text-2xs",
-                                      lv.status === "critical" || lv.status === "empty"
-                                        ? "text-destructive"
-                                        : lv.status === "low"
-                                          ? "text-amber-700 dark:text-amber-300"
-                                          : "text-muted-foreground",
-                                    )}
-                                  >
-                                    {formatGrams(rem)}
+                              ) : null}
+                            </div>
+                            <Button size="xs" variant="ghost" className={pillBtn()} onClick={() => setActiveTab("ace")}>
+                              {t.printer.workbench.tabs.ace}
+                              <ChevronRight />
+                            </Button>
+                          </div>
+                          <div className="grid grid-cols-4 gap-2.5 max-[680px]:grid-cols-2">
+                            {allSlots.slice(0, 8).map((slot) => {
+                              const tracked = activeSpools[String(slot.index)];
+                              const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
+                              const rem = tracked?.remainingGrams ?? cap;
+                              const lv = spoolFillLevel(rem, cap);
+                              return (
+                                <button
+                                  key={slot.index}
+                                  type="button"
+                                  onClick={() => setActiveTab("ace")}
+                                  className="group flex flex-col items-center gap-1 rounded-2xl border border-border bg-transparent px-2 py-2.5 text-center transition-colors hover:border-border-strong hover:bg-muted/40"
+                                >
+                                  <FilamentSpool
+                                    color={slot.color}
+                                    material={slot.material}
+                                    loaded={slot.loaded}
+                                    remainingGrams={rem}
+                                    capacityGrams={cap}
+                                    size={60}
+                                  />
+                                  <span className="text-2xs font-semibold">
+                                    {slot.loaded ? slot.material || "PLA" : t.printer.workbench.ace.empty}
                                   </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </section>
-                    )}
+                                  {slot.loaded && (
+                                    <span
+                                      className={cn(
+                                        "font-num text-2xs",
+                                        lv.status === "critical" || lv.status === "empty"
+                                          ? "text-destructive"
+                                          : lv.status === "low"
+                                            ? "text-amber-700 dark:text-amber-300"
+                                            : "text-muted-foreground",
+                                      )}
+                                    >
+                                      {formatGrams(rem)}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      )}
+                    </div>
+
+                    <div className="flex min-w-0 flex-col gap-4">
+                      <CurrentTaskCard
+                        job={shownJob}
+                        online={online}
+                        busy={busy}
+                        onControl={onControl}
+                        onSpeedMode={onSpeedMode}
+                        onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
+                      />
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("thermal")}
+                          className="group flex flex-col gap-1.5 rounded-2xl border border-border bg-card/90 p-4 text-left shadow-card transition-colors hover:border-border-strong hover:bg-card focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                            <span>{t.printer.workbench.thermal.nozzle}</span>
+                            <Flame className="size-3.5 text-amber-500" />
+                          </span>
+                          <span className="font-num text-xl leading-none">
+                            {shownDetail.temperatures.nozzle ?? "—"}°
+                          </span>
+                          <span className="font-num text-2xs text-muted-foreground">
+                            / {shownJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle ?? 0}°C
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("thermal")}
+                          className="group flex flex-col gap-1.5 rounded-2xl border border-border bg-card/90 p-4 text-left shadow-card transition-colors hover:border-border-strong hover:bg-card focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                            <span>{t.printer.workbench.thermal.bed}</span>
+                            <Flame className="size-3.5 text-primary" />
+                          </span>
+                          <span className="font-num text-xl leading-none">
+                            {shownDetail.temperatures.bed ?? "—"}°
+                          </span>
+                          <span className="font-num text-2xs text-muted-foreground">
+                            / {shownJob?.targetBedTemp ?? shownDetail.temperatures.targetBed ?? 0}°C
+                          </span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("brix")}
+                        className="group flex items-center gap-3 rounded-2xl border border-border bg-card/90 p-4 text-left shadow-card transition-colors hover:border-primary/35 hover:bg-card focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/12 text-primary">
+                          <Sparkles className="size-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold">{t.printer.workbench.tabs.brix}</span>
+                          <span className="block truncate text-2xs text-muted-foreground">
+                            {bedCheck?.status === "occupied"
+                              ? t.printer.workbench.camera.bedOccupied(bedCheck.regionLabel ?? "na mesa", bedCheck.confidence)
+                              : bedCheck?.status === "clear"
+                                ? t.printer.workbench.camera.bedClear(
+                                    bedCheck.confidence,
+                                    bedCheck.mode === "calibrated"
+                                      ? t.printer.workbench.camera.modeCalibrated
+                                      : t.printer.workbench.camera.modeHeuristic,
+                                  )
+                                : t.printer.workbench.camera.idleHint}
+                          </span>
+                        </span>
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" />
+                      </button>
+                    </div>
                   </motion.div>
                 </TabsPrimitive.Content>
 
