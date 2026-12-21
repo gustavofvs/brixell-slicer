@@ -2,6 +2,7 @@ import type { ColorBy } from "../colorModes";
 import { Box, Boxes, BoxSelect, Eraser, FileWarning, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
@@ -97,7 +98,7 @@ export function Workspace() {
       { id: "slice", label: t.slice.button, icon: Layers, primary: true, disabled: !has, onClick: () => void actions.slice() },
       { id: "add", label: t.toolbar.addFile, icon: Plus, onClick: () => void actions.openFiles() },
       { id: "arrange", label: t.toolbar.arrange, keys: "A", icon: LayoutGrid, disabled: !has, onClick: actions.arrangeAll },
-      { id: "orient", label: t.toolbar.autoOrient, icon: Wand2, disabled: !has, onClick: () => actions.autoOrient() },
+      { id: "orient", label: t.toolbar.autoOrient, icon: Wand2, disabled: !has, onClick: () => toast.success(t.assistant.toasts.oriented(actions.autoOrient())) },
       { id: "selectAll", label: t.toolbar.selectAll, icon: BoxSelect, disabled: !has, onClick: () => dispatch({ type: "selectAll" }) },
       { id: "clear", label: t.launcher.clear, icon: Eraser, danger: true, disabled: !has, onClick: actions.clearPlate },
     ],

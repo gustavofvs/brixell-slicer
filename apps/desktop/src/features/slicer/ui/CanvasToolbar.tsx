@@ -1,5 +1,6 @@
 import { ArrowDownToLine, Paintbrush, Copy, Ruler, Scissors, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "lucide-react";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
+import { toast } from "sonner";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { modKeyLabel } from "@/lib/platform";
@@ -69,7 +70,12 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
         </ToolbarPrimitive.Button>
       </Hint>
       <Hint label={t.toolbar.autoOrientHint}>
-        <ToolbarPrimitive.Button aria-label={t.toolbar.autoOrient} disabled={!any} onClick={() => actions.autoOrient()} className={item}>
+        <ToolbarPrimitive.Button
+          aria-label={t.toolbar.autoOrient}
+          disabled={!has}
+          onClick={() => toast.success(t.assistant.toasts.oriented(actions.autoOrient()))}
+          className={item}
+        >
           <Wand2 />
         </ToolbarPrimitive.Button>
       </Hint>

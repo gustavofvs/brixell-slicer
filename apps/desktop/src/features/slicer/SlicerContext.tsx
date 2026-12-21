@@ -9,15 +9,15 @@ import { inDesktopApp } from "../../lib/tauri";
 import { hasUnsavedChanges, projectSnapshot, type ProjectSnapshot } from "./unsaved";
 import { api, asAppError } from "./api";
 import {
-  arrange,
   arrangeAcrossPlates,
+  arrangeSmart,
   bestBaseNormal,
   findFreeSpot,
   fitScale,
   footprint,
   layOnFace,
   orientMatrix,
-  packSpots,
+  packMaxCopies,
   partsOnPlate,
   placementMatrix,
   scaleToFit,
@@ -162,8 +162,8 @@ export interface Actions {
   saveProject: (as?: boolean) => Promise<boolean>;
   /** Exports the parts where they sit, as one STL or a plain 3MF. */
   exportPlate: (ids?: number[]) => Promise<boolean>;
-  /** Turns each selected part (or the given ones) so its biggest flat side rests on the bed. */
-  autoOrient: (ids?: number[]) => void;
+  /** Turns each selected part (or all parts when nothing is selected) to minimize overhangs and maximize bed contact. Returns how many changed. */
+  autoOrient: (ids?: number[]) => number;
   /** Imports local cached files from the 3D Model Hub onto one or multiple plates. */
   importCatalogFiles: (items: CatalogImportItem[], options: CatalogImportOptions) => Promise<void>;
   /** Scales an object on the plate uniformly so it fits the active printer volume. */
@@ -824,27 +824,55 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   );
 
   const autoOrient = useCallback(
-    (ids?: number[]) => {
-      for (const id of ids ?? stateRef.current.selection) {
+    (ids?: number[]): number => {
+      const s = stateRef.current;
+      if (!s.setup) return 0;
+      const targets = ids ?? (s.selection.length > 0 ? s.selection : s.objects.map((o) => o.id));
+      const [bedW, bedD] = s.setup.machine.bedSize;
+      const margin = 2;
+      let changed = 0;
+      for (const id of targets) {
         const object = stateRef.current.objects.find((o) => o.id === id);
         const mesh = meshCache.get(id);
         if (!object || !mesh) continue;
         const normal = bestBaseNormal(mesh.positions, mesh.indices);
         if (!normal) continue;
-        place(id, { ...object.placement, rotation: layOnFace([0, 0, 0], normal) });
+        const nextRot = layOnFace([0, 0, 0], normal);
+        const sameRot = nextRot.every((deg, idx) => Math.abs(deg - object.placement.rotation[idx]!) < 0.5);
+        const fp = footprint(mesh.positions, orientMatrix(object.report, { ...object.placement, rotation: nextRot }));
+        const minX = margin - fp.minX;
+        const maxX = Math.max(minX, bedW - margin - fp.maxX);
+        const minY = margin - fp.minY;
+        const maxY = Math.max(minY, bedD - margin - fp.maxY);
+        const clampedX = Math.min(maxX, Math.max(minX, object.placement.x));
+        const clampedY = Math.min(maxY, Math.max(minY, object.placement.y));
+        if (!sameRot || Math.abs(clampedX - object.placement.x) > 0.5 || Math.abs(clampedY - object.placement.y) > 0.5) {
+          changed += 1;
+          dispatch({
+            type: "place",
+            id,
+            placement: { ...object.placement, x: clampedX, y: clampedY, rotation: nextRot },
+            footprint: fp,
+          });
+        }
       }
+      return changed;
     },
-    [place],
+    [],
   );
 
   const arrangeAll = useCallback(() => {
     const s = stateRef.current;
     if (!s.setup) return;
-    const places = arrange(s.objects, s.setup.machine.bedSize).map(({ id, placement }) => ({
-      id,
-      placement,
-      footprint: s.objects.find((o) => o.id === id)!.footprint,
-    }));
+    const withAlt = s.objects.map((o) => {
+      const mesh = meshCache.get(o.id);
+      if (!mesh) return o;
+      const [rx, ry, rz] = o.placement.rotation;
+      const fp90 = footprint(mesh.positions, orientMatrix(o.report, { ...o.placement, rotation: [rx, ry, rz + 90] }));
+      return { ...o, footprint90: fp90 };
+    });
+    const packed = arrangeSmart(withAlt, s.setup.machine.bedSize, 5);
+    const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
     dispatch({ type: "placeMany", places });
   }, []);
 
@@ -902,24 +930,54 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const s = stateRef.current;
     const object = s.objects.find((o) => o.id === id);
     if (!object || !s.setup) return 0;
-    const taken = s.objects.map((o) => ({
-      minX: o.placement.x + o.footprint.minX,
-      maxX: o.placement.x + o.footprint.maxX,
-      minY: o.placement.y + o.footprint.minY,
-      maxY: o.placement.y + o.footprint.maxY,
-    }));
-    const spots = packSpots(object.footprint, taken, s.setup.machine.bedSize);
     const mesh = meshCache.get(id);
+    const [rx, ry, rz] = object.placement.rotation;
+    const fp0 = object.footprint;
+    const fp90 = mesh ? footprint(mesh.positions, orientMatrix(object.report, { ...object.placement, rotation: [rx, ry, rz + 90] })) : fp0;
+
+    const otherTaken = s.objects
+      .filter((o) => o.id !== id)
+      .map((o) => ({
+        minX: o.placement.x + o.footprint.minX,
+        maxX: o.placement.x + o.footprint.maxX,
+        minY: o.placement.y + o.footprint.minY,
+        maxY: o.placement.y + o.footprint.maxY,
+      }));
+
+    const packed = packMaxCopies(fp0, fp90, otherTaken, s.setup.machine.bedSize, 4);
+    if (packed.copies.length === 0) return 0;
+
+    if (packed.original) {
+      const origFp = packed.original.deltaRz === 90 ? fp90 : fp0;
+      dispatch({
+        type: "place",
+        id,
+        placement: {
+          ...object.placement,
+          x: packed.original.x,
+          y: packed.original.y,
+          rotation: [rx, ry, rz + packed.original.deltaRz],
+        },
+        footprint: origFp,
+      });
+    }
+
     const copies: PlateObject[] = [];
-    for (const spot of spots) {
+    for (const spot of packed.copies) {
       const copy = await api.duplicateModel(id);
       if (mesh) meshCache.set(copy.id, mesh);
+      const copyFp = spot.deltaRz === 90 ? fp90 : fp0;
       copies.push({
         ...copy,
         filament: object.filament,
-        placement: { ...object.placement, ...spot },
-        footprint: object.footprint,
-        addedAt: performance.now() + copies.length * 25,
+        placement: {
+          ...object.placement,
+          x: spot.x,
+          y: spot.y,
+          rotation: [rx, ry, rz + spot.deltaRz],
+        },
+        footprint: copyFp,
+        addedAt: performance.now() + copies.length * 20,
         instanceOf: object.instanceOf ?? object.id,
       });
     }
@@ -1294,9 +1352,18 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
           if (options.arrange) {
             const combined = [...stateRef.current.objects, ...prepared];
-            const arranged = arrange(combined, setup.machine.bedSize);
-            const byId = new Map(arranged.map((a) => [a.id, a.placement]));
-            const placed = combined.map((o) => ({ ...o, placement: byId.get(o.id) ?? o.placement }));
+            const withAlt = combined.map((o) => {
+              const mesh = meshCache.get(o.id);
+              if (!mesh) return o;
+              const [rx, ry, rz] = o.placement.rotation;
+              return { ...o, footprint90: footprint(mesh.positions, orientMatrix(o.report, { ...o.placement, rotation: [rx, ry, rz + 90] })) };
+            });
+            const arranged = arrangeSmart(withAlt, setup.machine.bedSize, 5);
+            const byId = new Map(arranged.map((a) => [a.id, a]));
+            const placed = combined.map((o) => {
+              const hit = byId.get(o.id);
+              return hit ? { ...o, placement: hit.placement, footprint: hit.footprint } : o;
+            });
             const existingPlates = allPlates(stateRef.current);
             const nextPlates = existingPlates.map((p, idx) => (idx === stateRef.current.plate ? placed : p));
             dispatch({ type: "platesImported", plates: nextPlates });

@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Compass,
+  CopyPlus,
   Eraser,
   FolderPlus,
   Layers2,
@@ -8,6 +9,7 @@ import {
   Maximize2,
   RotateCw,
   Send,
+  ShieldCheck,
   Sparkles,
   Wand2,
   Wrench,
@@ -21,6 +23,7 @@ import { t } from "@/i18n/pt-BR";
 import { BRIXELL_EASE, panelUnveil } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
+import { meshCache } from "../meshCache";
 import { answerSlicerQuestion, diagnosePlate, type SlicerBrixActionId, type SlicerBrixReply } from "../slicerBrixAdvisor";
 import { useSlicer } from "../SlicerContext";
 import { BrixFace } from "./Brix";
@@ -47,11 +50,16 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
   const [reply, setReply] = useState<SlicerBrixReply | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
-  const diagnosis = useMemo(() => diagnosePlate(state), [state]);
+  const diagnosis = useMemo(() => diagnosePlate(state, meshCache.get), [state]);
   const busy = actionBusy || state.slice.status === "slicing";
   const showWhisper = !open && dismissedTip !== diagnosis.headline;
   const hasParts = state.objects.length > 0;
-  const hasIssues = diagnosis.outOfBoundsIds.length > 0 || diagnosis.openMeshIds.length > 0;
+  const hasIssues =
+    diagnosis.outOfBoundsIds.length > 0 ||
+    diagnosis.openMeshIds.length > 0 ||
+    diagnosis.reducibleSupportIds.length > 0 ||
+    (diagnosis.needsSupportIds.length > 0 && !diagnosis.supportsEnabled) ||
+    diagnosis.lowAdhesionIds.length > 0;
 
   useEffect(() => {
     if (!open) return;
@@ -88,7 +96,25 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
       return;
     }
     if (id === "orient") {
-      actions.autoOrient(state.objects.map((o) => o.id));
+      const changed = actions.autoOrient();
+      toast.success(t.assistant.toasts.oriented(changed));
+      return;
+    }
+    if (id === "enableSupports") {
+      dispatch({ type: "setOverride", id: "enable_support", value: true });
+      toast.success(t.assistant.toasts.supportsEnabled);
+      return;
+    }
+    if (id === "fillCopies") {
+      const targetId = state.selectedId ?? state.objects[0]?.id;
+      if (targetId === undefined) return;
+      setActionBusy(true);
+      try {
+        const added = await actions.fillPlate(targetId);
+        toast(t.partMenu.filled(added));
+      } finally {
+        setActionBusy(false);
+      }
       return;
     }
     if (id === "slice") {
@@ -139,7 +165,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
   const ask = (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed) return;
-    setReply(answerSlicerQuestion(trimmed, state));
+    setReply(answerSlicerQuestion(trimmed, state, meshCache.get));
     setQuestion("");
   };
 
@@ -148,7 +174,13 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
       ? { id: "fitOutOfBounds", label: t.assistant.actions.fit }
       : diagnosis.openMeshIds.length > 0
         ? { id: "repairOpenMeshes", label: t.assistant.actions.repair }
-        : null;
+        : diagnosis.reducibleSupportIds.length > 0
+          ? { id: "orient", label: t.assistant.actions.optimizeOrient }
+          : diagnosis.needsSupportIds.length > 0 && !diagnosis.supportsEnabled
+            ? { id: "enableSupports", label: t.assistant.actions.enableSupports }
+            : diagnosis.lowAdhesionIds.length > 0
+              ? { id: "orient", label: t.assistant.actions.optimizeOrient }
+              : null;
 
   return (
     <div className={cn("pointer-events-none absolute z-20 flex flex-col items-start gap-2.5", className)}>
@@ -215,6 +247,12 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
                   {diagnosis.openMeshIds.length > 0 && (
                     <QuickFixPill icon={<Wrench className="size-3" />} label={t.assistant.actions.repair} onClick={() => void runAction("repairOpenMeshes")} />
                   )}
+                  {(diagnosis.reducibleSupportIds.length > 0 || diagnosis.lowAdhesionIds.length > 0) && (
+                    <QuickFixPill icon={<RotateCw className="size-3" />} label={t.assistant.actions.optimizeOrient} onClick={() => void runAction("orient")} />
+                  )}
+                  {diagnosis.needsSupportIds.length > 0 && !diagnosis.supportsEnabled && (
+                    <QuickFixPill icon={<ShieldCheck className="size-3" />} label={t.assistant.actions.enableSupports} onClick={() => void runAction("enableSupports")} />
+                  )}
                   {diagnosis.stale && (
                     <QuickFixPill icon={<Layers2 className="size-3" />} label={t.assistant.actions.sliceAgain} onClick={() => void runAction("slice")} />
                   )}
@@ -246,13 +284,14 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
               <ActionTile
                 disabled={!hasParts}
                 icon={<RotateCw className="size-3.5" />}
-                label={t.assistant.actions.orient}
+                label={t.assistant.actions.optimizeOrient}
                 onClick={() => void runAction("orient")}
               />
               <ActionTile
-                icon={<FolderPlus className="size-3.5" />}
-                label={t.assistant.actions.addFile}
-                onClick={() => void runAction("addFile")}
+                disabled={!hasParts || busy}
+                icon={<CopyPlus className="size-3.5" />}
+                label={t.assistant.actions.fillCopies}
+                onClick={() => void runAction("fillCopies")}
               />
               <ActionTile
                 icon={<Sparkles className="size-3.5" />}
@@ -263,14 +302,24 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
 
             {/* Secondary links */}
             <div className="flex items-center justify-between gap-2 px-3.5 pt-2">
-              <button
-                type="button"
-                onClick={() => void runAction("openHub")}
-                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground"
-              >
-                <Compass className="size-3" />
-                {t.assistant.actions.openHub}
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void runAction("addFile")}
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground"
+                >
+                  <FolderPlus className="size-3" />
+                  {t.assistant.actions.addFile}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void runAction("openHub")}
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground"
+                >
+                  <Compass className="size-3" />
+                  {t.assistant.actions.openHub}
+                </button>
+              </div>
               {hasParts && (
                 <button
                   type="button"

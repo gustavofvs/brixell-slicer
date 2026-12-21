@@ -115,4 +115,48 @@ describe("slicerBrixAdvisor", () => {
     expect(costReply.text).toContain("15,5 g");
     expect(costReply.action?.id).toBe("openPrinter");
   });
+
+  it("inspects mesh overhangs and recommends optimizing orientation or enabling supports", () => {
+    const makeBox = (minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number, vOff = 0) => ({
+      verts: [
+        minX, minY, minZ, maxX, minY, minZ, maxX, maxY, minZ, minX, maxY, minZ,
+        minX, minY, maxZ, maxX, minY, maxZ, maxX, maxY, maxZ, minX, maxY, maxZ,
+      ],
+      tris: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7].map((i) => i + vOff),
+    });
+
+    // Wide cap floating on a tiny stem: rotating 180° eliminates all overhangs!
+    const stem = makeBox(-5, 5, -5, 5, 0, 20, 0);
+    const cap = makeBox(-25, 25, -25, 25, 20, 24, 8);
+    const reducibleMesh = {
+      positions: new Float32Array([...stem.verts, ...cap.verts]),
+      indices: new Uint32Array([...stem.tris, ...cap.tris]),
+    };
+
+    const st = makeState([makePart({ id: 10 })]);
+    const diag = diagnosePlate(st, (id) => (id === 10 ? reducibleMesh : undefined));
+    expect(diag.needsSupportIds).toEqual([10]);
+    expect(diag.reducibleSupportIds).toEqual([10]);
+    expect(answerSlicerQuestion("precisa de suporte?", st, (id) => (id === 10 ? reducibleMesh : undefined)).action?.id).toBe("orient");
+
+    // Symmetric 3-axis jack (wide flat caps along ±X, ±Y and ±Z): every orientation leaves big overhangs -> enableSupports!
+    const parts = [
+      makeBox(-20, 20, -20, 20, 20, 24, 0),
+      makeBox(-20, 20, -20, 20, -24, -20, 8),
+      makeBox(20, 24, -20, 20, -20, 20, 16),
+      makeBox(-24, -20, -20, 20, -20, 20, 24),
+      makeBox(-20, 20, 20, 24, -20, 20, 32),
+      makeBox(-20, 20, -24, -20, -20, 20, 40),
+    ];
+    const alwaysOverhang = {
+      positions: new Float32Array(parts.flatMap((p) => p.verts)),
+      indices: new Uint32Array(parts.flatMap((p) => p.tris)),
+    };
+
+    const st2 = makeState([makePart({ id: 11 })]);
+    const diag2 = diagnosePlate(st2, (id) => (id === 11 ? alwaysOverhang : undefined));
+    expect(diag2.needsSupportIds).toEqual([11]);
+    expect(diag2.reducibleSupportIds).toEqual([]);
+    expect(answerSlicerQuestion("precisa de suporte?", st2, (id) => (id === 11 ? alwaysOverhang : undefined)).action?.id).toBe("enableSupports");
+  });
 });

@@ -106,6 +106,27 @@ export function partsOnPlate<T extends { placement: Placement; footprint: Footpr
   return { inside, outside };
 }
 
+export interface MeshPrintability {
+  totalAreaMm2: number;
+  bedContactMm2: number;
+  overhangAreaMm2: number;
+  overhangRatio: number;
+  needsSupports: boolean;
+  lowAdhesion: boolean;
+  heightMm: number;
+}
+
+export interface PackedSpot {
+  x: number;
+  y: number;
+  deltaRz: 0 | 90;
+}
+
+export interface MaxCopyPackResult {
+  original?: PackedSpot;
+  copies: PackedSpot[];
+}
+
 interface Box {
   minX: number;
   maxX: number;
@@ -113,15 +134,25 @@ interface Box {
   maxY: number;
 }
 
+function boxOverlaps(x: number, y: number, fp: Footprint, taken: Box[], gap: number): boolean {
+  const minX = x + fp.minX;
+  const maxX = x + fp.maxX;
+  const minY = y + fp.minY;
+  const maxY = y + fp.maxY;
+  return taken.some((b) => minX < b.maxX + gap && maxX > b.minX - gap && minY < b.maxY + gap && maxY > b.minY - gap);
+}
+
+function boxFitsBed(x: number, y: number, fp: Footprint, bed: [number, number], margin = 0): boolean {
+  return x + fp.minX >= margin && y + fp.minY >= margin && x + fp.maxX <= bed[0] - margin && y + fp.maxY <= bed[1] - margin;
+}
+
 /**
  * Finds a free spot for a new object: the bed center when it is free,
  * otherwise the first place (scanning from the center outward) that keeps
- * a gap to the other objects. Returns null if no spot fits inside the bed.
+ * a gap to the other objects, with an edge-candidate fallback for tight plates.
+ * Returns null if no spot fits inside the bed.
  */
 export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 5): { x: number; y: number } | null {
-  const overlaps = (x: number, y: number) =>
-    taken.some((b) => x + fp.minX < b.maxX + gap && x + fp.maxX > b.minX - gap && y + fp.minY < b.maxY + gap && y + fp.maxY > b.minY - gap);
-  const fits = (x: number, y: number) => x + fp.minX >= 0 && y + fp.minY >= 0 && x + fp.maxX <= bed[0] && y + fp.maxY <= bed[1];
   const cx = bed[0] / 2;
   const cy = bed[1] / 2;
   const step = 5;
@@ -132,8 +163,41 @@ export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: [number, numbe
         if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
         const x = cx + i * step;
         const y = cy + j * step;
-        if (fits(x, y) && !overlaps(x, y)) return { x, y };
+        if (boxFitsBed(x, y, fp, bed) && !boxOverlaps(x, y, fp, taken, gap)) return { x, y };
       }
+    }
+  }
+
+  // Exact edge-candidate fallback (places tightly next to existing boxes and bed edges).
+  const margin = 1;
+  const xs = new Set<number>([margin - fp.minX, bed[0] - margin - fp.maxX]);
+  const ys = new Set<number>([margin - fp.minY, bed[1] - margin - fp.maxY]);
+  for (const b of taken) {
+    xs.add(b.maxX + gap - fp.minX);
+    xs.add(b.minX - gap - fp.maxX);
+    xs.add(b.minX - fp.minX);
+    ys.add(b.maxY + gap - fp.minY);
+    ys.add(b.minY - gap - fp.maxY);
+    ys.add(b.minY - fp.minY);
+  }
+  let bestSpot: { x: number; y: number } | null = null;
+  let bestDist = Infinity;
+  for (const x of xs) {
+    for (const y of ys) {
+      if (!boxFitsBed(x, y, fp, bed) || boxOverlaps(x, y, fp, taken, gap)) continue;
+      const dist = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestSpot = { x, y };
+      }
+    }
+  }
+  if (bestSpot) return bestSpot;
+
+  // Fine 2mm scan as a last resort.
+  for (let y = -fp.minY; y + fp.maxY <= bed[1]; y += 2) {
+    for (let x = -fp.minX; x + fp.maxX <= bed[0]; x += 2) {
+      if (!boxOverlaps(x, y, fp, taken, gap)) return { x, y };
     }
   }
   return null;
@@ -238,26 +302,292 @@ export function layOnFace(rotation: Placement["rotation"], localNormal: Vector3)
   return [deg(e.x), deg(e.y), deg(e.z)];
 }
 
+function centerPackedGroup(spots: PackedSpot[], fp0: Footprint, fp90: Footprint, bed: [number, number]): PackedSpot[] {
+  if (spots.length === 0) return spots;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const s of spots) {
+    const fp = s.deltaRz === 90 ? fp90 : fp0;
+    if (s.x + fp.minX < minX) minX = s.x + fp.minX;
+    if (s.x + fp.maxX > maxX) maxX = s.x + fp.maxX;
+    if (s.y + fp.minY < minY) minY = s.y + fp.minY;
+    if (s.y + fp.maxY > maxY) maxY = s.y + fp.maxY;
+  }
+  const dx = bed[0] / 2 - (minX + maxX) / 2;
+  const dy = bed[1] / 2 - (minY + maxY) / 2;
+  return spots.map((s) => ({ ...s, x: s.x + dx, y: s.y + dy }));
+}
+
+function packGridWithRemainder(
+  primaryFp: Footprint,
+  primaryRz: 0 | 90,
+  secondaryFp: Footprint,
+  secondaryRz: 0 | 90,
+  fixed: Box[],
+  bed: [number, number],
+  gap: number,
+  margin: number,
+  maxTotal: number,
+): PackedSpot[] {
+  const boxes = [...fixed];
+  const out: PackedSpot[] = [];
+
+  const pw = primaryFp.maxX - primaryFp.minX;
+  const pd = primaryFp.maxY - primaryFp.minY;
+  const stepX = Math.max(1, pw + gap);
+  const stepY = Math.max(1, pd + gap);
+
+  // 1) Tight row-column grid using exact footprint + gap stride.
+  for (let y = margin - primaryFp.minY; y + primaryFp.maxY <= bed[1] - margin + 1e-4 && out.length < maxTotal; y += stepY) {
+    for (let x = margin - primaryFp.minX; x + primaryFp.maxX <= bed[0] - margin + 1e-4 && out.length < maxTotal; x += stepX) {
+      if (boxOverlaps(x, y, primaryFp, boxes, gap)) continue;
+      out.push({ x, y, deltaRz: primaryRz });
+      boxes.push({ minX: x + primaryFp.minX, maxX: x + primaryFp.maxX, minY: y + primaryFp.minY, maxY: y + primaryFp.maxY });
+    }
+  }
+
+  // 2) Fill remaining strips with either secondary (90° rotated) or primary using exact edge candidates.
+  const variants: { fp: Footprint; rz: 0 | 90 }[] = [
+    { fp: secondaryFp, rz: secondaryRz },
+    { fp: primaryFp, rz: primaryRz },
+  ];
+  let progress = true;
+  while (progress && out.length < maxTotal) {
+    progress = false;
+    let best: { x: number; y: number; fp: Footprint; rz: 0 | 90; score: number } | null = null;
+    for (const v of variants) {
+      const xs = new Set<number>([margin - v.fp.minX]);
+      const ys = new Set<number>([margin - v.fp.minY]);
+      for (const b of boxes) {
+        xs.add(b.maxX + gap - v.fp.minX);
+        ys.add(b.maxY + gap - v.fp.minY);
+        if (b.minX >= margin && b.minX - v.fp.minX + v.fp.maxX <= bed[0] - margin + 1e-4) xs.add(b.minX - v.fp.minX);
+        if (b.minY >= margin && b.minY - v.fp.minY + v.fp.maxY <= bed[1] - margin + 1e-4) ys.add(b.minY - v.fp.minY);
+      }
+      for (const y of ys) {
+        if (y + v.fp.minY < margin - 1e-4 || y + v.fp.maxY > bed[1] - margin + 1e-4) continue;
+        for (const x of xs) {
+          if (x + v.fp.minX < margin - 1e-4 || x + v.fp.maxX > bed[0] - margin + 1e-4) continue;
+          if (boxOverlaps(x, y, v.fp, boxes, gap)) continue;
+          const score = y * 10000 + x;
+          if (!best || score < best.score) best = { x, y, fp: v.fp, rz: v.rz, score };
+        }
+      }
+    }
+    if (best) {
+      out.push({ x: best.x, y: best.y, deltaRz: best.rz });
+      boxes.push({
+        minX: best.x + best.fp.minX,
+        maxX: best.x + best.fp.maxX,
+        minY: best.y + best.fp.minY,
+        maxY: best.y + best.fp.maxY,
+      });
+      progress = true;
+    }
+  }
+
+  return out;
+}
+
 /**
- * Picks the part's own direction that should face the bed: the flat side with
- * the most area (summed over triangles that share a normal), like the simple
- * "auto orient" of other slicers. Returns null for an empty mesh.
+ * Packs the maximum number of copies (0° or 90° Z-rotation ONLY, so print
+ * orientation and supports stay untouched). When repacking the original piece
+ * fits strictly more copies than leaving it fixed, returns `original` with its
+ * new spot and rotation so the entire plate packs cleanly and stays centered.
  */
-export function bestBaseNormal(positions: Float32Array, indices: Uint32Array): Vector3 | null {
+export function packMaxCopies(
+  fp0: Footprint,
+  fp90: Footprint,
+  otherTaken: Box[],
+  bed: [number, number],
+  gap = 4,
+  maxCopies = 200,
+): MaxCopyPackResult {
+  const margin = Math.min(2, Math.max(0, Math.min(bed[0], bed[1]) * 0.02));
+  const maxTotal = maxCopies + 1;
+
+  const s0 = packGridWithRemainder(fp0, 0, fp90, 90, otherTaken, bed, gap, margin, maxTotal);
+  const s90 = packGridWithRemainder(fp90, 90, fp0, 0, otherTaken, bed, gap, margin, maxTotal);
+
+  let best = s90.length > s0.length ? s90 : s0;
+
+  if (best.length <= 1) {
+    // Try zero margin in case the part barely fits the bed.
+    const t0 = packGridWithRemainder(fp0, 0, fp90, 90, otherTaken, bed, gap, 0, maxTotal);
+    const t90 = packGridWithRemainder(fp90, 90, fp0, 0, otherTaken, bed, gap, 0, maxTotal);
+    if (t0.length > best.length) best = t0;
+    if (t90.length > best.length) best = t90;
+  }
+
+  if (best.length <= 1) {
+    return { copies: [] };
+  }
+
+  const finalSpots = otherTaken.length === 0 ? centerPackedGroup(best, fp0, fp90, bed) : best;
+  const [original, ...copies] = finalSpots;
+  return { original, copies: copies.slice(0, maxCopies) };
+}
+
+/**
+ * Evaluates overhang area, real bed contact, and stability of a mesh when the
+ * model's local direction `downLocal` (unit vector) points straight down (-Z).
+ */
+function evaluateOrientation(
+  positions: Float32Array,
+  indices: Uint32Array,
+  downLocal: Vector3,
+  scaleVec: [number, number, number] = [1, 1, 1],
+  overhangDeg = 45,
+): { stats: MeshPrintability; steepOverhangMm2: number } {
+  const empty: MeshPrintability = {
+    totalAreaMm2: 0,
+    bedContactMm2: 0,
+    overhangAreaMm2: 0,
+    overhangRatio: 0,
+    needsSupports: false,
+    lowAdhesion: false,
+    heightMm: 0,
+  };
+  const triCount = Math.floor(indices.length / 3);
+  if (triCount === 0 || positions.length < 9) return { stats: empty, steepOverhangMm2: 0 };
+
+  const dx = downLocal.x;
+  const dy = downLocal.y;
+  const dz = downLocal.z;
+  const sx = scaleVec[0];
+  const sy = scaleVec[1];
+  const sz = scaleVec[2];
+  const mirrorFlip = sx * sy * sz < 0 ? -1 : 1;
+
+  // Height along world up = -downLocal.
+  let minH = Infinity;
+  let maxH = -Infinity;
+  for (let i = 0; i < positions.length; i += 3) {
+    const h = -(positions[i]! * sx * dx + positions[i + 1]! * sy * dy + positions[i + 2]! * sz * dz);
+    if (h < minH) minH = h;
+    if (h > maxH) maxH = h;
+  }
+  const heightMm = Math.max(0, maxH - minH);
+  const bedTol = 0.6;
+  const overhangThreshold = Math.sin(overhangDeg * DEG);
+  const step = triCount > 12000 ? Math.ceil(triCount / 12000) : 1;
+
+  let totalArea = 0;
+  let bedContact = 0;
+  let overhangArea = 0;
+  let steepOverhang = 0;
+
+  for (let t = 0; t < triCount; t += step) {
+    const base = t * 3;
+    const i0 = indices[base]! * 3;
+    const i1 = indices[base + 1]! * 3;
+    const i2 = indices[base + 2]! * 3;
+
+    const ax = positions[i0]! * sx;
+    const ay = positions[i0 + 1]! * sy;
+    const az = positions[i0 + 2]! * sz;
+    const bx = positions[i1]! * sx;
+    const by = positions[i1 + 1]! * sy;
+    const bz = positions[i1 + 2]! * sz;
+    const cx = positions[i2]! * sx;
+    const cy = positions[i2 + 1]! * sy;
+    const cz = positions[i2 + 2]! * sz;
+
+    const abx = bx - ax;
+    const aby = by - ay;
+    const abz = bz - az;
+    const acx = cx - ax;
+    const acy = cy - ay;
+    const acz = cz - az;
+
+    const nx = (aby * acz - abz * acy) * mirrorFlip;
+    const ny = (abz * acx - abx * acz) * mirrorFlip;
+    const nz = (abx * acy - aby * acx) * mirrorFlip;
+    const len = Math.hypot(nx, ny, nz);
+    if (len < 1e-8) continue;
+
+    const area = (len * 0.5) * step;
+    totalArea += area;
+
+    const downDot = (nx * dx + ny * dy + nz * dz) / len;
+    if (downDot <= overhangThreshold) continue;
+
+    const ha = -(ax * dx + ay * dy + az * dz);
+    const hb = -(bx * dx + by * dy + bz * dz);
+    const hc = -(cx * dx + cy * dy + cz * dz);
+    const avgH = (ha + hb + hc) / 3;
+
+    if (avgH <= minH + bedTol && downDot > 0.94) {
+      bedContact += area;
+    } else if (avgH > minH + bedTol) {
+      overhangArea += area;
+      if (downDot > 0.85) steepOverhang += area;
+    }
+  }
+
+  const overhangRatio = totalArea > 0 ? overhangArea / totalArea : 0;
+  const needsSupports = overhangArea > 18 || overhangRatio > 0.035;
+  const lowAdhesion = heightMm > 12 && bedContact < Math.max(25, totalArea * 0.035);
+
+  return {
+    stats: {
+      totalAreaMm2: totalArea,
+      bedContactMm2: bedContact,
+      overhangAreaMm2: overhangArea,
+      overhangRatio,
+      needsSupports,
+      lowAdhesion,
+      heightMm,
+    },
+    steepOverhangMm2: steepOverhang,
+  };
+}
+
+/** Analyzes real printability (overhangs, support need, bed adhesion) for a placed mesh. */
+export function analyzeMeshPrintability(
+  positions: Float32Array,
+  indices: Uint32Array,
+  placement: Placement,
+  overhangDeg = 45,
+): MeshPrintability {
+  const [rx, ry, rz] = placement.rotation;
+  const q = new Quaternion().setFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, "XYZ")).invert();
+  const downLocal = new Vector3(0, 0, -1).applyQuaternion(q).normalize();
+  const sx = placement.scale * (placement.axes?.[0] ?? 1);
+  const sy = placement.scale * (placement.axes?.[1] ?? 1);
+  const sz = placement.scale * (placement.axes?.[2] ?? 1);
+  return evaluateOrientation(positions, indices, downLocal, [sx, sy, sz], overhangDeg).stats;
+}
+
+/**
+ * Picks the part's optimal direction to face the bed: evaluates the 6 canonical
+ * axes plus the largest flat-normal clusters, minimizing overhang/support area
+ * while rewarding strong real bed contact and low instability.
+ * Returns null for an empty mesh.
+ */
+export function bestBaseNormal(positions: Float32Array, indices: Uint32Array, overhangDeg = 45): Vector3 | null {
+  const triCount = Math.floor(indices.length / 3);
+  if (triCount === 0 || positions.length < 9) return null;
+
   const groups = new Map<string, { area: number; n: Vector3 }>();
   const a = new Vector3();
   const b = new Vector3();
   const c = new Vector3();
-  for (let i = 0; i + 2 < indices.length; i += 3) {
-    a.fromArray(positions, indices[i]! * 3);
-    b.fromArray(positions, indices[i + 1]! * 3);
-    c.fromArray(positions, indices[i + 2]! * 3);
+  const step = triCount > 12000 ? Math.ceil(triCount / 12000) : 1;
+
+  for (let t = 0; t < triCount; t += step) {
+    const base = t * 3;
+    a.fromArray(positions, indices[base]! * 3);
+    b.fromArray(positions, indices[base + 1]! * 3);
+    c.fromArray(positions, indices[base + 2]! * 3);
     const n = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a));
-    const area = n.length() / 2;
+    const area = (n.length() / 2) * step;
     if (area < 1e-9) continue;
     n.normalize();
-    // Normals within about 1° land in the same group.
-    const key = `${Math.round(n.x * 60)},${Math.round(n.y * 60)},${Math.round(n.z * 60)}`;
+    // Bucket normals within ~3° so curved bevels don't flood candidate generation.
+    const key = `${Math.round(n.x * 20)},${Math.round(n.y * 20)},${Math.round(n.z * 20)}`;
     const g = groups.get(key);
     if (g) {
       g.area += area;
@@ -266,9 +596,45 @@ export function bestBaseNormal(positions: Float32Array, indices: Uint32Array): V
       groups.set(key, { area, n: n.clone().multiplyScalar(area) });
     }
   }
-  let best: { area: number; n: Vector3 } | null = null;
-  for (const g of groups.values()) if (!best || g.area > best.area) best = g;
-  return best ? best.n.normalize() : null;
+
+  const candidates: Vector3[] = [
+    new Vector3(0, 0, -1),
+    new Vector3(0, 0, 1),
+    new Vector3(1, 0, 0),
+    new Vector3(-1, 0, 0),
+    new Vector3(0, 1, 0),
+    new Vector3(0, -1, 0),
+  ];
+
+  const topClusters = [...groups.values()].sort((x, y) => y.area - x.area).slice(0, 14);
+  for (const g of topClusters) {
+    const dir = g.n.clone().normalize();
+    if (!candidates.some((cand) => cand.dot(dir) > 0.995)) {
+      candidates.push(dir);
+    }
+  }
+
+  let bestDir = candidates[0]!;
+  let bestScore = Infinity;
+
+  for (const dir of candidates) {
+    const { stats, steepOverhangMm2 } = evaluateOrientation(positions, indices, dir, [1, 1, 1], overhangDeg);
+    const total = Math.max(stats.totalAreaMm2, 1e-4);
+    const overhangPct = stats.overhangAreaMm2 / total;
+    const steepPct = steepOverhangMm2 / total;
+    const contactPct = stats.bedContactMm2 / total;
+    const instabilityPenalty = stats.lowAdhesion ? 0.35 : 0;
+    const heightNorm = stats.heightMm / (Math.sqrt(total) + 1);
+
+    // Lower is better: strongly avoid overhangs/supports, reward real bed contact, keep center low.
+    const score = overhangPct * 5.0 + steepPct * 3.5 - contactPct * 2.2 + instabilityPenalty + heightNorm * 0.08;
+    if (score < bestScore) {
+      bestScore = score;
+      bestDir = dir;
+    }
+  }
+
+  return bestDir.clone().normalize();
 }
 
 /**
@@ -294,6 +660,85 @@ export function arrange<T extends { id: number; placement: Placement; footprint:
       });
       return { id: o.id, placement: { ...o.placement, ...spot } };
     });
+}
+
+/**
+ * Smart arrange allowing 0° or 90° Z-rotation per part (keeping print orientation
+ * and supports untouched) and centering the arranged group cleanly on the bed.
+ */
+export function arrangeSmart<T extends { id: number; placement: Placement; footprint: Footprint; footprint90?: Footprint }>(
+  objects: T[],
+  bed: [number, number],
+  gap = 5,
+): { id: number; placement: Placement; footprint: Footprint }[] {
+  if (objects.length === 0) return [];
+  const margin = 2;
+  const area = (o: T) => (o.footprint.maxX - o.footprint.minX) * (o.footprint.maxY - o.footprint.minY);
+  const sorted = [...objects].sort((a, b) => area(b) - area(a));
+  const taken: Box[] = [];
+  const placed: { id: number; placement: Placement; footprint: Footprint }[] = [];
+
+  for (const o of sorted) {
+    const fp0 = o.footprint;
+    const fp90 = o.footprint90 ?? fp0;
+    const spot0 = tryFindFreeSpot(fp0, taken, bed, gap);
+    const spot90 = fp90 !== fp0 ? tryFindFreeSpot(fp90, taken, bed, gap) : null;
+
+    let chosenSpot = spot0;
+    let chosenFp = fp0;
+    let deltaRz: 0 | 90 = 0;
+
+    if (!spot0 && spot90) {
+      chosenSpot = spot90;
+      chosenFp = fp90;
+      deltaRz = 90;
+    } else if (spot0 && spot90) {
+      // Pick whichever keeps the part closer to the bed center.
+      const cx = bed[0] / 2;
+      const cy = bed[1] / 2;
+      const d0 = Math.hypot(spot0.x - cx, spot0.y - cy);
+      const d90 = Math.hypot(spot90.x - cx, spot90.y - cy);
+      if (d90 + 1 < d0) {
+        chosenSpot = spot90;
+        chosenFp = fp90;
+        deltaRz = 90;
+      }
+    }
+
+    const spot = chosenSpot ?? { x: bed[0] / 2, y: bed[1] / 2 };
+    taken.push({
+      minX: spot.x + chosenFp.minX,
+      maxX: spot.x + chosenFp.maxX,
+      minY: spot.y + chosenFp.minY,
+      maxY: spot.y + chosenFp.maxY,
+    });
+    const [rx, ry, rz] = o.placement.rotation;
+    placed.push({
+      id: o.id,
+      footprint: chosenFp,
+      placement: { ...o.placement, x: spot.x, y: spot.y, rotation: [rx, ry, rz + deltaRz] },
+    });
+  }
+
+  // Center the full bounding group on the bed if it fits comfortably.
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of placed) {
+    if (p.placement.x + p.footprint.minX < minX) minX = p.placement.x + p.footprint.minX;
+    if (p.placement.x + p.footprint.maxX > maxX) maxX = p.placement.x + p.footprint.maxX;
+    if (p.placement.y + p.footprint.minY < minY) minY = p.placement.y + p.footprint.minY;
+    if (p.placement.y + p.footprint.maxY > maxY) maxY = p.placement.y + p.footprint.maxY;
+  }
+  const dx = bed[0] / 2 - (minX + maxX) / 2;
+  const dy = bed[1] / 2 - (minY + maxY) / 2;
+  if (minX + dx >= margin && maxX + dx <= bed[0] - margin && minY + dy >= margin && maxY + dy <= bed[1] - margin) {
+    for (const p of placed) {
+      p.placement = { ...p.placement, x: p.placement.x + dx, y: p.placement.y + dy };
+    }
+  }
+  return placed;
 }
 
 /** Model-to-bed matrix of a volume attached to a part: it sits at the part's center plus its offset. */

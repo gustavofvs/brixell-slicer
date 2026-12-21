@@ -161,7 +161,7 @@ export function PartMenu({
             <Crosshair />
             {t.partMenu.center}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => actions.autoOrient([object.id])}>
+          <DropdownMenuItem onSelect={() => toast.success(t.assistant.toasts.oriented(actions.autoOrient([object.id])))}>
             <Wand2 />
             {t.partMenu.orient}
           </DropdownMenuItem>

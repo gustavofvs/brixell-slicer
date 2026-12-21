@@ -678,19 +678,35 @@ export const ptBR = {
       clear: "Limpar mesa",
       openPrinter: "Brix da impressora",
       openHub: "Explorar modelos",
+      enableSupports: "Ativar suportes",
+      optimizeOrient: "Otimizar posição",
+      fillCopies: "Encher de cópias",
     },
     inputPlaceholder: "Peça algo ou pergunte ao Brix…",
     send: "Enviar",
-    quickPrompts: ["Verificar placa", "Evitar suportes?", "Custo e tempo", "Qualidade ideal"],
+    quickPrompts: ["Verificar placa", "Precisa de suporte?", "Custo e tempo", "Qualidade ideal"],
     toasts: {
       smartPrepDone: (n: number) => (n === 1 ? "Brix orientou e ajustou 1 peça na mesa." : `Brix orientou, ajustou e organizou ${n} peças.`),
       repaired: (name: string) => `Malha de ${name} reparada.`,
       fitDone: (name: string) => `${name} ajustada para caber na mesa.`,
+      supportsEnabled: "Suportes ativados para esta placa.",
+      oriented: (n: number) =>
+        n === 0
+          ? "A peça já está na melhor posição de impressão."
+          : n === 1
+            ? "Melhor posição aplicada para reduzir suportes."
+            : `Melhor posição aplicada em ${n} peças.`,
     },
     diagnostics: {
       outOfBounds: (n: number) => (n === 1 ? "1 peça fora dos limites da mesa" : `${n} peças fora dos limites da mesa`),
       openMesh: (n: number) => (n === 1 ? "1 malha com furos abertos" : `${n} malhas com furos abertos`),
       staleSlice: "A placa mudou desde o último fatiamento",
+      supportsReducible: (curPct: number, optPct: number) =>
+        `Precisa de suporte nesta posição (${curPct}% em balanço) — girar reduz para ~${optPct}%`,
+      supportsNeeded: (pct: number) => `Peça com ${pct}% em balanço: recomenda-se ativar suportes`,
+      supportsActiveOk: (pct: number) => `Balanços detectados (${pct}%), mas os suportes já estão ativados`,
+      lowAdhesion: "Base pequena na mesa — considere auto-orientar ou usar brim",
+      supportFree: "Ótima posição: sem necessidade de suporte",
       plateSummary: (parts: number, plates: number) => `${parts === 1 ? "1 peça" : `${parts} peças`}${plates > 1 ? ` · ${plates} placas` : ""}`,
     },
     addedToPlate: "Peça na mesa! Vamos preparar!",

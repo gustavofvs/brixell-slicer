@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Euler, Matrix4, Vector3 } from "three";
 import {
+  analyzeMeshPrintability,
   arrange,
   arrangeAcrossPlates,
   partsOnPlate,
@@ -11,6 +12,7 @@ import {
   footprint,
   layOnFace,
   orientMatrix,
+  packMaxCopies,
   packSpots,
   placementMatrix,
   scaleToFit,
@@ -195,5 +197,64 @@ describe("partsOnPlate", () => {
     const r = partsOnPlate([inside, off, poking, tall], [200, 200], 250);
     expect(r.inside).toEqual([inside]);
     expect(r.outside).toEqual([off, poking, tall]);
+  });
+});
+
+// Helper: builds an outward-facing box mesh (12 triangles) from min/max coordinates.
+function makeBoxMesh(minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number, vOffset = 0) {
+  const verts = [
+    minX, minY, minZ, maxX, minY, minZ, maxX, maxY, minZ, minX, maxY, minZ,
+    minX, minY, maxZ, maxX, minY, maxZ, maxX, maxY, maxZ, minX, maxY, maxZ,
+  ];
+  const tris = [
+    // bottom (-Z)
+    0, 2, 1, 0, 3, 2,
+    // top (+Z)
+    4, 5, 6, 4, 6, 7,
+    // front (-Y)
+    0, 1, 5, 0, 5, 4,
+    // right (+X)
+    1, 2, 6, 1, 6, 5,
+    // back (+Y)
+    2, 3, 7, 2, 7, 6,
+    // left (-X)
+    3, 0, 4, 3, 4, 7,
+  ].map((i) => i + vOffset);
+  return { verts, tris };
+}
+
+describe("overhang-aware auto orient and max copy packing", () => {
+  it("flips an overhanging T-cap flat onto the bed to eliminate supports", () => {
+    // Narrow stem at bottom + wide overhang cap at top (huge downward ceiling at z=20).
+    // Omit the stem's hidden top cap (shared seam with the wide cap) so it represents a true shell.
+    const stem = makeBoxMesh(-5, 5, -5, 5, 0, 20, 0);
+    const stemOuterTris = stem.tris.filter((_, idx) => Math.floor(idx / 3) !== 2 && Math.floor(idx / 3) !== 3);
+    const cap = makeBoxMesh(-25, 25, -25, 25, 20, 24, 8);
+    const positions = new Float32Array([...stem.verts, ...cap.verts]);
+    const indices = new Uint32Array([...stemOuterTris, ...cap.tris]);
+
+    const upright = analyzeMeshPrintability(positions, indices, place({ rotation: [0, 0, 0] }));
+    expect(upright.needsSupports).toBe(true);
+    expect(upright.overhangAreaMm2).toBeGreaterThan(2000);
+
+    const best = bestBaseNormal(positions, indices)!;
+    // Best direction is +Z pointing down (flipping upside down so the wide flat cap rests on the bed).
+    expect(best.z).toBeGreaterThan(0.95);
+    const flipped = analyzeMeshPrintability(positions, indices, place({ rotation: layOnFace([0, 0, 0], best) }));
+    expect(flipped.needsSupports).toBe(false);
+  });
+
+  it("repacks the original and uses 0°/90° Z-rotation to fit maximum copies", () => {
+    // 120×120 part on 250×250 bed: centered single part blocked all copies, repacking fits 4 total!
+    const fp120 = { minX: -60, maxX: 60, minY: -60, maxY: 60, lift: 0, height: 10 };
+    const packed4 = packMaxCopies(fp120, fp120, [], [250, 250], 4);
+    expect(packed4.copies).toHaveLength(3);
+    expect(packed4.original).toBeDefined();
+
+    // 115×55 part on 250×180 bed: mixing 0° and 90° Z-rotation fits strictly more copies than fixed 0°.
+    const fp0 = { minX: -57.5, maxX: 57.5, minY: -27.5, maxY: 27.5, lift: 0, height: 10 };
+    const fp90 = { minX: -27.5, maxX: 27.5, minY: -57.5, maxY: 57.5, lift: 0, height: 10 };
+    const mixed = packMaxCopies(fp0, fp90, [], [250, 180], 4);
+    expect(1 + mixed.copies.length).toBeGreaterThanOrEqual(6);
   });
 });
