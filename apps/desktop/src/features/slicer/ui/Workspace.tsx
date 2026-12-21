@@ -23,7 +23,6 @@ import { Assistant } from "./Assistant";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { PlateBar } from "./PlateBar";
 import { PreviewOverlay } from "./PreviewOverlay";
-import { ProjectTabBar } from "./ProjectTabBar";
 import { useShell } from "./ShellContext";
 import { FilamentSection } from "./sidebar/FilamentSection";
 import { ObjectsSection } from "./sidebar/ObjectsSection";
@@ -125,9 +124,7 @@ export function Workspace() {
   }, [requestView, state.view, state.selectedId]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <ProjectTabBar />
-      <div className="grid min-h-0 flex-1 grid-cols-[clamp(288px,24vw,360px)_minmax(0,1fr)]">
+    <div className="grid h-full min-h-0 grid-cols-[clamp(288px,24vw,360px)_minmax(0,1fr)]">
         <aside aria-label="Configurações da impressão" className="flex min-h-0 flex-col border-r border-border bg-sidebar">
         <ScrollArea className="h-full">
           <PrinterSection />
@@ -277,7 +274,6 @@ export function Workspace() {
           <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />
         </div>
       </main>
-      </div>
     </div>
   );
 }
