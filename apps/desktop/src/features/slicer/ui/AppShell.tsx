@@ -25,7 +25,6 @@ import { PrinterWorkbench } from "../../printer/PrinterWorkbench";
 import { AppSettingsDialog } from "./AppSettingsDialog";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
 import { ProfileEditor, type ProfileTarget } from "./ProfileEditor";
-import { ProjectTabBar } from "./ProjectTabBar";
 import { HomeScreen } from "./HomeScreen";
 import { Launcher } from "./Launcher";
 import { ShellContext, type SettingsSection, type Shell } from "./ShellContext";
@@ -171,7 +170,7 @@ export function AppShell() {
         actions.newProjectTab();
         return;
       }
-      if (mod && key === "w" && projectTabs.length > 1) {
+      if (mod && key === "w" && isWorkspace && projectTabs.length > 1) {
         e.preventDefault();
         void actions.closeProjectTab(activeProjectTabId);
         return;
@@ -229,7 +228,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.view, state.selection, state.objects.length, actions, dispatch, projectTabs.length, activeProjectTabId]);
+  }, [state.view, state.selection, state.objects.length, actions, dispatch, isWorkspace, projectTabs.length, activeProjectTabId]);
 
   return (
     <HubProvider>
@@ -237,16 +236,23 @@ export function AppShell() {
         <TooltipProvider>
           <div className="flex h-dvh flex-col overflow-hidden bg-background">
             <TopBar />
-            <ProjectTabBar />
             <div className="relative min-h-0 flex-1">
               {/* Keep the 3D workspace alive after its first visit so returning to Prepare/Preview is instant. */}
               {(workspaceAlive || isWorkspace) && (
-                <div
+                <motion.div
                   aria-hidden={!isWorkspace}
-                  className={`absolute inset-0 transition-opacity duration-200 ${isWorkspace ? "z-10 opacity-100" : "z-0 invisible pointer-events-none opacity-0"}`}
+                  initial={false}
+                  animate={{
+                    opacity: isWorkspace ? 1 : 0,
+                    scale: isWorkspace ? 1 : 0.976,
+                    y: isWorkspace ? 0 : 12,
+                  }}
+                  transition={{ duration: 0.34, ease: BRIXELL_EASE }}
+                  style={{ pointerEvents: isWorkspace ? "auto" : "none" }}
+                  className={`absolute inset-0 ${isWorkspace ? "z-10" : "z-0"}`}
                 >
                   <Workspace />
-                </div>
+                </motion.div>
               )}
 
               {/* No mode="wait": the next screen must mount even when the window is in the
