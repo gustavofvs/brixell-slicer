@@ -24,33 +24,65 @@ pub struct AppState {
     /// through moves does not read the file again.
     pub gcode_lines: Mutex<Option<(PathBuf, Arc<Vec<String>>)>>,
     /// Recent slices by what went in, so slicing the same plate again is instant.
-    pub slice_cache: Mutex<Vec<(u64, SliceOutput)>>,
+    pub slice_cache: Arc<Mutex<Vec<(u64, SliceOutput)>>>,
 }
 
 /// How many slices the cache keeps.
 const SLICE_CACHE: usize = 16;
 
-/// Feeds formatted text straight into a hasher, without building the string.
-struct HashWriter(std::collections::hash_map::DefaultHasher);
-
-impl std::fmt::Write for HashWriter {
-    fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        std::hash::Hasher::write(&mut self.0, s.as_bytes());
-        Ok(())
-    }
-}
-
-/// What a slice depends on: meshes, settings, engine and the passes after it.
-/// The work folder is left out, it changes every time.
+/// Fast binary hash of a slice job: hashes raw mesh coordinates and indices
+/// directly instead of `Debug`-formatting millions of floats into text.
 fn slice_key(job: &SliceJob, engine: &str, extra: &impl std::fmt::Debug) -> u64 {
     use std::fmt::Write;
+    use std::hash::{Hash, Hasher};
+
+    struct HashWriter(std::collections::hash_map::DefaultHasher);
+    impl std::fmt::Write for HashWriter {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0.write(s.as_bytes());
+            Ok(())
+        }
+    }
+
+    let hash_mesh = |h: &mut std::collections::hash_map::DefaultHasher,
+                     mesh: &brixell_mesh::Mesh| {
+        mesh.vertices.len().hash(h);
+        for v in &mesh.vertices {
+            v.x.to_bits().hash(h);
+            v.y.to_bits().hash(h);
+            v.z.to_bits().hash(h);
+        }
+        mesh.triangles.len().hash(h);
+        for t in &mesh.triangles {
+            t.hash(h);
+        }
+    };
+
     let mut w = HashWriter(Default::default());
+    engine.hash(&mut w.0);
+    job.objects.len().hash(&mut w.0);
+    for o in &job.objects {
+        o.name.hash(&mut w.0);
+        o.filament.hash(&mut w.0);
+        hash_mesh(&mut w.0, &o.mesh);
+        o.extras.volumes.len().hash(&mut w.0);
+        for v in &o.extras.volumes {
+            std::mem::discriminant(&v.kind).hash(&mut w.0);
+            hash_mesh(&mut w.0, &v.mesh);
+            let _ = write!(w, "{:?}", v.settings);
+        }
+        let _ = write!(
+            w,
+            "{:?}|{:?}|{:?}|{:?}",
+            o.extras.settings, o.extras.ranges, o.extras.layer_heights, o.extras.paint
+        );
+    }
     let _ = write!(
         w,
-        "{engine}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
-        job.objects, job.machine, job.process, job.filaments, job.plate, extra
+        "{:?}|{:?}|{:?}|{:?}|{:?}",
+        job.machine, job.process, job.filaments, job.plate, extra
     );
-    std::hash::Hasher::finish(&w.0)
+    w.0.finish()
 }
 
 impl AppState {
@@ -73,7 +105,7 @@ impl AppState {
             workspace: Arc::new(Mutex::new(workspace)),
             cancel: Mutex::new(None),
             gcode_lines: Mutex::new(None),
-            slice_cache: Mutex::new(Vec::new()),
+            slice_cache: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -489,52 +521,68 @@ pub async fn slice(
     args: SliceArgs,
 ) -> Result<SliceResult, AppError> {
     let engine = pick_engine(args.slicer_path.as_deref())?;
-    let mut job = lock(&state.workspace).build_job(&args.request, work_dir(&app)?)?;
-    // The scripts run here, after the slice, so an engine never runs them a second time.
-    let scripts = crate::workspace::take_post_process(&mut job);
+    let engine_id = engine.info().id;
+    let work = work_dir(&app)?;
+    let ws = Arc::clone(&state.workspace);
+    let cache = Arc::clone(&state.slice_cache);
+    let request = args.request.clone();
     let bands = args
         .request
         .calibration
         .as_ref()
         .map(|c| c.bands.clone())
         .unwrap_or_default();
-    let (flavor, base_retraction) = crate::workspace::calibration_inputs(&job);
-    let key = slice_key(&job, &engine.info().id, &(&bands, &scripts));
-    let hit = lock(&state.slice_cache)
-        .iter()
-        .find(|(k, out)| *k == key && out.gcode_path.exists())
-        .map(|(_, out)| out.clone());
-    if let Some(out) = hit {
-        // Same plate, same settings: the G-code from before is the answer.
-        let _ = std::fs::remove_dir(&job.work_dir);
-        return lock(&state.workspace).finish_slice(out, &args.request.cost);
-    }
 
     let cancel = CancelToken::default();
     *lock(&state.cancel) = Some(cancel.clone());
-    let fallback = if engine.info().id == ENGINE_ID
-        && std::env::var("BRIXELL_ENGINE").as_deref() != Ok(ENGINE_ID)
-    {
-        orca_engine(args.slicer_path.as_deref())
-    } else {
-        None
-    };
-    let run = tauri::async_runtime::spawn_blocking(move || match engine.slice(&job, &cancel) {
-        // Something the Brixell engine cannot print yet: let Orca do it.
-        Err(SliceError::Engine(_)) if fallback.is_some() && !cancel.is_cancelled() => {
-            fallback.expect("checked").slice(&job, &cancel)
+    let fallback =
+        if engine_id == ENGINE_ID && std::env::var("BRIXELL_ENGINE").as_deref() != Ok(ENGINE_ID) {
+            orca_engine(args.slicer_path.as_deref())
+        } else {
+            None
+        };
+
+    let bands_for_key = bands.clone();
+    let cancel_run = cancel.clone();
+    let prep_and_run = tauri::async_runtime::spawn_blocking(move || {
+        let mut job = lock(&ws).build_job(&request, work)?;
+        let scripts = crate::workspace::take_post_process(&mut job);
+        let (flavor, base_retraction) = crate::workspace::calibration_inputs(&job);
+        let key = slice_key(&job, &engine_id, &(&bands_for_key, &scripts));
+        let hit = lock(&cache)
+            .iter()
+            .find(|(k, out)| *k == key && out.gcode_path.exists())
+            .map(|(_, out)| out.clone());
+        if let Some(out) = hit {
+            let _ = std::fs::remove_dir(&job.work_dir);
+            return Ok::<_, AppError>((out, key, flavor, base_retraction, scripts, true));
         }
-        other => other,
+
+        let res = match engine.slice(&job, &cancel_run) {
+            // Something the Brixell engine cannot print yet: let Orca do it.
+            Err(SliceError::Engine(_)) if fallback.is_some() && !cancel_run.is_cancelled() => {
+                fallback.expect("checked").slice(&job, &cancel_run)
+            }
+            other => other,
+        };
+        let output = match res {
+            Ok(out) => out,
+            Err(SliceError::Cancelled) => return Err(AppError::new("cancelled", "cancelled")),
+            Err(e) => return Err(AppError::new("sliceFailed", e)),
+        };
+        Ok((output, key, flavor, base_retraction, scripts, false))
     })
     .await;
     *lock(&state.cancel) = None;
 
-    let output = match run {
-        Ok(Ok(out)) => out,
-        Ok(Err(SliceError::Cancelled)) => return Err(AppError::new("cancelled", "cancelled")),
-        Ok(Err(e)) => return Err(AppError::new("sliceFailed", e)),
+    let (output, key, flavor, base_retraction, scripts, from_cache) = match prep_and_run {
+        Ok(Ok(val)) => val,
+        Ok(Err(e)) => return Err(e),
         Err(e) => return Err(AppError::new("sliceFailed", e)),
     };
+    if from_cache {
+        return lock(&state.workspace).finish_slice(output, &args.request.cost);
+    }
     if !bands.is_empty() {
         // The calibration's changes along the height go into the finished G-code.
         let path = output.gcode_path.clone();

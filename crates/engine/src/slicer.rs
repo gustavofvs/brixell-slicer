@@ -119,48 +119,70 @@ fn edge_key(a: u32, b: u32) -> u64 {
 /// Gaps up to this size in a broken mesh are closed (µm).
 const MAX_GAP: i64 = 1000;
 
-/// Slices `mesh` at every layer. Returns one set of shapes per layer.
+/// Slices `mesh` at every layer using parallel Z-band bucketing so dense meshes
+/// avoid sorting and redundant per-chunk triangle scans.
 pub fn slice_mesh(mesh: &Mesh, layers: &[Layer], tolerance: i32) -> Vec<Shapes> {
     if layers.is_empty() || mesh.triangles.is_empty() {
         return vec![Vec::new(); layers.len()];
     }
-    // Triangles sorted by their lowest point, for a sweep from the bed up.
-    let mut order: Vec<(f32, f32, u32)> = mesh
+    let layer_zs: Vec<f32> = layers.iter().map(|l| l.slice_z as f32).collect();
+    let monotonic = layer_zs.windows(2).all(|w| w[0] <= w[1]);
+
+    if !monotonic {
+        // Fallback for non-monotonic layer lists.
+        return layers
+            .par_iter()
+            .map(|l| {
+                let p = l.slice_z as f32;
+                let tris = mesh.triangles.iter().enumerate().filter_map(|(i, t)| {
+                    let z = t.map(|v| mesh.vertices[v as usize].z);
+                    let lo = z[0].min(z[1]).min(z[2]);
+                    let hi = z[0].max(z[1]).max(z[2]);
+                    (lo < p && hi >= p).then_some(i as u32)
+                });
+                slice_plane(mesh, tris, p, tolerance)
+            })
+            .collect();
+    }
+
+    // 1. Compute each crossing triangle's exact [start, end) layer range in parallel.
+    let ranges: Vec<(u32, u32)> = mesh
         .triangles
-        .iter()
-        .enumerate()
-        .map(|(i, t)| {
+        .par_iter()
+        .map(|t| {
             let z = t.map(|v| mesh.vertices[v as usize].z);
-            (z[0].min(z[1]).min(z[2]), z[0].max(z[1]).max(z[2]), i as u32)
+            let lo = z[0].min(z[1]).min(z[2]);
+            let hi = z[0].max(z[1]).max(z[2]);
+            let start = layer_zs.partition_point(|&pz| pz <= lo) as u32;
+            let end = layer_zs.partition_point(|&pz| pz <= hi) as u32;
+            (start, end)
         })
         .collect();
-    order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
 
-    // Layers are split into chunks; each chunk sweeps its own triangles.
-    let threads = rayon::current_num_threads().max(1);
-    let chunk = layers.len().div_ceil(threads * 4).max(1);
-    let indices: Vec<usize> = (0..layers.len()).collect();
-    indices
-        .par_chunks(chunk)
-        .flat_map_iter(|ids| {
-            let mut out = Vec::with_capacity(ids.len());
-            let mut active: Vec<u32> = Vec::new();
-            let mut next = 0usize;
-            for &li in ids {
-                let p = layers[li].slice_z as f32;
-                // Add triangles that start below the plane…
-                while next < order.len() && order[next].0 < p {
-                    if order[next].1 >= p {
-                        active.push(next as u32);
-                    }
-                    next += 1;
-                }
-                // …and drop the ones that ended below it.
-                active.retain(|&k| order[k as usize].1 >= p);
-                let tris = active.iter().map(|&k| order[k as usize].2);
-                out.push(slice_plane(mesh, tris, p, tolerance));
+    // 2. Two-pass bucket fill: exact allocation, zero reallocations, O(total crossings).
+    let mut counts = vec![0usize; layers.len()];
+    for &(start, end) in &ranges {
+        for c in &mut counts[start as usize..end as usize] {
+            *c += 1;
+        }
+    }
+    let mut buckets: Vec<Vec<u32>> = counts.into_iter().map(Vec::with_capacity).collect();
+    for (ti, &(start, end)) in ranges.iter().enumerate() {
+        for b in &mut buckets[start as usize..end as usize] {
+            b.push(ti as u32);
+        }
+    }
+
+    // 3. Slice every layer independently across all CPU cores.
+    buckets
+        .par_iter()
+        .zip(layer_zs.par_iter())
+        .map(|(tris, &z)| {
+            if tris.is_empty() {
+                Vec::new()
+            } else {
+                slice_plane(mesh, tris.iter().copied(), z, tolerance)
             }
-            out
         })
         .collect()
 }

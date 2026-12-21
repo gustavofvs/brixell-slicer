@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Loader2, Paintbrush, Copy, Ruler, Scissors, Sparkles, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "lucide-react";
+import { ArrowDownToLine, Loader2, Paintbrush, Copy, Ruler, Scissors, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "lucide-react";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -48,7 +48,14 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
     setOptimizing(true);
     try {
       const report = await actions.preparePerfect();
-      if (report) toast.success(formatPreparePerfectSummary(report));
+      if (report) {
+        toast.success(formatPreparePerfectSummary(report), {
+          action: {
+            label: t.toolbar.undo,
+            onClick: actions.undo,
+          },
+        });
+      }
     } finally {
       setOptimizing(false);
     }
@@ -97,10 +104,10 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
           aria-label={t.toolbar.preparePerfect}
           disabled={!has || optimizing}
           onClick={() => void runPreparePerfect()}
-          className="flex h-9 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-2.5 text-xs font-medium text-primary outline-none transition-[color,background-color,border-color,transform] duration-150 ease-out-soft hover:border-primary/40 hover:bg-primary/16 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
+          className="flex h-9 items-center gap-1.5 rounded-xl border border-border-strong/80 bg-transparent px-3 text-xs font-medium whitespace-nowrap text-foreground outline-none transition-[color,border-color,transform] duration-150 ease-out-soft hover:border-foreground/45 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
         >
-          {optimizing ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-          <span className="hidden xl:inline">{optimizing ? t.toolbar.preparingPerfect : t.toolbar.preparePerfect}</span>
+          {optimizing && <Loader2 className="size-3.5 animate-spin" />}
+          <span>{optimizing ? t.toolbar.preparingPerfect : t.toolbar.preparePerfect}</span>
         </ToolbarPrimitive.Button>
       </Hint>
       <Divider />

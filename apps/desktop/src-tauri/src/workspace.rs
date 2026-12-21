@@ -14,8 +14,8 @@ use brixell_core::settings::{self, Overrides, SettingDef, SettingValue, Strength
 use brixell_core::user_profiles::{self, ProfileField};
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
-    BoolOp, CutError, CutOptions, Mesh, MeshReport, Primitive, PrintabilityReport, RepairReport,
-    TextOptions, Transform, WriteItem, analyze_printability, repair_mesh,
+    BoolOp, CutError, CutOptions, Mesh, MeshReport, Primitive, PrintabilityReport, TextOptions,
+    Transform, WriteItem, analyze_printability, repair_mesh,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -796,6 +796,7 @@ impl Workspace {
     }
 
     /// Loads a model file. A 3MF may hold several objects.
+    #[cfg(test)]
     pub fn open(&mut self, path: &Path) -> Result<Vec<ModelInfo>, AppError> {
         let loaded = Self::read_file_models(path)?;
         Ok(self.insert_loaded_models(loaded))
@@ -1134,14 +1135,6 @@ impl Workspace {
         model.mesh = repaired;
         model.report = mesh_report;
         Ok(model.info(id))
-    }
-
-    pub fn repair_model(&mut self, id: u32) -> Result<(ModelInfo, RepairReport), AppError> {
-        let mesh = self.clone_mesh(id)?;
-        let (repaired, report) = repair_mesh(&mesh);
-        let mesh_report = repaired.report();
-        let info = self.apply_repaired_mesh(id, repaired, mesh_report)?;
-        Ok((info, report))
     }
 
     /// Fewer triangles for a part (Orca's "Simplify model"): `share` of
@@ -1668,7 +1661,17 @@ fn check_fits(name: &str, mesh: &Mesh, machine: &MachineInfo) -> Result<(), AppE
 /// each), features (u8 each), tools (u8 each), zero-padded to 4 bytes, then
 /// G-code lines (u32 each) and seconds (f32 each).
 pub fn pack_toolpaths(layers: &[LayerPaths]) -> Vec<u8> {
-    let mut out = Vec::new();
+    let total_bytes: usize = 4 + layers
+        .iter()
+        .map(|l| {
+            let n = l.features.len();
+            let head = 12 + n * 16 + n * 2;
+            let aligned1 = (head + 3) & !3;
+            let tail = n * 4 + n * 4 + n * 12;
+            (aligned1 + tail + 3) & !3
+        })
+        .sum::<usize>();
+    let mut out = Vec::with_capacity(total_bytes);
     out.extend_from_slice(&(layers.len() as u32).to_le_bytes());
     for l in layers {
         out.extend_from_slice(&l.z.to_le_bytes());

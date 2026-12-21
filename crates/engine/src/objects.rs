@@ -26,58 +26,70 @@ pub struct Cut {
     pub colors: Vec<Option<ColorLayers>>,
 }
 
-/// Slices the objects with their parts, negative parts and support volumes.
+/// Slices the objects in parallel with their parts, negative parts and support volumes.
 pub fn cut(job: &SliceJob, layers: &[Layer], tolerance: i32) -> Cut {
     let n = layers.len();
-    let mut block: Vec<Shapes> = vec![Vec::new(); n];
-    let mut enforce: Vec<Shapes> = vec![Vec::new(); n];
-    let mut per_object = Vec::with_capacity(job.objects.len());
-    let mut seams = Vec::with_capacity(job.objects.len());
-    let mut colors = Vec::with_capacity(job.objects.len());
-    for object in &job.objects {
-        let mut shape = slicer::slice_mesh(&object.mesh, layers, tolerance);
-        for v in &object.extras.volumes {
-            let cut = slicer::slice_mesh(&v.mesh, layers, tolerance);
-            let target = match v.kind {
-                VolumeKind::Part => {
-                    merge(&mut shape, &cut, Op::Union);
-                    continue;
-                }
-                VolumeKind::Negative => {
-                    merge(&mut shape, &cut, Op::Difference);
-                    continue;
-                }
-                VolumeKind::Modifier => continue,
-                VolumeKind::SupportBlocker => &mut block,
-                VolumeKind::SupportEnforcer => &mut enforce,
-            };
-            merge(target, &cut, Op::Union);
-        }
-        let paint = &object.extras.paint;
-        // Painted support: the faces seen from above, a little wider.
-        for (tris, target) in [
-            (&paint.support_enforce, &mut enforce),
-            (&paint.support_block, &mut block),
-        ] {
-            if !tris.is_empty() {
-                merge(
-                    target,
-                    &paint::support_mask(&object.mesh, tris, layers, 0.5),
-                    Op::Union,
-                );
+    let per_item: Vec<_> = job
+        .objects
+        .par_iter()
+        .map(|object| {
+            let mut obj_block: Vec<Shapes> = vec![Vec::new(); n];
+            let mut obj_enforce: Vec<Shapes> = vec![Vec::new(); n];
+            let mut shape = slicer::slice_mesh(&object.mesh, layers, tolerance);
+            for v in &object.extras.volumes {
+                let cut = slicer::slice_mesh(&v.mesh, layers, tolerance);
+                let target = match v.kind {
+                    VolumeKind::Part => {
+                        merge(&mut shape, &cut, Op::Union);
+                        continue;
+                    }
+                    VolumeKind::Negative => {
+                        merge(&mut shape, &cut, Op::Difference);
+                        continue;
+                    }
+                    VolumeKind::Modifier => continue,
+                    VolumeKind::SupportBlocker => &mut obj_block,
+                    VolumeKind::SupportEnforcer => &mut obj_enforce,
+                };
+                merge(target, &cut, Op::Union);
             }
-        }
-        seams.push(
-            if paint.seam_enforce.is_empty() && paint.seam_block.is_empty() {
+            let paint = &object.extras.paint;
+            // Painted support: the faces seen from above, a little wider.
+            for (tris, target) in [
+                (&paint.support_enforce, &mut obj_enforce),
+                (&paint.support_block, &mut obj_block),
+            ] {
+                if !tris.is_empty() {
+                    merge(
+                        target,
+                        &paint::support_mask(&object.mesh, tris, layers, 0.5),
+                        Op::Union,
+                    );
+                }
+            }
+            let seam = if paint.seam_enforce.is_empty() && paint.seam_block.is_empty() {
                 Vec::new()
             } else {
                 paint::seam_hints(&object.mesh, paint, layers)
-            },
-        );
-        colors.push((!paint.colors.is_empty()).then(|| {
-            paint::split_colors(&object.mesh, &paint.colors, object.filament, layers, &shape)
-        }));
+            };
+            let color = (!paint.colors.is_empty()).then(|| {
+                paint::split_colors(&object.mesh, &paint.colors, object.filament, layers, &shape)
+            });
+            (shape, obj_block, obj_enforce, seam, color)
+        })
+        .collect();
+
+    let mut block: Vec<Shapes> = vec![Vec::new(); n];
+    let mut enforce: Vec<Shapes> = vec![Vec::new(); n];
+    let mut per_object = Vec::with_capacity(per_item.len());
+    let mut seams = Vec::with_capacity(per_item.len());
+    let mut colors = Vec::with_capacity(per_item.len());
+    for (shape, obj_block, obj_enforce, seam, color) in per_item {
+        merge(&mut block, &obj_block, Op::Union);
+        merge(&mut enforce, &obj_enforce, Op::Union);
         per_object.push(shape);
+        seams.push(seam);
+        colors.push(color);
     }
     Cut {
         per_object,

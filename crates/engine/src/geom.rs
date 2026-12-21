@@ -151,8 +151,16 @@ pub fn union_all(a: &[Shape]) -> Shapes {
     Overlay::from_subj(&a.to_vec()).overlay(OverlayRule::Subject, FillRule::NonZero)
 }
 
+/// Returns true when the axis-aligned bounding boxes of `a` and `b` cannot overlap.
+pub fn boxes_disjoint(a: &[Shape], b: &[Shape]) -> bool {
+    let (Some((alo, ahi)), Some((blo, bhi))) = (bounds(a), bounds(b)) else {
+        return true;
+    };
+    ahi.x < blo.x || bhi.x < alo.x || ahi.y < blo.y || bhi.y < alo.y
+}
+
 pub fn intersect(a: &[Shape], b: &[Shape]) -> Shapes {
-    if a.is_empty() || b.is_empty() {
+    if a.is_empty() || b.is_empty() || boxes_disjoint(a, b) {
         return Vec::new();
     }
     overlay(a, b, OverlayRule::Intersect)
@@ -162,7 +170,7 @@ pub fn difference(a: &[Shape], b: &[Shape]) -> Shapes {
     if a.is_empty() {
         return Vec::new();
     }
-    if b.is_empty() {
+    if b.is_empty() || boxes_disjoint(a, b) {
         return a.to_vec();
     }
     overlay(a, b, OverlayRule::Difference)

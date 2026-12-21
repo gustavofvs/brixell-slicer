@@ -7,6 +7,7 @@ import {
   footprint,
   layOnFace,
   orientMatrix,
+  rotateFootprint90,
   scaleToFit,
   type Footprint,
   type Placement,
@@ -27,6 +28,7 @@ export interface PreparePerfectReport {
   overflowCount: number;
   supports: "tree" | "off";
   brim: "brim" | "auto";
+  durationMs?: number;
 }
 
 export interface PreparePerfectPlan {
@@ -86,8 +88,8 @@ export function planPerfectPlate(
       }
     }
 
-    const [rx, ry, rz] = nextPlacement.rotation;
-    const footprint90 = footprint(mesh.positions, orientMatrix(obj.report, { ...nextPlacement, rotation: [rx, ry, rz + 90] }));
+    const flatZ = Math.abs(nextPlacement.rotation[0]) < 0.01 && Math.abs(nextPlacement.rotation[1]) < 0.01;
+    const footprint90 = flatZ ? rotateFootprint90(nextFootprint) : nextFootprint;
 
     return {
       id: obj.id,

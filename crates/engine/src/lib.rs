@@ -208,9 +208,14 @@ impl BrixellEngine {
             slices = slices
                 .into_par_iter()
                 .zip(shape.par_iter())
-                .map(|(a, b)| {
+                .map(|(mut a, b)| {
                     if a.is_empty() {
                         b.clone()
+                    } else if b.is_empty() {
+                        a
+                    } else if geom::boxes_disjoint(&a, b) {
+                        a.extend(b.iter().cloned());
+                        a
                     } else {
                         geom::union(&a, b)
                     }

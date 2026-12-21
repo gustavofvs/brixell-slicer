@@ -74,6 +74,18 @@ export function footprint(positions: Float32Array, orient: Matrix4): Footprint {
   return { minX, maxX, minY, maxY, lift: -minZ, height: maxZ - minZ };
 }
 
+/** Exact O(1) footprint rotated +90° around Z (no vertex scan required). */
+export function rotateFootprint90(fp: Footprint): Footprint {
+  return {
+    minX: -fp.maxY,
+    maxX: -fp.minY,
+    minY: fp.minX,
+    maxY: fp.maxX,
+    lift: fp.lift,
+    height: fp.height,
+  };
+}
+
 /** Full model-to-bed matrix, as sent to the slicer. */
 export function placementMatrix(orient: Matrix4, placement: Placement, fp: Footprint): Matrix4 {
   return new Matrix4().makeTranslation(placement.x, placement.y, fp.lift).multiply(orient);
@@ -489,10 +501,12 @@ function evaluateOrientation(
   const sz = scaleVec[2];
   const mirrorFlip = sx * sy * sz < 0 ? -1 : 1;
 
-  // Height along world up = -downLocal.
+  // Height along world up = -downLocal (strided on dense meshes for instant feedback).
+  const vertCount = Math.floor(positions.length / 3);
+  const vStep = vertCount > 6000 ? Math.ceil(vertCount / 6000) * 3 : 3;
   let minH = Infinity;
   let maxH = -Infinity;
-  for (let i = 0; i < positions.length; i += 3) {
+  for (let i = 0; i < positions.length; i += vStep) {
     const h = -(positions[i]! * sx * dx + positions[i + 1]! * sy * dy + positions[i + 2]! * sz * dz);
     if (h < minH) minH = h;
     if (h > maxH) maxH = h;
@@ -500,7 +514,7 @@ function evaluateOrientation(
   const heightMm = Math.max(0, maxH - minH);
   const bedTol = 0.6;
   const overhangThreshold = Math.sin(overhangDeg * DEG);
-  const step = triCount > 12000 ? Math.ceil(triCount / 12000) : 1;
+  const step = triCount > 4000 ? Math.ceil(triCount / 4000) : 1;
 
   let totalArea = 0;
   let bedContact = 0;
@@ -599,29 +613,42 @@ export function bestBaseNormal(positions: Float32Array, indices: Uint32Array, ov
   const triCount = Math.floor(indices.length / 3);
   if (triCount === 0 || positions.length < 9) return null;
 
-  const groups = new Map<string, { area: number; n: Vector3 }>();
-  const a = new Vector3();
-  const b = new Vector3();
-  const c = new Vector3();
-  const step = triCount > 12000 ? Math.ceil(triCount / 12000) : 1;
+  const groups = new Map<string, { area: number; nx: number; ny: number; nz: number }>();
+  const step = triCount > 4000 ? Math.ceil(triCount / 4000) : 1;
 
   for (let t = 0; t < triCount; t += step) {
     const base = t * 3;
-    a.fromArray(positions, indices[base]! * 3);
-    b.fromArray(positions, indices[base + 1]! * 3);
-    c.fromArray(positions, indices[base + 2]! * 3);
-    const n = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a));
-    const area = (n.length() / 2) * step;
-    if (area < 1e-9) continue;
-    n.normalize();
+    const i0 = indices[base]! * 3;
+    const i1 = indices[base + 1]! * 3;
+    const i2 = indices[base + 2]! * 3;
+    const ax = positions[i0]!;
+    const ay = positions[i0 + 1]!;
+    const az = positions[i0 + 2]!;
+    const abx = positions[i1]! - ax;
+    const aby = positions[i1 + 1]! - ay;
+    const abz = positions[i1 + 2]! - az;
+    const acx = positions[i2]! - ax;
+    const acy = positions[i2 + 1]! - ay;
+    const acz = positions[i2 + 2]! - az;
+    const cx = aby * acz - abz * acy;
+    const cy = abz * acx - abx * acz;
+    const cz = abx * acy - aby * acx;
+    const len = Math.hypot(cx, cy, cz);
+    const area = (len * 0.5) * step;
+    if (area < 1e-9 || len < 1e-12) continue;
+    const nx = cx / len;
+    const ny = cy / len;
+    const nz = cz / len;
     // Bucket normals within ~3° so curved bevels don't flood candidate generation.
-    const key = `${Math.round(n.x * 20)},${Math.round(n.y * 20)},${Math.round(n.z * 20)}`;
+    const key = `${Math.round(nx * 20)},${Math.round(ny * 20)},${Math.round(nz * 20)}`;
     const g = groups.get(key);
     if (g) {
       g.area += area;
-      g.n.addScaledVector(n, area);
+      g.nx += nx * area;
+      g.ny += ny * area;
+      g.nz += nz * area;
     } else {
-      groups.set(key, { area, n: n.clone().multiplyScalar(area) });
+      groups.set(key, { area, nx: nx * area, ny: ny * area, nz: nz * area });
     }
   }
 
@@ -634,9 +661,9 @@ export function bestBaseNormal(positions: Float32Array, indices: Uint32Array, ov
     new Vector3(0, -1, 0),
   ];
 
-  const topClusters = [...groups.values()].sort((x, y) => y.area - x.area).slice(0, 14);
+  const topClusters = [...groups.values()].sort((x, y) => y.area - x.area).slice(0, 6);
   for (const g of topClusters) {
-    const dir = g.n.clone().normalize();
+    const dir = new Vector3(g.nx, g.ny, g.nz).normalize();
     if (!candidates.some((cand) => cand.dot(dir) > 0.995)) {
       candidates.push(dir);
     }

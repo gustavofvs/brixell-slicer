@@ -16,6 +16,7 @@ import {
   packMaxCopies,
   packSpots,
   placementMatrix,
+  rotateFootprint90,
   scaleToFit,
   volumeMatrix,
   type Placement,
@@ -103,6 +104,20 @@ describe("placement geometry", () => {
     // Width limits: (260 - 10) / 20 = 12.5; height would allow 13.
     expect(fitScale(place(), fp, [260, 260], 260)).toBeCloseTo(12.5 * 0.999);
     expect(fitScale(place(), { ...fp, height: 40 }, [260, 260], 260)).toBeCloseTo(6.5 * 0.999);
+  });
+
+  it("rotates a footprint +90° around Z in O(1) matching full vertex scan", () => {
+    const asymmetric = new Float32Array([0, 0, 0, 24, 0, 0, 24, 10, 0, 0, 10, 0, 0, 0, 6, 24, 0, 6, 24, 10, 6, 0, 10, 6]);
+    const asymReport = { bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 24, y: 10, z: 6 } } } as MeshReport;
+    const fp0 = footprint(asymmetric, orientMatrix(asymReport, place({ rotation: [0, 0, 0] })));
+    const fp90Fast = rotateFootprint90(fp0);
+    const fp90Exact = footprint(asymmetric, orientMatrix(asymReport, place({ rotation: [0, 0, 90] })));
+    expect(fp90Fast.minX).toBeCloseTo(fp90Exact.minX, 3);
+    expect(fp90Fast.maxX).toBeCloseTo(fp90Exact.maxX, 3);
+    expect(fp90Fast.minY).toBeCloseTo(fp90Exact.minY, 3);
+    expect(fp90Fast.maxY).toBeCloseTo(fp90Exact.maxY, 3);
+    expect(fp90Fast.lift).toBeCloseTo(fp90Exact.lift, 3);
+    expect(fp90Fast.height).toBeCloseTo(fp90Exact.height, 3);
   });
 
   it("finds a free spot next to existing objects", () => {

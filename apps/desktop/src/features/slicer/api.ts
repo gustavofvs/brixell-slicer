@@ -107,37 +107,40 @@ export function decodeMesh(buffer: ArrayBuffer): MeshData {
 export function decodeToolpaths(buffer: ArrayBuffer): LayerPaths[] {
   const view = new DataView(buffer);
   const count = view.getUint32(0, true);
-  const layers: LayerPaths[] = [];
+  const layers: LayerPaths[] = new Array<LayerPaths>(count);
   let at = 4;
   for (let i = 0; i < count; i++) {
     const z = view.getFloat32(at, true);
     const n = view.getUint32(at + 4, true);
     const travelSeconds = view.getFloat32(at + 8, true);
     at += 12;
-    const segments = new Float32Array(buffer.slice(at, at + n * 16));
+    // Zero-copy typed-array views over the IPC buffer (every section is 4-byte aligned).
+    const segments = new Float32Array(buffer, at, n * 4);
     at += n * 16;
-    const features = new Uint8Array(buffer.slice(at, at + n));
+    const features = new Uint8Array(buffer, at, n);
     at += n;
-    const tools = new Uint8Array(buffer.slice(at, at + n));
+    const tools = new Uint8Array(buffer, at, n);
     at += n;
     at = Math.ceil(at / 4) * 4;
-    const lines = new Uint32Array(buffer.slice(at, at + n * 4));
+    const lines = new Uint32Array(buffer, at, n);
     at += n * 4;
-    const seconds = new Float32Array(buffer.slice(at, at + n * 4));
+    const seconds = new Float32Array(buffer, at, n);
     at += n * 4;
-    const scaled = (scale: number) => {
-      const raw = new Uint16Array(buffer.slice(at, at + n * 2));
+    const scaled = (invScale: number) => {
+      const raw = new Uint16Array(buffer, at, n);
       at += n * 2;
-      return Float32Array.from(raw, (v) => v / scale);
+      const out = new Float32Array(n);
+      for (let j = 0; j < n; j++) out[j] = raw[j]! * invScale;
+      return out;
     };
-    const speeds = scaled(10);
-    const widths = scaled(1000);
-    const heights = scaled(1000);
-    const fans = scaled(100);
-    const temps = scaled(10);
-    const flows = scaled(100);
+    const speeds = scaled(0.1);
+    const widths = scaled(0.001);
+    const heights = scaled(0.001);
+    const fans = scaled(0.01);
+    const temps = scaled(0.1);
+    const flows = scaled(0.01);
     at = Math.ceil(at / 4) * 4;
-    layers.push({ z, segments, features, tools, lines, seconds, travelSeconds, speeds, widths, heights, fans, temps, flows });
+    layers[i] = { z, segments, features, tools, lines, seconds, travelSeconds, speeds, widths, heights, fans, temps, flows };
   }
   return layers;
 }
