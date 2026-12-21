@@ -1,23 +1,54 @@
 import { t } from "@/i18n/pt-BR";
+import { DEFAULT_FLUSH, flushMatrix, type FlushSettings } from "./flush";
 import {
   analyzeMeshPrintability,
   arrangeSmart,
   bestBaseNormal,
   checkFit,
+  countGreedyToolSwaps,
+  downLocalOf,
+  estimatePaintedColorBands,
+  evaluateOrientationScore,
   footprint,
   layOnFace,
   orientMatrix,
   rotateFootprint90,
   scaleToFit,
   type Footprint,
+  type OrientationContext,
   type Placement,
 } from "./geometry";
-import type { PlateObject } from "./state";
+import type { ColorChange, PlateObject } from "./state";
 import type { MachineInfo, SettingValue } from "./types";
+
+const FILAMENT_AREA_MM2 = Math.PI * 0.875 * 0.875;
+const PLA_DENSITY_G_CM3 = 1.24;
+const KOBRA4_RETRACT_CREDIT_MM = 34;
+const DEFAULT_PURGE_G_PER_SWAP = 0.35;
+const PRIME_TOWER_G_PER_SWAP = 0.12;
+const SECONDS_PER_ACE_SWAP = 70;
+const SUPPORT_FILL_FACTOR = 0.18;
+const SUPPORT_GRAMS_PER_SEC = 0.012;
 
 export interface MeshBuffers {
   positions: Float32Array;
   indices: Uint32Array;
+}
+
+export interface PreparePerfectOptions {
+  slotColors?: readonly string[];
+  flush?: FlushSettings;
+  colorChanges?: readonly ColorChange[];
+}
+
+export interface PreparePerfectSavings {
+  timeSavedMinutes: number;
+  filamentSavedGrams: number;
+  overhangReductionPct: number;
+  adhesionGainPct: number;
+  aceSwapsBefore: number;
+  aceSwapsAfter: number;
+  aceSwapsSaved: number;
 }
 
 export interface PreparePerfectReport {
@@ -28,6 +59,7 @@ export interface PreparePerfectReport {
   overflowCount: number;
   supports: "tree" | "off";
   brim: "brim" | "auto";
+  savings: PreparePerfectSavings;
   durationMs?: number;
 }
 
@@ -37,25 +69,199 @@ export interface PreparePerfectPlan {
   report: Omit<PreparePerfectReport, "repaired">;
 }
 
+interface PlateMetrics {
+  overhangAreaMm2: number;
+  overhangVolumeMm3: number;
+  bedContactMm2: number;
+  anyNeedsSupports: boolean;
+  anyLowAdhesion: boolean;
+  aceSwaps: number;
+}
+
 function sameRotation(a: [number, number, number], b: [number, number, number]): boolean {
   return Math.abs(a[0] - b[0]) < 0.5 && Math.abs(a[1] - b[1]) < 0.5 && Math.abs(a[2] - b[2]) < 0.5;
 }
 
+function scaleTuple(p: Placement): [number, number, number] {
+  return [p.scale * (p.axes?.[0] ?? 1), p.scale * (p.axes?.[1] ?? 1), p.scale * (p.axes?.[2] ?? 1)];
+}
+
+function estimatePurgeGramsPerSwap(options: PreparePerfectOptions | undefined, maxSlot: number): number {
+  const colors = options?.slotColors;
+  if (!colors || colors.length < 2 || maxSlot < 2) return DEFAULT_PURGE_G_PER_SWAP;
+  const count = Math.min(colors.length, Math.max(2, maxSlot));
+  const flush = options?.flush ?? DEFAULT_FLUSH;
+  const matrix = flushMatrix(flush, [...colors.slice(0, count)]);
+  let sum = 0;
+  let pairs = 0;
+  for (let i = 0; i < count; i++) {
+    for (let j = 0; j < count; j++) {
+      if (i === j) continue;
+      sum += matrix[i]?.[j] ?? 0;
+      pairs += 1;
+    }
+  }
+  if (pairs === 0) return DEFAULT_PURGE_G_PER_SWAP;
+  const avgVolMm3 = (sum / pairs) * (flush.multiplier ?? 1);
+  const rawMm = avgVolMm3 / FILAMENT_AREA_MM2;
+  const netMm = Math.max(10, rawMm - KOBRA4_RETRACT_CREDIT_MM);
+  const netGrams = (netMm * FILAMENT_AREA_MM2 * PLA_DENSITY_G_CM3) / 1000;
+  return Math.max(0.05, netGrams + PRIME_TOWER_G_PER_SWAP);
+}
+
+function measurePlateMetrics(
+  objects: readonly PlateObject[],
+  placements: ReadonlyMap<number, { placement: Placement; footprint: Footprint }>,
+  meshLookup: (id: number) => MeshBuffers | undefined,
+  overhangDeg: number,
+  layerHeightMm: number,
+  isMulticolorPlate: boolean,
+  colorChanges: readonly ColorChange[],
+): PlateMetrics {
+  let overhangAreaMm2 = 0;
+  let overhangVolumeMm3 = 0;
+  let bedContactMm2 = 0;
+  let anyNeedsSupports = false;
+  let anyLowAdhesion = false;
+  let maxZ = 0;
+
+  const objectBands: { obj: PlateObject; bands: Uint32Array }[] = [];
+
+  for (const obj of objects) {
+    const placed = placements.get(obj.id);
+    if (!placed) continue;
+    if (placed.footprint.height > maxZ) maxZ = placed.footprint.height;
+
+    const mesh = meshLookup(obj.id);
+    if (!mesh || mesh.positions.length < 9 || mesh.indices.length < 3) continue;
+
+    const stats = analyzeMeshPrintability(mesh.positions, mesh.indices, placed.placement, overhangDeg);
+    overhangAreaMm2 += stats.overhangAreaMm2;
+    overhangVolumeMm3 += stats.overhangVolumeMm3;
+    bedContactMm2 += stats.bedContactMm2;
+    if (stats.needsSupports) anyNeedsSupports = true;
+    if (stats.lowAdhesion) anyLowAdhesion = true;
+
+    if (isMulticolorPlate) {
+      const band = estimatePaintedColorBands(
+        mesh.positions,
+        mesh.indices,
+        downLocalOf(placed.placement.rotation),
+        scaleTuple(placed.placement),
+        obj.filament,
+        obj.paint?.colors,
+        layerHeightMm,
+      );
+      objectBands.push({ obj, bands: band.layerMasks });
+    }
+  }
+
+  let aceSwaps = 0;
+  if (isMulticolorPlate && maxZ > 0) {
+    const rawLayers = Math.max(1, Math.ceil(maxZ / layerHeightMm));
+    const maxLayers = 2000;
+    const stepZ = rawLayers > maxLayers ? maxZ / maxLayers : layerHeightMm;
+    const layerCount = Math.min(rawLayers, maxLayers);
+    const plateMasks = new Uint32Array(layerCount);
+
+    for (const { bands } of objectBands) {
+      const len = Math.min(layerCount, bands.length);
+      for (let i = 0; i < len; i++) {
+        plateMasks[i] = plateMasks[i]! | bands[i]!;
+      }
+    }
+
+    if (colorChanges.length > 0) {
+      const sorted = [...colorChanges].sort((a, b) => a.z - b.z);
+      for (let i = 0; i < layerCount; i++) {
+        if (plateMasks[i] === 0) continue;
+        const z = (i + 1) * stepZ;
+        let forced: number | undefined;
+        for (let c = sorted.length - 1; c >= 0; c--) {
+          if (z + 0.005 >= sorted[c]!.z) {
+            forced = sorted[c]!.slot;
+            break;
+          }
+        }
+        if (forced !== undefined) {
+          plateMasks[i] = 1 << Math.max(0, Math.min(30, Math.round(forced) - 1));
+        }
+      }
+    }
+
+    aceSwaps = countGreedyToolSwaps(plateMasks).estimatedSwaps;
+  }
+
+  return {
+    overhangAreaMm2,
+    overhangVolumeMm3,
+    bedContactMm2,
+    anyNeedsSupports,
+    anyLowAdhesion,
+    aceSwaps,
+  };
+}
+
+function estimateOverhead(m: PlateMetrics, purgeGramsPerSwap: number): { grams: number; seconds: number } {
+  const supportGrams = m.anyNeedsSupports ? (m.overhangVolumeMm3 * SUPPORT_FILL_FACTOR * PLA_DENSITY_G_CM3) / 1000 : 0;
+  const purgeGrams = m.aceSwaps * purgeGramsPerSwap;
+  const supportSeconds = supportGrams / SUPPORT_GRAMS_PER_SEC;
+  const swapSeconds = m.aceSwaps * SECONDS_PER_ACE_SWAP;
+  return { grams: supportGrams + purgeGrams, seconds: supportSeconds + swapSeconds };
+}
+
 /**
  * Computes an atomic, collision-free print-preparation plan for the whole plate:
- * 1. Orients every part to its optimal printable face (minimizing overhangs & maximizing bed contact).
+ * 1. Orients every part with multi-criteria scoring (overhang volume, ACE color swaps, bed adhesion, stability).
  * 2. Scales down any oversized part that exceeds the printer volume.
  * 3. Packs all freshly oriented parts side-by-side (`arrangeSmart`), staging overflow outside the bed.
- * 4. Recommends optimal support & brim overrides from the final oriented geometry.
+ * 4. Recommends optimal support & brim overrides and estimates time/filament savings.
  */
 export function planPerfectPlate(
   objects: readonly PlateObject[],
   meshLookup: (id: number) => MeshBuffers | undefined,
   machine: Pick<MachineInfo, "bedSize" | "maxHeight">,
   currentValues: Record<string, SettingValue>,
+  options?: PreparePerfectOptions,
 ): PreparePerfectPlan {
   const rawAngle = Number(currentValues.support_threshold_angle ?? 45);
   const overhangDeg = Number.isFinite(rawAngle) && rawAngle >= 15 && rawAngle <= 75 ? rawAngle : 45;
+  const rawLayerH = Number(currentValues.layer_height ?? 0.2);
+  const layerHeightMm = Number.isFinite(rawLayerH) && rawLayerH >= 0.05 && rawLayerH <= 1.0 ? rawLayerH : 0.2;
+  const colorChanges = options?.colorChanges ?? [];
+
+  const usedSlots = new Set<number>();
+  let maxSlot = 1;
+  for (const obj of objects) {
+    usedSlots.add(obj.filament);
+    if (obj.filament > maxSlot) maxSlot = obj.filament;
+    if (obj.paint?.colors) {
+      for (const [, slot] of obj.paint.colors) {
+        usedSlots.add(slot);
+        if (slot > maxSlot) maxSlot = slot;
+      }
+    }
+  }
+  for (const cc of colorChanges) {
+    usedSlots.add(cc.slot);
+    if (cc.slot > maxSlot) maxSlot = cc.slot;
+  }
+  const isMulticolorPlate = usedSlots.size > 1;
+  const purgeGramsPerSwap = estimatePurgeGramsPerSwap(options, maxSlot);
+
+  const beforeMap = new Map<number, { placement: Placement; footprint: Footprint }>();
+  for (const obj of objects) {
+    beforeMap.set(obj.id, { placement: obj.placement, footprint: obj.footprint });
+  }
+  const beforeMetrics = measurePlateMetrics(
+    objects,
+    beforeMap,
+    meshLookup,
+    overhangDeg,
+    layerHeightMm,
+    isMulticolorPlate,
+    colorChanges,
+  );
 
   let oriented = 0;
   let scaledToFit = 0;
@@ -66,13 +272,26 @@ export function planPerfectPlate(
       return { id: obj.id, report: obj.report, placement: obj.placement, footprint: obj.footprint, footprint90: undefined as Footprint | undefined };
     }
 
+    const ctx: OrientationContext = {
+      scale: scaleTuple(obj.placement),
+      paintedColors: obj.paint?.colors,
+      baseFilament: obj.filament,
+      isMulticolorPlate,
+      layerHeightMm,
+      purgeGramsPerSwap,
+    };
+
     let nextPlacement: Placement = obj.placement;
-    const normal = bestBaseNormal(mesh.positions, mesh.indices, overhangDeg);
+    const normal = bestBaseNormal(mesh.positions, mesh.indices, overhangDeg, ctx);
     if (normal) {
       const candidateRot = layOnFace([0, 0, 0], normal);
       if (!sameRotation(candidateRot, obj.placement.rotation)) {
-        nextPlacement = { ...nextPlacement, rotation: candidateRot };
-        oriented += 1;
+        const curScore = evaluateOrientationScore(mesh.positions, mesh.indices, downLocalOf(obj.placement.rotation), overhangDeg, ctx);
+        const nextScore = evaluateOrientationScore(mesh.positions, mesh.indices, normal, overhangDeg, ctx);
+        if (nextScore + 1e-4 < curScore) {
+          nextPlacement = { ...nextPlacement, rotation: candidateRot };
+          oriented += 1;
+        }
       }
     }
 
@@ -104,26 +323,45 @@ export function planPerfectPlate(
   const packed = arrangeSmart(prepared, machine.bedSize, 5);
   const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
 
+  const afterMap = new Map<number, { placement: Placement; footprint: Footprint }>();
   let overflowCount = 0;
-  let anyNeedsSupports = false;
-  let anyLowAdhesion = false;
-
   for (const placed of places) {
+    afterMap.set(placed.id, { placement: placed.placement, footprint: placed.footprint });
     if (checkFit(placed.placement, placed.footprint, machine.bedSize, machine.maxHeight)) {
       overflowCount += 1;
     }
-    const mesh = meshLookup(placed.id);
-    if (!mesh || mesh.positions.length < 9 || mesh.indices.length < 3) continue;
-    const stats = analyzeMeshPrintability(mesh.positions, mesh.indices, placed.placement, overhangDeg);
-    if (stats.needsSupports) anyNeedsSupports = true;
-    if (stats.lowAdhesion) anyLowAdhesion = true;
   }
 
-  const overrides: Record<string, SettingValue> = anyNeedsSupports
+  const afterMetrics = measurePlateMetrics(
+    objects,
+    afterMap,
+    meshLookup,
+    overhangDeg,
+    layerHeightMm,
+    isMulticolorPlate,
+    colorChanges,
+  );
+
+  const beforeOverhead = estimateOverhead(beforeMetrics, purgeGramsPerSwap);
+  const afterOverhead = estimateOverhead(afterMetrics, purgeGramsPerSwap);
+
+  const overhangReductionPct =
+    beforeMetrics.overhangAreaMm2 > 1
+      ? Math.max(0, Math.round(((beforeMetrics.overhangAreaMm2 - afterMetrics.overhangAreaMm2) / beforeMetrics.overhangAreaMm2) * 100))
+      : 0;
+  const adhesionGainPct =
+    beforeMetrics.bedContactMm2 > 1
+      ? Math.max(0, Math.round(((afterMetrics.bedContactMm2 - beforeMetrics.bedContactMm2) / beforeMetrics.bedContactMm2) * 100))
+      : 0;
+  const aceSwapsSaved = Math.max(0, beforeMetrics.aceSwaps - afterMetrics.aceSwaps);
+  const filamentSavedGrams = Math.max(0, Math.round((beforeOverhead.grams - afterOverhead.grams) * 10) / 10);
+  const timeSavedMinutes = Math.max(0, Math.round((beforeOverhead.seconds - afterOverhead.seconds) / 60));
+
+  const overrides: Record<string, SettingValue> = afterMetrics.anyNeedsSupports
     ? { enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: true }
     : { enable_support: false };
 
-  if (anyLowAdhesion) {
+  if (afterMetrics.anyLowAdhesion) {
     overrides.brim_type = "outer_only";
     overrides.brim_width = 8;
   } else {
@@ -138,8 +376,17 @@ export function planPerfectPlate(
       oriented,
       scaledToFit,
       overflowCount,
-      supports: anyNeedsSupports ? "tree" : "off",
-      brim: anyLowAdhesion ? "brim" : "auto",
+      supports: afterMetrics.anyNeedsSupports ? "tree" : "off",
+      brim: afterMetrics.anyLowAdhesion ? "brim" : "auto",
+      savings: {
+        timeSavedMinutes,
+        filamentSavedGrams,
+        overhangReductionPct,
+        adhesionGainPct,
+        aceSwapsBefore: beforeMetrics.aceSwaps,
+        aceSwapsAfter: afterMetrics.aceSwaps,
+        aceSwapsSaved,
+      },
     },
   };
 }

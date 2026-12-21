@@ -122,10 +122,33 @@ export interface MeshPrintability {
   totalAreaMm2: number;
   bedContactMm2: number;
   overhangAreaMm2: number;
+  overhangVolumeMm3: number;
   overhangRatio: number;
+  stabilityRatio: number;
   needsSupports: boolean;
   lowAdhesion: boolean;
   heightMm: number;
+}
+
+export interface OrientationContext {
+  scale?: [number, number, number];
+  /** Painted triangles (triangleIndex, 1-based filament slot). */
+  paintedColors?: readonly [number, number][];
+  /** Base filament slot of the object (1-based). */
+  baseFilament?: number;
+  /** True when the plate uses more than one filament slot. */
+  isMulticolorPlate?: boolean;
+  /** Active layer height in mm (default 0.2). */
+  layerHeightMm?: number;
+  /** Estimated net purge grams per ACE tool change. */
+  purgeGramsPerSwap?: number;
+}
+
+export interface ColorBandEstimate {
+  layerCount: number;
+  layerMasks: Uint32Array;
+  multicolorLayers: number;
+  estimatedSwaps: number;
 }
 
 export interface PackedSpot {
@@ -470,9 +493,120 @@ export function packMaxCopies(
   return { original, copies: copies.slice(0, maxCopies) };
 }
 
+/** Counts tool changes across layer slot bitmasks using the same greedy rule as `colors.rs`. */
+export function countGreedyToolSwaps(layerMasks: Uint32Array): { multicolorLayers: number; estimatedSwaps: number } {
+  let loaded = -1;
+  let multicolorLayers = 0;
+  let estimatedSwaps = 0;
+
+  for (let i = 0; i < layerMasks.length; i++) {
+    const mask = layerMasks[i]!;
+    if (mask === 0) continue;
+
+    // Collect slots present in this layer.
+    const slots: number[] = [];
+    for (let s = 0; s < 31; s++) {
+      if ((mask & (1 << s)) !== 0) slots.push(s);
+    }
+    if (slots.length > 1) multicolorLayers += 1;
+
+    // Keep the currently loaded slot first if present on this layer.
+    if (loaded >= 0) {
+      const idx = slots.indexOf(loaded);
+      if (idx > 0) {
+        slots.splice(idx, 1);
+        slots.unshift(loaded);
+      }
+    }
+    for (const s of slots) {
+      if (loaded >= 0 && loaded !== s) {
+        estimatedSwaps += 1;
+      }
+      loaded = s;
+    }
+  }
+  return { multicolorLayers, estimatedSwaps };
+}
+
 /**
- * Evaluates overhang area, real bed contact, and stability of a mesh when the
- * model's local direction `downLocal` (unit vector) points straight down (-Z).
+ * Estimates per-layer filament slot occupancy and ACE swaps for a single part
+ * oriented with `downLocal` pointing straight down (-Z).
+ */
+export function estimatePaintedColorBands(
+  positions: Float32Array,
+  indices: Uint32Array,
+  downLocal: Vector3,
+  scaleVec: [number, number, number] = [1, 1, 1],
+  baseFilament = 1,
+  paintedColors: readonly [number, number][] = [],
+  layerHeightMm = 0.2,
+): ColorBandEstimate {
+  const triCount = Math.floor(indices.length / 3);
+  if (triCount === 0 || positions.length < 9) {
+    return { layerCount: 0, layerMasks: new Uint32Array(0), multicolorLayers: 0, estimatedSwaps: 0 };
+  }
+
+  const dx = downLocal.x;
+  const dy = downLocal.y;
+  const dz = downLocal.z;
+  const [sx, sy, sz] = scaleVec;
+  const vertCount = Math.floor(positions.length / 3);
+  const vStep = vertCount > 6000 ? Math.ceil(vertCount / 6000) * 3 : 3;
+
+  let minH = Infinity;
+  let maxH = -Infinity;
+  for (let i = 0; i < positions.length; i += vStep) {
+    const h = -(positions[i]! * sx * dx + positions[i + 1]! * sy * dy + positions[i + 2]! * sz * dz);
+    if (h < minH) minH = h;
+    if (h > maxH) maxH = h;
+  }
+  const heightMm = Math.max(0, maxH - minH);
+  const rawLayers = Math.max(1, Math.ceil(heightMm / Math.max(layerHeightMm, 0.05)));
+  const maxLayers = 2000;
+  const stepZ = rawLayers > maxLayers ? heightMm / maxLayers : Math.max(layerHeightMm, 0.05);
+  const layerCount = Math.min(rawLayers, maxLayers);
+  const layerMasks = new Uint32Array(layerCount);
+
+  const slotBit = (slot: number) => 1 << Math.max(0, Math.min(30, Math.round(slot) - 1));
+  const markTri = (t: number, bit: number) => {
+    const base = t * 3;
+    if (base + 2 >= indices.length) return;
+    const i0 = indices[base]! * 3;
+    const i1 = indices[base + 1]! * 3;
+    const i2 = indices[base + 2]! * 3;
+    const ha = -(positions[i0]! * sx * dx + positions[i0 + 1]! * sy * dy + positions[i0 + 2]! * sz * dz);
+    const hb = -(positions[i1]! * sx * dx + positions[i1 + 1]! * sy * dy + positions[i1 + 2]! * sz * dz);
+    const hc = -(positions[i2]! * sx * dx + positions[i2 + 1]! * sy * dy + positions[i2 + 2]! * sz * dz);
+    const lo = Math.max(0, Math.min(layerCount - 1, Math.floor((Math.min(ha, hb, hc) - minH) / stepZ)));
+    const hi = Math.max(lo, Math.min(layerCount - 1, Math.floor((Math.max(ha, hb, hc) - minH) / stepZ)));
+    for (let l = lo; l <= hi; l++) {
+      layerMasks[l] = layerMasks[l]! | bit;
+    }
+  };
+
+  // Paint map for exact per-triangle color lookup.
+  const paintedMap = paintedColors.length > 0 ? new Map<number, number>(paintedColors) : null;
+  const baseBit = slotBit(baseFilament);
+  const triStep = triCount > 4000 ? Math.ceil(triCount / 4000) : 1;
+
+  for (let t = 0; t < triCount; t += triStep) {
+    const slot = paintedMap?.get(t);
+    markTri(t, slot !== undefined ? slotBit(slot) : baseBit);
+  }
+  // Always include every painted triangle even on dense meshes where triStep > 1.
+  if (paintedMap) {
+    for (const [t, slot] of paintedMap) {
+      markTri(t, slotBit(slot));
+    }
+  }
+
+  const { multicolorLayers, estimatedSwaps } = countGreedyToolSwaps(layerMasks);
+  return { layerCount, layerMasks, multicolorLayers, estimatedSwaps };
+}
+
+/**
+ * Evaluates overhang area, overhang volume, real bed contact, and stability of a
+ * mesh when the model's local direction `downLocal` (unit vector) points straight down (-Z).
  */
 function evaluateOrientation(
   positions: Float32Array,
@@ -485,7 +619,9 @@ function evaluateOrientation(
     totalAreaMm2: 0,
     bedContactMm2: 0,
     overhangAreaMm2: 0,
+    overhangVolumeMm3: 0,
     overhangRatio: 0,
+    stabilityRatio: 0,
     needsSupports: false,
     lowAdhesion: false,
     heightMm: 0,
@@ -519,6 +655,7 @@ function evaluateOrientation(
   let totalArea = 0;
   let bedContact = 0;
   let overhangArea = 0;
+  let overhangVolume = 0;
   let steepOverhang = 0;
 
   for (let t = 0; t < triCount; t += step) {
@@ -565,11 +702,13 @@ function evaluateOrientation(
       bedContact += area;
     } else if (avgH > minH + bedTol) {
       overhangArea += area;
+      overhangVolume += area * Math.max(0, avgH - minH);
       if (downDot > 0.85) steepOverhang += area;
     }
   }
 
   const overhangRatio = totalArea > 0 ? overhangArea / totalArea : 0;
+  const stabilityRatio = heightMm / Math.sqrt(Math.max(bedContact, 1));
   const needsSupports = overhangArea > 18 || overhangRatio > 0.035;
   const lowAdhesion = heightMm > 12 && bedContact < Math.max(25, totalArea * 0.035);
 
@@ -578,13 +717,72 @@ function evaluateOrientation(
       totalAreaMm2: totalArea,
       bedContactMm2: bedContact,
       overhangAreaMm2: overhangArea,
+      overhangVolumeMm3: overhangVolume,
       overhangRatio,
+      stabilityRatio,
       needsSupports,
       lowAdhesion,
       heightMm,
     },
     steepOverhangMm2: steepOverhang,
   };
+}
+
+function scoreOrientationMetrics(
+  stats: MeshPrintability,
+  steepOverhangMm2: number,
+  paintedSwaps: number,
+  ctx?: OrientationContext,
+): number {
+  const total = Math.max(stats.totalAreaMm2, 1e-4);
+  const overhangPct = stats.overhangAreaMm2 / total;
+  const steepPct = steepOverhangMm2 / total;
+  const contactPct = stats.bedContactMm2 / total;
+  const instabilityPenalty = stats.lowAdhesion ? 0.35 : 0;
+  const stabilityPenalty = Math.max(0, stats.stabilityRatio - 2.0) * 0.04;
+  const heightNorm = stats.heightMm / (Math.sqrt(total) + 1);
+  const overhangVolTerm = (stats.overhangVolumeMm3 / Math.max(total * Math.max(stats.heightMm, 1), 1)) * 1.5;
+
+  const layerH = Math.max(ctx?.layerHeightMm ?? 0.2, 0.05);
+  const paintedTerm = paintedSwaps * 0.08;
+  const multicolorHeightTerm = ctx?.isMulticolorPlate ? (stats.heightMm / layerH) * 0.015 : 0;
+
+  return (
+    overhangPct * 5.0 +
+    steepPct * 3.5 +
+    overhangVolTerm -
+    contactPct * 2.2 +
+    instabilityPenalty +
+    stabilityPenalty +
+    heightNorm * 0.08 +
+    paintedTerm +
+    multicolorHeightTerm
+  );
+}
+
+/** Local direction currently pointing straight down (-Z) for a given placement rotation. */
+export function downLocalOf(rotation: Placement["rotation"]): Vector3 {
+  const [rx, ry, rz] = rotation;
+  const q = new Quaternion().setFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, "XYZ")).invert();
+  return new Vector3(0, 0, -1).applyQuaternion(q).normalize();
+}
+
+/** Multi-criteria orientation score (lower is better) for a given `downLocal` direction. */
+export function evaluateOrientationScore(
+  positions: Float32Array,
+  indices: Uint32Array,
+  downLocal: Vector3,
+  overhangDeg = 45,
+  ctx?: OrientationContext,
+): number {
+  const scaleVec: [number, number, number] = ctx?.scale ?? [1, 1, 1];
+  const { stats, steepOverhangMm2 } = evaluateOrientation(positions, indices, downLocal, scaleVec, overhangDeg);
+  const baseFilament = ctx?.baseFilament ?? 1;
+  const hasPaintedExtras = Boolean(ctx?.paintedColors?.some(([, s]) => s !== baseFilament));
+  const paintedSwaps = hasPaintedExtras
+    ? estimatePaintedColorBands(positions, indices, downLocal, scaleVec, baseFilament, ctx?.paintedColors, ctx?.layerHeightMm).estimatedSwaps
+    : 0;
+  return scoreOrientationMetrics(stats, steepOverhangMm2, paintedSwaps, ctx);
 }
 
 /** Analyzes real printability (overhangs, support need, bed adhesion) for a placed mesh. */
@@ -594,9 +792,7 @@ export function analyzeMeshPrintability(
   placement: Placement,
   overhangDeg = 45,
 ): MeshPrintability {
-  const [rx, ry, rz] = placement.rotation;
-  const q = new Quaternion().setFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, "XYZ")).invert();
-  const downLocal = new Vector3(0, 0, -1).applyQuaternion(q).normalize();
+  const downLocal = downLocalOf(placement.rotation);
   const sx = placement.scale * (placement.axes?.[0] ?? 1);
   const sy = placement.scale * (placement.axes?.[1] ?? 1);
   const sz = placement.scale * (placement.axes?.[2] ?? 1);
@@ -605,11 +801,16 @@ export function analyzeMeshPrintability(
 
 /**
  * Picks the part's optimal direction to face the bed: evaluates the 6 canonical
- * axes plus the largest flat-normal clusters, minimizing overhang/support area
- * while rewarding strong real bed contact and low instability.
+ * axes plus the largest flat-normal clusters, minimizing overhang/support volume
+ * and ACE color changes while rewarding strong bed contact and stability.
  * Returns null for an empty mesh.
  */
-export function bestBaseNormal(positions: Float32Array, indices: Uint32Array, overhangDeg = 45): Vector3 | null {
+export function bestBaseNormal(
+  positions: Float32Array,
+  indices: Uint32Array,
+  overhangDeg = 45,
+  ctx?: OrientationContext,
+): Vector3 | null {
   const triCount = Math.floor(indices.length / 3);
   if (triCount === 0 || positions.length < 9) return null;
 
@@ -669,20 +870,18 @@ export function bestBaseNormal(positions: Float32Array, indices: Uint32Array, ov
     }
   }
 
+  const scaleVec: [number, number, number] = ctx?.scale ?? [1, 1, 1];
+  const baseFilament = ctx?.baseFilament ?? 1;
+  const hasPaintedExtras = Boolean(ctx?.paintedColors?.some(([, s]) => s !== baseFilament));
   let bestDir = candidates[0]!;
   let bestScore = Infinity;
 
   for (const dir of candidates) {
-    const { stats, steepOverhangMm2 } = evaluateOrientation(positions, indices, dir, [1, 1, 1], overhangDeg);
-    const total = Math.max(stats.totalAreaMm2, 1e-4);
-    const overhangPct = stats.overhangAreaMm2 / total;
-    const steepPct = steepOverhangMm2 / total;
-    const contactPct = stats.bedContactMm2 / total;
-    const instabilityPenalty = stats.lowAdhesion ? 0.35 : 0;
-    const heightNorm = stats.heightMm / (Math.sqrt(total) + 1);
-
-    // Lower is better: strongly avoid overhangs/supports, reward real bed contact, keep center low.
-    const score = overhangPct * 5.0 + steepPct * 3.5 - contactPct * 2.2 + instabilityPenalty + heightNorm * 0.08;
+    const { stats, steepOverhangMm2 } = evaluateOrientation(positions, indices, dir, scaleVec, overhangDeg);
+    const paintedSwaps = hasPaintedExtras
+      ? estimatePaintedColorBands(positions, indices, dir, scaleVec, baseFilament, ctx?.paintedColors, ctx?.layerHeightMm).estimatedSwaps
+      : 0;
+    const score = scoreOrientationMetrics(stats, steepOverhangMm2, paintedSwaps, ctx);
     if (score < bestScore) {
       bestScore = score;
       bestDir = dir;
