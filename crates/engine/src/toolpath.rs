@@ -486,20 +486,28 @@ fn island_paths(
             } else {
                 None
             };
-            if let Some((s_pts, s_z, s_flow)) = scarf_data {
-                out.push(Path {
-                    role,
-                    width,
-                    points: s_pts,
-                    overhang: 0,
-                    widths: Vec::new(),
-                    travel_inside: false,
-                    tool: None,
-                    object: 0,
-                    region: Default::default(),
-                    scarf_z: s_z,
-                    scarf_flow: s_flow,
-                });
+            // Slow and fan-cooled over air like any other wall; a ramp there
+            // has nothing to press against, so the loop keeps a plain seam.
+            if let Some(runs) = scarf_data.and_then(|s| split_scarf(s, below)) {
+                for (k, (degree, (points, scarf_z, scarf_flow))) in runs.into_iter().enumerate() {
+                    out.push(Path {
+                        role: if degree >= 2 {
+                            Role::OverhangWall
+                        } else {
+                            role
+                        },
+                        width,
+                        points,
+                        overhang: degree,
+                        widths: Vec::new(),
+                        travel_inside: k > 0,
+                        tool: None,
+                        object: 0,
+                        region: Default::default(),
+                        scarf_z,
+                        scarf_flow,
+                    });
+                }
                 continue;
             }
             let runs = match below {
@@ -1033,13 +1041,59 @@ fn seam_vertex(cfg: &Config, c: &Contour, target: Point, layer: usize) -> usize 
     }
 }
 
+/// A wall loop with its seam ramp: points, height offsets and flow shares.
+type Scarf = (Vec<Point>, Vec<f64>, Vec<f64>);
+
+/// Splits a ramped loop by how much it hangs over the layer below, as
+/// [`overhang::split`] does for plain walls. `None` when a ramp itself hangs.
+fn split_scarf(scarf: Scarf, below: Option<&Below<'_>>) -> Option<Vec<(u8, Scarf)>> {
+    let Some(below) = below else {
+        return Some(vec![(0, scarf)]);
+    };
+    let (points, z, flow) = &scarf;
+    // The ramps are the stretches printed with less than the full flow.
+    let ramp_up = flow.iter().skip(1).take_while(|&&f| f < 1.0).count();
+    let ramp_down = flow.iter().rev().take_while(|&&f| f < 1.0).count();
+    let end = points.len() - 1;
+    let runs_of = |a: usize, b: usize| {
+        overhang::split(&points[a..=b], &below.support, to_units(1.0))
+            .into_iter()
+            .map(|(degree, points)| {
+                let n = points.len();
+                (degree, (points, vec![0.0; n], vec![1.0; n]))
+            })
+    };
+    let part = |a: usize, b: usize| {
+        (
+            points[a..=b].to_vec(),
+            z[a..=b].to_vec(),
+            flow[a..=b].to_vec(),
+        )
+    };
+    let whole_loop = ramp_up >= end;
+    let ramps = if whole_loop {
+        vec![(0, end)]
+    } else {
+        vec![(0, ramp_up), (end - ramp_down, end)]
+    };
+    if ramps
+        .iter()
+        .any(|&(a, b)| runs_of(a, b).any(|(degree, _)| degree >= 2))
+    {
+        return None;
+    }
+    if whole_loop {
+        return Some(vec![(0, scarf)]);
+    }
+    let mut out = vec![(0, part(0, ramp_up))];
+    out.extend(runs_of(ramp_up, end - ramp_down));
+    out.push((0, part(end - ramp_down, end)));
+    Some(out)
+}
+
 /// Builds a progressive scarf seam ramp with complementary start/overlap wedges
 /// so total extruded volume over the seam matches a standard closed loop.
-fn apply_scarf(
-    points: &[Point],
-    h: f64,
-    scarf: &ScarfSeam,
-) -> Option<(Vec<Point>, Vec<f64>, Vec<f64>)> {
+fn apply_scarf(points: &[Point], h: f64, scarf: &ScarfSeam) -> Option<Scarf> {
     if points.len() < 4 || points.first() != points.last() {
         return None;
     }
@@ -1258,6 +1312,46 @@ mod tests {
             p(0.0, 10.0),
         ]]];
         assert!(!point_inside_travel(&u, p(1.0, 9.0), p(9.0, 9.0)));
+    }
+
+    #[test]
+    fn a_ramped_seam_keeps_overhangs_slow() {
+        let mut cfg = config();
+        let ball = brixell_mesh::Primitive::Sphere.mesh(20.0);
+        let mut t = brixell_mesh::Transform::IDENTITY;
+        (t.m[0][3], t.m[1][3]) = (130.0, 130.0);
+        t.m[2][3] = -ball.bounds().unwrap().min.z;
+        let layers = plan_layers(&cfg, 20.0);
+        let slices = slice_mesh(&ball.transformed(&t), &layers, 12);
+        let reg = regions::build(&cfg, &layers, &slices);
+        let mut hanging = |scarf| {
+            cfg.scarf = scarf;
+            let paths = plan(&cfg, &layers, &reg, &slices, &[]);
+            let mm: f64 = paths
+                .iter()
+                .flat_map(|l| &l.paths)
+                .filter(|p| p.role == Role::OverhangWall)
+                .flat_map(|p| p.points.windows(2))
+                .map(|w| (geom::dist2(w[0], w[1]) as f64).sqrt() / geom::SCALE)
+                .sum();
+            let ramped = paths.iter().flat_map(|l| &l.paths);
+            let ramps = ramped.filter(|p| p.scarf_z.iter().any(|&z| z < 0.0));
+            (mm, ramps.count())
+        };
+        let (plain, none) = hanging(None);
+        let (ramped, some) = hanging(Some(ScarfSeam {
+            kind: ScarfType::ContourAndHole,
+            conditional: false,
+            entire_loop: false,
+            inner_walls: true,
+            length: 10.0,
+            start_height: 0.1,
+            steps: 10,
+            speed: 0.0,
+        }));
+        assert!(none == 0 && some > 50, "{some} ramps");
+        assert!(plain > 100.0, "the ball hangs: {plain} mm");
+        assert!((ramped - plain).abs() < plain * 0.05, "{ramped} vs {plain}");
     }
 
     #[test]

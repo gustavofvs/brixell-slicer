@@ -430,6 +430,12 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 _ => (e_per_mm, speed),
             };
             let scarf_mult = path.scarf_flow.get(i).copied().unwrap_or(1.0);
+            // The flow changes at every step of a ramp: slow enough for the
+            // pressure in the nozzle to follow.
+            let speed = match cfg.scarf {
+                Some(sc) if sc.speed > 0.0 && scarf_mult < 1.0 => speed.min(sc.speed),
+                _ => speed,
+            };
             let e = len * e_per_mm * scarf_mult;
             filament += e;
             if let Some(slot) = per_tool.get_mut(usize::from(tool)) {

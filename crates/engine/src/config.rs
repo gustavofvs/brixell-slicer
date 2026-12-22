@@ -237,6 +237,8 @@ pub struct ScarfSeam {
     /// Starting height/flow share of the layer (0.0..=0.5).
     pub start_height: f64,
     pub steps: usize,
+    /// Fastest the ramps print, mm/s; 0 keeps the wall's speed.
+    pub speed: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -766,7 +768,7 @@ impl Config {
             },
             scarf: {
                 let kind = match l.str("seam_slope_type").unwrap_or("none") {
-                    "contour" => Some(ScarfType::Contour),
+                    "external" | "contour" => Some(ScarfType::Contour),
                     "all" => Some(ScarfType::ContourAndHole),
                     _ => None,
                 };
@@ -788,6 +790,13 @@ impl Config {
                         length: l.num("seam_slope_min_length", 10.0).clamp(1.0, 200.0),
                         start_height,
                         steps: l.count("seam_slope_steps", 10).clamp(2, 40),
+                        speed: l
+                            .num_or_percent(
+                                "scarf_joint_speed",
+                                l.num("outer_wall_speed", 0.0),
+                                0.0,
+                            )
+                            .max(0.0),
                     }
                 })
             },
