@@ -40,6 +40,10 @@ pub struct Island {
     pub extra_internal_bridge: Shapes,
     /// Line angles of the two, degrees.
     pub extra_angles: (f64, f64),
+    /// Overhang skin held on one side only (`extra_perimeters_on_overhangs`),
+    /// and the part of the layer below that holds it.
+    pub overhang_fill: Shapes,
+    pub overhang_anchor: Shapes,
     pub solid: Shapes,
     pub sparse: Shapes,
     /// Settings it prints with (see `Path::region`).
@@ -277,10 +281,48 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
     }
     shells(cfg, &mut regions);
     internal_bridges(cfg, &mut regions);
+    if cfg.overhang_perimeters {
+        overhang_perimeters(cfg, slices, &mut regions);
+    }
     if cfg.extra_bridge != (false, false) {
         extra_bridges(cfg, slices, &mut regions);
     }
     regions
+}
+
+/// Bridge skin that touches the layer below in one spot only cannot span:
+/// straight strands would hang from one end. It is printed instead as curves
+/// that grow out from that spot, each one resting on the one before.
+fn overhang_perimeters(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
+    regions
+        .par_iter_mut()
+        .enumerate()
+        .skip(1)
+        .for_each(|(i, layer)| {
+            let below = &slices[i - 1];
+            let w = to_units(Widths::for_layer(cfg, i).outer);
+            for island in &mut layer.islands {
+                if island.bridge.is_empty() {
+                    continue;
+                }
+                let (mut hanging, mut held) = (Vec::new(), Vec::new());
+                let mut anchors = Vec::new();
+                for piece in std::mem::take(&mut island.bridge) {
+                    let touch =
+                        geom::intersect(&geom::offset(std::slice::from_ref(&piece), w), below);
+                    // Two separate holds: a real bridge. One: a cantilever.
+                    if touch.len() == 1 {
+                        hanging.push(piece);
+                        anchors.extend(touch);
+                    } else {
+                        held.push(piece);
+                    }
+                }
+                island.bridge = held;
+                island.overhang_fill = hanging;
+                island.overhang_anchor = anchors;
+            }
+        });
 }
 
 /// Solid angle of a layer, as the toolpath fills it.
@@ -517,6 +559,8 @@ pub fn translate_regions(
                         dy,
                     ),
                     extra_angles: isl.extra_angles,
+                    overhang_fill: geom::translate_shapes(&isl.overhang_fill, dx, dy),
+                    overhang_anchor: geom::translate_shapes(&isl.overhang_anchor, dx, dy),
                     solid: geom::translate_shapes(&isl.solid, dx, dy),
                     sparse: geom::translate_shapes(&isl.sparse, dx, dy),
                     region: isl.region,

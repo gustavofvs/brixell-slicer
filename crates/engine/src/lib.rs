@@ -1440,6 +1440,57 @@ mod tests {
     }
 
     #[test]
+    fn a_shelf_held_on_one_side_grows_from_its_wall() {
+        let dir = tempfile::tempdir().unwrap();
+        // A post and a shelf sticking 10 mm out of one side of it.
+        let mut mesh = cube(120.0, 120.0, 10.0, 8.0);
+        let mut shelf = cube(120.0, 120.0, 20.0, 2.0);
+        shelf.vertices.iter_mut().for_each(|v| {
+            v.y = 120.0 + (v.y - 120.0) / 2.0;
+            v.z += 6.0;
+        });
+        let base = mesh.vertices.len() as u32;
+        mesh.vertices.extend(shelf.vertices);
+        mesh.triangles
+            .extend(shelf.triangles.iter().map(|t| t.map(|i| i + base)));
+        let mut j = job(
+            vec![PlacedObject {
+                name: "prateleira".into(),
+                mesh,
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        let count = |j: &SliceJob, kind: &str| {
+            run(j)
+                .0
+                .split(";TYPE:")
+                .filter(|b| b.starts_with(kind))
+                .map(|b| {
+                    b.lines()
+                        .filter(|l| l.starts_with("G1 X") && l.contains(" E"))
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        j.process.insert(
+            "extra_perimeters_on_overhangs".into(),
+            Value::String("1".into()),
+        );
+        let curves = count(&j, "Overhang wall");
+        let strands = count(&j, "Bridge");
+        j.process.insert(
+            "extra_perimeters_on_overhangs".into(),
+            Value::String("0".into()),
+        );
+        let curves_off = count(&j, "Overhang wall");
+        let strands_off = count(&j, "Bridge");
+        assert!(curves > curves_off + 10, "{curves} vs {curves_off}");
+        assert!(strands < strands_off, "{strands} vs {strands_off}");
+    }
+
+    #[test]
     fn objects_print_in_list_order_when_asked() {
         let dir = tempfile::tempdir().unwrap();
         // The second object sits where the nozzle starts, the first far off.

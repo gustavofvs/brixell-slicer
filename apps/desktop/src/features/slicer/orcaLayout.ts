@@ -105,6 +105,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "make_overhang_printable",
           "make_overhang_printable_angle",
           "make_overhang_printable_hole_size",
+          "extra_perimeters_on_overhangs",
           "overhang_reverse",
           "overhang_reverse_internal_only",
           "overhang_reverse_threshold",
