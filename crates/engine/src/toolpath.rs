@@ -569,6 +569,7 @@ fn island_paths(
                 max_bead: w.outer * 2.0,
                 transition_len: t.transition_length,
                 default_width: w.outer,
+                rounding: 0.0,
             },
             at,
         ));
@@ -582,6 +583,7 @@ fn island_paths(
                 max_bead: w.inner * 2.0,
                 transition_len: t.transition_length,
                 default_width: w.inner,
+                rounding: Config::rounding(layer.height),
             },
             at,
         ));
@@ -591,7 +593,7 @@ fn island_paths(
     let mut beads: Vec<gapfill::Bead> = island
         .gaps
         .iter()
-        .flat_map(|gap| gapfill::centerlines(gap, cfg.layer_height * 0.6, w.inner * 1.6))
+        .flat_map(|gap| gapfill::centerlines(gap, cfg.layer_height * 0.6, w.inner * 2.0))
         .filter(|(points, _)| points.len() >= 2)
         .collect();
     let mut at = out.last().and_then(|p| p.points.last().copied());
@@ -616,6 +618,11 @@ fn island_paths(
             widths = (0..n)
                 .map(|j| if j == 0 { 0.0 } else { widths[n - j] })
                 .collect();
+        }
+        // The gap is the room between lines, so its line is as much wider as
+        // any line is over its spacing.
+        for w in widths.iter_mut().skip(1) {
+            *w += Config::rounding(layer.height);
         }
         at = points.last().copied();
         out.push(Path {

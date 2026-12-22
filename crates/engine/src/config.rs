@@ -1070,7 +1070,13 @@ impl Config {
     /// Distance between the centres of two touching lines: a printed line is a
     /// rectangle with round sides, so neighbours overlap a little.
     pub fn spacing(width: f64, height: f64) -> f64 {
-        (width - height * (1.0 - std::f64::consts::FRAC_PI_4)).max(width * 0.5)
+        (width - Self::rounding(height)).max(width * 0.5)
+    }
+
+    /// How much wider a line is than the room it fills beside others: its
+    /// round edges sink into theirs.
+    pub fn rounding(height: f64) -> f64 {
+        height * (1.0 - std::f64::consts::FRAC_PI_4)
     }
 
     /// Cross-section of a printed line in mm².

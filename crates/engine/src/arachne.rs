@@ -5,6 +5,8 @@
 //! print as smooth, continuous variable-width wall paths instead of leaving
 //! voids or falling back to fragmented gap fill.
 
+#[cfg(doc)]
+use crate::config::Config;
 use crate::gapfill;
 use crate::geom::{self, Point, Shape};
 use crate::toolpath::{Path, Role};
@@ -18,6 +20,9 @@ pub struct BeadSpec {
     pub max_bead: f64,
     pub transition_len: f64,
     pub default_width: f64,
+    /// Added to the measured width ([`Config::rounding`]) where a bead fills
+    /// a gap between lines; 0 where it is a wall by itself.
+    pub rounding: f64,
 }
 
 /// Builds ordered variable-width wall paths for `shapes`, clamping bead widths
@@ -61,6 +66,9 @@ pub fn build_beads(shapes: &[Shape], spec: BeadSpec, start: Option<Point>) -> Ve
             *w = (*w).clamp(spec.min_bead, spec.max_bead);
         }
         gapfill::smooth_widths(&points, &mut widths, spec.transition_len);
+        for w in widths.iter_mut().skip(1) {
+            *w += spec.rounding;
+        }
         at = points.last().copied();
         out.push(Path {
             role: spec.role,
@@ -117,6 +125,7 @@ mod tests {
             max_bead: 0.85,
             transition_len: 0.4,
             default_width: 0.42,
+            rounding: 0.0,
         };
         let paths = build_beads(&[wedge], spec, None);
         assert_eq!(paths.len(), 1);
