@@ -8,7 +8,7 @@
 //! layer so it keeps growing straight up to the last change.
 
 use crate::config::{Config, PrimeTower};
-use crate::geom::{Point, point_mm};
+use crate::geom::{self, Point, Shapes, point_mm, to_units};
 use crate::regions::Widths;
 use crate::skirt::NO_OBJECT;
 use crate::toolpath::{LayerPaths, Path, Role};
@@ -47,6 +47,27 @@ pub fn assign(
                 p.tool = forced
                     .or(p.tool)
                     .or_else(|| object_tool.get(p.object).copied());
+            }
+        }
+        // Supports with a filament of their own. Without one, the body
+        // keeps clear of the interface filament if another is at hand.
+        let avoid = cfg
+            .support_interface_tool
+            .filter(|_| cfg.support_tool.is_none() && cfg.interface_not_for_body);
+        let other = avoid.and_then(|a| {
+            lp.paths
+                .iter()
+                .filter(|p| p.object != NO_OBJECT)
+                .filter_map(|p| p.tool)
+                .find(|&t| t != a)
+        });
+        for p in &mut lp.paths {
+            if p.object == NO_OBJECT && p.tool.is_none() {
+                match p.role {
+                    Role::Support => p.tool = cfg.support_tool.or(other),
+                    Role::SupportInterface => p.tool = cfg.support_interface_tool,
+                    _ => {}
+                }
             }
         }
     });
@@ -107,7 +128,7 @@ pub fn assign(
     ) {
         let most = changes.iter().map(Vec::len).max().unwrap_or(1).max(1);
         let shape = TowerShape::new(cfg, tower, most);
-        plan.tower = Some(((shape.x0, shape.y0), (shape.x1, shape.y1)));
+        plan.tower = Some(shape.bounds());
         paths[..=last]
             .par_iter_mut()
             .zip(changes[..=last].par_iter())
@@ -136,7 +157,11 @@ struct TowerShape {
     y1: f64,
     /// Depth of one strip, mm.
     strip: f64,
+    /// Gap of the purge lines, mm.
+    pitch: f64,
     brim: f64,
+    /// The outline: the box, with ribs along its diagonals when asked.
+    outline: Shapes,
 }
 
 /// Lines farther apart than this in the light (sparse) part of the tower.
@@ -149,10 +174,11 @@ impl TowerShape {
         let w = Widths::for_layer(cfg, 1).inner;
         let h = cfg.layer_height;
         let s = Config::spacing(w, h);
+        let pitch = (w * t.purge_gap).max(s);
         let inner_len = (t.width - 2.0 * (w + s)).max(s);
         let per_line = inner_len * Config::line_area(w, h);
         let lines = (t.volume / per_line.max(1e-6)).ceil().max(1.0);
-        let strip = lines * s;
+        let strip = lines * pitch;
         let depth = (strip * strips as f64 + 2.0 * (w + s)).max(MIN_DEPTH);
         let brim = t.brim_width;
         // Keep it, brim included, on the bed.
@@ -164,15 +190,76 @@ impl TowerShape {
             cfg.bed_min.1 + brim,
             (cfg.bed_max.1 - depth - brim).max(cfg.bed_min.1),
         );
+        let (x1, y1) = (x0 + t.width, y0 + depth);
+        let mut outline = vec![geom::rect(x0, y0, x1, y1)];
+        if let Some(rib) = t.rib {
+            // Two bars along the diagonals, reaching past the corners.
+            let bar = |(ax, ay): (f64, f64), (bx, by): (f64, f64)| {
+                let (dx, dy) = (bx - ax, by - ay);
+                let len = dx.hypot(dy).max(1e-6);
+                let (ux, uy) = (dx / len, dy / len);
+                let (nx, ny) = (-uy * rib.width / 2.0, ux * rib.width / 2.0);
+                let e = rib.extra_length;
+                let (sx, sy) = (ax - ux * e, ay - uy * e);
+                let (ex, ey) = (bx + ux * e, by + uy * e);
+                vec![vec![
+                    point_mm(sx + nx, sy + ny),
+                    point_mm(sx - nx, sy - ny),
+                    point_mm(ex - nx, ey - ny),
+                    point_mm(ex + nx, ey + ny),
+                ]]
+            };
+            let mut all = outline.clone();
+            all.push(bar((x0, y0), (x1, y1)));
+            all.push(bar((x1, y0), (x0, y1)));
+            outline = geom::union_all(&all);
+            if rib.fillet {
+                let r = to_units((rib.width / 4.0).clamp(0.5, 3.0));
+                outline = geom::offset_round(&geom::offset_round(&outline, -r), r);
+            }
+            let bed = vec![geom::rect(
+                cfg.bed_min.0 + brim,
+                cfg.bed_min.1 + brim,
+                cfg.bed_max.0 - brim,
+                cfg.bed_max.1 - brim,
+            )];
+            outline = geom::intersect(&outline, &bed);
+        }
         Self {
             x0,
             y0,
-            x1: x0 + t.width,
-            y1: y0 + depth,
+            x1,
+            y1,
             strip,
+            pitch,
             brim,
+            outline,
         }
     }
+
+    /// Front-left and back-right corners of everything it prints, mm.
+    fn bounds(&self) -> ((f64, f64), (f64, f64)) {
+        geom::bounds(&self.outline).map_or(((self.x0, self.y0), (self.x1, self.y1)), |(lo, hi)| {
+            (
+                (geom::to_mm(lo.x), geom::to_mm(lo.y)),
+                (geom::to_mm(hi.x), geom::to_mm(hi.y)),
+            )
+        })
+    }
+}
+
+/// Closed loops along the borders of `shapes`.
+fn loops(shapes: &Shapes) -> Vec<Vec<Point>> {
+    shapes
+        .iter()
+        .flatten()
+        .filter(|c| c.len() >= 3)
+        .map(|c| {
+            let mut l = c.clone();
+            l.push(c[0]);
+            l
+        })
+        .collect()
 }
 
 fn tower_path(points: Vec<Point>, width: f64, tool: Option<u8>, inside: bool) -> Path {
@@ -189,16 +276,6 @@ fn tower_path(points: Vec<Point>, width: f64, tool: Option<u8>, inside: bool) ->
         scarf_z: Vec::new(),
         scarf_flow: Vec::new(),
     }
-}
-
-fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Point> {
-    vec![
-        point_mm(x0, y0),
-        point_mm(x1, y0),
-        point_mm(x1, y1),
-        point_mm(x0, y1),
-        point_mm(x0, y0),
-    ]
 }
 
 /// Back-and-forth lines along X filling `y0..y1` inside `x0..x1`.
@@ -218,6 +295,7 @@ fn zigzag(x0: f64, x1: f64, y0: f64, y1: f64, pitch: f64) -> Vec<Point> {
 
 /// Puts this layer's tower lines in front of the colour they prime.
 fn add_tower(cfg: &Config, shape: &TowerShape, lp: &mut LayerPaths, changes: &[u8]) {
+    let tower_tool = cfg.prime_tower.as_ref().and_then(|t| t.tool);
     let w = Widths::for_layer(cfg, lp.index).inner;
     let s = Config::spacing(w, lp.layer.height);
     let first = lp.index == 0;
@@ -228,28 +306,22 @@ fn add_tower(cfg: &Config, shape: &TowerShape, lp: &mut LayerPaths, changes: &[u
     // the first colour that reaches the tower.
     let mut base = Vec::new();
     if first && shape.brim > 0.0 {
-        let loops = (shape.brim / s).floor() as usize;
-        for k in 1..=loops {
-            let d = k as f64 * s;
-            base.push(tower_path(
-                rectangle(shape.x0 - d, shape.y0 - d, shape.x1 + d, shape.y1 + d),
-                w,
-                None,
-                true,
-            ));
+        let rounds = (shape.brim / s).floor() as usize;
+        for k in 1..=rounds {
+            let ring = geom::offset(&shape.outline, to_units(k as f64 * s));
+            base.extend(
+                loops(&ring)
+                    .into_iter()
+                    .map(|l| tower_path(l, w, None, true)),
+            );
         }
     }
-    base.push(tower_path(
-        rectangle(
-            shape.x0 + w / 2.0,
-            shape.y0 + w / 2.0,
-            shape.x1 - w / 2.0,
-            shape.y1 - w / 2.0,
-        ),
-        w,
-        None,
-        true,
-    ));
+    let wall = geom::offset(&shape.outline, -to_units(w / 2.0));
+    base.extend(
+        loops(&wall)
+            .into_iter()
+            .map(|l| tower_path(l, w, None, true)),
+    );
     let used_to = (yi0 + shape.strip * changes.len() as f64).min(yi1);
     if yi1 - used_to > s {
         if first {
@@ -292,12 +364,17 @@ fn add_tower(cfg: &Config, shape: &TowerShape, lp: &mut LayerPaths, changes: &[u
         let y0 = yi0 + shape.strip * j as f64;
         let y1 = (y0 + shape.strip - s).min(yi1);
         out.push(tower_path(
-            zigzag(xi0, xi1, y0, y1, s),
+            zigzag(xi0, xi1, y0, y1, shape.pitch),
             w,
             Some(tool),
             false,
         ));
-        if j == 0 {
+        // The outline and light part go with the tower's own filament when
+        // it changes on this layer, otherwise with the first colour.
+        let owner = tower_tool
+            .filter(|t| changes.contains(t))
+            .unwrap_or(changes[0]);
+        if tool == owner {
             out.extend(base.drain(..).map(|mut p| {
                 p.tool = Some(tool);
                 p
@@ -471,6 +548,11 @@ mod tests {
             volume: 30.0,
             brim_width: 5.0,
             speed: 90.0,
+            max_speed: 90.0,
+            extra_flow: 1.0,
+            purge_gap: 1.0,
+            tool: None,
+            rib: None,
         });
         let mut paths = layers(2);
         let plan = assign(&cfg, &mut paths, &[0, 1], &[]);

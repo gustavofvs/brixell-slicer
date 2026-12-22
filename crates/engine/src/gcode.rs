@@ -184,10 +184,15 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
         // Only without support settings, which never happens.
         Role::Support | Role::SupportInterface => cfg.sparse_speed,
         Role::Ironing => cfg.ironing.as_ref().map_or(cfg.top_speed, |i| i.speed),
-        Role::PrimeTower => cfg
-            .prime_tower
-            .as_ref()
-            .map_or(cfg.sparse_speed, |t| t.speed),
+        // Purge strips at the purge speed; the outline and the light part
+        // (reached by travel inside the tower) at most at the tower speed.
+        Role::PrimeTower => cfg.prime_tower.as_ref().map_or(cfg.sparse_speed, |t| {
+            if path.travel_inside {
+                t.max_speed.min(cfg.sparse_speed)
+            } else {
+                t.speed
+            }
+        }),
     }
 }
 
@@ -495,6 +500,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             Role::InternalBridge => cfg.internal_bridge_flow,
             Role::TopSurface => cfg.top_flow,
             Role::BottomSurface => cfg.bottom_flow,
+            Role::PrimeTower => cfg.prime_tower.as_ref().map_or(1.0, |t| t.extra_flow),
             _ => 1.0,
         };
         let e_per_mm = match (path.role, &cfg.ironing) {

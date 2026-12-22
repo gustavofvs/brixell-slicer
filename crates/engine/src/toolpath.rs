@@ -375,6 +375,23 @@ fn plan_layer(
             p.region = island.region;
             if island.tool.is_some() {
                 p.tool = island.tool;
+            } else if island.region > 0 {
+                // A feature's own filament, from the object's settings.
+                let k = match p.role {
+                    Role::OuterWall | Role::InnerWall | Role::OverhangWall => Some(0),
+                    Role::SparseInfill => Some(1),
+                    Role::SolidInfill
+                    | Role::TopSurface
+                    | Role::BottomSurface
+                    | Role::Bridge
+                    | Role::InternalBridge
+                    | Role::GapFill
+                    | Role::Ironing => Some(2),
+                    _ => None,
+                };
+                if let Some(t) = k.and_then(|k| cfg.role_tools[k]) {
+                    p.tool = Some(t);
+                }
             }
         }
         if cfg.infill_first {

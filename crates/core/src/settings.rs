@@ -1085,6 +1085,82 @@ pub static SETTINGS: &[SettingDef] = &[
     )
     .sec("primeTower"),
     num("prime_volume", MultiColor, Advanced, 0.0, 200.0, 1.0, "mm³").sec("primeTower"),
+    num(
+        "prime_tower_max_speed",
+        MultiColor,
+        Advanced,
+        10.0,
+        300.0,
+        5.0,
+        "mm/s",
+    )
+    .sec("primeTower"),
+    pct(
+        "wipe_tower_extra_flow",
+        MultiColor,
+        Advanced,
+        100.0,
+        300.0,
+        5.0,
+    )
+    .sec("primeTower"),
+    pct(
+        "prime_tower_infill_gap",
+        MultiColor,
+        Advanced,
+        100.0,
+        300.0,
+        10.0,
+    )
+    .sec("primeTower"),
+    toggle("prime_tower_rib_wall", MultiColor, Advanced).sec("primeTower"),
+    num(
+        "prime_tower_rib_width",
+        MultiColor,
+        Advanced,
+        1.0,
+        30.0,
+        0.5,
+        "mm",
+    )
+    .sec("primeTower"),
+    num(
+        "prime_tower_extra_rib_length",
+        MultiColor,
+        Advanced,
+        0.0,
+        20.0,
+        0.5,
+        "mm",
+    )
+    .sec("primeTower"),
+    toggle("prime_tower_fillet_wall", MultiColor, Advanced).sec("primeTower"),
+    int("wipe_tower_filament", MultiColor, Advanced, 0, 8).sec("filamentForFeatures"),
+    int("wall_filament", MultiColor, Advanced, 1, 8).sec("filamentForFeatures"),
+    int("sparse_infill_filament", MultiColor, Advanced, 1, 8).sec("filamentForFeatures"),
+    int("solid_infill_filament", MultiColor, Advanced, 1, 8).sec("filamentForFeatures"),
+    int("support_filament", MultiColor, Advanced, 0, 8).sec("filamentForFeatures"),
+    int("support_interface_filament", MultiColor, Advanced, 0, 8).sec("filamentForFeatures"),
+    num(
+        "mmu_segmented_region_max_width",
+        MultiColor,
+        Advanced,
+        0.0,
+        20.0,
+        0.5,
+        "mm",
+    )
+    .sec("painting"),
+    num(
+        "mmu_segmented_region_interlocking_depth",
+        MultiColor,
+        Advanced,
+        0.0,
+        10.0,
+        0.5,
+        "mm",
+    )
+    .sec("painting"),
     toggle("flush_into_infill", MultiColor, Advanced).sec("flush"),
     toggle("spiral_mode", Special, Advanced).sec("specialModes"),
     choice(

@@ -324,6 +324,9 @@ pub const REGION_KEYS: &[&str] = &[
     "xy_hole_compensation",
     "min_bead_width",
     "min_feature_size",
+    "wall_filament",
+    "sparse_infill_filament",
+    "solid_infill_filament",
 ];
 
 fn same(a: &Value, b: &Value) -> bool {
@@ -352,7 +355,10 @@ fn changes(
 ) -> Result<Map<String, Value>, String> {
     let mut out = Map::new();
     for (k, v) in over {
-        if process.get(k).is_some_and(|p| same(p, v)) {
+        // A feature filament counts even when it matches the plate's value:
+        // there the object's own filament wins.
+        let feature = config::ROLE_FILAMENT_KEYS.contains(&k.as_str());
+        if !feature && process.get(k).is_some_and(|p| same(p, v)) {
             continue;
         }
         if !REGION_KEYS.contains(&k.as_str()) {
@@ -375,7 +381,24 @@ fn config_with(job: &SliceJob, filament: u8, over: &Map<String, Value>) -> Resul
     if let Some(setting) = config::not_followed(&one) {
         return Err(setting);
     }
-    let cfg = Config::from_job(&one);
+    let mut cfg = Config::from_job(&one);
+    // A feature's filament counts only where these settings set it (as in
+    // Orca, the object's own filament wins over the plate's value).
+    for (k, key) in config::ROLE_FILAMENT_KEYS.iter().enumerate() {
+        cfg.role_tools[k] = over
+            .get(*key)
+            .and_then(|v| match v {
+                Value::Number(n) => n.as_f64(),
+                Value::String(s) => s.trim().parse().ok(),
+                _ => None,
+            })
+            .filter(|n| *n >= 1.0)
+            .map(|n| {
+                (n as u8)
+                    .saturating_sub(1)
+                    .min((job.filaments.len() - 1) as u8)
+            });
+    }
     let patterns = [
         cfg.sparse_pattern,
         cfg.top_pattern,
@@ -575,6 +598,18 @@ pub fn build_cached(
             }
         };
         if let Some(colors) = cut.colors[i].as_ref() {
+            let limited;
+            let colors = if cfg.paint_max_width > 0.0 {
+                limited = crate::paint::limit_depth(
+                    colors,
+                    job.objects[i].filament.max(1),
+                    cfg.paint_max_width,
+                    cfg.paint_interlock_depth,
+                );
+                &limited
+            } else {
+                colors
+            };
             // One set of walls and fill per painted colour.
             let mut slots: Vec<u8> = colors.iter().flatten().map(|(s, _)| *s).collect();
             slots.sort_unstable();
@@ -702,7 +737,10 @@ fn plan_object(
             m.insert(k, v);
         }
         // A value back to the plate's is no change at all.
-        m.retain(|k, v| !job.process.get(k).is_some_and(|p| same(p, v)));
+        m.retain(|k, v| {
+            config::ROLE_FILAMENT_KEYS.contains(&k.as_str())
+                || !job.process.get(k).is_some_and(|p| same(p, v))
+        });
         Ok(m)
     };
     let mut ranges = Vec::new();

@@ -152,6 +152,19 @@ fn moved_loop(c: &[Point], delta: f64) -> Contour {
     out
 }
 
+/// [`offset`] with round corners (arcs in steps of about 11°).
+pub fn offset_round(shapes: &[Shape], delta: i32) -> Shapes {
+    if shapes.is_empty() || delta == 0 {
+        return shapes.to_vec();
+    }
+    let arc = i_overlay::mesh::int::arc::ArcOptions {
+        max_step: Angle::from_bits(1 << 27),
+        rotation_precision: 6,
+    };
+    let style = IntOutlineStyle::new(delta).line_join(IntLineJoin::Round(arc));
+    shapes.outline(&style).unwrap_or_default()
+}
+
 /// Drops points closer than `tolerance` µm to the line through their
 /// neighbours. Offsets leave such near-duplicates, and each would become a
 /// tiny G-code move.
@@ -466,7 +479,6 @@ pub fn bounds(shapes: &[Shape]) -> Option<(Point, Point)> {
     }))
 }
 
-#[cfg(test)]
 pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Shape {
     vec![vec![
         point_mm(x0, y0),

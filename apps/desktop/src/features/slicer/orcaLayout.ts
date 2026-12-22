@@ -260,7 +260,34 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
   {
     page: "multimaterial",
     groups: [
-      { id: "primeTower", settings: ["enable_prime_tower", "prime_tower_width", "prime_volume", "prime_tower_brim_width"] },
+      {
+        id: "primeTower",
+        settings: [
+          "enable_prime_tower",
+          "prime_tower_width",
+          "prime_volume",
+          "prime_tower_brim_width",
+          "prime_tower_infill_gap",
+          "prime_tower_max_speed",
+          "wipe_tower_extra_flow",
+          "prime_tower_rib_wall",
+          "prime_tower_rib_width",
+          "prime_tower_extra_rib_length",
+          "prime_tower_fillet_wall",
+        ],
+      },
+      {
+        id: "filamentForFeatures",
+        settings: [
+          "wall_filament",
+          "sparse_infill_filament",
+          "solid_infill_filament",
+          "support_filament",
+          "support_interface_filament",
+          "wipe_tower_filament",
+        ],
+      },
+      { id: "painting", settings: ["mmu_segmented_region_max_width", "mmu_segmented_region_interlocking_depth"] },
       { id: "flush", settings: ["flush_into_infill"] },
     ],
   },

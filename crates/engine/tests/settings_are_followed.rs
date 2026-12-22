@@ -113,7 +113,8 @@ fn moves(job: &SliceJob) -> Result<String, String> {
 /// default role-based wipe replaces, width tuning that needs a tapered wall,
 /// comments, which these moves leave out, and support rules for shapes
 /// these plates lack: bridges, gentle slopes, trunks on the plate (each has
-/// its own test).
+/// its own test), and filament choices that need an object's own settings,
+/// a third colour or painted parts.
 const SEEN_ELSEWHERE: &[&str] = &[
     "line_width",
     "print_sequence",
@@ -129,6 +130,12 @@ const SEEN_ELSEWHERE: &[&str] = &[
     "max_bridge_length",
     "tree_support_auto_brim",
     "tree_support_brim_width",
+    "wall_filament",
+    "sparse_infill_filament",
+    "solid_infill_filament",
+    "wipe_tower_filament",
+    "mmu_segmented_region_max_width",
+    "mmu_segmented_region_interlocking_depth",
 ];
 
 #[test]

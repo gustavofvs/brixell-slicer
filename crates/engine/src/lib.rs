@@ -37,6 +37,29 @@ mod thumbnail;
 mod toolpath;
 mod tree;
 
+/// Feature filaments (slot from 0) set in an object's own settings, its
+/// height ranges or its modifiers.
+fn own_feature_tools(
+    o: &brixell_core::engine::PlacedObject,
+    last: u8,
+) -> impl Iterator<Item = u8> + '_ {
+    std::iter::once(&o.extras.settings)
+        .chain(o.extras.ranges.iter().map(|r| &r.settings))
+        .chain(o.extras.volumes.iter().map(|v| &v.settings))
+        .flat_map(|m| {
+            config::ROLE_FILAMENT_KEYS
+                .into_iter()
+                .filter_map(move |k| m.get(k))
+        })
+        .filter_map(|v| match v {
+            serde_json::Value::Number(n) => n.as_f64(),
+            serde_json::Value::String(s) => s.trim().parse().ok(),
+            _ => None,
+        })
+        .filter(|n| *n >= 1.0)
+        .map(move |n| (n as u8).saturating_sub(1).min(last))
+}
+
 #[cfg(test)]
 mod testing;
 
@@ -127,6 +150,27 @@ impl BrixellEngine {
             })
             .collect();
         let mut cfg = cfgs[usize::from(object_tool[0])].clone();
+        // A filament number past the loaded ones means the last one.
+        let last_tool = u8::try_from(job.filaments.len().saturating_sub(1)).unwrap_or(u8::MAX);
+        for t in [&mut cfg.support_tool, &mut cfg.support_interface_tool] {
+            *t = t.map(|t| t.min(last_tool));
+        }
+        if let Some(pt) = &mut cfg.prime_tower {
+            pt.tool = pt.tool.map(|t| t.min(last_tool));
+        }
+        // Supports or features with a filament of their own also need the
+        // colour pass.
+        let several = several
+            || ((cfg.support.is_some() || cfg.raft.is_some())
+                && [cfg.support_tool, cfg.support_interface_tool]
+                    .iter()
+                    .flatten()
+                    .any(|&t| t != object_tool[0]))
+            || job
+                .objects
+                .iter()
+                .zip(&object_tool)
+                .any(|(o, &own)| own_feature_tools(o, last_tool).any(|t| t != own));
         let mut stats = Stats::default();
         let mut clock = Instant::now();
         let mut lap = |stats: &mut Stats, name: &'static str| {
@@ -1517,6 +1561,85 @@ mod tests {
         sup.objects[0].extras.paint.support_enforce.clear();
         sup.objects[0].extras.paint.support_block = vec![0, 1];
         assert!(!run(&sup).0.contains(";TYPE:Support"), "painted off");
+    }
+
+    #[test]
+    fn feature_filaments_come_from_the_object_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.filaments.push(j.filaments[0].clone());
+        // The plate's value is overruled by the object's own filament.
+        j.process
+            .insert("wall_filament".into(), Value::String("2".into()));
+        let changes = |j: &SliceJob| brixell_core::gcode::summarize(&run(j).0).filament_changes;
+        assert_eq!(changes(&j), 0);
+        for key in config::ROLE_FILAMENT_KEYS {
+            let mut one = j.clone();
+            one.objects[0]
+                .extras
+                .settings
+                .insert(key.into(), Value::String("2".into()));
+            assert!(changes(&one) >= 2, "{key}");
+        }
+    }
+
+    #[test]
+    fn the_tower_wall_goes_with_its_own_filament() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        for (x, f) in [(160.0, 2), (80.0, 3)] {
+            j.objects.push(PlacedObject {
+                name: format!("cubo {f}"),
+                mesh: cube(x, 120.0, 10.0, 6.0),
+                filament: f,
+                extras: Default::default(),
+            });
+            j.filaments.push(j.filaments[0].clone());
+        }
+        let plain = run(&j).0;
+        j.process
+            .insert("wipe_tower_filament".into(), Value::String("3".into()));
+        assert_ne!(run(&j).0, plain);
+    }
+
+    #[test]
+    fn painted_colours_reach_only_as_deep_as_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.filaments.push(j.filaments[0].clone());
+        j.objects[0].extras.paint.colors = vec![(4, 2), (5, 2)];
+        let painted = |j: &SliceJob| {
+            let (mut tool, mut n) = (0, 0.0);
+            for l in run(j).0.lines() {
+                match l {
+                    "T0" => tool = 0,
+                    "T1" => tool = 1,
+                    _ if tool == 1 && l.starts_with("G1 ") => {
+                        n += l
+                            .split_whitespace()
+                            .find_map(|w| w.strip_prefix('E'))
+                            .and_then(|e| e.parse::<f64>().ok())
+                            .filter(|e| *e > 0.0)
+                            .unwrap_or(0.0);
+                    }
+                    _ => {}
+                }
+            }
+            n
+        };
+        let all = painted(&j);
+        j.process.insert(
+            "mmu_segmented_region_max_width".into(),
+            Value::String("1".into()),
+        );
+        let shallow = painted(&j);
+        j.process.insert(
+            "mmu_segmented_region_interlocking_depth".into(),
+            Value::String("0.5".into()),
+        );
+        let locked = painted(&j);
+        assert!(shallow < all * 0.8, "{shallow} vs {all}");
+        assert!(locked > shallow, "{locked} vs {shallow}");
     }
 
     #[test]

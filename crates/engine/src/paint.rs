@@ -228,6 +228,62 @@ pub fn split_colors(
         .collect()
 }
 
+/// Keeps painted colours within `width` mm of the outline (going `depth`
+/// mm deeper every other layer, so the colours lock together); the core is
+/// the part's own filament. A zero width keeps the paint as it is.
+pub fn limit_depth(colors: &ColorLayers, default: u8, width: f64, depth: f64) -> ColorLayers {
+    if width <= 0.0 {
+        return colors.clone();
+    }
+    colors
+        .par_iter()
+        .enumerate()
+        .map(|(l, layer)| {
+            if layer.iter().all(|(s, _)| *s == default) {
+                return layer.clone();
+            }
+            let reach = if l % 2 == 1 && depth > 0.0 && depth < width {
+                width + depth
+            } else {
+                width
+            };
+            let all: Shapes = geom::union_all(
+                &layer
+                    .iter()
+                    .flat_map(|(_, a)| a.iter().cloned())
+                    .collect::<Vec<_>>(),
+            );
+            let core = geom::offset(&all, -to_units(reach));
+            if core.is_empty() {
+                return layer.clone();
+            }
+            let mut out: Vec<(u8, Shapes)> = Vec::with_capacity(layer.len() + 1);
+            let mut taken: Shapes = Vec::new();
+            for (slot, area) in layer {
+                if *slot == default {
+                    continue;
+                }
+                let kept = geom::difference(area, &core);
+                let cut = geom::intersect(area, &core);
+                taken.extend(cut);
+                if !kept.is_empty() {
+                    out.push((*slot, kept));
+                }
+            }
+            let own: Shapes = layer
+                .iter()
+                .filter(|(s, _)| *s == default)
+                .flat_map(|(_, a)| a.iter().cloned())
+                .chain(taken)
+                .collect();
+            if !own.is_empty() {
+                out.push((default, geom::union_all(&own)));
+            }
+            out
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

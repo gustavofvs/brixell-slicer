@@ -370,8 +370,28 @@ pub struct PrimeTower {
     /// Filament primed into the tower after each change, mm³.
     pub volume: f64,
     pub brim_width: f64,
-    /// mm/s.
+    /// Purge speed, mm/s.
     pub speed: f64,
+    /// Speed of the walls and the light part, mm/s.
+    pub max_speed: f64,
+    /// Flow of the tower's lines, 1 = as computed.
+    pub extra_flow: f64,
+    /// Gap of the purge lines, in line widths.
+    pub purge_gap: f64,
+    /// Filament of the outline and the light part (`None`: the first one
+    /// that reaches the tower on each layer).
+    pub tool: Option<u8>,
+    /// Ribs along the diagonals that brace a tall tower.
+    pub rib: Option<Rib>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Rib {
+    pub width: f64,
+    /// How far the ribs reach past the corners, mm.
+    pub extra_length: f64,
+    /// Rounded corners.
+    pub fillet: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -743,6 +763,20 @@ pub struct Config {
     /// Purge between filaments, mm³, row = from, column = to.
     pub flush_volumes: Vec<f64>,
     pub flush_multiplier: f64,
+    /// Filament (slot from 0) of walls, sparse infill and solid infill where
+    /// an object's or modifier's own settings choose one.
+    pub role_tools: [Option<u8>; 3],
+    /// Filament of supports and of their interface (`None`: whatever is
+    /// loaded).
+    pub support_tool: Option<u8>,
+    pub support_interface_tool: Option<u8>,
+    /// Keep the interface filament out of the support body when another one
+    /// is loaded.
+    pub interface_not_for_body: bool,
+    /// Painted colours reach this far in from the outline, mm (0: all the way).
+    pub paint_max_width: f64,
+    /// Every other layer the paint goes this much deeper, mm.
+    pub paint_interlock_depth: f64,
 }
 
 /// One profile value as text: the first item when it is a list.
@@ -851,6 +885,14 @@ fn filament_override(f: Option<&Map<String, Value>>, key: &str) -> Option<f64> {
     }
     number(f, key)
 }
+
+/// Feature filaments, in [`Config::role_tools`] order. They count only in an
+/// object's or modifier's own settings.
+pub const ROLE_FILAMENT_KEYS: [&str; 3] = [
+    "wall_filament",
+    "sparse_infill_filament",
+    "solid_infill_filament",
+];
 
 /// Settings the engine does not follow yet, with the value that changes
 /// nothing. A job that sets one of them otherwise is refused, so the app
@@ -1071,6 +1113,11 @@ impl Config {
             }
         };
 
+        // A filament number from 1; 0 means "whatever is loaded".
+        let slot = |key: &str| {
+            let n = l.num(key, 0.0);
+            (n >= 1.0).then(|| (n.round() as u8).saturating_sub(1))
+        };
         let mut c = Self {
             default_accel,
             layer_height,
@@ -1469,6 +1516,15 @@ impl Config {
                 volume: l.num("prime_volume", 45.0).max(0.0),
                 brim_width: l.num("prime_tower_brim_width", 3.0).max(0.0),
                 speed: l.num("wipe_tower_max_purge_speed", 90.0).max(5.0),
+                max_speed: l.num("prime_tower_max_speed", 90.0).max(5.0),
+                extra_flow: (l.num_or_percent("wipe_tower_extra_flow", 1.0, 1.0)).clamp(0.5, 3.0),
+                purge_gap: (l.num_or_percent("prime_tower_infill_gap", 1.0, 1.0)).clamp(1.0, 5.0),
+                tool: slot("wipe_tower_filament"),
+                rib: l.flag("prime_tower_rib_wall", false).then(|| Rib {
+                    width: l.num("prime_tower_rib_width", 8.0).clamp(1.0, 50.0),
+                    extra_length: l.num("prime_tower_extra_rib_length", 0.0).clamp(0.0, 100.0),
+                    fillet: l.flag("prime_tower_fillet_wall", true),
+                }),
             }),
             ironing: {
                 let surfaces = match l.str("ironing_type").unwrap_or("no ironing") {
@@ -1490,6 +1546,14 @@ impl Config {
             thumbnails: l.str("thumbnails").unwrap_or("").to_owned(),
             flush_volumes: l.list("flush_volumes_matrix"),
             flush_multiplier: l.num("flush_multiplier", 1.0).max(0.0),
+            role_tools: [None; 3],
+            support_tool: slot("support_filament"),
+            support_interface_tool: slot("support_interface_filament"),
+            interface_not_for_body: l.flag("support_interface_not_for_body", true),
+            paint_max_width: l.num("mmu_segmented_region_max_width", 0.0).max(0.0),
+            paint_interlock_depth: l
+                .num("mmu_segmented_region_interlocking_depth", 0.0)
+                .max(0.0),
             spiral: l.flag("spiral_mode", false),
         };
         if c.spiral {

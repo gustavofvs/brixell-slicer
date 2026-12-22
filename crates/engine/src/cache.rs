@@ -494,6 +494,8 @@ fn hash_adjust(h: &mut FastHash, cfg: &Config) {
 pub fn regions_cfg_hash(cfg: &Config) -> u64 {
     let mut h = FastHash::default();
     hash_adjust(&mut h, cfg);
+    hash_f64(&mut h, cfg.paint_max_width);
+    hash_f64(&mut h, cfg.paint_interlock_depth);
     h.add_word(u64::from(cfg.alternate_extra_wall));
     h.add_word(u64::from(cfg.one_wall_top));
     hash_f64(&mut h, cfg.min_top_width);
@@ -829,6 +831,13 @@ fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
         hash_f64(h, pt.width);
         hash_f64(h, pt.volume);
         hash_f64(h, pt.brim_width);
+        hash_f64(h, pt.purge_gap);
+        h.add_word(pt.tool.map_or(0, |t| u64::from(t) + 1));
+        if let Some(r) = pt.rib {
+            hash_f64(h, r.width);
+            hash_f64(h, r.extra_length);
+            h.add_word(u64::from(r.fillet) + 1);
+        }
     } else {
         h.add_word(0);
     }
@@ -851,7 +860,14 @@ pub fn toolpaths_key(
     h.add_word(region_cfgs.len() as u64);
     for rc in region_cfgs.iter().skip(1) {
         hash_toolpath_cfg(&mut h, rc);
+        for t in rc.role_tools {
+            h.add_word(t.map_or(0, |t| u64::from(t) + 1));
+        }
     }
+    for t in [cfg.support_tool, cfg.support_interface_tool] {
+        h.add_word(t.map_or(0, |t| u64::from(t) + 1));
+    }
+    h.add_word(u64::from(cfg.interface_not_for_body));
     object_tool.hash(&mut h);
     h.add_word(color_changes.len() as u64);
     for &(z, slot) in color_changes {
