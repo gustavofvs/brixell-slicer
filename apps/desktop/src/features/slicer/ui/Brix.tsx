@@ -1,40 +1,41 @@
-import { motion } from "motion/react";
+import { useReducedMotion } from "motion/react";
+import { useCallback, useState } from "react";
 import brixMascot from "@/assets/brand/brix-mascot.webp";
+import { cn } from "@/lib/utils";
+import type { BrixGesture, BrixMood } from "../brixMotion";
+import { BrixModel } from "./BrixModel";
 
-/** Brix, the Brixell assistant: clean 3D mascot with calm, fluid GPU-only motion. */
-export function BrixFace({ size = 56, busy = false }: { size?: number; busy?: boolean }) {
+interface BrixFaceProps {
+  size?: number;
+  mood?: BrixMood;
+  gesture?: BrixGesture;
+  /** The real 3D model. Leave it off where Brix is just an icon. */
+  live?: boolean;
+  /** With `live`: follows the pointer, waves, hops and can be spun by hand. */
+  interactive?: boolean;
+}
+
+/**
+ * Brix, the Brixell assistant. The picture shows at once and stays when motion
+ * is reduced or there is no WebGL; the 3D model takes its place when it loads.
+ */
+export function BrixFace({ size = 56, mood = "idle", gesture, live = false, interactive = false }: BrixFaceProps) {
+  const reduced = Boolean(useReducedMotion());
+  const [ready, setReady] = useState(false);
+  const onReady = useCallback(() => setReady(true), []);
+  const model = live && !reduced;
+
   return (
-    <motion.span
+    <span
       aria-hidden="true"
-      whileHover={{ scale: 1.07, rotate: -4 }}
-      whileTap={{ scale: 0.93, rotate: 4 }}
-      transition={{ type: "spring", stiffness: 420, damping: 22 }}
-      className="relative inline-flex shrink-0 items-center justify-center select-none"
+      data-brix=""
+      className={cn("relative inline-flex shrink-0 items-center justify-center select-none", interactive && model && "touch-none")}
       style={{ width: size, height: size }}
     >
-      {/* Subtle activity dots while slicing or printing (no neon glow) */}
-      {busy && (
-        <>
-          <motion.span
-            className="pointer-events-none absolute top-[6%] left-[44%] size-1.5 rounded-full bg-foreground/55"
-            animate={{ y: [2, -10], x: [0, -3], opacity: [0, 0.85, 0], scale: [0.6, 1, 0.4] }}
-            transition={{ duration: 0.95, repeat: Infinity, ease: "easeOut" }}
-          />
-          <motion.span
-            className="pointer-events-none absolute top-[8%] right-[42%] size-1 rounded-full bg-foreground/40"
-            animate={{ y: [2, -12], x: [0, 4], opacity: [0, 0.75, 0], scale: [0.5, 1, 0.3] }}
-            transition={{ duration: 1.05, delay: 0.42, repeat: Infinity, ease: "easeOut" }}
-          />
-        </>
-      )}
-
-      {/* Floating 3D mascot with quiet neutral shadow */}
-      <img
-        src={brixMascot}
-        alt=""
-        draggable={false}
-        className={`relative z-10 h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.2)] ${busy ? "brix-float-busy" : "brix-float"}`}
-      />
-    </motion.span>
+      <span className={cn("absolute inset-0 drop-shadow-[0_4px_10px_rgba(0,0,0,0.2)]", mood !== "sleep" && "brix-float")}>
+        {!(model && ready) && <img src={brixMascot} alt="" draggable={false} className="size-full object-contain" />}
+        {model && <BrixModel size={size} mood={mood} gesture={gesture} interactive={interactive} onReady={onReady} />}
+      </span>
+    </span>
   );
 }

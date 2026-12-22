@@ -22,6 +22,7 @@ import { t } from "@/i18n/pt-BR";
 import { BRIXELL_EASE, panelUnveil } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
+import type { BrixMood } from "../brixMotion";
 import { meshCache } from "../meshCache";
 import { formatPreparePerfectSummary } from "../preparePerfect";
 import { answerSlicerQuestion, diagnosePlate, type SlicerBrixActionId, type SlicerBrixReply } from "../slicerBrixAdvisor";
@@ -52,6 +53,15 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
 
   const diagnosis = useMemo(() => diagnosePlate(state, meshCache.get), [state]);
   const busy = actionBusy || state.slice.status === "slicing";
+  const mood: BrixMood = busy
+    ? "busy"
+    : diagnosis.tone === "error"
+      ? "error"
+      : diagnosis.tone === "warn" && !diagnosis.stale
+        ? "warn"
+        : state.slice.status === "done" && !state.slice.stale
+          ? "proud"
+          : "idle";
   const showWhisper = !open && dismissedTip !== diagnosis.headline;
   const hasParts = state.objects.length > 0;
   const hasIssues =
@@ -191,7 +201,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
             {/* Header */}
             <header className="flex items-center justify-between gap-2.5 border-b border-border/70 px-4 py-3">
               <div className="flex min-w-0 items-center gap-2.5">
-                <BrixFace size={34} busy={busy} />
+                <BrixFace size={34} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-semibold tracking-tight text-foreground">{t.assistant.name}</span>
@@ -402,7 +412,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
           aria-expanded={open}
           className="pointer-events-auto relative shrink-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <BrixFace size={56} busy={busy} />
+          <BrixFace size={76} mood={mood} live interactive />
           {!open && (diagnosis.tone === "warn" || diagnosis.tone === "error") && (
             <span
               aria-hidden="true"

@@ -956,7 +956,7 @@ export function PrinterWorkbench() {
                         onClick={() => setActiveTab("brix")}
                         className="flex w-full items-center gap-3 px-5 py-3.5 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >
-                        <BrixFace size={36} busy={busy} />
+                        <BrixFace size={36} />
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium">{t.printer.workbench.copilot.ask}</span>
                           <span className="block text-xs text-pretty text-muted-foreground">

@@ -40,7 +40,7 @@ export function BrixCopilot({ context, busy = false, onAction }: BrixCopilotProp
     <section aria-label={t.printer.workbench.copilot.title} className={cn(panel, "flex h-[calc(100dvh-210px)] min-h-[420px] flex-col overflow-hidden")}>
       <div className="flex items-center justify-between gap-2 border-b border-border px-6 py-4">
         <div className="flex min-w-0 items-center gap-3">
-          <BrixFace size={56} busy={busy} />
+          <BrixFace size={56} mood={busy || context.job?.state === "printing" ? "busy" : "idle"} live interactive />
           <div className="min-w-0">
             <h2 className="truncate text-base font-semibold">{t.printer.workbench.copilot.title}</h2>
             <p className="truncate text-sm text-muted-foreground">{t.printer.workbench.copilot.subtitle}</p>

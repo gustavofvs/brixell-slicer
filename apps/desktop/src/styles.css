@@ -383,13 +383,8 @@
   animation: brix-float 3.1s ease-in-out infinite;
 }
 
-.brix-float-busy {
-  animation: brix-float 1.2s ease-in-out infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .brix-float,
-  .brix-float-busy {
+  .brix-float {
     animation: none;
   }
 }
