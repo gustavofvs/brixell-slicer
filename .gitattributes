@@ -7,4 +7,6 @@
 *.ico binary
 *.icns binary
 *.stl binary
+*.glb binary
+*.webp binary
 *.3mf binary
