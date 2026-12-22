@@ -1,9 +1,13 @@
 //! Tauri commands for the slicer screen. Thin wrappers: the logic lives in
 //! `workspace.rs` and the crates.
+//!
+//! Plain functions are marked `command(async)`: without it they run on the
+//! window's own thread, and waiting there for the workspace (busy cutting or
+//! preparing a big part) freezes the app.
 
 use crate::workspace::{
     AppError, ModelInfo, OpenedProject, PrinterSetup, ProfileDetail, ProjectObject, SliceRequest,
-    SliceResult, Workspace, pack_toolpaths,
+    SliceResult, Workspace,
 };
 use brixell_core::engine::{CancelToken, SliceError, SliceJob, SliceOutput, SlicerEngine};
 use brixell_core::profiles::{MachineInfo, ProfileKind, ProfileLibrary};
@@ -22,8 +26,8 @@ type ToolpathsCache = Arc<Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>>;
 pub struct AppState {
     pub workspace: Arc<Mutex<Workspace>>,
     pub cancel: Mutex<Option<CancelToken>>,
-    /// Raw G-code text of the last file read for the preview panel (no per-line `Vec<String>` bloat).
-    pub gcode_lines: Mutex<Option<(PathBuf, Arc<String>)>>,
+    /// The last file read for the preview's code panel.
+    pub gcode_lines: Mutex<Option<(PathBuf, Arc<GcodeText>)>>,
     /// Recent slices by what went in, so slicing the same plate again is instant.
     pub slice_cache: Arc<Mutex<Vec<(u64, SliceOutput)>>>,
     /// Packed binary toolpaths of the last viewed G-code, avoiding disk re-read and re-parse.
@@ -160,7 +164,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_printer_setup(
     state: State<'_, AppState>,
     machine: Option<String>,
@@ -169,7 +173,7 @@ pub fn get_printer_setup(
     lock(&state.workspace).printer_setup(&machine)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_profile(
     state: State<'_, AppState>,
     kind: ProfileKind,
@@ -178,7 +182,7 @@ pub fn get_profile(
     lock(&state.workspace).profile_detail(kind, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn compare_profiles(
     state: State<'_, AppState>,
     kind: ProfileKind,
@@ -188,7 +192,7 @@ pub fn compare_profiles(
     lock(&state.workspace).compare_profiles(kind, &a, &b)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_user_profile(
     state: State<'_, AppState>,
     kind: ProfileKind,
@@ -199,7 +203,7 @@ pub fn save_user_profile(
     lock(&state.workspace).save_user_profile(kind, &base, &name, &changes)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_user_profile(
     state: State<'_, AppState>,
     kind: ProfileKind,
@@ -285,7 +289,7 @@ pub async fn get_mesh_lod(state: State<'_, AppState>, id: u32) -> Result<Respons
     Ok(Response::new(bytes.unwrap_or_default()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_primitive(
     state: State<'_, AppState>,
     kind: Primitive,
@@ -483,7 +487,7 @@ pub async fn split_model(
         .map_err(|e| AppError::new("readFailed", e))?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_printers(state: State<'_, AppState>) -> Vec<MachineInfo> {
     lock(&state.workspace).printers()
 }
@@ -573,7 +577,7 @@ pub async fn open_project(
         .map_err(|e| AppError::new("readFailed", e))?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_model(state: State<'_, AppState>, id: u32) {
     let empty = {
         let mut ws = lock(&state.workspace);
@@ -595,7 +599,7 @@ fn clear_cached_outputs(state: &AppState) {
 }
 
 /// Drops cached preview toolpaths, G-code text, and idle engine stage caches.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn release_preview_cache(state: State<'_, AppState>) {
     *lock(&state.gcode_lines) = None;
     *lock(&state.toolpaths_cache) = None;
@@ -616,7 +620,7 @@ pub struct SlicerInstall {
     pub path: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn find_slicers(custom_path: Option<String>) -> Vec<SlicerInstall> {
     find_installations(custom_path.as_deref().map(Path::new))
         .into_iter()
@@ -748,6 +752,7 @@ pub async fn slice(
         Err(e) => return Err(AppError::new("sliceFailed", e)),
     };
     if from_cache {
+        read_ahead(&state, &output.gcode_path);
         return lock(&state.workspace).finish_slice(output, &args.request.cost);
     }
     if !bands.is_empty() {
@@ -779,6 +784,7 @@ pub async fn slice(
             cache.remove(0);
         }
     }
+    read_ahead(&state, &output.gcode_path);
     lock(&state.workspace).finish_slice(output, &args.request.cost)
 }
 
@@ -789,31 +795,41 @@ pub fn cancel_slice(state: State<'_, AppState>) {
     }
 }
 
+/// The packed preview of a G-code file, read once: whoever comes second waits
+/// for the first instead of reading the file again.
+fn toolpaths_of(cache: &ToolpathsCache, path: &Path) -> Result<Arc<Vec<u8>>, AppError> {
+    let mut slot = lock(cache);
+    if let Some((cached, bytes)) = slot.as_ref()
+        && cached == path
+    {
+        return Ok(Arc::clone(bytes));
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| AppError::new("readFailed", e))?;
+    let bytes = Arc::new(brixell_core::preview::pack_toolpaths(
+        &brixell_core::gcode::toolpaths(&text),
+    ));
+    *slot = Some((path.to_owned(), Arc::clone(&bytes)));
+    Ok(bytes)
+}
+
+/// Prepares the preview of a fresh slice while the window shows the result.
+fn read_ahead(state: &AppState, path: &Path) {
+    let (cache, path) = (Arc::clone(&state.toolpaths_cache), path.to_owned());
+    tauri::async_runtime::spawn_blocking(move || toolpaths_of(&cache, &path));
+}
+
 #[tauri::command]
 pub async fn get_toolpaths(
     state: State<'_, AppState>,
     gcode: Option<String>,
 ) -> Result<Response, AppError> {
     let path = lock(&state.workspace).gcode(gcode.as_deref())?;
-    let cached = lock(&state.toolpaths_cache)
-        .as_ref()
-        .filter(|(p, _)| *p == path)
-        .map(|(_, bytes)| Arc::clone(bytes));
-    if let Some(bytes) = cached {
-        return Ok(Response::new((*bytes).clone()));
-    }
-    let read_path = path.clone();
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        let text =
-            std::fs::read_to_string(&read_path).map_err(|e| AppError::new("readFailed", e))?;
-        Ok::<_, AppError>(Arc::new(pack_toolpaths(&brixell_core::gcode::toolpaths(
-            &text,
-        ))))
+    let cache = Arc::clone(&state.toolpaths_cache);
+    tauri::async_runtime::spawn_blocking(move || {
+        toolpaths_of(&cache, &path).map(|bytes| Response::new((*bytes).clone()))
     })
     .await
-    .map_err(|e| AppError::new("readFailed", e))??;
-    *lock(&state.toolpaths_cache) = Some((path, Arc::clone(&bytes)));
-    Ok(Response::new((*bytes).clone()))
+    .map_err(|e| AppError::new("readFailed", e))?
 }
 
 /// G-code lines `from..from+count` (from 1) of the last slice, for the preview panel.
@@ -835,7 +851,7 @@ pub async fn get_gcode_lines(
             let read = path.clone();
             let text = tauri::async_runtime::spawn_blocking(move || {
                 std::fs::read_to_string(&read)
-                    .map(Arc::new)
+                    .map(|text| Arc::new(GcodeText::new(text)))
                     .map_err(|e| AppError::new("readFailed", e))
             })
             .await
@@ -844,29 +860,67 @@ pub async fn get_gcode_lines(
             text
         }
     };
-    Ok(gcode_window(&text, from, count))
+    Ok(text.window(from, count))
 }
 
-fn gcode_window(text: &str, from: u32, count: u32) -> Vec<String> {
-    let start = (from.max(1) - 1) as usize;
-    let count = count.min(500) as usize;
-    text.lines()
-        .skip(start)
-        .take(count)
-        .map(str::to_owned)
-        .collect()
+/// G-code text with the place of one line in every `STRIDE`, so a window far
+/// down a big file does not walk all the lines above it.
+pub struct GcodeText {
+    text: String,
+    marks: Vec<usize>,
+}
+
+impl GcodeText {
+    const STRIDE: usize = 1024;
+
+    fn new(text: String) -> Self {
+        let ends = text.bytes().enumerate().filter(|(_, b)| *b == b'\n');
+        let marks = std::iter::once(0)
+            .chain(
+                ends.skip(Self::STRIDE - 1)
+                    .step_by(Self::STRIDE)
+                    .map(|(at, _)| at + 1),
+            )
+            .collect();
+        Self { text, marks }
+    }
+
+    /// Lines `from..from+count`, counting from 1.
+    fn window(&self, from: u32, count: u32) -> Vec<String> {
+        let start = (from.max(1) - 1) as usize;
+        let Some(&mark) = self.marks.get(start / Self::STRIDE) else {
+            return Vec::new();
+        };
+        self.text[mark..]
+            .lines()
+            .skip(start % Self::STRIDE)
+            .take(count.min(500) as usize)
+            .map(str::to_owned)
+            .collect()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::gcode_window;
+    use super::GcodeText;
 
     #[test]
-    fn gcode_window_is_one_based_and_capped() {
-        let text: String = (1..=10).map(|n| format!("L{n}\n")).collect();
-        assert_eq!(gcode_window(&text, 1, 2), vec!["L1", "L2"]);
-        assert_eq!(gcode_window(&text, 0, 1), vec!["L1"]);
-        assert_eq!(gcode_window(&text, 9, 5), vec!["L9", "L10"]);
-        assert!(gcode_window(&text, 20, 5).is_empty());
+    fn code_window_is_one_based_and_capped() {
+        let text = GcodeText::new((1..=10).map(|n| format!("L{n}\n")).collect());
+        assert_eq!(text.window(1, 2), ["L1", "L2"]);
+        assert_eq!(text.window(0, 1), ["L1"]);
+        assert_eq!(text.window(9, 5), ["L9", "L10"]);
+        assert!(text.window(20, 5).is_empty());
+    }
+
+    #[test]
+    fn code_window_reaches_any_line_of_a_long_file() {
+        let text = GcodeText::new((1..=5000).map(|n| format!("L{n}\n")).collect());
+        for n in [1, 1023, 1024, 1025, 2048, 2049, 5000] {
+            assert_eq!(text.window(n, 1), [format!("L{n}")]);
+        }
+        assert_eq!(text.window(1024, 2), ["L1024", "L1025"]);
+        assert_eq!(text.window(1, 9999).len(), 500);
+        assert!(text.window(5001, 1).is_empty());
     }
 }

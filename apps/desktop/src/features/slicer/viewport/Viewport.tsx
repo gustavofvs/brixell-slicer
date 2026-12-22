@@ -6,7 +6,7 @@ import { type DirectionalLight, NeutralToneMapping, type Vector3 } from "three";
 import type { ResolvedTheme } from "@/lib/theme";
 import type { Placement } from "../geometry";
 import type { PlateObject, Tool } from "../state";
-import type { LayerPaths } from "../types";
+import type { PreviewPaths } from "../types";
 import { Bed, releaseBedContext, retainBedContext } from "./Bed";
 import type { BedModel } from "./bedModels";
 import { CutPlane } from "./CutPlane";
@@ -22,7 +22,7 @@ import { PlateMesh, disposeAllPlateGeometries, type Brush } from "./PlateMesh";
 import { VolumeMeshes } from "./VolumeMeshes";
 import { readSceneTheme } from "./sceneTheme";
 import { SLICE_CLIP, SliceAnimation } from "./SliceAnimation";
-import { Toolpaths } from "./Toolpaths";
+import { LIGHT_ABOVE, STILL_AFTER_MS, Toolpaths } from "./Toolpaths";
 
 interface Props {
   theme: ResolvedTheme;
@@ -48,7 +48,7 @@ interface Props {
   paint: { brush: Brush; draft: { id: number; paint: ObjectPaint } | null } | null;
   /** Right click on a part: open its menu at that screen point. */
   onMenu: (id: number, x: number, y: number) => void;
-  preview: { layers: LayerPaths[]; upTo: number; moves: number | null; colorBy: ColorBy; hidden: ReadonlySet<string> } | null;
+  preview: { paths: PreviewPaths; upTo: number; moves: number | null; colorBy: ColorBy; hidden: ReadonlySet<string> } | null;
   slicingSince: number | null;
   view: ViewRequest;
   /** View cube faces in the order +X, -X, +Y, -Y, +Z, -Z. */
@@ -129,10 +129,9 @@ export function Viewport(props: Props) {
       keyLightRef.current.shadow.map = null;
     }
   }, [preview]);
-  const previewMoveCount = useMemo(
-    () => (preview ? preview.layers.reduce((sum, l) => sum + l.features.length, 0) : 0),
-    [preview],
-  );
+  // The mouse wheel sends a start and an end for every notch: wait a moment before calling it still.
+  const stillTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(stillTimer.current), []);
   const scene = useMemo(() => readSceneTheme(theme), [theme]);
   const focus = useMemo(() => {
     const sel = objects.filter((o) => selection.length === 0 || selection.includes(o.id));
@@ -212,7 +211,7 @@ export function Viewport(props: Props) {
       )}
       {preview ? (
         <Toolpaths
-          layers={preview.layers}
+          paths={preview.paths}
           upTo={preview.upTo}
           moves={preview.moves}
           colorBy={preview.colorBy}
@@ -262,10 +261,11 @@ export function Viewport(props: Props) {
         enableDamping={false}
         maxPolarAngle={Math.PI * 0.495}
         onStart={() => {
-          if (preview !== null && previewMoveCount > 350_000) setInteracting(true);
+          window.clearTimeout(stillTimer.current);
+          if (preview && preview.paths.total > LIGHT_ABOVE) setInteracting(true);
         }}
         onEnd={() => {
-          if (interacting) setInteracting(false);
+          stillTimer.current = window.setTimeout(() => setInteracting(false), STILL_AFTER_MS);
         }}
       />
       <CameraRig bed={bed} request={view} focus={focus} />

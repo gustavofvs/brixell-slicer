@@ -3,7 +3,6 @@ use super::slicing::apply_flush;
 use super::*;
 use brixell_core::cost::CostInputs;
 use brixell_core::engine::{SliceOutput, VolumeKind};
-use brixell_core::gcode::LayerPaths;
 use brixell_core::profiles::{ProfileKind, ProfileLibrary};
 use brixell_core::settings::{self, Overrides, SettingValue};
 use brixell_mesh::{BoolOp, CutOptions, Mesh, Primitive, Transform, WriteItem};
@@ -287,36 +286,6 @@ fn refuses_bad_settings_and_unknown_models() {
         ws.build_job(&req, dir.path().into()).unwrap_err().code,
         "invalidSetting"
     );
-}
-
-#[test]
-fn packs_toolpaths_aligned() {
-    let layers = vec![LayerPaths {
-        z: 0.2,
-        segments: vec![0.0, 0.0, 1.0, 1.0],
-        features: vec![3],
-        tools: vec![1],
-        lines: vec![42],
-        seconds: vec![0.5],
-        travel_seconds: 1.5,
-        speeds: vec![120.0],
-        widths: vec![0.42],
-        heights: vec![0.2],
-        fans: vec![100.0],
-        temps: vec![210.0],
-        flows: vec![12.5],
-    }];
-    let bytes = pack_toolpaths(&layers);
-    assert_eq!(bytes.len() % 4, 0);
-    assert_eq!(&bytes[..4], &1u32.to_le_bytes());
-    assert_eq!(&bytes[12..16], &1.5f32.to_le_bytes());
-    assert_eq!(bytes.len(), 4 + 4 + 4 + 4 + 16 + 2 + 2 + 4 + 4 + 12);
-    let colors = bytes.len() - 12;
-    assert_eq!(&bytes[colors - 8..colors - 4], &42u32.to_le_bytes());
-    assert_eq!(&bytes[colors - 4..colors], &0.5f32.to_le_bytes());
-    assert_eq!(&bytes[colors..colors + 2], &1200u16.to_le_bytes());
-    assert_eq!(&bytes[colors + 2..colors + 4], &420u16.to_le_bytes());
-    assert_eq!(&bytes[colors + 10..colors + 12], &1250u16.to_le_bytes());
 }
 
 #[test]

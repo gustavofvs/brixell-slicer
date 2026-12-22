@@ -2,19 +2,23 @@ import { useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   Color,
+  DoubleSide,
   Float32BufferAttribute,
-  FrontSide,
-  InstancedBufferAttribute,
   InstancedBufferGeometry,
+  InstancedInterleavedBuffer,
+  InterleavedBufferAttribute,
   type Mesh,
   ShaderMaterial,
+  Vector2,
+  Vector3,
 } from "three";
-import { isGradient, layerSeconds, rampColor, valueOf, valueRange, type ColorBy } from "../colorModes";
-import { FEATURES, type LayerPaths } from "../types";
+import { isGradient, layerSeconds, RAMP, RAMP_STEP, rampSource, valueRange, type ColorBy, type GradientMode } from "../colorModes";
+import { FEATURES, type PreviewPaths } from "../types";
+import { BEAD, lightMoves, moveEnd, OPEN_LAYERS, type LightMoves } from "./beads";
 import { FEATURE_COLORS } from "./colors";
 
 interface Props {
-  layers: LayerPaths[];
+  paths: PreviewPaths;
   /** Highest layer shown, from 0. */
   upTo: number;
   /** Moves drawn in the top layer, or null for the whole layer. */
@@ -24,46 +28,62 @@ interface Props {
   hidden: ReadonlySet<string>;
   slotColors: string[];
   nozzleColor: string;
-  /** True while the user orbits/zooms; huge prints switch to a lighter LOD. */
+  /** True while the user orbits or zooms. */
   interacting?: boolean;
 }
 
-const LOD_THRESHOLD = 350_000;
-const LOD_TARGET = 220_000;
+/** Prints with fewer moves are always drawn whole. */
+export const LIGHT_ABOVE = 350_000;
+/** How long after the last movement everything is drawn again. */
+export const STILL_AFTER_MS = 160;
 const MAX_PALETTE = 16;
+const OUTER_WALL = FEATURES.indexOf("outerWall");
+const OVERHANG_WALL = FEATURES.indexOf("overhangWall");
 
-/** Unit diamond prism: 4 outward-wound shaded sides (no hidden end caps). x = 0/1 along the move, y = across, z = up. */
-function prismGeometry(): InstancedBufferGeometry {
-  const corners = [
-    [1, 0],
-    [0, 1],
-    [-1, 0],
-    [0, -1],
-  ] as const;
+/**
+ * Two faces of a diamond prism. Seen from outside, a bead never shows more
+ * than two of its four sides, so the vertex shader places these on the ones
+ * that face the camera. x = 0/1 along the move, y = which face, z = which
+ * corner of that face.
+ */
+function beadGeometry(beads: InstancedInterleavedBuffer): InstancedBufferGeometry {
   const pos: number[] = [];
-  const face: number[] = [];
   const idx: number[] = [];
-  for (let i = 0; i < 4; i++) {
-    const a = corners[i]!;
-    const b = corners[(i + 1) % 4]!;
-    const n = [a[0] + b[0], a[1] + b[1], 0];
+  for (const face of [0, 1]) {
     const v = pos.length / 3;
-    for (const [sx, c] of [
-      [0, a],
-      [1, a],
-      [0, b],
-      [1, b],
-    ] as const) {
-      pos.push(sx, c[0], c[1]);
-      face.push(...n);
-    }
+    pos.push(0, face, 0, 1, face, 0, 0, face, 1, 1, face, 1);
     idx.push(v, v + 2, v + 1, v + 2, v + 3, v + 1);
   }
   const g = new InstancedBufferGeometry();
   g.setAttribute("position", new Float32BufferAttribute(pos, 3));
-  g.setAttribute("aFace", new Float32BufferAttribute(face, 3));
   g.setIndex(idx);
+  g.setAttribute("aLine", new InterleavedBufferAttribute(beads, 4, 0));
+  g.setAttribute("aShape", new InterleavedBufferAttribute(beads, 4, 4));
+  g.instanceCount = 0;
   return g;
+}
+
+/** Makes `geometry` draw the moves from `first` to `end` (WebGL has no "first instance"). */
+function drawRange(geometry: InstancedBufferGeometry, first: number, end: number) {
+  geometry.instanceCount = Math.max(0, end - first);
+  const line = geometry.getAttribute("aLine") as InterleavedBufferAttribute;
+  if (line.offset === first * BEAD) return;
+  geometry.setAttribute("aLine", new InterleavedBufferAttribute(line.data, 4, first * BEAD));
+  geometry.setAttribute("aShape", new InterleavedBufferAttribute(line.data, 4, first * BEAD + 4));
+  const value = geometry.getAttribute("aValue") as InterleavedBufferAttribute | undefined;
+  if (value) geometry.setAttribute("aValue", new InterleavedBufferAttribute(value.data, 1, first));
+}
+
+/** Writes the ramp values of the moves, reusing the buffer already on the card. */
+function setValues(geometry: InstancedBufferGeometry, count: number, fill: (into: Uint16Array) => void) {
+  const old = geometry.getAttribute("aValue") as InterleavedBufferAttribute | undefined;
+  const buffer = (old?.data as InstancedInterleavedBuffer | undefined) ?? new InstancedInterleavedBuffer(new Uint16Array(count), 1);
+  fill(buffer.array as Uint16Array);
+  buffer.needsUpdate = true;
+  if (!old) {
+    const first = (geometry.getAttribute("aLine") as InterleavedBufferAttribute).offset / BEAD;
+    geometry.setAttribute("aValue", new InterleavedBufferAttribute(buffer, 1, first));
+  }
 }
 
 const FRAGMENT_SHADER = /* glsl */ `
@@ -89,56 +109,87 @@ function createBeadMaterial(withGradient: boolean): ShaderMaterial {
     return new Color(FEATURE_COLORS[f]).convertLinearToSRGB();
   });
   const slotColors = Array.from({ length: MAX_PALETTE }, () => featureColors[15]!.clone());
+  const ramp = RAMP.map(([r, g, b]) => new Color().setRGB(r, g, b));
   return new ShaderMaterial({
-    side: FrontSide,
+    // The vertex shader already picks the faces turned to the camera.
+    side: DoubleSide,
     uniforms: {
+      uOrigin: { value: new Vector3() },
+      uStep: { value: new Vector3(1, 1, 1) },
       uFeatureVis: { value: new Float32Array(MAX_PALETTE).fill(1) },
       uToolVis: { value: new Float32Array(MAX_PALETTE).fill(1) },
       uFeatureColors: { value: featureColors },
       uSlotColors: { value: slotColors },
-      uColorMode: { value: withGradient ? 2 : 0 },
+      uBySlot: { value: false },
+      uRamp: { value: ramp },
+      uRange: { value: new Vector2(0, 1) },
     },
     vertexShader: /* glsl */ `
+      uniform vec3 uOrigin;
+      uniform vec3 uStep;
       uniform float uFeatureVis[16];
       uniform float uToolVis[16];
       uniform vec3 uFeatureColors[16];
       uniform vec3 uSlotColors[16];
-      uniform int uColorMode;
-      attribute vec3 aFace;
-      attribute vec3 aStart;
-      attribute vec2 aEnd;
-      attribute vec2 aSize;
-      attribute vec2 aMeta;
-      ${withGradient ? "attribute vec3 aColor;" : ""}
+      uniform bool uBySlot;
+      attribute vec4 aLine;
+      attribute vec4 aShape;
+      ${
+        withGradient
+          ? `
+      uniform vec3 uRamp[${RAMP.length}];
+      uniform vec2 uRange;
+      attribute float aValue;
+      vec3 rampColor() {
+        float t = uRange.y > uRange.x ? clamp((aValue - uRange.x) / (uRange.y - uRange.x), 0.0, 1.0) : 0.5;
+        float x = t * ${RAMP.length - 1}.0;
+        int i = min(int(x), ${RAMP.length - 2});
+        vec3 c = mix(uRamp[i], uRamp[i + 1], x - float(i));
+        return mix(1.055 * pow(c, vec3(0.41666)) - 0.055, 12.92 * c, vec3(lessThan(c, vec3(0.0031308))));
+      }`
+          : ""
+      }
       varying vec3 vColor;
       varying vec3 vNormal;
       void main() {
-        int fi = int(clamp(aMeta.x + 0.5, 0.0, 15.0));
-        int ti = int(clamp(aMeta.y + 0.5, 0.0, 15.0));
-        if (uFeatureVis[fi] < 0.5 || uToolVis[ti] < 0.5) {
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          return;
-        }
-        vec2 d2 = aEnd - aStart.xy;
+        int kind = int(aShape.w + 0.5);
+        int fi = min(kind & 255, 15);
+        int ti = min(kind >> 8, 15);
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        if (uFeatureVis[fi] < 0.5 || uToolVis[ti] < 0.5) return;
+
+        vec3 start = uOrigin + vec3(aLine.xy, aShape.x) * uStep;
+        vec2 d2 = (aLine.zw - aLine.xy) * uStep.xy;
         float len = length(d2);
         vec2 dir = len > 1e-5 ? d2 / len : vec2(1.0, 0.0);
         vec3 D = vec3(dir, 0.0);
         vec3 P = vec3(-dir.y, dir.x, 0.0);
-        vec3 U = vec3(0.0, 0.0, 1.0);
-        float hw = aSize.x * 0.5;
-        float hh = aSize.y * 0.5;
-        vec3 p = aStart + D * (position.x * len + (position.x * 2.0 - 1.0) * hw) + P * (position.y * hw) + U * (position.z * hh);
-        vNormal = normalize(normalMatrix * normalize(P * aFace.x * hh + U * aFace.y * hw + D * aFace.z));
-        ${withGradient ? "vColor = aColor;" : "vColor = uColorMode == 0 ? uFeatureColors[fi] : uSlotColors[ti];"}
+        float hw = aShape.y * 0.0005;
+        // Outer walls are drawn a little taller, so the inside does not show through between the layers.
+        float hh = aShape.z * (fi == ${OUTER_WALL} || fi == ${OVERHANG_WALL} ? 0.00065 : 0.0005);
+
+        // The camera seen from the bead, across it and up (the paths sit unmoved in the scene).
+        vec3 eye = cameraPosition - start;
+        vec2 e = vec2(dot(eye, P), eye.z);
+        vec2 s = vec2(e.x < 0.0 ? -1.0 : 1.0, e.y < 0.0 ? -1.0 : 1.0);
+        if (position.y > 0.5) {
+          vec2 reach = abs(e) * vec2(hh, hw);
+          // The second face is the neighbour on the camera's side, when it can be seen at all.
+          if (abs(reach.x - reach.y) <= hw * hh) return;
+          if (reach.y > reach.x) s.x = -s.x;
+          else s.y = -s.y;
+        }
+        vec2 corner = position.z < 0.5 ? vec2(s.x * hw, 0.0) : vec2(0.0, s.y * hh);
+        vec3 p = start + D * (position.x * len + (position.x * 2.0 - 1.0) * hw) + P * corner.x;
+        p.z += corner.y;
+        vNormal = normalMatrix * normalize(P * s.x * hh + vec3(0.0, 0.0, s.y * hw));
+        vColor = ${withGradient ? "rampColor()" : "uBySlot ? uSlotColors[ti] : uFeatureColors[fi]"};
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
     `,
     fragmentShader: FRAGMENT_SHADER,
   });
 }
-
-const TRAVEL = FEATURES.indexOf("travel");
-const tmpColor = new Color();
 
 function applyUniforms(mat: ShaderMaterial, hidden: ReadonlySet<string>, colorBy: ColorBy, slotColors: string[]) {
   const fVis = mat.uniforms.uFeatureVis!.value as Float32Array;
@@ -154,237 +205,156 @@ function applyUniforms(mat: ShaderMaterial, hidden: ReadonlySet<string>, colorBy
     if (hex) uSlots[i]!.set(hex).convertLinearToSRGB();
     else uSlots[i]!.copy(fallback);
   }
-  mat.uniforms.uColorMode!.value = colorBy === "feature" ? 0 : colorBy === "filament" ? 1 : 2;
+  mat.uniforms.uBySlot!.value = colorBy === "filament";
+}
+
+/** One 16-bit number per move for a ramp mode, with the values at the ends of the ramp. */
+function rampValues(mode: GradientMode, paths: PreviewPaths): { fill: (into: Uint16Array) => void; range: [number, number] } {
+  const [lo, hi] = valueRange(mode, paths.layers);
+  if (mode === "layerTime") {
+    const scale = hi > lo ? 65535 / (hi - lo) : 0;
+    return {
+      range: [0, scale > 0 ? 65535 : 0],
+      fill: (into) => {
+        for (const l of paths.layers) into.fill(Math.round((layerSeconds(l) - lo) * scale), l.start, l.start + l.features.length);
+      },
+    };
+  }
+  return {
+    range: [lo / RAMP_STEP[mode], hi / RAMP_STEP[mode]],
+    fill: (into) => {
+      for (const l of paths.layers) {
+        const [values, offset, stride] = rampSource(mode, l);
+        if (stride === 1) into.set(values, l.start);
+        else for (let i = 0, at = offset; at < values.length; i++, at += stride) into[l.start + i] = values[at]!;
+      }
+    },
+  };
+}
+
+interface Light extends LightMoves {
+  paths: PreviewPaths;
+  geometry: InstancedBufferGeometry;
+  hidden: ReadonlySet<string>;
 }
 
 /**
- * All layers in one immutable instanced buffer:
- * - `aMeta` uses compact `Uint8Array` (4x smaller than `Float32Array`).
- * - Palette modes (`feature` / `filament`) omit `aColor` completely on GPU.
- * - Gradient modes lazily allocate a normalized `Uint8Array` `aColor` (4x smaller than `Float32Array`).
- * - `lodGeometry` is only built when `total > LOD_THRESHOLD && interacting`.
+ * All the lines of the print, straight from the buffer Rust packed.
+ *
+ * Big prints have a second, light set without the lines buried inside the
+ * part. While the camera or the slider moves, that set draws everything but
+ * the last layers, which stay whole; it looks the same and costs less than half.
  */
-export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, nozzleColor, interacting = false }: Props) {
+export function Toolpaths({ paths, upTo, moves, colorBy, hidden, slotColors, nozzleColor, interacting = false }: Props) {
   const gradient = isGradient(colorBy);
   const material = useMemo(() => createBeadMaterial(gradient), [gradient]);
   useEffect(() => () => material.dispose(), [material]);
 
-  const base = useMemo(() => {
-    let total = 0;
-    for (const layer of layers) total += layer.features.length;
+  const full = useMemo(() => beadGeometry(new InstancedInterleavedBuffer(paths.beads, BEAD)), [paths]);
+  useEffect(() => () => full.dispose(), [full]);
 
-    const start = new Float32Array(total * 3);
-    const end = new Float32Array(total * 2);
-    const size = new Float32Array(total * 2);
-    const meta = new Uint8Array(total * 2);
-    const ends: number[] = [];
-
-    let s = 0;
-    let prevZ = 0;
-    for (const layer of layers) {
-      const layerH = Math.max(0.05, layer.z - prevZ);
-      const len = layer.features.length;
-      for (let i = 0; i < len; i++) {
-        const f = layer.features[i]!;
-        const t = layer.tools[i] ?? 0;
-        const travel = f === TRAVEL;
-        const h = travel ? 0.12 : layer.heights[i] || layerH;
-        const w = travel ? 0.12 : layer.widths[i] || 0.42;
-        const s2 = s * 2;
-        const s3 = s * 3;
-        const seg4 = i * 4;
-        start[s3] = layer.segments[seg4]!;
-        start[s3 + 1] = layer.segments[seg4 + 1]!;
-        start[s3 + 2] = layer.z - h * 0.5;
-        end[s2] = layer.segments[seg4 + 2]!;
-        end[s2 + 1] = layer.segments[seg4 + 3]!;
-        size[s2] = w;
-        size[s2 + 1] = h;
-        meta[s2] = f;
-        meta[s2 + 1] = t;
-        s++;
-      }
-      prevZ = layer.z;
-      ends.push(s);
-    }
-
-    const g = prismGeometry();
-    g.setAttribute("aStart", new InstancedBufferAttribute(start, 3));
-    g.setAttribute("aEnd", new InstancedBufferAttribute(end, 2));
-    g.setAttribute("aSize", new InstancedBufferAttribute(size, 2));
-    g.setAttribute("aMeta", new InstancedBufferAttribute(meta, 2, false));
-    g.instanceCount = total;
-
-    return { geometry: g, total, start, end, size, meta, ends };
-  }, [layers]);
-
-  useEffect(() => () => base.geometry.dispose(), [base.geometry]);
-
-  // Lazily build LOD geometry only once the user starts orbiting/zooming a massive print.
-  const wantLod = interacting && base.total > LOD_THRESHOLD;
-  const lodData = useMemo(() => {
-    if (!wantLod) return null;
-    const { total, start, end, size, meta } = base;
-    const stride = Math.min(3, Math.max(2, Math.ceil(total / LOD_TARGET)));
-    let lodCount = 0;
-    for (const layer of layers) {
-      const len = layer.features.length;
-      for (let i = 0; i < len; i++) {
-        if (layer.features[i] === 0 || i % stride === 0) lodCount++;
-      }
-    }
-    const lStart = new Float32Array(lodCount * 3);
-    const lEnd = new Float32Array(lodCount * 2);
-    const lSize = new Float32Array(lodCount * 2);
-    const lMeta = new Uint8Array(lodCount * 2);
-    const lMap = new Uint32Array(lodCount);
-    const lEnds: number[] = [];
-    let ls = 0;
-    let offset = 0;
-    for (const layer of layers) {
-      const len = layer.features.length;
-      for (let i = 0; i < len; i++) {
-        const f = layer.features[i]!;
-        if (f === 0 || i % stride === 0) {
-          const k = offset + i;
-          const k2 = k * 2;
-          const k3 = k * 3;
-          const ls2 = ls * 2;
-          const ls3 = ls * 3;
-          lStart[ls3] = start[k3]!;
-          lStart[ls3 + 1] = start[k3 + 1]!;
-          lStart[ls3 + 2] = start[k3 + 2]!;
-          lEnd[ls2] = end[k2]!;
-          lEnd[ls2 + 1] = end[k2 + 1]!;
-          lSize[ls2] = f === 0 ? size[k2]! : size[k2]! * 1.15;
-          lSize[ls2 + 1] = size[k2 + 1]!;
-          lMeta[ls2] = meta[k2]!;
-          lMeta[ls2 + 1] = meta[k2 + 1]!;
-          lMap[ls] = k;
-          ls++;
-        }
-      }
-      offset += len;
-      lEnds.push(ls);
-    }
-    const lod = prismGeometry();
-    lod.setAttribute("aStart", new InstancedBufferAttribute(lStart, 3));
-    lod.setAttribute("aEnd", new InstancedBufferAttribute(lEnd, 2));
-    lod.setAttribute("aSize", new InstancedBufferAttribute(lSize, 2));
-    lod.setAttribute("aMeta", new InstancedBufferAttribute(lMeta, 2, false));
-    lod.instanceCount = ls;
-    return { geometry: lod, ends: lEnds, map: lMap, stride };
-  }, [wantLod, base, layers]);
-
-  useEffect(() => () => lodData?.geometry.dispose(), [lodData]);
-
-  const meshRef = useRef<Mesh>(null);
   const invalidate = useThree((s) => s.invalidate);
+  const fullMesh = useRef<Mesh>(null);
+  const lightMesh = useRef<Mesh>(null);
+  const light = useRef<Light | null>(null);
+
+  const values = useMemo(() => (isGradient(colorBy) ? rampValues(colorBy, paths) : null), [colorBy, paths]);
 
   useLayoutEffect(() => {
     applyUniforms(material, hidden, colorBy, slotColors);
+    (material.uniforms.uOrigin!.value as Vector3).fromArray(paths.origin);
+    (material.uniforms.uStep!.value as Vector3).fromArray(paths.step);
+    if (values) (material.uniforms.uRange!.value as Vector2).fromArray(values.range);
     invalidate();
-  }, [material, hidden, colorBy, slotColors, invalidate]);
+  }, [material, hidden, colorBy, slotColors, paths, values, invalidate]);
 
-  // Gradient path: lazily allocate normalized Uint8Array aColor only while a gradient mode is active.
+  const top = Math.min(upTo, paths.layers.length - 1);
+  const layer = paths.layers[top];
+  const inLayer = layer?.features.length ?? 0;
+  const shown = moves === null ? inLayer : Math.min(Math.max(moves, 0) + 1, inLayer);
+  const until = (layer?.start ?? 0) + shown;
+
+  // The buffers are changed in place, outside React: this runs on every step of the slider.
+  const latest = useRef({ paths, hidden, values, top, until });
   useLayoutEffect(() => {
-    if (!gradient) return;
-    const { geometry, total } = base;
-    let colorAttr = geometry.getAttribute("aColor") as InstancedBufferAttribute | undefined;
-    let colors: Uint8Array;
-    if (!colorAttr || colorAttr.array.length !== total * 3) {
-      colors = new Uint8Array(total * 3);
-      colorAttr = new InstancedBufferAttribute(colors, 3, true);
-      geometry.setAttribute("aColor", colorAttr);
-    } else {
-      colors = colorAttr.array as Uint8Array;
-    }
+    latest.current = { paths, hidden, values, top, until };
+  });
 
-    const [lo, hi] = valueRange(colorBy, layers);
-    let s = 0;
-    for (const layer of layers) {
-      const time = colorBy === "layerTime" ? layerSeconds(layer) : 0;
-      const len = layer.features.length;
-      for (let i = 0; i < len; i++) {
-        const [r, g, b] = rampColor(valueOf(colorBy, layer, i, time), lo, hi);
-        tmpColor.setRGB(r, g, b).convertLinearToSRGB();
-        const s3 = s * 3;
-        colors[s3] = Math.round(Math.max(0, Math.min(1, tmpColor.r)) * 255);
-        colors[s3 + 1] = Math.round(Math.max(0, Math.min(1, tmpColor.g)) * 255);
-        colors[s3 + 2] = Math.round(Math.max(0, Math.min(1, tmpColor.b)) * 255);
-        s++;
+  const scene = useMemo(() => {
+    const fillLight = (l: Light, all: Uint16Array) =>
+      setValues(l.geometry, l.source.length, (into) => {
+        for (let i = 0; i < into.length; i++) into[i] = all[l.source[i]!]!;
+      });
+    const allValues = () => (full.getAttribute("aValue") as InterleavedBufferAttribute | undefined)?.data.array as Uint16Array | undefined;
+    const drop = () => {
+      light.current?.geometry.dispose();
+      light.current = null;
+    };
+    /** The light set for the lines now visible; null when the print is small. */
+    const ready = (): Light | null => {
+      const now = latest.current;
+      if (now.paths.total <= LIGHT_ABOVE) return null;
+      if (light.current?.hidden === now.hidden && light.current.paths === now.paths) return light.current;
+      drop();
+      const kept = lightMoves(now.paths, now.hidden);
+      const made: Light = { ...kept, geometry: beadGeometry(new InstancedInterleavedBuffer(kept.beads, BEAD)), hidden: now.hidden, paths: now.paths };
+      const all = now.values && allValues();
+      if (all) fillLight(made, all);
+      light.current = made;
+      return made;
+    };
+    const draw = (moving: boolean) => {
+      const { paths: p, top: at, until: end } = latest.current;
+      const set = moving ? ready() : null;
+      const whole = set ? Math.max(0, at - OPEN_LAYERS) : 0;
+      const first = whole > 0 ? p.layers[whole]!.start : 0;
+      drawRange(full, first, end);
+      if (lightMesh.current) {
+        lightMesh.current.visible = set !== null && whole > 0;
+        if (set) {
+          lightMesh.current.geometry = set.geometry;
+          drawRange(set.geometry, 0, whole > 0 ? set.ends[whole - 1]! : 0);
+        }
       }
-    }
-    colorAttr.needsUpdate = true;
+      invalidate();
+    };
+    return { draw, drop, ready, fillLight, allValues };
+  }, [full, invalidate]);
+  useEffect(() => scene.drop, [scene]);
 
-    if (lodData) {
-      const lodMap = lodData.map;
-      let lodAttr = lodData.geometry.getAttribute("aColor") as InstancedBufferAttribute | undefined;
-      let lColors: Uint8Array;
-      if (!lodAttr || lodAttr.array.length !== lodMap.length * 3) {
-        lColors = new Uint8Array(lodMap.length * 3);
-        lodAttr = new InstancedBufferAttribute(lColors, 3, true);
-        lodData.geometry.setAttribute("aColor", lodAttr);
-      } else {
-        lColors = lodAttr.array as Uint8Array;
-      }
-      for (let ls = 0; ls < lodMap.length; ls++) {
-        const k3 = lodMap[ls]! * 3;
-        const ls3 = ls * 3;
-        lColors[ls3] = colors[k3]!;
-        lColors[ls3 + 1] = colors[k3 + 1]!;
-        lColors[ls3 + 2] = colors[k3 + 2]!;
-      }
-      lodAttr.needsUpdate = true;
-    }
+  useLayoutEffect(() => {
+    if (!values) return;
+    setValues(full, paths.total, values.fill);
+    const all = scene.allValues();
+    if (light.current && all) scene.fillLight(light.current, all);
     invalidate();
-  }, [gradient, layers, colorBy, base, lodData, invalidate]);
+  }, [values, full, paths, scene, invalidate]);
 
-  // Free the optional gradient color buffer immediately when returning to feature/filament mode.
+  // Any movement draws the light set; the whole print comes back once it stops.
+  const drawnUntil = useRef(until);
+  useLayoutEffect(() => {
+    const scrubbing = drawnUntil.current !== until;
+    drawnUntil.current = until;
+    scene.draw(interacting || scrubbing);
+    if (interacting || !scrubbing) return;
+    const timer = window.setTimeout(() => scene.draw(false), STILL_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [scene, interacting, until]);
+
+  // Prepare the light set while nothing happens, so the first turn of the camera does not wait for it.
   useEffect(() => {
-    if (!gradient && base.geometry.hasAttribute("aColor")) {
-      base.geometry.deleteAttribute("aColor");
-      if (lodData?.geometry.hasAttribute("aColor")) {
-        lodData.geometry.deleteAttribute("aColor");
-      }
-    }
-  }, [gradient, base.geometry, lodData]);
+    const timer = window.setTimeout(() => void scene.ready(), 400);
+    return () => window.clearTimeout(timer);
+  }, [scene, hidden]);
 
-  const top = Math.min(upTo, base.ends.length - 1);
-  const layer = layers[top];
-  const rawInLayer = layer ? layer.features.length : 0;
-  const shownRaw = moves === null ? rawInLayer : Math.min(Math.max(moves, 0) + 1, rawInLayer);
-
-  const visStart = top > 0 ? (base.ends[top - 1] ?? 0) : 0;
-  const fullCount = visStart + shownRaw;
-  const useLod = Boolean(lodData);
-  const lodCount = lodData
-    ? (() => {
-        const lStart = top > 0 ? (lodData.ends[top - 1] ?? 0) : 0;
-        const lEnd = top >= 0 ? (lodData.ends[top] ?? 0) : 0;
-        const lCount = moves === null ? lEnd - lStart : Math.min(Math.ceil(shownRaw / lodData.stride), lEnd - lStart);
-        return lStart + lCount;
-      })()
-    : 0;
-
-  useLayoutEffect(() => {
-    const active = meshRef.current?.geometry;
-    if (active instanceof InstancedBufferGeometry) {
-      active.instanceCount = useLod ? lodCount : fullCount;
-    }
-    invalidate();
-  }, [base.geometry, lodData, fullCount, lodCount, useLod, invalidate]);
-
-  const tip =
-    layer && moves !== null && shownRaw > 0
-      ? [layer.segments[(shownRaw - 1) * 4 + 2]!, layer.segments[(shownRaw - 1) * 4 + 3]!, layer.z]
-      : null;
+  const tip = layer && moves !== null && shown > 0 ? moveEnd(paths, until - 1) : null;
 
   return (
     <>
-      <mesh ref={meshRef} geometry={lodData ? lodData.geometry : base.geometry} material={material} frustumCulled={false} raycast={() => null} />
-      {tip && (
-        <mesh position={[tip[0]!, tip[1]!, tip[2]! + 3.6]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh ref={fullMesh} geometry={full} material={material} frustumCulled={false} raycast={() => null} />
+      <mesh ref={lightMesh} visible={false} material={material} frustumCulled={false} raycast={() => null} />
+      {tip && layer && (
+        <mesh position={[tip[0], tip[1], layer.z + 3.6]} rotation={[-Math.PI / 2, 0, 0]}>
           <coneGeometry args={[3, 7, 24]} />
           <meshStandardMaterial color={nozzleColor} emissive={nozzleColor} emissiveIntensity={0.35} />
         </mesh>

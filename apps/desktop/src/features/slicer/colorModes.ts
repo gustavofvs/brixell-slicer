@@ -28,23 +28,31 @@ export function layerSeconds(layer: LayerPaths): number {
   return s;
 }
 
-/** The value of segment `i` of `layer` for a ramp mode. */
-export function valueOf(mode: GradientMode, layer: LayerPaths, i: number, layerTime: number): number {
+/** What one step of each stored ramp value is worth, in the units shown on the legend. */
+export const RAMP_STEP: Record<Exclude<GradientMode, "layerTime">, number> = {
+  speed: 0.1,
+  height: 0.001,
+  width: 0.001,
+  fan: 0.01,
+  temp: 0.1,
+  flow: 0.01,
+};
+
+/** Where the ramp values of a layer are: the array, the first index and the distance between moves. */
+export function rampSource(mode: Exclude<GradientMode, "layerTime">, layer: LayerPaths): [Uint16Array, number, number] {
   switch (mode) {
     case "speed":
-      return layer.speeds[i] ?? 0;
+      return [layer.speeds, 0, 1];
     case "height":
-      return layer.heights[i] ?? 0;
+      return [layer.beads, 6, 8];
     case "width":
-      return layer.widths[i] ?? 0;
+      return [layer.beads, 5, 8];
     case "fan":
-      return layer.fans[i] ?? 0;
+      return [layer.fans, 0, 1];
     case "temp":
-      return layer.temps[i] ?? 0;
+      return [layer.temps, 0, 1];
     case "flow":
-      return layer.flows[i] ?? 0;
-    case "layerTime":
-      return layerTime;
+      return [layer.flows, 0, 1];
   }
 }
 
@@ -54,59 +62,33 @@ export function valueOf(mode: GradientMode, layer: LayerPaths, i: number, layerT
  * otherwise squeeze every other color into one end of the ramp.
  */
 export function valueRange(mode: GradientMode, layers: LayerPaths[]): [number, number] {
-  const trim = mode === "width" || mode === "flow";
-  if (!trim) {
-    let lo = Infinity;
-    let hi = -Infinity;
-    let found = false;
-    for (const layer of layers) {
-      const len = layer.features.length;
-      if (len === 0) continue;
-      if (mode === "layerTime") {
-        const time = layerSeconds(layer);
-        if (time < lo) lo = time;
-        if (time > hi) hi = time;
-        found = true;
-        continue;
-      }
-      for (let i = 0; i < len; i++) {
-        const v = valueOf(mode, layer, i, 0);
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-        found = true;
-      }
-    }
-    return found ? [lo, hi] : [0, 0];
+  if (mode === "layerTime") {
+    const times = layers.filter((l) => l.features.length > 0).map(layerSeconds);
+    return times.length === 0 ? [0, 0] : [times.reduce((a, b) => Math.min(a, b)), times.reduce((a, b) => Math.max(a, b))];
   }
-
+  // The stored values are 16-bit, so counting them is exact and needs no sorting.
+  const counts = new Uint32Array(65536);
   let total = 0;
-  for (const layer of layers) total += layer.features.length;
-  if (total === 0) return [0, 0];
-  // Subsample huge prints into a typed array to avoid multi-MB JS sort overhead.
-  const MAX_SAMPLES = 100_000;
-  const stride = total > MAX_SAMPLES ? Math.ceil(total / MAX_SAMPLES) : 1;
-  const capacity = Math.ceil(total / stride);
-  const values = new Float32Array(capacity);
-  let k = 0;
-  let seen = 0;
   for (const layer of layers) {
-    const len = layer.features.length;
-    for (let i = 0; i < len; i++) {
-      if (seen % stride === 0 && k < capacity) {
-        values[k++] = valueOf(mode, layer, i, 0);
-      }
-      seen++;
-    }
+    const [values, offset, stride] = rampSource(mode, layer);
+    for (let i = offset; i < values.length; i += stride) counts[values[i]!]!++;
+    total += layer.features.length;
   }
-  const sample = k === values.length ? values : values.subarray(0, k);
-  sample.sort();
-  const lo = sample[Math.floor(sample.length * 0.01)]!;
-  const hi = sample[Math.max(0, Math.ceil(sample.length * 0.99) - 1)]!;
-  return [lo, hi];
+  if (total === 0) return [0, 0];
+  const trim = mode === "width" || mode === "flow" ? 0.01 : 0;
+  const at = (rank: number) => {
+    let seen = 0;
+    for (let v = 0; v < counts.length; v++) {
+      seen += counts[v]!;
+      if (seen > rank) return v * RAMP_STEP[mode];
+    }
+    return 0;
+  };
+  return [at(Math.floor(total * trim)), at(Math.max(0, Math.ceil(total * (1 - trim)) - 1))];
 }
 
 /** Blue → cyan → green → yellow → red, like Orca's ramp. */
-const RAMP: [number, number, number][] = [
+export const RAMP: [number, number, number][] = [
   [0.16, 0.3, 0.85],
   [0.1, 0.7, 0.85],
   [0.2, 0.75, 0.3],

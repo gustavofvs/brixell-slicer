@@ -1,21 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { emptyLayer } from "./layerFixture";
 import { printTimes } from "./timing";
 import { FEATURES, type LayerPaths } from "./types";
 
 const layer = (features: number[], seconds: number[], travelSeconds: number): LayerPaths => ({
-  z: 0.2,
-  segments: new Float32Array(features.length * 4),
+  ...emptyLayer(features.length),
   features: new Uint8Array(features),
-  tools: new Uint8Array(features.length),
-  lines: new Uint32Array(features.length),
   seconds: new Float32Array(seconds),
   travelSeconds,
-  speeds: new Float32Array(features.length),
-  widths: new Float32Array(features.length),
-  heights: new Float32Array(features.length),
-  fans: new Float32Array(features.length),
-  temps: new Float32Array(features.length),
-  flows: new Float32Array(features.length),
 });
 
 describe("print time split", () => {

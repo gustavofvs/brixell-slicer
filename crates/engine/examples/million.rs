@@ -148,7 +148,9 @@ fn main() {
     let summary = brixell_core::gcode::summarize(&text);
     lap("read summary");
     let layers = brixell_core::gcode::toolpaths(&text);
-    let total = lap("read preview paths");
+    lap("read preview paths");
+    std::hint::black_box(brixell_core::preview::pack_toolpaths(&layers));
+    let total = lap("pack the preview");
 
     if let Some(out) = args.iter().find_map(|a| a.strip_prefix("out=")) {
         std::fs::write(out, &text).expect("write the G-code");

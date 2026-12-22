@@ -219,25 +219,36 @@ export const FEATURES = [
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
+/** The moves of one layer: views over the buffers of the whole print. */
 export interface LayerPaths {
   z: number;
-  /** x1, y1, x2, y2 per segment. */
-  segments: Float32Array;
+  /** Moves in the layers below. */
+  start: number;
+  /** 8 numbers per move: see `PreviewPaths.beads`. */
+  beads: Uint16Array;
   features: Uint8Array;
-  tools: Uint8Array;
-  /** G-code line (from 1) of each segment. */
+  /** G-code line (from 1) of each move. */
   lines: Uint32Array;
-  /** Seconds of each segment at its feed rate (short of the real time: no acceleration). */
+  /** Seconds of each move at its feed rate (short of the real time: no acceleration). */
   seconds: Float32Array;
   /** Seconds of the layer spent travelling, retracting and changing Z. */
   travelSeconds: number;
-  /** Per segment, for the preview colors: mm/s, mm, mm, %, °C, mm³/s. */
-  speeds: Float32Array;
-  widths: Float32Array;
-  heights: Float32Array;
-  fans: Float32Array;
-  temps: Float32Array;
-  flows: Float32Array;
+  /** Per move, for the preview colors, in 0.1 mm/s, 0.01 %, 0.1 °C and 0.01 mm³/s: `RAMP_STEP` has the units. */
+  speeds: Uint16Array;
+  fans: Uint16Array;
+  temps: Uint16Array;
+  flows: Uint16Array;
+}
+
+/** Every printed line of a slice, in the shape the graphics card draws. */
+export interface PreviewPaths {
+  layers: LayerPaths[];
+  total: number;
+  /** x1, y1, x2, y2, z of the middle (all `origin + value * step`), width and height in µm, line type + 256 × slot. */
+  beads: Uint16Array;
+  features: Uint8Array;
+  origin: [number, number, number];
+  step: [number, number, number];
 }
 
 export interface ModelOrigin {

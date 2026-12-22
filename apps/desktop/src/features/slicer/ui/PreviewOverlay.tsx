@@ -15,6 +15,7 @@ import { useSlicer } from "../SlicerContext";
 import { hasPause, pauseLayer, togglePause } from "../pauses";
 import { colorsOf, setColorChange } from "../state";
 import { printTimes } from "../timing";
+import { usedKinds } from "../viewport/beads";
 import { FEATURES, type LayerPaths, type SliceResult } from "../types";
 import { FEATURE_COLORS } from "../viewport/colors";
 
@@ -84,15 +85,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
     onMoves(m);
   };
   usePreviewKeys({ current, total, move, layerMoves, onUpTo: userUpTo, onMoves: userMoves, onPlay: play.toggle });
-  const { present, tools } = useMemo(() => {
-    const p = new Set<number>();
-    const tl = new Set<number>();
-    for (const l of layers) {
-      for (const f of l.features) p.add(f);
-      for (const f of l.tools) tl.add(f);
-    }
-    return { present: p, tools: tl };
-  }, [layers]);
+  const { present, tools } = useMemo(() => usedKinds(layers), [layers]);
   const slotColors = state.slots.map((s) => s.color);
   const { summary, cost, engine } = result;
   const grams = summary.gramsPerFilament.reduce((a, b) => a + b, 0);

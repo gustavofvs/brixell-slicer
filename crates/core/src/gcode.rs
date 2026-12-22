@@ -199,6 +199,61 @@ pub struct LayerPaths {
 /// Cross-section of 1.75 mm filament, mm²: turns E (mm of filament) into mm³.
 const FILAMENT_AREA: f32 = std::f32::consts::PI * 0.875 * 0.875;
 
+/// The numbered words of a move (`X12.3 E0.01`) up to its comment, if any. A
+/// print has millions of them, so plain decimals are read digit by digit.
+struct Words<'a>(&'a [u8]);
+
+impl Iterator for Words<'_> {
+    type Item = (u8, f32);
+
+    fn next(&mut self) -> Option<(u8, f32)> {
+        loop {
+            let from = self.0.iter().position(|b| !b.is_ascii_whitespace())?;
+            let rest = &self.0[from..];
+            if rest[0] == b';' {
+                return None;
+            }
+            let len = rest
+                .iter()
+                .position(|b| b.is_ascii_whitespace() || *b == b';')
+                .unwrap_or(rest.len());
+            self.0 = &rest[len..];
+            if let Some(v) = decimal(&rest[1..len]) {
+                return Some((rest[0], v));
+            }
+        }
+    }
+}
+
+fn decimal(text: &[u8]) -> Option<f32> {
+    const TENS: [f64; 10] = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9];
+    let slow = || std::str::from_utf8(text).ok()?.parse().ok();
+    let (negative, digits) = match text {
+        [b'-', rest @ ..] => (true, rest),
+        rest => (false, rest),
+    };
+    // Longer numbers could overflow the integer below.
+    if digits.is_empty() || digits.len() > 10 {
+        return slow();
+    }
+    let (mut value, mut decimals, mut point) = (0u64, 0usize, false);
+    for &b in digits {
+        match b {
+            b'0'..=b'9' => {
+                value = value * 10 + u64::from(b - b'0');
+                decimals += usize::from(point);
+            }
+            b'.' if !point => point = true,
+            _ => return slow(),
+        }
+    }
+    if digits == b"." {
+        return None;
+    }
+    let v = (value as f64 / TENS[decimals]) as f32;
+    Some(if negative { -v } else { v })
+}
+
 /// Walks the moves and groups extrusions by layer. Travel moves are left
 /// out; they would only clutter the preview.
 pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
@@ -248,12 +303,18 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
             }
             continue;
         }
-        let code = line.split(';').next().unwrap_or("").trim();
-        if code.is_empty() {
-            continue;
-        }
-        let mut words = code.split_ascii_whitespace();
-        let cmd = words.next().unwrap_or("");
+        // Nearly every line is a move, and `Words` stops at a comment by itself.
+        let is_move = matches!(line.as_bytes(), [b'G', b'0' | b'1', b' ', ..]);
+        let (cmd, rest) = if is_move {
+            line.split_at(2)
+        } else {
+            let code = line.split(';').next().unwrap_or("");
+            code.split_at(
+                code.find(|c: char| c.is_ascii_whitespace())
+                    .unwrap_or(code.len()),
+            )
+        };
+        let words = rest.split_ascii_whitespace();
         match cmd {
             "G90" => absolute = true,
             "G91" => absolute = false,
@@ -290,14 +351,12 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
             "G0" | "G1" | "G2" | "G3" => {
                 let (mut nx, mut ny, mut nz) = (x, y, z);
                 let mut de = 0f32;
-                for w in words {
-                    let (axis, val) = w.split_at(1);
-                    let Ok(v) = val.parse::<f32>() else { continue };
+                for (axis, v) in Words(rest.as_bytes()) {
                     match axis {
-                        "X" => nx = if absolute { v } else { x + v },
-                        "Y" => ny = if absolute { v } else { y + v },
-                        "Z" => nz = if absolute { v } else { z + v },
-                        "E" => {
+                        b'X' => nx = if absolute { v } else { x + v },
+                        b'Y' => ny = if absolute { v } else { y + v },
+                        b'Z' => nz = if absolute { v } else { z + v },
+                        b'E' => {
                             if absolute_e {
                                 de = v - e;
                                 e = v;
@@ -305,7 +364,7 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                                 de = v;
                             }
                         }
-                        "F" if v > 0.0 => feed = v / 60.0,
+                        b'F' if v > 0.0 => feed = v / 60.0,
                         _ => {}
                     }
                 }
@@ -451,6 +510,28 @@ T0
 ; total layers count = 2
 ; estimated printing time (normal mode) = 1h 2m 3s
 ";
+
+    #[test]
+    fn move_words_read_like_the_standard_parser() {
+        for text in [
+            "12.345",
+            "-0.5",
+            ".25",
+            "7",
+            "7.",
+            "-.5",
+            "1e3",
+            "+4",
+            "123456789.123",
+        ] {
+            assert_eq!(decimal(text.as_bytes()), text.parse().ok(), "{text}");
+        }
+        for text in ["", "-", ".", "1.2.3", "abc"] {
+            assert_eq!(decimal(text.as_bytes()), None, "{text}");
+        }
+        let words: Vec<_> = Words(b" X1.5  Ybad E-0.8 F;Z9").collect();
+        assert_eq!(words, [(b'X', 1.5), (b'E', -0.8)]);
+    }
 
     #[test]
     fn reads_the_summary() {

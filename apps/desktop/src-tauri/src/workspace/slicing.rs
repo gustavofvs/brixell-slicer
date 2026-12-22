@@ -10,7 +10,6 @@ use brixell_core::engine::{
     HeightRange, ObjectExtras, Paint, PlacedObject, PlateExtras, SliceJob, SliceOutput, Volume,
     VolumeKind,
 };
-use brixell_core::gcode::LayerPaths;
 use brixell_core::profiles::{MachineInfo, ProfileKind};
 use brixell_core::settings::{self, Overrides};
 use brixell_mesh::Transform;
@@ -293,63 +292,4 @@ impl Workspace {
             gcode_path: out.gcode_path.to_string_lossy().into_owned(),
         })
     }
-}
-
-/// Packs tool paths for the preview: layer count (u32), then per layer
-/// z (f32), segment count (u32), travel seconds (f32), segments (f32 × 4
-/// each), features (u8 each), tools (u8 each), zero-padded to 4 bytes, then
-/// G-code lines (u32 each) and seconds (f32 each).
-pub fn pack_toolpaths(layers: &[LayerPaths]) -> Vec<u8> {
-    let total_bytes: usize = 4 + layers
-        .iter()
-        .map(|l| {
-            let n = l.features.len();
-            let head = 12 + n * 16 + n * 2;
-            let aligned1 = (head + 3) & !3;
-            let tail = n * 4 + n * 4 + n * 12;
-            (aligned1 + tail + 3) & !3
-        })
-        .sum::<usize>();
-    let mut out = Vec::with_capacity(total_bytes);
-    out.extend_from_slice(&(layers.len() as u32).to_le_bytes());
-    for l in layers {
-        out.extend_from_slice(&l.z.to_le_bytes());
-        out.extend_from_slice(&(l.features.len() as u32).to_le_bytes());
-        out.extend_from_slice(&l.travel_seconds.to_le_bytes());
-        for f in &l.segments {
-            out.extend_from_slice(&f.to_le_bytes());
-        }
-        out.extend_from_slice(&l.features);
-        out.extend_from_slice(&l.tools);
-        while out.len() % 4 != 0 {
-            out.push(0);
-        }
-        for n in &l.lines {
-            out.extend_from_slice(&n.to_le_bytes());
-        }
-        for s in &l.seconds {
-            out.extend_from_slice(&s.to_le_bytes());
-        }
-        // Preview colors: speed, width, height, fan, temperature and flow of
-        // each segment, as u16 (0.1 mm/s, µm, µm, 0.01 %, 0.1 °C, 0.01 mm³/s).
-        let n = l.features.len();
-        let quantized: [(&[f32], f32); 6] = [
-            (&l.speeds, 10.0),
-            (&l.widths, 1000.0),
-            (&l.heights, 1000.0),
-            (&l.fans, 100.0),
-            (&l.temps, 10.0),
-            (&l.flows, 100.0),
-        ];
-        for (values, scale) in quantized {
-            for i in 0..n {
-                let v = values.get(i).copied().unwrap_or(0.0) * scale;
-                out.extend_from_slice(&(v.round().clamp(0.0, 65535.0) as u16).to_le_bytes());
-            }
-        }
-        while out.len() % 4 != 0 {
-            out.push(0);
-        }
-    }
-    out
 }

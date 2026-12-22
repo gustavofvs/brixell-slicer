@@ -8,6 +8,7 @@ import type {
   LayerPaths,
   MachineInfo,
   ModelInfo,
+  PreviewPaths,
   PrimitiveKind,
   OpenResult,
   PrinterSetup,
@@ -109,44 +110,55 @@ export function decodeMesh(buffer: ArrayBuffer): MeshData {
   };
 }
 
-/** Layout from `pack_toolpaths`: see apps/desktop/src-tauri/src/workspace.rs. */
-export function decodeToolpaths(buffer: ArrayBuffer): LayerPaths[] {
-  const view = new DataView(buffer);
-  const count = view.getUint32(0, true);
-  const layers: LayerPaths[] = new Array<LayerPaths>(count);
-  let at = 4;
-  for (let i = 0; i < count; i++) {
-    const z = view.getFloat32(at, true);
-    const n = view.getUint32(at + 4, true);
-    const travelSeconds = view.getFloat32(at + 8, true);
-    at += 12;
-    // Zero-copy typed-array views over the IPC buffer (every section is 4-byte aligned).
-    const segments = new Float32Array(buffer, at, n * 4);
-    at += n * 16;
-    const features = new Uint8Array(buffer, at, n);
-    at += n;
-    const tools = new Uint8Array(buffer, at, n);
-    at += n;
-    at = Math.ceil(at / 4) * 4;
-    const lines = new Uint32Array(buffer, at, n);
-    at += n * 4;
-    const seconds = new Float32Array(buffer, at, n);
-    at += n * 4;
-    const scaled = (invScale: number) => {
-      const raw = new Uint16Array(buffer, at, n);
-      at += n * 2;
-      const out = new Float32Array(n);
-      for (let j = 0; j < n; j++) out[j] = raw[j]! * invScale;
-      return out;
-    };
-    const speeds = scaled(0.1);
-    const widths = scaled(0.001);
-    const heights = scaled(0.001);
-    const fans = scaled(0.01);
-    const temps = scaled(0.1);
-    const flows = scaled(0.01);
-    at = Math.ceil(at / 4) * 4;
-    layers[i] = { z, segments, features, tools, lines, seconds, travelSeconds, speeds, widths, heights, fans, temps, flows };
+/**
+ * Layout from `pack_toolpaths` in crates/core/src/preview.rs. Everything stays a view
+ * over the received buffer: a big print has millions of moves, so nothing here
+ * may loop over them.
+ */
+export function decodeToolpaths(buffer: ArrayBuffer): PreviewPaths {
+  const head = new Uint32Array(buffer, 0, 2);
+  const count = head[0]!;
+  const total = head[1]!;
+  const expected = 32 + count * 12 + total * 33;
+  if (buffer.byteLength !== expected) {
+    throw new Error(`toolpath buffer is ${buffer.byteLength} bytes, expected ${expected}`);
   }
-  return layers;
+  const [ox, oy, oz, sx, sy, sz] = new Float32Array(buffer, 8, 6) as unknown as [number, number, number, number, number, number];
+  const layerNumbers = new Float32Array(buffer, 32, count * 3);
+  const layerEnds = new Uint32Array(buffer, 32, count * 3);
+  let at = 32 + count * 12;
+  const next = (bytes: number) => {
+    const from = at;
+    at += bytes;
+    return from;
+  };
+  const beads = new Uint16Array(buffer, next(total * 16), total * 8);
+  const lines = new Uint32Array(buffer, next(total * 4), total);
+  const seconds = new Float32Array(buffer, next(total * 4), total);
+  const speeds = new Uint16Array(buffer, next(total * 2), total);
+  const fans = new Uint16Array(buffer, next(total * 2), total);
+  const temps = new Uint16Array(buffer, next(total * 2), total);
+  const flows = new Uint16Array(buffer, next(total * 2), total);
+  const features = new Uint8Array(buffer, next(total), total);
+
+  const layers: LayerPaths[] = new Array<LayerPaths>(count);
+  let from = 0;
+  for (let i = 0; i < count; i++) {
+    const to = layerEnds[i * 3 + 1]!;
+    layers[i] = {
+      z: layerNumbers[i * 3]!,
+      start: from,
+      travelSeconds: layerNumbers[i * 3 + 2]!,
+      beads: beads.subarray(from * 8, to * 8),
+      features: features.subarray(from, to),
+      lines: lines.subarray(from, to),
+      seconds: seconds.subarray(from, to),
+      speeds: speeds.subarray(from, to),
+      fans: fans.subarray(from, to),
+      temps: temps.subarray(from, to),
+      flows: flows.subarray(from, to),
+    };
+    from = to;
+  }
+  return { layers, total, beads, features, origin: [ox, oy, oz], step: [sx, sy, sz] };
 }

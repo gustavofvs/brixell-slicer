@@ -1,4 +1,3 @@
-import type { ColorBy } from "../colorModes";
 import { useLens } from "@/components/glass/useLens";
 import { Box, Boxes, BoxSelect, Eraser, FileWarning, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -12,11 +11,10 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme } from "@/lib/theme";
-import { api } from "../api";
 import { errorMessage, SELF_EXPLAINING } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import { allPlates, pausesOf } from "../state";
-import type { LayerPaths, SliceResult } from "../types";
+import { usePreview } from "../usePreview";
 import type { ViewKind } from "../viewport/CameraRig";
 import type { PlateButton } from "../viewport/PlateControls";
 import { bedModelFor } from "../viewport/bedModels";
@@ -188,9 +186,9 @@ export function Workspace() {
                   dispatch({ type: "setTool", tool: "move" });
                 }}
                 preview={
-                  previewing && preview.layers
+                  previewing && preview.paths
                     ? {
-                        layers: preview.layers,
+                        paths: preview.paths,
                         upTo: preview.upTo,
                         moves: preview.moves,
                         colorBy: preview.colorBy,
@@ -359,63 +357,4 @@ function CenterNote({ children }: { children: React.ReactNode }) {
       <p className="max-w-sm text-center text-sm text-pretty text-muted-foreground">{children}</p>
     </div>
   );
-}
-
-/** Loads the toolpaths of a slice once, when the layer view first opens. */
-function usePreview(result: SliceResult | null) {
-  const [loaded, setLoaded] = useState<{
-    for: SliceResult;
-    layers: LayerPaths[];
-  } | null>(null);
-  const [upTo, setLayer] = useState(Number.MAX_SAFE_INTEGER);
-  // Moves shown in the top layer; null shows the whole layer.
-  const [moves, setMoves] = useState<number | null>(null);
-  const setUpTo = (layer: number) => {
-    setLayer(layer);
-    setMoves(null);
-  };
-  const [colorBy, setColorBy] = useState<ColorBy>("feature");
-  // Line types ("f3") and ACE slots ("t1") hidden in the preview.
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (key: string) =>
-    setHidden((h) => {
-      const next = new Set(h);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
-
-  useEffect(() => {
-    if (!result) {
-      if (inDesktopApp()) void api.releasePreviewCache?.().catch(() => {});
-      return;
-    }
-    let live = true;
-    api
-      .toolpaths(result.gcodePath)
-      .then((layers) => {
-        if (!live) return;
-        setLoaded({ for: result, layers });
-        setLayer(layers.length - 1);
-        setMoves(null);
-      })
-      .catch(() => live && setLoaded({ for: result, layers: [] }));
-    return () => {
-      live = false;
-      setLoaded(null);
-    };
-  }, [result]);
-
-  const layers = result && loaded?.for === result ? loaded.layers : null;
-  return {
-    layers,
-    loading: result !== null && layers === null,
-    upTo,
-    setUpTo,
-    moves,
-    setMoves,
-    colorBy,
-    setColorBy,
-    hidden,
-    toggle,
-  };
 }

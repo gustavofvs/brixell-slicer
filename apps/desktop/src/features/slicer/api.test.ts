@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asAppError, decodeMesh, decodeToolpaths } from "./api";
+import { moveEnd } from "./viewport/beads";
 
 describe("binary decoding", () => {
   it("decodes a mesh buffer", () => {
@@ -20,39 +21,42 @@ describe("binary decoding", () => {
     expect(() => decodeMesh(buf)).toThrow();
   });
 
-  it("decodes padded tool path layers", () => {
-    // Two layers with one segment each: 4 + (12 + 16 + 2 + pad 2 + line 4 + seconds 4 + colors 12) * 2 bytes.
-    const buf = new ArrayBuffer(4 + 52 * 2);
+  it("reads tool paths as views over the buffer", () => {
+    // Two layers, one move each: 32 of header, 12 per layer, 33 per move.
+    const buf = new ArrayBuffer(32 + 2 * 12 + 2 * 33);
     const v = new DataView(buf);
-    v.setUint32(0, 2, true);
-    let at = 4;
-    for (const z of [0.2, 0.4]) {
-      v.setFloat32(at, z, true);
-      v.setUint32(at + 4, 1, true);
-      v.setFloat32(at + 8, z * 10, true);
-      [1, 2, 3, 4].forEach((f, i) => v.setFloat32(at + 12 + i * 4, f, true));
-      v.setUint8(at + 28, 5);
-      v.setUint8(at + 29, 1);
-      v.setUint32(at + 32, z > 0.3 ? 99 : 12, true);
-      v.setFloat32(at + 36, 0.5, true);
-      [1200, 420, 200, 10000, 2100, 1250].forEach((q, i) => v.setUint16(at + 40 + i * 2, q, true));
-      at += 52;
-    }
-    const layers = decodeToolpaths(buf);
-    expect(layers).toHaveLength(2);
-    expect(layers[1]!.z).toBeCloseTo(0.4);
-    expect(layers[1]!.travelSeconds).toBeCloseTo(4);
-    expect(Array.from(layers[0]!.segments)).toEqual([1, 2, 3, 4]);
-    expect(layers[0]!.features[0]).toBe(5);
-    expect(layers[0]!.tools[0]).toBe(1);
-    expect(layers[1]!.lines[0]).toBe(99);
-    expect(layers[1]!.seconds[0]).toBeCloseTo(0.5);
-    expect(layers[1]!.speeds[0]).toBeCloseTo(120);
-    expect(layers[1]!.widths[0]).toBeCloseTo(0.42);
-    expect(layers[1]!.heights[0]).toBeCloseTo(0.2);
-    expect(layers[1]!.fans[0]).toBeCloseTo(100);
-    expect(layers[1]!.temps[0]).toBeCloseTo(210);
-    expect(layers[1]!.flows[0]).toBeCloseTo(12.5);
+    [2, 2].forEach((n, i) => v.setUint32(i * 4, n, true));
+    [10, 20, 0, 0.5, 0.5, 0.1].forEach((f, i) => v.setFloat32(8 + i * 4, f, true));
+    [0.2, 0.4].forEach((z, l) => {
+      v.setFloat32(32 + l * 12, z, true);
+      v.setUint32(36 + l * 12, l + 1, true);
+      v.setFloat32(40 + l * 12, l + 3, true);
+    });
+    const u16 = (at: number, values: number[]) => values.forEach((n, i) => v.setUint16(at + i * 2, n, true));
+    u16(56, [0, 0, 2, 4, 1, 420, 200, 5, 2, 4, 6, 8, 3, 450, 200, 5 + 256]);
+    [12, 99].forEach((n, i) => v.setUint32(88 + i * 4, n, true));
+    [0.5, 0.25].forEach((f, i) => v.setFloat32(96 + i * 4, f, true));
+    u16(104, [1200, 300, 10000, 0, 2100, 2200, 1250, 900]);
+    [5, 6].forEach((n, i) => v.setUint8(120 + i, n));
+
+    const paths = decodeToolpaths(buf);
+    expect(paths.total).toBe(2);
+    const [first, second] = paths.layers;
+    expect(second!.z).toBeCloseTo(0.4);
+    expect(second!.start).toBe(1);
+    expect(second!.travelSeconds).toBe(4);
+    expect(first!.features).toEqual(new Uint8Array([5]));
+    expect(second!.lines[0]).toBe(99);
+    expect(second!.seconds[0]).toBe(0.25);
+    expect([second!.speeds[0], second!.fans[0], second!.temps[0], second!.flows[0]]).toEqual([300, 0, 2200, 900]);
+    expect(Array.from(second!.beads)).toEqual([2, 4, 6, 8, 3, 450, 200, 261]);
+    expect(moveEnd(paths, 1)).toEqual([13, 24]);
+  });
+
+  it("rejects truncated tool paths", () => {
+    const buf = new ArrayBuffer(32);
+    new DataView(buf).setUint32(0, 5, true);
+    expect(() => decodeToolpaths(buf)).toThrow();
   });
 
   it("normalizes errors", () => {

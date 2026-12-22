@@ -8,7 +8,7 @@ mod slicing;
 mod types;
 
 pub use meshes::DISPLAY_LOD_TARGET;
-pub use slicing::{calibration_inputs, pack_toolpaths, run_post_process, take_post_process};
+pub use slicing::{calibration_inputs, run_post_process, take_post_process};
 pub use types::*;
 
 use brixell_core::profiles::{MachineInfo, ProfileError, ProfileKind, ProfileLibrary};
