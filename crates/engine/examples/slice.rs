@@ -3,6 +3,8 @@
 //!
 //! cargo run --release -p brixell-engine --example slice -- model.stl out.gcode [process]
 //!
+//! Several models, joined by `+`, stand side by side, each in the next colour.
+//!
 //! `process` is a profile name such as "0.20mm Standard" (the default).
 //! Settings after it, as `key=value`, override the process profile, e.g.
 //! `brim_type=outer_only skirt_loops=2`.
@@ -35,23 +37,31 @@ fn main() {
         .map_or("0.20mm Standard", String::as_str);
     let overrides: Vec<(&str, &str)> = args[3..].iter().filter_map(|a| a.split_once('=')).collect();
     let t0 = Instant::now();
-    let loaded = brixell_mesh::load(Path::new(&args[1])).expect("model loads");
+    let models: Vec<&str> = args[1].split('+').collect();
+    let loaded: Vec<_> = models
+        .iter()
+        .enumerate()
+        .flat_map(|(i, m)| {
+            let parts = brixell_mesh::load(Path::new(m)).expect("model loads");
+            parts.into_iter().map(move |o| (i, o))
+        })
+        .collect();
     let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
     // Centre each object on the 260 × 260 bed, resting on it.
     let objects = loaded
         .into_iter()
-        .map(|o| {
+        .map(|(i, o)| {
             let b = o.mesh.bounds().expect("mesh has points");
             let c = b.center();
             let mut t = Transform::IDENTITY;
-            t.m[0][3] = 130.0 - c.x;
+            t.m[0][3] = 130.0 - c.x + (i as f32 - (models.len() - 1) as f32 / 2.0) * 70.0;
             t.m[1][3] = 130.0 - c.y;
             t.m[2][3] = -b.min.z;
             PlacedObject {
                 name: o.name,
                 mesh: o.mesh.transformed(&t),
-                filament: 1,
+                filament: i as u8 + 1,
                 extras: Default::default(),
             }
         })
@@ -64,10 +74,10 @@ fn main() {
             "process",
             &format!("{process} @Anycubic Kobra 4 0.4 nozzle"),
         ),
-        filaments: vec![profile(
-            "filament",
-            "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle",
-        )],
+        filaments: vec![
+            profile("filament", "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle");
+            models.len()
+        ],
         work_dir: out.parent().map(Path::to_owned).unwrap_or_default(),
         plate: Default::default(),
     };
