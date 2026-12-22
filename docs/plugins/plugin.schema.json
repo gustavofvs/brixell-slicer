@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Brixell Slicer plugin manifest (draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifestVersion", "id", "name", "version", "description", "author", "license", "entry", "kind", "printer", "settings", "connections"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "manifestVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "minLength": 3, "maxLength": 50, "description": "Never changes after the first version." },
+    "name": { "type": "string", "minLength": 2, "maxLength": 50 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "description": { "type": "string", "minLength": 10, "maxLength": 160 },
+    "author": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": { "name": { "type": "string", "minLength": 1 }, "url": { "type": "string", "pattern": "^https://" } }
+    },
+    "license": { "type": "string", "minLength": 2, "description": "SPDX identifier, for example MIT." },
+    "repository": { "type": "string", "pattern": "^https://" },
+    "entry": { "$ref": "#/$defs/path" },
+    "icon": { "$ref": "#/$defs/path" },
+    "kind": { "const": "printer" },
+    "printer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["models", "jobFormat", "features"],
+      "properties": {
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "profiles"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+              "name": { "type": "string", "minLength": 2 },
+              "profiles": { "$ref": "#/$defs/path" }
+            }
+          }
+        },
+        "jobFormat": { "enum": ["gcode", "gcode.3mf"] },
+        "slots": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Filament slots the printer can feed from. Leave out for a single spool." },
+        "features": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "contains": { "const": "print" },
+          "items": { "enum": ["print", "pause", "resume", "stop", "setTemperature", "setLight", "setSpeedMode"] }
+        },
+        "speedModes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["mode", "label"],
+            "properties": { "mode": { "type": "integer" }, "label": { "type": "string" } }
+          }
+        },
+        "printOptions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["bedLeveling", "flowCalibration", "vibrationCalibration", "timelapse"] }
+        }
+      }
+    },
+    "pollSeconds": { "type": "integer", "minimum": 2, "maximum": 300, "description": "Sends a tick event this often, for printers that have to be asked." },
+    "settings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "type", "label"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" },
+          "type": { "enum": ["host", "text", "secret", "number", "boolean", "select"] },
+          "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "help": { "type": "string", "maxLength": 200 },
+          "required": { "type": "boolean" },
+          "default": { "type": ["string", "number", "boolean"] },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["value", "label"],
+              "properties": { "value": { "type": "string" }, "label": { "type": "string" } }
+            }
+          }
+        },
+        "allOf": [
+          { "if": { "properties": { "type": { "const": "select" } } }, "then": { "required": ["options"] } },
+          { "if": { "properties": { "type": { "const": "secret" } } }, "then": { "not": { "required": ["default"] } } }
+        ]
+      }
+    },
+    "connections": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "protocol", "host"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]*$" },
+          "protocol": { "enum": ["http", "https", "mqtt", "mqtts", "ftps"] },
+          "host": { "type": "string", "pattern": "^(\\{[a-z][a-zA-Z0-9]*\\}|[a-z0-9.-]+)$", "description": "A fixed host name, or one host setting such as {host}. No wildcards." },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "username": { "type": "string" },
+          "password": { "type": "string" },
+          "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+          "tls": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ca": { "$ref": "#/$defs/path" },
+              "serverName": { "type": "string" },
+              "pin": { "const": "firstUse" }
+            }
+          },
+          "subscribe": { "type": "array", "items": { "type": "string" } },
+          "publish": { "type": "array", "items": { "type": "string" } }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "protocol": { "enum": ["mqtt", "mqtts"] } } },
+            "then": { "required": ["subscribe", "publish"] },
+            "else": { "not": { "anyOf": [{ "required": ["subscribe"] }, { "required": ["publish"] }] } }
+          },
+          {
+            "if": { "properties": { "protocol": { "enum": ["http", "mqtt"] } } },
+            "then": { "not": { "required": ["tls"] } }
+          },
+          {
+            "if": { "properties": { "protocol": { "enum": ["http", "https"] } } },
+            "else": { "not": { "required": ["headers"] } }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "path": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+$", "description": "Path inside the package." }
+  }
+}

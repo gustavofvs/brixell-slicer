@@ -1,0 +1,20 @@
+[package]
+name = "bambu-a1-mini"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+extism-pdk = "1.4"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+
+# Keeps this example out of the app's own workspace.
+[workspace]

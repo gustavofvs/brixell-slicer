@@ -1,0 +1,68 @@
+{
+  "$schema": "../plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "bambu-a1-mini",
+  "name": "Bambu Lab A1 mini",
+  "version": "0.1.0",
+  "description": "Sends prints to a Bambu Lab A1 mini on your network and follows them.",
+  "author": { "name": "Your name", "url": "https://github.com/your-name" },
+  "license": "MIT",
+  "repository": "https://github.com/your-name/brixell-bambu-a1-mini",
+  "entry": "plugin.wasm",
+  "icon": "icon.svg",
+  "kind": "printer",
+  "printer": {
+    "models": [
+      { "id": "a1-mini", "name": "Bambu Lab A1 mini", "profiles": "profiles/a1-mini" }
+    ],
+    "jobFormat": "gcode.3mf",
+    "slots": 4,
+    "features": ["print", "pause", "resume", "stop", "setTemperature"],
+    "printOptions": ["bedLeveling", "flowCalibration", "vibrationCalibration", "timelapse"]
+  },
+  "settings": [
+    {
+      "key": "host",
+      "type": "host",
+      "label": "Printer IP address",
+      "help": "It is in the printer's network settings.",
+      "required": true
+    },
+    {
+      "key": "serial",
+      "type": "text",
+      "label": "Serial number",
+      "help": "It is in the printer's settings and in the maker's app.",
+      "required": true
+    },
+    {
+      "key": "accessCode",
+      "type": "secret",
+      "label": "LAN access code",
+      "help": "On the printer: Settings > WLAN > LAN-only Mode.",
+      "required": true
+    }
+  ],
+  "connections": [
+    {
+      "id": "printer",
+      "protocol": "mqtts",
+      "host": "{host}",
+      "port": 8883,
+      "username": "bblp",
+      "password": "{accessCode}",
+      "tls": { "ca": "certs/bambu-ca.pem", "serverName": "{serial}" },
+      "subscribe": ["device/{serial}/report"],
+      "publish": ["device/{serial}/request"]
+    },
+    {
+      "id": "files",
+      "protocol": "ftps",
+      "host": "{host}",
+      "port": 990,
+      "username": "bblp",
+      "password": "{accessCode}",
+      "tls": { "ca": "certs/bambu-ca.pem", "serverName": "{serial}" }
+    }
+  ]
+}
