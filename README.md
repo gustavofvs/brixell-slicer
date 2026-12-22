@@ -59,6 +59,10 @@ Every version is documented in full on the [Releases page](https://github.com/gu
 
 Bug reports, ideas, code and printer integrations are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Privacy
+
+No ads and no usage tracking. What the optional account stores is in the [privacy policy](docs/privacy.md).
+
 ## License
 
 [AGPL-3.0](LICENSE)
