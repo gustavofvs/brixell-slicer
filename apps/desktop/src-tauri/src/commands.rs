@@ -418,9 +418,14 @@ pub async fn cut_model(
     options: brixell_mesh::CutOptions,
 ) -> Result<Vec<ModelInfo>, AppError> {
     let ws = Arc::clone(&state.workspace);
-    tauri::async_runtime::spawn_blocking(move || lock(&ws).cut(id, &matrix, &options))
-        .await
-        .map_err(|e| AppError::new("booleanFailed", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        // The plate stays free while the shape is worked out, here and below.
+        let model = lock(&ws).model(id)?.clone();
+        let parts = Workspace::cut(&model, &matrix, &options)?;
+        Ok(lock(&ws).insert_all(parts))
+    })
+    .await
+    .map_err(|e| AppError::new("booleanFailed", e))?
 }
 
 /// One part of a boolean: a model where it sits, and how it joins the ones before it.
@@ -440,10 +445,20 @@ pub async fn boolean_models(
     others: Vec<BooleanItem>,
 ) -> Result<ModelInfo, AppError> {
     let ws = Arc::clone(&state.workspace);
-    let others: Vec<_> = others.into_iter().map(|o| (o.id, o.matrix, o.op)).collect();
-    tauri::async_runtime::spawn_blocking(move || lock(&ws).boolean((base, &matrix), &others))
-        .await
-        .map_err(|e| AppError::new("booleanFailed", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let (base, others) = {
+            let ws = lock(&ws);
+            let others: Result<Vec<_>, AppError> = others
+                .into_iter()
+                .map(|o| Ok((ws.model(o.id)?.clone(), o.matrix, o.op)))
+                .collect();
+            (ws.model(base)?.clone(), others?)
+        };
+        let joined = Workspace::boolean((&base, &matrix), &others)?;
+        Ok(lock(&ws).insert(joined))
+    })
+    .await
+    .map_err(|e| AppError::new("booleanFailed", e))?
 }
 
 #[tauri::command]
@@ -486,9 +501,13 @@ pub async fn split_model(
     matrix: [f32; 16],
 ) -> Result<Vec<ModelInfo>, AppError> {
     let ws = Arc::clone(&state.workspace);
-    tauri::async_runtime::spawn_blocking(move || lock(&ws).split(id, &matrix))
-        .await
-        .map_err(|e| AppError::new("readFailed", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let model = lock(&ws).model(id)?.clone();
+        let parts = Workspace::split(&model, &matrix)?;
+        Ok(lock(&ws).insert_all(parts))
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command(async)]
@@ -551,7 +570,8 @@ pub async fn save_project(
 ) -> Result<(), AppError> {
     let ws = Arc::clone(&state.workspace);
     tauri::async_runtime::spawn_blocking(move || {
-        lock(&ws).save_project(Path::new(&path), &objects, app)
+        let parts = lock(&ws).placed(&objects)?;
+        Workspace::save_project(Path::new(&path), &parts, app)
     })
     .await
     .map_err(|e| AppError::new("saveFailed", e))?
@@ -564,9 +584,12 @@ pub async fn export_plate(
     objects: Vec<ProjectObject>,
 ) -> Result<(), AppError> {
     let ws = Arc::clone(&state.workspace);
-    tauri::async_runtime::spawn_blocking(move || lock(&ws).export_plate(Path::new(&path), &objects))
-        .await
-        .map_err(|e| AppError::new("saveFailed", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let parts = lock(&ws).placed(&objects)?;
+        Workspace::export_plate(Path::new(&path), &parts)
+    })
+    .await
+    .map_err(|e| AppError::new("saveFailed", e))?
 }
 
 /// `None` when the file is a plain 3MF without Brixell settings.
@@ -576,9 +599,15 @@ pub async fn open_project(
     path: String,
 ) -> Result<Option<OpenedProject>, AppError> {
     let ws = Arc::clone(&state.workspace);
-    tauri::async_runtime::spawn_blocking(move || lock(&ws).open_project(Path::new(&path)))
-        .await
-        .map_err(|e| AppError::new("readFailed", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let read = Workspace::read_project(Path::new(&path))?;
+        Ok(read.map(|(app, models)| OpenedProject {
+            app,
+            models: lock(&ws).insert_all(models),
+        }))
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command(async)]

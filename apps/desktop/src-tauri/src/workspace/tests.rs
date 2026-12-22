@@ -536,7 +536,7 @@ fn splits_loose_pieces_into_parts() {
     brixell_mesh::write_stl(&both, std::fs::File::create(&path).unwrap()).unwrap();
     let mut ws = Workspace::new(library());
     let id = ws.open(&path).unwrap()[0].id;
-    let parts = ws.split(id, &translate(100.0, 100.0, 0.0)).unwrap();
+    let parts = Workspace::split(ws.model(id).unwrap(), &translate(100.0, 100.0, 0.0)).unwrap();
     assert_eq!(parts.len(), 2);
     assert_eq!(parts[0].name, "dois 1");
     assert!(parts.iter().all(|p| p.report.is_watertight));
@@ -545,7 +545,7 @@ fn splits_loose_pieces_into_parts() {
 
     let single = ws.open(&write_cube(dir.path(), "um.stl", 10.0)).unwrap()[0].id;
     assert_eq!(
-        ws.split(single, &translate(0.0, 0.0, 0.0))
+        Workspace::split(ws.model(single).unwrap(), &translate(0.0, 0.0, 0.0))
             .unwrap_err()
             .code,
         "splitOnePiece"
@@ -565,9 +565,8 @@ fn cuts_a_placed_part_in_two() {
         lower_on_cut: false,
         connectors: None,
     };
-    let parts = ws
-        .cut(cube.id, &translate(0.0, 0.0, 5.0), &opts(15.0))
-        .unwrap();
+    let part = ws.model(cube.id).unwrap();
+    let parts = Workspace::cut(part, &translate(0.0, 0.0, 5.0), &opts(15.0)).unwrap();
     assert_eq!(parts.len(), 2);
     assert_eq!(parts[0].name, "Cubo (A)");
     for p in &parts {
@@ -578,11 +577,7 @@ fn cuts_a_placed_part_in_two() {
             p.report.volume_mm3
         );
     }
-    assert!(ws.model(cube.id).is_ok(), "the original stays for undo");
-    assert!(
-        ws.cut(cube.id, &translate(0.0, 0.0, 0.0), &opts(50.0))
-            .is_err()
-    );
+    assert!(Workspace::cut(part, &translate(0.0, 0.0, 0.0), &opts(50.0)).is_err());
 }
 
 #[cfg(unix)]
@@ -623,24 +618,20 @@ fn subtracts_one_placed_part_from_another() {
     let a = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
     let b = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
     // The second cube 10 mm over: half of the first is left.
-    let out = ws
-        .boolean(
-            (a.id, &translate(0.0, 0.0, 0.0)),
-            &[(b.id, translate(10.0, 0.0, 0.0), BoolOp::Subtract)],
-        )
-        .unwrap();
+    let part = |id| ws.model(id).unwrap().clone();
+    let out = Workspace::boolean(
+        (&part(a.id), &translate(0.0, 0.0, 0.0)),
+        &[(part(b.id), translate(10.0, 0.0, 0.0), BoolOp::Subtract)],
+    )
+    .unwrap();
     assert!(
         (out.report.volume_mm3 - 4000.0).abs() < 1.0,
         "{}",
         out.report.volume_mm3
     );
-    assert!(
-        ws.model(a.id).is_ok() && ws.model(b.id).is_ok(),
-        "the originals stay for undo"
-    );
-    let empty = ws.boolean(
-        (a.id, &translate(0.0, 0.0, 0.0)),
-        &[(b.id, translate(100.0, 0.0, 0.0), BoolOp::Intersect)],
+    let empty = Workspace::boolean(
+        (&part(a.id), &translate(0.0, 0.0, 0.0)),
+        &[(part(b.id), translate(100.0, 0.0, 0.0), BoolOp::Intersect)],
     );
     assert_eq!(empty.unwrap_err().code, "booleanEmpty");
 }
@@ -696,30 +687,25 @@ fn saves_and_reopens_a_project_with_parts_in_their_own_coordinates() {
     matrix[0] = -1.0; // mirrored on X
     let path = dir.path().join("plate.3mf");
     let app = serde_json::json!({ "process": "0.20", "objects": [{ "filament": 2 }] });
-    ws.save_project(
-        &path,
-        &[ProjectObject {
+    let placed = |ws: &Workspace, matrix| {
+        ws.placed(&[ProjectObject {
             id: cube.id,
             matrix,
-        }],
-        app.clone(),
-    )
-    .unwrap();
+        }])
+        .unwrap()
+    };
+    Workspace::save_project(&path, &placed(&ws, matrix), app.clone()).unwrap();
     assert!(!dir.path().join("plate.3mf.part").exists());
 
-    let opened = ws.open_project(&path).unwrap().unwrap();
-    assert_eq!(opened.app, app);
-    assert_eq!(opened.models.len(), 1);
-    assert_eq!(opened.models[0].name, "Cubo");
-    let back = ws
-        .model(opened.models[0].id)
-        .unwrap()
-        .mesh
-        .bounds()
-        .unwrap();
+    let (saved, models) = Workspace::read_project(&path).unwrap().unwrap();
+    let models = ws.insert_all(models);
+    assert_eq!(saved, app);
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].name, "Cubo");
+    let back = ws.model(models[0].id).unwrap().mesh.bounds().unwrap();
     let orig = ws.model(cube.id).unwrap().mesh.bounds().unwrap();
     assert!((back.min - orig.min).length() < 1e-3 && (back.max - orig.max).length() < 1e-3);
-    assert!(opened.models[0].report.is_watertight);
+    assert!(models[0].report.is_watertight);
 
     // A plain 3MF is not a project.
     let plain = dir.path().join("plain.3mf");
@@ -734,25 +720,22 @@ fn saves_and_reopens_a_project_with_parts_in_their_own_coordinates() {
         &[],
     )
     .unwrap();
-    assert!(ws.open_project(&plain).unwrap().is_none());
+    assert!(Workspace::read_project(&plain).unwrap().is_none());
 
     // Exporting as STL merges the parts where they sit.
     let stl = dir.path().join("plate.stl");
-    ws.export_plate(
-        &stl,
-        &[ProjectObject {
-            id: cube.id,
-            matrix: translate(100.0, 0.0, 0.0),
-        }],
-    )
-    .unwrap();
+    Workspace::export_plate(&stl, &placed(&ws, translate(100.0, 0.0, 0.0))).unwrap();
     let loaded = brixell_mesh::load(&stl).unwrap();
     let b = loaded[0].mesh.bounds().unwrap();
     assert!(
         (b.center().x - 100.0 - ws.model(cube.id).unwrap().mesh.bounds().unwrap().center().x).abs()
             < 1e-3
     );
-    assert!(ws.export_plate(&stl, &[]).is_err());
+    assert!(Workspace::export_plate(&stl, &[]).is_err());
+    assert!(
+        brixell_mesh::load(&stl).is_ok(),
+        "a refused export leaves the file alone"
+    );
 }
 
 #[test]

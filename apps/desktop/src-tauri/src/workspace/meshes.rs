@@ -124,8 +124,7 @@ impl Workspace {
     /// Splits a part into its loose pieces where it sits on the plate
     /// (`matrix`, as the slicer gets it). Pieces come in plate coordinates,
     /// biggest first, named "{name} 1", "{name} 2"…; the original stays for undo.
-    pub fn split(&mut self, id: u32, matrix: &[f32; 16]) -> Result<Vec<ModelInfo>, AppError> {
-        let model = self.model(id)?;
+    pub fn split(model: &Model, matrix: &[f32; 16]) -> Result<Vec<Model>, AppError> {
         let placed = model.mesh.transformed(&from_three(matrix));
         let parts = brixell_mesh::split_parts(&placed);
         if parts.len() < 2 {
@@ -138,12 +137,7 @@ impl Workspace {
             .enumerate()
             .map(|(i, mesh)| {
                 let report = mesh.report();
-                self.insert(Model::new(
-                    format!("{stem} {}", i + 1),
-                    source.clone(),
-                    mesh,
-                    report,
-                ))
+                Model::new(format!("{stem} {}", i + 1), source.clone(), mesh, report)
             })
             .collect())
     }
@@ -153,12 +147,10 @@ impl Workspace {
     /// `brixell_mesh::cut_with`). Returns the bottom half, the top half and
     /// any loose pins, in plate coordinates; the original stays for undo.
     pub fn cut(
-        &mut self,
-        id: u32,
+        model: &Model,
         matrix: &[f32; 16],
         opts: &CutOptions,
-    ) -> Result<Vec<ModelInfo>, AppError> {
-        let model = self.model(id)?;
+    ) -> Result<Vec<Model>, AppError> {
         let placed = model.mesh.transformed(&from_three(matrix));
         let parts = brixell_mesh::cut_with(&placed, opts).map_err(|e| match e {
             CutError::Missed => AppError::new("cutMissed", model.name.clone()),
@@ -178,7 +170,7 @@ impl Workspace {
             .into_iter()
             .map(|(mesh, name)| {
                 let report = mesh.report();
-                self.insert(Model::new(name, source.clone(), mesh, report))
+                Model::new(name, source.clone(), mesh, report)
             })
             .collect())
     }
@@ -187,16 +179,15 @@ impl Workspace {
     /// subtraction or intersection), all where they sit on the plate. The
     /// result is a new part in plate coordinates; the originals stay for undo.
     pub fn boolean(
-        &mut self,
-        base: (u32, &[f32; 16]),
-        others: &[(u32, [f32; 16], BoolOp)],
-    ) -> Result<ModelInfo, AppError> {
-        let first = self.model(base.0)?;
+        base: (&Model, &[f32; 16]),
+        others: &[(Model, [f32; 16], BoolOp)],
+    ) -> Result<Model, AppError> {
+        let first = base.0;
         let name = first.name.clone();
         let source = first.source.clone();
         let mut mesh = first.mesh.transformed(&from_three(base.1));
-        for (id, matrix, op) in others {
-            let other = self.model(*id)?.mesh.transformed(&from_three(matrix));
+        for (other, matrix, op) in others {
+            let other = other.mesh.transformed(&from_three(matrix));
             mesh = brixell_mesh::boolean(&mesh, &other, *op).map_err(|e| match e {
                 brixell_mesh::BooleanError::NotClosed(d) => AppError::new("booleanNotClosed", d),
                 brixell_mesh::BooleanError::Empty => AppError::new("booleanEmpty", ""),
@@ -204,7 +195,12 @@ impl Workspace {
             })?;
         }
         let report = mesh.report();
-        Ok(self.insert(Model::new(name, source, mesh, report)))
+        Ok(Model::new(name, source, mesh, report))
+    }
+
+    /// Puts parts made from others (see `split`, `cut`) with the rest.
+    pub fn insert_all(&mut self, models: Vec<Model>) -> Vec<ModelInfo> {
+        models.into_iter().map(|m| self.insert(m)).collect()
     }
 
     /// A calibration test shape (see `brixell_mesh::calibration_mesh`).

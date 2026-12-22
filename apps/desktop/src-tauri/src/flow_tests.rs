@@ -192,9 +192,10 @@ fn mushroom(ws: &mut Workspace) -> u32 {
     let (p, s) = (pillar.report.bounds, slab.report.bounds);
     let base = matrix(110.0 - p.min.x, 110.0 - p.min.y, -p.min.z, 1.0);
     let top = matrix(100.0 - s.min.x, 100.0 - s.min.y, 19.0 - s.min.z, 1.0);
-    let joined = ws
-        .boolean((pillar.id, &base), &[(slab.id, top, BoolOp::Union)])
-        .unwrap();
+    let slab = ws.model(slab.id).unwrap().clone();
+    let pillar = ws.model(pillar.id).unwrap().clone();
+    let joined = Workspace::boolean((&pillar, &base), &[(slab, top, BoolOp::Union)]).unwrap();
+    let joined = ws.insert(joined);
     assert!(joined.report.is_watertight, "union is not closed");
     let j = joined.report.bounds;
     assert!((j.max.z - 59.0).abs() < 0.01 && (j.size().x - 40.0).abs() < 0.01);
@@ -290,13 +291,17 @@ fn tilted_cut_with_pins_gives_printable_halves() {
             tolerance: 0.2,
         }),
     };
-    let parts = ws.cut(block.id, &m, &opts(ConnectorKind::Plug)).unwrap();
+    let parts =
+        Workspace::cut(ws.model(block.id).unwrap(), &m, &opts(ConnectorKind::Plug)).unwrap();
+    let parts = ws.insert_all(parts);
     assert_eq!(parts.len(), 2, "plug cut gives two halves");
     for p in &parts {
         assert!(p.report.is_watertight, "{} is open", p.name);
     }
     let dowel = ws.add_primitive(Primitive::Cube, 40.0).unwrap();
-    let pieces = ws.cut(dowel.id, &m, &opts(ConnectorKind::Dowel)).unwrap();
+    let pieces =
+        Workspace::cut(ws.model(dowel.id).unwrap(), &m, &opts(ConnectorKind::Dowel)).unwrap();
+    let pieces = ws.insert_all(pieces);
     assert_eq!(pieces.len(), 4, "two halves and two loose pins");
     assert!(pieces[2].name.contains("pino"));
 
