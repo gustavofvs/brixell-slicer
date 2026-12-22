@@ -1,0 +1,119 @@
+import type { EncryptionMode, IAgoraRTCClient, IAgoraRTCRemoteUser } from "agora-rtc-sdk-ng";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "@/i18n/pt-BR";
+import { asAppError } from "../../slicer/api";
+import { cloudApi } from "../cloudApi";
+import { errorText } from "../cloudErrorText";
+
+export type StreamState = "idle" | "connecting" | "live" | "error";
+
+function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(b64);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/** The printer's live camera, played inside `containerRef`. */
+export function useCameraStream(printerId: number) {
+  const [state, setState] = useState<StreamState>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const clientRef = useRef<IAgoraRTCClient | null>(null);
+  const remoteRef = useRef<IAgoraRTCRemoteUser | null>(null);
+  const stateRef = useRef<StreamState>(state);
+  /** Grows on every stop: a connection still opening then gives up. */
+  const attemptRef = useRef(0);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  const stop = useCallback(async () => {
+    attemptRef.current++;
+    try {
+      remoteRef.current?.videoTrack?.stop();
+    } catch {
+      // Ignore cleanup errors on already-stopped tracks.
+    }
+    remoteRef.current = null;
+    const client = clientRef.current;
+    clientRef.current = null;
+    if (client) {
+      client.removeAllListeners();
+      await client.leave().catch(() => undefined);
+    }
+    setState("idle");
+  }, []);
+
+  useEffect(() => () => void stop(), [printerId, stop]);
+
+  const start = useCallback(async (): Promise<boolean> => {
+    if (stateRef.current === "live") return true;
+    const attempt = ++attemptRef.current;
+    const givenUp = () => attemptRef.current !== attempt;
+    setError(null);
+    setState("connecting");
+    try {
+      const session = await cloudApi.openCamera(printerId);
+      const { default: AgoraRTC } = await import("agora-rtc-sdk-ng");
+      if (givenUp()) return false;
+      const client = AgoraRTC.createClient({ mode: "live", codec: "h264" });
+      clientRef.current = client;
+
+      client.on("user-published", (user, mediaType) => {
+        if (mediaType !== "video") return;
+        void client.subscribe(user, mediaType).then(() => {
+          remoteRef.current = user;
+          if (containerRef.current && user.videoTrack) {
+            user.videoTrack.play(containerRef.current, { fit: "contain" });
+            setState("live");
+          }
+        });
+      });
+
+      client.on("user-unpublished", (_user, mediaType) => {
+        if (mediaType === "video") {
+          remoteRef.current = null;
+        }
+      });
+
+      client.on("token-privilege-did-expire", () => {
+        void stop().then(() => {
+          setError(t.printer.workbench.camera.expired);
+          setState("error");
+        });
+      });
+
+      await client.setClientRole("host");
+
+      if (session.encryptionMode && session.encryptionMode.toLowerCase() !== "none" && session.encryptionKey) {
+        const mode = session.encryptionMode.toLowerCase().replace(/_/g, "-") as EncryptionMode;
+        if (session.encryptionKdfSalt) {
+          client.setEncryptionConfig(mode, session.encryptionKey, decodeBase64(session.encryptionKdfSalt));
+        } else {
+          client.setEncryptionConfig(mode, session.encryptionKey);
+        }
+      }
+
+      await client.join(session.appId, session.channel, session.rtcToken, session.clientUid || null);
+      if (givenUp()) {
+        await client.leave().catch(() => undefined);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      if (givenUp()) return false;
+      const err = asAppError(e);
+      await stop();
+      setError(err.code === "cloudInvalid" && err.detail === "cameraUnavailable" ? t.printer.workbench.camera.unavailable : errorText(err));
+      setState("error");
+      return false;
+    }
+  }, [printerId, stop]);
+
+  return { state, error, containerRef, start, stop };
+}
