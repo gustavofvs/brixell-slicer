@@ -13,6 +13,7 @@ earcutr = { workspace = true }
 i_overlay = { workspace = true }
 usvg = { workspace = true }
 quick-xml = { workspace = true }
+rayon = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 zip = { workspace = true }

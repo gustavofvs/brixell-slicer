@@ -297,6 +297,7 @@ dependencies = [
  "earcutr",
  "i_overlay",
  "quick-xml 0.42.0",
+ "rayon",
  "serde",
  "tempfile",
  "thiserror 2.0.21",

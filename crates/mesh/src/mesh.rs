@@ -1,6 +1,8 @@
 use crate::geometry::{Aabb, Transform, Vec3};
+use rayon::prelude::*;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 /// Indexed triangle mesh in millimetres. Triangles wind counter-clockwise
 /// when seen from outside (right-hand rule gives the outward normal).
@@ -87,9 +89,8 @@ impl Mesh {
         let mut volume6 = 0.0f64;
         let mut area2 = 0.0f64;
         let mut degenerate = 0;
-        // Directed edge counts let us find holes and non-manifold edges.
-        let mut edges: HashMap<(u32, u32), u32> =
-            HashMap::with_capacity(self.triangles.len() * 3 / 2);
+        // How often each edge is used tells holes and non-manifold edges.
+        let mut edges: Vec<u64> = Vec::with_capacity(self.triangles.len() * 3);
 
         for (i, tri) in self.triangles.iter().enumerate() {
             let [a, b, c] = self.triangle(i);
@@ -102,13 +103,21 @@ impl Mesh {
             volume6 += f64::from(a.dot(b.cross(c)));
 
             for (u, v) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
-                let key = if u < v { (u, v) } else { (v, u) };
-                *edges.entry(key).or_insert(0) += 1;
+                edges.push(u64::from(u.min(v)) << 32 | u64::from(u.max(v)));
             }
         }
 
-        let open_edges = edges.values().filter(|&&n| n == 1).count();
-        let non_manifold_edges = edges.values().filter(|&&n| n > 2).count();
+        // Sorting puts equal edges side by side; on millions of them it beats
+        // a hash map and uses every core.
+        edges.par_sort_unstable();
+        let (mut open_edges, mut non_manifold_edges) = (0, 0);
+        for same in edges.chunk_by(|a, b| a == b) {
+            match same.len() {
+                1 => open_edges += 1,
+                2 => {}
+                _ => non_manifold_edges += 1,
+            }
+        }
         let volume = volume6 / 6.0;
         let empty = Aabb {
             min: Vec3::default(),
@@ -130,12 +139,40 @@ impl Mesh {
     }
 }
 
+/// Hashes vertex positions. The default hasher resists crafted keys, which a
+/// mesh file doesn't need, and costs most of the time of reading a big STL.
+#[derive(Default)]
+pub(crate) struct PointHasher(u64);
+
+impl Hasher for PointHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(4) {
+            let mut word = [0u8; 4];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.write_u32(u32::from_ne_bytes(word));
+        }
+    }
+
+    fn write_u32(&mut self, v: u32) {
+        self.0 = (self.0.rotate_left(23) ^ u64::from(v)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+
+    fn write_usize(&mut self, _: usize) {
+        // Only the length of the fixed-size key: nothing to tell apart.
+    }
+
+    fn finish(&self) -> u64 {
+        // Coordinates often end in zero bits: bring the high bits down.
+        self.0 ^ (self.0 >> 32)
+    }
+}
+
 /// Builds an indexed mesh from loose triangles (as in STL), merging vertices
 /// that sit at exactly the same position so edges can be matched up.
 #[derive(Default)]
 pub(crate) struct MeshBuilder {
     mesh: Mesh,
-    index: HashMap<[u32; 3], u32>,
+    index: HashMap<[u32; 3], u32, BuildHasherDefault<PointHasher>>,
 }
 
 impl MeshBuilder {
@@ -145,7 +182,7 @@ impl MeshBuilder {
                 vertices: Vec::with_capacity(triangles / 2),
                 triangles: Vec::with_capacity(triangles),
             },
-            index: HashMap::with_capacity(triangles / 2),
+            index: HashMap::with_capacity_and_hasher(triangles / 2, Default::default()),
         }
     }
 
@@ -246,6 +283,18 @@ pub(crate) mod tests {
         let r = cube(10.0).transformed(&mirror).report();
         assert!(!r.is_inverted);
         assert_relative_eq!(r.volume_mm3, 1000.0, epsilon = 1e-6);
+    }
+
+    #[test]
+    fn finds_edges_shared_by_three_triangles() {
+        let mut m = cube(10.0);
+        m.vertices.push(Vec3::new(5.0, -5.0, 5.0));
+        let fin = u32::try_from(m.vertices.len() - 1).unwrap();
+        m.triangles.push([0, 1, fin]);
+        let r = m.report();
+        assert_eq!(r.non_manifold_edges, 1);
+        assert_eq!(r.open_edges, 2);
+        assert!(!r.is_watertight);
     }
 
     #[test]
