@@ -1,31 +1,34 @@
-import { FolderPlus, Search, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { t } from "@/i18n/pt-BR";
+import { cn } from "@/lib/utils";
 import { useHub } from "../HubContext";
+import type { CatalogSummary } from "../types";
 import { ModelCard } from "./ModelCard";
+import { Notice } from "./Notice";
 
-export function LibraryView({ queueOnly = false }: { queueOnly?: boolean }) {
-  const {
-    library,
-    selectedId,
-    batchIds,
-    openModel,
-    toggleBatch,
-    toggleFavorite,
-    toggleQueue,
-    createCollection,
-    deleteCollection,
-  } = useHub();
+interface LibraryViewProps {
+  queueOnly: boolean;
+  /** Text typed in the search box at the top of the screen. */
+  filter: string;
+  importingId: number | null;
+  onImport: (summary: CatalogSummary) => void;
+  onExplore: () => void;
+}
 
-  const [localFilter, setLocalFilter] = useState("");
+export function LibraryView({ queueOnly, filter, importingId, onImport, onExplore }: LibraryViewProps) {
+  const { library, selectedId, batchIds, openModel, toggleBatch, toggleFavorite, toggleQueue, createCollection, deleteCollection } = useHub();
+
   const [selectedCollection, setSelectedCollection] = useState<string>("all");
-  const [newCollectionName, setNewCollectionName] = useState("");
+  const [newName, setNewName] = useState("");
+  const [creating, setCreating] = useState(false);
 
   const items = useMemo(() => {
-    const q = localFilter.trim().toLowerCase();
+    const q = filter.trim().toLowerCase();
     return library.savedThings.filter((s) => {
       if (queueOnly && !s.inPrintQueue) return false;
       if (!queueOnly && selectedCollection !== "all") {
@@ -33,117 +36,124 @@ export function LibraryView({ queueOnly = false }: { queueOnly?: boolean }) {
         if (!col || !col.thingIds.includes(s.summary.id)) return false;
       }
       if (!q) return true;
-      return (
-        s.summary.title.toLowerCase().includes(q) ||
-        s.summary.creator.toLowerCase().includes(q) ||
-        String(s.summary.id).includes(q)
-      );
+      return s.summary.title.toLowerCase().includes(q) || s.summary.creator.toLowerCase().includes(q) || String(s.summary.id).includes(q);
     });
-  }, [library.savedThings, library.collections, queueOnly, selectedCollection, localFilter]);
+  }, [library.savedThings, library.collections, queueOnly, selectedCollection, filter]);
+
+  const active = library.collections.find((c) => c.id === selectedCollection);
+
+  const removeCollection = async (id: string, name: string) => {
+    const choice = await confirm({
+      tone: "danger",
+      title: t.warnings.deleteCollectionTitle(name),
+      description: t.warnings.deleteCollectionDesc,
+      choices: [
+        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
+        { id: "delete", label: t.warnings.deleteCollectionConfirm, variant: "destructive" },
+      ],
+    });
+    if (choice !== "delete") return;
+    setSelectedCollection("all");
+    await deleteCollection(id);
+  };
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full max-w-sm">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={localFilter}
-            onChange={(e) => setLocalFilter(e.target.value)}
-            placeholder={t.hub.searchLocalPlaceholder}
-            className="pl-8"
-          />
-        </div>
-
-        {!queueOnly && (
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!newCollectionName.trim()) return;
-              void createCollection(newCollectionName.trim()).then(() => setNewCollectionName(""));
-            }}
-          >
-            <Input
-              value={newCollectionName}
-              onChange={(e) => setNewCollectionName(e.target.value)}
-              placeholder={t.hub.collections.newPlaceholder}
-              className="w-44"
-            />
-            <Button type="submit" variant="outline" size="sm" disabled={!newCollectionName.trim()}>
-              <FolderPlus className="size-4" />
-              {t.hub.collections.create}
-            </Button>
-          </form>
-        )}
-      </div>
-
-      {!queueOnly && library.collections.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            size="xs"
-            variant={selectedCollection === "all" ? "default" : "outline"}
-            onClick={() => setSelectedCollection("all")}
-          >
-            {t.hub.collections.all}
-          </Button>
+      {!queueOnly && (library.savedThings.length > 0 || library.collections.length > 0) && (
+        <div className="flex min-h-8 flex-wrap items-center gap-1.5">
+          <CollectionChip active={!active} name={t.hub.collections.all} count={library.savedThings.length} onClick={() => setSelectedCollection("all")} />
           {library.collections.map((col) => (
-            <div key={col.id} className="inline-flex items-center">
-              <Button
-                size="xs"
-                variant={selectedCollection === col.id ? "default" : "outline"}
-                onClick={() => setSelectedCollection(col.id)}
-              >
-                {col.name} ({col.thingIds.length})
+            <CollectionChip
+              key={col.id}
+              active={active?.id === col.id}
+              name={col.name}
+              count={col.thingIds.length}
+              onClick={() => setSelectedCollection(col.id)}
+            />
+          ))}
+          <Popover open={creating} onOpenChange={setCreating}>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="sm">
+                <Plus />
+                {t.hub.collections.new}
               </Button>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={`${t.toolbar.remove}: ${col.name}`}
-                onClick={() => {
-                  void (async () => {
-                    const choice = await confirm({
-                      tone: "danger",
-                      title: t.warnings.deleteCollectionTitle(col.name),
-                      description: t.warnings.deleteCollectionDesc,
-                      choices: [
-                        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
-                        { id: "delete", label: t.warnings.deleteCollectionConfirm, variant: "destructive" },
-                      ],
-                    });
-                    if (choice !== "delete") return;
-                    if (selectedCollection === col.id) setSelectedCollection("all");
-                    await deleteCollection(col.id);
-                  })();
+            </PopoverTrigger>
+            <PopoverContent align="start">
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newName.trim()) return;
+                  void createCollection(newName.trim()).then(() => {
+                    setNewName("");
+                    setCreating(false);
+                  });
                 }}
               >
-                <Trash2 />
-              </Button>
-            </div>
-          ))}
+                <Input
+                  autoFocus
+                  value={newName}
+                  maxLength={60}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder={t.hub.collections.newPlaceholder}
+                  aria-label={t.hub.collections.newPlaceholder}
+                />
+                <Button type="submit" size="sm" disabled={!newName.trim()}>
+                  {t.hub.collections.create}
+                </Button>
+              </form>
+            </PopoverContent>
+          </Popover>
+          {active && (
+            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => void removeCollection(active.id, active.name)}>
+              <Trash2 />
+              {t.hub.collections.remove}
+            </Button>
+          )}
         </div>
       )}
 
       {items.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border-strong px-6 py-12 text-center text-sm text-muted-foreground">
-          {queueOnly ? t.hub.emptyQueue : t.hub.emptyLibrary}
-        </p>
+        filter.trim() !== "" ? (
+          <p className="py-16 text-center text-sm text-muted-foreground">{t.hub.emptyLocalSearch(filter.trim())}</p>
+        ) : active ? (
+          <p className="py-16 text-center text-sm text-muted-foreground">{t.hub.emptyCollection}</p>
+        ) : (
+          <Notice
+            title={queueOnly ? t.hub.emptyQueue : t.hub.emptyLibrary}
+            body={queueOnly ? t.hub.emptyQueueHint : t.hub.emptyLibraryHint}
+            action={t.home.exploreModels}
+            onAction={onExplore}
+          />
+        )
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(216px,1fr))] gap-x-4 gap-y-[22px]">
           {items.map((saved) => (
             <ModelCard
               key={saved.summary.id}
-              summary={saved.summary}
+              summary={{ ...saved.summary, isFavorite: saved.isFavorite }}
               selected={selectedId === saved.summary.id}
               batchSelected={batchIds.includes(saved.summary.id)}
               inQueue={saved.inPrintQueue}
+              importing={importingId === saved.summary.id}
               onOpen={(id) => void openModel(id)}
               onToggleBatch={toggleBatch}
               onToggleFavorite={(s) => void toggleFavorite(s)}
               onToggleQueue={(s) => void toggleQueue(s)}
+              onImport={onImport}
             />
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+function CollectionChip({ active, name, count, onClick }: { active: boolean; name: string; count: number; onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="sm" aria-pressed={active} onClick={onClick} className={cn("max-w-56 rounded-full", active && "bg-accent text-foreground")}>
+      <span className="truncate">{name}</span>
+      <span className="text-xs font-normal text-muted-foreground tabular-nums">{count}</span>
+    </Button>
   );
 }

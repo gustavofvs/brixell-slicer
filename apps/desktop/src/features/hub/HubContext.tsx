@@ -228,11 +228,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       hubApi.releaseThumbnails();
       setSelectedId(null);
       setDetail(null);
-      setPage((prev) =>
-        prev && prev.items.length > 20
-          ? { ...prev, page: 1, hasMore: true, items: prev.items.slice(0, 20) }
-          : prev,
-      );
+      setPage((prev) => (prev && prev.items.length > 20 ? { ...prev, page: 1, hasMore: true, items: prev.items.slice(0, 20) } : prev));
     };
   }, [slicerState.view]);
 
@@ -316,13 +312,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const toggleFavorite = useCallback(
     async (summary: CatalogSummary) => {
       const next = await hubApi.toggleFavorite(summary);
-      setPage((prev) =>
-        prev ? { ...prev, items: prev.items.map((it) => (it.id === summary.id ? { ...it, isFavorite: next } : it)) } : prev,
-      );
+      setPage((prev) => (prev ? { ...prev, items: prev.items.map((it) => (it.id === summary.id ? { ...it, isFavorite: next } : it)) } : prev));
       setDetail((prev) =>
-        prev && prev.detail.summary.id === summary.id
-          ? { ...prev, detail: { ...prev.detail, summary: { ...prev.detail.summary, isFavorite: next } } }
-          : prev,
+        prev && prev.detail.summary.id === summary.id ? { ...prev, detail: { ...prev.detail, summary: { ...prev.detail.summary, isFavorite: next } } } : prev,
       );
       await refreshLibrary();
     },
@@ -464,22 +456,26 @@ export function HubProvider({ children }: { children: ReactNode }) {
     async (summary: CatalogSummary) => {
       const ok = await slicerActions.pickImportTarget(1, summary.title);
       if (!ok) return;
-      const res = await hubApi.detail(summary.id);
-      const first = res.detail.files.find(isPrintableCatalogFile);
-      if (!first) {
-        toast.error(t.hub.detail.noPrintableFiles);
-        return;
-      }
-      const path = first.cachedPath ?? (await downloadFile(summary.id, first));
-      if (!path) return;
-      await hubApi.pinFile(summary, path);
-      const imported = await slicerActions.importCatalogFiles(
-        [{ path, origin: { provider: "thingiverse", thingId: summary.id, fileId: first.id, title: summary.title } }],
-        { arrange: true, multiPlate: false, autoFit: false, autoOrient: true, repair: true, targetResolved: true },
-      );
-      if (imported) {
-        triggerBrixCelebration(summary.title);
-        await refreshLibrary();
+      try {
+        const res = await hubApi.detail(summary.id);
+        const first = res.detail.files.find(isPrintableCatalogFile);
+        if (!first) {
+          toast.error(t.hub.detail.noPrintableFiles);
+          return;
+        }
+        const path = first.cachedPath ?? (await downloadFile(summary.id, first));
+        if (!path) return;
+        await hubApi.pinFile(summary, path);
+        const imported = await slicerActions.importCatalogFiles(
+          [{ path, origin: { provider: "thingiverse", thingId: summary.id, fileId: first.id, title: summary.title } }],
+          { arrange: true, multiPlate: false, autoFit: false, autoOrient: true, repair: true, targetResolved: true },
+        );
+        if (imported) {
+          triggerBrixCelebration(summary.title);
+          await refreshLibrary();
+        }
+      } catch (err) {
+        toast.error(errorMessage(asAppError(err)));
       }
     },
     [downloadFile, slicerActions, refreshLibrary],

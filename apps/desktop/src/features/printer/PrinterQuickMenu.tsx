@@ -1,6 +1,6 @@
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import quickFilamentsImg from "@/assets/printers/quick-filaments.webp";
 import quickSettingsImg from "@/assets/printers/quick-settings.webp";
 import quickThermalImg from "@/assets/printers/quick-thermal.webp";
@@ -12,16 +12,9 @@ import { cn } from "@/lib/utils";
 import { useAccounts } from "../accounts/AccountsContext";
 import { useSlicer } from "../slicer/SlicerContext";
 import { printerPhoto } from "../slicer/ui/printerPhoto";
-import { cloudApi, pickPrinter, type CloudJob, type PrinterDetail } from "./cloudApi";
-import { formatGrams, loadSpoolInventory, type SpoolInventory } from "./workbench/filamentTracker";
+import { runningJob, usePrinterGlance } from "./usePrinterGlance";
+import { formatGrams } from "./workbench/filamentTracker";
 import { setWorkbenchTab, type WorkbenchSideTab } from "./workbench/workbenchNav";
-
-interface QuickSnapshot {
-  signedIn: boolean;
-  detail: PrinterDetail | null;
-  job: CloudJob | null;
-  spools: SpoolInventory;
-}
 
 /**
  * OpenBot-style two-column glass mega-menu next to the Impressora tab.
@@ -31,44 +24,7 @@ export function PrinterQuickMenu() {
   const { state, dispatch } = useSlicer();
   const accounts = useAccounts();
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [snap, setSnap] = useState<QuickSnapshot | null>(null);
-
-  useEffect(() => {
-    if (!open || !inDesktopApp()) return;
-    let alive = true;
-    const timer = window.setTimeout(() => setLoading(true), 0);
-
-    void (async () => {
-      try {
-        const status = await cloudApi.status();
-        if (!alive) return;
-        if (!status.signedIn) {
-          setSnap({ signedIn: false, detail: null, job: null, spools: {} });
-          return;
-        }
-        const list = await cloudApi.printers();
-        if (!alive) return;
-        const pick = pickPrinter(list);
-        if (!pick) {
-          setSnap({ signedIn: true, detail: null, job: null, spools: {} });
-          return;
-        }
-        const [detail, job] = await Promise.all([cloudApi.printerDetail(pick.id), cloudApi.job(pick.id)]);
-        if (!alive) return;
-        setSnap({ signedIn: true, detail, job, spools: loadSpoolInventory(pick.id) });
-      } catch {
-        if (alive) setSnap({ signedIn: false, detail: null, job: null, spools: {} });
-      } finally {
-        if (alive) setLoading(false);
-      }
-    })();
-
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [open]);
+  const { glance: snap, loading } = usePrinterGlance(open);
 
   const goTo = (tab: WorkbenchSideTab) => {
     setOpen(false);
@@ -78,17 +34,10 @@ export function PrinterQuickMenu() {
 
   const q = t.printer.quickMenu;
   const detail = snap?.detail ?? null;
-  const job = snap?.job ?? null;
-  const activeJob = job && (job.state === "printing" || job.state === "paused" || job.state === "preparing");
+  const activeJob = runningJob(snap?.job);
   const photo = printerPhoto(detail?.printer.model ?? state.setup?.machine.model);
 
-  const badgeText = !detail
-    ? q.badgeConnect
-    : !detail.printer.online
-      ? q.badgeOffline
-      : activeJob || detail.printer.busy
-        ? q.badgeLive
-        : q.badgeReady;
+  const badgeText = !detail ? q.badgeConnect : !detail.printer.online ? q.badgeOffline : activeJob || detail.printer.busy ? q.badgeLive : q.badgeReady;
 
   const allSlots = detail?.ace.flatMap((b) => b.slots) ?? [];
   const loadedSlots = allSlots.filter((s) => s.loaded);
@@ -97,9 +46,10 @@ export function PrinterQuickMenu() {
     .filter((v): v is number => v !== undefined)
     .sort((a, b) => a - b)[0];
 
-  const filamentsSub = detail && allSlots.length > 0
-    ? q.filamentsSummary(loadedSlots.length, allSlots.length, lowestGrams !== undefined ? formatGrams(lowestGrams) : null)
-    : q.filamentsHint;
+  const filamentsSub =
+    detail && allSlots.length > 0
+      ? q.filamentsSummary(loadedSlots.length, allSlots.length, lowestGrams !== undefined ? formatGrams(lowestGrams) : null)
+      : q.filamentsHint;
 
   const thermalSub = detail
     ? q.thermalSummary(
@@ -155,10 +105,10 @@ export function PrinterQuickMenu() {
                 ) : activeJob ? (
                   <>
                     <p className="truncate text-xs text-muted-foreground">
-                      {job.name} · <span className="font-num text-foreground">{job.progress}%</span>
+                      {activeJob.name} · <span className="font-num text-foreground">{activeJob.progress}%</span>
                     </p>
                     <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-border">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${job.progress}%` }} />
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${activeJob.progress}%` }} />
                     </div>
                   </>
                 ) : detail ? (
@@ -171,35 +121,14 @@ export function PrinterQuickMenu() {
 
             {/* Right quick-jump rows */}
             <div className="flex flex-col justify-center gap-1.5">
-              <MenuRow
-                index={1}
-                image={quickFilamentsImg}
-                title={q.filamentsTitle}
-                subtitle={filamentsSub}
-                onClick={() => goTo("ace")}
-              />
-              <MenuRow
-                index={2}
-                image={quickThermalImg}
-                title={q.thermalTitle}
-                subtitle={thermalSub}
-                onClick={() => goTo("thermal")}
-              />
-              <MenuRow
-                index={3}
-                image={quickSettingsImg}
-                title={q.settingsTitle}
-                subtitle={q.settingsHint}
-                onClick={() => goTo("settings")}
-              />
+              <MenuRow index={1} image={quickFilamentsImg} title={q.filamentsTitle} subtitle={filamentsSub} onClick={() => goTo("ace")} />
+              <MenuRow index={2} image={quickThermalImg} title={q.thermalTitle} subtitle={thermalSub} onClick={() => goTo("thermal")} />
+              <MenuRow index={3} image={quickSettingsImg} title={q.settingsTitle} subtitle={q.settingsHint} onClick={() => goTo("settings")} />
             </div>
           </div>
 
           {/* Bottom footer strip */}
-          <motion.div
-            {...staggerRise(4, 0.04)}
-            className="flex items-center justify-between gap-3 border-t border-border bg-muted/35 px-4 py-2.5 text-xs"
-          >
+          <motion.div {...staggerRise(4, 0.04)} className="flex items-center justify-between gap-3 border-t border-border bg-muted/35 px-4 py-2.5 text-xs">
             <span className="truncate text-muted-foreground">{q.footerHint}</span>
             {showConnect ? (
               <button
@@ -230,19 +159,7 @@ export function PrinterQuickMenu() {
   );
 }
 
-function MenuRow({
-  index,
-  image,
-  title,
-  subtitle,
-  onClick,
-}: {
-  index: number;
-  image: string;
-  title: string;
-  subtitle: string;
-  onClick: () => void;
-}) {
+function MenuRow({ index, image, title, subtitle, onClick }: { index: number; image: string; title: string; subtitle: string; onClick: () => void }) {
   return (
     <motion.button
       type="button"

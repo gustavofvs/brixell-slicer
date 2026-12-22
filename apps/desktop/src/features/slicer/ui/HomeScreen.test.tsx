@@ -40,7 +40,19 @@ const setup: PrinterSetup = {
   },
   processes: [{ name: "0.20mm Standard @Anycubic Kobra 4", layerHeight: 0.2, values: {}, user: false }],
   defaultProcess: "0.20mm Standard @Anycubic Kobra 4",
-  filaments: [{ name: "Anycubic PLA @Anycubic", material: "PLA", vendor: "Anycubic", density: 1.24, diameterMm: 1.75, costPerKg: 100, nozzleTemp: 210, bedTemp: 60, user: false }],
+  filaments: [
+    {
+      name: "Anycubic PLA @Anycubic",
+      material: "PLA",
+      vendor: "Anycubic",
+      density: 1.24,
+      diameterMm: 1.75,
+      costPerKg: 100,
+      nozzleTemp: 210,
+      bedTemp: 60,
+      user: false,
+    },
+  ],
   defaultFilament: "Anycubic PLA @Anycubic",
   settings: [],
   strengths: [],
@@ -183,18 +195,17 @@ describe("HomeScreen", () => {
 
     expect(screen.getByText(/1 h 24 min/)).toBeInTheDocument();
     expect(screen.getByText(/48,2 g/)).toBeInTheDocument();
-    expect(screen.getByText("0.20mm Standard")).toBeInTheDocument();
 
     await waitFor(() => expect(screen.getByText("Suporte da fila")).toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: t.home.editFilamentHint(1, "Anycubic PLA") }));
     expect(openProfiles).toHaveBeenCalledWith({ kind: "filament", name: "Anycubic PLA @Anycubic", slot: 0 });
 
-    await user.click(screen.getByRole("button", { name: t.home.stripTrendingTab }));
+    await user.click(screen.getByRole("tab", { name: t.home.stripTrendingTab }));
     await waitFor(() => expect(screen.getByText("Organizador modular")).toBeInTheDocument());
 
-    await user.click(screen.getByRole("button", { name: /Sua fila \(Para imprimir\)/i }));
-    await user.click(screen.getByRole("button", { name: t.home.stripOpenOnPlate }));
+    await user.click(screen.getByRole("tab", { name: new RegExp(t.home.stripQueueTab) }));
+    await user.click(screen.getByRole("button", { name: new RegExp(t.home.stripOpenOnPlate) }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("catalog_detail", { thingId: 77 }));
 
     await user.click(screen.getByRole("button", { name: new RegExp(t.home.exploreModels) }));

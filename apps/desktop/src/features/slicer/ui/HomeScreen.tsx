@@ -1,345 +1,364 @@
-import { ArrowRight, Box, ChevronRight, Compass, FilePlus2, FolderOpen, Shapes, X, type LucideIcon } from "lucide-react";
-import { motion } from "motion/react";
-import { forwardRef, useEffect, useState } from "react";
+import { Box, Compass, FilePlus2, FolderOpen, Shapes, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
-import { InlineLoader } from "@/components/ui/LoadingIndicator";
-import { BrandMark } from "@/components/brand/BrandMark";
 import { t } from "@/i18n/pt-BR";
+import { readableOn } from "@/lib/color";
 import { formatDuration, formatGrams, formatNumber } from "@/lib/format";
-import { BRIXELL_EASE } from "@/lib/motion";
 import { modKeyLabel } from "@/lib/platform";
+import type { RecentFile } from "@/lib/recent";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
+import { useAccounts } from "../../accounts/AccountsContext";
 import { hubApi } from "../../hub/api";
 import { HomeCatalogStrip } from "../../hub/ui/HomeCatalogStrip";
+import { runningJob, usePrinterGlance } from "../../printer/usePrinterGlance";
 import { useSlicer } from "../SlicerContext";
 import { PrinterArt } from "./PrinterArt";
 import { printerPhoto } from "./printerPhoto";
 import { ShapeMenu } from "./ShapeMenu";
 import { useShell } from "./ShellContext";
 
-const rise = {
-  hidden: { opacity: 0, y: 10, scale: 0.988 },
-  show: (i: number) => ({
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: {
-      delay: 0.035 * i,
-      duration: 0.32,
-      ease: BRIXELL_EASE,
-    },
-  }),
-};
+const PRINTER_REFRESH_MS = 20_000;
+/** One row on a common window; the rest opens with "Ver todos". */
+const RECENT_FIRST = 5;
 
 export function HomeScreen() {
-  const { state, dispatch, actions, recent, printers } = useSlicer();
-  const shell = useShell();
-  const ready = state.setup !== null;
-  const machine = state.setup?.machine;
-  const photo = printerPhoto(machine?.model);
-  const hour = new Date().getHours();
-  const mod = modKeyLabel();
-  const toPrepare = () => dispatch({ type: "setView", view: "prepare" });
-  const toHub = () => dispatch({ type: "setView", view: "hub" });
-
-  const newProject = actions.newProject;
-  const filamentsByName = new Map((state.setup?.filaments ?? []).map((f) => [f.name, f]));
-  const activeSlots = machine?.multiMaterial ? state.slots : state.slots.slice(0, 1);
+  const { state } = useSlicer();
+  const photo = printerPhoto(state.setup?.machine.model);
 
   return (
     <ScrollArea className="h-full">
-      <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_300px] gap-6 px-8 py-10 max-[900px]:grid-cols-1">
-        <div className="flex min-w-0 flex-col gap-7">
-          <motion.header variants={rise} initial="hidden" animate="show" custom={0} className="flex items-center gap-4">
-            <BrandMark className="size-12 shrink-0 text-foreground" />
-            <div className="min-w-0">
-              <p className="text-sm text-muted-foreground">{t.home.greeting(hour)}</p>
-              <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-balance">{t.home.question}</h1>
-              {!inDesktopApp() && <p className="mt-2 text-sm text-warning">{t.plate.desktopOnly}</p>}
-            </div>
-          </motion.header>
-
-          <div className="grid grid-cols-4 gap-3 max-[860px]:grid-cols-2 max-[520px]:grid-cols-1">
-            {state.objects.length > 0 ? (
-              <motion.div variants={rise} initial="hidden" animate="show" custom={1}>
-                <ActionCard
-                  icon={Box}
-                  title={t.home.continue}
-                  hint={t.home.continueHint(state.objects.length)}
-                  onClick={toPrepare}
-                  onPointerEnter={() => shell.prefetchView("prepare")}
-                  primary
-                />
-              </motion.div>
+      <div className="mx-auto flex max-w-[1240px] flex-col gap-9 px-6 pt-5 pb-12">
+        {/* The same studio as the 3D plate, with the real printer standing in it. */}
+        <section className="stage relative grid min-h-[372px] grid-cols-[minmax(0,1fr)_minmax(0,330px)_272px] items-stretch overflow-hidden rounded-3xl border border-border max-[1080px]:grid-cols-[minmax(0,1fr)_272px] max-[720px]:grid-cols-1">
+          <StartActions />
+          <div aria-hidden={!photo} className="relative flex items-end justify-center pb-9 max-[1080px]:hidden">
+            <span aria-hidden="true" className="absolute bottom-7 h-7 w-64 rounded-[50%] bg-black/35 blur-xl" />
+            {photo ? (
+              <img src={photo.src} alt={photo.alt} draggable={false} className="relative h-[310px] w-auto object-contain" />
             ) : (
-              <motion.div variants={rise} initial="hidden" animate="show" custom={1}>
-                <ActionCard icon={FilePlus2} title={t.home.newProject} hint={t.home.newProjectHint} onClick={newProject} disabled={!ready} primary />
-              </motion.div>
+              <PrinterArt className="relative w-64" slots={state.slots.map((s) => s.color)} />
             )}
-            <motion.div variants={rise} initial="hidden" animate="show" custom={2}>
-              <ActionCard
-                icon={FolderOpen}
-                title={t.home.openFile}
-                hint={t.home.openFileHint}
-                keys={`${mod}O`}
-                onClick={() => void actions.openFiles().then(toPrepare)}
-                disabled={!ready}
-              />
-            </motion.div>
-            <motion.div variants={rise} initial="hidden" animate="show" custom={3}>
-              <ShapeMenu
-                onPick={(kind) => {
-                  void actions.addPrimitive(kind);
-                  toPrepare();
-                }}
-              >
-                <ActionCard icon={Shapes} title={t.home.shapes} hint={t.home.shapesHint} disabled={!ready} />
-              </ShapeMenu>
-            </motion.div>
-            <motion.div variants={rise} initial="hidden" animate="show" custom={4}>
-              <ActionCard
-                icon={Compass}
-                title={t.home.exploreModels}
-                hint={t.home.exploreModelsHint}
-                onClick={toHub}
-                onPointerEnter={() => shell.prefetchView("hub")}
-              />
-            </motion.div>
           </div>
+          <PrinterPanel />
+        </section>
 
-          <motion.section variants={rise} initial="hidden" animate="show" custom={4} aria-labelledby="recent-title" className="flex flex-col gap-2">
-            <h2 id="recent-title" className="px-1 text-sm font-medium text-muted-foreground">
-              {t.home.recent}
-            </h2>
-            {recent.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-pretty text-muted-foreground">
-                {t.home.recentEmpty}
-              </p>
-            ) : (
-              <ul className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-                {recent.map((r) => (
-                  <li key={r.path} className="group relative flex h-14 items-center gap-3 border-b border-border px-3 last:border-b-0">
-                    <button
-                      type="button"
-                      disabled={!ready}
-                      onClick={() => void actions.openFiles([r.path]).then(toPrepare)}
-                      className="absolute inset-0 transition-colors duration-100 outline-none hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-                      aria-label={`${t.home.reopen} ${r.name}`}
-                    />
-                    <span className="pointer-events-none relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted text-muted-foreground">
-                      <RecentThumb path={r.path} name={r.name} />
-                    </span>
-                    <span className="pointer-events-none relative min-w-0 flex-1">
-                      <span className="block truncate font-medium">{r.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{r.path}</span>
-                    </span>
-                    <span className="pointer-events-none relative shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-                      {r.lastSliceSeconds !== undefined && r.lastSliceGrams !== undefined && (
-                        <span className="mr-2 font-medium text-foreground/80">
-                          {formatDuration(r.lastSliceSeconds)} · {formatGrams(r.lastSliceGrams)} ·
-                        </span>
-                      )}
-                      {t.home.ago(new Date(r.openedAt))}
-                    </span>
-                    <Hint label={t.home.forget}>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`${t.home.forget}: ${r.name}`}
-                        onClick={() => actions.forgetRecent(r.path)}
-                        className="relative opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                      >
-                        <X />
-                      </Button>
-                    </Hint>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </motion.section>
-
-          <motion.div variants={rise} initial="hidden" animate="show" custom={5}>
-            <HomeCatalogStrip />
-          </motion.div>
-        </div>
-
-        <motion.aside variants={rise} initial="hidden" animate="show" custom={3} className="flex flex-col gap-3">
-          <section aria-labelledby="printer-title" className="rounded-2xl border border-border bg-card p-4 shadow-card">
-            <h2 id="printer-title" className="text-sm font-medium text-muted-foreground">
-              {t.home.printer}
-            </h2>
-            <div className="my-3 rounded-xl bg-muted/70 px-6 py-4">
-              {photo ? (
-                <img src={photo.src} alt={photo.alt} draggable={false} className="mx-auto aspect-square w-full max-w-52 object-contain drop-shadow-lg" />
-              ) : (
-                <PrinterArt className="mx-auto w-full max-w-52" slots={state.slots.map((s) => s.color)} />
-              )}
-            </div>
-            {machine ? (
-              <>
-                <p className="font-semibold">{machine.name}</p>
-                <dl className="mt-2 flex flex-col text-sm">
-                  <Spec
-                    label="Mesa"
-                    value={`${formatNumber(machine.bedSize[0])} × ${formatNumber(machine.bedSize[1])} × ${formatNumber(machine.maxHeight)} mm`}
-                  />
-                  <Spec label="Bico" value={`${formatNumber(machine.nozzleDiameter, 1)} mm`} />
-                  {state.process && <Spec label={t.home.qualityPreset} value={state.process.replace(/ @.*$/, "")} />}
-                </dl>
-                <div className="mt-2.5 flex flex-col gap-1.5">
-                  <span className="text-xs text-muted-foreground">{t.home.filaments}</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeSlots.map((slot, i) => {
-                      const info = filamentsByName.get(slot.filament);
-                      const cleanName = slot.filament.replace(/ @.*$/, "");
-                      const shortMat = info?.material ?? cleanName;
-                      return (
-                        <Hint key={i} label={t.home.editFilamentHint(i + 1, cleanName)}>
-                          <button
-                            type="button"
-                            onClick={() => shell.openProfiles({ kind: "filament", name: slot.filament, slot: i })}
-                            aria-label={t.home.editFilamentHint(i + 1, cleanName)}
-                            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 text-xs transition-colors hover:border-border-strong hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                          >
-                            <span className="size-2.5 shrink-0 rounded-full ring-1 ring-border-strong" style={{ background: slot.color }} />
-                            <span className="font-medium tabular-nums">{i + 1}</span>
-                            <span className="max-w-20 truncate text-muted-foreground">{shortMat}</span>
-                          </button>
-                        </Hint>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-col gap-1.5">
-                  <span id="change-printer" className="text-xs text-muted-foreground">
-                    {t.home.changePrinter}
-                  </span>
-                  <Select value={machine.name} onValueChange={(v) => void actions.choosePrinter(v)}>
-                    <SelectTrigger aria-labelledby="change-printer">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(printers.length > 0 ? printers : [machine]).map((p) => (
-                        <SelectItem key={p.name} value={p.name}>
-                          {p.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">{t.home.morePrinters}</p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-3 w-full"
-                  onClick={() => dispatch({ type: "setView", view: "printer" })}
-                  onPointerEnter={() => shell.prefetchView("printer")}
-                >
-                  {t.home.openWorkbench}
-                  <ArrowRight />
-                </Button>
-              </>
-            ) : (
-              <InlineLoader size="sm" label={t.plate.loading} />
-            )}
-          </section>
-
-          <section aria-label="Atalhos" className="rounded-2xl border border-border bg-card p-4 shadow-card">
-            <ul className="flex flex-col gap-2 text-sm">
-              <Shortcut label={t.launcher.open} keys={`${mod}K`} />
-              <Shortcut label={t.home.openFile} keys={`${mod}O`} />
-              <Shortcut label={t.slice.button} keys={`${mod}R`} />
-            </ul>
-          </section>
-        </motion.aside>
+        <RecentFiles />
+        <HomeCatalogStrip />
       </div>
     </ScrollArea>
   );
 }
 
-function RecentThumb({ path, name }: { path: string; name: string }) {
+function StartActions() {
+  const { state, dispatch, actions } = useSlicer();
+  const shell = useShell();
+  const ready = state.setup !== null;
+  const mod = modKeyLabel();
+  const toPrepare = () => dispatch({ type: "setView", view: "prepare" });
+  const onPlate = state.objects.length;
+  const quiet = "glass h-9 rounded-xl text-foreground hover:bg-accent";
+
+  return (
+    <div className="flex flex-col justify-center gap-6 py-10 pl-10 max-[720px]:px-7 max-[720px]:pb-4">
+      <div>
+        <h1 className="max-w-[14ch] text-[2rem] leading-[1.12] font-semibold tracking-[-0.025em] text-balance">{t.home.question}</h1>
+        <p className={cn("mt-3 max-w-[38ch] text-sm text-pretty", inDesktopApp() ? "text-foreground/80" : "font-medium")}>
+          {inDesktopApp() ? t.home.dropHint : t.plate.desktopOnly}
+        </p>
+      </div>
+
+      <div className="flex flex-col items-start gap-2.5">
+        <div className="flex flex-wrap gap-2.5">
+          {onPlate > 0 ? (
+            <Button
+              className="h-11 rounded-xl bg-primary px-5 text-base text-primary-foreground hover:bg-primary-hover"
+              onClick={toPrepare}
+              onPointerEnter={() => shell.prefetchView("prepare")}
+            >
+              <Box />
+              {t.home.continue}
+              <span className="font-normal opacity-85">{t.home.continueHint(onPlate)}</span>
+            </Button>
+          ) : (
+            <Button
+              className="h-11 rounded-xl bg-primary px-5 text-base text-primary-foreground hover:bg-primary-hover"
+              disabled={!ready}
+              onClick={actions.newProject}
+              onPointerEnter={() => shell.prefetchView("prepare")}
+            >
+              <FilePlus2 />
+              {t.home.newProject}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            className="glass h-11 rounded-xl px-5 text-base text-foreground hover:bg-accent"
+            disabled={!ready}
+            onClick={() => void actions.openFiles().then(toPrepare)}
+          >
+            <FolderOpen />
+            {t.home.openFile}
+            <Kbd className="ml-1">{mod}O</Kbd>
+          </Button>
+        </div>
+        <div className="flex flex-wrap gap-2.5">
+          <ShapeMenu
+            onPick={(kind) => {
+              void actions.addPrimitive(kind);
+              toPrepare();
+            }}
+          >
+            <Button variant="ghost" className={quiet} disabled={!ready}>
+              <Shapes />
+              {t.home.shapes}
+            </Button>
+          </ShapeMenu>
+          <Button variant="ghost" className={quiet} onClick={() => dispatch({ type: "setView", view: "hub" })} onPointerEnter={() => shell.prefetchView("hub")}>
+            <Compass />
+            {t.home.exploreModels}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Glass panel over the stage: what the printer is doing now and what is loaded for the next print. */
+function PrinterPanel() {
+  const { state, dispatch, actions, printers } = useSlicer();
+  const shell = useShell();
+  const accounts = useAccounts();
+  const { glance } = usePrinterGlance(true, PRINTER_REFRESH_MS);
+  const machine = state.setup?.machine;
+  const slots = machine?.multiMaterial ? state.slots : state.slots.slice(0, 1);
+  const detail = glance?.detail ?? null;
+  const job = runningJob(glance?.job);
+  const online = detail?.printer.online ?? false;
+
+  return (
+    <aside aria-labelledby="home-printer" className="m-4 flex flex-col glass rounded-2xl p-4 max-[720px]:mt-0">
+      {!machine ? (
+        inDesktopApp() ? (
+          <InlineLoader size="sm" label={t.plate.loading} className="m-auto" />
+        ) : (
+          <h2 id="home-printer" className="text-sm font-semibold">
+            {t.home.printer}
+          </h2>
+        )
+      ) : (
+        <>
+          <h2 id="home-printer" className="truncate text-base font-semibold">
+            {detail?.printer.name ?? machine.model}
+          </h2>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {t.home.bed(...(machine.bedSize.map((n) => formatNumber(n)) as [string, string]), formatNumber(machine.maxHeight))}
+            {", "}
+            {t.home.nozzle(formatNumber(machine.nozzleDiameter, 1)).toLowerCase()}
+          </p>
+
+          <div className="mt-4 flex min-h-[86px] flex-col justify-center" aria-live="polite">
+            {job ? (
+              <>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-num text-3xl leading-none">{job.progress}%</span>
+                  {job.remainingMinutes !== null && (
+                    <span className="text-xs text-muted-foreground tabular-nums">{t.printer.remaining(job.remainingMinutes)}</span>
+                  )}
+                </div>
+                <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-foreground/12">
+                  <div className={cn("h-full rounded-full", job.state === "paused" ? "bg-warning" : "bg-primary")} style={{ width: `${job.progress}%` }} />
+                </div>
+                <p className="mt-2 truncate text-xs text-muted-foreground">
+                  {t.printer.jobState[job.state].replace(/ \(.*/, "")}: {job.name}
+                </p>
+              </>
+            ) : detail ? (
+              <>
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  <span aria-hidden="true" className={cn("size-2 rounded-full", online ? "bg-success" : "bg-muted-foreground")} />
+                  {online ? (detail.printer.busy ? t.printer.busy : t.home.printerIdle) : t.home.printerOffline}
+                </p>
+                {online && (
+                  <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+                    {t.printer.quickMenu.thermalSummary(String(detail.temperatures.nozzle ?? "—"), String(detail.temperatures.bed ?? "—"))}
+                  </p>
+                )}
+              </>
+            ) : glance ? (
+              <p className="text-xs text-pretty text-muted-foreground">{t.home.printerNotConnected}</p>
+            ) : inDesktopApp() ? (
+              <div aria-hidden="true" className="flex flex-col gap-2">
+                <span className="h-4 w-36 animate-pulse rounded-md bg-foreground/10" />
+                <span className="h-3 w-24 animate-pulse rounded-md bg-foreground/10" />
+              </div>
+            ) : null}
+          </div>
+
+          <div className="mt-auto pt-3">
+            <p className="text-xs text-muted-foreground">{t.home.filaments}</p>
+            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+              {slots.map((slot, i) => {
+                const name = slot.filament.replace(/ @.*$/, "");
+                const material = state.setup?.filaments.find((f) => f.name === slot.filament)?.material ?? name;
+                return (
+                  <Hint key={i} label={t.home.editFilamentHint(i + 1, name)}>
+                    <button
+                      type="button"
+                      onClick={() => shell.openProfiles({ kind: "filament", name: slot.filament, slot: i })}
+                      aria-label={t.home.editFilamentHint(i + 1, name)}
+                      className="flex min-w-0 flex-col items-center gap-1 rounded-lg p-0.5 transition-transform duration-150 outline-none active:scale-95"
+                    >
+                      <span
+                        className="flex h-8 w-full items-center justify-center rounded-lg border border-border-strong text-xs font-semibold tabular-nums"
+                        style={{ background: slot.color, color: readableOn(slot.color) }}
+                      >
+                        {i + 1}
+                      </span>
+                      <span className="w-full truncate text-center text-2xs text-muted-foreground">{material}</span>
+                    </button>
+                  </Hint>
+                );
+              })}
+            </div>
+          </div>
+
+          {printers.length > 1 && (
+            <Select value={machine.name} onValueChange={(v) => void actions.choosePrinter(v)}>
+              <SelectTrigger aria-label={t.home.changePrinter} className="mt-3">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {printers.map((p) => (
+                  <SelectItem key={p.name} value={p.name}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
+          {glance && !glance.signedIn ? (
+            <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => accounts.setOpen(true)}>
+              {t.home.connect}
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-3 w-full"
+              onClick={() => dispatch({ type: "setView", view: "printer" })}
+              onPointerEnter={() => shell.prefetchView("printer")}
+            >
+              {t.home.openWorkbench}
+            </Button>
+          )}
+        </>
+      )}
+    </aside>
+  );
+}
+
+function RecentFiles() {
+  const { state, dispatch, actions, recent } = useSlicer();
+  const [all, setAll] = useState(false);
+  const shown = all ? recent : recent.slice(0, RECENT_FIRST);
+
+  return (
+    <section aria-labelledby="recent-title">
+      <div className="flex h-8 items-center justify-between gap-3">
+        <h2 id="recent-title" className="text-lg font-semibold tracking-tight">
+          {t.home.recent}
+        </h2>
+        {recent.length > RECENT_FIRST && (
+          <Button variant="ghost" size="sm" aria-expanded={all} className="aria-expanded:bg-transparent" onClick={() => setAll((v) => !v)}>
+            {all ? t.home.recentLess : t.home.recentAll(recent.length)}
+          </Button>
+        )}
+      </div>
+      {recent.length === 0 ? (
+        <p className="mt-2 max-w-[60ch] text-sm text-pretty text-muted-foreground">{t.home.recentEmpty}</p>
+      ) : (
+        <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-x-4 gap-y-6">
+          {shown.map((r) => (
+            <RecentTile
+              key={r.path}
+              file={r}
+              disabled={state.setup === null}
+              onOpen={() => void actions.openFiles([r.path]).then(() => dispatch({ type: "setView", view: "prepare" }))}
+              onForget={() => actions.forgetRecent(r.path)}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function RecentTile({ file, disabled, onOpen, onForget }: { file: RecentFile; disabled: boolean; onOpen: () => void; onForget: () => void }) {
+  const dot = file.name.lastIndexOf(".");
+  const sliced = file.lastSliceSeconds !== undefined && file.lastSliceGrams !== undefined;
+  return (
+    <li className="group relative min-w-0">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onOpen}
+        title={file.path}
+        aria-label={`${t.home.reopen} ${file.name}`}
+        className="block w-full rounded-2xl text-left outline-offset-4 disabled:opacity-50"
+      >
+        <span className="stage relative block aspect-[4/3] overflow-hidden rounded-2xl">
+          <RecentThumb file={file} extension={dot > 0 ? file.name.slice(dot + 1).toUpperCase() : ""} />
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-2xl border border-border transition-colors duration-150 group-hover:border-foreground/30"
+          />
+        </span>
+        <span className="mt-2.5 block truncate text-sm font-medium">{file.name}</span>
+        <span className="block truncate text-xs text-muted-foreground tabular-nums">
+          {t.home.ago(new Date(file.openedAt))}
+          {sliced && `, ${formatDuration(file.lastSliceSeconds!)}, ${formatGrams(file.lastSliceGrams!)}`}
+        </span>
+      </button>
+      <Hint label={t.home.forget}>
+        <button
+          type="button"
+          aria-label={`${t.home.forget}: ${file.name}`}
+          onClick={onForget}
+          className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-lg bg-black/60 text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:bg-black/80 focus-visible:opacity-100"
+        >
+          <X className="size-3.5" />
+        </button>
+      </Hint>
+    </li>
+  );
+}
+
+function RecentThumb({ file, extension }: { file: RecentFile; extension: string }) {
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!inDesktopApp() || !path.toLowerCase().endsWith(".3mf")) return;
+    if (!inDesktopApp() || !file.path.toLowerCase().endsWith(".3mf")) return;
     let live = true;
-    void hubApi.recentThumbnailUrl(path).then((url) => {
+    void hubApi.recentThumbnailUrl(file.path).then((url) => {
       if (live) setSrc(url);
     });
     return () => {
       live = false;
     };
-  }, [path]);
+  }, [file.path]);
 
-  if (src) {
-    return <img src={src} alt={name} draggable={false} className="size-full object-cover" />;
-  }
-  return <Box className="size-4.5" />;
-}
-
-function Spec({ label, value }: { label: string; value: string }) {
+  if (src) return <img src={src} alt="" draggable={false} className="size-full object-cover" />;
   return (
-    <div className="flex h-7 items-center justify-between gap-2 border-b border-border last:border-b-0">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="tabular-nums">{value}</dd>
-    </div>
+    <span className="flex size-full flex-col items-center justify-center gap-2 text-foreground/70">
+      <Box className="size-9" strokeWidth={1.25} />
+      {extension && <span className="text-xs font-medium">{extension}</span>}
+    </span>
   );
 }
-
-function Shortcut({ label, keys }: { label: string; keys: string }) {
-  return (
-    <li className="flex items-center justify-between gap-2">
-      <span className="text-muted-foreground">{label}</span>
-      <Kbd>{keys}</Kbd>
-    </li>
-  );
-}
-
-/** A big clickable card. forwardRef so it can be a menu trigger (asChild). */
-const ActionCard = forwardRef<
-  HTMLButtonElement,
-  {
-    icon: LucideIcon;
-    title: string;
-    hint: string;
-    keys?: string;
-    primary?: boolean;
-  } & React.ComponentProps<"button">
->(function ActionCard({ icon: Icon, title, hint, keys, primary, className, ...props }, ref) {
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className={cn(
-        "group flex h-full min-h-32 w-full flex-col items-start justify-start gap-4 rounded-2xl border border-border bg-card p-4 text-left shadow-card outline-none",
-        "transition-[transform,border-color,box-shadow,background-color] duration-200 ease-out-soft hover:-translate-y-0.5 hover:border-border-strong hover:shadow-pop active:translate-y-0 active:scale-[0.985]",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45 aria-expanded:border-primary",
-        className,
-      )}
-      {...props}
-    >
-      <span className="flex w-full items-center justify-between">
-        <span className={cn("flex size-9 items-center justify-center rounded-xl", primary ? "bg-primary text-primary-foreground" : "bg-muted text-foreground")}>
-          <Icon className="size-4.5" />
-        </span>
-        {keys ? (
-          <Kbd>{keys}</Kbd>
-        ) : (
-          <ArrowRight className="size-4 -translate-x-1 text-muted-foreground opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-x-0 group-hover:opacity-100" />
-        )}
-      </span>
-      <span>
-        <span className="flex items-center gap-1 font-semibold">
-          {title}
-          <ChevronRight className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" />
-        </span>
-        <span className="mt-0.5 block text-xs text-pretty text-muted-foreground">{hint}</span>
-      </span>
-    </button>
-  );
-});

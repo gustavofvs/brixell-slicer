@@ -1,6 +1,6 @@
-import { BookmarkCheck, Box, Check, Hammer, Heart, Layers, ShieldCheck } from "lucide-react";
+import { BadgeDollarSign, Bookmark, Box, Check, Files, HardDrive, Heart, Loader2, Printer } from "lucide-react";
 import { memo, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -50,125 +50,173 @@ export function HubThumbnail({ thingId, url, alt, className }: { thingId: number
       loading="lazy"
       draggable={false}
       onError={() => setState({ key, src: null, failed: true })}
-      className={cn("h-full w-full object-cover transition-opacity duration-200", className)}
+      className={cn("h-full w-full object-cover", className)}
     />
   );
 }
 
+/** Buttons over a photo keep their own dark backing, so they read on white and on black pictures. */
+export const overPhoto =
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-black/60 text-white transition-[background-color,opacity,transform] duration-150 outline-none hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95";
+const reveal = "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
+const conceal = "transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0";
+
+/** Height of the two text lines under the photo; the virtual grid needs it. */
+export const CARD_TEXT_HEIGHT = 56;
+
+const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+
 interface ModelCardProps {
   summary: CatalogSummary;
-  selected: boolean;
-  batchSelected: boolean;
+  selected?: boolean;
+  batchSelected?: boolean;
   inQueue: boolean;
-  height?: number;
+  importing?: boolean;
   onOpen: (id: number) => void;
-  onToggleBatch: (id: number) => void;
+  /** Without it the card has no selection box (home screen). */
+  onToggleBatch?: (id: number) => void;
   onToggleFavorite: (summary: CatalogSummary) => void;
   onToggleQueue: (summary: CatalogSummary) => void;
+  onImport: (summary: CatalogSummary) => void;
 }
 
+/** A model in a gallery: the photo is the card, the facts sit under it. */
 export const ModelCard = memo(function ModelCard({
   summary,
-  selected,
-  batchSelected,
+  selected = false,
+  batchSelected = false,
   inQueue,
-  height,
+  importing = false,
   onOpen,
   onToggleBatch,
   onToggleFavorite,
   onToggleQueue,
+  onImport,
 }: ModelCardProps) {
+  const favoriteLabel = summary.isFavorite ? t.hub.card.unfavorite : t.hub.card.favorite;
+  const queueLabel = inQueue ? t.hub.card.unqueue : t.hub.card.queue;
+  // One file goes straight to the plate; with more, the person picks which ones.
+  const single = summary.fileCount <= 1;
+  const actionLabel = single ? t.home.stripOpenOnPlate : t.hub.card.chooseFiles(summary.fileCount);
   return (
-    <article
-      style={height ? { height } : undefined}
-      className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-card transition-[border-color] duration-150",
-        selected ? "border-primary ring-2 ring-primary/25" : "border-border hover:border-border-strong",
-      )}
-    >
-      <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden border-b border-border bg-muted/40">
-        <button
-          type="button"
-          onClick={() => onOpen(summary.id)}
-          className="block h-full w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          aria-label={summary.title}
-        >
-          <HubThumbnail thingId={summary.id} url={summary.thumbnailUrl} alt={summary.title} />
+    <article className="group relative min-w-0">
+      <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-muted">
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(summary.id)} className="block size-full">
+          <HubThumbnail
+            thingId={summary.id}
+            url={summary.thumbnailUrl}
+            alt=""
+            className="transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+          />
         </button>
-
-        <button
-          type="button"
-          onClick={() => onToggleBatch(summary.id)}
-          aria-pressed={batchSelected}
-          aria-label={`${t.toolbar.select}: ${summary.title}`}
+        <span
+          aria-hidden="true"
           className={cn(
-            "absolute top-2.5 left-2.5 flex size-6 items-center justify-center rounded-md border text-xs transition-[opacity,background-color,border-color] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            batchSelected
-              ? "border-primary bg-primary text-primary-foreground opacity-100"
-              : "border-border-strong bg-card/95 text-transparent opacity-0 shadow-xs group-hover:opacity-100 focus-visible:opacity-100",
+            "pointer-events-none absolute inset-0 rounded-2xl border transition-colors duration-150",
+            selected || batchSelected ? "border-2 border-primary" : "border-border group-hover:border-foreground/30",
           )}
-        >
-          <Check className="size-3.5" />
-        </button>
+        />
 
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
-          <Button
-            variant="secondary"
-            size="icon-xs"
-            title={t.hub.detail.favorite}
-            aria-label={t.hub.detail.favorite}
-            aria-pressed={summary.isFavorite}
-            onClick={() => onToggleFavorite(summary)}
-            className="border border-border/80 bg-card/95 shadow-xs"
+        {onToggleBatch && (
+          <button
+            type="button"
+            onClick={() => onToggleBatch(summary.id)}
+            aria-pressed={batchSelected}
+            aria-label={`${t.toolbar.select}: ${summary.title}`}
+            className={cn(overPhoto, "absolute top-2 left-2 size-7", batchSelected ? "bg-primary hover:bg-primary-hover" : reveal)}
           >
-            <Heart className={cn("size-3.5", summary.isFavorite && "fill-destructive text-destructive")} />
-          </Button>
-          <Button
-            variant="secondary"
-            size="icon-xs"
-            title={t.hub.detail.queue}
-            aria-label={t.hub.detail.queue}
-            aria-pressed={inQueue}
-            onClick={() => onToggleQueue(summary)}
-            className="border border-border/80 bg-card/95 shadow-xs"
-          >
-            <BookmarkCheck className={cn("size-3.5", inQueue && "text-primary")} />
-          </Button>
+            {batchSelected ? <Check className="size-4" /> : <span className="size-3.5 rounded-[4px] border-[1.5px] border-current" />}
+          </button>
+        )}
+
+        {/* At rest only the marks that are on, packed to the corner; the buttons take their place on hover or focus. */}
+        <div aria-hidden="true" className={cn("pointer-events-none absolute top-2 right-2 flex gap-1.5", conceal)}>
+          {summary.isFavorite && (
+            <span className={cn(overPhoto, "size-7")}>
+              <Heart className="size-4 fill-current" />
+            </span>
+          )}
+          {inQueue && (
+            <span className={cn(overPhoto, "size-7")}>
+              <Bookmark className="size-4 fill-current" />
+            </span>
+          )}
         </div>
+        <div className={cn("absolute top-2 right-2 flex gap-1.5 transition-opacity duration-150", reveal)}>
+          <Hint label={favoriteLabel}>
+            <button
+              type="button"
+              aria-label={`${favoriteLabel}: ${summary.title}`}
+              aria-pressed={summary.isFavorite}
+              onClick={() => onToggleFavorite(summary)}
+              className={cn(overPhoto, "size-7")}
+            >
+              <Heart className={cn("size-4", summary.isFavorite && "fill-current")} />
+            </button>
+          </Hint>
+          <Hint label={queueLabel}>
+            <button
+              type="button"
+              aria-label={`${queueLabel}: ${summary.title}`}
+              aria-pressed={inQueue}
+              onClick={() => onToggleQueue(summary)}
+              className={cn(overPhoto, "size-7")}
+            >
+              <Bookmark className={cn("size-4", inQueue && "fill-current")} />
+            </button>
+          </Hint>
+        </div>
+
+        <button
+          type="button"
+          disabled={importing}
+          onClick={() => (single ? onImport(summary) : onOpen(summary.id))}
+          aria-label={`${actionLabel}: ${summary.title}`}
+          className={cn(overPhoto, "absolute right-2 bottom-2 h-8 px-3 text-xs font-medium", !importing && reveal)}
+        >
+          {importing ? <Loader2 className="size-3.5 animate-spin" /> : single ? <Box className="size-3.5" /> : <Files className="size-3.5" />}
+          {actionLabel}
+        </button>
       </div>
 
-      <button
-        type="button"
-        onClick={() => onOpen(summary.id)}
-        className="flex min-h-0 flex-1 flex-col gap-2 p-3 text-left outline-none focus-visible:bg-accent/40"
-      >
-        <div className="min-w-0">
-          <h3 className="line-clamp-1 text-sm font-semibold text-foreground">{summary.title}</h3>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{summary.creator}</p>
-        </div>
-
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1 text-2xs text-muted-foreground tabular-nums">
-          <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5">
-            <Hammer className="size-3" />
-            {summary.makeCount}
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5">
-            <Layers className="size-3" />
-            {t.hub.badges.files(summary.fileCount)}
-          </span>
+      <button type="button" onClick={() => onOpen(summary.id)} style={{ height: CARD_TEXT_HEIGHT }} className="block w-full rounded-lg pt-2.5 text-left">
+        <h3 className="truncate text-sm font-medium" title={summary.title}>
+          {summary.title}
+        </h3>
+        <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          <span className="min-w-0 flex-1 truncate">{summary.creator}</span>
           {summary.license.commercialAllowed && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-success/12 px-1.5 py-0.5 font-medium text-success">
-              <ShieldCheck className="size-3" />
-              {t.hub.badges.commercial}
+            <span title={t.hub.card.commercial}>
+              <BadgeDollarSign aria-label={t.hub.card.commercial} className="size-3.5" />
             </span>
           )}
           {summary.isCachedOffline && (
-            <span className="rounded-md bg-primary/12 px-1.5 py-0.5 font-medium text-primary">
-              {t.hub.badges.offline}
+            <span title={t.hub.card.offline}>
+              <HardDrive aria-label={t.hub.card.offline} className="size-3.5" />
             </span>
           )}
-        </div>
+          {summary.makeCount > 0 && (
+            <span className="inline-flex items-center gap-1" title={t.hub.card.makes(summary.makeCount)}>
+              <Printer aria-hidden="true" className="size-3.5" />
+              <span className="sr-only">{t.hub.card.makes(summary.makeCount)}</span>
+              <span aria-hidden="true">{compact.format(summary.makeCount)}</span>
+            </span>
+          )}
+        </span>
       </button>
     </article>
   );
 });
+
+/** Same shape as a card while its page loads. */
+export function ModelCardSkeleton() {
+  return (
+    <div aria-hidden="true" className="animate-pulse">
+      <div className="aspect-[4/3] rounded-2xl bg-muted" />
+      <div style={{ height: CARD_TEXT_HEIGHT }} className="flex flex-col gap-2 pt-3">
+        <span className="h-3.5 w-3/4 rounded-md bg-muted" />
+        <span className="h-3 w-1/2 rounded-md bg-muted" />
+      </div>
+    </div>
+  );
+}
