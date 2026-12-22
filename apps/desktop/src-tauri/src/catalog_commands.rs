@@ -94,7 +94,7 @@ fn read_token_secret() -> Result<(SecretToken, TokenSource), AppError> {
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_token_status() -> TokenStatus {
     match read_token_secret() {
         Ok((_, source)) => TokenStatus {
@@ -221,12 +221,12 @@ pub fn catalog_cancel_download(state: State<'_, CatalogState>, task_id: String) 
     state.queue.cancel(&task_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_cache_stats(state: State<'_, CatalogState>) -> CacheStats {
     state.cache.stats()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_clear_cache(state: State<'_, CatalogState>) -> Result<CacheStats, AppError> {
     let pinned = lock(&state.library).pinned_thing_ids();
     state
@@ -235,12 +235,12 @@ pub fn catalog_clear_cache(state: State<'_, CatalogState>) -> Result<CacheStats,
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_library_get(state: State<'_, CatalogState>) -> LibrarySnapshot {
     lock(&state.library).snapshot()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_toggle_favorite(
     state: State<'_, CatalogState>,
     summary: CatalogSummary,
@@ -257,7 +257,7 @@ pub fn catalog_toggle_favorite(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_toggle_queue(
     state: State<'_, CatalogState>,
     summary: CatalogSummary,
@@ -274,7 +274,7 @@ pub fn catalog_toggle_queue(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_pin_file(
     state: State<'_, CatalogState>,
     summary: CatalogSummary,
@@ -292,7 +292,7 @@ pub fn catalog_pin_file(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_create_collection(
     state: State<'_, CatalogState>,
     name: String,
@@ -302,7 +302,7 @@ pub fn catalog_create_collection(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_delete_collection(
     state: State<'_, CatalogState>,
     collection_id: String,
@@ -312,7 +312,7 @@ pub fn catalog_delete_collection(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_set_collection_item(
     state: State<'_, CatalogState>,
     collection_id: String,
@@ -331,7 +331,7 @@ pub fn catalog_set_collection_item(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_add_journal_entry(
     state: State<'_, CatalogState>,
     summary: CatalogSummary,
@@ -349,7 +349,7 @@ pub fn catalog_add_journal_entry(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_delete_journal_entry(
     state: State<'_, CatalogState>,
     entry_id: String,
@@ -359,7 +359,7 @@ pub fn catalog_delete_journal_entry(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_save_variant(
     state: State<'_, CatalogState>,
     summary: CatalogSummary,
@@ -377,7 +377,7 @@ pub fn catalog_save_variant(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_delete_variant(
     state: State<'_, CatalogState>,
     variant_id: String,
@@ -387,7 +387,7 @@ pub fn catalog_delete_variant(
         .map_err(map_catalog_err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn catalog_search_local(state: State<'_, CatalogState>, term: String) -> Vec<SavedThing> {
     lock(&state.library).search_local(&term)
 }

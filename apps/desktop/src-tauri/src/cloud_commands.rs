@@ -191,7 +191,7 @@ pub async fn cloud_login(app: AppHandle) -> Result<(), AppError> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cloud_logout(state: State<'_, CloudState>) -> Result<(), AppError> {
     state.set_token(None)
 }
