@@ -161,7 +161,9 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
         for (const oid of diagnosis.openMeshIds) {
           const obj = state.objects.find((o) => o.id === oid);
           const rep = await actions.repairModel(oid);
-          if (rep && obj) toast.success(t.assistant.toasts.repaired(obj.name));
+          if (!rep || !obj) continue;
+          if (rep.watertightAfter) toast.success(t.assistant.toasts.repaired(obj.name));
+          else toast.warning(t.assistant.toasts.notRepaired(obj.name));
         }
       } finally {
         setActionBusy(false);

@@ -770,6 +770,7 @@ export const ptBR = {
     toasts: {
       smartPrepDone: (n: number) => (n === 1 ? "Brix orientou e ajustou 1 peça na mesa." : `Brix orientou, ajustou e organizou ${n} peças.`),
       repaired: (name: string) => `Malha de ${name} reparada.`,
+      notRepaired: (name: string) => `A malha de ${name} ainda tem defeitos. Dá para fatiar, mas confira a prévia.`,
       fitDone: (name: string) => `${name} ajustada para caber na mesa.`,
       supportsEnabled: "Suportes ativados para esta placa.",
       oriented: (n: number) =>
@@ -781,7 +782,7 @@ export const ptBR = {
     },
     diagnostics: {
       outOfBounds: (n: number) => (n === 1 ? "1 peça fora dos limites da mesa" : `${n} peças fora dos limites da mesa`),
-      openMesh: (n: number) => (n === 1 ? "1 malha com furos abertos" : `${n} malhas com furos abertos`),
+      openMesh: (n: number) => (n === 1 ? "1 malha com defeitos" : `${n} malhas com defeitos`),
       staleSlice: "A placa mudou desde o último fatiamento",
       supportsReducible: (curPct: number, optPct: number) => `Precisa de suporte nesta posição (${curPct}% em balanço) — girar reduz para ~${optPct}%`,
       supportsNeeded: (pct: number) => `Peça com ${pct}% em balanço: recomenda-se ativar suportes`,
