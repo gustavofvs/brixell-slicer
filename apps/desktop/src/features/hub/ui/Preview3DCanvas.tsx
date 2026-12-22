@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import type { MeshData } from "../../slicer/api";
 import { footprint, orientMatrix } from "../../slicer/geometry";
 import type { MeshReport } from "../../slicer/types";
-import { Bed } from "../../slicer/viewport/Bed";
+import { Bed, releaseBedContext, retainBedContext } from "../../slicer/viewport/Bed";
 import type { BedModel } from "../../slicer/viewport/bedModels";
 import { readSceneTheme } from "../../slicer/viewport/sceneTheme";
 
@@ -27,6 +27,7 @@ interface Preview3DCanvasProps {
 function CameraFramer({ target, camDist }: { target: [number, number, number]; camDist: number }) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
   const invalidate = useThree((s) => s.invalidate);
   const [tx, ty, tz] = target;
 
@@ -38,7 +39,16 @@ function CameraFramer({ target, camDist }: { target: [number, number, number]; c
     invalidate();
   }, [camera, tx, ty, tz, camDist, invalidate]);
 
-  useEffect(() => () => gl.renderLists.dispose(), [gl]);
+  useEffect(() => {
+    retainBedContext();
+    return () => {
+      releaseBedContext();
+      scene.environment?.dispose();
+      gl.renderLists.dispose();
+      gl.forceContextLoss();
+      gl.dispose();
+    };
+  }, [gl, scene]);
 
   return null;
 }

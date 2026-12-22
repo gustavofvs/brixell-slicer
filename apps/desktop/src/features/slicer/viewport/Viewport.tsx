@@ -1,13 +1,13 @@
 import type { ColorBy } from "../colorModes";
 import { Environment, GizmoHelper, GizmoViewcube, Lightformer, OrbitControls } from "@react-three/drei";
-import { Canvas } from "@react-three/fiber";
-import { useMemo, useState } from "react";
-import { NeutralToneMapping, type Vector3 } from "three";
+import { Canvas, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { type DirectionalLight, NeutralToneMapping, type Vector3 } from "three";
 import type { ResolvedTheme } from "@/lib/theme";
 import type { Placement } from "../geometry";
 import type { PlateObject, Tool } from "../state";
 import type { LayerPaths } from "../types";
-import { Bed } from "./Bed";
+import { Bed, releaseBedContext, retainBedContext } from "./Bed";
 import type { BedModel } from "./bedModels";
 import { CutPlane } from "./CutPlane";
 import { BoxSelect } from "./BoxSelect";
@@ -18,7 +18,7 @@ import { OtherPlates } from "./OtherPlates";
 import { PlateGlide } from "./PlateGlide";
 import { PlateControls, type PlateButton } from "./PlateControls";
 import type { ObjectPaint } from "../paint";
-import { PlateMesh, type Brush } from "./PlateMesh";
+import { PlateMesh, disposeAllPlateGeometries, type Brush } from "./PlateMesh";
 import { VolumeMeshes } from "./VolumeMeshes";
 import { readSceneTheme } from "./sceneTheme";
 import { SLICE_CLIP, SliceAnimation } from "./SliceAnimation";
@@ -68,6 +68,23 @@ interface Props {
   } | null;
 }
 
+function WebGLCleanup() {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    retainBedContext();
+    return () => {
+      releaseBedContext();
+      disposeAllPlateGeometries();
+      scene.environment?.dispose();
+      gl.renderLists.dispose();
+      gl.forceContextLoss();
+      gl.dispose();
+    };
+  }, [gl, scene]);
+  return null;
+}
+
 /**
  * The 3D plate. Z points up, like the printer, so positions here are the same
  * millimetres the slicer receives. Renders only when something changes or
@@ -103,6 +120,15 @@ export function Viewport(props: Props) {
   } = props;
   const [w, d] = bed;
   const [interacting, setInteracting] = useState(false);
+  const keyLightRef = useRef<DirectionalLight>(null);
+
+  // Release the 1024×1024 shadow map render target whenever Preview hides shadows.
+  useEffect(() => {
+    if (preview !== null && keyLightRef.current?.shadow.map) {
+      keyLightRef.current.shadow.map.dispose();
+      keyLightRef.current.shadow.map = null;
+    }
+  }, [preview]);
   const previewMoveCount = useMemo(
     () => (preview ? preview.layers.reduce((sum, l) => sum + l.features.length, 0) : 0),
     [preview],
@@ -151,6 +177,7 @@ export function Viewport(props: Props) {
         <Lightformer form="ring" intensity={0.8} color="#ffffff" position={[0, -6, 3]} rotation-x={Math.PI / 2} scale={3} />
       </Environment>
       <directionalLight
+        ref={keyLightRef}
         position={[w * 0.35, -d * 0.25, 520]}
         intensity={slicingSince === null ? 1.8 : 0.5}
         castShadow={preview === null}
@@ -242,6 +269,7 @@ export function Viewport(props: Props) {
         }}
       />
       <CameraRig bed={bed} request={view} focus={focus} />
+      <WebGLCleanup />
       {plates && <PlateGlide bed={bed} count={plates.all.length} open={plates.open} />}
       {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}
       <GizmoHelper alignment="bottom-left" margin={[72, 72]}>

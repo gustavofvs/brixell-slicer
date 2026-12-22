@@ -24,12 +24,70 @@ interface Props {
 
 const PX_PER_MM = 4;
 const FONT = 'ui-sans-serif, -apple-system, "Segoe UI", sans-serif';
+const MAX_BED_TEX_CACHE = 4;
 
-// Shared caches across plates, previews and tab switches; never disposed on unmount.
+// Shared LRU caches across plates, previews and tab switches; disposed when the last WebGL context unmounts.
 const plateTexCache = new Map<string, CanvasTexture>();
 const stlCache = new Map<string, Promise<BufferGeometry | null>>();
 const svgTexCache = new Map<string, Promise<CanvasTexture | null>>();
 let speckleCanvas: HTMLCanvasElement | null = null;
+let activeBedContexts = 0;
+
+function lruGet<K, V>(map: Map<K, V>, key: K): V | undefined {
+  const val = map.get(key);
+  if (val !== undefined) {
+    map.delete(key);
+    map.set(key, val);
+  }
+  return val;
+}
+
+function lruSetTex(map: Map<string, CanvasTexture>, key: string, tex: CanvasTexture): void {
+  const existing = map.get(key);
+  if (existing && existing !== tex) existing.dispose();
+  map.delete(key);
+  map.set(key, tex);
+  while (map.size > MAX_BED_TEX_CACHE) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.get(oldestKey)?.dispose();
+    map.delete(oldestKey);
+  }
+}
+
+function lruSetAsyncTex(map: Map<string, Promise<CanvasTexture | null>>, key: string, promise: Promise<CanvasTexture | null>): void {
+  map.delete(key);
+  map.set(key, promise);
+  while (map.size > MAX_BED_TEX_CACHE) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    const evicted = map.get(oldestKey);
+    map.delete(oldestKey);
+    void evicted?.then((tex) => tex?.dispose());
+  }
+}
+
+/** Retains shared bed GPU caches while a WebGL canvas is mounted. */
+export function retainBedContext(): void {
+  activeBedContexts += 1;
+}
+
+/** Releases shared bed GPU caches once the last WebGL canvas unmounts. */
+export function releaseBedContext(): void {
+  activeBedContexts = Math.max(0, activeBedContexts - 1);
+  if (activeBedContexts > 0) return;
+  for (const tex of plateTexCache.values()) tex.dispose();
+  plateTexCache.clear();
+  for (const promise of svgTexCache.values()) {
+    void promise.then((tex) => tex?.dispose());
+  }
+  svgTexCache.clear();
+  for (const promise of stlCache.values()) {
+    void promise.then((geo) => geo?.dispose());
+  }
+  stlCache.clear();
+  speckleCanvas = null;
+}
 
 function getSpeckleCanvas(): HTMLCanvasElement | null {
   if (typeof document === "undefined") return null;
@@ -70,7 +128,7 @@ function loadBedStl(url: string): Promise<BufferGeometry | null> {
 }
 
 function loadBedSvgTexture(url: string): Promise<CanvasTexture | null> {
-  const existing = svgTexCache.get(url);
+  const existing = lruGet(svgTexCache, url);
   if (existing) return existing;
   const promise = new Promise<CanvasTexture | null>((resolve) => {
     const img = new Image();
@@ -88,7 +146,7 @@ function loadBedSvgTexture(url: string): Promise<CanvasTexture | null> {
     };
     img.src = url;
   });
-  svgTexCache.set(url, promise);
+  lruSetAsyncTex(svgTexCache, url, promise);
   return promise;
 }
 
@@ -136,7 +194,7 @@ function sheetOutline(x: number, y: number, w: number, h: number, r: number): Sh
 function plateTexture(w: number, d: number, text: string, look: SceneTheme["plate"]): CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const key = `${w}x${d}:${text}:${look.top}:${look.bottom}:${look.major}:${look.minor}:${look.text}`;
-  const cached = plateTexCache.get(key);
+  const cached = lruGet(plateTexCache, key);
   if (cached) return cached;
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(w * PX_PER_MM);
@@ -201,7 +259,7 @@ function plateTexture(w: number, d: number, text: string, look: SceneTheme["plat
   }
 
   const tex = finish(canvas);
-  plateTexCache.set(key, tex);
+  lruSetTex(plateTexCache, key, tex);
   return tex;
 }
 

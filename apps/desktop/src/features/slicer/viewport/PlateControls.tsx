@@ -163,9 +163,12 @@ function Tile({
   scene: SceneTheme;
 }) {
   const icon = useIconTexture(b.icon);
-  const label = useMemo(() => labelTexture(b.keys ? `${b.label}  (${b.keys})` : b.label), [b.label, b.keys]);
-  useEffect(() => () => label?.tex.dispose(), [label]);
   const [hover, setHover] = useState(false);
+  const label = useMemo(
+    () => (hover ? labelTexture(b.keys ? `${b.label}  (${b.keys})` : b.label) : null),
+    [hover, b.label, b.keys],
+  );
+  useEffect(() => () => label?.tex.dispose(), [label]);
   const group = useRef<Group>(null);
   const face = useRef<Group>(null);
   const shade = useRef<{ opacity: number } | null>(null);

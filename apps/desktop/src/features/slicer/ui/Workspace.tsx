@@ -376,7 +376,11 @@ function usePreview(result: SliceResult | null) {
     });
 
   useEffect(() => {
-    if (!result || loaded?.for === result) return;
+    if (!result) {
+      if (inDesktopApp()) void api.releasePreviewCache?.().catch(() => {});
+      return;
+    }
+    if (loaded?.for === result) return;
     let live = true;
     api
       .toolpaths(result.gcodePath)
@@ -389,8 +393,9 @@ function usePreview(result: SliceResult | null) {
       .catch(() => live && setLoaded({ for: result, layers: [] }));
     return () => {
       live = false;
+      setLoaded((prev) => (prev?.for === result ? null : prev));
     };
-  }, [result, loaded]);
+  }, [result, loaded?.for]);
 
   const layers = result && loaded?.for === result ? loaded.layers : null;
   return {

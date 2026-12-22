@@ -131,7 +131,7 @@ function AddPlate({
   onAdd: () => void;
 }) {
   const [hover, setHover] = useState(false);
-  const texture = useMemo(() => addTexture(w, d, label, hover ? accent : "rgba(255,255,255,0.55)"), [w, d, label, hover, accent]);
+  const texture = useMemo(() => addTexture(w, d, label), [w, d, label]);
   useEffect(() => () => texture?.dispose(), [texture]);
   useEffect(() => () => void (document.body.style.cursor = ""), []);
   if (!texture) return null;
@@ -153,12 +153,12 @@ function AddPlate({
       }}
     >
       <planeGeometry args={[w, d]} />
-      <meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} />
+      <meshBasicMaterial map={texture} color={hover ? accent : "#ffffff"} transparent opacity={hover ? 1 : 0.55} depthWrite={false} toneMapped={false} />
     </mesh>
   );
 }
 
-function addTexture(w: number, d: number, label: string, color: string): CanvasTexture | null {
+function addTexture(w: number, d: number, label: string): CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const k = 2;
   const c = document.createElement("canvas");
@@ -168,13 +168,13 @@ function addTexture(w: number, d: number, label: string, color: string): CanvasT
   if (!ctx) return null;
   const W = c.width;
   const H = c.height;
-  ctx.fillStyle = "rgba(255,255,255,0.04)";
+  ctx.fillStyle = "rgba(255,255,255,0.08)";
   ctx.beginPath();
   ctx.roundRect(6, 6, W - 12, H - 12, 14 * k);
   ctx.fill();
   ctx.setLineDash([10 * k, 7 * k]);
   ctx.lineWidth = 2 * k;
-  ctx.strokeStyle = color;
+  ctx.strokeStyle = "#ffffff";
   ctx.stroke();
   ctx.setLineDash([]);
   // Plus sign.
@@ -187,7 +187,7 @@ function addTexture(w: number, d: number, label: string, color: string): CanvasT
   ctx.moveTo(W / 2, H / 2 - s * 0.85);
   ctx.lineTo(W / 2, H / 2 + s * 0.15);
   ctx.stroke();
-  ctx.fillStyle = color;
+  ctx.fillStyle = "#ffffff";
   ctx.font = `600 ${16 * k}px ui-sans-serif, -apple-system, "Segoe UI", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
