@@ -217,6 +217,9 @@ mod tests {
         ];
         let gap = vec![rect(2.0, 2.0, 8.0, 22.0)];
         let a = bridge_angle(&gap, &below, 400, 400);
-        assert!((a - 0.0).abs() < 1e-6 || (a - 180.0).abs() < 1e-6, "got {a}");
+        assert!(
+            (a - 0.0).abs() < 1e-6 || (a - 180.0).abs() < 1e-6,
+            "got {a}"
+        );
     }
 }

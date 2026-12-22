@@ -1317,10 +1317,7 @@ mod tests {
             .slice_to_string(&make_job(cyl.clone(), "none", "1"), &CancelToken::default())
             .unwrap();
         let (scarf_g, scarf_s) = engine
-            .slice_to_string(
-                &make_job(cyl, "contour", "1"),
-                &CancelToken::default(),
-            )
+            .slice_to_string(&make_job(cyl, "contour", "1"), &CancelToken::default())
             .unwrap();
         let diff_pct = ((scarf_s.grams - plain_s.grams) / plain_s.grams).abs() * 100.0;
         assert!(
@@ -1338,17 +1335,26 @@ mod tests {
                 .count()
         };
         assert_eq!(count_z_extrude(mid_plain), 0);
-        assert!(count_z_extrude(mid_scarf) >= 5, "expected scarf Z ramp moves");
+        assert!(
+            count_z_extrude(mid_scarf) >= 5,
+            "expected scarf Z ramp moves"
+        );
 
         // Sharp cube: conditional skips 90° corners; unconditional applies scarf.
         let cube = crate::testing::cube(120.0, 120.0, 20.0, 10.0);
         let (cube_cond, _) = engine
-            .slice_to_string(&make_job(cube.clone(), "contour", "1"), &CancelToken::default())
+            .slice_to_string(
+                &make_job(cube.clone(), "contour", "1"),
+                &CancelToken::default(),
+            )
             .unwrap();
         let (cube_uncond, _) = engine
             .slice_to_string(&make_job(cube, "contour", "0"), &CancelToken::default())
             .unwrap();
-        assert_eq!(count_z_extrude(cube_cond.split(";LAYER_CHANGE").nth(15).unwrap()), 0);
+        assert_eq!(
+            count_z_extrude(cube_cond.split(";LAYER_CHANGE").nth(15).unwrap()),
+            0
+        );
         assert!(count_z_extrude(cube_uncond.split(";LAYER_CHANGE").nth(15).unwrap()) >= 5);
     }
 }

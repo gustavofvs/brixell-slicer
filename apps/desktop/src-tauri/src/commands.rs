@@ -540,11 +540,9 @@ pub async fn export_plate(
     objects: Vec<ProjectObject>,
 ) -> Result<(), AppError> {
     let ws = Arc::clone(&state.workspace);
-    tauri::async_runtime::spawn_blocking(move || {
-        lock(&ws).export_plate(Path::new(&path), &objects)
-    })
-    .await
-    .map_err(|e| AppError::new("saveFailed", e))?
+    tauri::async_runtime::spawn_blocking(move || lock(&ws).export_plate(Path::new(&path), &objects))
+        .await
+        .map_err(|e| AppError::new("saveFailed", e))?
 }
 
 /// `None` when the file is a plain 3MF without Brixell settings.
@@ -836,7 +834,11 @@ pub async fn get_gcode_lines(
 fn gcode_window(text: &str, from: u32, count: u32) -> Vec<String> {
     let start = (from.max(1) - 1) as usize;
     let count = count.min(500) as usize;
-    text.lines().skip(start).take(count).map(str::to_owned).collect()
+    text.lines()
+        .skip(start)
+        .take(count)
+        .map(str::to_owned)
+        .collect()
 }
 
 #[cfg(test)]

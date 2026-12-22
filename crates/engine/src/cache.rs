@@ -221,15 +221,18 @@ impl SliceCache {
         target_origin: (i32, i32),
         object: usize,
     ) -> Option<Arc<Vec<LayerRegions>>> {
-        self.regions_obj.iter().find(|(k, _)| *k == key).map(|(_, v)| {
-            let dx = target_origin.0 - v.origin.0;
-            let dy = target_origin.1 - v.origin.1;
-            if dx == 0 && dy == 0 && object == 0 {
-                Arc::clone(&v.regions)
-            } else {
-                Arc::new(regions::translate_regions(&v.regions, dx, dy, object))
-            }
-        })
+        self.regions_obj
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| {
+                let dx = target_origin.0 - v.origin.0;
+                let dy = target_origin.1 - v.origin.1;
+                if dx == 0 && dy == 0 && object == 0 {
+                    Arc::clone(&v.regions)
+                } else {
+                    Arc::new(regions::translate_regions(&v.regions, dx, dy, object))
+                }
+            })
     }
 
     pub fn insert_regions_obj(
@@ -278,7 +281,10 @@ impl SliceCache {
         lru_insert(&mut self.supports, key, supports, SUPPORTS_CAP);
     }
 
-    pub fn get_toolpaths(&self, key: u64) -> Option<(Arc<Vec<toolpath::LayerPaths>>, colors::Plan)> {
+    pub fn get_toolpaths(
+        &self,
+        key: u64,
+    ) -> Option<(Arc<Vec<toolpath::LayerPaths>>, colors::Plan)> {
         self.toolpaths
             .iter()
             .find(|(k, _)| *k == key)
@@ -917,7 +923,8 @@ mod tests {
 
     #[test]
     fn bench_incremental_benchy() {
-        let benchy_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench-modelos/benchy.stl");
+        let benchy_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench-modelos/benchy.stl");
         if !benchy_path.exists() {
             return;
         }

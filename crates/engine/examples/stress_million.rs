@@ -176,8 +176,10 @@ fn main() {
         let lod_ms = t_lod.elapsed().as_secs_f64() * 1000.0;
         total_lod_ms += lod_ms;
 
-        let full_mb = (8 + mesh.vertices.len() * 12 + mesh.triangles.len() * 12) as f64 / (1024.0 * 1024.0);
-        let lod_mb = (8 + lod.vertices.len() * 12 + lod.triangles.len() * 12) as f64 / (1024.0 * 1024.0);
+        let full_mb =
+            (8 + mesh.vertices.len() * 12 + mesh.triangles.len() * 12) as f64 / (1024.0 * 1024.0);
+        let lod_mb =
+            (8 + lod.vertices.len() * 12 + lod.triangles.len() * 12) as f64 / (1024.0 * 1024.0);
 
         println!(
             "  mesh_{i}: {:>7} tris (gen {gen_ms:>5.0}ms) | STL {stl_mb:>4.1} MB load {load_ms:>5.0}ms (loaded {} tris) | LOD {} tris in {lod_ms:>5.0}ms | IPC {full_mb:>4.1}→{lod_mb:>3.1} MB",
@@ -207,7 +209,10 @@ fn main() {
 
     for count in [3usize, 5usize] {
         let total_tris: usize = raw_meshes[..count].iter().map(|m| m.triangles.len()).sum();
-        println!("== Plate: {count}×1M ({:.2}M triangles total) ==", total_tris as f64 / 1e6);
+        println!(
+            "== Plate: {count}×1M ({:.2}M triangles total) ==",
+            total_tris as f64 / 1e6
+        );
 
         let engine = BrixellEngine::new();
         let build_objs = |shift_first_x: f32| -> Vec<PlacedObject> {
@@ -225,21 +230,33 @@ fn main() {
         let (_, cold_stats) = engine
             .slice_to_string(&cold_job, &CancelToken::default())
             .expect("cold slice");
-        print_stats("Brixell COLD (15% infill)", t0.elapsed().as_secs_f64() * 1000.0, &cold_stats);
+        print_stats(
+            "Brixell COLD (15% infill)",
+            t0.elapsed().as_secs_f64() * 1000.0,
+            &cold_stats,
+        );
 
         let move_job = make_job(build_objs(5.0), temp.path(), "15%");
         let t1 = Instant::now();
         let (_, move_stats) = engine
             .slice_to_string(&move_job, &CancelToken::default())
             .expect("move warm slice");
-        print_stats("Brixell WARM (move 1 part)", t1.elapsed().as_secs_f64() * 1000.0, &move_stats);
+        print_stats(
+            "Brixell WARM (move 1 part)",
+            t1.elapsed().as_secs_f64() * 1000.0,
+            &move_stats,
+        );
 
         let infill_job = make_job(build_objs(0.0), temp.path(), "25%");
         let t2 = Instant::now();
         let (_, infill_stats) = engine
             .slice_to_string(&infill_job, &CancelToken::default())
             .expect("infill warm slice");
-        print_stats("Brixell WARM (infill 15→25%)", t2.elapsed().as_secs_f64() * 1000.0, &infill_stats);
+        print_stats(
+            "Brixell WARM (infill 15→25%)",
+            t2.elapsed().as_secs_f64() * 1000.0,
+            &infill_stats,
+        );
 
         if let Some(ref orca_engine) = orca {
             let orca_dir = temp.path().join(format!("orca_{count}"));

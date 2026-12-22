@@ -174,10 +174,7 @@ fn builds_a_job_with_object_settings_ranges_and_volumes() {
     let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
     let hole = ws.open(&write_cube(dir.path(), "b.stl", 5.0)).unwrap()[0].id;
     let extras = ExtrasRequest {
-        settings: Overrides::from([(
-            "sparse_infill_density".into(),
-            SettingValue::Number(40.0),
-        )]),
+        settings: Overrides::from([("sparse_infill_density".into(), SettingValue::Number(40.0))]),
         ranges: vec![RangeRequest {
             from_z: 0.0,
             to_z: 4.0,
@@ -774,8 +771,7 @@ fn saves_and_reopens_a_project_with_parts_in_their_own_coordinates() {
     let loaded = brixell_mesh::load(&stl).unwrap();
     let b = loaded[0].mesh.bounds().unwrap();
     assert!(
-        (b.center().x - 100.0 - ws.model(cube.id).unwrap().mesh.bounds().unwrap().center().x)
-            .abs()
+        (b.center().x - 100.0 - ws.model(cube.id).unwrap().mesh.bounds().unwrap().center().x).abs()
             < 1e-3
     );
     assert!(ws.export_plate(&stl, &[]).is_err());

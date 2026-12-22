@@ -466,8 +466,11 @@ pub fn simplify_fast_lod(mesh: &Mesh, target: usize) -> Mesh {
                     && (0..3).all(|k| p[k] >= c.lo[k] - margin && p[k] <= c.hi[k] + margin)
             })
             .unwrap_or(centroid);
-        out.vertices
-            .push(Vec3::new(chosen[0] as f32, chosen[1] as f32, chosen[2] as f32));
+        out.vertices.push(Vec3::new(
+            chosen[0] as f32,
+            chosen[1] as f32,
+            chosen[2] as f32,
+        ));
     }
 
     // Remap and deduplicate triangles across cells.
@@ -550,7 +553,8 @@ mod tests {
             for j in 0..segs {
                 let phi = 2.0 * std::f32::consts::PI * (j as f32 / segs as f32);
                 let (sp, cp) = phi.sin_cos();
-                mesh.vertices.push(Vec3::new(r * st * cp, r * st * sp, r * ct));
+                mesh.vertices
+                    .push(Vec3::new(r * st * cp, r * st * sp, r * ct));
             }
         }
         for i in 0..segs {
@@ -567,7 +571,11 @@ mod tests {
         let before = mesh.triangles.len();
         let target = 4_000;
         let lod = simplify_fast_lod(&mesh, target);
-        assert!(lod.triangles.len() < before / 2, "got {} from {before}", lod.triangles.len());
+        assert!(
+            lod.triangles.len() < before / 2,
+            "got {} from {before}",
+            lod.triangles.len()
+        );
         assert!(lod.triangles.len() > 200);
         let ba = mesh.bounds().unwrap();
         let bb = lod.bounds().unwrap();

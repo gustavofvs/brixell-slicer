@@ -128,7 +128,10 @@ mod tests {
             max_w > min_w + 0.2,
             "expected tapered widths, got {min_w}..{max_w}"
         );
-        assert!(min_w >= 0.249 && max_w <= 0.851, "out of clamp: {min_w}..{max_w}");
+        assert!(
+            min_w >= 0.249 && max_w <= 0.851,
+            "out of clamp: {min_w}..{max_w}"
+        );
     }
 
     #[test]

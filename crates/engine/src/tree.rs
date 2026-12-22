@@ -570,7 +570,10 @@ mod tests {
         // Neck layer right below interface stays thin; base layer 0 flares for bed adhesion.
         let neck_area = geom::area_mm2(&s[top - 3].base);
         let bed_area = geom::area_mm2(&s[0].base);
-        assert!(bed_area > neck_area, "bed {bed_area} should flare > neck {neck_area}");
+        assert!(
+            bed_area > neck_area,
+            "bed {bed_area} should flare > neck {neck_area}"
+        );
         // Branch never enters the wall clearance zone.
         for (j, layer) in s.iter().enumerate().take(top) {
             let wall = geom::offset(&slices[j], to_units(0.3));

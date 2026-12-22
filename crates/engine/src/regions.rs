@@ -134,7 +134,10 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
         let spacings: Vec<f64> = (0..walls.len())
             .map(|k| if k == 0 { so } else { si })
             .collect();
-        (gapfill::find(&walls, &spacings, &fill_area, w.inner), Vec::new())
+        (
+            gapfill::find(&walls, &spacings, &fill_area, w.inner),
+            Vec::new(),
+        )
     };
     let thin = match cfg.thin_walls {
         Some(t) => thin_parts(shape, w.outer, t.min_feature),

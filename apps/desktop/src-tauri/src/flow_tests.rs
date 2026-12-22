@@ -383,10 +383,10 @@ fn compares_two_process_profiles() {
 
 #[test]
 fn kobra4_combo_multicolor_with_pauses_and_cloud_prepare_is_print_ready() {
+    use crate::workspace::FlushRequest;
     use brixell_anycubic_cloud::{SlotMapping, prepare_gcode};
     use brixell_core::cost::CostInputs;
     use brixell_core::engine::SlicerEngine;
-    use crate::workspace::FlushRequest;
 
     let (_d, dir) = work_dir();
     let mut ws = workspace();
@@ -457,10 +457,7 @@ fn kobra4_combo_multicolor_with_pauses_and_cloud_prepare_is_print_ready() {
     let prepared = String::from_utf8(prepare_gcode(with_pause.into_bytes(), &mapping)).unwrap();
 
     // 1. ACE paint_info header with all 3 slots.
-    let paint_line = prepared
-        .lines()
-        .next()
-        .expect("paint_info header missing");
+    let paint_line = prepared.lines().next().expect("paint_info header missing");
     assert!(paint_line.starts_with("; paint_info = ["));
     let paint_json: serde_json::Value =
         serde_json::from_str(paint_line.strip_prefix("; paint_info = ").unwrap()).unwrap();

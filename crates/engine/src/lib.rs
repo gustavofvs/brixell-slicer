@@ -273,8 +273,7 @@ impl BrixellEngine {
             cfg.support = Some(cfg.support_rules.clone());
             cut.masks.only_enforced = true;
         }
-        let supports_sig =
-            cache::supports_key(&cfg, &cut_keys, &origins, layers_sig, &cut.masks);
+        let supports_sig = cache::supports_key(&cfg, &cut_keys, &origins, layers_sig, &cut.masks);
         let supports = {
             let hit = self
                 .cache
@@ -1486,7 +1485,10 @@ mod tests {
         let (text, _) = BrixellEngine::new()
             .slice_to_string(&j, &CancelToken::default())
             .unwrap();
-        assert!(text.lines().any(|l| l.trim() == "T2"), "missing T2 tool select");
+        assert!(
+            text.lines().any(|l| l.trim() == "T2"),
+            "missing T2 tool select"
+        );
         let summary = brixell_core::gcode::summarize(&text);
         assert_eq!(summary.grams_per_filament.len(), 3);
         assert_eq!(summary.grams_per_filament[0], 0.0);
@@ -1550,7 +1552,8 @@ mod tests {
                 }
             }
             let flush_mm = seen_comment.expect("flush loop comment missing");
-            let expected = flush_vol.unwrap_or(280.0) / (std::f64::consts::PI * 0.875 * 0.875) - 34.65;
+            let expected =
+                flush_vol.unwrap_or(280.0) / (std::f64::consts::PI * 0.875 * 0.875) - 34.65;
             assert!(
                 (flush_mm - expected).abs() < 0.05,
                 "expected {expected:.2}, got {flush_mm:.2} (flush={flush_vol:?})"

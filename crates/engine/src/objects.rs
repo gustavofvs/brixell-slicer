@@ -35,7 +35,11 @@ pub fn cut(job: &SliceJob, layers: &[Layer], tolerance: i32) -> Cut {
     cut_cached(job, layers, tolerance, None, 0).cut
 }
 
-fn cut_single(object: &PlacedObject, layers: &[Layer], tolerance: i32) -> crate::cache::CachedCutObject {
+fn cut_single(
+    object: &PlacedObject,
+    layers: &[Layer],
+    tolerance: i32,
+) -> crate::cache::CachedCutObject {
     let n = layers.len();
     let mut obj_block: Vec<Shapes> = vec![Vec::new(); n];
     let mut obj_enforce: Vec<Shapes> = vec![Vec::new(); n];
@@ -76,9 +80,8 @@ fn cut_single(object: &PlacedObject, layers: &[Layer], tolerance: i32) -> crate:
     } else {
         paint::seam_hints(&object.mesh, paint, layers)
     };
-    let colors = (!paint.colors.is_empty()).then(|| {
-        paint::split_colors(&object.mesh, &paint.colors, object.filament, layers, &shape)
-    });
+    let colors = (!paint.colors.is_empty())
+        .then(|| paint::split_colors(&object.mesh, &paint.colors, object.filament, layers, &shape));
     let origin = object.mesh.bounds().map_or((0, 0), |b| {
         (
             geom::to_units(f64::from(b.min.x)),
@@ -145,7 +148,10 @@ pub fn cut_cached(
         .into_par_iter()
         .map(|i| {
             let key = keys_and_origins[i].0;
-            (key, Arc::new(cut_single(&job.objects[i], layers, tolerance)))
+            (
+                key,
+                Arc::new(cut_single(&job.objects[i], layers, tolerance)),
+            )
         })
         .collect();
 
@@ -458,7 +464,8 @@ pub fn build_cached(
     let n = layers.len();
     let plain: Vec<usize> = (0..plans.len()).filter(|&i| plans[i].plain()).collect();
     let extras_sig = crate::cache::object_extras_signature(&job.objects);
-    let regions_sig = crate::cache::regions_plate_key(cut_keys, origins, cfg, layers_sig, extras_sig);
+    let regions_sig =
+        crate::cache::regions_plate_key(cut_keys, origins, cfg, layers_sig, extras_sig);
 
     // Plate-level fast hit for non-plain plates (modifiers, painted, ranges).
     if plain.len() != plans.len()
@@ -827,7 +834,9 @@ fn build_plain_disjoint(
             .unwrap_or_else(|| canonical_cut_hash(&per_object[obj], lo.x, lo.y));
         if let Some(&idx) = by_hash.get(&h) {
             let group = &mut unique_singletons[idx];
-            group.dups.push((obj, lo.x - group.origin.0, lo.y - group.origin.1));
+            group
+                .dups
+                .push((obj, lo.x - group.origin.0, lo.y - group.origin.1));
         } else {
             by_hash.insert(h, unique_singletons.len());
             unique_singletons.push(SingletonGroup {
@@ -987,9 +996,21 @@ mod tests {
         let cfg = config();
         let layers = plan_layers(&cfg, 10.0);
         let tol = geom::to_units(cfg.resolution).max(1);
-        let c0 = Arc::new(slicer::slice_mesh(&cube(20.0, 20.0, 10.0, 10.0), &layers, tol));
-        let c1 = Arc::new(slicer::slice_mesh(&cube(60.0, 20.0, 10.0, 10.0), &layers, tol));
-        let c2 = Arc::new(slicer::slice_mesh(&cube(100.0, 20.0, 10.0, 10.0), &layers, tol));
+        let c0 = Arc::new(slicer::slice_mesh(
+            &cube(20.0, 20.0, 10.0, 10.0),
+            &layers,
+            tol,
+        ));
+        let c1 = Arc::new(slicer::slice_mesh(
+            &cube(60.0, 20.0, 10.0, 10.0),
+            &layers,
+            tol,
+        ));
+        let c2 = Arc::new(slicer::slice_mesh(
+            &cube(100.0, 20.0, 10.0, 10.0),
+            &layers,
+            tol,
+        ));
         let regions = build_plain_disjoint(&cfg, &layers, &[c0, c1, c2], &[0, 1, 2], &[], None);
         let mid = &regions[25];
         assert_eq!(mid.islands.len(), 3);
