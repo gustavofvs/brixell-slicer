@@ -14,6 +14,10 @@ use std::path::{Path, PathBuf};
 /// Printers use it to keep the filaments and processes of the original.
 pub const BASE_KEY: &str = "brixell_base";
 
+/// Key that records which shared setup (`crate::community`) a user profile
+/// came from, so installing it again updates it instead of making a copy.
+pub const COMMUNITY_KEY: &str = "brixell_community";
+
 /// How a field is edited and checked.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -385,6 +389,8 @@ pub fn finish(base: &Profile, name: &str, mut values: Map<String, Value>) -> Map
     values.insert("instantiation".to_owned(), Value::String("true".to_owned()));
     values.insert(BASE_KEY.to_owned(), Value::String(origin));
     values.remove("setting_id");
+    // An edited copy is the person's own; updates of the shared one must not touch it.
+    values.remove(COMMUNITY_KEY);
     let id_key = match base.kind {
         ProfileKind::Machine => "printer_settings_id",
         ProfileKind::Filament => "filament_settings_id",

@@ -1,6 +1,7 @@
 //! Core crate: domain types shared by every part of the app.
 
 pub mod calibration;
+pub mod community;
 pub mod cost;
 pub mod engine;
 pub mod gcode;
