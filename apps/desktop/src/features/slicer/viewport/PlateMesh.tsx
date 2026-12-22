@@ -4,11 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, Group, Mesh, Plane, Vector3 } from "three";
 import { api } from "../api";
 import { checkFit, type Placement } from "../geometry";
+import type { MeshData } from "../api";
 import { DENSE_TRIANGLES, meshCache } from "../meshCache";
 import { centroids, isEmptyPaint, underBrush, type ObjectPaint } from "../paint";
 import type { PlateObject, Tool } from "../state";
 import type { SceneTheme } from "./sceneTheme";
 import { PaintOverlay } from "./PaintOverlay";
+import { meshGeometry } from "./meshGeometry";
 import { createBvhRaycast, trianglesWithin } from "./bvh";
 import { TRON_EDGES, TRON_SURFACE } from "./tron";
 
@@ -65,12 +67,10 @@ export function disposeAllPlateGeometries(): void {
   flatGeometryCache.clear();
 }
 
-function geometryFromMeshData(data: { positions: Float32Array; indices: Uint32Array }): BufferGeometry {
+function geometryFromMeshData(data: MeshData): BufferGeometry {
   const cached = flatGeometryCache.get(data.positions);
   if (cached) return cached;
-  const g = new BufferGeometry();
-  g.setAttribute("position", new BufferAttribute(data.positions, 3));
-  g.setIndex(new BufferAttribute(data.indices, 1));
+  const g = meshGeometry(data);
   g.computeBoundingSphere();
   flatGeometryCache.set(data.positions, g);
   return g;
@@ -78,8 +78,6 @@ function geometryFromMeshData(data: { positions: Float32Array; indices: Uint32Ar
 
 /**
  * Shared indexed geometry cached by the mesh's positions array.
- * Uses hardware flatShading on materials instead of CPU `toNonIndexed()`, cutting
- * RAM/VRAM by 4x-6x and removing mount freezes on high-poly STLs.
  * Never dispose the returned geometry on unmount.
  */
 export function sharedFlatGeometry(id: number): BufferGeometry {
@@ -343,7 +341,6 @@ export function PlateMesh({
           ) : (
             <meshStandardMaterial
               color={base}
-              flatShading
               // Matte plastic: no glossy highlights jumping from facet to facet.
               roughness={0.72}
               metalness={0}

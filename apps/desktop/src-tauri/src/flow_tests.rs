@@ -215,7 +215,7 @@ fn union_joins_parts_and_painted_support_prints() {
     );
     assert!(!plain.contains(";TYPE:Support"), "support without paint");
     // Paint every face: the slab's underside gets support.
-    let tris = ws.mesh_bytes(id).unwrap();
+    let tris = Workspace::pack_mesh_bytes(&ws.clone_mesh(id).unwrap());
     let verts = u32::from_le_bytes(tris[..4].try_into().unwrap()) as usize;
     let count = (tris.len() - 8 - verts * 12) / 12;
     let extras = ExtrasRequest {

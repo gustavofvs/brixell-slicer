@@ -4,13 +4,15 @@ import { moveEnd } from "./viewport/beads";
 
 describe("binary decoding", () => {
   it("decodes a mesh buffer", () => {
-    const buf = new ArrayBuffer(8 + 3 * 12 + 12);
+    const buf = new ArrayBuffer(8 + 3 * 16 + 12);
     const v = new DataView(buf);
     v.setUint32(0, 3, true);
     v.setUint32(4, 1, true);
     [0, 0, 0, 10, 0, 0, 0, 10, 0].forEach((f, i) => v.setFloat32(8 + i * 4, f, true));
     [0, 1, 2].forEach((n, i) => v.setUint32(8 + 36 + i * 4, n, true));
+    [0, 0, 127, 0].forEach((n, i) => v.setInt8(8 + 36 + 12 + 8 + i, n));
     const mesh = decodeMesh(buf);
+    expect(Array.from(mesh.normals!.subarray(8))).toEqual([0, 0, 127, 0]);
     expect(Array.from(mesh.positions)).toEqual([0, 0, 0, 10, 0, 0, 0, 10, 0]);
     expect(Array.from(mesh.indices)).toEqual([0, 1, 2]);
   });

@@ -25,7 +25,7 @@ const setup = {
 
 /** A 20 mm cube's corners, packed as Rust sends a mesh. */
 function cubeBytes(): ArrayBuffer {
-  const bytes = new ArrayBuffer(8 + 8 * 12 + 12);
+  const bytes = new ArrayBuffer(8 + 8 * 16 + 12);
   const view = new DataView(bytes);
   view.setUint32(0, 8, true);
   view.setUint32(4, 1, true);

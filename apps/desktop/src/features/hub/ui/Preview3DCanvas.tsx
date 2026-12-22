@@ -1,7 +1,7 @@
 import { Environment, Lightformer, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
-import { BufferAttribute, BufferGeometry, Euler, NeutralToneMapping, Vector3 } from "three";
+import { Euler, NeutralToneMapping, Vector3 } from "three";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import type { MeshData } from "../../slicer/api";
@@ -9,6 +9,7 @@ import { footprint, orientMatrix } from "../../slicer/geometry";
 import type { MeshReport } from "../../slicer/types";
 import { Bed, releaseBedContext, retainBedContext } from "../../slicer/viewport/Bed";
 import type { BedModel } from "../../slicer/viewport/bedModels";
+import { meshGeometry } from "../../slicer/viewport/meshGeometry";
 import { readSceneTheme } from "../../slicer/viewport/sceneTheme";
 
 interface Preview3DCanvasProps {
@@ -69,9 +70,7 @@ function PreviewMesh({
   color: string;
 }) {
   const geometry = useMemo(() => {
-    const geo = new BufferGeometry();
-    geo.setAttribute("position", new BufferAttribute(mesh.positions, 3));
-    geo.setIndex(new BufferAttribute(mesh.indices, 1));
+    const geo = meshGeometry(mesh);
     geo.computeBoundingSphere();
     return geo;
   }, [mesh]);
@@ -92,7 +91,7 @@ function PreviewMesh({
   return (
     <group position={position} rotation={euler} scale={[scale, scale, scale]}>
       <mesh geometry={geometry} position={[-center.x, -center.y, -center.z]} castShadow receiveShadow>
-        <meshStandardMaterial color={color} flatShading roughness={0.55} metalness={0.05} envMapIntensity={0.55} />
+        <meshStandardMaterial color={color} roughness={0.55} metalness={0.05} envMapIntensity={0.55} />
       </mesh>
     </group>
   );

@@ -92,14 +92,16 @@ export function asAppError(err: unknown): AppError {
 export interface MeshData {
   positions: Float32Array;
   indices: Uint32Array;
+  /** Four numbers per vertex (the last one unused), ±127 = ±1: curves smooth, real edges sharp. */
+  normals?: Int8Array;
 }
 
-/** Layout from `Workspace::mesh_bytes`: u32 vertices, u32 triangles, f32 xyz…, u32 abc…. */
+/** Layout from `Workspace::mesh_bytes`: u32 vertices, u32 triangles, f32 xyz…, u32 abc…, i8 normals xyz0…. */
 export function decodeMesh(buffer: ArrayBuffer): MeshData {
   const view = new DataView(buffer);
   const vertices = view.getUint32(0, true);
   const triangles = view.getUint32(4, true);
-  const expected = 8 + vertices * 12 + triangles * 12;
+  const expected = 8 + vertices * 16 + triangles * 12;
   if (buffer.byteLength !== expected) {
     throw new Error(`mesh buffer is ${buffer.byteLength} bytes, expected ${expected}`);
   }
@@ -107,6 +109,7 @@ export function decodeMesh(buffer: ArrayBuffer): MeshData {
   return {
     positions: new Float32Array(buffer, 8, vertices * 3),
     indices: new Uint32Array(buffer, 8 + vertices * 12, triangles * 3),
+    normals: new Int8Array(buffer, 8 + vertices * 12 + triangles * 12, vertices * 4),
   };
 }
 

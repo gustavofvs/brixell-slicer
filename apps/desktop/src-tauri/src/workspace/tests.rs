@@ -114,9 +114,10 @@ fn opens_models_and_packs_meshes() {
     assert_eq!(infos.len(), 1);
     assert_eq!(infos[0].name, "cubo");
     assert!(infos[0].report.is_watertight);
-    let bytes = ws.mesh_bytes(infos[0].id).unwrap();
-    assert_eq!(&bytes[..4], &8u32.to_le_bytes());
-    assert_eq!(bytes.len(), 8 + 8 * 12 + 12 * 12);
+    let bytes = Workspace::pack_mesh_bytes(&ws.clone_mesh(infos[0].id).unwrap());
+    // Each of the 8 corners has a normal for each of its 3 faces.
+    assert_eq!(&bytes[..4], &24u32.to_le_bytes());
+    assert_eq!(bytes.len(), 8 + 24 * 16 + 12 * 12);
 }
 
 #[test]

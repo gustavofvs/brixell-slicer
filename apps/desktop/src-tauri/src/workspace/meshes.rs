@@ -8,8 +8,8 @@ use brixell_core::profiles::{FilamentInfo, MachineInfo, ProfileKind};
 use brixell_core::settings::{self, Overrides};
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
-    BoolOp, CutError, CutOptions, Mesh, MeshReport, Primitive, PrintabilityReport, TextOptions,
-    Transform, analyze_printability, repair_mesh,
+    BoolOp, CutError, CutOptions, Mesh, MeshReport, Primitive, PrintabilityReport, Shaded,
+    TextOptions, Transform, analyze_printability, repair_mesh,
 };
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -17,6 +17,10 @@ use std::sync::Arc;
 
 /// Half a millimetre of slack for rounding at the bed edges.
 const FIT_TOLERANCE: f32 = 0.5;
+/// Bends sharper than this are drawn as edges; gentler ones as a curve.
+const SHARP_EDGE_DEG: f32 = 35.0;
+const SHARP_LIGHT_EDGE_DEG: f32 = 55.0;
+
 /// Parts with more triangles get a light copy: the plate shows it first, picks
 /// on it, and turns it on slow computers.
 pub const DISPLAY_LOD_THRESHOLD: usize = 150_000;
@@ -234,12 +238,6 @@ impl Workspace {
         Ok(self.insert(Model::new(name, PathBuf::new(), mesh, report)))
     }
 
-    /// Packs a mesh for the 3D view: vertex count, triangle count (u32),
-    /// positions (f32 x, y, z) and indices (u32), little-endian.
-    pub fn mesh_bytes(&self, id: u32) -> Result<Vec<u8>, AppError> {
-        Ok(Self::pack_mesh_bytes(&self.model(id)?.mesh))
-    }
-
     /// Returns cached display LOD bytes if already built, or an `Arc<Mesh>` to simplify off-lock.
     pub fn display_mesh_or_source(
         &self,
@@ -250,7 +248,7 @@ impl Workspace {
             return Ok(Ok(None));
         }
         if let Some(lod) = model.display_mesh.as_ref() {
-            return Ok(Ok(Some(Self::pack_mesh_bytes(lod))));
+            return Ok(Ok(Some(Self::pack_light_mesh_bytes(lod))));
         }
         Ok(Err(Arc::clone(&model.mesh)))
     }
@@ -265,8 +263,19 @@ impl Workspace {
         }
     }
 
+    /// Vertex and triangle counts (u32), positions (3 × f32), triangles
+    /// (3 × u32) and normals (4 × i8, the last one unused).
     pub fn pack_mesh_bytes(m: &Mesh) -> Vec<u8> {
-        let mut out = Vec::with_capacity(8 + m.vertices.len() * 12 + m.triangles.len() * 12);
+        Self::pack_shaded(&brixell_mesh::shade(m, SHARP_EDGE_DEG))
+    }
+
+    /// The same for a light copy, whose own small bends are not real edges.
+    pub fn pack_light_mesh_bytes(m: &Mesh) -> Vec<u8> {
+        Self::pack_shaded(&brixell_mesh::shade(m, SHARP_LIGHT_EDGE_DEG))
+    }
+
+    fn pack_shaded(m: &Shaded) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + m.vertices.len() * 16 + m.triangles.len() * 12);
         out.extend_from_slice(&(m.vertices.len() as u32).to_le_bytes());
         out.extend_from_slice(&(m.triangles.len() as u32).to_le_bytes());
         for v in &m.vertices {
@@ -278,6 +287,9 @@ impl Workspace {
             for i in t {
                 out.extend_from_slice(&i.to_le_bytes());
             }
+        }
+        for n in &m.normals {
+            out.extend_from_slice(&n.map(|v| v as u8));
         }
         out
     }

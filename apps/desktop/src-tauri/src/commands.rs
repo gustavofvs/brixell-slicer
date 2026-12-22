@@ -262,9 +262,12 @@ pub async fn open_models(
 #[tauri::command]
 pub async fn get_mesh(state: State<'_, AppState>, id: u32) -> Result<Response, AppError> {
     let ws = Arc::clone(&state.workspace);
-    let bytes = tauri::async_runtime::spawn_blocking(move || lock(&ws).mesh_bytes(id))
-        .await
-        .map_err(|e| AppError::new("readFailed", e))??;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let mesh = lock(&ws).clone_mesh(id)?;
+        Ok::<_, AppError>(Workspace::pack_mesh_bytes(&mesh))
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))??;
     Ok(Response::new(bytes))
 }
 
@@ -280,7 +283,7 @@ pub async fn get_mesh_lod(state: State<'_, AppState>, id: u32) -> Result<Respons
             &source,
             crate::workspace::display_lod_target(source.triangles.len()),
         ));
-        let packed = Workspace::pack_mesh_bytes(&lod);
+        let packed = Workspace::pack_light_mesh_bytes(&lod);
         lock(&ws).set_display_mesh(id, lod);
         Ok(Some(packed))
     })
