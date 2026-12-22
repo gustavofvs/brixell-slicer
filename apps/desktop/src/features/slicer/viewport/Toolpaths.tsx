@@ -166,15 +166,8 @@ function applyUniforms(mat: ShaderMaterial, hidden: ReadonlySet<string>, colorBy
  */
 export function Toolpaths({ layers, upTo, moves, colorBy, hidden, slotColors, nozzleColor, interacting = false }: Props) {
   const gradient = isGradient(colorBy);
-  const paletteMaterial = useMemo(() => createBeadMaterial(false), []);
-  const gradientMaterial = useMemo(() => createBeadMaterial(true), []);
-  const material = gradient ? gradientMaterial : paletteMaterial;
-  useEffect(() => {
-    return () => {
-      paletteMaterial.dispose();
-      gradientMaterial.dispose();
-    };
-  }, [paletteMaterial, gradientMaterial]);
+  const material = useMemo(() => createBeadMaterial(gradient), [gradient]);
+  useEffect(() => () => material.dispose(), [material]);
 
   const base = useMemo(() => {
     let total = 0;
