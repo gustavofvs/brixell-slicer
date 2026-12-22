@@ -1,5 +1,7 @@
 # Brixell Slicer
 
+![Brix, the app's mascot, next to a boat that is half printed and half glass](docs/assets/cover.webp)
+
 A fast, lightweight 3D slicer with live printer control, a built-in 3D model hub, production queue, and marketplace/ERP workflows on the roadmap — built for people who print seriously or make a living from 3D printing. Available for **macOS, Windows, and Linux**.
 
 > In active development. Download the latest build from
