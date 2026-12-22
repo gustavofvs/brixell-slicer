@@ -15,20 +15,23 @@ use brixell_engine::{BrixellEngine, ENGINE_ID};
 use brixell_mesh::Primitive;
 use brixell_orca_bridge::{OrcaEngine, find_installations};
 use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::{BufRead as _, BufReader, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
 
-type ToolpathsCache = Arc<Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>>;
+/// The packed preview of the last G-code read; empty once the window has it.
+type ToolpathsCache = Arc<Mutex<Option<(PathBuf, Option<Vec<u8>>)>>>;
 
 pub struct AppState {
     pub workspace: Arc<Mutex<Workspace>>,
     /// The slices running now: two tabs may slice at once.
     pub cancel: Mutex<Vec<CancelToken>>,
     /// The last file read for the preview's code panel.
-    pub gcode_lines: Mutex<Option<(PathBuf, Arc<GcodeText>)>>,
+    pub gcode_lines: Mutex<Option<Arc<GcodeLines>>>,
     /// Recent slices by what went in, so slicing the same plate again is instant.
     pub slice_cache: Arc<Mutex<Vec<(u64, SliceOutput)>>>,
     /// Packed binary toolpaths of the last viewed G-code, avoiding disk re-read and re-parse.
@@ -839,25 +842,26 @@ pub fn cancel_slice(state: State<'_, AppState>) {
 
 /// The packed preview of a G-code file, read once: whoever comes second waits
 /// for the first instead of reading the file again.
-fn toolpaths_of(cache: &ToolpathsCache, path: &Path) -> Result<Arc<Vec<u8>>, AppError> {
+fn pack_preview(cache: &ToolpathsCache, path: &Path) -> Result<(), AppError> {
     let mut slot = lock(cache);
-    if let Some((cached, bytes)) = slot.as_ref()
-        && cached == path
-    {
-        return Ok(Arc::clone(bytes));
+    if slot.as_ref().is_some_and(|(cached, _)| cached == path) {
+        return Ok(());
     }
+    *slot = Some((path.to_owned(), Some(read_toolpaths(path)?)));
+    Ok(())
+}
+
+fn read_toolpaths(path: &Path) -> Result<Vec<u8>, AppError> {
     let text = std::fs::read_to_string(path).map_err(|e| AppError::new("readFailed", e))?;
-    let bytes = Arc::new(brixell_core::preview::pack_toolpaths(
+    Ok(brixell_core::preview::pack_toolpaths(
         &brixell_core::gcode::toolpaths(&text),
-    ));
-    *slot = Some((path.to_owned(), Arc::clone(&bytes)));
-    Ok(bytes)
+    ))
 }
 
 /// Prepares the preview of a fresh slice while the window shows the result.
 fn read_ahead(state: &AppState, path: &Path) {
     let (cache, path) = (Arc::clone(&state.toolpaths_cache), path.to_owned());
-    tauri::async_runtime::spawn_blocking(move || toolpaths_of(&cache, &path));
+    tauri::async_runtime::spawn_blocking(move || pack_preview(&cache, &path));
 }
 
 #[tauri::command]
@@ -868,7 +872,16 @@ pub async fn get_toolpaths(
     let path = lock(&state.workspace).gcode(gcode.as_deref())?;
     let cache = Arc::clone(&state.toolpaths_cache);
     tauri::async_runtime::spawn_blocking(move || {
-        toolpaths_of(&cache, &path).map(|bytes| Response::new((*bytes).clone()))
+        pack_preview(&cache, &path)?;
+        // The window keeps its own copy, tens of MB on a detailed print: this
+        // one goes, and the file is read again if it ever asks twice.
+        let ready = lock(&cache)
+            .as_mut()
+            .filter(|(cached, _)| *cached == path)
+            .and_then(|(_, bytes)| bytes.take());
+        ready
+            .map_or_else(|| read_toolpaths(&path), Ok)
+            .map(Response::new)
     })
     .await
     .map_err(|e| AppError::new("readFailed", e))?
@@ -885,84 +898,104 @@ pub async fn get_gcode_lines(
     let path = lock(&state.workspace).gcode(gcode.as_deref())?;
     let cached = lock(&state.gcode_lines)
         .as_ref()
-        .filter(|(p, _)| *p == path)
-        .map(|(_, l)| Arc::clone(l));
-    let text = match cached {
-        Some(l) => l,
-        None => {
-            let read = path.clone();
-            let text = tauri::async_runtime::spawn_blocking(move || {
-                std::fs::read_to_string(&read)
-                    .map(|text| Arc::new(GcodeText::new(text)))
-                    .map_err(|e| AppError::new("readFailed", e))
-            })
-            .await
-            .map_err(|e| AppError::new("readFailed", e))??;
-            *lock(&state.gcode_lines) = Some((path, Arc::clone(&text)));
-            text
-        }
-    };
-    Ok(text.window(from, count))
+        .filter(|l| l.path == path)
+        .map(Arc::clone);
+    let (lines, window) = tauri::async_runtime::spawn_blocking(move || {
+        let lines = match cached {
+            Some(lines) => lines,
+            None => Arc::new(GcodeLines::open(path)?),
+        };
+        let window = lines.window(from, count)?;
+        Ok((lines, window))
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
+    .map_err(|e: std::io::Error| AppError::new("readFailed", e))?;
+    *lock(&state.gcode_lines) = Some(lines);
+    Ok(window)
 }
 
-/// G-code text with the place of one line in every `STRIDE`, so a window far
-/// down a big file does not walk all the lines above it.
-pub struct GcodeText {
-    text: String,
-    marks: Vec<usize>,
+/// Where one line in every `STRIDE` of a G-code file starts, so any window of
+/// it is read straight from the disk: the text of a big print takes tens of
+/// MB, and the panel shows a few lines at a time.
+pub struct GcodeLines {
+    path: PathBuf,
+    marks: Vec<u64>,
 }
 
-impl GcodeText {
+impl GcodeLines {
     const STRIDE: usize = 1024;
 
-    fn new(text: String) -> Self {
-        let ends = text.bytes().enumerate().filter(|(_, b)| *b == b'\n');
-        let marks = std::iter::once(0)
-            .chain(
-                ends.skip(Self::STRIDE - 1)
-                    .step_by(Self::STRIDE)
-                    .map(|(at, _)| at + 1),
-            )
-            .collect();
-        Self { text, marks }
+    fn open(path: PathBuf) -> std::io::Result<Self> {
+        let mut file = File::open(&path)?;
+        let mut marks = vec![0];
+        let mut block = vec![0; 1 << 16];
+        let (mut start, mut lines) = (0u64, 0);
+        loop {
+            let read = file.read(&mut block)?;
+            if read == 0 {
+                return Ok(Self { path, marks });
+            }
+            for (at, _) in block[..read]
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| **b == b'\n')
+            {
+                lines += 1;
+                if lines % Self::STRIDE == 0 {
+                    marks.push(start + at as u64 + 1);
+                }
+            }
+            start += read as u64;
+        }
     }
 
     /// Lines `from..from+count`, counting from 1.
-    fn window(&self, from: u32, count: u32) -> Vec<String> {
+    fn window(&self, from: u32, count: u32) -> std::io::Result<Vec<String>> {
         let start = (from.max(1) - 1) as usize;
         let Some(&mark) = self.marks.get(start / Self::STRIDE) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        self.text[mark..]
+        let mut file = File::open(&self.path)?;
+        file.seek(SeekFrom::Start(mark))?;
+        BufReader::new(file)
             .lines()
             .skip(start % Self::STRIDE)
             .take(count.min(500) as usize)
-            .map(str::to_owned)
             .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::GcodeText;
+    use super::GcodeLines;
+    use std::io::Write as _;
+
+    fn numbered(lines: usize) -> (tempfile::NamedTempFile, GcodeLines) {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let text: String = (1..=lines).map(|n| format!("L{n}\n")).collect();
+        file.write_all(text.as_bytes()).unwrap();
+        let lines = GcodeLines::open(file.path().to_owned()).unwrap();
+        (file, lines)
+    }
 
     #[test]
     fn code_window_is_one_based_and_capped() {
-        let text = GcodeText::new((1..=10).map(|n| format!("L{n}\n")).collect());
-        assert_eq!(text.window(1, 2), ["L1", "L2"]);
-        assert_eq!(text.window(0, 1), ["L1"]);
-        assert_eq!(text.window(9, 5), ["L9", "L10"]);
-        assert!(text.window(20, 5).is_empty());
+        let (_file, text) = numbered(10);
+        assert_eq!(text.window(1, 2).unwrap(), ["L1", "L2"]);
+        assert_eq!(text.window(0, 1).unwrap(), ["L1"]);
+        assert_eq!(text.window(9, 5).unwrap(), ["L9", "L10"]);
+        assert!(text.window(20, 5).unwrap().is_empty());
     }
 
     #[test]
     fn code_window_reaches_any_line_of_a_long_file() {
-        let text = GcodeText::new((1..=5000).map(|n| format!("L{n}\n")).collect());
+        let (_file, text) = numbered(5000);
         for n in [1, 1023, 1024, 1025, 2048, 2049, 5000] {
-            assert_eq!(text.window(n, 1), [format!("L{n}")]);
+            assert_eq!(text.window(n, 1).unwrap(), [format!("L{n}")]);
         }
-        assert_eq!(text.window(1024, 2), ["L1024", "L1025"]);
-        assert_eq!(text.window(1, 9999).len(), 500);
-        assert!(text.window(5001, 1).is_empty());
+        assert_eq!(text.window(1024, 2).unwrap(), ["L1024", "L1025"]);
+        assert_eq!(text.window(1, 9999).unwrap().len(), 500);
+        assert!(text.window(5001, 1).unwrap().is_empty());
     }
 }
