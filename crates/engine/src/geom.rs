@@ -333,45 +333,37 @@ pub fn shapes_from_loops(loops: Vec<Contour>) -> Shapes {
     solve(&[shape], &[], OverlayRule::Subject, FillRule::NonZero)
 }
 
-/// Removes points that bend the loop by less than `tolerance` µm. Keeps the
-/// G-code short and the boolean operations fast without changing the print.
+/// Removes points the loop can do without: every removed point stays within
+/// `tolerance` µm of the edge that replaces it. Keeps the G-code short and the
+/// boolean operations fast without changing the print.
+///
+/// Each edge grows from its first point for as long as one straight line
+/// passes close to all the points skipped so far. Looking only at the last of
+/// them instead lets the error build up on dense curves, point after point.
 pub fn simplify_loop(points: &[Point], tolerance: i32) -> Contour {
     if points.len() <= 3 {
         return points.to_vec();
     }
-    let tol2 = i128::from(tolerance) * i128::from(tolerance);
-    let mut out: Contour = Vec::with_capacity(points.len());
-    for &p in points {
-        if let Some(&last) = out.last()
-            && dist2(last, p) <= i64::from(tolerance) * i64::from(tolerance) / 4
-        {
+    let mut out: Contour = Vec::with_capacity(points.len() / 2 + 2);
+    out.push(points[0]);
+    let mut edge = Edge::new(points[0], tolerance);
+    let mut last = points[0];
+    for &p in points[1..].iter().chain(&points[..1]) {
+        if p == last {
             continue;
         }
-        while out.len() >= 2 {
-            let a = out[out.len() - 2];
-            let b = out[out.len() - 1];
-            if within_tol(a, b, p, tol2) && between(a, b, p) {
-                out.pop();
-            } else {
-                break;
-            }
+        if !edge.reach(p) {
+            out.push(last);
+            edge = Edge::new(last, tolerance);
+            // A first point always fits.
+            edge.reach(p);
         }
-        out.push(p);
+        last = p;
     }
-    // Close the loop: the first points may also be removable.
+    // The loop starts wherever the slicer found it, maybe halfway along an edge.
     while out.len() > 3 {
         let n = out.len();
-        let (a, b, c) = (out[n - 2], out[n - 1], out[0]);
-        if within_tol(a, b, c, tol2) && between(a, b, c) {
-            out.pop();
-        } else {
-            break;
-        }
-    }
-    while out.len() > 3 {
-        let n = out.len();
-        let (a, b, c) = (out[n - 1], out[0], out[1]);
-        if within_tol(a, b, c, tol2) && between(a, b, c) {
+        if between(out[n - 1], out[0], out[1]) && on_line(out[n - 1], out[0], out[1]) {
             out.remove(0);
         } else {
             break;
@@ -380,18 +372,72 @@ pub fn simplify_loop(points: &[Point], tolerance: i32) -> Contour {
     out
 }
 
-/// Checks whether the squared distance from `b` to line `a→c` is ≤ `tol2`
-/// without performing any 128-bit integer division (`cross² ≤ tol2 × |ac|²`).
-#[inline]
-fn within_tol(a: Point, b: Point, c: Point, tol2: i128) -> bool {
-    let (acx, acy) = (i128::from(c.x - a.x), i128::from(c.y - a.y));
-    let (abx, aby) = (i128::from(b.x - a.x), i128::from(b.y - a.y));
-    let len2 = acx * acx + acy * acy;
-    if len2 == 0 {
-        return abx * abx + aby * aby <= tol2;
+/// An edge that grows while it stays close to every point it skips.
+struct Edge {
+    from: Point,
+    tolerance: f64,
+    /// The directions that pass close to all points so far lie between these
+    /// two, counter-clockwise. `None` while all points are next to `from`.
+    limits: Option<[(f64, f64); 2]>,
+    /// How far from `from` the points have been.
+    far: f64,
+}
+
+impl Edge {
+    fn new(from: Point, tolerance: i32) -> Self {
+        Self {
+            from,
+            tolerance: f64::from(tolerance),
+            limits: None,
+            far: 0.0,
+        }
     }
-    let cross = acx * aby - acy * abx;
-    cross * cross <= tol2 * len2
+
+    /// Whether an edge that ends at `p` passes close to all points before it.
+    /// When it does, `p` counts from then on.
+    fn reach(&mut self, p: Point) -> bool {
+        let (x, y) = (
+            f64::from(p.x) - f64::from(self.from.x),
+            f64::from(p.y) - f64::from(self.from.y),
+        );
+        let len = (x * x + y * y).sqrt();
+        // Turning back would leave the farthest point outside the edge.
+        if len + self.tolerance < self.far {
+            return false;
+        }
+        let cross = |a: (f64, f64), b: (f64, f64)| a.0 * b.1 - a.1 * b.0;
+        if let Some([low, high]) = self.limits
+            && (cross(low, (x, y)) < 0.0
+                || cross((x, y), high) < 0.0
+                || low.0 * x + low.1 * y < 0.0)
+        {
+            return false;
+        }
+        self.far = self.far.max(len);
+        if len > self.tolerance {
+            let sin = self.tolerance / len;
+            let cos = (1.0 - sin * sin).sqrt();
+            let (x, y) = (x / len, y / len);
+            let low = (x * cos + y * sin, y * cos - x * sin);
+            let high = (x * cos - y * sin, y * cos + x * sin);
+            self.limits = Some(match self.limits {
+                None => [low, high],
+                Some([a, b]) => [
+                    if cross(a, low) > 0.0 { low } else { a },
+                    if cross(high, b) > 0.0 { high } else { b },
+                ],
+            });
+        }
+        true
+    }
+}
+
+/// Whether `b` is within 1 µm of the line through `a` and `c`.
+fn on_line(a: Point, b: Point, c: Point) -> bool {
+    let (acx, acy) = (i64::from(c.x - a.x), i64::from(c.y - a.y));
+    let (abx, aby) = (i64::from(b.x - a.x), i64::from(b.y - a.y));
+    let cross = i128::from(acx * aby - acy * abx);
+    cross * cross <= i128::from(acx * acx + acy * acy)
 }
 
 /// `b` projects between `a` and `c` (so removing it does not cut a spike).
@@ -519,6 +565,37 @@ mod tests {
         pts.push(point_mm(0.0, 10.0));
         let s = simplify_loop(&pts, 12);
         assert_eq!(s.len(), 4);
+    }
+
+    #[test]
+    fn simplified_curves_stay_within_the_tolerance() {
+        for (radius, spacing) in [(3.0, 0.02), (10.0, 0.02), (10.0, 0.3), (120.0, 0.05)] {
+            let n = (radius * std::f64::consts::TAU / spacing) as u32;
+            let circle: Contour = (0..n)
+                .map(|i| {
+                    let a = f64::from(i) / f64::from(n) * std::f64::consts::TAU;
+                    point_mm(radius * a.cos(), radius * a.sin())
+                })
+                .collect();
+            let simple = simplify_loop(&circle, 12);
+            // The middle of an edge is where it cuts the curve the most.
+            let worst = (0..simple.len())
+                .map(|i| {
+                    let (a, b) = (simple[i], simple[(i + 1) % simple.len()]);
+                    let middle = (f64::from(a.x + b.x) / 2.0).hypot(f64::from(a.y + b.y) / 2.0);
+                    radius * SCALE - middle
+                })
+                .fold(0.0, f64::max);
+            assert!(
+                worst < 14.0,
+                "radius {radius}, points every {spacing}: {worst:.0} µm off"
+            );
+            assert!(simple.len() * 2 < circle.len() || spacing > 0.1);
+        }
+        // Out and back along a line keeps its far end.
+        let spike =
+            [(0, 0), (500, 0), (1000, 2), (500, 4), (0, 400)].map(|(x, y)| Point::new(x, y));
+        assert!(simplify_loop(&spike, 12).contains(&Point::new(1000, 2)));
     }
 
     #[test]
