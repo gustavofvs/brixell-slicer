@@ -406,6 +406,8 @@ pub struct ThinWalls {
     pub transition_angle: f64,
     /// Deviation filter for minor width fluctuations, mm.
     pub transition_filter: f64,
+    /// [`ThinWalls::min_bead`] on the first layer, mm.
+    pub first_layer_min_bead: f64,
 }
 
 /// Which surfaces get ironed: the nozzle passes again over them with a
@@ -469,6 +471,13 @@ pub struct ScarfSeam {
     pub steps: usize,
     /// Fastest the ramps print, mm/s; 0 keeps the wall's speed.
     pub speed: f64,
+    /// Conditional: a seam corner sharper than this (degrees, inside angle)
+    /// already hides the seam.
+    pub angle_threshold: f64,
+    /// Conditional: loops hanging more than this share of a line skip it.
+    pub overhang_threshold: f64,
+    /// Flow of the ramps, 1 = as computed.
+    pub flow_ratio: f64,
 }
 
 /// Cornering speed (jerk) per kind of line, mm/s; written only when the
@@ -654,6 +663,29 @@ pub struct Config {
     pub skirt_height: usize,
     pub skirt_speed: f64,
     pub min_skirt_length: f64,
+    /// One skirt around each object instead of one around everything.
+    pub skirt_per_object: bool,
+    /// Where each skirt loop starts, degrees around its middle (0 = +X).
+    pub skirt_start_angle: f64,
+    /// The skirt goes up the whole print as a wall against drafts.
+    pub draft_shield: bool,
+    /// Above the skirt height, the draft shield is one loop.
+    pub draft_single_loop: bool,
+    /// Speed of walls with nothing at all under them, mm/s (0: bridge speed).
+    pub overhang_totally_speed: f64,
+    /// Overhang speeds in steps, without blending between them.
+    pub overhang_classic: bool,
+    /// Solid infill turns 90° every layer.
+    pub rotate_solid: bool,
+    /// How far solid infill reaches into the walls, mm.
+    pub solid_overlap: f64,
+    /// Objects print in their list order on each layer.
+    pub objects_as_listed: bool,
+    /// Flow of short solid lines: (length mm, factor) going up.
+    pub small_area_flow: Vec<(f64, f64)>,
+    /// Vase mode: flow at the start of the spiral and at its end (0–1).
+    pub spiral_start_flow: f64,
+    pub spiral_end_flow: f64,
     pub brim: Brim,
     pub brim_width: f64,
     pub brim_gap: f64,
@@ -836,6 +868,27 @@ impl Lookup<'_> {
         }
     }
 
+    /// "a,b" pairs of a list value, such as a flow model.
+    fn pairs(&self, key: &str) -> Vec<(f64, f64)> {
+        let Some(v) = self.maps().find_map(|m| m.get(key)) else {
+            return Vec::new();
+        };
+        let items: Vec<&str> = match v {
+            Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
+            Value::String(s) => s.split(['\n', ';']).collect(),
+            _ => Vec::new(),
+        };
+        let mut out: Vec<(f64, f64)> = items
+            .iter()
+            .filter_map(|t| {
+                let (a, b) = t.trim().split_once(',')?;
+                Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    }
+
     /// Every number of a list value, such as a matrix.
     fn list(&self, key: &str) -> Vec<f64> {
         let Some(v) = self.maps().find_map(|m| m.get(key)) else {
@@ -899,15 +952,11 @@ pub const ROLE_FILAMENT_KEYS: [&str; 3] = [
 /// slices it with Orca instead of quietly printing something else.
 const NOT_YET: &[(&str, &str)] = &[
     ("spiral_mode_smooth", "0"),
-    ("spiral_starting_flow_ratio", "0"),
-    ("spiral_finishing_flow_ratio", "0"),
     ("fuzzy_skin_noise_type", "classic"),
     ("interlocking_beam", "0"),
     ("timelapse_type", "0"),
-    ("draft_shield", "disabled"),
     ("slowdown_for_curled_perimeters", "0"),
     ("max_volumetric_extrusion_rate_slope", "0"),
-    ("small_area_infill_flow_compensation", "0"),
     ("infill_combination", "0"),
     ("enable_extra_bridge_layer", "disabled"),
 ];
@@ -1146,6 +1195,11 @@ impl Config {
                 transition_filter: l
                     .num_or_percent("wall_transition_filter_deviation", nozzle, nozzle * 0.25)
                     .max(0.0),
+                first_layer_min_bead: l.num_or_percent(
+                    "initial_layer_min_bead_width",
+                    nozzle,
+                    l.num_or_percent("min_bead_width", nozzle, nozzle * 0.85),
+                ),
             }),
             top_layers: shell_layers("top_shell_layers", "top_shell_thickness"),
             bottom_layers: shell_layers("bottom_shell_layers", "bottom_shell_thickness"),
@@ -1255,6 +1309,11 @@ impl Config {
                                 0.0,
                             )
                             .max(0.0),
+                        angle_threshold: l.num("scarf_angle_threshold", 155.0).clamp(0.0, 180.0),
+                        overhang_threshold: l
+                            .num_or_percent("scarf_overhang_threshold", 1.0, 0.4)
+                            .clamp(0.0, 1.0),
+                        flow_ratio: l.num("scarf_joint_flow_ratio", 1.0).clamp(0.1, 2.0),
                     }
                 })
             },
@@ -1337,6 +1396,26 @@ impl Config {
             skirt_height: l.count("skirt_height", 1).max(1),
             skirt_speed: l.num("skirt_speed", 0.0).max(0.0),
             min_skirt_length: l.num("min_skirt_length", 0.0).max(0.0),
+            skirt_per_object: l.str("skirt_type") == Some("perobject"),
+            skirt_start_angle: l.num("skirt_start_angle", -135.0),
+            draft_shield: l.str("draft_shield") == Some("enabled"),
+            draft_single_loop: l.flag("single_loop_draft_shield", false),
+            overhang_totally_speed: l.num("overhang_totally_speed", 0.0).max(0.0),
+            overhang_classic: l.flag("overhang_speed_classic", false),
+            rotate_solid: l.flag("rotate_solid_infill_direction", true),
+            solid_overlap: l.num_or_percent(
+                "top_bottom_infill_wall_overlap",
+                inner_wall_width,
+                l.num_or_percent("infill_wall_overlap", inner_wall_width, 15.0),
+            ),
+            objects_as_listed: l.str("print_order") == Some("as_obj_list"),
+            small_area_flow: if l.flag("small_area_infill_flow_compensation", false) {
+                l.pairs("small_area_infill_flow_compensation_model")
+            } else {
+                Vec::new()
+            },
+            spiral_start_flow: l.num("spiral_starting_flow_ratio", 0.0).clamp(0.0, 1.0),
+            spiral_end_flow: l.num("spiral_finishing_flow_ratio", 0.0).clamp(0.0, 1.0),
             brim: match l.str("brim_type").unwrap_or("auto_brim") {
                 "no_brim" => Brim::None,
                 "outer_only" => Brim::Outer,

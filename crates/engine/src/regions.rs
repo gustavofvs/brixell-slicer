@@ -134,7 +134,7 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
     let wide = geom::open(&inside, to_units(si * 0.9));
     let fill_area = geom::tidy(geom::offset(
         &wide,
-        to_units(cfg.infill_overlap.min(last_spacing / 2.0)),
+        to_units(cfg.solid_overlap.min(last_spacing / 2.0)),
     ));
     // Gaps between walls are always filled, as in Orca; `gap_fill_target`
     // only decides about gaps inside the infill ("nowhere" turns all off).

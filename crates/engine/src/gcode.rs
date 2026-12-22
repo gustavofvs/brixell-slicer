@@ -105,6 +105,8 @@ pub struct Start {
     pub lift: Option<f64>,
     /// Filament loaded when the layer starts.
     pub tool: u8,
+    /// The print's last layer.
+    pub last: bool,
 }
 
 /// Speed of `path` on layer `index`: the first `slow_down_layers` layers
@@ -133,6 +135,10 @@ fn hanging_speed(cfg: &Config, hang: u8, base: f64) -> f64 {
     let marks = [(10.0, base), (25.0, a), (50.0, b), (75.0, c), (87.0, d)];
     if hang <= marks[0].0 {
         return base;
+    }
+    if cfg.overhang_classic {
+        // Steps: each band takes the speed of its upper mark.
+        return marks.iter().find(|m| hang <= m.0).map_or(d, |m| m.1);
     }
     marks.windows(2).find(|w| hang <= w[1].0).map_or(d, |w| {
         w[0].1 + (w[1].1 - w[0].1) * (hang - w[0].0) / (w[1].0 - w[0].0)
@@ -172,6 +178,7 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
     match path.role {
         Role::OuterWall => wall(small(cfg.outer_wall_speed)),
         // Nothing under it: a bridge along the wall.
+        Role::OverhangWall if cfg.overhang_totally_speed > 0.0 => cfg.overhang_totally_speed,
         Role::OverhangWall => cfg.bridge_speed,
         Role::InnerWall => wall(small(cfg.inner_wall_speed)),
         Role::SparseInfill => cfg.sparse_speed,
@@ -194,6 +201,25 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
             }
         }),
     }
+}
+
+/// Flow factor of a solid line `len` mm long from the compensation model.
+fn small_area_factor(model: &[(f64, f64)], len: f64) -> f64 {
+    let Some(&(last_len, last)) = model.last() else {
+        return 1.0;
+    };
+    if len >= last_len {
+        return last.clamp(0.0, 2.0);
+    }
+    let mut prev = (0.0, model[0].1);
+    for &(l, f) in model {
+        if len <= l {
+            let span = (l - prev.0).max(1e-9);
+            return (prev.1 + (f - prev.1) * (len - prev.0) / span).clamp(0.0, 2.0);
+        }
+        prev = (l, f);
+    }
+    last
 }
 
 /// A closed loop no longer than a circle of `radius` (Orca's small perimeter).
@@ -565,7 +591,25 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 ),
                 _ => (e_per_mm, speed),
             };
-            let scarf_mult = path.scarf_flow.get(i).copied().unwrap_or(1.0);
+            let mut scarf_mult = path.scarf_flow.get(i).copied().unwrap_or(1.0);
+            if climb && total > 0.0 {
+                // The spiral's first loop starts thin over the flat bottom and
+                // its last loop thins out at the top.
+                let t = ((walked + len / 2.0) / total).min(1.0);
+                if lp.index == base.bottom_layers.max(1) {
+                    scarf_mult *= base.spiral_start_flow + (1.0 - base.spiral_start_flow) * t;
+                } else if start.last {
+                    scarf_mult *= 1.0 - (1.0 - base.spiral_end_flow) * t;
+                }
+            }
+            if !cfg.small_area_flow.is_empty()
+                && matches!(
+                    path.role,
+                    Role::SolidInfill | Role::TopSurface | Role::BottomSurface
+                )
+            {
+                scarf_mult *= small_area_factor(&cfg.small_area_flow, len);
+            }
             // The flow changes at every step of a ramp: slow enough for the
             // pressure in the nozzle to follow.
             let speed = match cfg.scarf {

@@ -114,7 +114,7 @@ fn moves(job: &SliceJob) -> Result<String, String> {
 /// comments, which these moves leave out, and support rules for shapes
 /// these plates lack: bridges, gentle slopes, trunks on the plate (each has
 /// its own test), and filament choices that need an object's own settings,
-/// a third colour or painted parts.
+/// a third colour or painted parts, and vase and list-order settings.
 const SEEN_ELSEWHERE: &[&str] = &[
     "line_width",
     "print_sequence",
@@ -136,6 +136,9 @@ const SEEN_ELSEWHERE: &[&str] = &[
     "wipe_tower_filament",
     "mmu_segmented_region_max_width",
     "mmu_segmented_region_interlocking_depth",
+    "spiral_starting_flow_ratio",
+    "spiral_finishing_flow_ratio",
+    "print_order",
 ];
 
 #[test]
@@ -149,6 +152,8 @@ fn every_value_on_screen_slices() {
                 ("min_bead_width", "85%"),
                 ("wipe", "1"),
                 ("small_perimeter_threshold", "5"),
+                ("draft_shield", "enabled"),
+                ("single_loop_draft_shield", "1"),
                 ("hole_to_polyhole", "1"),
                 ("make_overhang_printable", "1"),
             ],

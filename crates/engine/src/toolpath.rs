@@ -162,6 +162,7 @@ pub fn plan_with(
         }
         _ => (Vec::new(), Vec::new()),
     };
+    let tallest = heights.iter().copied().fold(0.0, f64::max);
     layers
         .par_iter()
         .zip(regions.par_iter())
@@ -177,6 +178,13 @@ pub fn plan_with(
             let mut paths = Vec::new();
             if index < cfg.skirt_height {
                 paths.extend(skirt.iter().cloned());
+            } else if cfg.draft_shield && layer.print_z <= tallest + 1e-6 {
+                // The draft shield climbs with the print; one loop when asked.
+                if cfg.draft_single_loop {
+                    paths.extend(skirt.last().cloned());
+                } else {
+                    paths.extend(skirt.iter().cloned());
+                }
             }
             if index == 0 {
                 paths.extend(brim.iter().cloned());
@@ -339,7 +347,9 @@ fn plan_layer(
                     .and_then(|w| w.first())
                     .and_then(|s| s.first())
                     .map_or(i64::MAX, |c| nearest_vertex(c, pos).1);
-                (k, d)
+                // In list order, the nearest island of the first object left.
+                let order = if cfg.objects_as_listed { isl.object } else { 0 };
+                (k, (order, d))
             })
             .min_by_key(|&(_, d)| d)
             .expect("islands left");
@@ -528,7 +538,18 @@ fn island_paths(
             };
             // Slow and fan-cooled over air like any other wall; a ramp there
             // has nothing to press against, so the loop keeps a plain seam.
-            if let Some(runs) = scarf_data.and_then(|s| split_scarf(s, below)) {
+            let too_hanging = |runs: &Vec<_>| {
+                cfg.scarf.is_some_and(|sc| {
+                    sc.conditional
+                        && runs.iter().any(|(hang, _): &(u8, _)| {
+                            f64::from(*hang) > sc.overhang_threshold * 100.0
+                        })
+                })
+            };
+            if let Some(runs) = scarf_data
+                .and_then(|s| split_scarf(s, below))
+                .filter(|r| !too_hanging(r))
+            {
                 for (k, (hang, (points, scarf_z, scarf_flow))) in runs.into_iter().enumerate() {
                     out.push(Path {
                         role: if hang == overhang::IN_AIR {
@@ -591,13 +612,18 @@ fn island_paths(
     // Variable-width walls (Arachne): thin exterior features as OuterWall and
     // narrow cores between walls as continuous InnerWall beads.
     if let Some(t) = cfg.thin_walls {
+        let min_bead = if index == 0 {
+            t.first_layer_min_bead
+        } else {
+            t.min_bead
+        };
         let at = out.last().and_then(|p| p.points.last().copied());
         out.extend(arachne::build_beads(
             &island.thin,
             arachne::BeadSpec {
                 role: Role::OuterWall,
                 min_feature: t.min_feature,
-                min_bead: t.min_bead,
+                min_bead,
                 max_bead: w.outer * 2.0,
                 transition_len: t.transition_length,
                 filter: t.transition_filter,
@@ -613,7 +639,7 @@ fn island_paths(
             arachne::BeadSpec {
                 role: Role::InnerWall,
                 min_feature: t.min_feature,
-                min_bead: t.min_bead * 0.6,
+                min_bead: min_bead * 0.6,
                 max_bead: w.inner * 2.0,
                 transition_len: t.transition_length,
                 filter: t.transition_filter,
@@ -699,7 +725,12 @@ fn island_paths(
     }
 
     let h = layer.height;
-    let solid_angle = cfg.solid_angle + if index % 2 == 1 { 90.0 } else { 0.0 };
+    let solid_angle = cfg.solid_angle
+        + if cfg.rotate_solid && index % 2 == 1 {
+            90.0
+        } else {
+            0.0
+        };
     let mut pos = out
         .last()
         .and_then(|p| p.points.last().copied())
@@ -859,7 +890,10 @@ fn island_paths(
         // Orca stops sparse lines half a line further from the walls than
         // the solid fill, and counts the overlap from the wall's spacing.
         let si = Config::spacing(w.inner, h);
-        let extra = s / 2.0 + cfg.infill_overlap * (1.0 - si / w.inner);
+        // The fill area reaches into the walls by the solid overlap.
+        let extra = s / 2.0
+            + cfg.infill_overlap * (1.0 - si / w.inner)
+            + (cfg.solid_overlap.min(si / 2.0) - cfg.infill_overlap.min(si / 2.0));
         let sparse = geom::offset(&island.sparse, -to_units(extra));
         let src = match cfg.sparse_pattern {
             // Orca turns these 45° less than the straight patterns.
@@ -1295,8 +1329,9 @@ fn apply_scarf(points: &[Point], h: f64, scarf: &ScarfSeam) -> Option<Scarf> {
         let denom = ax.hypot(ay) * bx.hypot(by);
         if denom > 1e-6 {
             let cos = ((ax * bx + ay * by) / denom).clamp(-1.0, 1.0);
-            // Skip sharp corners (> 45°) because they already hide the seam.
-            if cos < std::f64::consts::FRAC_1_SQRT_2 {
+            // A corner sharper than the threshold already hides the seam.
+            let turn = (180.0 - scarf.angle_threshold).max(0.0).to_radians();
+            if cos < turn.cos() {
                 return None;
             }
         }
@@ -1339,7 +1374,7 @@ fn apply_scarf(points: &[Point], h: f64, scarf: &ScarfSeam) -> Option<Scarf> {
         let tm = (i as f64 - 0.5) / steps as f64;
         out_pts.push(at_dist(i as f64 * step));
         out_z.push(-h * (1.0 - s) * (1.0 - t));
-        out_flow.push(s + (1.0 - s) * tm);
+        out_flow.push((s + (1.0 - s) * tm) * scarf.flow_ratio);
     }
 
     // Part 2: Full-height, full-flow middle of the loop.
@@ -1361,7 +1396,7 @@ fn apply_scarf(points: &[Point], h: f64, scarf: &ScarfSeam) -> Option<Scarf> {
         let tm = (i as f64 - 0.5) / steps as f64;
         out_pts.push(at_dist(i as f64 * step));
         out_z.push(0.0);
-        out_flow.push((1.0 - s) * (1.0 - tm));
+        out_flow.push((1.0 - s) * (1.0 - tm) * scarf.flow_ratio);
     }
 
     Some((out_pts, out_z, out_flow))
@@ -1519,6 +1554,9 @@ mod tests {
             start_height: 0.1,
             steps: 10,
             speed: 0.0,
+            angle_threshold: 155.0,
+            overhang_threshold: 0.4,
+            flow_ratio: 1.0,
         }));
         assert!(none == 0 && some > 50, "{some} ramps");
         assert!(plain > 100.0, "the ball hangs: {plain} mm");

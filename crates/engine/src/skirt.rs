@@ -81,31 +81,59 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
     out
 }
 
-/// Skirt loops around everything on the first layer (and the brim),
-/// outermost first, at `skirt_distance`.
+/// Skirt loops around everything on the first layer (and the brim), or
+/// around each object, outermost first, at `skirt_distance`.
 pub fn skirt(cfg: &Config, first: &LayerRegions, brim: &[Path]) -> Vec<Path> {
     if cfg.skirt_loops == 0 && cfg.min_skirt_length <= 0.0 {
         return Vec::new();
     }
     let w = Widths::for_layer(cfg, 0).outer;
-    let spacing = Config::spacing(w, cfg.first_layer_height);
-    let points = outlines(cfg, first)
-        .into_iter()
-        .flat_map(|(s, _)| s.into_iter().flat_map(|shape| shape.into_iter().next()))
-        .flatten()
-        .chain(brim.iter().flat_map(|p| p.points.iter().copied()));
-    let hull = geom::convex_hull(points);
-    if hull.len() < 3 {
-        return Vec::new();
+    let all = outlines(cfg, first);
+    let groups: Vec<Option<usize>> = if cfg.skirt_per_object {
+        let mut objects: Vec<usize> = all.iter().map(|(_, o)| *o).collect();
+        objects.sort_unstable();
+        objects.dedup();
+        objects.into_iter().map(Some).collect()
+    } else {
+        vec![None]
+    };
+    let mut out = Vec::new();
+    for group in groups {
+        let mine = |o: usize| group.is_none_or(|g| g == o);
+        let points = all
+            .iter()
+            .filter(|(_, o)| mine(*o))
+            .flat_map(|(s, _)| s.iter().flat_map(|shape| shape.iter().next()))
+            .flatten()
+            .copied()
+            .chain(
+                brim.iter()
+                    .filter(|p| mine(p.object))
+                    .flat_map(|p| p.points.iter().copied()),
+            );
+        let hull = geom::convex_hull(points);
+        if hull.len() < 3 {
+            continue;
+        }
+        let has_brim = brim.iter().any(|p| mine(p.object));
+        out.extend(loops_around(cfg, &hull, w, has_brim));
     }
-    let base = cfg.skirt_distance + w / 2.0 - if brim.is_empty() { 0.0 } else { w / 2.0 };
+    out
+}
+
+/// Skirt loops around one hull, outermost first, each starting at the
+/// skirt start angle.
+fn loops_around(cfg: &Config, hull: &Contour, w: f64, has_brim: bool) -> Vec<Path> {
+    let spacing = Config::spacing(w, cfg.first_layer_height);
+    let base = cfg.skirt_distance + w / 2.0 - if has_brim { w / 2.0 } else { 0.0 };
     let mut out = Vec::new();
     let mut length = 0.0;
     let mut k = 0;
     while k < cfg.skirt_loops.max(1) || (length < cfg.min_skirt_length && k < 50) {
         let d = base + spacing * k as f64;
         for shape in geom::offset(&[vec![hull.clone()]], to_units(d)) {
-            let p = loop_path(shape[0].clone(), Role::Skirt, w, NO_OBJECT);
+            let contour = start_at_angle(shape[0].clone(), cfg.skirt_start_angle);
+            let p = loop_path(contour, Role::Skirt, w, NO_OBJECT);
             length += path_length(&p.points);
             out.push(p);
         }
@@ -113,6 +141,29 @@ pub fn skirt(cfg: &Config, first: &LayerRegions, brim: &[Path]) -> Vec<Path> {
     }
     out.reverse();
     out
+}
+
+/// `c` turned so it starts at the point closest to `angle` degrees around
+/// its middle.
+fn start_at_angle(mut c: Contour, angle: f64) -> Contour {
+    if c.is_empty() {
+        return c;
+    }
+    let k = c.len() as f64;
+    let (sx, sy) = c.iter().fold((0.0, 0.0), |(x, y), p| {
+        (x + f64::from(p.x), y + f64::from(p.y))
+    });
+    let (cx, cy) = (sx / k, sy / k);
+    let want = angle.to_radians();
+    let off = |p: &Point| {
+        let a = (f64::from(p.y) - cy).atan2(f64::from(p.x) - cx);
+        let d = (a - want).rem_euclid(std::f64::consts::TAU);
+        d.min(std::f64::consts::TAU - d)
+    };
+    if let Some(i) = (0..c.len()).min_by(|&a, &b| off(&c[a]).total_cmp(&off(&c[b]))) {
+        c.rotate_left(i);
+    }
+    c
 }
 
 fn loop_path(mut contour: Contour, role: Role, width: f64, object: usize) -> Path {

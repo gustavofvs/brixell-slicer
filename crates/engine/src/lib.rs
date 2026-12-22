@@ -453,6 +453,7 @@ impl BrixellEngine {
                 // A vase layer ends mid-spiral, not retracted.
                 retracted: i > 0 && ends_retracted && !gcode::spirals(&cfg, paths[i - 1].index),
                 tool,
+                last: i + 1 == paths.len(),
             });
             at = gcode::end_point(&cfg, lp, at);
             if let Some(t) = lp.paths.iter().rev().find_map(|p| p.tool) {
@@ -1318,6 +1319,76 @@ mod tests {
             "no retraction mid-vase"
         );
         assert!(!text.contains(";TYPE:Top surface"));
+    }
+
+    #[test]
+    fn vase_flow_ramps_in_and_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.process
+            .insert("spiral_mode".into(), Value::String("1".into()));
+        let ends = |j: &SliceJob| {
+            let text = run(j).0;
+            let e: Vec<f64> = text
+                .lines()
+                .filter(|l| l.starts_with("G1 X") && l.contains(" Z"))
+                .filter_map(|l| {
+                    l.split_whitespace()
+                        .find_map(|w| w.strip_prefix('E'))
+                        .and_then(|v| v.parse().ok())
+                })
+                .collect();
+            (e[0], e[e.len() - 1])
+        };
+        let (first, last) = ends(&j);
+        for (k, v) in [
+            ("spiral_starting_flow_ratio", "1"),
+            ("spiral_finishing_flow_ratio", "1"),
+        ] {
+            j.process.insert(k.into(), Value::String(v.into()));
+        }
+        let (first_full, last_full) = ends(&j);
+        assert!(first < first_full * 0.5, "{first} vs {first_full}");
+        assert!(last < last_full * 0.5, "{last} vs {last_full}");
+    }
+
+    #[test]
+    fn objects_print_in_list_order_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        // The second object sits where the nozzle starts, the first far off.
+        let mut j = job(
+            vec![
+                PlacedObject {
+                    name: "longe".into(),
+                    mesh: cube(200.0, 200.0, 10.0, 2.0),
+                    filament: 1,
+                    extras: Default::default(),
+                },
+                PlacedObject {
+                    name: "perto".into(),
+                    mesh: cube(20.0, 20.0, 10.0, 2.0),
+                    filament: 1,
+                    extras: Default::default(),
+                },
+            ],
+            dir.path().to_owned(),
+        );
+        let first_x = |j: &SliceJob| -> f64 {
+            let text = run(j).0;
+            let wall = text.find(";TYPE:Outer wall").unwrap();
+            text[wall..]
+                .lines()
+                .find_map(|l| {
+                    l.strip_prefix("G1 X")
+                        .and_then(|r| r.split_whitespace().next())
+                        .and_then(|x| x.parse().ok())
+                })
+                .unwrap()
+        };
+        assert!(first_x(&j) < 100.0);
+        j.process
+            .insert("print_order".into(), Value::String("as_obj_list".into()));
+        assert!(first_x(&j) > 100.0);
     }
 
     #[test]

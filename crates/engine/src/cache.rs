@@ -618,12 +618,14 @@ pub fn regions_cfg_hash(cfg: &Config) -> u64 {
         hash_f64(&mut h, tw.transition_length);
         hash_f64(&mut h, tw.transition_angle);
         hash_f64(&mut h, tw.transition_filter);
+        hash_f64(&mut h, tw.first_layer_min_bead);
     } else {
         h.add_word(0);
     }
     h.add_word(cfg.top_layers as u64);
     h.add_word(cfg.bottom_layers as u64);
     hash_f64(&mut h, cfg.infill_overlap);
+    hash_f64(&mut h, cfg.solid_overlap);
     hash_f64(&mut h, cfg.elephant_foot);
     h.add_word(cfg.elephant_foot_layers as u64);
     hash_f64(&mut h, cfg.xy_contour);
@@ -809,6 +811,9 @@ fn hash_scarf(h: &mut FastHash, s: Option<ScarfSeam>) {
         hash_f64(h, s.length);
         hash_f64(h, s.start_height);
         h.add_word(s.steps as u64);
+        hash_f64(h, s.angle_threshold);
+        hash_f64(h, s.overhang_threshold);
+        hash_f64(h, s.flow_ratio);
     } else {
         h.add_word(0);
     }
@@ -894,6 +899,13 @@ fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
     hash_f64(h, cfg.skirt_distance);
     h.add_word(cfg.skirt_height as u64);
     hash_f64(h, cfg.min_skirt_length);
+    h.add_word(u64::from(cfg.skirt_per_object));
+    hash_f64(h, cfg.skirt_start_angle);
+    h.add_word(u64::from(cfg.draft_shield));
+    h.add_word(u64::from(cfg.draft_single_loop));
+    h.add_word(u64::from(cfg.rotate_solid));
+    hash_f64(h, cfg.solid_overlap);
+    h.add_word(u64::from(cfg.objects_as_listed));
     let brim: u64 = match cfg.brim {
         Brim::None => 0,
         Brim::Outer => 1,

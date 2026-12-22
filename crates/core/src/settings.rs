@@ -419,6 +419,17 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("infill"),
     num("infill_direction", Strength, Advanced, 0.0, 359.0, 1.0, "°").sec("infill"),
     pct("infill_wall_overlap", Strength, Advanced, 0.0, 100.0, 1.0).sec("infill"),
+    pct(
+        "top_bottom_infill_wall_overlap",
+        Strength,
+        Advanced,
+        0.0,
+        100.0,
+        1.0,
+    )
+    .sec("infill"),
+    toggle("rotate_solid_infill_direction", Strength, Advanced).sec("infill"),
+    toggle("small_area_infill_flow_compensation", Strength, Advanced).sec("infill"),
     pct("infill_anchor", Strength, Advanced, 0.0, 1000.0, 10.0).sec("infill"),
     num(
         "infill_anchor_max",
@@ -628,6 +639,17 @@ pub static SETTINGS: &[SettingDef] = &[
         "mm/s",
     )
     .sec("overhangSpeed"),
+    num(
+        "overhang_totally_speed",
+        Speed,
+        Advanced,
+        0.0,
+        300.0,
+        1.0,
+        "mm/s",
+    )
+    .sec("overhangSpeed"),
+    toggle("overhang_speed_classic", Speed, Advanced).sec("overhangSpeed"),
     num("travel_speed", Speed, Advanced, 50.0, 600.0, 10.0, "mm/s").sec("travel"),
     num("travel_speed_z", Speed, Advanced, 0.0, 100.0, 1.0, "mm/s").sec("travel"),
     num(
@@ -1021,6 +1043,19 @@ pub static SETTINGS: &[SettingDef] = &[
     int("skirt_loops", Adhesion, Advanced, 0, 10).sec("skirt"),
     num("skirt_distance", Adhesion, Advanced, 0.0, 20.0, 0.5, "mm").sec("skirt"),
     int("skirt_height", Adhesion, Advanced, 1, 100).sec("skirt"),
+    choice("skirt_type", Adhesion, Advanced, &["combined", "perobject"]).sec("skirt"),
+    num(
+        "skirt_start_angle",
+        Adhesion,
+        Advanced,
+        -180.0,
+        180.0,
+        5.0,
+        "°",
+    )
+    .sec("skirt"),
+    choice("draft_shield", Adhesion, Advanced, &["disabled", "enabled"]).sec("skirt"),
+    toggle("single_loop_draft_shield", Adhesion, Advanced).sec("skirt"),
     num("skirt_speed", Adhesion, Advanced, 0.0, 300.0, 5.0, "mm/s").sec("skirt"),
     num(
         "min_skirt_length",
@@ -1163,6 +1198,33 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("painting"),
     toggle("flush_into_infill", MultiColor, Advanced).sec("flush"),
     toggle("spiral_mode", Special, Advanced).sec("specialModes"),
+    num(
+        "spiral_starting_flow_ratio",
+        Special,
+        Advanced,
+        0.0,
+        1.0,
+        0.05,
+        "",
+    )
+    .sec("specialModes"),
+    num(
+        "spiral_finishing_flow_ratio",
+        Special,
+        Advanced,
+        0.0,
+        1.0,
+        0.05,
+        "",
+    )
+    .sec("specialModes"),
+    choice(
+        "print_order",
+        Special,
+        Advanced,
+        &["default", "as_obj_list"],
+    )
+    .sec("specialModes"),
     choice(
         "print_sequence",
         Special,
@@ -1205,6 +1267,35 @@ pub static SETTINGS: &[SettingDef] = &[
         Quality,
         Advanced,
         &["none", "external", "all"],
+    )
+    .sec("seam"),
+    num(
+        "scarf_angle_threshold",
+        Quality,
+        Advanced,
+        0.0,
+        180.0,
+        1.0,
+        "°",
+    )
+    .sec("seam"),
+    pct(
+        "scarf_overhang_threshold",
+        Quality,
+        Advanced,
+        0.0,
+        100.0,
+        5.0,
+    )
+    .sec("seam"),
+    num(
+        "scarf_joint_flow_ratio",
+        Quality,
+        Advanced,
+        0.1,
+        2.0,
+        0.05,
+        "",
     )
     .sec("seam"),
     toggle("seam_slope_conditional", Quality, Advanced).sec("seam"),
