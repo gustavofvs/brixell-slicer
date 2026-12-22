@@ -126,22 +126,30 @@ fn reloads_replaces_and_simplifies_a_part() {
     let mut ws = Workspace::new(library());
     let path = write_cube(dir.path(), "a.stl", 20.0);
     let id = ws.open(&path).unwrap()[0].id;
-    // The file changes on disk: reload picks up the new size, same id.
+    // The file changes on disk: reload picks up the new size as a new model.
     write_cube(dir.path(), "a.stl", 30.0);
-    let info = ws.reload_model(id).unwrap();
-    assert_eq!(info.id, id);
+    let (source, name) = ws.source_of(id).unwrap();
+    let mesh = Workspace::read_again(&source, &name).unwrap();
+    let report = mesh.report();
+    let info = ws.insert_reshaped(id, mesh, report).unwrap();
+    assert_ne!(info.id, id);
+    assert_eq!(info.name, "a");
     assert!((info.report.bounds.size().x - 30.0).abs() < 1e-4);
+    // Undo needs the old shape: it is still there.
+    let old = ws.model(id).unwrap().mesh.bounds().unwrap();
+    assert!((old.size().x - 20.0).abs() < 1e-4);
     // Replace with another file: new name and shape.
     let other = write_cube(dir.path(), "b.stl", 5.0);
-    let info = ws.replace_model(id, &other).unwrap();
+    let info = ws.insert(Workspace::read_replacement(&other).unwrap());
     assert_eq!(info.name, "b");
     assert!((info.report.bounds.size().x - 5.0).abs() < 1e-4);
     // A gone file says so.
     std::fs::remove_file(&other).unwrap();
-    assert_eq!(ws.reload_model(id).unwrap_err().code, "sourceMissing");
+    let gone = Workspace::read_again(&other, "b").unwrap_err();
+    assert_eq!(gone.code, "sourceMissing");
     // A cube cannot get simpler than its 12 triangles' outline; it stays a closed box.
-    let info = ws.simplify_model(id, 0.5).unwrap();
-    assert!(info.report.triangle_count <= 12);
+    let cube = ws.clone_mesh(info.id).unwrap();
+    assert!(Workspace::simplified(&cube, 0.5).triangles.len() <= 12);
 }
 
 #[test]

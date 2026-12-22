@@ -318,7 +318,8 @@ describe("several plates", () => {
     expect(s.slice).toEqual({ status: "done", result, stale: false });
     s = reducer(s, { type: "plateSliceStarted", plate: 1, at: 1 });
     expect(allSlices(s)[1]!.status).toBe("slicing");
-    s = reducer(s, { type: "plateSliced", plate: 1, result });
+    s = reducer(s, { type: "sliceDone", result, at: 1 });
+    expect(s.view).toBe("prepare");
     s = reducer(s, { type: "moveToPlate", ids: [1], plate: 1 });
     expect(allSlices(s).map((sl) => sl.status === "done" && sl.stale)).toEqual([true, true]);
   });
@@ -344,13 +345,86 @@ describe("several plates", () => {
     expect(s.view).toBe("prepare");
     expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[10], [11]]);
 
-    const repairedModel = { ...obj(10), name: "repaired" };
+    // The repaired shape is a model of its own: undo goes back to the old one.
+    const repairedModel = { ...obj(20), name: "repaired" };
     s = reducer(s, { type: "modelRepaired", id: 10, model: repairedModel, footprint: obj(10).footprint });
-    expect(s.objects[0]!.name).toBe("repaired");
+    expect(s.objects[0]).toMatchObject({ id: 20, name: "repaired" });
+    expect(s.selection).toEqual([20]);
+    expect(idsInHistory(s)).toContain(10);
 
     s = reducer(s, { type: "undo" });
     expect(s.objects[0]!.id).toBe(10);
     expect(s.objects[0]!.name).not.toBe("repaired");
+  });
+});
+
+describe("a slice still running", () => {
+  const two = () => reducer(initialState(), { type: "objectsAdded", objects: [obj(1), obj(2)] });
+  const slicing = () => reducer(two(), { type: "sliceStarted", at: 5 });
+
+  it("arrives out of date when something changed meanwhile", () => {
+    for (const change of [
+      { type: "setOverride", id: "wall_loops", value: 4 },
+      { type: "remove", id: 2 },
+      { type: "undo" },
+    ] as const) {
+      const s = reducer(reducer(slicing(), change), { type: "sliceDone", result, at: 5 });
+      expect(s.slice).toMatchObject({ status: "done", stale: true });
+    }
+    expect(reducer(slicing(), { type: "sliceDone", result, at: 5 }).slice).toMatchObject({ stale: false });
+  });
+
+  it("lands on the plate it was made for", () => {
+    let s = reducer(slicing(), { type: "addPlate" });
+    s = reducer(s, { type: "sliceDone", result, at: 5 });
+    expect(s.plate).toBe(1);
+    expect(allSlices(s).map((sl) => sl.status)).toEqual(["done", "idle"]);
+    // Undo took the plates apart meanwhile: the result belongs to none of them.
+    s = reducer(slicing(), { type: "addPlate" });
+    s = reducer(s, { type: "undo" });
+    s = reducer(s, { type: "sliceDone", result, at: 5 });
+    expect(allSlices(s).map((sl) => sl.status)).toEqual(["idle"]);
+  });
+
+  it("keeps the pauses when cancelled", () => {
+    let s = reducer(two(), { type: "sliceDone", result });
+    s = reducer(s, { type: "setPauses", pauses: [3] });
+    s = reducer(s, { type: "sliceStarted", at: 9 });
+    s = reducer(s, { type: "sliceCancelled", at: 9 });
+    expect(s.slice).toEqual({ status: "idle", pauses: [3] });
+  });
+});
+
+describe("every plate", () => {
+  it("goes out of date when a setting changes", () => {
+    let s = reducer(initialState(), { type: "objectsAdded", objects: [obj(1)] });
+    s = reducer(s, { type: "sliceDone", result });
+    s = reducer(s, { type: "addPlate" });
+    s = reducer(s, { type: "setOverride", id: "wall_loops", value: 4 });
+    expect(allSlices(s)[0]).toMatchObject({ status: "done", stale: true });
+  });
+
+  it("keeps its own slice when parts are imported on another", () => {
+    let s = reducer(initialState(), { type: "objectsAdded", objects: [obj(1)] });
+    s = reducer(s, { type: "addPlate" });
+    s = reducer(s, { type: "sliceDone", result });
+    s = reducer(s, { type: "platesImported", plates: [[obj(1)], [obj(2)]], plate: 1 });
+    expect(s.plate).toBe(1);
+    expect(s.objects.map((o) => o.id)).toEqual([2]);
+    expect(allSlices(s).map((sl) => sl.status)).toEqual(["idle", "done"]);
+  });
+});
+
+describe("tabs on different printers", () => {
+  it("keep their own printer, and get the open one's profiles when it is the same", () => {
+    const other = { ...setup, machine: { ...setup.machine, name: "other" } } as PrinterSetup;
+    const a = reducer(initialState(), { type: "setupLoaded", setup });
+    const b = reducer(a, { type: "setupLoaded", setup: other });
+    expect(reducer(b, { type: "restoreSession", session: a }).setup).toBe(setup);
+    const fewer = { ...setup, processes: [setup.processes[1]!], defaultProcess: "0.12" } as PrinterSetup;
+    const back = reducer({ ...b, setup: fewer }, { type: "restoreSession", session: a });
+    expect(back.setup).toBe(fewer);
+    expect(back.process).toBe("0.12");
   });
 });
 
@@ -371,6 +445,8 @@ describe("filament changes by layer", () => {
     expect(setColorChange(c, 2, null)).toEqual([{ z: 5.001, slot: 4 }]);
     // The slicer needs every slot up to the highest one used.
     expect(usedSlotCount([], c)).toBe(4);
+    const painted = { ...obj(1), paint: { supportEnforce: [], supportBlock: [], seamEnforce: [], seamBlock: [], colors: [[0, 3]] } } as PlateObject;
+    expect(usedSlotCount([painted])).toBe(3);
   });
 });
 

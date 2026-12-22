@@ -270,6 +270,8 @@ export interface ProjectFile {
     placement: import("./geometry").Placement;
     /** From 0; missing means the first plate. */
     plate?: number;
+    /** False for a part kept on the plate but out of the slice. */
+    printable?: false;
     origin?: ModelOrigin;
     settings?: Record<string, SettingValue>;
     ranges?: { from: number; to: number; settings: Record<string, SettingValue> }[];

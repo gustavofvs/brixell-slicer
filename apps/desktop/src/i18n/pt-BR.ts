@@ -1561,6 +1561,7 @@ export const ptBR = {
     closeTab: (title: string) => `Fechar ${title}`,
     tabListLabel: "Projetos abertos",
     waitSlicing: "Aguarde o fatiamento terminar antes de trocar ou fechar a aba.",
+    waitLoading: "Aguarde o arquivo terminar de abrir antes de trocar ou fechar a aba.",
     unsavedDot: "Alterações não salvas",
     closeTabTitle: (title: string) => `Fechar “${title}”?`,
     closeUnsavedDesc: (parts: number) =>

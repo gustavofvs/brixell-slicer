@@ -73,8 +73,10 @@ export interface ColorChange {
 }
 
 export type SliceState =
-  | { status: "idle" }
-  | { status: "slicing"; startedAt: number; pauses?: number[]; colors?: ColorChange[] }
+  /** Pauses and filament changes outlive a cancelled slice. */
+  | { status: "idle"; pauses?: number[]; colors?: ColorChange[] }
+  /** `changed`: something moved after it started, so the result arrives already out of date. */
+  | { status: "slicing"; startedAt: number; changed?: boolean; pauses?: number[]; colors?: ColorChange[] }
   | { status: "done"; result: SliceResult; stale: boolean; pauses?: number[]; colors?: ColorChange[] }
   | { status: "error"; error: AppError; pauses?: number[]; colors?: ColorChange[] };
 
@@ -203,9 +205,10 @@ export type Action =
   | { type: "setFlush"; flush: FlushSettings }
   | { type: "setCost"; cost: CostInputs }
   | { type: "sliceStarted"; at: number }
-  | { type: "sliceDone"; result: SliceResult }
-  | { type: "sliceFailed"; error: AppError }
-  | { type: "sliceCancelled" }
+  /** `at` is the start time of the slice that ended: its result goes to that plate, whichever is open now. */
+  | { type: "sliceDone"; result: SliceResult; at?: number }
+  | { type: "sliceFailed"; error: AppError; at?: number }
+  | { type: "sliceCancelled"; at?: number }
   | { type: "setView"; view: View }
   | { type: "setPauses"; pauses: number[] }
   /** Filament changes on the open plate's preview; the slice goes out of date until it is sliced again. */
@@ -224,26 +227,25 @@ export type Action =
   | { type: "removePlate"; index: number }
   /** `plate` equal to the plate count puts them on a new plate. */
   | { type: "moveToPlate"; ids: number[]; plate: number }
-  /** Slicing a plate that is not open ("Fatiar todas"); the open one uses sliceStarted/sliceDone. */
+  /** Slicing a plate that is not open ("Fatiar todas"); it ends with sliceDone, sliceFailed or sliceCancelled. */
   | { type: "plateSliceStarted"; plate: number; at: number }
-  | { type: "plateSliced"; plate: number; result: SliceResult }
-  | { type: "plateSliceFailed"; plate: number; error: AppError }
   | { type: "projectLoaded"; plates: PlateObject[][]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[]; flush?: FlushSettings }
-  | { type: "platesImported"; plates: PlateObject[][] }
+  /** `plate` is the one left open; missing means the first. */
+  | { type: "platesImported"; plates: PlateObject[][]; plate?: number }
+  /** Part `id` got a new shape (repair, simplify, reload, replace); `model` has its own id, so undo finds the old shape. */
   | { type: "modelRepaired"; id: number; model: ModelInfo; footprint: Footprint }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "restoreSession"; session: SlicerState };
 
-/** Anything that changes what would be printed makes the last slice out of date. */
 /** Pauses set on a plate's preview; they carry over when it is sliced again. */
 export function pausesOf(slice: SliceState): number[] {
-  return slice.status === "idle" ? [] : (slice.pauses ?? []);
+  return slice.pauses ?? [];
 }
 
 /** Filament changes set on a plate's preview; they carry over when it is sliced again. */
 export function colorsOf(slice: SliceState): ColorChange[] {
-  return slice.status === "idle" ? [] : (slice.colors ?? []);
+  return slice.colors ?? [];
 }
 
 /** The pauses and color change fields, left out when there are none. */
@@ -251,8 +253,20 @@ function carry(pauses: number[], colors: ColorChange[] = []): { pauses?: number[
   return { ...(pauses.length > 0 ? { pauses } : {}), ...(colors.length > 0 ? { colors } : {}) };
 }
 
+/** Anything that changes what would be printed makes the slice out of date, also one still running. */
+function outdated(slice: SliceState): SliceState {
+  if (slice.status === "done") return slice.stale ? slice : { ...slice, stale: true };
+  if (slice.status === "slicing") return slice.changed ? slice : { ...slice, changed: true };
+  return slice;
+}
+
 function stale(state: SlicerState): SliceState {
-  return state.slice.status === "done" ? { ...state.slice, stale: true } : state.slice;
+  return outdated(state.slice);
+}
+
+/** Settings, filaments and models count for every plate, not only the open one. */
+function staleAll(state: SlicerState): Pick<SlicerState, "slice" | "plateSlices"> {
+  return { slice: outdated(state.slice), plateSlices: state.plateSlices.map(outdated) };
 }
 
 /** Every plate's parts, the open one included. */
@@ -266,6 +280,20 @@ export function allSlices(s: Pick<SlicerState, "slice" | "plateSlices" | "plate"
 }
 
 const IDLE: SliceState = { status: "idle" };
+
+/** A slice that ended, with the pauses and filament changes set on it. */
+function ended(slice: SliceState, action: Extract<Action, { type: "sliceDone" | "sliceFailed" | "sliceCancelled" }>): SliceState {
+  const pauses = pausesOf(slice);
+  const colors = colorsOf(slice);
+  if (action.type === "sliceCancelled") return { status: "idle", ...carry(pauses, colors) };
+  if (action.type === "sliceFailed") return { status: "error", error: action.error, ...carry(pauses, colors) };
+  return {
+    status: "done",
+    result: action.result,
+    stale: slice.status === "slicing" && slice.changed === true,
+    ...carry(keepPauses(pauses, action.result.summary?.maxZ ?? Infinity), colors),
+  };
+}
 
 /** Opens plate `index`, keeping the parts and the slice of the one being left. */
 function openPlate(state: SlicerState, plates: PlateObject[][], slices: SliceState[], index: number): SlicerState {
@@ -301,14 +329,13 @@ function restore(state: SlicerState, snap: Snapshot): SlicerState {
   const selectedId = snap.selectedId !== null && ids.has(snap.selectedId) ? snap.selectedId : null;
   // Same plates: every slice is just out of date. Plates added or removed: start the slices over.
   const samePlates = snap.plates.length === state.plates.length && snap.plate === state.plate;
-  const old = (sl: SliceState): SliceState => (sl.status === "done" ? { ...sl, stale: true } : sl);
   return {
     ...state,
     ...snap,
     selectedId,
     selection: snap.selection.filter((id) => ids.has(id)),
     slice: samePlates ? stale(state) : IDLE,
-    plateSlices: samePlates ? state.plateSlices.map(old) : snap.plates.map(() => IDLE),
+    plateSlices: samePlates ? state.plateSlices.map(outdated) : snap.plates.map(() => IDLE),
   };
 }
 
@@ -334,6 +361,8 @@ function undoKey(action: Action): string | null {
       return `place:${action.id}`;
     case "setObjectFilament":
       return `filament:${action.id}`;
+    case "setPrintable":
+      return `printable:${action.id}:${action.printable}`;
     case "setObjectExtras":
       return `extras:${action.id}`;
     case "setOverride":
@@ -364,7 +393,11 @@ export function idsInHistory(state: SlicerState): Set<number> {
 
 export function reducer(state: SlicerState, action: Action): SlicerState {
   if (action.type === "restoreSession") {
-    return { ...action.session, setup: state.setup, cost: state.cost };
+    const session = { ...action.session, cost: state.cost, level: state.level };
+    // A tab keeps the printer it was set up for; on the same printer, it gets the profiles as they are now.
+    const own = session.setup !== null && session.setup.machine.name !== state.setup?.machine.name;
+    if (own || !state.setup) return { ...session, setup: session.setup ?? state.setup };
+    return session.setup === state.setup ? session : withSetup(session, state.setup);
   }
   if (action.type === "undo") {
     const prev = state.history.past.at(-1);
@@ -408,23 +441,26 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
   return { ...next, history: { past, future: [], last: { key, at: now } } };
 }
 
+/** The state on another printer, or on this one after its profiles changed. */
+function withSetup(state: SlicerState, setup: PrinterSetup): SlicerState {
+  // A filament or preset the user deleted, or one the new printer lacks, falls back to the default.
+  const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
+  const slots = Array.from({ length: Math.min(MAX_SLOTS, Math.max(ACE_SLOTS, state.slots.length)) }, (_, i) => ({
+    filament: known(state.slots[i]?.filament, setup.filaments) ?? setup.defaultFilament,
+    color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
+  }));
+  return {
+    ...state,
+    setup,
+    process: known(state.process, setup.processes) ?? setup.defaultProcess,
+    slots,
+  };
+}
+
 function apply(state: SlicerState, action: Action): SlicerState {
   switch (action.type) {
-    case "setupLoaded": {
-      const { setup } = action;
-      // A filament or preset the user deleted, or one the new printer lacks, falls back to the default.
-      const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
-      const slots = Array.from({ length: Math.min(MAX_SLOTS, Math.max(ACE_SLOTS, state.slots.length)) }, (_, i) => ({
-        filament: known(state.slots[i]?.filament, setup.filaments) ?? setup.defaultFilament,
-        color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
-      }));
-      return {
-        ...state,
-        setup,
-        process: known(state.process, setup.processes) ?? setup.defaultProcess,
-        slots,
-      };
-    }
+    case "setupLoaded":
+      return withSetup(state, action.setup);
     case "objectsAdded":
       return {
         ...state,
@@ -500,23 +536,23 @@ function apply(state: SlicerState, action: Action): SlicerState {
     }
     case "setProcess":
       // A new quality preset keeps the user's own changes.
-      return { ...state, process: action.process, slice: stale(state) };
+      return { ...state, process: action.process, ...staleAll(state) };
     case "setOverride":
       return {
         ...state,
         overrides: { ...state.overrides, [action.id]: action.value },
-        slice: stale(state),
+        ...staleAll(state),
       };
     case "setOverrides":
       return {
         ...state,
         overrides: { ...state.overrides, ...action.values },
-        slice: stale(state),
+        ...staleAll(state),
       };
     case "clearOverride": {
       const overrides = { ...state.overrides };
       delete overrides[action.id];
-      return { ...state, overrides, slice: stale(state) };
+      return { ...state, overrides, ...staleAll(state) };
     }
     case "setLevel":
       return { ...state, level: action.level };
@@ -524,7 +560,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       return {
         ...state,
         slots: state.slots.map((s, i) => (i === action.slot ? { ...s, ...action.patch } : s)),
-        slice: action.patch.filament ? stale(state) : state.slice,
+        ...(action.patch.filament ? staleAll(state) : {}),
       };
     case "addSlot": {
       if (!state.setup || state.slots.length >= MAX_SLOTS) return state;
@@ -547,40 +583,33 @@ function apply(state: SlicerState, action: Action): SlicerState {
         objects: state.objects.map(fix),
         plates: state.plates.map((p) => p.map(fix)),
         flush: dropSlot(state.flush, action.slot),
-        slice: stale(state),
+        ...staleAll(state),
       };
     }
     case "syncSlots": {
       if (action.slots.length === 0) return state;
       const slots = action.slots.slice(0, MAX_SLOTS);
       const changed = slots.length !== state.slots.length || slots.some((s, i) => s.filament !== state.slots[i]?.filament);
-      return { ...state, slots, slice: changed ? stale(state) : state.slice };
+      return { ...state, slots, ...(changed ? staleAll(state) : {}) };
     }
     case "setFlush":
-      return { ...state, flush: action.flush, slice: stale(state) };
+      return { ...state, flush: action.flush, ...staleAll(state) };
     case "setCost":
       return { ...state, cost: action.cost };
     case "sliceStarted":
       return { ...state, slice: { status: "slicing", startedAt: action.at, ...carry(pausesOf(state.slice), colorsOf(state.slice)) } };
     case "sliceDone":
-      return {
-        ...state,
-        slice: {
-          status: "done",
-          result: action.result,
-          stale: false,
-          ...carry(keepPauses(pausesOf(state.slice), action.result.summary?.maxZ ?? Infinity), colorsOf(state.slice)),
-        },
-        view: "preview",
-      };
     case "sliceFailed":
-      return {
-        ...state,
-        slice: { status: "error", error: action.error, ...carry(pausesOf(state.slice), colorsOf(state.slice)) },
-        view: "prepare",
-      };
-    case "sliceCancelled":
-      return { ...state, slice: { status: "idle" } };
+    case "sliceCancelled": {
+      const { at } = action;
+      const mine = (sl: SliceState) => at === undefined || (sl.status === "slicing" && sl.startedAt === at);
+      if (mine(state.slice)) {
+        const view = action.type === "sliceDone" ? "preview" : action.type === "sliceFailed" ? "prepare" : state.view;
+        return { ...state, slice: ended(state.slice, action), view };
+      }
+      // Its plate is not the open one; when the plate is gone (undo), so is the result.
+      return { ...state, plateSlices: state.plateSlices.map((sl, i) => (i !== state.plate && mine(sl) ? ended(sl, action) : sl)) };
+    }
     case "setPauses":
       return state.slice.status === "done" ? { ...state, slice: { ...state.slice, pauses: action.pauses } } : state;
     case "setColorChanges": {
@@ -642,23 +671,14 @@ function apply(state: SlicerState, action: Action): SlicerState {
         i === action.plate ? [...p, ...moving] : i === state.plate ? objects : p,
       );
       const plateSlices = [...state.plateSlices, ...(action.plate === state.plates.length ? [IDLE] : [])].map((sl, i) =>
-        i === action.plate && sl.status === "done" ? { ...sl, stale: true } : sl,
+        i === action.plate ? outdated(sl) : sl,
       );
       return { ...state, plates, plateSlices, objects, selectedId: null, selection: [], slice: stale(state) };
     }
-    case "plateSliceStarted":
-    case "plateSliced":
-    case "plateSliceFailed": {
+    case "plateSliceStarted": {
       if (action.plate === state.plate || action.plate < 0 || action.plate >= state.plates.length) return state;
-      const pauses = pausesOf(state.plateSlices[action.plate] ?? IDLE);
-      const colors = colorsOf(state.plateSlices[action.plate] ?? IDLE);
-      const next: SliceState =
-        action.type === "plateSliceStarted"
-          ? { status: "slicing", startedAt: action.at, ...carry(pauses, colors) }
-          : action.type === "plateSliced"
-            ? { status: "done", result: action.result, stale: false, ...carry(keepPauses(pauses, action.result.summary?.maxZ ?? Infinity), colors) }
-            : { status: "error", error: action.error, ...carry(pauses, colors) };
-      return { ...state, plateSlices: state.plateSlices.map((sl, i) => (i === action.plate ? next : sl)) };
+      const start = (sl: SliceState): SliceState => ({ status: "slicing", startedAt: action.at, ...carry(pausesOf(sl), colorsOf(sl)) });
+      return { ...state, plateSlices: state.plateSlices.map((sl, i) => (i === action.plate ? start(sl) : sl)) };
     }
     case "projectLoaded": {
       // Opening a project replaces the plates and the print settings (undo brings the old ones back).
@@ -681,15 +701,19 @@ function apply(state: SlicerState, action: Action): SlicerState {
     }
     case "platesImported": {
       const plates = action.plates.length > 0 ? action.plates : [[]];
+      const plate = Math.min(Math.max(action.plate ?? 0, 0), plates.length - 1);
+      const slices = allSlices(state);
+      const plateSlices = plates.map((_, i) => outdated(slices[i] ?? IDLE));
+      const objects = plates[plate]!;
       return {
         ...state,
         plates,
-        plate: 0,
-        plateSlices: plates.map((_, i) => state.plateSlices[i] ?? IDLE).map((sl) => (sl.status === "done" ? { ...sl, stale: true } : sl)),
-        objects: plates[0] ?? [],
-        selectedId: plates[0]?.at(-1)?.id ?? null,
-        selection: plates[0]?.map((o) => o.id) ?? [],
-        slice: stale(state),
+        plate,
+        plateSlices,
+        objects,
+        selectedId: objects.at(-1)?.id ?? null,
+        selection: objects.map((o) => o.id),
+        slice: plateSlices[plate]!,
         view: "prepare",
       };
     }
@@ -697,13 +721,16 @@ function apply(state: SlicerState, action: Action): SlicerState {
       // A new mesh has other triangles: its paint no longer fits.
       const patch = (o: PlateObject) =>
         o.id === action.id
-          ? { ...o, name: action.model.name, source: action.model.source, report: action.model.report, footprint: action.footprint, paint: undefined }
+          ? { ...o, ...action.model, footprint: action.footprint, paint: undefined, instanceOf: undefined }
           : o;
+      const id = (old: number) => (old === action.id ? action.model.id : old);
       return {
         ...state,
         objects: state.objects.map(patch),
         plates: state.plates.map((p) => p.map(patch)),
-        slice: stale(state),
+        selection: state.selection.map(id),
+        selectedId: state.selectedId === null ? null : id(state.selectedId),
+        ...staleAll(state),
       };
     }
     case "undo":
@@ -735,12 +762,15 @@ function projectSlots(saved: AceSlot[], current: AceSlot[], plates: PlateObject[
   return Array.from({ length: need }, (_, i) => saved[i] ?? current[i] ?? { filament: saved[0]!.filament, color: SLOT_COLORS[i] ?? "#cccccc" });
 }
 
-/** Slots used by objects on the plate, so the slicer only gets those filaments. */
+/** Slots used by objects on the plate (painted colours too), so the slicer only gets those filaments. */
 export function usedSlotCount(objects: PlateObject[], colors: ColorChange[] = []): number {
-  return colors.reduce(
-    (max, c) => Math.max(max, c.slot),
-    objects.reduce((max, o) => Math.max(max, o.filament), 1),
-  );
+  let max = 1;
+  for (const c of colors) max = Math.max(max, c.slot);
+  for (const o of objects) {
+    max = Math.max(max, o.filament);
+    for (const [, slot] of o.paint?.colors ?? []) max = Math.max(max, slot);
+  }
+  return max;
 }
 
 /** Adds a filament change at this height, or replaces the one there; `slot` null takes it away. */

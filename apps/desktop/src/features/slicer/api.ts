@@ -39,7 +39,7 @@ export const api = {
   /** Reads the part's file again. */
   reloadModel: (id: number) => invoke<ModelInfo>("reload_model", { id }),
   /** Swaps the part's shape for another file. */
-  replaceModel: (id: number, path: string) => invoke<ModelInfo>("replace_model", { id, path }),
+  replaceModel: (path: string) => invoke<ModelInfo>("replace_model", { path }),
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
   profile: (kind: ProfileKind, name: string) => invoke<ProfileDetail>("get_profile", { kind, name }),
   /** Saves `base` plus `changes` as the user's profile `name` (same name as one of theirs updates it). */

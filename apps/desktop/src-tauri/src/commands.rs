@@ -308,7 +308,7 @@ pub async fn repair_model(state: State<'_, AppState>, id: u32) -> Result<RepairR
         let mesh = lock(&ws).clone_mesh(id)?;
         let (repaired, report) = brixell_mesh::repair_mesh(&mesh);
         let mesh_report = repaired.report();
-        let model = lock(&ws).apply_repaired_mesh(id, repaired, mesh_report)?;
+        let model = lock(&ws).insert_reshaped(id, repaired, mesh_report)?;
         Ok(RepairResult { model, report })
     })
     .await
@@ -345,6 +345,9 @@ pub async fn adaptive_layers(
     .map_err(|e| AppError::new("readFailed", e))?
 }
 
+// Simplify, reload and replace work outside the workspace lock (a big mesh
+// takes a while) and return a new model, so the old shape is there for undo.
+
 #[tauri::command]
 pub async fn simplify_model(
     state: State<'_, AppState>,
@@ -352,29 +355,42 @@ pub async fn simplify_model(
     share: f64,
 ) -> Result<ModelInfo, AppError> {
     let ws = Arc::clone(&state.workspace);
-    tauri::async_runtime::spawn_blocking(move || lock(&ws).simplify_model(id, share))
-        .await
-        .map_err(|e| AppError::new("readFailed", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let mesh = lock(&ws).clone_mesh(id)?;
+        let mesh = Workspace::simplified(&mesh, share);
+        let report = mesh.report();
+        lock(&ws).insert_reshaped(id, mesh, report)
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command]
 pub async fn reload_model(state: State<'_, AppState>, id: u32) -> Result<ModelInfo, AppError> {
     let ws = Arc::clone(&state.workspace);
-    tauri::async_runtime::spawn_blocking(move || lock(&ws).reload_model(id))
-        .await
-        .map_err(|e| AppError::new("readFailed", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let (source, name) = lock(&ws).source_of(id)?;
+        let mesh = Workspace::read_again(&source, &name)?;
+        let report = mesh.report();
+        lock(&ws).insert_reshaped(id, mesh, report)
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
 }
 
+/// The new shape for a part; the app puts it in the part's place.
 #[tauri::command]
 pub async fn replace_model(
     state: State<'_, AppState>,
-    id: u32,
     path: String,
 ) -> Result<ModelInfo, AppError> {
     let ws = Arc::clone(&state.workspace);
-    tauri::async_runtime::spawn_blocking(move || lock(&ws).replace_model(id, Path::new(&path)))
-        .await
-        .map_err(|e| AppError::new("readFailed", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let model = Workspace::read_replacement(Path::new(&path))?;
+        Ok(lock(&ws).insert(model))
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
 }
 
 #[tauri::command]

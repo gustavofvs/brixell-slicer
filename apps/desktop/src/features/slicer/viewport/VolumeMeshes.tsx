@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { BufferAttribute, BufferGeometry, DoubleSide, Matrix4 } from "three";
 import { volumeMatrix } from "../geometry";
 import { meshCache } from "../meshCache";
@@ -17,15 +17,16 @@ export function VolumeMeshes({ object }: { object: PlateObject }) {
 }
 
 function VolumeMesh({ object, volume }: { object: PlateObject; volume: ObjectVolume }) {
+  // The mesh may arrive later (the tab was away) or be only the light version of a dense one.
+  const data = useSyncExternalStore(meshCache.subscribe, () => meshCache.getAny(volume.id));
   const geometry = useMemo(() => {
-    const data = meshCache.get(volume.id);
     const g = new BufferGeometry();
     if (!data) return g;
     g.setAttribute("position", new BufferAttribute(data.positions, 3));
     g.setIndex(new BufferAttribute(data.indices, 1));
     g.computeVertexNormals();
     return g;
-  }, [volume.id]);
+  }, [data]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const matrix = useMemo(() => new Matrix4().fromArray(volumeMatrix(object, volume).elements), [object, volume]);
   const solid = volume.kind === "part";

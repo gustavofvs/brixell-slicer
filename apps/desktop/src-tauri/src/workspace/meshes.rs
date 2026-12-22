@@ -265,86 +265,53 @@ impl Workspace {
         Ok(Arc::clone(&self.model(id)?.mesh))
     }
 
-    pub fn apply_repaired_mesh(
+    /// Adds a part's new shape as a model of its own. The old one stays as it
+    /// was, so undo in the app brings the old shape back.
+    pub(crate) fn insert_reshaped(
         &mut self,
         id: u32,
-        repaired: Mesh,
-        mesh_report: MeshReport,
+        mesh: Mesh,
+        report: MeshReport,
     ) -> Result<ModelInfo, AppError> {
-        let model = self
-            .models
-            .get_mut(&id)
-            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
-        model.mesh = Arc::new(repaired);
-        model.report = mesh_report;
-        model.display_mesh = None;
-        Ok(model.info(id))
+        let old = self.model(id)?;
+        let model = Model::new(old.name.clone(), old.source.clone(), mesh, report);
+        Ok(self.insert(model))
     }
 
     /// Fewer triangles for a part (Orca's "Simplify model"): `share` of
     /// them is kept, 0.01 to 1.
-    pub fn simplify_model(&mut self, id: u32, share: f64) -> Result<ModelInfo, AppError> {
-        let model = self
-            .models
-            .get_mut(&id)
-            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+    pub(crate) fn simplified(mesh: &Mesh, share: f64) -> Mesh {
         // The simplifier works on shared vertices: weld a soup (STL) first.
-        let (welded, _) = repair_mesh(&model.mesh);
+        let (welded, _) = repair_mesh(mesh);
         let target = (welded.triangles.len() as f64 * share.clamp(0.01, 1.0)).round() as usize;
-        model.mesh = Arc::new(brixell_mesh::simplify(&welded, target));
-        model.report = model.mesh.report();
-        model.display_mesh = None;
-        Ok(model.info(id))
+        brixell_mesh::simplify(&welded, target)
     }
 
-    /// Reads the part's file again (Orca's "Reload from disk"), keeping its
-    /// place on the plate. From a file with several objects, the one with
-    /// the same name is taken, or all of them together.
-    pub fn reload_model(&mut self, id: u32) -> Result<ModelInfo, AppError> {
-        let (source, name) = {
-            let m = self.model(id)?;
-            (m.source.clone(), m.name.clone())
-        };
+    /// The part's file and its name there, to read it again.
+    pub(crate) fn source_of(&self, id: u32) -> Result<(PathBuf, String), AppError> {
+        let m = self.model(id)?;
+        Ok((m.source.clone(), m.name.clone()))
+    }
+
+    /// Reads a part's file again (Orca's "Reload from disk"). From a file
+    /// with several objects, the one with the same name is taken, or all of
+    /// them together.
+    pub(crate) fn read_again(source: &Path, name: &str) -> Result<Mesh, AppError> {
         if source.as_os_str().is_empty() || !source.exists() {
             return Err(AppError::new("sourceMissing", source.display().to_string()));
         }
-        let objects = load_objects(&source)?;
-        let mesh = match objects.iter().find(|o| o.name == name) {
-            Some(o) if objects.len() > 1 => o.mesh.clone(),
+        let mut objects = load_objects(source)?;
+        Ok(match objects.iter().position(|o| o.name == name) {
+            Some(i) if objects.len() > 1 => objects.swap_remove(i).mesh,
             _ => merge(objects),
-        };
-        self.put_mesh(id, None, mesh)
+        })
     }
 
-    /// Swaps the part's shape for another file (Orca's "Replace with STL"),
-    /// keeping its place, turn, size and filament.
-    pub fn replace_model(&mut self, id: u32, path: &Path) -> Result<ModelInfo, AppError> {
+    /// Another file as one shape (Orca's "Replace with STL").
+    pub(crate) fn read_replacement(path: &Path) -> Result<Model, AppError> {
         let (name, mesh) = Self::load_merged_mesh(path)?;
-        let model = self
-            .models
-            .get_mut(&id)
-            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
-        model.source = path.to_owned();
-        self.put_mesh(id, Some(name), mesh)
-    }
-
-    fn put_mesh(
-        &mut self,
-        id: u32,
-        name: Option<String>,
-        mesh: Mesh,
-    ) -> Result<ModelInfo, AppError> {
-        let model = self
-            .models
-            .get_mut(&id)
-            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
-        if let Some(name) = name {
-            model.name = name;
-        }
-        model.mesh = Arc::new(mesh);
-        model.report = model.mesh.report();
-        model.display_mesh = None;
-        Ok(model.info(id))
+        let report = mesh.report();
+        Ok(Model::new(name, path.to_owned(), mesh, report))
     }
 
     pub fn load_merged_mesh(path: &Path) -> Result<(String, Mesh), AppError> {

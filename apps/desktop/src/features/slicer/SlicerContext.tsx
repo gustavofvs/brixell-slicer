@@ -1,5 +1,5 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { createContext, use, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { forgetFile, loadRecent, recordRecentSlice, rememberFiles, type RecentFile } from "../../lib/recent";
 import { toast } from "sonner";
 import { t } from "@/i18n/pt-BR";
@@ -326,11 +326,19 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
 }
 
 export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
-  const [state, dispatch] = useReducer(reducer, setup, (preloaded) => {
+  const [state, setState] = useState(() => {
     let start = initialState(loadCost());
-    if (preloaded) start = reducer(start, { type: "setupLoaded", setup: preloaded });
+    if (setup) start = reducer(start, { type: "setupLoaded", setup });
     return initialView ? { ...start, view: initialView } : start;
   });
+  // The state right after the last action. Async work reads it between two
+  // steps, when React may not have rendered yet: reading the rendered state
+  // there would put two copies on the same spot, or lose a repair.
+  const stateRef = useRef(state);
+  const dispatch = useCallback((action: Action) => {
+    stateRef.current = reducer(stateRef.current, action);
+    setState(stateRef.current);
+  }, []);
   const [setupError, setSetupError] = useState<AppError | null>(null);
   const [openErrors, setOpenErrors] = useState<ContextValue["openErrors"]>([]);
   const [loadingModel, setLoadingModel] = useState<LoadingModelState | null>(null);
@@ -348,12 +356,6 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (loadingCountRef.current === 0) setLoadingModel(null);
     }
   }, []);
-  // Latest state for async callbacks without re-creating them.
-  const stateRef = useRef(state);
-  useEffect(() => {
-    stateRef.current = state;
-  });
-
   useEffect(() => {
     if (!inDesktopApp()) return;
     const saved = localStorage.getItem(PRINTER_KEY) ?? undefined;
@@ -366,7 +368,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       .listPrinters()
       .then(setPrinters)
       .catch(() => setPrinters([]));
-  }, []);
+  }, [dispatch]);
 
   const addModels = useCallback(async (models: ModelInfo[], filament = 1) => {
     const setup = stateRef.current.setup;
@@ -402,7 +404,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }
     }
     if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
-  }, []);
+  }, [dispatch]);
 
   /** Plate objects for new models (in plate coordinates). Only the first `stay` keep their spot; `skip` parts don't count as taken space. */
   const placeModels = useCallback(async (models: ModelInfo[], stay: number, skip: number[], filament: number) => {
@@ -436,7 +438,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const parts = await placeModels(models, stay, [object.id], object.filament);
       if (parts.length > 0) dispatch({ type: "cutDone", id: object.id, parts });
     },
-    [placeModels],
+    [dispatch, placeModels],
   );
 
   const cut = useCallback(
@@ -470,7 +472,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           parts: [{ ...part, settings: first.settings, ranges: first.ranges, layerHeights: first.layerHeights }],
         });
     },
-    [placeModels],
+    [dispatch, placeModels],
   );
 
   const applyVolumes = useCallback(
@@ -504,7 +506,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ],
       });
     },
-    [placeModels],
+    [dispatch, placeModels],
   );
 
   const split = useCallback(
@@ -542,7 +544,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       dispatch({ type: "cutDone", id, parts: [{ ...part, name: object.name, settings: object.settings, volumes }] });
       return models.length;
     },
-    [placeModels],
+    [dispatch, placeModels],
   );
 
   const addCalibration = useCallback(
@@ -562,7 +564,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       });
       if (objects.length > 0) dispatch({ type: "objectsAdded", objects });
     },
-    [placeModels],
+    [dispatch, placeModels],
   );
 
   const addText = useCallback(
@@ -580,7 +582,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const volume: ObjectVolume = { ...model, kind: attach.kind, offset: [0, 0, lift], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} };
       dispatch({ type: "setObjectExtras", id: attach.id, extras: { volumes: [...(object.volumes ?? []), volume] } });
     },
-    [addModels],
+    [addModels, dispatch],
   );
 
   const [projectPath, setProjectPath] = useState<string | null>(null);
@@ -644,12 +646,17 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     );
   }, []);
 
+  /** A slice or a file still loading belongs to the open tab: leaving it now would drop the result in another one. */
+  const waitForWork = useCallback((): boolean => {
+    const slicing = allSlices(stateRef.current).some((sl) => sl.status === "slicing");
+    if (!slicing && loadingCountRef.current === 0) return false;
+    toast(slicing ? t.projects.waitSlicing : t.projects.waitLoading);
+    return true;
+  }, []);
+
   const newProjectTab = useCallback(() => {
     const s = stateRef.current;
-    if (allSlices(s).some((sl) => sl.status === "slicing")) {
-      toast(t.projects.waitSlicing);
-      return;
-    }
+    if (waitForWork()) return;
     const withSaved = snapshotActiveInto(tabsRef.current);
     const num = nextTabNumRef.current++;
     const freshState = blankProjectState(s, "prepare");
@@ -669,9 +676,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     savedRef.current = freshSaved;
     setSaved(freshSaved);
     markSavedNext.current = false;
-    stateRef.current = freshState;
     dispatch({ type: "restoreSession", session: freshState });
-  }, [commitTabs, snapshotActiveInto, updateProjectPath]);
+  }, [commitTabs, dispatch, snapshotActiveInto, updateProjectPath, waitForWork]);
 
   const switchProjectTab = useCallback(
     (tabId: string) => {
@@ -680,10 +686,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         if (s.view !== "prepare" && s.view !== "preview") dispatch({ type: "setView", view: "prepare" });
         return;
       }
-      if (allSlices(s).some((sl) => sl.status === "slicing")) {
-        toast(t.projects.waitSlicing);
-        return;
-      }
+      if (waitForWork()) return;
       const withSaved = snapshotActiveInto(tabsRef.current);
       const target = withSaved.find((tab) => tab.id === tabId);
       if (!target) return;
@@ -698,10 +701,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       savedRef.current = target.saved;
       setSaved(target.saved);
       markSavedNext.current = false;
-      stateRef.current = nextState;
       dispatch({ type: "restoreSession", session: nextState });
     },
-    [commitTabs, snapshotActiveInto, updateProjectPath],
+    [commitTabs, dispatch, snapshotActiveInto, updateProjectPath, waitForWork],
   );
 
   const pickImportTarget = useCallback(
@@ -784,6 +786,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         footprint: footprint(mesh.positions, orientMatrix(model.report, placement)),
         addedAt: performance.now(),
         origin: saved?.origin,
+        ...(saved?.printable === false ? { printable: false } : {}),
         ...(saved?.settings ? { settings: saved.settings } : {}),
         ...(saved?.ranges ? { ranges: saved.ranges } : {}),
         ...(saved?.layerHeights ? { layerHeights: saved.layerHeights } : {}),
@@ -796,7 +799,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], flush: app.flush });
     updateProjectPath(path);
     setRecent(rememberFiles([path]));
-  }, [updateProjectPath]);
+  }, [dispatch, updateProjectPath]);
 
   const saveProject = useCallback(
     async (as = false) => {
@@ -804,7 +807,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const plates = allPlates(s);
       const every = plates.flatMap((objects, plate) => objects.map((o) => ({ o, plate })));
       if (!s.setup || every.length === 0) return false;
-      let path = as ? null : projectPath;
+      let path = as ? null : projectPathRef.current;
       if (!path) {
         const first = every[0]?.o.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "projeto";
         path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: "Projeto Brixell (3MF)", extensions: ["3mf"] }] });
@@ -826,6 +829,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         filament: o.filament,
         placement: o.placement,
         plate,
+        ...(o.printable === false ? { printable: false } : {}),
         ...(o.origin ? { origin: o.origin } : {}),
         ...(o.settings && Object.keys(o.settings).length > 0 ? { settings: o.settings } : {}),
         ...(o.ranges && o.ranges.length > 0 ? { ranges: o.ranges } : {}),
@@ -866,7 +870,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       setRecent(rememberFiles([path]));
       return true;
     },
-    [projectPath, updateProjectPath],
+    [updateProjectPath],
   );
 
   const confirmDiscard = useCallback(async () => {
@@ -1029,7 +1033,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!now) return null;
     dispatch({ type: "setObjectExtras", id, extras: { volumes: [...(now.volumes ?? []), volume] } });
     return volume;
-  }, []);
+  }, [dispatch]);
 
   const place = useCallback((id: number, placement: Placement) => {
     const object = stateRef.current.objects.find((o) => o.id === id);
@@ -1039,7 +1043,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     // Moving keeps the footprint; turning or resizing needs a new one.
     const fp = sameOrientation ? object.footprint : footprint(mesh.positions, orientMatrix(object.report, placement));
     dispatch({ type: "place", id, placement, footprint: fp });
-  }, []);
+  }, [dispatch]);
 
   const layFace = useCallback(
     (id: number, localNormal: Vec3Like) => {
@@ -1088,7 +1092,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }
       return changed;
     },
-    [],
+    [dispatch],
   );
 
   const arrangeAll = useCallback(() => {
@@ -1101,7 +1105,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const packed = arrangeSmart(withAlt, s.setup.machine.bedSize, 5);
     const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
     dispatch({ type: "placeMany", places });
-  }, []);
+  }, [dispatch]);
 
   /** A copy keeps the part's turn, size and filament and lands in a free spot (an instance, as Orca calls it). */
   const duplicate = useCallback(async (id: number) => {
@@ -1125,16 +1129,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       type: "objectsAdded",
       objects: [
         {
+          ...object,
           ...copy,
-          filament: object.filament,
           placement: { ...object.placement, ...spot },
-          footprint: object.footprint,
           addedAt: performance.now(),
           instanceOf: object.instanceOf ?? object.id,
         },
       ],
     });
-  }, []);
+  }, [dispatch]);
 
   const fitToBed = useCallback(
     (id: number) => {
@@ -1201,8 +1204,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       else if (lod) meshCache.setLod(copy.id, lod);
       const copyFp = spot.deltaRz === 90 ? fp90 : fp0;
       copies.push({
+        ...object,
         ...copy,
-        filament: object.filament,
         placement: {
           ...object.placement,
           x: spot.x,
@@ -1216,7 +1219,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
     if (copies.length > 0) dispatch({ type: "objectsAdded", objects: copies });
     return copies.length;
-  }, []);
+  }, [dispatch]);
 
   /** "−": takes away the newest copy of the selected part, never the last one. */
   const removeInstance = useCallback(() => {
@@ -1229,19 +1232,19 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const newest = members.at(-1)!;
     dispatch({ type: "remove", id: newest.id });
     if (newest.id === object.id) dispatch({ type: "select", id: members.at(-2)!.id });
-  }, []);
+  }, [dispatch]);
 
   // A removed part stays loaded while undo can still bring it back.
-  const remove = useCallback((id: number) => dispatch({ type: "remove", id }), []);
-  const undo = useCallback(() => dispatch({ type: "undo" }), []);
-  const removeSelected = useCallback(() => dispatch({ type: "removeMany", ids: stateRef.current.selection }), []);
+  const remove = useCallback((id: number) => dispatch({ type: "remove", id }), [dispatch]);
+  const undo = useCallback(() => dispatch({ type: "undo" }), [dispatch]);
+  const removeSelected = useCallback(() => dispatch({ type: "removeMany", ids: stateRef.current.selection }), [dispatch]);
   const duplicateMany = useCallback(
     async (ids?: number[]) => {
       for (const id of ids ?? stateRef.current.selection) await duplicate(id);
     },
     [duplicate],
   );
-  const redo = useCallback(() => dispatch({ type: "redo" }), []);
+  const redo = useCallback(() => dispatch({ type: "redo" }), [dispatch]);
 
   // Frees Rust models that no open project tab (or its undo history) uses any more,
   // and keeps JS meshCache strictly scoped to the active tab (inactive tabs re-hydrate on switch).
@@ -1306,11 +1309,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (closingTabRef.current) return;
       closingTabRef.current = true;
       try {
-        const s = stateRef.current;
-        if (allSlices(s).some((sl) => sl.status === "slicing")) {
-          toast(t.projects.waitSlicing);
-          return;
-        }
+        if (waitForWork()) return;
         const withSaved = snapshotActiveInto(tabsRef.current);
         const idx = withSaved.findIndex((tab) => tab.id === tabId);
         if (idx === -1) return;
@@ -1387,7 +1386,6 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           savedRef.current = freshSaved;
           setSaved(freshSaved);
           markSavedNext.current = false;
-          stateRef.current = freshState;
           dispatch({ type: "restoreSession", session: freshState });
           return;
         }
@@ -1401,14 +1399,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           savedRef.current = nextTab.saved;
           setSaved(nextTab.saved);
           markSavedNext.current = false;
-          stateRef.current = nextTab.state;
           dispatch({ type: "restoreSession", session: nextTab.state });
         }
       } finally {
         closingTabRef.current = false;
       }
     },
-    [commitTabs, saveProject, snapshotActiveInto, switchProjectTab, updateProjectPath],
+    [commitTabs, dispatch, saveProject, snapshotActiveInto, switchProjectTab, updateProjectPath, waitForWork],
   );
 
   const newProject = useCallback(async () => {
@@ -1419,26 +1416,27 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       return;
     }
     newProjectTab();
-  }, [newProjectTab]);
+  }, [dispatch, newProjectTab]);
 
   const slice = useCallback(async () => {
     const s = stateRef.current;
     if (!s.setup || s.objects.length === 0 || allSlices(s).some((sl) => sl.status === "slicing")) return;
     const left = partsOnPlate(s.objects, s.setup.machine.bedSize, s.setup.machine.maxHeight).outside;
     if (left.length > 0) toast(t.slice.leftOut(left.length), { description: t.slice.leftOutHint });
-    dispatch({ type: "sliceStarted", at: performance.now() });
+    const at = performance.now();
+    dispatch({ type: "sliceStarted", at });
     try {
       const result = await sliceObjects(s, s.objects, colorsOf(s.slice));
-      dispatch({ type: "sliceDone", result });
-      const paths = [...new Set([...s.objects.map((o) => o.source), ...(projectPath ? [projectPath] : [])].filter(Boolean))];
+      dispatch({ type: "sliceDone", result, at });
+      const paths = [...new Set([...s.objects.map((o) => o.source), ...(projectPathRef.current ? [projectPathRef.current] : [])].filter(Boolean))];
       const totalGrams = result.summary.gramsPerFilament.reduce((sum, g) => sum + g, 0);
       if (paths.length > 0) setRecent(recordRecentSlice(paths, result.summary.printSeconds, totalGrams));
     } catch (err) {
       const error = asAppError(err);
-      if (error.code === "cancelled") dispatch({ type: "sliceCancelled" });
-      else dispatch({ type: "sliceFailed", error });
+      if (error.code === "cancelled") dispatch({ type: "sliceCancelled", at });
+      else dispatch({ type: "sliceFailed", error, at });
     }
-  }, [projectPath]);
+  }, [dispatch]);
 
   const saveAllGcode = useCallback(async () => {
     const s = stateRef.current;
@@ -1458,25 +1456,23 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const sliceAll = useCallback(async () => {
     const s = stateRef.current;
     if (!s.setup || allSlices(s).some((sl) => sl.status === "slicing")) return;
-    const todo = allPlates(s).flatMap((objects, plate) => (objects.length > 0 ? [{ objects, plate }] : []));
+    const todo = allPlates(s).flatMap((objects, plate) => (objects.length > 0 ? [plate] : []));
     if (todo.length === 0) return;
     const id = toast.loading(t.plates.slicing(1, todo.length));
     let done = 0;
-    for (const [n, { objects, plate }] of todo.entries()) {
+    for (const [n, plate] of todo.entries()) {
       toast.loading(t.plates.slicing(n + 1, todo.length), { id });
       // The open plate shows its own slicing animation; the others slice quietly.
-      const isOpen = stateRef.current.plate === plate;
-      dispatch(isOpen ? { type: "sliceStarted", at: performance.now() } : { type: "plateSliceStarted", plate, at: performance.now() });
+      const at = performance.now();
+      const cur = stateRef.current;
+      dispatch(cur.plate === plate ? { type: "sliceStarted", at } : { type: "plateSliceStarted", plate, at });
       try {
-        const cur = stateRef.current;
-        const result = await sliceObjects(cur, isOpen ? cur.objects : objects, colorsOf(isOpen ? cur.slice : (cur.plateSlices[plate] ?? { status: "idle" })));
-        dispatch(isOpen ? { type: "sliceDone", result } : { type: "plateSliced", plate, result });
+        const result = await sliceObjects(cur, allPlates(cur)[plate] ?? [], colorsOf(allSlices(cur)[plate] ?? { status: "idle" }));
+        dispatch({ type: "sliceDone", result, at });
         done += 1;
       } catch (err) {
         const error = asAppError(err);
-        dispatch(
-          isOpen ? (error.code === "cancelled" ? { type: "sliceCancelled" } : { type: "sliceFailed", error }) : { type: "plateSliceFailed", plate, error },
-        );
+        dispatch(error.code === "cancelled" ? { type: "sliceCancelled", at } : { type: "sliceFailed", error, at });
         if (error.code === "cancelled") break;
       }
     }
@@ -1488,7 +1484,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     } else {
       toast.error(t.plates.slicedSome(done, todo.length), { id });
     }
-  }, [saveAllGcode]);
+  }, [dispatch, saveAllGcode]);
 
   const cancelSlice = useCallback(() => void api.cancelSlice(), []);
 
@@ -1507,7 +1503,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const setCost = useCallback((cost: CostInputs) => {
     localStorage.setItem(COST_KEY, JSON.stringify(cost));
     dispatch({ type: "setCost", cost });
-  }, []);
+  }, [dispatch]);
 
   const choosePrinter = useCallback(async (name: string) => {
     try {
@@ -1518,7 +1514,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     } catch (err) {
       setSetupError(asAppError(err));
     }
-  }, []);
+  }, [dispatch]);
   useEffect(() => {
     choosePrinterRef.current = choosePrinter;
   }, [choosePrinter]);
@@ -1541,7 +1537,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         setSetupError(asAppError(err));
       }
     },
-    [choosePrinter],
+    [choosePrinter, dispatch],
   );
 
   const forgetRecent = useCallback((path: string) => setRecent(forgetFile(path)), []);
@@ -1554,7 +1550,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const fp = footprint(mesh.positions, orientMatrix(model.report, obj.placement));
     dispatch({ type: "modelRepaired", id, model, footprint: fp });
     return report;
-  }, []);
+  }, [dispatch]);
 
   const preparePerfect = useCallback(async (): Promise<PreparePerfectReport | null> => {
     const initial = stateRef.current;
@@ -1594,16 +1590,16 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
 
     return { ...plan.report, repaired, durationMs: Math.round(performance.now() - t0) };
-  }, [repairModel]);
+  }, [dispatch, repairModel]);
 
-  /** A part's shape changed in Rust (same id): fetch it and keep it where it was. */
+  /** A part got another shape, as a new model: fetch it and put it where the old one was. */
   const meshChanged = useCallback(async (id: number, model: ModelInfo) => {
     const obj = stateRef.current.objects.find((o) => o.id === id);
     if (!obj) return;
     const mesh = await fetchDisplayMesh(model);
     const fp = footprint(mesh.positions, orientMatrix(model.report, obj.placement));
     dispatch({ type: "modelRepaired", id, model, footprint: fp });
-  }, []);
+  }, [dispatch]);
 
   const simplifyModel = useCallback(
     async (id: number, share: number): Promise<[number, number] | null> => {
@@ -1631,7 +1627,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const path = await open({ multiple: false, filters: MODEL_FILTER });
       if (typeof path !== "string") return false;
       await withModelLoading({ label: t.plate.loadingModel, detail: fileBasename(path) }, async () => {
-        await meshChanged(id, await api.replaceModel(id, path));
+        await meshChanged(id, await api.replaceModel(path));
       });
       return true;
     },
@@ -1654,7 +1650,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     };
     const nextFp = footprint(mesh.positions, orientMatrix(obj.report, nextPlacement));
     dispatch({ type: "place", id, placement: nextPlacement, footprint: nextFp });
-  }, []);
+  }, [dispatch]);
 
   const applySuggestedProfile = useCallback((values: Record<string, SettingValue>, label?: string) => {
     const keys = Object.keys(values);
@@ -1666,7 +1662,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         onClick: () => dispatch({ type: "undo" }),
       },
     });
-  }, []);
+  }, [dispatch]);
 
   const importCatalogFiles = useCallback(
     async (items: CatalogImportItem[], options: CatalogImportOptions): Promise<boolean> => {
@@ -1712,6 +1708,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
               let model = rawModel;
               if (options.repair && (!model.report.isWatertight || model.report.isInverted)) {
                 const repaired = await api.repairModel(model.id);
+                void api.removeModel(rawModel.id);
                 model = repaired.model;
               }
               const mesh = await fetchDisplayMesh(model);
@@ -1765,7 +1762,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
               const obj = byId.get(entry.id);
               if (obj) nextNewPlates[entry.plate]!.push({ ...obj, placement: entry.placement });
             }
-            dispatch({ type: "platesImported", plates: [...basePlates, ...nextNewPlates] });
+            dispatch({ type: "platesImported", plates: [...basePlates, ...nextNewPlates], plate: basePlates.length });
             return;
           }
 
@@ -1783,7 +1780,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             });
             const existingPlates = allPlates(stateRef.current);
             const nextPlates = existingPlates.map((p, idx) => (idx === stateRef.current.plate ? placed : p));
-            dispatch({ type: "platesImported", plates: nextPlates });
+            dispatch({ type: "platesImported", plates: nextPlates, plate: stateRef.current.plate });
             return;
           }
 
@@ -1792,7 +1789,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       );
       return importedAny;
     },
-    [pickImportTarget, withModelLoading],
+    [dispatch, pickImportTarget, withModelLoading],
   );
 
   const actions = useMemo<Actions>(
@@ -1920,7 +1917,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       openErrors,
       dismissOpenErrors,
     }),
-    [state, actions, unsaved, projectPath, projectTabs, activeTabId, printers, recent, loadingModel, setupError, openErrors, dismissOpenErrors],
+    [state, dispatch, actions, unsaved, projectPath, projectTabs, activeTabId, printers, recent, loadingModel, setupError, openErrors, dismissOpenErrors],
   );
 
   return <SlicerContext value={value}>{children}</SlicerContext>;
