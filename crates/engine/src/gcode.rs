@@ -123,16 +123,24 @@ fn speed_at(cfg: &Config, path: &Path, index: usize) -> f64 {
     normal.min(slow + (normal - slow) * index as f64 / n as f64)
 }
 
+/// Wall speed by how much of the line hangs (%). As in Orca, each setting is
+/// reached where its quarter ends and the speed slides from one to the next.
+fn hanging_speed(cfg: &Config, hang: u8, base: f64) -> f64 {
+    let hang = f64::from(hang);
+    let [a, b, c, d] = cfg
+        .overhang_speeds
+        .map(|s| if s > 0.0 { s.min(base) } else { base });
+    let marks = [(10.0, base), (25.0, a), (50.0, b), (75.0, c), (87.0, d)];
+    if hang <= marks[0].0 {
+        return base;
+    }
+    marks.windows(2).find(|w| hang <= w[1].0).map_or(d, |w| {
+        w[0].1 + (w[1].1 - w[0].1) * (hang - w[0].0) / (w[1].0 - w[0].0)
+    })
+}
+
 fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
-    let wall = |base: f64| {
-        let d = usize::from(path.overhang.clamp(1, 4)) - 1;
-        let slow = cfg.overhang_speeds[d];
-        if path.overhang > 0 && slow > 0.0 {
-            slow.min(base)
-        } else {
-            base
-        }
-    };
+    let wall = |base: f64| hanging_speed(cfg, path.overhang, base);
     if path.role == Role::Skirt && cfg.skirt_speed > 0.0 {
         return cfg.skirt_speed;
     }
@@ -158,7 +166,9 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
         };
     }
     match path.role {
-        Role::OuterWall | Role::OverhangWall => wall(cfg.outer_wall_speed),
+        Role::OuterWall => wall(cfg.outer_wall_speed),
+        // Nothing under it: a bridge along the wall.
+        Role::OverhangWall => cfg.bridge_speed,
         Role::InnerWall => wall(cfg.inner_wall_speed),
         Role::SparseInfill => cfg.sparse_speed,
         Role::SolidInfill | Role::BottomSurface => cfg.solid_speed,
@@ -182,12 +192,12 @@ fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
         cfg.first_layer_accel
     } else {
         match role {
-            Role::OuterWall | Role::OverhangWall => cfg.outer_wall_accel,
+            Role::OuterWall => cfg.outer_wall_accel,
             Role::InnerWall => cfg.inner_wall_accel,
             Role::SparseInfill => cfg.sparse_accel,
             Role::SolidInfill | Role::BottomSurface => cfg.solid_accel,
             Role::TopSurface | Role::Ironing => cfg.top_accel,
-            Role::Bridge | Role::InternalBridge => cfg.bridge_accel,
+            Role::Bridge | Role::InternalBridge | Role::OverhangWall => cfg.bridge_accel,
             Role::GapFill => cfg.solid_accel,
             Role::Skirt | Role::Brim => cfg.first_layer_accel,
             Role::Support | Role::SupportInterface => cfg.default_accel,
@@ -416,7 +426,11 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         };
         let speed = cfg.limit_flow(speed_at(cfg, path, lp.index), path.width, h);
         let accel = accel_for(cfg, path.role, first);
-        let hangs = path.role == Role::Bridge || path.overhang >= cfg.overhang_fan_from;
+        let is_wall = matches!(
+            path.role,
+            Role::OuterWall | Role::InnerWall | Role::OverhangWall
+        );
+        let hangs = path.role == Role::Bridge || is_wall && path.overhang >= cfg.overhang_fan_from;
         let wanted = cfg
             .overhang_fan
             .filter(|_| hangs && lp.index >= cfg.fan_off_layers)
@@ -622,7 +636,7 @@ fn cool((base, cfgs): (&Config, &[Config]), layer: &mut LayerMoves, start: Start
         for m in &mut layer.moves {
             match m.kind {
                 Kind::ToolChange { to, .. } => tool = usize::from(to),
-                Kind::Extrude(_) => {
+                Kind::Extrude(role) if can_slow(role) => {
                     let (Some(cfg), Some(&factor)) = (cfgs.get(tool), factors.get(tool)) else {
                         continue;
                     };
@@ -651,7 +665,17 @@ fn cool((base, cfgs): (&Config, &[Config]), layer: &mut LayerMoves, start: Start
     layer.fans = cfgs.iter().map(fan).collect();
 }
 
-/// Time spent printing, and the whole layer's time, at the set speeds.
+/// Lines over air keep their speed when a quick layer is slowed: a bridge
+/// sags when it is drawn too slowly.
+fn can_slow(role: Role) -> bool {
+    !matches!(
+        role,
+        Role::Bridge | Role::InternalBridge | Role::OverhangWall
+    )
+}
+
+/// Time spent on the lines that may be slowed, and the whole layer's time, at
+/// the set speeds.
 fn nominal_seconds(moves: &[Move], x0: f64, y0: f64) -> (f64, f64) {
     let (mut x, mut y) = (x0, y0);
     let mut z: Option<f64> = None;
@@ -660,7 +684,7 @@ fn nominal_seconds(moves: &[Move], x0: f64, y0: f64) -> (f64, f64) {
         match m.kind {
             Kind::Travel | Kind::Extrude(_) | Kind::Wipe => {
                 let t = (m.x - x).hypot(m.y - y) / m.speed.max(1e-9);
-                if matches!(m.kind, Kind::Extrude(_)) {
+                if matches!(m.kind, Kind::Extrude(role) if can_slow(role)) {
                     extrude += t;
                 }
                 total += t;
@@ -962,8 +986,9 @@ pub fn write_layer(
 fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
     let w = crate::regions::Widths::for_layer(cfg, index);
     match role {
-        Role::OuterWall | Role::OverhangWall => w.outer,
-        Role::InnerWall => w.inner,
+        Role::OuterWall => w.outer,
+        // Orca prints a wall over air with the inner wall width.
+        Role::InnerWall | Role::OverhangWall => w.inner,
         Role::SparseInfill => w.sparse,
         Role::SolidInfill | Role::BottomSurface | Role::Bridge | Role::InternalBridge => w.solid,
         Role::GapFill | Role::PrimeTower => w.inner,
@@ -1043,6 +1068,28 @@ mod tests {
         };
         let t = estimate(&cfg, &[slow], 0.0, 0.0);
         assert!((t - 1.1).abs() < 0.01, "{t}");
+    }
+
+    #[test]
+    fn walls_slow_down_little_by_little_as_they_hang() {
+        let cfg = Config {
+            overhang_speeds: [0.0, 50.0, 30.0, 10.0],
+            ..config()
+        };
+        let at = |hang| hanging_speed(&cfg, hang, 200.0);
+        assert_eq!([0, 10, 25].map(at), [200.0; 3]);
+        assert_eq!([50, 75, 95].map(at), [50.0, 30.0, 10.0]);
+        assert!((at(65) - 38.0).abs() < 1e-9, "{}", at(65));
+        // A slow wall never speeds up for hanging.
+        assert_eq!(hanging_speed(&cfg, 50, 20.0), 20.0);
+    }
+
+    #[test]
+    fn bridges_keep_their_speed_on_quick_layers() {
+        for role in [Role::Bridge, Role::InternalBridge, Role::OverhangWall] {
+            assert!(!can_slow(role));
+        }
+        assert!(can_slow(Role::OuterWall) && can_slow(Role::SparseInfill));
     }
 
     #[test]

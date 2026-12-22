@@ -26,7 +26,7 @@ pub enum Role {
     SolidInfill,
     TopSurface,
     BottomSurface,
-    /// A wall that hangs over air (more than half a line width).
+    /// A wall with nothing under it.
     OverhangWall,
     /// Skin printed over air, from one support to another.
     Bridge,
@@ -78,7 +78,7 @@ pub struct Path {
     /// Line width in mm.
     pub width: f64,
     pub points: Vec<Point>,
-    /// For walls: 0 when held by the layer below, 1–5 by how much hangs ([`Support::degree`]).
+    /// For walls: share of the width (%) past the layer below ([`Support::hang`]).
     pub overhang: u8,
     /// Width of the segment ending at each point (gap fill); empty when all
     /// segments use `width`.
@@ -497,16 +497,20 @@ fn island_paths(
             // Slow and fan-cooled over air like any other wall; a ramp there
             // has nothing to press against, so the loop keeps a plain seam.
             if let Some(runs) = scarf_data.and_then(|s| split_scarf(s, below)) {
-                for (k, (degree, (points, scarf_z, scarf_flow))) in runs.into_iter().enumerate() {
+                for (k, (hang, (points, scarf_z, scarf_flow))) in runs.into_iter().enumerate() {
                     out.push(Path {
-                        role: if degree >= overhang::OVER_AIR {
+                        role: if hang == overhang::IN_AIR {
                             Role::OverhangWall
                         } else {
                             role
                         },
-                        width,
+                        width: if hang == overhang::IN_AIR {
+                            w.inner
+                        } else {
+                            width
+                        },
                         points,
-                        overhang: degree,
+                        overhang: hang,
                         widths: Vec::new(),
                         travel_inside: k > 0,
                         tool: None,
@@ -525,16 +529,20 @@ fn island_paths(
                 Some(b) => overhang::split(&points, &b.support, to_units(1.0)),
                 None => vec![(0, points)],
             };
-            for (k, (degree, points)) in runs.into_iter().enumerate() {
+            for (k, (hang, points)) in runs.into_iter().enumerate() {
                 out.push(Path {
-                    role: if degree >= overhang::OVER_AIR {
+                    role: if hang == overhang::IN_AIR {
                         Role::OverhangWall
                     } else {
                         role
                     },
-                    width,
+                    width: if hang == overhang::IN_AIR {
+                        w.inner
+                    } else {
+                        width
+                    },
                     points,
-                    overhang: degree,
+                    overhang: hang,
                     widths: Vec::new(),
                     // Runs after the first continue the same loop.
                     travel_inside: k > 0,
@@ -1083,9 +1091,9 @@ fn split_scarf(scarf: Scarf, below: Option<&Below<'_>>) -> Option<Vec<(u8, Scarf
     let runs_of = |a: usize, b: usize| {
         overhang::split(&points[a..=b], &below.support, to_units(1.0))
             .into_iter()
-            .map(|(degree, points)| {
+            .map(|(hang, points)| {
                 let n = points.len();
-                (degree, (points, vec![0.0; n], vec![1.0; n]))
+                (hang, (points, vec![0.0; n], vec![1.0; n]))
             })
     };
     let part = |a: usize, b: usize| {
@@ -1103,7 +1111,7 @@ fn split_scarf(scarf: Scarf, below: Option<&Below<'_>>) -> Option<Vec<(u8, Scarf
     };
     if ramps
         .iter()
-        .any(|&(a, b)| runs_of(a, b).any(|(degree, _)| degree >= overhang::OVER_AIR))
+        .any(|&(a, b)| runs_of(a, b).any(|(hang, _)| hang > 50))
     {
         return None;
     }

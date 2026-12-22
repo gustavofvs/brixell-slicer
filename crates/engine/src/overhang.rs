@@ -60,24 +60,27 @@ impl ShapeIndex {
         inside
     }
 
-    /// Whether some border is at most `reach` µm away from `p`.
-    fn near_border(&self, p: Point, reach: f64) -> bool {
+    /// Distance from `p` to the closest border, when that is under `reach` µm.
+    fn border_within(&self, p: Point, reach: f64) -> Option<f64> {
         let r = reach.ceil() as i32;
         let row_at = |y: i32| i64::from(y - self.min_y).div_euclid(i64::from(self.band));
         let (first, last) = (row_at(p.y - r).max(0), row_at(p.y + r));
         if last < first {
-            return false;
+            return None;
         }
         let rows = self.rows.iter().skip(first as usize);
         rows.take((last - first + 1) as usize)
             .flatten()
-            .any(|&(a, b)| {
+            .filter(|&&(a, b)| {
                 a.x.min(b.x) - r <= p.x
                     && p.x <= a.x.max(b.x) + r
                     && a.y.min(b.y) - r <= p.y
                     && p.y <= a.y.max(b.y) + r
-                    && segment_dist2(a, b, p) <= reach * reach
             })
+            .map(|&(a, b)| segment_dist2(a, b, p))
+            .min_by(f64::total_cmp)
+            .map(f64::sqrt)
+            .filter(|&d| d <= reach)
     }
 }
 
@@ -95,50 +98,81 @@ fn segment_dist2(a: Point, b: Point, p: Point) -> f64 {
     ex * ex + ey * ey
 }
 
-/// From this step on the line's centre is over air: an overhang wall.
-pub const OVER_AIR: u8 = 3;
+/// Share of the line past the layer below (%) that means nothing holds it: an
+/// overhang wall, printed like a bridge.
+pub const IN_AIR: u8 = 100;
+
+/// Hanging less than this share of the line (%) changes nothing.
+const HELD: f64 = 0.1;
 
 /// How well each point of the layer is held by the layer below.
 pub struct Support {
     below: ShapeIndex,
-    /// A quarter of a line width, µm.
-    quarter: f64,
+    /// Line width, µm.
+    width: f64,
 }
 
 impl Support {
     pub fn new(below: &Shapes, width: f64) -> Self {
         Self {
             below: ShapeIndex::new(below),
-            quarter: width / 4.0 * geom::SCALE,
+            width: width * geom::SCALE,
         }
     }
 
-    /// How much of the line hangs past the layer below, in the steps of
-    /// Orca's overhang settings: 0 under a tenth of its width, then 1 up to
-    /// a quarter, 2 up to half (the centre line reaches the edge), 3 up to
-    /// three quarters, 4 up to 95% and 5 when it is all in the air.
-    pub fn degree(&self, p: Point) -> u8 {
-        let near = |quarters: f64| self.below.near_border(p, quarters * self.quarter);
-        if self.below.contains(p) {
-            // The centre is held; the outer half may hang.
-            if !near(1.6) {
-                0
-            } else if near(1.0) {
-                2
-            } else {
-                1
+    /// How much of the line's width (%) hangs past the layer below, in steps
+    /// of 5: 0 when held, 50 when the centre runs along the edge and
+    /// [`IN_AIR`] when nothing holds it.
+    pub fn hang(&self, p: Point) -> u8 {
+        let share = if self.below.contains(p) {
+            match self.below.border_within(p, (0.5 - HELD) * self.width) {
+                Some(d) => 0.5 - d / self.width,
+                None => return 0,
             }
-        } else if near(1.0) {
-            3
-        } else if near(1.8) {
-            4
         } else {
-            5
-        }
+            // Like Orca, a line with a mere corner on the edge counts as loose.
+            match self.below.border_within(p, 0.475 * self.width) {
+                Some(d) => 0.5 + d / self.width,
+                None => return IN_AIR,
+            }
+        };
+        ((share * 20.0).round() as u8 * 5).min(IN_AIR - 5)
     }
 }
 
-/// Splits a wall into runs by how much it overhangs. Runs shorter than `min_run` µm join the run before them.
+/// A stretch of wall while it is being put together by [`split`].
+struct Run {
+    points: Vec<Point>,
+    length: f64,
+    /// Length times hang, for the mean.
+    weighted: f64,
+    in_air: f64,
+}
+
+impl Run {
+    fn hang(&self) -> u8 {
+        if self.in_air * 2.0 > self.length {
+            return IN_AIR;
+        }
+        let held = self.length - self.in_air;
+        if held <= 0.0 {
+            return 0;
+        }
+        let mean = (self.weighted - self.in_air * f64::from(IN_AIR)) / held;
+        ((mean / 5.0).round() as u8 * 5).min(IN_AIR - 5)
+    }
+
+    fn join(&mut self, next: Self) {
+        self.points.extend_from_slice(&next.points[1..]);
+        self.length += next.length;
+        self.weighted += next.weighted;
+        self.in_air += next.in_air;
+    }
+}
+
+/// Splits a wall into runs by how much it hangs ([`Support::hang`]). Runs
+/// shorter than `min_run` µm join their neighbours and share the mean, so the
+/// speed follows the slope without flickering.
 pub fn split(points: &[Point], support: &Support, min_run: i32) -> Vec<(u8, Vec<Point>)> {
     let step = 500.0; // test every 0.5 mm
     let mut runs: Vec<(u8, Vec<Point>)> = Vec::new();
@@ -155,7 +189,7 @@ pub fn split(points: &[Point], support: &Support, min_run: i32) -> Vec<(u8, Vec<
                     a.y + (f64::from(b.y - a.y) * t).round() as i32,
                 )
             };
-            let d = support.degree(at(tm));
+            let d = support.hang(at(tm));
             match runs.last_mut() {
                 Some((cur, _)) if *cur == d => {}
                 Some((_, pts)) => {
@@ -168,20 +202,37 @@ pub fn split(points: &[Point], support: &Support, min_run: i32) -> Vec<(u8, Vec<
         }
         runs.last_mut().expect("a run exists").1.push(b);
     }
-    // Fold tiny runs into their neighbour so the speed does not flicker.
-    let mut out: Vec<(u8, Vec<Point>)> = Vec::new();
-    for (d, pts) in runs {
-        let length: f64 = pts
+    let short = |r: &Run| r.length < f64::from(min_run);
+    let mut out: Vec<Run> = Vec::new();
+    for (hang, points) in runs {
+        let length: f64 = points
             .windows(2)
             .map(|w| (geom::dist2(w[0], w[1]) as f64).sqrt())
             .sum();
+        let run = Run {
+            points,
+            length,
+            weighted: length * f64::from(hang),
+            in_air: if hang == IN_AIR { length } else { 0.0 },
+        };
         match out.last_mut() {
-            Some((_, prev)) if length < f64::from(min_run) => prev.extend_from_slice(&pts[1..]),
-            Some((pd, prev)) if *pd == d => prev.extend_from_slice(&pts[1..]),
-            _ => out.push((d, pts)),
+            Some(prev) if short(prev) => prev.join(run),
+            _ => out.push(run),
         }
     }
-    out
+    if out.len() > 1 && out.last().is_some_and(short) {
+        let tail = out.pop().expect("a run exists");
+        out.last_mut().expect("a run exists").join(tail);
+    }
+    let mut merged: Vec<(u8, Vec<Point>)> = Vec::new();
+    for run in out {
+        let hang = run.hang();
+        match merged.last_mut() {
+            Some((last, points)) if *last == hang => points.extend_from_slice(&run.points[1..]),
+            _ => merged.push((hang, run.points)),
+        }
+    }
+    merged
 }
 
 /// The bridge direction: the angle whose lines land on support at both ends
@@ -233,19 +284,32 @@ mod tests {
     }
 
     #[test]
-    fn overhang_steps_follow_the_distance_to_the_layer_below() {
+    fn hang_follows_the_distance_to_the_layer_below() {
         let support = Support::new(&vec![rect(0.0, 0.0, 10.0, 10.0)], 0.4);
-        let at = |x: f64, y: f64| support.degree(point_mm(x, y));
+        let at = |x: f64, y: f64| support.hang(point_mm(x, y));
         assert_eq!(at(9.8, 5.0), 0);
-        assert_eq!(at(9.88, 5.0), 1);
-        assert_eq!(at(9.95, 5.0), 2);
-        assert_eq!(at(10.05, 5.0), 3);
-        assert_eq!(at(10.15, 5.0), 4);
-        assert_eq!(at(10.25, 5.0), 5);
+        assert_eq!(at(9.88, 5.0), 20);
+        assert_eq!(at(9.96, 5.0), 40);
+        assert_eq!(at(10.0, 5.0), 50);
+        assert_eq!(at(10.1, 5.0), 75);
+        assert_eq!(at(10.18, 5.0), 95);
+        assert_eq!(at(10.25, 5.0), IN_AIR);
         // Past the horizontal borders, first and last row included.
-        assert_eq!(at(5.0, 10.09), 3);
-        assert_eq!(at(5.0, -0.15), 4);
-        assert_eq!(at(5.0, -3.0), 5);
+        assert_eq!(at(5.0, 10.1), 75);
+        assert_eq!(at(5.0, -0.18), 95);
+        assert_eq!(at(5.0, -3.0), IN_AIR);
+    }
+
+    #[test]
+    fn a_wall_that_leans_out_slowly_is_split_by_the_way() {
+        let support = Support::new(&vec![rect(0.0, 0.0, 10.0, 10.0)], 0.4);
+        // Drifts from held to hanging over 9 mm.
+        let wall = [point_mm(9.8, 0.5), point_mm(10.15, 9.5)];
+        let runs = split(&wall, &support, 1000);
+        let hangs: Vec<u8> = runs.iter().map(|r| r.0).collect();
+        assert!(hangs.len() >= 6, "{hangs:?}");
+        assert!(hangs.is_sorted(), "{hangs:?}");
+        assert!(runs.windows(2).all(|w| w[0].1.last() == w[1].1.first()));
     }
 
     #[test]
@@ -255,7 +319,7 @@ mod tests {
         let wall = [point_mm(1.0, 5.0), point_mm(20.0, 5.0)];
         let runs = split(&wall, &support, 300);
         assert_eq!(runs.first().unwrap().0, 0);
-        assert_eq!(runs.last().unwrap().0, 5);
+        assert_eq!(runs.last().unwrap().0, IN_AIR);
         let end_of_held = runs[0].1.last().unwrap();
         assert!((geom::to_mm(end_of_held.x) - 10.0).abs() < 0.6);
     }

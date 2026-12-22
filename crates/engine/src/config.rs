@@ -374,7 +374,7 @@ pub struct Config {
     pub internal_bridge_flow: f64,
     /// Fan (%) while printing overhangs and bridges.
     pub overhang_fan: Option<f64>,
-    /// The overhang step (see [`crate::overhang::Support::degree`]) from
+    /// The hang (see [`crate::overhang::Support::hang`]) from
     /// which walls get that fan.
     pub overhang_fan_from: u8,
     // Accelerations (mm/s²)
@@ -927,14 +927,7 @@ impl Config {
             overhang_fan: l
                 .flag("enable_overhang_bridge_fan", true)
                 .then(|| l.num("overhang_fan_speed", 100.0)),
-            overhang_fan_from: match l.num("overhang_fan_threshold", 95.0) {
-                p if p <= 0.0 => 0,
-                p if p <= 10.0 => 1,
-                p if p <= 25.0 => 2,
-                p if p <= 50.0 => 3,
-                p if p <= 75.0 => 4,
-                _ => 5,
-            },
+            overhang_fan_from: l.num("overhang_fan_threshold", 95.0).clamp(0.0, 100.0) as u8,
             outer_wall_accel: accel("outer_wall_acceleration"),
             inner_wall_accel: accel("inner_wall_acceleration"),
             sparse_accel: accel("sparse_infill_acceleration"),
