@@ -85,15 +85,23 @@ impl Widths {
 
 /// Builds the walls of one island.
 fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) -> Island {
+    // Parts where two lines side by side would be thinner than allowed get
+    // one line as wide as they are; the normal walls go around the rest.
+    let thin = match cfg.thin_walls {
+        Some(t) => thin_parts(shape, w.outer.max(2.0 * t.min_bead), t.min_feature),
+        None => Vec::new(),
+    };
+    let rest = if thin.is_empty() {
+        vec![shape.clone()]
+    } else {
+        geom::difference(std::slice::from_ref(shape), &thin)
+    };
     let h = layer.height;
     let so = Config::spacing(w.outer, h);
     let si = Config::spacing(w.inner, h);
     let mut walls: Vec<Shapes> = Vec::new();
     let tol = to_units(cfg.resolution);
-    let mut current = geom::clean(
-        geom::offset(std::slice::from_ref(shape), -to_units(w.outer / 2.0)),
-        tol,
-    );
+    let mut current = geom::clean(geom::offset(&rest, -to_units(w.outer / 2.0)), tol);
     let mut last_spacing = so;
     for k in 0..loops {
         if current.is_empty() {
@@ -144,10 +152,6 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
             gapfill::find(&walls, &spacings, &inside, &fill_area, w.inner),
             Vec::new(),
         )
-    };
-    let thin = match cfg.thin_walls {
-        Some(t) => thin_parts(shape, w.outer, t.min_feature),
-        None => Vec::new(),
     };
     Island {
         walls,

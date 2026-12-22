@@ -26,6 +26,7 @@ mod overhang;
 mod paint;
 mod regions;
 mod sequence;
+mod skeleton;
 mod skirt;
 mod slicer;
 mod support;

@@ -26,6 +26,7 @@ miniz_oxide = "0.8"
 boolmesh = "0.2.3"
 earcutr = "0.5"
 i_overlay = { version = "9.3", default-features = false }
+spade = "2.15"
 usvg = { version = "0.51", default-features = false, features = ["text", "system-fonts"] }
 tempfile = "3.27"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
@@ -61,6 +62,7 @@ brixell-mesh = { opt-level = 2 }
 i_float = { opt-level = 3 }
 i_key_sort = { opt-level = 3 }
 i_overlay = { opt-level = 3 }
+spade = { opt-level = 3 }
 i_shape = { opt-level = 3 }
 i_tree = { opt-level = 3 }
 boolmesh = { opt-level = 3 }
@@ -84,6 +86,7 @@ brixell-mesh = { opt-level = 3 }
 i_float = { opt-level = 3 }
 i_key_sort = { opt-level = 3 }
 i_overlay = { opt-level = 3 }
+spade = { opt-level = 3 }
 i_shape = { opt-level = 3 }
 i_tree = { opt-level = 3 }
 boolmesh = { opt-level = 3 }
