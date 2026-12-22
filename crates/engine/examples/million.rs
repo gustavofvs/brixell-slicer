@@ -3,7 +3,7 @@
 //! back for the preview.
 //!
 //! ```text
-//! cargo run --release -p brixell-engine --example million -- [triangles] [support] [file.stl] [out=file.gcode]
+//! cargo run --release -p brixell-engine --example million -- [triangles] [support] [model file] [key=value ...] [out=file.gcode]
 //! RAYON_NUM_THREADS=2 taskset -c 0,1 target/release/examples/million   # a weak computer
 //! ```
 //!
@@ -120,6 +120,11 @@ fn main() {
     if support {
         process.insert("enable_support".into(), "1".into());
         process.insert("support_type".into(), "tree(auto)".into());
+    }
+    for (key, value) in args.iter().filter_map(|a| a.split_once('=')) {
+        if key != "out" {
+            process.insert(key.into(), value.into());
+        }
     }
     let job = SliceJob {
         objects: vec![PlacedObject {

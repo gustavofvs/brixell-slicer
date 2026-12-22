@@ -7,10 +7,8 @@
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::Overlay;
 use i_overlay::core::overlay_rule::OverlayRule;
-use i_overlay::i_float::int::angle::Angle;
 use i_overlay::i_float::int::point::IntPoint;
-use i_overlay::mesh::int::outline::offset::IntOutlineOffset;
-use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
+use std::cell::RefCell;
 
 pub type Point = IntPoint<i32>;
 /// Closed loop of points. Outer borders run counter-clockwise, holes clockwise.
@@ -58,6 +56,11 @@ pub fn shape_area_mm2(shape: &Shape) -> f64 {
 
 /// Moves every border by `delta` µm: negative shrinks, positive grows.
 /// Sharp corners stay sharp (mitred), like printed walls.
+///
+/// Neighbouring moved edges meet in one point wherever that is exact, so a
+/// detailed outline stays a clean loop. Leaving each edge its own ends (and
+/// letting the boolean pass trim them) makes the edges of a dense outline
+/// cross each other by the hundreds, which is what used to cost the time.
 pub fn offset(shapes: &[Shape], delta: i32) -> Shapes {
     if shapes.is_empty() {
         return Vec::new();
@@ -65,10 +68,88 @@ pub fn offset(shapes: &[Shape], delta: i32) -> Shapes {
     if delta == 0 {
         return shapes.to_vec();
     }
+    let moved: Shape = shapes
+        .iter()
+        .flatten()
+        .map(|c| moved_loop(c, f64::from(delta)))
+        .filter(|c| c.len() >= 3)
+        .collect();
+    if moved.is_empty() {
+        return Vec::new();
+    }
+    // Loops that turned inside out wind the other way: only `Positive` counts.
+    solve(&[moved], &[], OverlayRule::Subject, FillRule::Positive)
+}
+
+/// The border `c` with every edge moved `delta` µm to its right, before the
+/// parts that crossed each other are cut away.
+fn moved_loop(c: &[Point], delta: f64) -> Contour {
     // Corners sharper than ~20° are clipped instead of growing a long spike.
-    let join = Angle::from_radians(0.35f64).map_or(IntLineJoin::Bevel, IntLineJoin::Miter);
-    let style = IntOutlineStyle::new(delta).line_join(join);
-    shapes.outline(&style).unwrap_or_default()
+    const SHARPEST: f64 = 0.35;
+    let mut pts: Contour = Vec::with_capacity(c.len());
+    for &p in c {
+        if pts.last() != Some(&p) {
+            pts.push(p);
+        }
+    }
+    while pts.len() > 1 && pts.first() == pts.last() {
+        pts.pop();
+    }
+    let n = pts.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    // Direction and length of the edge that leaves each point.
+    let edges: Vec<(f64, f64, f64)> = (0..n)
+        .map(|i| {
+            let (a, b) = (pts[i], pts[if i + 1 == n { 0 } else { i + 1 }]);
+            let (dx, dy) = (
+                f64::from(b.x) - f64::from(a.x),
+                f64::from(b.y) - f64::from(a.y),
+            );
+            let len = (dx * dx + dy * dy).sqrt();
+            (dx / len, dy / len, len)
+        })
+        .collect();
+    let at = |p: Point, x: f64, y: f64| {
+        Point::new(
+            (f64::from(p.x) + x).round() as i32,
+            (f64::from(p.y) + y).round() as i32,
+        )
+    };
+    let clip = (SHARPEST / 2.0).tan().recip();
+    let mut out: Contour = Vec::with_capacity(n + n / 4);
+    for (i, &p) in pts.iter().enumerate() {
+        let (ux, uy, ulen) = edges[if i == 0 { n - 1 } else { i - 1 }];
+        let (vx, vy, vlen) = edges[i];
+        let (cross, dot) = (ux * vy - uy * vx, ux * vx + uy * vy);
+        // How far along the edges, in units of `delta`, the moved ones meet.
+        let reach = if dot > -0.999_999 {
+            cross.abs() / (1.0 + dot)
+        } else {
+            f64::INFINITY
+        };
+        let opens = (cross > 0.0) == (delta > 0.0) || cross == 0.0;
+        let meet = |k: f64| at(p, (uy + vy) * k, -(ux + vx) * k);
+        if opens {
+            if reach <= clip {
+                out.push(meet(delta / (1.0 + dot)));
+            } else {
+                let e = delta.abs() * clip;
+                out.push(at(p, uy * delta + ux * e, -ux * delta + uy * e));
+                out.push(at(p, vy * delta - vx * e, -vx * delta - vy * e));
+            }
+        } else if reach * delta.abs() <= 0.5 * ulen.min(vlen) {
+            out.push(meet(delta / (1.0 + dot)));
+        } else {
+            // The moved edges end before they meet: through the corner, the
+            // boolean pass knows which side to cut away.
+            out.push(at(p, uy * delta, -ux * delta));
+            out.push(p);
+            out.push(at(p, vy * delta, -vx * delta));
+        }
+    }
+    out
 }
 
 /// Drops points closer than `tolerance` µm to the line through their
@@ -143,7 +224,19 @@ pub fn open(shapes: &[Shape], width: i32) -> Shapes {
 }
 
 fn overlay(a: &[Shape], b: &[Shape], rule: OverlayRule) -> Shapes {
-    Overlay::from_subj_and_clip(&a.to_vec(), &b.to_vec()).overlay(rule, FillRule::NonZero)
+    solve(a, b, rule, FillRule::NonZero)
+}
+
+/// Runs a boolean operation on this thread's solver, which keeps its working
+/// memory: a slice makes tens of thousands of these calls.
+fn solve(a: &[Shape], b: &[Shape], rule: OverlayRule, fill: FillRule) -> Shapes {
+    thread_local! {
+        static SOLVER: RefCell<Overlay<i32>> = RefCell::new(Overlay::new(0));
+    }
+    SOLVER.with_borrow_mut(|solver| {
+        solver.reinit_with_subj_and_clip(a, b);
+        solver.overlay(rule, fill)
+    })
 }
 
 pub fn union(a: &[Shape], b: &[Shape]) -> Shapes {
@@ -167,7 +260,7 @@ pub fn union_all(a: &[Shape]) -> Shapes {
     if a.is_empty() {
         return Vec::new();
     }
-    Overlay::from_subj(&a.to_vec()).overlay(OverlayRule::Subject, FillRule::NonZero)
+    solve(a, &[], OverlayRule::Subject, FillRule::NonZero)
 }
 
 /// Returns true when two precomputed axis-aligned bounding boxes cannot overlap.
@@ -237,7 +330,7 @@ pub fn shapes_from_loops(loops: Vec<Contour>) -> Shapes {
         return Vec::new();
     }
     let shape: Shape = loops;
-    Overlay::from_subj(&shape).overlay(OverlayRule::Subject, FillRule::NonZero)
+    solve(&[shape], &[], OverlayRule::Subject, FillRule::NonZero)
 }
 
 /// Removes points that bend the loop by less than `tolerance` µm. Keeps the
@@ -350,6 +443,46 @@ mod tests {
         assert!(area_mm2(&outer) > 143.0);
         // Shrinking past the middle leaves nothing.
         assert!(offset(&sq, -to_units(6.0)).is_empty());
+    }
+
+    /// The offset of the geometry library, which leaves every edge its own ends.
+    fn plain_offset(shapes: &[Shape], delta: i32) -> Shapes {
+        use i_overlay::i_float::int::angle::Angle;
+        use i_overlay::mesh::int::outline::offset::IntOutlineOffset;
+        use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
+        let join = IntLineJoin::Miter(Angle::from_radians(0.35f64).unwrap());
+        shapes
+            .outline(&IntOutlineStyle::new(delta).line_join(join))
+            .unwrap()
+    }
+
+    #[test]
+    fn offsets_of_detailed_outlines_match_the_plain_ones() {
+        // Wavy rings with a hole and jagged noise, from smooth to very dense.
+        for (points, wave, noise) in [(60, 0.0, 0.0), (900, 0.6, 0.02), (1500, 0.3, 0.05)] {
+            let ring = |radius: f64, seed: u32| -> Contour {
+                let mut random = seed;
+                (0..points)
+                    .map(|i| {
+                        random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                        let jag = f64::from((random >> 16) & 0xff) / 255.0 - 0.5;
+                        let a = f64::from(i) / f64::from(points) * std::f64::consts::TAU;
+                        let r = radius + wave * (a * 23.0).sin() + noise * jag;
+                        point_mm(r * a.cos(), r * a.sin())
+                    })
+                    .collect()
+            };
+            let mut hole = ring(4.0, 7);
+            hole.reverse();
+            let shape = vec![vec![ring(9.0, 3), hole]];
+            for delta in [-2600, -1200, -420, 40, 420] {
+                let (ours, plain) = (offset(&shape, delta), plain_offset(&shape, delta));
+                let off =
+                    area_mm2(&difference(&ours, &plain)) + area_mm2(&difference(&plain, &ours));
+                // Less than 3 µm along the ~82 mm of border.
+                assert!(off < 0.25, "{points} points by {delta}: {off:.3} mm² apart");
+            }
+        }
     }
 
     #[test]

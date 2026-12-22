@@ -372,6 +372,8 @@ fn internal_bridges(cfg: &Config, regions: &mut [LayerRegions]) {
                 if local_below.is_empty() {
                     continue;
                 }
+                // Where the border runs exactly makes no difference this far in.
+                let local_below = geom::clean(local_below, spacing / 20);
                 let inner = geom::offset(&local_below, -3 * spacing);
                 let core = geom::intersect(&island.solid, &inner);
                 if core.is_empty() {
@@ -529,9 +531,14 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
     let top_layers = cfg.top_layers as isize;
     let bottom_layers = cfg.bottom_layers as isize;
 
-    // The model over `top_layers` up and `bottom_layers` down from a layer.
-    let up = Common::new(slices, cfg.top_layers);
-    let down = Common::new(slices, cfg.bottom_layers);
+    // The model over `top_layers` up and `bottom_layers` down from a layer. The
+    // inner areas lie inside it, so layers they already look at are left out.
+    let inside = cfg.xy_contour == 0.0 && cfg.xy_hole == 0.0;
+    let seen = |reach: usize, shell: usize| if inside { reach.min(shell) } else { 0 };
+    let seen_up = seen(reach_up, cfg.top_layers);
+    let seen_down = seen(reach_down, cfg.bottom_layers);
+    let up = Common::new(slices, cfg.top_layers - seen_up);
+    let down = Common::new(slices, cfg.bottom_layers - seen_down);
 
     regions.par_iter_mut().enumerate().for_each(|(i, layer)| {
         let i = i as isize;
@@ -553,7 +560,7 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
         for part in walls_down.parts(from).into_iter().flatten() {
             narrow(part);
         }
-        for part in up.parts(i + 1).into_iter().flatten() {
+        for part in up.parts(i + 1 + seen_up as isize).into_iter().flatten() {
             narrow(part);
         }
         for part in down.parts(i - bottom_layers).into_iter().flatten() {
