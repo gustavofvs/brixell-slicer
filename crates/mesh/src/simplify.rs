@@ -341,6 +341,161 @@ pub fn simplify(mesh: &Mesh, target: usize) -> Mesh {
     out
 }
 
+/// Fast O(T) display-LOD simplifier using uniform 3D grid quadric vertex clustering.
+///
+/// Designed for multi-million-triangle meshes where heap-based QEM edge collapse
+/// would stall interactive loading. Preserves overall silhouette and sharp creases
+/// via clamped per-cell quadric optima (falling back to the vertex centroid), and
+/// drops degenerate and duplicate triangles.
+pub fn simplify_fast_lod(mesh: &Mesh, target: usize) -> Mesh {
+    let target = target.max(4);
+    let tri_count = mesh.triangles.len();
+    if tri_count <= target || mesh.vertices.is_empty() {
+        return mesh.clone();
+    }
+    let Some(bounds) = mesh.bounds() else {
+        return mesh.clone();
+    };
+    let size = bounds.size();
+    let max_dim = size.x.max(size.y).max(size.z);
+    if !max_dim.is_finite() || max_dim <= 1e-6 {
+        return mesh.clone();
+    }
+
+    // Surface clustering scales as ~target^(1/2) cells per axis; compute cell size
+    // scaled by bounding box extent and nudge slightly for dense organic meshes.
+    let area_est = f64::from(size.x * size.y + size.y * size.z + size.x * size.z) * 2.0;
+    let cell_size = if area_est > 1e-6 {
+        (area_est / (target as f64 * 0.55)).sqrt() as f32
+    } else {
+        max_dim / (target as f32).sqrt()
+    }
+    .max(max_dim / 512.0);
+
+    let inv_cell = 1.0 / cell_size;
+    let min_x = bounds.min.x;
+    let min_y = bounds.min.y;
+    let min_z = bounds.min.z;
+
+    let pack_key = |v: Vec3| -> u64 {
+        let cx = ((v.x - min_x) * inv_cell).floor().clamp(0.0, 2097151.0) as u64;
+        let cy = ((v.y - min_y) * inv_cell).floor().clamp(0.0, 2097151.0) as u64;
+        let cz = ((v.z - min_z) * inv_cell).floor().clamp(0.0, 2097151.0) as u64;
+        (cx << 42) | (cy << 21) | cz
+    };
+
+    #[derive(Default)]
+    struct Cell {
+        quad: Quadric,
+        sum: [f64; 3],
+        count: u32,
+        lo: [f64; 3],
+        hi: [f64; 3],
+        has_bounds: bool,
+    }
+
+    let mut vert_cell = vec![0u32; mesh.vertices.len()];
+    let mut cell_map: HashMap<u64, u32> = HashMap::with_capacity(target.min(mesh.vertices.len()));
+    let mut cells: Vec<Cell> = Vec::with_capacity(target.min(mesh.vertices.len()));
+
+    for (vi, &v) in mesh.vertices.iter().enumerate() {
+        let key = pack_key(v);
+        let cid = *cell_map.entry(key).or_insert_with(|| {
+            let id = cells.len() as u32;
+            cells.push(Cell::default());
+            id
+        });
+        vert_cell[vi] = cid;
+        let c = &mut cells[cid as usize];
+        let p = v64(v);
+        c.sum[0] += p[0];
+        c.sum[1] += p[1];
+        c.sum[2] += p[2];
+        c.count += 1;
+        if !c.has_bounds {
+            c.lo = p;
+            c.hi = p;
+            c.has_bounds = true;
+        } else {
+            for k in 0..3 {
+                if p[k] < c.lo[k] {
+                    c.lo[k] = p[k];
+                }
+                if p[k] > c.hi[k] {
+                    c.hi[k] = p[k];
+                }
+            }
+        }
+    }
+
+    // Accumulate area-weighted face plane quadrics into the three cells touched by each triangle.
+    for t in &mesh.triangles {
+        let c0 = vert_cell[t[0] as usize];
+        let c1 = vert_cell[t[1] as usize];
+        let c2 = vert_cell[t[2] as usize];
+        if c0 == c1 || c1 == c2 || c2 == c0 {
+            continue;
+        }
+        let p0 = v64(mesh.vertices[t[0] as usize]);
+        let p1 = v64(mesh.vertices[t[1] as usize]);
+        let p2 = v64(mesh.vertices[t[2] as usize]);
+        let n = cross(sub(p1, p0), sub(p2, p0));
+        let area = dot(n, n).sqrt() * 0.5;
+        if let Some(unit_n) = unit(n) {
+            let q = Quadric::plane(unit_n[0], unit_n[1], unit_n[2], -dot(unit_n, p0), area);
+            cells[c0 as usize].quad.add(&q);
+            cells[c1 as usize].quad.add(&q);
+            cells[c2 as usize].quad.add(&q);
+        }
+    }
+
+    // Choose representative position per cell: clamped quadric optimum, else centroid.
+    let mut out = Mesh {
+        vertices: Vec::with_capacity(cells.len()),
+        triangles: Vec::with_capacity(tri_count.min(target * 2)),
+    };
+    let margin = f64::from(cell_size) * 0.25;
+    for c in &cells {
+        let inv = 1.0 / f64::from(c.count.max(1));
+        let centroid = [c.sum[0] * inv, c.sum[1] * inv, c.sum[2] * inv];
+        let chosen = c
+            .quad
+            .optimum()
+            .filter(|p| {
+                p.iter().all(|v| v.is_finite())
+                    && (0..3).all(|k| p[k] >= c.lo[k] - margin && p[k] <= c.hi[k] + margin)
+            })
+            .unwrap_or(centroid);
+        out.vertices
+            .push(Vec3::new(chosen[0] as f32, chosen[1] as f32, chosen[2] as f32));
+    }
+
+    // Remap and deduplicate triangles across cells.
+    let mut seen: std::collections::HashSet<(u32, u32, u32)> =
+        std::collections::HashSet::with_capacity(target);
+    for t in &mesh.triangles {
+        let a = vert_cell[t[0] as usize];
+        let b = vert_cell[t[1] as usize];
+        let c = vert_cell[t[2] as usize];
+        if a == b || b == c || c == a {
+            continue;
+        }
+        // Canonical rotation preserving winding order.
+        let key = if a < b && a < c {
+            (a, b, c)
+        } else if b < c {
+            (b, c, a)
+        } else {
+            (c, a, b)
+        };
+        if seen.insert(key) {
+            out.triangles.push([a, b, c]);
+        }
+    }
+
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -382,5 +537,43 @@ mod tests {
     fn small_meshes_come_back_unchanged() {
         let cube = crate::mesh::tests::cube(10.0);
         assert_eq!(simplify(&cube, 100).triangles, cube.triangles);
+    }
+
+    #[test]
+    fn fast_lod_shrinks_dense_sphere_and_keeps_bounds() {
+        let segs = 120usize;
+        let mut mesh = Mesh::default();
+        let r = 25.0f32;
+        for i in 0..=segs {
+            let theta = std::f32::consts::PI * (i as f32 / segs as f32);
+            let (st, ct) = theta.sin_cos();
+            for j in 0..segs {
+                let phi = 2.0 * std::f32::consts::PI * (j as f32 / segs as f32);
+                let (sp, cp) = phi.sin_cos();
+                mesh.vertices.push(Vec3::new(r * st * cp, r * st * sp, r * ct));
+            }
+        }
+        for i in 0..segs {
+            for j in 0..segs {
+                let j2 = (j + 1) % segs;
+                let a = (i * segs + j) as u32;
+                let b = ((i + 1) * segs + j) as u32;
+                let c = ((i + 1) * segs + j2) as u32;
+                let d = (i * segs + j2) as u32;
+                mesh.triangles.push([a, b, c]);
+                mesh.triangles.push([a, c, d]);
+            }
+        }
+        let before = mesh.triangles.len();
+        let target = 4_000;
+        let lod = simplify_fast_lod(&mesh, target);
+        assert!(lod.triangles.len() < before / 2, "got {} from {before}", lod.triangles.len());
+        assert!(lod.triangles.len() > 200);
+        let ba = mesh.bounds().unwrap();
+        let bb = lod.bounds().unwrap();
+        assert!((ba.min.x - bb.min.x).abs() < 2.0);
+        assert!((ba.max.x - bb.max.x).abs() < 2.0);
+        assert!((ba.min.z - bb.min.z).abs() < 2.0);
+        assert!((ba.max.z - bb.max.z).abs() < 2.0);
     }
 }

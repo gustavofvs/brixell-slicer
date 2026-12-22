@@ -37,7 +37,7 @@ pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
 pub use primitives::Primitive;
 pub use repair::{RepairReport, repair_mesh};
-pub use simplify::simplify;
+pub use simplify::{simplify, simplify_fast_lod};
 pub use split::split_parts;
 pub use stl::write_binary as write_stl;
 pub use text::{TextOptions, font_families, text_mesh};

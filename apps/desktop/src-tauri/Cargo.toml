@@ -22,6 +22,7 @@ brixell-orca-bridge = { workspace = true }
 brixell-engine = { workspace = true }
 brixell-catalog = { workspace = true }
 brixell-anycubic-cloud = { workspace = true }
+rayon = { workspace = true }
 serde = { workspace = true }
 # Needed by `tauri::generate_context!` to embed plugin config.
 serde_json = { workspace = true }

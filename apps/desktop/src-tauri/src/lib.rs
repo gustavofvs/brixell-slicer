@@ -94,6 +94,7 @@ pub fn run() {
             commands::cancel_slice,
             commands::get_toolpaths,
             commands::get_gcode_lines,
+            commands::release_preview_cache,
             commands::save_project,
             commands::open_project,
             commands::export_plate,

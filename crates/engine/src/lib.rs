@@ -76,6 +76,14 @@ impl BrixellEngine {
         Self::default()
     }
 
+    /// Releases every cached stage output held by this engine instance.
+    pub fn clear_cache(&self) {
+        self.cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
     /// Slices `job` into G-code text without touching the disk.
     pub fn slice_to_string(
         &self,

@@ -298,6 +298,20 @@ impl SliceCache {
             TOOLPATHS_CAP,
         );
     }
+
+    /// Drops every cached stage output and releases heap capacity.
+    pub fn clear(&mut self) {
+        self.cut.clear();
+        self.cut.shrink_to_fit();
+        self.regions_obj.clear();
+        self.regions_obj.shrink_to_fit();
+        self.regions_plate.clear();
+        self.regions_plate.shrink_to_fit();
+        self.supports.clear();
+        self.supports.shrink_to_fit();
+        self.toolpaths.clear();
+        self.toolpaths.shrink_to_fit();
+    }
 }
 
 fn lru_insert<V>(entries: &mut Vec<(u64, V)>, key: u64, value: V, cap: usize) {
@@ -363,18 +377,61 @@ pub fn object_cut_key(obj: &PlacedObject, layers_sig: u64, tolerance: i32) -> (u
 
 #[inline]
 fn hash_mesh_normalized(h: &mut FastHash, mesh: &Mesh, ox: f32, oy: f32) {
+    use rayon::prelude::*;
+    const PAR_THRESHOLD: usize = 65_536;
+    const CHUNK: usize = 16_384;
+
     h.add_word(mesh.vertices.len() as u64);
-    for v in &mesh.vertices {
-        // Round to nearest µm so f32 placement shifts don't flip across truncation boundaries.
-        let qx = ((v.x - ox) * 1000.0).round() as i32 as u32;
-        let qy = ((v.y - oy) * 1000.0).round() as i32 as u32;
-        h.add_word((u64::from(qx) << 32) | u64::from(qy));
-        h.add_word(u64::from(v.z.to_bits()));
+    if mesh.vertices.len() >= PAR_THRESHOLD {
+        let partials: Vec<u64> = mesh
+            .vertices
+            .par_chunks(CHUNK)
+            .map(|chunk| {
+                let mut ch = FastHash::default();
+                for v in chunk {
+                    let qx = ((v.x - ox) * 1000.0).round() as i32 as u32;
+                    let qy = ((v.y - oy) * 1000.0).round() as i32 as u32;
+                    ch.add_word((u64::from(qx) << 32) | u64::from(qy));
+                    ch.add_word(u64::from(v.z.to_bits()));
+                }
+                ch.finish()
+            })
+            .collect();
+        for p in partials {
+            h.add_word(p);
+        }
+    } else {
+        for v in &mesh.vertices {
+            // Round to nearest µm so f32 placement shifts don't flip across truncation boundaries.
+            let qx = ((v.x - ox) * 1000.0).round() as i32 as u32;
+            let qy = ((v.y - oy) * 1000.0).round() as i32 as u32;
+            h.add_word((u64::from(qx) << 32) | u64::from(qy));
+            h.add_word(u64::from(v.z.to_bits()));
+        }
     }
+
     h.add_word(mesh.triangles.len() as u64);
-    for t in &mesh.triangles {
-        h.add_word((u64::from(t[0]) << 32) | u64::from(t[1]));
-        h.add_word(u64::from(t[2]));
+    if mesh.triangles.len() >= PAR_THRESHOLD {
+        let partials: Vec<u64> = mesh
+            .triangles
+            .par_chunks(CHUNK)
+            .map(|chunk| {
+                let mut ch = FastHash::default();
+                for t in chunk {
+                    ch.add_word((u64::from(t[0]) << 32) | u64::from(t[1]));
+                    ch.add_word(u64::from(t[2]));
+                }
+                ch.finish()
+            })
+            .collect();
+        for p in partials {
+            h.add_word(p);
+        }
+    } else {
+        for t in &mesh.triangles {
+            h.add_word((u64::from(t[0]) << 32) | u64::from(t[1]));
+            h.add_word(u64::from(t[2]));
+        }
     }
 }
 

@@ -12,12 +12,13 @@ use brixell_mesh::{
     Transform, analyze_printability, repair_mesh,
 };
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Half a millimetre of slack for rounding at the bed edges.
 const FIT_TOLERANCE: f32 = 0.5;
 /// Above this triangle count, Prepare viewport lazily requests a simplified display mesh.
 pub const DISPLAY_LOD_THRESHOLD: usize = 150_000;
-const DISPLAY_LOD_TARGET: usize = 75_000;
+pub const DISPLAY_LOD_TARGET: usize = 75_000;
 
 impl Workspace {
     /// Parses a model file and computes its report without holding the workspace lock.
@@ -35,7 +36,15 @@ impl Workspace {
             .into_iter()
             .map(|object| {
                 let report = object.mesh.report();
-                Model::new(object.name, path.to_owned(), object.mesh, report)
+                let display_mesh = (object.mesh.triangles.len() > DISPLAY_LOD_THRESHOLD)
+                    .then(|| brixell_mesh::simplify_fast_lod(&object.mesh, DISPLAY_LOD_TARGET));
+                Model::with_display(
+                    object.name,
+                    path.to_owned(),
+                    object.mesh,
+                    report,
+                    display_mesh,
+                )
             })
             .collect())
     }
@@ -210,22 +219,29 @@ impl Workspace {
         Ok(Self::pack_mesh_bytes(&self.model(id)?.mesh))
     }
 
-    /// Returns a lazily simplified display mesh for high-poly models while
-    /// keeping `model.mesh` completely untouched for slicing, CSG, and export.
-    /// Returns `Ok(None)` when the mesh is below `DISPLAY_LOD_THRESHOLD`.
-    pub fn display_mesh_bytes(&mut self, id: u32) -> Result<Option<Vec<u8>>, AppError> {
-        let model = self
-            .models
-            .get_mut(&id)
-            .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
+    /// Returns cached display LOD bytes if already built, or an `Arc<Mesh>` to simplify off-lock.
+    pub fn display_mesh_or_source(
+        &self,
+        id: u32,
+    ) -> Result<Result<Option<Vec<u8>>, Arc<Mesh>>, AppError> {
+        let model = self.model(id)?;
         if model.mesh.triangles.len() <= DISPLAY_LOD_THRESHOLD {
-            return Ok(None);
+            return Ok(Ok(None));
         }
-        if model.display_mesh.is_none() {
-            let (welded, _) = repair_mesh(&model.mesh);
-            model.display_mesh = Some(brixell_mesh::simplify(&welded, DISPLAY_LOD_TARGET));
+        if let Some(lod) = model.display_mesh.as_ref() {
+            return Ok(Ok(Some(Self::pack_mesh_bytes(lod))));
         }
-        Ok(model.display_mesh.as_ref().map(Self::pack_mesh_bytes))
+        Ok(Err(Arc::clone(&model.mesh)))
+    }
+
+    /// Stores a lazily built display LOD (if the model still exists and is still dense).
+    pub fn set_display_mesh(&mut self, id: u32, lod: Arc<Mesh>) {
+        if let Some(model) = self.models.get_mut(&id)
+            && model.mesh.triangles.len() > DISPLAY_LOD_THRESHOLD
+            && model.display_mesh.is_none()
+        {
+            model.display_mesh = Some(lod);
+        }
     }
 
     pub fn pack_mesh_bytes(m: &Mesh) -> Vec<u8> {
@@ -245,8 +261,8 @@ impl Workspace {
         out
     }
 
-    pub fn clone_mesh(&self, id: u32) -> Result<Mesh, AppError> {
-        Ok(self.model(id)?.mesh.clone())
+    pub fn clone_mesh(&self, id: u32) -> Result<Arc<Mesh>, AppError> {
+        Ok(Arc::clone(&self.model(id)?.mesh))
     }
 
     pub fn apply_repaired_mesh(
@@ -259,7 +275,7 @@ impl Workspace {
             .models
             .get_mut(&id)
             .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))?;
-        model.mesh = repaired;
+        model.mesh = Arc::new(repaired);
         model.report = mesh_report;
         model.display_mesh = None;
         Ok(model.info(id))
@@ -275,7 +291,7 @@ impl Workspace {
         // The simplifier works on shared vertices: weld a soup (STL) first.
         let (welded, _) = repair_mesh(&model.mesh);
         let target = (welded.triangles.len() as f64 * share.clamp(0.01, 1.0)).round() as usize;
-        model.mesh = brixell_mesh::simplify(&welded, target);
+        model.mesh = Arc::new(brixell_mesh::simplify(&welded, target));
         model.report = model.mesh.report();
         model.display_mesh = None;
         Ok(model.info(id))
@@ -325,7 +341,7 @@ impl Workspace {
         if let Some(name) = name {
             model.name = name;
         }
-        model.mesh = mesh;
+        model.mesh = Arc::new(mesh);
         model.report = model.mesh.report();
         model.display_mesh = None;
         Ok(model.info(id))

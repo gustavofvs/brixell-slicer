@@ -7,6 +7,7 @@ mod project;
 mod slicing;
 mod types;
 
+pub use meshes::DISPLAY_LOD_TARGET;
 pub use slicing::{calibration_inputs, pack_toolpaths, run_post_process, take_post_process};
 pub use types::*;
 
@@ -15,6 +16,7 @@ use brixell_mesh::{Mesh, MeshReport};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Error sent to the interface: a stable code for the translated message,
 /// plus technical detail for the log.
@@ -46,11 +48,11 @@ impl From<ProfileError> for AppError {
 pub(crate) struct Model {
     pub(crate) name: String,
     pub(crate) source: PathBuf,
-    pub(crate) mesh: Mesh,
+    pub(crate) mesh: Arc<Mesh>,
     pub(crate) report: MeshReport,
     /// Cached simplified mesh for Prepare viewport display (high-poly models only).
     /// Always invalidated whenever `mesh` changes; never used for slicing or export.
-    pub(crate) display_mesh: Option<Mesh>,
+    pub(crate) display_mesh: Option<Arc<Mesh>>,
 }
 
 impl Model {
@@ -58,9 +60,25 @@ impl Model {
         Self {
             name,
             source,
-            mesh,
+            mesh: Arc::new(mesh),
             report,
             display_mesh: None,
+        }
+    }
+
+    pub(crate) fn with_display(
+        name: String,
+        source: PathBuf,
+        mesh: Mesh,
+        report: MeshReport,
+        display_mesh: Option<Mesh>,
+    ) -> Self {
+        Self {
+            name,
+            source,
+            mesh: Arc::new(mesh),
+            report,
+            display_mesh: display_mesh.map(Arc::new),
         }
     }
 
@@ -118,6 +136,12 @@ impl Workspace {
 
     pub fn remove(&mut self, id: u32) {
         self.models.remove(&id);
+        if self.models.is_empty() {
+            self.models.shrink_to_fit();
+            self.last_gcode = None;
+            self.sliced.clear();
+            self.sliced.shrink_to_fit();
+        }
     }
 
     pub(crate) fn model(&self, id: u32) -> Result<&Model, AppError> {

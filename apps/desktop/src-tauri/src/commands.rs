@@ -22,9 +22,8 @@ type ToolpathsCache = Arc<Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>>;
 pub struct AppState {
     pub workspace: Arc<Mutex<Workspace>>,
     pub cancel: Mutex<Option<CancelToken>>,
-    /// Lines of the last G-code read for the preview panel, kept so scrolling
-    /// through moves does not read the file again.
-    pub gcode_lines: Mutex<Option<(PathBuf, Arc<Vec<String>>)>>,
+    /// Raw G-code text of the last file read for the preview panel (no per-line `Vec<String>` bloat).
+    pub gcode_lines: Mutex<Option<(PathBuf, Arc<String>)>>,
     /// Recent slices by what went in, so slicing the same plate again is instant.
     pub slice_cache: Arc<Mutex<Vec<(u64, SliceOutput)>>>,
     /// Packed binary toolpaths of the last viewed G-code, avoiding disk re-read and re-parse.
@@ -34,11 +33,11 @@ pub struct AppState {
 }
 
 /// How many slices the cache keeps.
-const SLICE_CACHE: usize = 16;
+const SLICE_CACHE: usize = 6;
 
-/// Fast binary hash of a slice job: hashes raw mesh coordinates and indices
-/// directly instead of `Debug`-formatting millions of floats into text.
+/// Fast parallel deterministic hash of a slice job (avoids `Debug`-formatting millions of floats).
 fn slice_key(job: &SliceJob, engine: &str, extra: &impl std::fmt::Debug) -> u64 {
+    use rayon::prelude::*;
     use std::fmt::Write;
     use std::hash::{Hash, Hasher};
 
@@ -52,15 +51,53 @@ fn slice_key(job: &SliceJob, engine: &str, extra: &impl std::fmt::Debug) -> u64 
 
     let hash_mesh = |h: &mut std::collections::hash_map::DefaultHasher,
                      mesh: &brixell_mesh::Mesh| {
+        const PAR_THRESHOLD: usize = 65_536;
+        const CHUNK: usize = 16_384;
         mesh.vertices.len().hash(h);
-        for v in &mesh.vertices {
-            v.x.to_bits().hash(h);
-            v.y.to_bits().hash(h);
-            v.z.to_bits().hash(h);
+        if mesh.vertices.len() >= PAR_THRESHOLD {
+            let partials: Vec<u64> = mesh
+                .vertices
+                .par_chunks(CHUNK)
+                .map(|chunk| {
+                    let mut ch = std::collections::hash_map::DefaultHasher::new();
+                    for v in chunk {
+                        v.x.to_bits().hash(&mut ch);
+                        v.y.to_bits().hash(&mut ch);
+                        v.z.to_bits().hash(&mut ch);
+                    }
+                    ch.finish()
+                })
+                .collect();
+            for p in partials {
+                p.hash(h);
+            }
+        } else {
+            for v in &mesh.vertices {
+                v.x.to_bits().hash(h);
+                v.y.to_bits().hash(h);
+                v.z.to_bits().hash(h);
+            }
         }
         mesh.triangles.len().hash(h);
-        for t in &mesh.triangles {
-            t.hash(h);
+        if mesh.triangles.len() >= PAR_THRESHOLD {
+            let partials: Vec<u64> = mesh
+                .triangles
+                .par_chunks(CHUNK)
+                .map(|chunk| {
+                    let mut ch = std::collections::hash_map::DefaultHasher::new();
+                    for t in chunk {
+                        t.hash(&mut ch);
+                    }
+                    ch.finish()
+                })
+                .collect();
+            for p in partials {
+                p.hash(h);
+            }
+        } else {
+            for t in &mesh.triangles {
+                t.hash(h);
+            }
         }
     };
 
@@ -185,24 +222,30 @@ pub struct OpenResult {
     pub errors: Vec<FileError>,
 }
 
-/// Opens several files off the UI thread; parsing happens outside the workspace lock.
+/// Opens several files in parallel off the UI thread; parsing and LOD generation happen outside the workspace lock.
 #[tauri::command]
 pub async fn open_models(
     state: State<'_, AppState>,
     paths: Vec<String>,
 ) -> Result<OpenResult, AppError> {
+    use rayon::prelude::*;
     let ws = Arc::clone(&state.workspace);
     tauri::async_runtime::spawn_blocking(move || {
+        let parsed: Vec<_> = paths
+            .into_par_iter()
+            .map(|path| {
+                let res = Workspace::read_file_models(Path::new(&path));
+                (path, res)
+            })
+            .collect();
         let mut result = OpenResult {
             models: Vec::new(),
             errors: Vec::new(),
         };
-        for path in paths {
-            match Workspace::read_file_models(Path::new(&path)) {
-                Ok(loaded) => {
-                    let infos = lock(&ws).insert_loaded_models(loaded);
-                    result.models.extend(infos);
-                }
+        let mut guard = lock(&ws);
+        for (path, res) in parsed {
+            match res {
+                Ok(loaded) => result.models.extend(guard.insert_loaded_models(loaded)),
                 Err(error) => result.errors.push(FileError { path, error }),
             }
         }
@@ -224,9 +267,21 @@ pub async fn get_mesh(state: State<'_, AppState>, id: u32) -> Result<Response, A
 #[tauri::command]
 pub async fn get_mesh_lod(state: State<'_, AppState>, id: u32) -> Result<Response, AppError> {
     let ws = Arc::clone(&state.workspace);
-    let bytes = tauri::async_runtime::spawn_blocking(move || lock(&ws).display_mesh_bytes(id))
-        .await
-        .map_err(|e| AppError::new("readFailed", e))??;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let source = match lock(&ws).display_mesh_or_source(id)? {
+            Ok(ready) => return Ok::<_, AppError>(ready),
+            Err(mesh) => mesh,
+        };
+        let lod = Arc::new(brixell_mesh::simplify_fast_lod(
+            &source,
+            crate::workspace::DISPLAY_LOD_TARGET,
+        ));
+        let packed = Workspace::pack_mesh_bytes(&lod);
+        lock(&ws).set_display_mesh(id, lod);
+        Ok(Some(packed))
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))??;
     Ok(Response::new(bytes.unwrap_or_default()))
 }
 
@@ -506,7 +561,36 @@ pub async fn open_project(
 
 #[tauri::command]
 pub fn remove_model(state: State<'_, AppState>, id: u32) {
-    lock(&state.workspace).remove(id);
+    let empty = {
+        let mut ws = lock(&state.workspace);
+        ws.remove(id);
+        ws.models.is_empty()
+    };
+    if empty {
+        clear_cached_outputs(&state);
+    }
+}
+
+fn clear_cached_outputs(state: &AppState) {
+    *lock(&state.gcode_lines) = None;
+    *lock(&state.toolpaths_cache) = None;
+    let mut cache = lock(&state.slice_cache);
+    cache.clear();
+    cache.shrink_to_fit();
+    state.brixell_engine.clear_cache();
+}
+
+/// Drops cached preview toolpaths, G-code text, and idle engine stage caches.
+#[tauri::command]
+pub fn release_preview_cache(state: State<'_, AppState>) {
+    *lock(&state.gcode_lines) = None;
+    *lock(&state.toolpaths_cache) = None;
+    if lock(&state.workspace).models.is_empty() {
+        let mut cache = lock(&state.slice_cache);
+        cache.clear();
+        cache.shrink_to_fit();
+        state.brixell_engine.clear_cache();
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -731,28 +815,28 @@ pub async fn get_gcode_lines(
         .as_ref()
         .filter(|(p, _)| *p == path)
         .map(|(_, l)| Arc::clone(l));
-    let lines = match cached {
+    let text = match cached {
         Some(l) => l,
         None => {
             let read = path.clone();
-            let lines = tauri::async_runtime::spawn_blocking(move || {
+            let text = tauri::async_runtime::spawn_blocking(move || {
                 std::fs::read_to_string(&read)
-                    .map(|t| Arc::new(t.lines().map(str::to_owned).collect::<Vec<_>>()))
+                    .map(Arc::new)
                     .map_err(|e| AppError::new("readFailed", e))
             })
             .await
             .map_err(|e| AppError::new("readFailed", e))??;
-            *lock(&state.gcode_lines) = Some((path, Arc::clone(&lines)));
-            lines
+            *lock(&state.gcode_lines) = Some((path, Arc::clone(&text)));
+            text
         }
     };
-    Ok(gcode_window(&lines, from, count))
+    Ok(gcode_window(&text, from, count))
 }
 
-fn gcode_window(lines: &[String], from: u32, count: u32) -> Vec<String> {
+fn gcode_window(text: &str, from: u32, count: u32) -> Vec<String> {
     let start = (from.max(1) - 1) as usize;
     let count = count.min(500) as usize;
-    lines.iter().skip(start).take(count).cloned().collect()
+    text.lines().skip(start).take(count).map(str::to_owned).collect()
 }
 
 #[cfg(test)]
@@ -761,10 +845,10 @@ mod tests {
 
     #[test]
     fn gcode_window_is_one_based_and_capped() {
-        let lines: Vec<String> = (1..=10).map(|n| format!("L{n}")).collect();
-        assert_eq!(gcode_window(&lines, 1, 2), vec!["L1", "L2"]);
-        assert_eq!(gcode_window(&lines, 0, 1), vec!["L1"]);
-        assert_eq!(gcode_window(&lines, 9, 5), vec!["L9", "L10"]);
-        assert!(gcode_window(&lines, 20, 5).is_empty());
+        let text: String = (1..=10).map(|n| format!("L{n}\n")).collect();
+        assert_eq!(gcode_window(&text, 1, 2), vec!["L1", "L2"]);
+        assert_eq!(gcode_window(&text, 0, 1), vec!["L1"]);
+        assert_eq!(gcode_window(&text, 9, 5), vec!["L9", "L10"]);
+        assert!(gcode_window(&text, 20, 5).is_empty());
     }
 }
