@@ -1,7 +1,7 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import type { LucideIcon } from "lucide-react";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { createRoot } from "react-dom/client";
 import { CanvasTexture, ExtrudeGeometry, Group, Shape, SRGBColorSpace, Vector3 } from "three";
 import type { SceneTheme } from "./sceneTheme";
 
@@ -65,7 +65,6 @@ function shadowTexture(): CanvasTexture | null {
 function useIconTexture(icon: LucideIcon): CanvasTexture | null {
   const [tex, setTex] = useState<CanvasTexture | null>(null);
   useEffect(() => {
-    const svg = renderToStaticMarkup(createElement(icon, { size: 128, color: "#ffffff", strokeWidth: 2 }));
     const img = new Image();
     let live = true;
     img.onload = () => {
@@ -78,9 +77,17 @@ function useIconTexture(icon: LucideIcon): CanvasTexture | null {
       t.anisotropy = 4;
       setTex(t);
     };
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    // Drawn once outside the page to get its SVG. `react-dom/server` does it in one
+    // call, but it is another 200 kB to load with the 3D view.
+    const root = createRoot(document.createElement("div"));
+    const read = (svg: SVGSVGElement | null) => {
+      if (svg) img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+    };
+    root.render(createElement(icon, { ref: read, size: 128, color: "#ffffff", strokeWidth: 2 }));
     return () => {
       live = false;
+      // Not while the page itself is being drawn.
+      queueMicrotask(() => root.unmount());
     };
   }, [icon]);
   useEffect(() => () => tex?.dispose(), [tex]);
