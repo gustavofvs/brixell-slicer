@@ -536,3 +536,31 @@
     --fade-bottom: 0px;
   }
 }
+
+/* A card leaning towards the pointer, with the light following it (lib/tilt.ts). */
+@utility tilt {
+  transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+  box-shadow: 0 20px 40px -26px rgb(0 0 0 / 0.6);
+  transition:
+    transform 220ms var(--ease-out),
+    box-shadow 300ms var(--ease-out);
+  .group:hover & {
+    box-shadow: 0 34px 56px -26px rgb(0 0 0 / 0.65);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transform: none;
+  }
+}
+
+@utility tilt-sheen {
+  background: radial-gradient(60% 45% at var(--light-x, 50%) var(--light-y, 0%), rgb(255 255 255 / 0.22), transparent 70%);
+  opacity: 0;
+  transition: opacity 220ms var(--ease-out);
+  .group:hover & {
+    opacity: 1;
+  }
+}
+
+:root[data-fx="light"] .tilt {
+  transform: none;
+}

@@ -14,7 +14,7 @@ import { useHub, type HubTab } from "../HubContext";
 import type { CatalogSummary, PartCountFilter, SortOrder } from "../types";
 import { BatchDock } from "./BatchDock";
 import { LibraryView } from "./LibraryView";
-import { CARD_TEXT_HEIGHT, ModelCard, ModelCardSkeleton } from "./ModelCard";
+import { CARD_RATIO, ModelCard, ModelCardSkeleton } from "./ModelCard";
 import { ModelDetailPane } from "./ModelDetailPane";
 import { Notice } from "./Notice";
 
@@ -298,7 +298,7 @@ export function HubScreen() {
                     const virtual = viewport.width > 0 && viewport.height > 0 && items.length > 0;
                     const cols = virtual ? Math.max(1, Math.floor((viewport.width + GAP_X) / (MIN_CARD_WIDTH + GAP_X))) : 1;
                     const cardWidth = virtual ? (viewport.width - GAP_X * (cols - 1)) / cols : 0;
-                    const rowStride = cardWidth * 0.75 + CARD_TEXT_HEIGHT + GAP_Y;
+                    const rowStride = cardWidth * CARD_RATIO + GAP_Y;
                     const totalRows = virtual ? Math.ceil(items.length / cols) : 0;
                     const startRow = virtual ? Math.max(0, Math.floor(viewport.scrollTop / rowStride) - OVERSCAN_ROWS) : 0;
                     const visibleRows = virtual ? Math.ceil(viewport.height / rowStride) + OVERSCAN_ROWS * 2 + 1 : 0;

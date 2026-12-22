@@ -1,4 +1,5 @@
 import { canRefract } from "@/lib/effects";
+import { tiltHandlers } from "@/lib/tilt";
 import { Box, Compass, FilePlus2, FolderOpen, Shapes, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type * as React from "react";
@@ -322,26 +323,29 @@ function RecentTile({ file, disabled, onOpen, onForget }: { file: RecentFile; di
   const dot = file.name.lastIndexOf(".");
   const sliced = file.lastSliceSeconds !== undefined && file.lastSliceGrams !== undefined;
   return (
-    <li className="group relative min-w-0">
+    <li {...tiltHandlers} className="group relative min-w-0 [perspective:900px]">
       <button
         type="button"
         disabled={disabled}
         onClick={onOpen}
         title={file.path}
         aria-label={`${t.home.reopen} ${file.name}`}
-        className="block w-full rounded-2xl text-left outline-offset-4 disabled:opacity-50"
+        className="block w-full rounded-[28px] text-left outline-offset-4 disabled:opacity-50"
       >
-        <span className="stage relative block aspect-[4/3] overflow-hidden rounded-3xl transition-transform duration-300 ease-[var(--ease-apple)] group-hover:scale-[1.02]">
+        <span className="stage tilt relative block aspect-[4/5] overflow-hidden rounded-[28px]">
           <RecentThumb file={file} extension={dot > 0 ? file.name.slice(dot + 1).toUpperCase() : ""} />
           <span
             aria-hidden="true"
-            className="absolute inset-0 rounded-3xl border border-border transition-colors duration-150 group-hover:border-foreground/30"
+            className="absolute inset-0 rounded-[28px] border border-border transition-colors duration-150 group-hover:border-foreground/30"
           />
-        </span>
-        <span className="mt-2.5 block truncate text-sm font-medium">{file.name}</span>
-        <span className="block truncate text-xs text-muted-foreground tabular-nums">
-          {t.home.ago(new Date(file.openedAt))}
-          {sliced && `, ${formatDuration(file.lastSliceSeconds!)}, ${formatGrams(file.lastSliceGrams!)}`}
+          <span className="absolute inset-x-0 bottom-0 block bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pt-12 pb-3.5 text-white">
+            <span className="block truncate text-[15px] font-semibold tracking-[-0.015em]">{file.name}</span>
+            <span className="block truncate text-xs text-white/75 tabular-nums">
+              {t.home.ago(new Date(file.openedAt))}
+              {sliced && `, ${formatDuration(file.lastSliceSeconds!)}, ${formatGrams(file.lastSliceGrams!)}`}
+            </span>
+          </span>
+          <span aria-hidden="true" className="tilt-sheen pointer-events-none absolute inset-0" />
         </span>
       </button>
       <Hint label={t.home.forget}>
