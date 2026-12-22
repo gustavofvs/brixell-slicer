@@ -29,7 +29,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: https://*.amazonaws.com https://*.anycubic.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://*.agora.io https://*.sd-rtn.com wss://*.edge.agora.io wss://*.agora.io wss://*.sd-rtn.com; worker-src 'self' blob:"
+      "csp": "default-src 'self'; img-src 'self' data: blob: https://*.amazonaws.com https://*.anycubic.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: ipc: http://ipc.localhost https://*.agora.io https://*.sd-rtn.com wss://*.edge.agora.io wss://*.agora.io wss://*.sd-rtn.com; worker-src 'self' blob:"
     }
   },
   "bundle": {

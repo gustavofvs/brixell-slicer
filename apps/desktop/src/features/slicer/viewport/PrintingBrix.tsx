@@ -49,7 +49,7 @@ const side = new Vector3();
 const lift = new Vector3();
 const right = new Vector3();
 
-/** A copy of the mascot with only its happy eyes showing. */
+/** A copy of the mascot with only its happy face showing. */
 function useBrix(color: string) {
   const [model, setModel] = useState<Group | null>(null);
   useEffect(() => {
@@ -58,7 +58,7 @@ function useBrix(color: string) {
       brixModel,
       ({ scene }) => {
         scene.traverse((node) => {
-          if (node.name.startsWith("Eye")) node.visible = node.name.startsWith("EyeHappy");
+          if (/^(Eye|Mouth)/.test(node.name)) node.visible = /^(Eye|Mouth)Happy/.test(node.name);
         });
         if (alive) setModel(scene);
       },

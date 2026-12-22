@@ -65,7 +65,7 @@ class BrixStage {
     pmrem.dispose();
     // The room's ceiling lamp would white out the face when he looks up, and wash
     // out the blue. The face has its own painted reflection.
-    const mirror: Record<string, number> = { BrixGlass: 0.012, BrixGloss: 0, BrixBlue: 0.3 };
+    const mirror: Record<string, number> = { BrixGlass: 0.012, BrixGloss: 0, BrixBlue: 0.3, BrixBlueBase: 0.3, BrixBrass: 0.95 };
     model.traverse((node) => {
       if (!(node instanceof Mesh) || !(node.material instanceof MeshStandardMaterial)) return;
       const intensity = mirror[node.material.name];
@@ -76,7 +76,10 @@ class BrixStage {
     });
     const key = new DirectionalLight(0xffffff, 1.5);
     key.position.set(-3, 5, 6);
-    this.scene.add(key, new HemisphereLight(0xffffff, 0x7f93bd, 0.35));
+    // Draws a cool edge around him, so the white body does not melt into a light theme.
+    const rim = new DirectionalLight(0x9dbdff, 0.55);
+    rim.position.set(4, 3, -5);
+    this.scene.add(key, rim, new HemisphereLight(0xffffff, 0x7f93bd, 0.35));
 
     this.camera.position.set(0, 2.2, 9.7);
     this.camera.lookAt(0, 0.22, 0);
@@ -123,6 +126,8 @@ class BrixStage {
         eye.rotation.z = side === "L" ? pose.worry : -pose.worry;
         eye.scale.y = Math.max(0.08, pose.lid);
       }
+      const mouth = this.parts.get(`Mouth${shape}`);
+      if (mouth) mouth.visible = shape === eyes;
     }
     this.drop.emissive.copy(this.dropColor).multiplyScalar(0.25 + pose.heat);
   }

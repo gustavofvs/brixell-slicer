@@ -268,7 +268,7 @@ def brix(at, scale, yaw, eyes="Happy", arms=(0.96, 0.96), roll=0.0, pitch=0.0):
     bpy.ops.import_scene.gltf(filepath=str(BRIX))
     parts = {o.name.split(".")[0]: o for o in set(bpy.data.objects) - before}
     for name, part in parts.items():
-        if name.startswith("Eye") and not name.startswith("Eye" + eyes):
+        if name.startswith(("Eye", "Mouth")) and not name.startswith(("Eye" + eyes, "Mouth" + eyes)):
             bpy.data.objects.remove(part)
     root = parts["Brix"]
     root.rotation_mode = "XYZ"
