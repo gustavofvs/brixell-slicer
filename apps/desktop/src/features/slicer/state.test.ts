@@ -396,6 +396,17 @@ describe("a slice still running", () => {
     expect(allSlices(s).map((sl) => sl.status)).toEqual(["idle"]);
   });
 
+  it("swapping by hand puts the slices out of date and stays when the project tab changes", () => {
+    let s = reducer(initialState(), { type: "sliceStarted", at: 0 });
+    s = reducer(s, { type: "sliceDone", result: { summary: { maxZ: 5 } } as never });
+    const tab = s;
+    s = reducer(s, { type: "setManualSwap", on: true });
+    expect(s.slice).toMatchObject({ status: "done", stale: true });
+    const back = reducer(s, { type: "restoreSession", session: tab });
+    expect(back.manualSwap).toBe(true);
+    expect(back.slice).toMatchObject({ stale: true });
+  });
+
   it("keeps the pauses when cancelled", () => {
     let s = reducer(two(), { type: "sliceDone", result });
     s = reducer(s, { type: "setPauses", pauses: [3] });

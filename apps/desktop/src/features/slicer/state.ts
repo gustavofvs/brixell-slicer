@@ -108,6 +108,8 @@ export interface SlicerState {
   slots: AceSlot[];
   /** Purge between slots (Orca's "Flushing volumes"). */
   flush: FlushSettings;
+  /** No ACE or AMS: the print stops at every filament change and the person swaps the spool. A choice of the app, not of the project. */
+  manualSwap: boolean;
   cost: CostInputs;
   slice: SliceState;
   view: View;
@@ -168,6 +170,7 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
     level: "simple",
     slots: [],
     flush: DEFAULT_FLUSH,
+    manualSwap: false,
     cost,
     slice: { status: "idle" },
     view: "home",
@@ -205,6 +208,7 @@ export type Action =
   /** Slots read from the printer's ACE. */
   | { type: "syncSlots"; slots: AceSlot[] }
   | { type: "setFlush"; flush: FlushSettings }
+  | { type: "setManualSwap"; on: boolean }
   | { type: "setCost"; cost: CostInputs }
   | { type: "sliceStarted"; at: number }
   /** `at` is the start time of the slice that ended: its result goes to that plate, whichever is open now. */
@@ -241,6 +245,11 @@ export type Action =
   | { type: "undo" }
   | { type: "redo" }
   | { type: "restoreSession"; session: SlicerState };
+
+/** Whether the plate can use more than one filament: with an ACE or AMS, or swapping by hand. */
+export function severalFilaments(s: Pick<SlicerState, "setup" | "manualSwap">): boolean {
+  return s.manualSwap || (s.setup?.machine.multiMaterial ?? false);
+}
 
 /** Pauses set on a plate's preview; they carry over when it is sliced again. */
 export function pausesOf(slice: SliceState): number[] {
@@ -403,7 +412,14 @@ export function idsInHistory(state: SlicerState): Set<number> {
 
 export function reducer(state: SlicerState, action: Action): SlicerState {
   if (action.type === "restoreSession") {
-    const session = { ...action.session, cost: state.cost, level: state.level };
+    const swapChanged = action.session.manualSwap !== state.manualSwap;
+    const session = {
+      ...action.session,
+      cost: state.cost,
+      level: state.level,
+      manualSwap: state.manualSwap,
+      ...(swapChanged ? staleAll(action.session) : {}),
+    };
     // A tab keeps the printer it was set up for; on the same printer, it gets the profiles as they are now.
     const own = session.setup !== null && session.setup.machine.name !== state.setup?.machine.name;
     if (own || !state.setup) return { ...session, setup: session.setup ?? state.setup };
@@ -469,6 +485,8 @@ function withSetup(state: SlicerState, setup: PrinterSetup): SlicerState {
 
 function apply(state: SlicerState, action: Action): SlicerState {
   switch (action.type) {
+    case "setManualSwap":
+      return action.on === state.manualSwap ? state : { ...state, manualSwap: action.on, ...staleAll(state) };
     case "setupLoaded":
       return withSetup(state, action.setup);
     case "objectsAdded":

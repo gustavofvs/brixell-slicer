@@ -20,6 +20,7 @@ import { PrinterQuickMenu } from "../../printer/PrinterQuickMenu";
 const SendToPrinterDialog = lazy(() => import("../../printer/SendToPrinterDialog").then((m) => ({ default: m.SendToPrinterDialog })));
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
+import { firstSlot } from "../swaps";
 import { useShell } from "./ShellContext";
 import { CommunityTabIcon, HomeTabIcon, HubTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
 
@@ -51,7 +52,9 @@ export function TopBar() {
 
   const exportGcode = () =>
     void actions.saveGcode().then((ok) => {
-      if (ok) toast.success(t.slice.exported);
+      if (!ok) return;
+      const stops = state.slice.status === "done" ? (state.slice.result.summary.swaps?.length ?? 0) : 0;
+      toast.success(t.slice.exported, stops > 0 ? { description: t.manualSwap.exported(stops) } : undefined);
     });
 
   const mode =
@@ -204,6 +207,7 @@ export function TopBar() {
             objectNames={state.objects.map((o) => o.name)}
             stale={state.slice.stale}
             pauses={pausesOf(state.slice)}
+            byHand={state.manualSwap ? { swaps: state.slice.result.summary.swaps?.length ?? 0, start: firstSlot(state.slice.result.summary) } : undefined}
             machine={state.setup?.machine.name}
             onOpenWorkbench={() => dispatch({ type: "setView", view: "printer" })}
           />

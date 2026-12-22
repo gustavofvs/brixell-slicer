@@ -28,6 +28,7 @@ import {
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
 import { isEmptyPaint } from "./paint";
+import type { OneByOnePlan } from "./swaps";
 import { flushRequest } from "./flush";
 import {
   activeTabModelIds,
@@ -79,6 +80,9 @@ import { Mat4, type Vec3Like } from "./math3d";
 const COST_KEY = "brixell.cost";
 const SLICER_PATH_KEY = "brixell.slicerPath";
 const PRINTER_KEY = "brixell.printer";
+const MANUAL_SWAP_KEY = "brixell.manualSwap";
+/** Setting that prints layer by layer or part by part. */
+const SEQUENCE = "print_sequence";
 /** Dense parts come as a light copy first, so they show up at once; the plate then loads the whole mesh (see PlateMesh). */
 async function fetchDisplayMesh(model: ModelInfo) {
   if (model.report.triangleCount > DENSE_TRIANGLES && api.meshLod) {
@@ -167,6 +171,13 @@ export interface Actions {
    */
   confirmDiscard: () => Promise<boolean>;
   slice: () => Promise<void>;
+  /**
+   * Prints whole parts one after the other, which takes a swap per color instead of one per layer,
+   * after moving them to `places` so the head clears them. False (and all back as it was) when the engine refuses.
+   */
+  printOneByOne: (places: OneByOnePlan["places"]) => Promise<boolean>;
+  /** The person swaps the spools (no ACE or AMS); remembered by the app. */
+  setManualSwap: (on: boolean) => void;
   /** Slices every plate with parts, one after the other. */
   sliceAll: () => Promise<void>;
   /** Saves the G-code of every sliced plate in a folder the user picks. */
@@ -317,6 +328,7 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
       })),
       cost: { ...s.cost, pricePerKg: Array.from({ length: slots }, (_, i) => s.cost.pricePerKg[i] ?? s.cost.pricePerKg[0] ?? 100) },
       colorChanges: colors.map((c) => [c.z, c.slot] as [number, number]),
+      ...(s.manualSwap ? { manualChanges: true } : {}),
       ...(plateCalibration(objects) ? { calibration: plateCalibration(objects) } : {}),
       ...(flushFor(s, slots) ? { flush: flushFor(s, slots) } : {}),
     },
@@ -326,7 +338,7 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
 
 export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
   const [state, setState] = useState(() => {
-    let start = initialState(loadCost());
+    let start: SlicerState = { ...initialState(loadCost()), manualSwap: localStorage.getItem(MANUAL_SWAP_KEY) === "1" };
     if (setup) start = reducer(start, { type: "setupLoaded", setup });
     return initialView ? { ...start, view: initialView } : start;
   });
@@ -1429,6 +1441,27 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
   }, [dispatch]);
 
+  const printOneByOne = useCallback(async (places: OneByOnePlan["places"]) => {
+    const before = stateRef.current.overrides[SEQUENCE];
+    const moved = new Set(places.map((p) => p.id));
+    const home = stateRef.current.objects.filter((o) => moved.has(o.id)).map(({ id, placement, footprint }) => ({ id, placement, footprint }));
+    dispatch({ type: "placeMany", places, values: { [SEQUENCE]: "by object" } });
+    await slice();
+    if (stateRef.current.slice.status !== "error") return true;
+    dispatch({ type: "placeMany", places: home });
+    dispatch(before === undefined ? { type: "clearOverride", id: SEQUENCE } : { type: "setOverride", id: SEQUENCE, value: before });
+    await slice();
+    return false;
+  }, [dispatch, slice]);
+
+  const setManualSwap = useCallback(
+    (on: boolean) => {
+      localStorage.setItem(MANUAL_SWAP_KEY, on ? "1" : "0");
+      dispatch({ type: "setManualSwap", on });
+    },
+    [dispatch],
+  );
+
   const saveAllGcode = useCallback(async () => {
     const s = stateRef.current;
     const ready = allSlices(s).flatMap((sl, i) => (sl.status === "done" && !sl.stale ? [{ plate: i, path: sl.result.gcodePath, pauses: pausesOf(sl) }] : []));
@@ -1807,6 +1840,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       newProject,
       confirmDiscard,
       slice,
+      printOneByOne,
+      setManualSwap,
       sliceAll,
       saveAllGcode,
       cancelSlice,
@@ -1859,6 +1894,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       newProject,
       confirmDiscard,
       slice,
+      printOneByOne,
+      setManualSwap,
       sliceAll,
       saveAllGcode,
       cancelSlice,
