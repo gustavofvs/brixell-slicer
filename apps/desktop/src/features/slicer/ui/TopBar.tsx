@@ -1,6 +1,6 @@
 import { Download, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { LanguageMenu } from "@/components/LanguageMenu";
@@ -15,7 +15,8 @@ import { isMac, modKeyLabel } from "@/lib/platform";
 import { useAccounts } from "../../accounts/AccountsContext";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
 import { PrinterQuickMenu } from "../../printer/PrinterQuickMenu";
-import { SendToPrinterDialog } from "../../printer/SendToPrinterDialog";
+
+const SendToPrinterDialog = lazy(() => import("../../printer/SendToPrinterDialog").then((m) => ({ default: m.SendToPrinterDialog })));
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
 import { useShell } from "./ShellContext";
@@ -78,7 +79,13 @@ export function TopBar() {
               const disabled = view === "preview" && !sliced;
               const active = state.view === view;
               const trigger = (
-                <TabsTrigger key={view} value={view} disabled={disabled}>
+                <TabsTrigger
+                  key={view}
+                  value={view}
+                  disabled={disabled}
+                  onPointerEnter={() => shell.prefetchView(view)}
+                  onFocus={() => shell.prefetchView(view)}
+                >
                   <motion.span
                     className="inline-flex items-center gap-1.5"
                     whileTap={disabled ? undefined : { scale: 0.96 }}
@@ -183,19 +190,21 @@ export function TopBar() {
           </Button>
         </Hint>
       </div>
-      {state.slice.status === "done" && (
-        <SendToPrinterDialog
-          open={sendOpen}
-          onOpenChange={setSendOpen}
-          gcode={state.slice.result.gcodePath}
-          gramsPerFilament={state.slice.result.summary.gramsPerFilament}
-          plateMaterials={state.slots.map((s) => s.filament)}
-          objectNames={state.objects.map((o) => o.name)}
-          stale={state.slice.stale}
-          pauses={pausesOf(state.slice)}
-          machine={state.setup?.machine.name}
-          onOpenWorkbench={() => dispatch({ type: "setView", view: "printer" })}
-        />
+      {state.slice.status === "done" && sendOpen && (
+        <Suspense fallback={null}>
+          <SendToPrinterDialog
+            open={sendOpen}
+            onOpenChange={setSendOpen}
+            gcode={state.slice.result.gcodePath}
+            gramsPerFilament={state.slice.result.summary.gramsPerFilament}
+            plateMaterials={state.slots.map((s) => s.filament)}
+            objectNames={state.objects.map((o) => o.name)}
+            stale={state.slice.stale}
+            pauses={pausesOf(state.slice)}
+            machine={state.setup?.machine.name}
+            onOpenWorkbench={() => dispatch({ type: "setView", view: "printer" })}
+          />
+        </Suspense>
       )}
     </header>
   );

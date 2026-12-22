@@ -23,7 +23,7 @@ import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
 import { slotsFromAce, useAceSync, type SyncState } from "../../../printer/aceSync";
 import { cloudApi, type PrinterDetail } from "../../../printer/cloudApi";
-import { errorText } from "../../../printer/SendToPrinterDialog";
+import { errorText } from "../../../printer/cloudErrorText";
 import { useSlicer } from "../../SlicerContext";
 import { MAX_SLOTS, type AceSlot } from "../../state";
 import { CalibrationDialog } from "../CalibrationDialog";

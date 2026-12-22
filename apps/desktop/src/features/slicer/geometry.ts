@@ -1,4 +1,4 @@
-import { Euler, Matrix4, Quaternion, Vector3 } from "three";
+import { Mat4, Quat, Vec3, type Vec3Like } from "./math3d";
 import type { MeshReport } from "./types";
 
 /** Where an object sits on the bed and how it is turned and sized. */
@@ -28,27 +28,28 @@ export interface Footprint {
 const DEG = Math.PI / 180;
 
 /** Rotation and scale around the model's own center, before moving it onto the bed. */
-export function orientMatrix(report: MeshReport, placement: Placement): Matrix4 {
+export function orientMatrix(report: MeshReport, placement: Placement): Mat4 {
   const { min, max } = report.bounds;
-  const center = new Vector3((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2);
+  const cx = (min.x + max.x) / 2;
+  const cy = (min.y + max.y) / 2;
+  const cz = (min.z + max.z) / 2;
   const [rx, ry, rz] = placement.rotation;
-  return new Matrix4()
-    .makeRotationFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, "XYZ"))
+  return Mat4.rotationEulerXYZ(rx * DEG, ry * DEG, rz * DEG)
     .multiply(
-      new Matrix4().makeScale(
+      Mat4.scale(
         placement.scale * (placement.axes?.[0] ?? 1),
         placement.scale * (placement.axes?.[1] ?? 1),
         placement.scale * (placement.axes?.[2] ?? 1),
       ),
     )
-    .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z));
+    .multiply(Mat4.translation(-cx, -cy, -cz));
 }
 
 /**
  * Exact footprint from the vertices, so a rotated object rests on its lowest
  * point instead of on its rotated bounding box.
  */
-export function footprint(positions: Float32Array, orient: Matrix4): Footprint {
+export function footprint(positions: Float32Array, orient: Mat4): Footprint {
   const e = orient.elements;
   let minX = Infinity;
   let maxX = -Infinity;
@@ -87,8 +88,8 @@ export function rotateFootprint90(fp: Footprint): Footprint {
 }
 
 /** Full model-to-bed matrix, as sent to the slicer. */
-export function placementMatrix(orient: Matrix4, placement: Placement, fp: Footprint): Matrix4 {
-  return new Matrix4().makeTranslation(placement.x, placement.y, fp.lift).multiply(orient);
+export function placementMatrix(orient: Mat4, placement: Placement, fp: Footprint): Mat4 {
+  return Mat4.translation(placement.x, placement.y, fp.lift).multiply(orient);
 }
 
 export type FitProblem = "outsideBed" | "tooTall" | null;
@@ -353,16 +354,16 @@ export function fitScale(placement: Placement, fp: Footprint, bed: [number, numb
  * New rotation that turns the clicked face (normal in the model's own
  * coordinates) to face straight down, so the part lies flat on it.
  */
-export function layOnFace(rotation: Placement["rotation"], localNormal: Vector3): Placement["rotation"] {
-  const current = new Quaternion().setFromEuler(new Euler(rotation[0] * DEG, rotation[1] * DEG, rotation[2] * DEG, "XYZ"));
-  const world = localNormal.clone().normalize().applyQuaternion(current);
-  const turn = new Quaternion().setFromUnitVectors(world, new Vector3(0, 0, -1));
-  const e = new Euler().setFromQuaternion(turn.multiply(current), "XYZ");
+export function layOnFace(rotation: Placement["rotation"], localNormal: Vec3Like): Placement["rotation"] {
+  const current = Quat.fromEulerXYZ(rotation[0] * DEG, rotation[1] * DEG, rotation[2] * DEG);
+  const world = new Vec3(localNormal.x, localNormal.y, localNormal.z).normalize().applyQuat(current);
+  const turn = Quat.betweenUnits(world, { x: 0, y: 0, z: -1 });
+  const [ex, ey, ez] = current.multiplyLeft(turn).toEulerXYZ();
   const deg = (r: number) => {
     const d = Math.round((r / DEG) * 100) / 100;
     return Object.is(d, -0) ? 0 : d;
   };
-  return [deg(e.x), deg(e.y), deg(e.z)];
+  return [deg(ex), deg(ey), deg(ez)];
 }
 
 function centerPackedGroup(spots: PackedSpot[], fp0: Footprint, fp90: Footprint, bed: [number, number]): PackedSpot[] {
@@ -535,7 +536,7 @@ export function countGreedyToolSwaps(layerMasks: Uint32Array): { multicolorLayer
 export function estimatePaintedColorBands(
   positions: Float32Array,
   indices: Uint32Array,
-  downLocal: Vector3,
+  downLocal: Vec3Like,
   scaleVec: [number, number, number] = [1, 1, 1],
   baseFilament = 1,
   paintedColors: readonly [number, number][] = [],
@@ -611,7 +612,7 @@ export function estimatePaintedColorBands(
 function evaluateOrientation(
   positions: Float32Array,
   indices: Uint32Array,
-  downLocal: Vector3,
+  downLocal: Vec3Like,
   scaleVec: [number, number, number] = [1, 1, 1],
   overhangDeg = 45,
 ): { stats: MeshPrintability; steepOverhangMm2: number } {
@@ -761,17 +762,17 @@ function scoreOrientationMetrics(
 }
 
 /** Local direction currently pointing straight down (-Z) for a given placement rotation. */
-export function downLocalOf(rotation: Placement["rotation"]): Vector3 {
+export function downLocalOf(rotation: Placement["rotation"]): Vec3 {
   const [rx, ry, rz] = rotation;
-  const q = new Quaternion().setFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, "XYZ")).invert();
-  return new Vector3(0, 0, -1).applyQuaternion(q).normalize();
+  const q = Quat.fromEulerXYZ(rx * DEG, ry * DEG, rz * DEG).invert();
+  return new Vec3(0, 0, -1).applyQuat(q).normalize();
 }
 
 /** Multi-criteria orientation score (lower is better) for a given `downLocal` direction. */
 export function evaluateOrientationScore(
   positions: Float32Array,
   indices: Uint32Array,
-  downLocal: Vector3,
+  downLocal: Vec3Like,
   overhangDeg = 45,
   ctx?: OrientationContext,
 ): number {
@@ -810,7 +811,7 @@ export function bestBaseNormal(
   indices: Uint32Array,
   overhangDeg = 45,
   ctx?: OrientationContext,
-): Vector3 | null {
+): Vec3 | null {
   const triCount = Math.floor(indices.length / 3);
   if (triCount === 0 || positions.length < 9) return null;
 
@@ -853,18 +854,18 @@ export function bestBaseNormal(
     }
   }
 
-  const candidates: Vector3[] = [
-    new Vector3(0, 0, -1),
-    new Vector3(0, 0, 1),
-    new Vector3(1, 0, 0),
-    new Vector3(-1, 0, 0),
-    new Vector3(0, 1, 0),
-    new Vector3(0, -1, 0),
+  const candidates: Vec3[] = [
+    new Vec3(0, 0, -1),
+    new Vec3(0, 0, 1),
+    new Vec3(1, 0, 0),
+    new Vec3(-1, 0, 0),
+    new Vec3(0, 1, 0),
+    new Vec3(0, -1, 0),
   ];
 
   const topClusters = [...groups.values()].sort((x, y) => y.area - x.area).slice(0, 6);
   for (const g of topClusters) {
-    const dir = new Vector3(g.nx, g.ny, g.nz).normalize();
+    const dir = new Vec3(g.nx, g.ny, g.nz).normalize();
     if (!candidates.some((cand) => cand.dot(dir) > 0.995)) {
       candidates.push(dir);
     }
@@ -1055,13 +1056,12 @@ export function arrangeSmart<T extends { id: number; placement: Placement; footp
 export function volumeMatrix(
   parent: { placement: Placement; footprint: Footprint },
   volume: { report: MeshReport; offset: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] },
-): Matrix4 {
+): Mat4 {
   const { min, max } = volume.report.bounds;
   const [rx, ry, rz] = volume.rotation;
   const [ox, oy, oz] = volume.offset;
-  return new Matrix4()
-    .makeTranslation(parent.placement.x + ox, parent.placement.y + oy, parent.footprint.lift + oz)
-    .multiply(new Matrix4().makeRotationFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, "XYZ")))
-    .multiply(new Matrix4().makeScale(...volume.scale))
-    .multiply(new Matrix4().makeTranslation(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2));
+  return Mat4.translation(parent.placement.x + ox, parent.placement.y + oy, parent.footprint.lift + oz)
+    .multiply(Mat4.rotationEulerXYZ(rx * DEG, ry * DEG, rz * DEG))
+    .multiply(Mat4.scale(...volume.scale))
+    .multiply(Mat4.translation(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2));
 }

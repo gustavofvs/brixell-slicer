@@ -52,7 +52,7 @@ import {
   type MoveDirection,
   type PrinterDetail,
 } from "./cloudApi";
-import { errorText } from "./SendToPrinterDialog";
+import { errorText } from "./cloudErrorText";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
 import type { BedCheckResult } from "./workbench/bedCheck";

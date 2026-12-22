@@ -2,14 +2,7 @@ import { useEffect, useMemo } from "react";
 import { BufferAttribute, BufferGeometry, Color } from "three";
 import type { MeshData } from "../api";
 import type { ObjectPaint } from "../paint";
-
-/** Colors of the support and seam brushes, as Orca uses them: green adds, red blocks; seams blue and orange. */
-export const PAINT_COLORS = {
-  supportEnforce: "#27ae60",
-  supportBlock: "#eb5757",
-  seamEnforce: "#2f80ed",
-  seamBlock: "#f2994a",
-} as const;
+import { PAINT_COLORS } from "./colors";
 
 interface Props {
   mesh: MeshData;

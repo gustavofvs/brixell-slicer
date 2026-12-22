@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { BufferAttribute, BufferGeometry, DoubleSide } from "three";
+import { BufferAttribute, BufferGeometry, DoubleSide, Matrix4 } from "three";
 import { volumeMatrix } from "../geometry";
 import { meshCache } from "../meshCache";
 import type { ObjectVolume, PlateObject } from "../state";
@@ -27,7 +27,7 @@ function VolumeMesh({ object, volume }: { object: PlateObject; volume: ObjectVol
     return g;
   }, [volume.id]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  const matrix = useMemo(() => volumeMatrix(object, volume), [object, volume]);
+  const matrix = useMemo(() => new Matrix4().fromArray(volumeMatrix(object, volume).elements), [object, volume]);
   const solid = volume.kind === "part";
   return (
     <mesh geometry={geometry} matrix={matrix} matrixAutoUpdate={false} raycast={() => null} renderOrder={solid ? 0 : 2}>

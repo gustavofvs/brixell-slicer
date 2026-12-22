@@ -61,6 +61,7 @@ function renderHome(openProfiles = vi.fn()) {
               openLauncher: vi.fn(),
               openSettings: vi.fn(),
               openProfiles,
+              prefetchView: vi.fn(),
               view: { kind: "iso", n: 0 },
               requestView: vi.fn(),
             }}

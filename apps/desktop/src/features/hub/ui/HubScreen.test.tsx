@@ -55,6 +55,7 @@ function renderHub(openSettings = vi.fn()) {
               openLauncher: vi.fn(),
               openSettings,
               openProfiles: vi.fn(),
+              prefetchView: vi.fn(),
               view: { kind: "iso", n: 0 },
               requestView: vi.fn(),
             }}

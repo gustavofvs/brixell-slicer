@@ -26,7 +26,7 @@ import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n/pt-BR";
 import { asAppError } from "../../slicer/api";
 import { cloudApi, type MoveAxis, type MoveDirection } from "../cloudApi";
-import { errorText } from "../SendToPrinterDialog";
+import { errorText } from "../cloudErrorText";
 import {
   captureVideoFrame,
   clearBedReference,

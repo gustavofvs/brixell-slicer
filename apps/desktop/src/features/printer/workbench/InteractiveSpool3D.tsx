@@ -1,5 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
+import {
+  ACESFilmicToneMapping,
+  AmbientLight,
+  BackSide,
+  CanvasTexture,
+  CatmullRomCurve3,
+  Color,
+  Curve,
+  CylinderGeometry,
+  DirectionalLight,
+  DoubleSide,
+  ExtrudeGeometry,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshStandardMaterial,
+  Path,
+  PerspectiveCamera,
+  RingGeometry,
+  Scene,
+  Shape,
+  SRGBColorSpace,
+  TorusGeometry,
+  TubeGeometry,
+  Vector3,
+  WebGLRenderer,
+} from "three";
 import type { SpoolStyle } from "@/lib/spoolStyle";
 
 export interface InteractiveSpool3DProps {
@@ -17,7 +43,7 @@ const BASE_YAW = -0.78;
 const BASE_PITCH = 0.14;
 
 /** Real 3D helical path representing tightly wound 1.75 mm filament wire. */
-class HelixCoilCurve extends THREE.Curve<THREE.Vector3> {
+class HelixCoilCurve extends Curve<Vector3> {
   private readonly radius: number;
   private readonly halfWidth: number;
   private readonly turns: number;
@@ -31,7 +57,7 @@ class HelixCoilCurve extends THREE.Curve<THREE.Vector3> {
     this.phase = phase;
   }
 
-  override getPoint(t: number, target = new THREE.Vector3()): THREE.Vector3 {
+  override getPoint(t: number, target = new Vector3()): Vector3 {
     const x = -this.halfWidth + t * this.halfWidth * 2;
     const angle = t * Math.PI * 2 * this.turns + this.phase;
     // Tiny natural winding variation so adjacent strands look physically wound.
@@ -46,7 +72,7 @@ class HelixCoilCurve extends THREE.Curve<THREE.Vector3> {
  * Using a real alphaMap with alphaTest punches genuine see-through ventilation
  * holes so the 3D colored filament wires peek right through as you rotate.
  */
-function createPerforatedFlangeMaps(): { map: THREE.CanvasTexture; alphaMap: THREE.CanvasTexture } {
+function createPerforatedFlangeMaps(): { map: CanvasTexture; alphaMap: CanvasTexture } {
   const size = 512;
   const c = size / 2;
 
@@ -112,22 +138,22 @@ function createPerforatedFlangeMaps(): { map: THREE.CanvasTexture; alphaMap: THR
     }
   }
 
-  const map = new THREE.CanvasTexture(colorCanvas);
-  map.colorSpace = THREE.SRGBColorSpace;
+  const map = new CanvasTexture(colorCanvas);
+  map.colorSpace = SRGBColorSpace;
   map.needsUpdate = true;
 
-  const alphaMap = new THREE.CanvasTexture(alphaCanvas);
+  const alphaMap = new CanvasTexture(alphaCanvas);
   alphaMap.needsUpdate = true;
 
   return { map, alphaMap };
 }
 
 /** Builds a classic matte dark-charcoal flange with center bore + 6 oval windows. */
-function createClassicFlangeGeometry(outerR: number, boreR: number, thickness: number): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
+function createClassicFlangeGeometry(outerR: number, boreR: number, thickness: number): ExtrudeGeometry {
+  const shape = new Shape();
   shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
 
-  const bore = new THREE.Path();
+  const bore = new Path();
   bore.absarc(0, 0, boreR, 0, Math.PI * 2, true);
   shape.holes.push(bore);
 
@@ -142,7 +168,7 @@ function createClassicFlangeGeometry(outerR: number, boreR: number, thickness: n
     const sin = Math.sin(angle);
     const rot = (x: number, y: number): [number, number] => [x * cos - y * sin, x * sin + y * cos];
 
-    const slot = new THREE.Path();
+    const slot = new Path();
     const steps = 10;
     for (let s = 0; s <= steps; s++) {
       const a = Math.PI * 0.5 + (s / steps) * Math.PI;
@@ -159,7 +185,7 @@ function createClassicFlangeGeometry(outerR: number, boreR: number, thickness: n
     shape.holes.push(slot);
   }
 
-  const geo = new THREE.ExtrudeGeometry(shape, {
+  const geo = new ExtrudeGeometry(shape, {
     depth: thickness,
     bevelEnabled: true,
     bevelThickness: 0.015,
@@ -197,7 +223,7 @@ export default function InteractiveSpool3D({
     lastX: 0,
     lastY: 0,
   });
-  const strandMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+  const strandMatsRef = useRef<MeshStandardMaterial[]>([]);
 
   useEffect(() => {
     colorRef.current = color;
@@ -219,9 +245,9 @@ export default function InteractiveSpool3D({
     const container = mountRef.current;
     if (!container) return;
 
-    let renderer: THREE.WebGLRenderer;
+    let renderer: WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({
+      renderer = new WebGLRenderer({
         alpha: true,
         antialias: true,
         powerPreference: "low-power",
@@ -234,31 +260,31 @@ export default function InteractiveSpool3D({
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(dpr);
     renderer.setSize(size, size);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.outputColorSpace = SRGBColorSpace;
+    renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.domElement.style.display = "block";
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
     container.appendChild(renderer.domElement);
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
+    const scene = new Scene();
+    const camera = new PerspectiveCamera(32, 1, 0.1, 20);
     camera.position.set(0, 0.08, 3.6);
     camera.lookAt(0, 0, 0);
 
     // Studio 3-point lighting tuned to catch specular highlights on every 3D wire strand
-    const ambient = new THREE.AmbientLight(0xffffff, 0.72);
-    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.58);
-    const key = new THREE.DirectionalLight(0xffffff, 1.55);
+    const ambient = new AmbientLight(0xffffff, 0.72);
+    const hemi = new HemisphereLight(0xf8fafc, 0x1e293b, 0.58);
+    const key = new DirectionalLight(0xffffff, 1.55);
     key.position.set(3.2, 4.4, 4.0);
-    const rim = new THREE.DirectionalLight(0xe0f2fe, 0.85);
+    const rim = new DirectionalLight(0xe0f2fe, 0.85);
     rim.position.set(-3.2, -1.8, -2.5);
-    const fillLight = new THREE.DirectionalLight(0xffffff, 0.45);
+    const fillLight = new DirectionalLight(0xffffff, 0.45);
     fillLight.position.set(-2.5, 2.2, 3.0);
     scene.add(ambient, hemi, key, rim, fillLight);
 
-    const spoolGroup = new THREE.Group();
+    const spoolGroup = new Group();
     spoolGroup.rotation.y = BASE_YAW + dragOffsetRef.current.yaw;
     spoolGroup.rotation.x = BASE_PITCH + dragOffsetRef.current.pitch;
     scene.add(spoolGroup);
@@ -274,83 +300,83 @@ export default function InteractiveSpool3D({
     // Flanges (unified upright side-front orientation for both styles)
     if (spoolStyle === "classic") {
       const flangeGeo = createClassicFlangeGeometry(outerR, boreR, flangeThick);
-      const flangeMat = new THREE.MeshStandardMaterial({
+      const flangeMat = new MeshStandardMaterial({
         color: 0x2b2d31,
         roughness: 0.5,
         metalness: 0.14,
       });
       disposables.push(flangeGeo, flangeMat);
 
-      const leftFlange = new THREE.Mesh(flangeGeo, flangeMat);
+      const leftFlange = new Mesh(flangeGeo, flangeMat);
       leftFlange.position.x = -halfWidth;
-      const rightFlange = new THREE.Mesh(flangeGeo, flangeMat);
+      const rightFlange = new Mesh(flangeGeo, flangeMat);
       rightFlange.position.x = halfWidth;
       spoolGroup.add(leftFlange, rightFlange);
     } else {
       const { map, alphaMap } = createPerforatedFlangeMaps();
-      const faceMat = new THREE.MeshStandardMaterial({
+      const faceMat = new MeshStandardMaterial({
         color: 0xedf0f4,
         map,
         alphaMap,
         alphaTest: 0.45,
         roughness: 0.56,
         metalness: 0.04,
-        side: THREE.DoubleSide,
+        side: DoubleSide,
       });
-      const rimMat = new THREE.MeshStandardMaterial({
+      const rimMat = new MeshStandardMaterial({
         color: 0xd8dce1,
         roughness: 0.55,
         metalness: 0.05,
-        side: THREE.DoubleSide,
+        side: DoubleSide,
       });
-      const faceGeo = new THREE.RingGeometry(boreR, outerR, 64);
+      const faceGeo = new RingGeometry(boreR, outerR, 64);
       faceGeo.rotateY(Math.PI / 2);
-      const outerRimGeo = new THREE.CylinderGeometry(outerR, outerR, flangeThick, 64, 1, true);
+      const outerRimGeo = new CylinderGeometry(outerR, outerR, flangeThick, 64, 1, true);
       outerRimGeo.rotateZ(Math.PI / 2);
-      const innerRimGeo = new THREE.CylinderGeometry(boreR, boreR, flangeThick, 48, 1, true);
+      const innerRimGeo = new CylinderGeometry(boreR, boreR, flangeThick, 48, 1, true);
       innerRimGeo.rotateZ(Math.PI / 2);
       disposables.push(map, alphaMap, faceMat, rimMat, faceGeo, outerRimGeo, innerRimGeo);
 
       for (const sideX of [-halfWidth, halfWidth]) {
-        const g = new THREE.Group();
+        const g = new Group();
         g.position.x = sideX;
-        const innerFace = new THREE.Mesh(faceGeo, faceMat);
+        const innerFace = new Mesh(faceGeo, faceMat);
         innerFace.position.x = -flangeThick / 2;
-        const outerFace = new THREE.Mesh(faceGeo, faceMat);
+        const outerFace = new Mesh(faceGeo, faceMat);
         outerFace.position.x = flangeThick / 2;
-        const outerRim = new THREE.Mesh(outerRimGeo, rimMat);
-        const innerRim = new THREE.Mesh(innerRimGeo, rimMat);
+        const outerRim = new Mesh(outerRimGeo, rimMat);
+        const innerRim = new Mesh(innerRimGeo, rimMat);
         g.add(innerFace, outerFace, outerRim, innerRim);
         spoolGroup.add(g);
       }
     }
 
     // Hollow central hub cylinder connecting both flanges
-    const hubGeo = new THREE.CylinderGeometry(hubR, hubR, hubLen, 40, 1, true);
+    const hubGeo = new CylinderGeometry(hubR, hubR, hubLen, 40, 1, true);
     hubGeo.rotateZ(Math.PI / 2);
-    const hubMat = new THREE.MeshStandardMaterial({
+    const hubMat = new MeshStandardMaterial({
       color: spoolStyle === "classic" ? 0x232528 : 0xd2d6dc,
       roughness: 0.55,
       metalness: 0.1,
-      side: THREE.DoubleSide,
+      side: DoubleSide,
     });
     disposables.push(hubGeo, hubMat);
-    spoolGroup.add(new THREE.Mesh(hubGeo, hubMat));
+    spoolGroup.add(new Mesh(hubGeo, hubMat));
 
     // Inner bore sleeve wall
-    const boreGeo = new THREE.CylinderGeometry(boreR, boreR, halfWidth * 2 + flangeThick, 40, 1, true);
+    const boreGeo = new CylinderGeometry(boreR, boreR, halfWidth * 2 + flangeThick, 40, 1, true);
     boreGeo.rotateZ(Math.PI / 2);
-    const boreMat = new THREE.MeshStandardMaterial({
+    const boreMat = new MeshStandardMaterial({
       color: spoolStyle === "classic" ? 0x1a1c1f : 0xc6cbd2,
       roughness: 0.65,
       metalness: 0.08,
-      side: THREE.BackSide,
+      side: BackSide,
     });
     disposables.push(boreGeo, boreMat);
-    spoolGroup.add(new THREE.Mesh(boreGeo, boreMat));
+    spoolGroup.add(new Mesh(boreGeo, boreMat));
 
     // Real literal 3D wound 1.75 mm filament strands
-    const activeMats: THREE.MeshStandardMaterial[] = [];
+    const activeMats: MeshStandardMaterial[] = [];
     if (loaded && fillRatio > 0.005) {
       const clamped = Math.max(0.02, Math.min(1, fillRatio));
       const wireR = 0.0155;
@@ -359,13 +385,13 @@ export default function InteractiveSpool3D({
       const rCoil = hubR + wireR * 1.4 + (rMax - hubR - wireR * 1.4) * Math.sqrt(clamped);
 
       const [r, g, b] = colorRef.current;
-      const outerMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(r / 255, g / 255, b / 255),
+      const outerMat = new MeshStandardMaterial({
+        color: new Color(r / 255, g / 255, b / 255),
         roughness: 0.28,
         metalness: 0.05,
       });
-      const deepMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color((r / 255) * 0.72, (g / 255) * 0.72, (b / 255) * 0.72),
+      const deepMat = new MeshStandardMaterial({
+        color: new Color((r / 255) * 0.72, (g / 255) * 0.72, (b / 255) * 0.72),
         roughness: 0.44,
         metalness: 0.04,
       });
@@ -374,48 +400,48 @@ export default function InteractiveSpool3D({
 
       // Core backing cylinder slightly inside the wire wraps so zero hollow gaps show through
       const coreR = Math.max(hubR + 0.005, rCoil - wireR * 2.4);
-      const coreGeo = new THREE.CylinderGeometry(coreR, coreR, coilHalfW * 2, 48, 1, false);
+      const coreGeo = new CylinderGeometry(coreR, coreR, coilHalfW * 2, 48, 1, false);
       coreGeo.rotateZ(Math.PI / 2);
       disposables.push(coreGeo);
-      spoolGroup.add(new THREE.Mesh(coreGeo, deepMat));
+      spoolGroup.add(new Mesh(coreGeo, deepMat));
 
       // Outer real 3D wound helical filament wire (21 tight wraps across the spool)
       const outerTurns = 21;
       const outerCurve = new HelixCoilCurve(rCoil - wireR, coilHalfW, outerTurns, 0);
-      const outerHelixGeo = new THREE.TubeGeometry(outerCurve, outerTurns * 20, wireR, 8, false);
+      const outerHelixGeo = new TubeGeometry(outerCurve, outerTurns * 20, wireR, 8, false);
       disposables.push(outerHelixGeo);
-      spoolGroup.add(new THREE.Mesh(outerHelixGeo, outerMat));
+      spoolGroup.add(new Mesh(outerHelixGeo, outerMat));
 
       // Nested second wire layer underneath for real depth between strands
       if (rCoil - hubR > wireR * 3.0) {
         const innerTurns = 20;
         const innerCurve = new HelixCoilCurve(rCoil - wireR * 2.55, coilHalfW, innerTurns, Math.PI);
-        const innerHelixGeo = new THREE.TubeGeometry(innerCurve, innerTurns * 16, wireR * 0.96, 6, false);
+        const innerHelixGeo = new TubeGeometry(innerCurve, innerTurns * 16, wireR * 0.96, 6, false);
         disposables.push(innerHelixGeo);
-        spoolGroup.add(new THREE.Mesh(innerHelixGeo, deepMat));
+        spoolGroup.add(new Mesh(innerHelixGeo, deepMat));
       }
 
       // Concentric side-layer wire rings visible through the flange holes / oval windows
       const ringStep = wireR * 2.1;
       for (let rr = hubR + wireR * 1.4; rr <= rCoil - wireR * 2.2; rr += ringStep) {
-        const ringGeo = new THREE.TorusGeometry(rr, wireR * 0.92, 6, 42);
+        const ringGeo = new TorusGeometry(rr, wireR * 0.92, 6, 42);
         ringGeo.rotateY(Math.PI / 2);
         disposables.push(ringGeo);
-        const leftRing = new THREE.Mesh(ringGeo, outerMat);
+        const leftRing = new Mesh(ringGeo, outerMat);
         leftRing.position.x = -coilHalfW + wireR * 0.4;
-        const rightRing = new THREE.Mesh(ringGeo, outerMat);
+        const rightRing = new Mesh(ringGeo, outerMat);
         rightRing.position.x = coilHalfW - wireR * 0.4;
         spoolGroup.add(leftRing, rightRing);
       }
 
       // Realistic tucked filament tail rising from the coil into a flange tie-off hole
-      const tailStart = new THREE.Vector3(coilHalfW - wireR * 1.5, rCoil - wireR * 0.6, 0.02);
-      const tailMid = new THREE.Vector3(halfWidth - flangeThick * 0.1, Math.min(outerR - 0.05, rCoil + 0.07), 0.06);
-      const tailEnd = new THREE.Vector3(halfWidth + flangeThick * 0.55, Math.min(outerR - 0.04, 0.95), 0.0);
-      const tailCurve = new THREE.CatmullRomCurve3([tailStart, tailMid, tailEnd]);
-      const tailGeo = new THREE.TubeGeometry(tailCurve, 18, wireR * 0.95, 8, false);
+      const tailStart = new Vector3(coilHalfW - wireR * 1.5, rCoil - wireR * 0.6, 0.02);
+      const tailMid = new Vector3(halfWidth - flangeThick * 0.1, Math.min(outerR - 0.05, rCoil + 0.07), 0.06);
+      const tailEnd = new Vector3(halfWidth + flangeThick * 0.55, Math.min(outerR - 0.04, 0.95), 0.0);
+      const tailCurve = new CatmullRomCurve3([tailStart, tailMid, tailEnd]);
+      const tailGeo = new TubeGeometry(tailCurve, 18, wireR * 0.95, 8, false);
       disposables.push(tailGeo);
-      spoolGroup.add(new THREE.Mesh(tailGeo, outerMat));
+      spoolGroup.add(new Mesh(tailGeo, outerMat));
     }
     strandMatsRef.current = activeMats;
 
@@ -478,6 +504,8 @@ export default function InteractiveSpool3D({
       container.removeEventListener("pointercancel", onPointerUp);
       strandMatsRef.current = [];
       for (const item of disposables) item.dispose();
+      renderer.renderLists.dispose();
+      renderer.forceContextLoss();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

@@ -22,3 +22,11 @@ export const FEATURE_COLORS: Record<Feature, string> = {
   travel: "#38489b",
   other: "#5ed194",
 };
+
+/** Colors of the support and seam brushes, as Orca uses them: green adds, red blocks; seams blue and orange. */
+export const PAINT_COLORS = {
+  supportEnforce: "#27ae60",
+  supportBlock: "#eb5757",
+  seamEnforce: "#2f80ed",
+  seamBlock: "#f2994a",
+} as const;

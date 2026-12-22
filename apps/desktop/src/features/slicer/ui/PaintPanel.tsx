@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
 import { isEmptyPaint, type ObjectPaint, type PaintMode } from "../paint";
-import { PAINT_COLORS } from "../viewport/PaintOverlay";
+import { PAINT_COLORS } from "../viewport/colors";
 import { NumberField } from "./NumberField";
 
 const MARKS = ["supportEnforce", "supportBlock", "seamEnforce", "seamBlock"] as const;

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
 import { cloudApi } from "../printer/cloudApi";
-import { errorText } from "../printer/SendToPrinterDialog";
+import { errorText } from "../printer/cloudErrorText";
 import { asAppError } from "../slicer/api";
 import { PROVIDERS, type Provider, type ProviderId } from "./providers";
 

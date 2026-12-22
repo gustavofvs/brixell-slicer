@@ -67,7 +67,14 @@ export function HomeScreen() {
           <div className="grid grid-cols-4 gap-3 max-[860px]:grid-cols-2 max-[520px]:grid-cols-1">
             {state.objects.length > 0 ? (
               <motion.div variants={rise} initial="hidden" animate="show" custom={1}>
-                <ActionCard icon={Box} title={t.home.continue} hint={t.home.continueHint(state.objects.length)} onClick={toPrepare} primary />
+                <ActionCard
+                  icon={Box}
+                  title={t.home.continue}
+                  hint={t.home.continueHint(state.objects.length)}
+                  onClick={toPrepare}
+                  onPointerEnter={() => shell.prefetchView("prepare")}
+                  primary
+                />
               </motion.div>
             ) : (
               <motion.div variants={rise} initial="hidden" animate="show" custom={1}>
@@ -95,7 +102,13 @@ export function HomeScreen() {
               </ShapeMenu>
             </motion.div>
             <motion.div variants={rise} initial="hidden" animate="show" custom={4}>
-              <ActionCard icon={Compass} title={t.home.exploreModels} hint={t.home.exploreModelsHint} onClick={toHub} />
+              <ActionCard
+                icon={Compass}
+                title={t.home.exploreModels}
+                hint={t.home.exploreModelsHint}
+                onClick={toHub}
+                onPointerEnter={() => shell.prefetchView("hub")}
+              />
             </motion.div>
           </div>
 
@@ -220,7 +233,13 @@ export function HomeScreen() {
                   </Select>
                   <p className="text-xs text-muted-foreground">{t.home.morePrinters}</p>
                 </div>
-                <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => dispatch({ type: "setView", view: "printer" })}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3 w-full"
+                  onClick={() => dispatch({ type: "setView", view: "printer" })}
+                  onPointerEnter={() => shell.prefetchView("printer")}
+                >
                   {t.home.openWorkbench}
                   <ArrowRight />
                 </Button>

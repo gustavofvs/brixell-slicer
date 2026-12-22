@@ -13,7 +13,7 @@ describe("App outside the desktop shell", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.keyboard("{Control>}k{/Control}");
-    const input = screen.getByPlaceholderText(t.launcher.placeholder);
+    const input = await screen.findByPlaceholderText(t.launcher.placeholder);
     await user.type(input, "tema escuro");
     await user.keyboard("{Enter}");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
@@ -25,7 +25,7 @@ describe("App outside the desktop shell", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("button", { name: t.nav.settings }));
-    await user.click(screen.getByRole("radio", { name: new RegExp(t.theme.light) }));
+    await user.click(await screen.findByRole("radio", { name: new RegExp(t.theme.light) }));
     expect(localStorage.getItem("brixell.theme")).toBe("light");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
 
@@ -72,7 +72,7 @@ describe("App outside the desktop shell", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("button", { name: t.nav.settings }));
-    expect(screen.getByRole("dialog", { name: t.appSettings.title })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: t.appSettings.title })).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: t.appSettings.sections.about }));
     expect(screen.getByText(t.about.unavailable)).toBeInTheDocument();
     expect(screen.getByText(t.updates.devOnly)).toBeInTheDocument();

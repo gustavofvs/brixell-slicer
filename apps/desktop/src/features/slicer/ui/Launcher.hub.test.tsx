@@ -128,6 +128,7 @@ describe("Launcher hybrid Hub search", () => {
               openLauncher: vi.fn(),
               openSettings: vi.fn(),
               openProfiles: vi.fn(),
+              prefetchView: vi.fn(),
               view: { kind: "iso", n: 0 },
               requestView: vi.fn(),
             }}

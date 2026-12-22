@@ -18,21 +18,33 @@ import { BRIXELL_EASE, panelUnveil, screenTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
-import { allSlices, type Tool } from "../state";
+import { allSlices, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { HubProvider } from "../../hub/HubContext";
-import { AppSettingsDialog } from "./AppSettingsDialog";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
 import type { ProfileTarget } from "./ProfileEditor";
 import { HomeScreen } from "./HomeScreen";
-import { Launcher } from "./Launcher";
 import { ShellContext, type SettingsSection, type Shell } from "./ShellContext";
 import { TopBar } from "./TopBar";
 import { Workspace } from "./Workspace";
 
-const HubScreen = lazy(() => import("../../hub/ui/HubScreen").then((m) => ({ default: m.HubScreen })));
-const PrinterWorkbench = lazy(() => import("../../printer/PrinterWorkbench").then((m) => ({ default: m.PrinterWorkbench })));
+const loadHubScreen = () => import("../../hub/ui/HubScreen").then((m) => ({ default: m.HubScreen }));
+const loadPrinterWorkbench = () => import("../../printer/PrinterWorkbench").then((m) => ({ default: m.PrinterWorkbench }));
+const loadViewport = () => import("../viewport/Viewport");
+const HubScreen = lazy(loadHubScreen);
+const PrinterWorkbench = lazy(loadPrinterWorkbench);
 const ProfileEditor = lazy(() => import("./ProfileEditor").then((m) => ({ default: m.ProfileEditor })));
+const AppSettingsDialog = lazy(() => import("./AppSettingsDialog").then((m) => ({ default: m.AppSettingsDialog })));
+const Launcher = lazy(() => import("./Launcher").then((m) => ({ default: m.Launcher })));
+
+const prefetchedViews = new Set<View>();
+function prefetchViewChunk(view: View): void {
+  if (prefetchedViews.has(view)) return;
+  prefetchedViews.add(view);
+  if (view === "hub") void loadHubScreen();
+  else if (view === "printer") void loadPrinterWorkbench();
+  else if (view === "prepare" || view === "preview") void loadViewport();
+}
 
 const MODEL_EXT = /\.(stl|3mf|obj|amf|svg)$/i;
 const TOOL_KEYS: Record<string, Tool> = {
@@ -61,15 +73,6 @@ export function AppShell() {
   const [screenAnimating, setScreenAnimating] = useState(false);
   if (isWorkspace && !workspaceAlive) setWorkspaceAlive(true);
   const hideWorkspace = !isWorkspace && hiddenAfterExit;
-  // Preload heavy deferred chunks after first paint so switching views feels instant without slowing startup.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void import("../viewport/Viewport");
-      void import("../../hub/ui/HubScreen");
-      void import("../../printer/PrinterWorkbench");
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, []);
   const desktop = inDesktopApp();
 
   const requestView = useCallback((kind: ViewKind) => setView((v) => ({ kind, n: v.n + 1 })), []);
@@ -78,6 +81,7 @@ export function AppShell() {
       openLauncher: () => setLauncher(true),
       openSettings: (section = "appearance") => setSettings(section),
       openProfiles: setProfiles,
+      prefetchView: prefetchViewChunk,
       view,
       requestView,
     }),
@@ -355,8 +359,16 @@ export function AppShell() {
               </AnimatePresence>
             </div>
           </div>
-          <Launcher open={launcher} onOpenChange={setLauncher} />
-          <AppSettingsDialog section={settings} onSectionChange={setSettings} />
+          {launcher && (
+            <Suspense fallback={null}>
+              <Launcher open={launcher} onOpenChange={setLauncher} />
+            </Suspense>
+          )}
+          {settings !== null && (
+            <Suspense fallback={null}>
+              <AppSettingsDialog section={settings} onSectionChange={setSettings} />
+            </Suspense>
+          )}
           {profiles && (
             <Suspense fallback={null}>
               <ProfileEditor target={profiles} onTargetChange={setProfiles} />

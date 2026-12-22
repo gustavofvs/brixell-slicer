@@ -34,7 +34,7 @@ const place = (p: Partial<Placement> = {}): Placement => ({ x: 100, y: 100, rota
 describe("placement geometry", () => {
   it("puts a volume at the part's center plus its offset", () => {
     const fp = footprint(positions, orientMatrix(report, place()));
-    const m = volumeMatrix({ placement: place(), footprint: fp }, { report, offset: [5, 0, 1], rotation: [0, 0, 0], scale: [0.5, 1, 1] });
+    const m = new Matrix4().fromArray(volumeMatrix({ placement: place(), footprint: fp }, { report, offset: [5, 0, 1], rotation: [0, 0, 0], scale: [0.5, 1, 1] }).elements);
     const center = new Vector3(10, 5, 2).applyMatrix4(m);
     expect([center.x, center.y, center.z]).toEqual([105, 100, 3]);
     const corner = new Vector3(20, 10, 4).applyMatrix4(m);

@@ -72,7 +72,7 @@ import type {
   RepairReport,
   SettingValue,
 } from "./types";
-import { Matrix4, type Vector3 } from "three";
+import { Mat4, type Vec3Like } from "./math3d";
 
 const COST_KEY = "brixell.cost";
 const SLICER_PATH_KEY = "brixell.slicerPath";
@@ -119,7 +119,7 @@ export interface Actions {
   /** Attaches a shape (or the first part of a file) to a part, at its center. */
   addVolume: (id: number, kind: VolumeKind, shape: PrimitiveKind | "file") => Promise<ObjectVolume | null>;
   place: (id: number, placement: Placement) => void;
-  layOnFace: (id: number, localNormal: Vector3) => void;
+  layOnFace: (id: number, localNormal: Vec3Like) => void;
   arrangeAll: () => void;
   duplicate: (id: number) => Promise<void>;
   remove: (id: number) => void;
@@ -823,8 +823,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
               volumes: o.volumes.map((v) => {
                 volumeItems.push({
                   id: v.id,
-                  matrix: new Matrix4()
-                    .makeTranslation(plate * step, 0, 0)
+                  matrix: Mat4.translation(plate * step, 0, 0)
                     .multiply(volumeMatrix(o, v))
                     .toArray(),
                 });
@@ -842,8 +841,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }));
       const objects = every.map(({ o, plate }) => ({
         id: o.id,
-        matrix: new Matrix4()
-          .makeTranslation(plate * step, 0, 0)
+        matrix: Mat4.translation(plate * step, 0, 0)
           .multiply(placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint))
           .toArray(),
       }));
@@ -1030,7 +1028,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   }, []);
 
   const layFace = useCallback(
-    (id: number, localNormal: Vector3) => {
+    (id: number, localNormal: Vec3Like) => {
       const object = stateRef.current.objects.find((o) => o.id === id);
       if (!object) return;
       place(id, {
