@@ -4,7 +4,7 @@ use super::profiles::allow_printer;
 use super::{AppError, CatalogEstimate, Model, ModelInfo, Workspace};
 use brixell_core::cost::{self, CostInputs};
 use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SlicerEngine};
-use brixell_core::profiles::{FilamentInfo, MachineInfo, ProfileKind};
+use brixell_core::profiles::{FilamentInfo, MachineInfo, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides};
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
@@ -380,6 +380,7 @@ impl Workspace {
         let filament_info = FilamentInfo::from_profile(filament_profile);
         let mut filament_values = filament_profile.values.clone();
         allow_printer(&mut filament_values, machine_name);
+        use_nozzle_values(&mut filament_values, &machine_profile.values);
         Ok(EstimateSetup {
             machine,
             machine_values: machine_profile.values.clone(),

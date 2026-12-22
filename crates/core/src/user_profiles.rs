@@ -233,7 +233,7 @@ pub fn read_fields(p: &Profile) -> Map<String, Value> {
 
 /// The per-nozzle copies of a key (`key_HS`, `key_BRASS`…), hardened steel first:
 /// that is the Kobra 4's nozzle.
-fn nozzle_variants(values: &Map<String, Value>, key: &str) -> Vec<String> {
+pub(crate) fn nozzle_variants(values: &Map<String, Value>, key: &str) -> Vec<String> {
     let mut found: Vec<String> = values
         .keys()
         .filter(|k| {

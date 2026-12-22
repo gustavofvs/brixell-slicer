@@ -107,6 +107,23 @@ fn setup_lists_kobra_presets_and_defaults() {
 }
 
 #[test]
+fn abs_is_sliced_hot_and_with_little_fan() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.open(&write_cube(dir.path(), "cubo.stl", 20.0)).unwrap()[0].id;
+    let mut req = request(vec![PlacedRequest {
+        id,
+        matrix: translate(120.0, 120.0, 0.0),
+        filament: 1,
+        extras: Default::default(),
+    }]);
+    req.filaments = vec!["Anycubic ABS @Anycubic Kobra 4 0.4 nozzle".into()];
+    let job = ws.build_job(&req, dir.path().to_owned()).unwrap();
+    assert_eq!(job.filaments[0]["nozzle_temperature"][0], "270");
+    assert_eq!(job.filaments[0]["fan_max_speed"][0], "40");
+}
+
+#[test]
 fn opens_models_and_packs_meshes() {
     let dir = tempfile::tempdir().unwrap();
     let mut ws = Workspace::new(library());

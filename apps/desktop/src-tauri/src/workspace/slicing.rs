@@ -10,7 +10,7 @@ use brixell_core::engine::{
     HeightRange, ObjectExtras, Paint, PlacedObject, PlateExtras, SliceJob, SliceOutput, Volume,
     VolumeKind,
 };
-use brixell_core::profiles::{MachineInfo, ProfileKind};
+use brixell_core::profiles::{MachineInfo, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides};
 use brixell_mesh::Transform;
 use serde_json::{Map, Value};
@@ -145,6 +145,7 @@ impl Workspace {
                     .values
                     .clone();
                 allow_printer(&mut values, &req.machine);
+                use_nozzle_values(&mut values, &machine_profile.values);
                 Ok(as_system(values))
             })
             .collect::<Result<Vec<_>, AppError>>()?;

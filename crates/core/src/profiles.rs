@@ -234,6 +234,29 @@ impl FilamentInfo {
     }
 }
 
+/// Anycubic keeps one copy of some filament keys per nozzle material
+/// (`nozzle_temperature_HS` for hardened steel, `_BRASS` for brass) and leaves
+/// the plain key at a value its own slicer never prints with: ABS says 205 °C
+/// there and 270 °C in `_HS`. Only Anycubic's slicer knows the copies, so the
+/// plain keys get the copy for `machine`'s nozzle before any engine sees them.
+pub fn use_nozzle_values(filament: &mut Map<String, Value>, machine: &Map<String, Value>) {
+    let nozzle = match machine.get("nozzle_type") {
+        Some(Value::Array(a)) => a.first().and_then(Value::as_str),
+        Some(Value::String(s)) => Some(s.as_str()),
+        _ => None,
+    };
+    let suffix = match nozzle {
+        Some("hardened_steel") => "_HS",
+        Some("brass") => "_BRASS",
+        _ => return,
+    };
+    let copies: Vec<(String, Value)> = filament
+        .iter()
+        .filter_map(|(k, v)| Some((k.strip_suffix(suffix)?.to_owned(), v.clone())))
+        .collect();
+    filament.extend(copies);
+}
+
 /// All profiles found in a folder tree.
 #[derive(Debug, Default, Clone)]
 pub struct ProfileLibrary {
@@ -423,6 +446,38 @@ pub(crate) mod tests {
                 assert!(p.get_f64(key).is_some(), "{} lacks {key}", p.name);
             }
         }
+    }
+
+    #[test]
+    fn filaments_print_with_the_values_of_the_printers_nozzle() {
+        let lib = bundled();
+        let mut machine = lib
+            .get(ProfileKind::Machine, KOBRA4)
+            .unwrap()
+            .values
+            .clone();
+        let abs = "Anycubic ABS @Anycubic Kobra 4 0.4 nozzle";
+        let abs = lib.get(ProfileKind::Filament, abs).unwrap();
+        assert_eq!(abs.get_f64("nozzle_temperature"), Some(205.0));
+
+        let mut values = abs.values.clone();
+        use_nozzle_values(&mut values, &machine);
+        assert_eq!(values["nozzle_temperature"][0], "270");
+        assert_eq!(values["nozzle_temperature_initial_layer"][0], "270");
+        assert_eq!(values["fan_min_speed"][0], "0");
+        assert_eq!(values["fan_max_speed"][0], "40");
+        assert_eq!(values["slow_down_layer_time"][0], "12");
+
+        machine.insert("nozzle_type".into(), "brass".into());
+        let mut values = abs.values.clone();
+        use_nozzle_values(&mut values, &machine);
+        assert_eq!(values["fan_max_speed"][0], "20");
+
+        // A nozzle without copies keeps the plain values.
+        machine.insert("nozzle_type".into(), "undefine".into());
+        let mut values = abs.values.clone();
+        use_nozzle_values(&mut values, &machine);
+        assert_eq!(values, abs.values);
     }
 
     #[test]

@@ -480,7 +480,7 @@ fn kobra4_combo_multicolor_with_pauses_and_cloud_prepare_is_print_ready() {
     assert!(prepared.contains("; HEADER_BLOCK_END"));
     assert!(prepared.contains("; thumbnail begin 230x110"));
     assert!(prepared.contains("; thumbnail end"));
-    assert!(prepared.contains("G9111 bedTemp=60 extruderTemp=215"));
+    assert!(prepared.contains("G9111 bedTemp=60 extruderTemp=220"));
     assert!(prepared.contains("\nM83\n"));
     for tool in ["T0", "T1", "T2"] {
         assert!(

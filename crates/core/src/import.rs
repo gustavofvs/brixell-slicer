@@ -126,6 +126,13 @@ pub fn merge_into(base: &Profile, imported: &Map<String, Value>) -> (Map<String,
         if values.get(key) != Some(&value) {
             taken += 1;
         }
+        // Orca has no per-nozzle copies: its value goes in ours too, or the
+        // base's copy would win when slicing.
+        for copy in crate::user_profiles::nozzle_variants(&values, key) {
+            if !imported.contains_key(&copy) {
+                values.insert(copy, value.clone());
+            }
+        }
         values.insert(key.clone(), value);
     }
     (values, taken)
@@ -183,7 +190,8 @@ mod tests {
             kind: ProfileKind::Filament,
             path: Default::default(),
             values: obj(
-                json!({"nozzle_temperature": ["210"], "filament_type": ["PLA"], "name": "base"}),
+                json!({"nozzle_temperature": ["210"], "nozzle_temperature_HS": ["220"],
+                    "filament_type": ["PLA"], "name": "base"}),
             ),
             user: false,
         };
@@ -196,6 +204,7 @@ mod tests {
         }));
         let (values, taken) = merge_into(&base, &imported);
         assert_eq!(values["nozzle_temperature"], json!(["225"]));
+        assert_eq!(values["nozzle_temperature_HS"], json!(["225"]));
         assert_eq!(values["filament_type"], json!(["PETG"]));
         assert!(!values.contains_key("something_else"));
         assert_eq!(values["name"], json!("base"), "the name is set when saving");
