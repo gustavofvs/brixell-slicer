@@ -1,10 +1,9 @@
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/i18n/pt-BR";
 import { inDesktopApp } from "@/lib/tauri";
 import { clearSchedule, launchDecision, scheduledVersion, scheduleForNextLaunch } from "./launchUpdate";
@@ -69,29 +68,24 @@ export function UpdatePrompt({ enabled = import.meta.env.PROD }: { enabled?: boo
         <DialogContent
           closeLabel={T.later}
           showClose={!installing}
-          className="max-w-md p-6"
+          className="max-w-md"
           onEscapeKeyDown={(e) => installing && e.preventDefault()}
           onPointerDownOutside={(e) => installing && e.preventDefault()}
         >
-          <div className="flex items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
-              <Download className="size-5" />
-            </span>
-            <div className="min-w-0">
-              <DialogTitle>{installing ? T.installing(update.version) : T.title}</DialogTitle>
-              <DialogDescription className="mt-1">{installing ? T.installingHint : T.body(update.version, update.currentVersion)}</DialogDescription>
-            </div>
-          </div>
+          <DialogHeader>
+            <DialogTitle>{installing ? T.installing(update.version) : T.title}</DialogTitle>
+            <DialogDescription>{installing ? T.installingHint : T.body(update.version, update.currentVersion)}</DialogDescription>
+          </DialogHeader>
 
           {!installing && notes && (
-            <section aria-label={T.notes} className="mt-4 max-h-48 overflow-y-auto rounded-xl border border-border bg-muted/40 p-3 text-sm whitespace-pre-line">
+            <DialogBody role="region" aria-label={T.notes} className="max-h-56 text-sm whitespace-pre-line">
               <h3 className="mb-1 text-xs font-medium text-muted-foreground">{T.notes}</h3>
               {notes}
-            </section>
+            </DialogBody>
           )}
 
           {installing ? (
-            <div className="mt-5">
+            <div className="px-6 pt-2 pb-6">
               <div
                 className="h-1.5 overflow-hidden rounded-full bg-muted"
                 role="progressbar"
@@ -110,8 +104,10 @@ export function UpdatePrompt({ enabled = import.meta.env.PROD }: { enabled?: boo
               </p>
             </div>
           ) : (
-            <div className="mt-5 grid gap-2">
-              <Button onClick={() => void install(update)}>{T.now}</Button>
+            <DialogFooter className="flex-row-reverse justify-start">
+              <Button autoFocus onClick={() => void install(update)}>
+                {T.now}
+              </Button>
               <Button
                 variant="outline"
                 title={T.nextLaunchHint}
@@ -126,7 +122,7 @@ export function UpdatePrompt({ enabled = import.meta.env.PROD }: { enabled?: boo
               <Button variant="ghost" title={T.laterHint} onClick={() => setView({ kind: "hidden" })}>
                 {T.later}
               </Button>
-            </div>
+            </DialogFooter>
           )}
         </DialogContent>
       )}

@@ -31,7 +31,7 @@ export function PaintPanel({ mode, onMode, radius, onRadius, slotColors, paint, 
       exit={{ opacity: 0, x: 12, transition: { duration: 0.12 } }}
       transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
       aria-label={t.paint.title}
-      className="glass pointer-events-auto absolute top-3 right-3 z-20 flex w-72 flex-col gap-3 rounded-2xl p-3.5"
+      className="glass pointer-events-auto absolute top-3 right-3 z-20 flex w-72 flex-col gap-3 rounded-3xl p-3.5"
     >
       <div className="flex items-center gap-2">
         <Paintbrush className="size-4 text-muted-foreground" />

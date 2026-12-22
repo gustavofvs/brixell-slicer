@@ -1,5 +1,9 @@
 import { Box, Compass, FilePlus2, FolderOpen, Shapes, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import type * as React from "react";
+import { LightBeam } from "@/components/glass/LightBeam";
+import { RevealWords } from "@/components/glass/Reveal";
+import { useLens } from "@/components/glass/useLens";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
@@ -33,14 +37,19 @@ export function HomeScreen() {
 
   return (
     <ScrollArea className="h-full">
-      <div className="mx-auto flex max-w-[1240px] flex-col gap-9 px-6 pt-5 pb-12">
-        {/* The same studio as the 3D plate, with the real printer standing in it. */}
-        <section className="stage relative grid min-h-[372px] grid-cols-[minmax(0,1fr)_minmax(0,330px)_272px] items-stretch overflow-hidden rounded-3xl border border-border max-[1080px]:grid-cols-[minmax(0,1fr)_272px] max-[720px]:grid-cols-1">
+      <div className="mx-auto flex max-w-[1240px] flex-col gap-12 px-6 pt-3 pb-16">
+        {/* The plate under a print head made of light, with the real printer standing in it. */}
+        <section className="hero relative grid min-h-[440px] grid-cols-[minmax(0,1fr)_minmax(0,340px)_288px] items-stretch overflow-hidden rounded-[32px] border border-border max-[1080px]:grid-cols-[minmax(0,1fr)_288px] max-[720px]:grid-cols-1">
+          <LightBeam x={0.58} floor={0.13} />
           <StartActions />
-          <div aria-hidden={!photo} className="relative flex items-end justify-center pb-9 max-[1080px]:hidden">
-            <span aria-hidden="true" className="absolute bottom-7 h-7 w-64 rounded-[50%] bg-black/35 blur-xl" />
+          <div aria-hidden={!photo} className="relative flex items-end justify-center pb-10 max-[1080px]:hidden">
             {photo ? (
-              <img src={photo.src} alt={photo.alt} draggable={false} className="relative h-[310px] w-auto object-contain" />
+              <img
+                src={photo.src}
+                alt={photo.alt}
+                draggable={false}
+                className="relative h-[330px] w-auto object-contain drop-shadow-[0_18px_30px_rgb(0_0_0/0.45)]"
+              />
             ) : (
               <PrinterArt className="relative w-64" slots={state.slots.map((s) => s.color)} />
             )}
@@ -62,13 +71,15 @@ function StartActions() {
   const mod = modKeyLabel();
   const toPrepare = () => dispatch({ type: "setView", view: "prepare" });
   const onPlate = state.objects.length;
-  const quiet = "glass h-9 rounded-xl text-foreground hover:bg-accent";
+  const quiet = "h-9 px-3 text-foreground/80 hover:text-foreground";
 
   return (
-    <div className="flex flex-col justify-center gap-6 py-10 pl-10 max-[720px]:px-7 max-[720px]:pb-4">
+    <div className="relative flex flex-col justify-center gap-7 py-10 pl-11 max-[720px]:px-7 max-[720px]:pb-4">
       <div>
-        <h1 className="max-w-[14ch] text-[2rem] leading-[1.12] font-semibold tracking-[-0.025em] text-balance">{t.home.question}</h1>
-        <p className={cn("mt-3 max-w-[38ch] text-sm text-pretty", inDesktopApp() ? "text-foreground/80" : "font-medium")}>
+        <h1 className="max-w-[11ch] text-[clamp(2.75rem,4.6vw,3.75rem)] leading-[0.98] font-medium tracking-[-0.055em] text-balance">
+          <RevealWords text={t.home.question} />
+        </h1>
+        <p className={cn("mt-4 max-w-[36ch] text-base text-pretty", inDesktopApp() ? "text-foreground/80" : "font-medium")}>
           {inDesktopApp() ? t.home.dropHint : t.plate.desktopOnly}
         </p>
       </div>
@@ -76,18 +87,14 @@ function StartActions() {
       <div className="flex flex-col items-start gap-2.5">
         <div className="flex flex-wrap gap-2.5">
           {onPlate > 0 ? (
-            <Button
-              className="h-11 rounded-xl bg-primary px-5 text-base text-primary-foreground hover:bg-primary-hover"
-              onClick={toPrepare}
-              onPointerEnter={() => shell.prefetchView("prepare")}
-            >
+            <Button className="h-12 px-6 text-base font-semibold" onClick={toPrepare} onPointerEnter={() => shell.prefetchView("prepare")}>
               <Box />
               {t.home.continue}
               <span className="font-normal opacity-85">{t.home.continueHint(onPlate)}</span>
             </Button>
           ) : (
             <Button
-              className="h-11 rounded-xl bg-primary px-5 text-base text-primary-foreground hover:bg-primary-hover"
+              className="h-12 px-6 text-base font-semibold"
               disabled={!ready}
               onClick={actions.newProject}
               onPointerEnter={() => shell.prefetchView("prepare")}
@@ -98,7 +105,7 @@ function StartActions() {
           )}
           <Button
             variant="ghost"
-            className="glass h-11 rounded-xl px-5 text-base text-foreground hover:bg-accent"
+            className="glass h-12 px-5 text-base text-foreground hover:bg-accent/60"
             disabled={!ready}
             onClick={() => void actions.openFiles().then(toPrepare)}
           >
@@ -134,6 +141,7 @@ function PrinterPanel() {
   const { state, dispatch, actions, printers } = useSlicer();
   const shell = useShell();
   const accounts = useAccounts();
+  const lens = useLens({ bezel: 20, strength: 40, blur: 9 });
   const { glance } = usePrinterGlance(true, PRINTER_REFRESH_MS);
   const machine = state.setup?.machine;
   const slots = machine?.multiMaterial ? state.slots : state.slots.slice(0, 1);
@@ -142,7 +150,7 @@ function PrinterPanel() {
   const online = detail?.printer.online ?? false;
 
   return (
-    <aside aria-labelledby="home-printer" className="m-4 flex flex-col glass rounded-2xl p-4 max-[720px]:mt-0">
+    <aside ref={lens} aria-labelledby="home-printer" className="glass relative m-4 flex flex-col rounded-3xl p-5 max-[720px]:mt-0">
       {!machine ? (
         inDesktopApp() ? (
           <InlineLoader size="sm" label={t.plate.loading} className="m-auto" />
@@ -212,11 +220,11 @@ function PrinterPanel() {
                       type="button"
                       onClick={() => shell.openProfiles({ kind: "filament", name: slot.filament, slot: i })}
                       aria-label={t.home.editFilamentHint(i + 1, name)}
-                      className="flex min-w-0 flex-col items-center gap-1 rounded-lg p-0.5 transition-transform duration-150 outline-none active:scale-95"
+                      className="flex min-w-0 flex-col items-center gap-1 rounded-xl p-0.5 outline-none"
                     >
                       <span
-                        className="flex h-8 w-full items-center justify-center rounded-lg border border-border-strong text-xs font-semibold tabular-nums"
-                        style={{ background: slot.color, color: readableOn(slot.color) }}
+                        className="keycap flex h-10 w-full items-center justify-center rounded-xl text-sm font-semibold tabular-nums"
+                        style={{ "--key": slot.color, color: readableOn(slot.color) } as React.CSSProperties}
                       >
                         {i + 1}
                       </span>
@@ -272,7 +280,7 @@ function RecentFiles() {
   return (
     <section aria-labelledby="recent-title">
       <div className="flex h-8 items-center justify-between gap-3">
-        <h2 id="recent-title" className="text-lg font-semibold tracking-tight">
+        <h2 id="recent-title" className="text-2xl font-medium tracking-[-0.035em]">
           {t.home.recent}
         </h2>
         {recent.length > RECENT_FIRST && (
@@ -313,11 +321,11 @@ function RecentTile({ file, disabled, onOpen, onForget }: { file: RecentFile; di
         aria-label={`${t.home.reopen} ${file.name}`}
         className="block w-full rounded-2xl text-left outline-offset-4 disabled:opacity-50"
       >
-        <span className="stage relative block aspect-[4/3] overflow-hidden rounded-2xl">
+        <span className="stage relative block aspect-[4/3] overflow-hidden rounded-3xl transition-transform duration-300 ease-[var(--ease-apple)] group-hover:scale-[1.02]">
           <RecentThumb file={file} extension={dot > 0 ? file.name.slice(dot + 1).toUpperCase() : ""} />
           <span
             aria-hidden="true"
-            className="absolute inset-0 rounded-2xl border border-border transition-colors duration-150 group-hover:border-foreground/30"
+            className="absolute inset-0 rounded-3xl border border-border transition-colors duration-150 group-hover:border-foreground/30"
           />
         </span>
         <span className="mt-2.5 block truncate text-sm font-medium">{file.name}</span>

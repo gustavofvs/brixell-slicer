@@ -1,0 +1,208 @@
+import type { SettingDef } from "./types";
+
+/**
+ * Where each process setting lives, page by page and group by group, in the order
+ * OrcaSlicer uses (Bambu Studio and Anycubic Slicer Next follow it), so nobody who comes
+ * from those has to look for anything. Setting ids are Orca's own. Settings Orca has and
+ * our engine does not are left out rather than shown doing nothing.
+ */
+export type OrcaPage = "quality" | "strength" | "speed" | "support" | "multimaterial" | "others";
+
+interface OrcaGroup {
+  id: string;
+  settings: readonly string[];
+}
+
+export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[] }[] = [
+  {
+    page: "quality",
+    groups: [
+      { id: "layerHeight", settings: ["layer_height", "initial_layer_print_height"] },
+      {
+        id: "lineWidth",
+        settings: [
+          "line_width",
+          "initial_layer_line_width",
+          "outer_wall_line_width",
+          "inner_wall_line_width",
+          "top_surface_line_width",
+          "sparse_infill_line_width",
+          "internal_solid_infill_line_width",
+          "support_line_width",
+        ],
+      },
+      { id: "seam", settings: ["seam_position", "seam_gap"] },
+      {
+        id: "precision",
+        settings: [
+          "resolution",
+          "xy_hole_compensation",
+          "xy_contour_compensation",
+          "elefant_foot_compensation",
+          "elefant_foot_compensation_layers",
+          "precise_outer_wall",
+          "hole_to_polyhole",
+        ],
+      },
+      { id: "ironing", settings: ["ironing_type", "ironing_flow", "ironing_spacing", "ironing_inset", "ironing_angle"] },
+      { id: "wallGenerator", settings: ["wall_generator", "min_feature_size", "min_bead_width"] },
+      {
+        id: "wallsAndSurfaces",
+        settings: [
+          "wall_sequence",
+          "is_infill_first",
+          "wall_direction",
+          "print_flow_ratio",
+          "top_solid_infill_flow_ratio",
+          "bottom_solid_infill_flow_ratio",
+          "only_one_wall_first_layer",
+        ],
+      },
+      { id: "bridging", settings: ["bridge_flow", "internal_bridge_flow", "bridge_density", "internal_bridge_density"] },
+      { id: "overhangs", settings: ["detect_overhang_wall"] },
+    ],
+  },
+  {
+    page: "strength",
+    groups: [
+      { id: "walls", settings: ["wall_loops"] },
+      {
+        id: "shells",
+        settings: ["top_shell_layers", "top_shell_thickness", "top_surface_pattern", "bottom_shell_layers", "bottom_shell_thickness", "bottom_surface_pattern"],
+      },
+      {
+        id: "infill",
+        settings: [
+          "sparse_infill_density",
+          "sparse_infill_pattern",
+          "infill_direction",
+          "infill_anchor",
+          "infill_anchor_max",
+          "internal_solid_infill_pattern",
+          "solid_infill_direction",
+          "gap_fill_target",
+          "infill_wall_overlap",
+        ],
+      },
+      { id: "advanced", settings: ["bridge_angle", "internal_bridge_angle", "minimum_sparse_infill_area"] },
+    ],
+  },
+  {
+    page: "speed",
+    groups: [
+      { id: "firstLayerSpeed", settings: ["initial_layer_speed", "initial_layer_infill_speed", "initial_layer_travel_speed", "slow_down_layers"] },
+      {
+        id: "otherLayersSpeed",
+        settings: [
+          "outer_wall_speed",
+          "inner_wall_speed",
+          "sparse_infill_speed",
+          "internal_solid_infill_speed",
+          "top_surface_speed",
+          "gap_infill_speed",
+          "ironing_speed",
+          "support_speed",
+          "support_interface_speed",
+        ],
+      },
+      {
+        id: "overhangSpeed",
+        settings: [
+          "enable_overhang_speed",
+          "overhang_1_4_speed",
+          "overhang_2_4_speed",
+          "overhang_3_4_speed",
+          "overhang_4_4_speed",
+          "bridge_speed",
+          "internal_bridge_speed",
+        ],
+      },
+      { id: "travelSpeed", settings: ["travel_speed", "travel_speed_z"] },
+      {
+        id: "acceleration",
+        settings: [
+          "default_acceleration",
+          "outer_wall_acceleration",
+          "inner_wall_acceleration",
+          "bridge_acceleration",
+          "sparse_infill_acceleration",
+          "internal_solid_infill_acceleration",
+          "initial_layer_acceleration",
+          "top_surface_acceleration",
+          "travel_acceleration",
+          "accel_to_decel_enable",
+          "accel_to_decel_factor",
+        ],
+      },
+      { id: "jerk", settings: ["default_jerk"] },
+      { id: "advanced", settings: ["max_volumetric_extrusion_rate_slope"] },
+    ],
+  },
+  {
+    page: "support",
+    groups: [
+      {
+        id: "support",
+        settings: ["enable_support", "support_type", "support_threshold_angle", "support_on_build_plate_only", "support_remove_small_overhang"],
+      },
+      { id: "raft", settings: ["raft_layers", "raft_contact_distance", "raft_first_layer_density", "raft_first_layer_expansion", "raft_expansion"] },
+      {
+        id: "advanced",
+        settings: [
+          "support_top_z_distance",
+          "support_bottom_z_distance",
+          "support_base_pattern_spacing",
+          "support_angle",
+          "support_interface_top_layers",
+          "support_interface_bottom_layers",
+          "support_interface_spacing",
+          "support_expansion",
+          "support_object_xy_distance",
+        ],
+      },
+      {
+        id: "treeSupport",
+        settings: ["tree_support_tip_diameter", "tree_support_branch_distance", "tree_support_branch_angle", "tree_support_branch_diameter_angle"],
+      },
+    ],
+  },
+  {
+    page: "multimaterial",
+    groups: [
+      { id: "primeTower", settings: ["enable_prime_tower", "prime_tower_width", "prime_volume", "prime_tower_brim_width"] },
+      { id: "flush", settings: ["flush_into_infill"] },
+    ],
+  },
+  {
+    page: "others",
+    groups: [
+      { id: "skirt", settings: ["skirt_loops", "min_skirt_length", "skirt_distance", "skirt_height", "skirt_speed"] },
+      { id: "brim", settings: ["brim_type", "brim_width", "brim_object_gap"] },
+      { id: "specialMode", settings: ["print_sequence", "spiral_mode"] },
+      { id: "fuzzySkin", settings: ["fuzzy_skin", "fuzzy_skin_point_distance", "fuzzy_skin_thickness", "fuzzy_skin_first_layer"] },
+      { id: "gcodeOutput", settings: ["gcode_add_line_number", "exclude_object"] },
+    ],
+  },
+];
+
+const HOME = new Map(ORCA_LAYOUT.flatMap(({ page, groups }) => groups.flatMap((g) => g.settings.map((id) => [id, { page, group: g.id }] as const))));
+
+/** The page and group of a setting; one Orca does not place goes to the end of "Others". */
+export function orcaHome(id: string): { page: OrcaPage; group: string } {
+  return HOME.get(id) ?? { page: "others", group: "more" };
+}
+
+/** Pages with the settings this printer has, in Orca's order; empty groups and pages are dropped. */
+export function orcaPages(defs: readonly SettingDef[], multiMaterial: boolean): { page: OrcaPage; groups: { id: string; defs: SettingDef[] }[] }[] {
+  const byId = new Map(defs.map((d) => [d.id, d]));
+  const strays = defs.filter((d) => !HOME.has(d.id));
+  return ORCA_LAYOUT.filter(({ page }) => page !== "multimaterial" || multiMaterial)
+    .map(({ page, groups }) => ({
+      page,
+      groups: [
+        ...groups.map((g) => ({ id: g.id, defs: g.settings.map((id) => byId.get(id)).filter((d): d is SettingDef => d !== undefined) })),
+        ...(page === "others" ? [{ id: "more", defs: strays }] : []),
+      ].filter((g) => g.defs.length > 0),
+    }))
+    .filter((p) => p.groups.length > 0);
+}

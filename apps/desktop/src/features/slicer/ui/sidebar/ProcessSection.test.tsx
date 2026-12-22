@@ -9,7 +9,7 @@ const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { ProcessSection } = await import("./ProcessSection");
 const { testSetup } = await import("../fixtures");
 const { t } = await import("../../../../i18n/pt-BR");
-const { settingTexts, strengthLabels, groupLabels } = await import("../../../../i18n/settings.pt-BR");
+const { settingTexts, strengthLabels, orcaPageLabels } = await import("../../../../i18n/settings.pt-BR");
 
 function renderPanel() {
   return render(
@@ -54,7 +54,7 @@ describe("ProcessSection", () => {
     renderPanel();
     await user.click(screen.getByRole("radio", { name: new RegExp(strengthLabels.strong.label) }));
     await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
-    await user.click(screen.getByRole("tab", { name: groupLabels.strength }));
+    await user.click(screen.getByRole("tab", { name: orcaPageLabels.strength }));
     expect(screen.getByRole("textbox", { name: settingTexts.wall_loops!.label })).toHaveValue("4");
     expect(screen.getAllByText(t.sidebar.modified).length).toBeGreaterThan(0);
   });
@@ -63,8 +63,10 @@ describe("ProcessSection", () => {
     const user = userEvent.setup();
     renderPanel();
     await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
-    await user.click(screen.getByRole("tab", { name: groupLabels.strength }));
+    await user.click(screen.getByRole("tab", { name: orcaPageLabels.strength }));
+    await user.click(screen.getByRole("button", { name: t.sidebar.whatIs(settingTexts.wall_loops!.label) }));
     expect(screen.getByText(settingTexts.wall_loops!.what)).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     const walls = screen.getByRole("textbox", { name: settingTexts.wall_loops!.label });
     await user.clear(walls);
     await user.type(walls, "5{Enter}");

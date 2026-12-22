@@ -10,11 +10,11 @@ export function Command({ className, ...props }: React.ComponentProps<typeof Com
 
 export function CommandInput({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
-    <div data-slot="command-input-wrapper" className="flex h-13 items-center gap-2.5 border-b border-border px-4">
+    <div data-slot="command-input-wrapper" className="flex h-16 items-center gap-3 border-b border-border px-5">
       <SearchIcon className="size-4.5 shrink-0 text-muted-foreground" />
       <CommandPrimitive.Input
         data-slot="command-input"
-        className={cn("h-full w-full bg-transparent text-base outline-none placeholder:text-muted-foreground disabled:opacity-50", className)}
+        className={cn("h-full w-full bg-transparent text-lg tracking-[-0.01em] outline-none placeholder:text-muted-foreground disabled:opacity-50", className)}
         {...props}
       />
     </div>
@@ -60,8 +60,8 @@ export function CommandItem({ className, ...props }: React.ComponentProps<typeof
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none select-none transition-colors duration-75",
-        "data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-45",
+        "relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm outline-none select-none transition-colors duration-75",
+        "data-[selected=true]:bg-foreground/[0.08] data-[selected=true]:text-accent-foreground data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-45",
         "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground",
         className,
       )}

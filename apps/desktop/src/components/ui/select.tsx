@@ -13,10 +13,10 @@ export function SelectTrigger({ className, children, size = "default", ...props 
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       className={cn(
-        "flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-2.5 text-left text-sm shadow-card outline-none dark:bg-white/[0.03]",
+        "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-input bg-card px-2.5 text-left text-sm shadow-card outline-none dark:bg-white/[0.03]",
         "transition-[border-color,background-color,box-shadow] duration-150 hover:border-border-strong focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 focus-visible:outline-none",
         "data-[placeholder]:text-muted-foreground disabled:opacity-50 data-[state=open]:border-ring [&>span]:truncate",
-        size === "sm" ? "h-7 text-xs" : "h-8",
+        size === "sm" ? "h-7 text-xs" : "h-9",
         className,
       )}
       {...props}

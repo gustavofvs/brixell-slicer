@@ -2,7 +2,7 @@ import { Type } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { inputClass } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -60,83 +60,95 @@ export function TextDialog({ target, onClose }: { target: TextTarget | null; onC
 
   return (
     <Dialog open={target !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex w-[min(440px,94vw)] flex-col gap-4 overflow-y-auto p-6">
-        <div className="flex flex-col gap-1 pr-8">
-          <div className="flex items-center gap-2">
-            <Type className="size-5 text-muted-foreground" />
-            <DialogTitle>{t.text.title}</DialogTitle>
-          </div>
+      <DialogContent className="w-[min(480px,94vw)]">
+        <DialogHeader>
+          <DialogTitle>{t.text.title}</DialogTitle>
           <DialogDescription>{t.text.description}</DialogDescription>
-        </div>
+        </DialogHeader>
 
-        <label className="flex flex-col gap-1.5 text-sm">
-          {t.text.text}
-          <textarea
-            className={`${inputClass} h-20 resize-none py-1.5`}
-            value={opts.text}
-            maxLength={200}
-            onChange={(e) => put({ text: e.target.value })}
-            autoFocus
-          />
-        </label>
+        <DialogBody className="flex flex-col gap-4">
+          <div aria-hidden="true" className="stage flex h-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl px-5">
+            <span
+              className="max-h-full max-w-full truncate text-4xl text-white"
+              style={{
+                fontFamily: opts.font || undefined,
+                fontWeight: opts.bold ? 700 : 400,
+                fontStyle: opts.italic ? "italic" : undefined,
+                textShadow: "0 1px 0 #c9ccd6, 0 2px 0 #b4b8c4, 0 3px 0 #9fa4b2, 0 4px 0 #8a90a0, 0 10px 14px rgb(0 0 0 / 0.35)",
+              }}
+            >
+              {opts.text.trim().split("\n")[0] || t.text.text}
+            </span>
+          </div>
 
-        <div className="flex flex-col gap-1.5 text-sm">
-          {t.text.font}
-          <Select value={opts.font} onValueChange={(font) => put({ font })}>
-            <SelectTrigger aria-label={t.text.font}>
-              <SelectValue placeholder={t.text.loadingFonts} />
-            </SelectTrigger>
-            <SelectContent className="max-h-72">
-              {fonts.map((f) => (
-                <SelectItem key={f} value={f}>
-                  <span style={{ fontFamily: f }}>{f}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <NumberField label={t.text.size} unit="mm" digits={1} min={1} max={200} step={0.5} value={opts.size} onCommit={(size) => put({ size })} />
-          <NumberField label={t.text.depth} unit="mm" digits={1} min={0.2} max={50} step={0.2} value={opts.depth} onCommit={(depth) => put({ depth })} />
-          <label className="flex items-center justify-between gap-2 text-sm">
-            {t.text.bold}
-            <Switch checked={opts.bold} onCheckedChange={(bold) => put({ bold })} />
+          <label className="flex flex-col gap-1.5 text-sm">
+            {t.text.text}
+            <textarea
+              className={`${inputClass} h-20 resize-none py-1.5`}
+              value={opts.text}
+              maxLength={200}
+              onChange={(e) => put({ text: e.target.value })}
+              autoFocus
+            />
           </label>
-          <label className="flex items-center justify-between gap-2 text-sm">
-            {t.text.italic}
-            <Switch checked={opts.italic} onCheckedChange={(italic) => put({ italic })} />
-          </label>
-        </div>
 
-        {object && (
           <div className="flex flex-col gap-1.5 text-sm">
-            {t.text.where(object.name)}
-            <Select value={mode} onValueChange={(m) => setMode(m as Mode)}>
-              <SelectTrigger aria-label={t.text.where(object.name)}>
-                <SelectValue />
+            {t.text.font}
+            <Select value={opts.font} onValueChange={(font) => put({ font })}>
+              <SelectTrigger aria-label={t.text.font}>
+                <SelectValue placeholder={t.text.loadingFonts} />
               </SelectTrigger>
-              <SelectContent>
-                {(["emboss", "engrave", "new"] as const).map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {t.text.modes[m]}
+              <SelectContent className="max-h-72">
+                {fonts.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    <span style={{ fontFamily: f }}>{f}</span>
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-xs text-muted-foreground">{t.text.modeHints[mode]}</p>
           </div>
-        )}
 
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <Button variant="ghost" className="rounded-full" onClick={onClose}>
+          <div className="grid grid-cols-2 gap-3">
+            <NumberField label={t.text.size} unit="mm" digits={1} min={1} max={200} step={0.5} value={opts.size} onCommit={(size) => put({ size })} />
+            <NumberField label={t.text.depth} unit="mm" digits={1} min={0.2} max={50} step={0.2} value={opts.depth} onCommit={(depth) => put({ depth })} />
+            <label className="flex items-center justify-between gap-2 text-sm">
+              {t.text.bold}
+              <Switch checked={opts.bold} onCheckedChange={(bold) => put({ bold })} />
+            </label>
+            <label className="flex items-center justify-between gap-2 text-sm">
+              {t.text.italic}
+              <Switch checked={opts.italic} onCheckedChange={(italic) => put({ italic })} />
+            </label>
+          </div>
+
+          {object && (
+            <div className="flex flex-col gap-1.5 text-sm">
+              {t.text.where(object.name)}
+              <Select value={mode} onValueChange={(m) => setMode(m as Mode)}>
+                <SelectTrigger aria-label={t.text.where(object.name)}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(["emboss", "engrave", "new"] as const).map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {t.text.modes[m]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{t.text.modeHints[mode]}</p>
+            </div>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
             {t.text.cancel}
           </Button>
-          <Button className="rounded-full px-5" onClick={() => void run()} disabled={busy || !opts.text.trim() || !opts.font}>
+          <Button className="px-5" onClick={() => void run()} disabled={busy || !opts.text.trim() || !opts.font}>
             <Type />
             {t.text.add}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

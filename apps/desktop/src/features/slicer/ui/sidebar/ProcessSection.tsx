@@ -10,7 +10,6 @@ import {
   Search,
   Shield,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   Wrench,
 } from "lucide-react";
@@ -26,16 +25,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { ActivePill, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
-import { groupLabels, sectionLabels, settingTexts, strengthLabels } from "@/i18n/settings.pt-BR";
+import { orcaGroupLabels, orcaPageLabels, orcaPageShort, settingTexts, strengthLabels } from "@/i18n/settings.pt-BR";
 import { formatNumber } from "@/lib/format";
 import { tabPanelTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
+import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
 import { ADHESION_CHOICES, isHighQuality, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
 import { useSlicer } from "../../SlicerContext";
 import { currentStrength, effectiveValues } from "../../state";
-import type { SettingDef, SettingGroup, SettingValue } from "../../types";
+import type { SettingDef, SettingValue } from "../../types";
 import { Section } from "./Section";
 import { SettingRow } from "./SettingRow";
 
@@ -254,23 +254,21 @@ function LayerGlyph({ lines }: { lines: number }) {
   );
 }
 
-const GROUPS = Object.keys(groupLabels) as SettingGroup[];
-
-const GROUP_ICONS: Record<SettingGroup, typeof Sparkles> = {
+const PAGE_ICONS: Record<OrcaPage, typeof Sparkles> = {
   quality: Sparkles,
   strength: Grid2X2,
   speed: Gauge,
   support: Shield,
-  adhesion: ShieldCheck,
-  multiColor: Palette,
-  special: Wrench,
+  multimaterial: Palette,
+  others: Wrench,
 };
 
+/** Every setting, on the pages and in the groups and order of OrcaSlicer. */
 function AdvancedProcess() {
   const { state, dispatch } = useSlicer();
   const setup = state.setup!;
-  const groups = GROUPS.filter((g) => (g !== "multiColor" || setup.machine.multiMaterial) && setup.settings.some((s) => s.group === g));
-  const [tab, setTab] = useState<SettingGroup>(groups[0] ?? "quality");
+  const pages = orcaPages(setup.settings, setup.machine.multiMaterial);
+  const [page, setPage] = useState<OrcaPage>(pages[0]?.page ?? "quality");
   const values = effectiveValues(state);
   const preset = setup.processes.find((p) => p.name === state.process);
   const processes = [...setup.processes].sort((a, b) => b.layerHeight - a.layerHeight);
@@ -292,11 +290,11 @@ function AdvancedProcess() {
   return (
     <div className="flex flex-col gap-3 pt-1">
       <div className="flex flex-col gap-1.5">
-        <span id="preset-label" className="text-xs text-muted-foreground">
+        <span id="preset-label" className="sr-only">
           {t.sidebar.preset}
         </span>
         <Select value={state.process} onValueChange={(process) => dispatch({ type: "setProcess", process })}>
-          <SelectTrigger aria-labelledby="preset-label" className="rounded-xl">
+          <SelectTrigger aria-labelledby="preset-label" className={cn(changed > 0 && "font-semibold")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -307,14 +305,16 @@ function AdvancedProcess() {
             ))}
           </SelectContent>
         </Select>
-        <div className="flex min-h-6 items-center justify-between gap-2">
-          <span className="text-xs text-primary">{changed > 0 && `${changed} ${changed === 1 ? "ajuste alterado" : "ajustes alterados"}`}</span>
-          {changed > 0 && <SavePreset />}
-        </div>
+        {changed > 0 && (
+          <div className="flex min-h-6 items-center justify-between gap-2">
+            <span className="text-xs text-primary dark:text-ring">{`${changed} ${changed === 1 ? "ajuste alterado" : "ajustes alterados"}`}</span>
+            <SavePreset />
+          </div>
+        )}
       </div>
 
       <div className="relative">
-        <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="search"
           value={query}
@@ -326,78 +326,56 @@ function AdvancedProcess() {
       </div>
 
       {query.trim() ? (
-        <div className="overflow-hidden rounded-xl border border-border bg-card/65 divide-y divide-border">
-          {found.length === 0 && <p className="px-3 py-3 text-xs text-muted-foreground">{t.sidebar.noSettingFound}</p>}
-          {found.map((def) => (
-            <div key={def.id}>
-              <p className="bg-muted/35 px-3 pt-1.5 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                {groupLabels[def.group]} · {sectionLabels[def.section] ?? ""}
-              </p>
-              {row(def)}
-            </div>
-          ))}
+        <div className="flex flex-col">
+          {found.length === 0 && <p className="py-3 text-xs text-muted-foreground">{t.sidebar.noSettingFound}</p>}
+          {found.map((def) => {
+            const home = orcaHome(def.id);
+            return (
+              <div key={def.id} className="border-b border-border py-1.5 last:border-0">
+                <p className="text-2xs text-muted-foreground">
+                  {orcaPageLabels[home.page]}, {orcaGroupLabels[home.group]}
+                </p>
+                {row(def)}
+              </div>
+            );
+          })}
         </div>
       ) : (
-        <Tabs value={tab} onValueChange={(v) => setTab(v as SettingGroup)}>
-          <TabsList variant="line" aria-label={t.sidebar.process} className="flex w-full justify-start gap-2.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-            {groups.map((g) => {
-              const Icon = GROUP_ICONS[g] ?? SlidersHorizontal;
-              const groupHasChange = setup.settings.some((s) => s.group === g && isModified(s.id));
+        <Tabs value={page} onValueChange={(v) => setPage(v as OrcaPage)}>
+          <TabsList aria-label={t.sidebar.process} className="grid h-auto w-full auto-cols-fr grid-flow-col rounded-2xl">
+            {pages.map(({ page: id, groups }) => {
+              const Icon = PAGE_ICONS[id];
+              const dirty = groups.some((g) => g.defs.some((d) => isModified(d.id)));
               return (
-                <TabsTrigger key={g} value={g} className="relative inline-flex shrink-0 items-center gap-1 text-xs">
-                  <Icon aria-hidden="true" className="size-3.5" />
-                  <span>{groupLabels[g]}</span>
-                  {groupHasChange && <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />}
+                <TabsTrigger key={id} value={id} aria-label={orcaPageLabels[id]} title={orcaPageLabels[id]} className="h-12! min-w-0 rounded-[14px]! px-0! text-[10px]">
+                  <span className="flex min-w-0 flex-col items-center gap-0.5">
+                    <Icon aria-hidden="true" className="size-4" />
+                    <span className="max-w-full truncate">{orcaPageShort[id]}</span>
+                  </span>
+                  {dirty && <span aria-hidden="true" className="absolute -top-0.5 right-0 size-1.5 rounded-full bg-primary dark:bg-ring" />}
                 </TabsTrigger>
               );
             })}
           </TabsList>
-          {groups.map((g) => (
-            <TabsContent key={g} value={g} className="flex flex-col gap-2.5 pt-2.5 outline-none">
-              {sectionsOf(setup.settings.filter((s) => s.group === g)).map(([section, defs]) => {
-                const modCount = defs.filter((d) => isModified(d.id)).length;
-                return (
-                  <Collapsible
-                    key={section || "default"}
-                    defaultOpen
-                    className="overflow-hidden rounded-xl border border-border bg-card/65"
-                  >
-                    {section && (
-                      <CollapsibleTrigger className="group flex h-8 w-full items-center gap-1.5 border-b border-border/60 bg-muted/35 px-2.5 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-                        <ChevronRight className="size-3 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-90" />
-                        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                          {sectionLabels[section] ?? section}
-                        </span>
-                        {modCount > 0 && (
-                          <span className="rounded-full bg-primary/14 px-1.5 py-px font-num text-[10px] leading-none text-primary">
-                            {modCount}
-                          </span>
-                        )}
-                      </CollapsibleTrigger>
-                    )}
-                    <CollapsibleContent>
-                      <div className="flex flex-col divide-y divide-border/70">{defs.map(row)}</div>
-                    </CollapsibleContent>
-                  </Collapsible>
-                );
-              })}
+          {pages.map(({ page: id, groups }) => (
+            <TabsContent key={id} value={id} className="flex flex-col pt-2 outline-none">
+              {groups.map((g) => (
+                <Collapsible key={g.id} defaultOpen className="border-b border-border last:border-0">
+                  <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 rounded-lg text-left">
+                    <span className="min-w-0 flex-1 truncate text-xs font-semibold">{orcaGroupLabels[g.id]}</span>
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-90" />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <div className="flex flex-col pb-2.5">{g.defs.map(row)}</div>
+                  </CollapsibleContent>
+                </Collapsible>
+              ))}
             </TabsContent>
           ))}
         </Tabs>
       )}
     </div>
   );
-}
-
-/** Settings in display order, grouped by sub-heading (first appearance wins the order). */
-export function sectionsOf(defs: SettingDef[]): [string, SettingDef[]][] {
-  const out = new Map<string, SettingDef[]>();
-  for (const d of defs) {
-    const list = out.get(d.section) ?? [];
-    list.push(d);
-    out.set(d.section, list);
-  }
-  return [...out];
 }
 
 /** Lowercase, without accents, so "aceleracao" finds "Aceleração". */
@@ -411,7 +389,7 @@ export function searchSettings(defs: SettingDef[], query: string): SettingDef[] 
   if (words.length === 0) return [];
   return defs.filter((d) => {
     const text = settingTexts[d.id];
-    const hay = fold(`${text?.label ?? ""} ${text?.what ?? ""} ${d.id.replace(/_/g, " ")} ${sectionLabels[d.section] ?? ""}`);
+    const hay = fold(`${text?.label ?? ""} ${text?.what ?? ""} ${d.id.replace(/_/g, " ")} ${orcaGroupLabels[orcaHome(d.id).group] ?? ""}`);
     return words.every((w) => hay.includes(w));
   });
 }

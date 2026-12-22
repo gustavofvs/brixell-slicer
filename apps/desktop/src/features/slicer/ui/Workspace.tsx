@@ -1,4 +1,5 @@
 import type { ColorBy } from "../colorModes";
+import { useLens } from "@/components/glass/useLens";
 import { Box, Boxes, BoxSelect, Eraser, FileWarning, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -100,7 +101,13 @@ export function Workspace() {
       { id: "slice", label: t.slice.button, icon: Layers, primary: true, disabled: !has, onClick: () => void actions.slice() },
       { id: "add", label: t.toolbar.addFile, icon: Plus, onClick: () => void actions.openFiles() },
       { id: "arrange", label: t.toolbar.arrange, keys: "A", icon: LayoutGrid, disabled: !has, onClick: actions.arrangeAll },
-      { id: "orient", label: t.toolbar.autoOrient, icon: Wand2, disabled: !has, onClick: () => toast.success(t.assistant.toasts.oriented(actions.autoOrient())) },
+      {
+        id: "orient",
+        label: t.toolbar.autoOrient,
+        icon: Wand2,
+        disabled: !has,
+        onClick: () => toast.success(t.assistant.toasts.oriented(actions.autoOrient())),
+      },
       { id: "selectAll", label: t.toolbar.selectAll, icon: BoxSelect, disabled: !has, onClick: () => dispatch({ type: "selectAll" }) },
       { id: "clear", label: t.launcher.clear, icon: Eraser, danger: true, disabled: !has, onClick: actions.clearPlate },
     ],
@@ -127,156 +134,157 @@ export function Workspace() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ProjectTabBar />
-      <div className="grid min-h-0 flex-1 grid-cols-[clamp(288px,24vw,360px)_minmax(0,1fr)]">
-        <aside aria-label="Configurações da impressão" className="flex min-h-0 flex-col border-r border-border bg-sidebar">
-        <ScrollArea className="h-full">
-          <PrinterSection />
-          <FilamentSection />
-          <ObjectsSection onExtras={setExtras} />
-          <ProcessSection />
-        </ScrollArea>
-      </aside>
+      {/* One studio from edge to edge: the settings float on it as a slab, next to the plate. */}
+      <div className="stage mx-2 mb-2 grid min-h-0 flex-1 grid-cols-[clamp(296px,24vw,368px)_minmax(0,1fr)] overflow-hidden rounded-3xl border border-border">
+        <aside aria-label="Configurações da impressão" className="glass-dense m-2.5 mr-0 bg-popover! flex min-h-0 flex-col overflow-hidden rounded-[22px]">
+          <ScrollArea className="h-full">
+            <PrinterSection />
+            <FilamentSection />
+            <ObjectsSection onExtras={setExtras} />
+            <ProcessSection />
+          </ScrollArea>
+        </aside>
 
-      <main className="stage relative min-h-0 overflow-hidden">
-        {!inDesktopApp() ? (
-          <CenterNote>{t.plate.desktopOnly}</CenterNote>
-        ) : setupError ? (
-          <CenterNote>
-            {t.plate.setupError}
-            <span className="selectable mt-1 block font-mono text-xs opacity-70">{setupError.detail}</span>
-          </CenterNote>
-        ) : !setup ? (
-          <div className="flex h-full items-center justify-center p-8">
-            <BrixellLogoLoader size={64} label={t.plate.loading} />
-          </div>
-        ) : (
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center p-8">
-                <BrixellLogoLoader size={64} label={t.plate.loading} />
-              </div>
-            }
-          >
-            <Viewport
-              theme={resolved}
-              bed={setup.machine.bedSize}
-              maxHeight={setup.machine.maxHeight}
-              plateName={t.plate.name(state.plate + 1)}
-              plateText={t.sidebar.plateText}
-              objects={state.objects}
-              slotColors={slotColors}
-              selection={state.selection}
-              primaryId={state.selectedId}
-              tool={state.tool}
-              onSelect={(id, additive) => dispatch({ type: "select", id, additive })}
-              onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
-              cut={cutting ? { id: cutting.id, height: cutAt, tilt: cutTilt } : null}
-              measure={measuring ? { points: measurePoints, onPoint: (p) => setMeasurePoints((pts) => addPoint(pts, p)) } : null}
-              paint={painting ? { brush, draft } : null}
-              onMenu={(id, x, y) => setMenu({ id, x, y })}
-              onPlace={actions.place}
-              onLayFace={(id, normal) => {
-                actions.layOnFace(id, normal);
-                dispatch({ type: "setTool", tool: "move" });
-              }}
-              preview={
-                previewing && preview.layers
-                  ? {
-                      layers: preview.layers,
-                      upTo: preview.upTo,
-                      moves: preview.moves,
-                      colorBy: preview.colorBy,
-                      hidden: preview.hidden,
-                    }
-                  : null
-              }
-              slicingSince={slicingSince}
-              view={view}
-              cubeLabels={t.view.cube}
-              plateButtons={state.view === "prepare" ? plateButtons : null}
-              bedModel={bedModelFor(setup.machine.name)}
-              plates={
-                state.view === "prepare"
-                  ? {
-                      all: allPlates(state),
-                      open: state.plate,
-                      name: t.plate.name,
-                      onOpen: (index) => dispatch({ type: "selectPlate", index }),
-                      onAdd: () => dispatch({ type: "addPlate" }),
-                      addLabel: t.plates.add,
-                    }
-                  : null
-              }
-            />
-          </Suspense>
-        )}
-
-        <PartMenu at={state.view === "prepare" ? menu : null} onClose={() => setMenu(null)} onExtras={setExtras} onText={(id) => setTextFor({ id })} />
-        <ObjectExtrasDialog target={extras} onClose={() => setExtras(null)} />
-        <TextDialog target={textFor} onClose={() => setTextFor(null)} />
-
-        <div className="pointer-events-none absolute inset-0">
-          {state.view === "prepare" && setup && <CanvasToolbar onText={() => setTextFor({ id: state.selectedId ?? undefined })} />}
-          {state.view !== "home" && setup && (state.view === "prepare" || state.plates.length > 1) && <PlateBar />}
-
-          <AnimatePresence>
-            {painting ? (
-              <PaintPanel
-                key="paint"
-                mode={paintMode}
-                onMode={setPaintMode}
-                radius={paintRadius}
-                onRadius={setPaintRadius}
-                slotColors={slotColors}
-                paint={selected ? (selected.paint ?? EMPTY_PAINT) : undefined}
-                onClear={selected ? () => dispatch({ type: "setObjectExtras", id: selected.id, extras: { paint: undefined } }) : null}
-              />
-            ) : measuring ? (
-              <MeasurePanel key="measure" points={measurePoints} onClear={() => setMeasurePoints([])} />
-            ) : cutting ? (
-              <CutPanel
-                key={`cut-${cutting.id}`}
-                object={cutting}
-                height={cutAt}
-                tilt={cutTilt}
-                onPlane={(h, tilt) => setCutPlane({ id: cutting.id, h, tilt })}
-              />
-            ) : (
-              selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />
-            )}
-          </AnimatePresence>
-
-          {previewing && preview.loading && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="glass rounded-2xl px-5 py-3">
-                <InlineLoader size="sm" label={t.preview.loading} />
-              </div>
+        <main className="relative min-h-0 overflow-hidden">
+          {!inDesktopApp() ? (
+            <CenterNote>{t.plate.desktopOnly}</CenterNote>
+          ) : setupError ? (
+            <CenterNote>
+              {t.plate.setupError}
+              <span className="selectable mt-1 block font-mono text-xs opacity-70">{setupError.detail}</span>
+            </CenterNote>
+          ) : !setup ? (
+            <div className="flex h-full items-center justify-center p-8">
+              <BrixellLogoLoader size={64} label={t.plate.loading} />
             </div>
+          ) : (
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center p-8">
+                  <BrixellLogoLoader size={64} label={t.plate.loading} />
+                </div>
+              }
+            >
+              <Viewport
+                theme={resolved}
+                bed={setup.machine.bedSize}
+                maxHeight={setup.machine.maxHeight}
+                plateName={t.plate.name(state.plate + 1)}
+                plateText={t.sidebar.plateText}
+                objects={state.objects}
+                slotColors={slotColors}
+                selection={state.selection}
+                primaryId={state.selectedId}
+                tool={state.tool}
+                onSelect={(id, additive) => dispatch({ type: "select", id, additive })}
+                onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
+                cut={cutting ? { id: cutting.id, height: cutAt, tilt: cutTilt } : null}
+                measure={measuring ? { points: measurePoints, onPoint: (p) => setMeasurePoints((pts) => addPoint(pts, p)) } : null}
+                paint={painting ? { brush, draft } : null}
+                onMenu={(id, x, y) => setMenu({ id, x, y })}
+                onPlace={actions.place}
+                onLayFace={(id, normal) => {
+                  actions.layOnFace(id, normal);
+                  dispatch({ type: "setTool", tool: "move" });
+                }}
+                preview={
+                  previewing && preview.layers
+                    ? {
+                        layers: preview.layers,
+                        upTo: preview.upTo,
+                        moves: preview.moves,
+                        colorBy: preview.colorBy,
+                        hidden: preview.hidden,
+                      }
+                    : null
+                }
+                slicingSince={slicingSince}
+                view={view}
+                cubeLabels={t.view.cube}
+                plateButtons={state.view === "prepare" ? plateButtons : null}
+                bedModel={bedModelFor(setup.machine.name)}
+                plates={
+                  state.view === "prepare"
+                    ? {
+                        all: allPlates(state),
+                        open: state.plate,
+                        name: t.plate.name,
+                        onOpen: (index) => dispatch({ type: "selectPlate", index }),
+                        onAdd: () => dispatch({ type: "addPlate" }),
+                        addLabel: t.plates.add,
+                      }
+                    : null
+                }
+              />
+            </Suspense>
           )}
-          {previewing && result && preview.layers && preview.layers.length > 0 && (
-            <PreviewOverlay
-              layers={preview.layers}
-              upTo={preview.upTo}
-              onUpTo={preview.setUpTo}
-              moves={preview.moves}
-              onMoves={preview.setMoves}
-              colorBy={preview.colorBy}
-              onColorBy={preview.setColorBy}
-              hidden={preview.hidden}
-              onToggle={preview.toggle}
-              result={result}
-              pauses={pausesOf(state.slice)}
-              onPauses={(pauses) => dispatch({ type: "setPauses", pauses })}
-            />
-          )}
 
-          {setup && <ViewButtons onView={requestView} />}
+          <PartMenu at={state.view === "prepare" ? menu : null} onClose={() => setMenu(null)} onExtras={setExtras} onText={(id) => setTextFor({ id })} />
+          <ObjectExtrasDialog target={extras} onClose={() => setExtras(null)} />
+          <TextDialog target={textFor} onClose={() => setTextFor(null)} />
 
-          <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
+          <div className="pointer-events-none absolute inset-0">
+            {state.view === "prepare" && setup && <CanvasToolbar onText={() => setTextFor({ id: state.selectedId ?? undefined })} />}
+            {state.view !== "home" && setup && (state.view === "prepare" || state.plates.length > 1) && <PlateBar />}
 
-          <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />
-        </div>
-      </main>
+            <AnimatePresence>
+              {painting ? (
+                <PaintPanel
+                  key="paint"
+                  mode={paintMode}
+                  onMode={setPaintMode}
+                  radius={paintRadius}
+                  onRadius={setPaintRadius}
+                  slotColors={slotColors}
+                  paint={selected ? (selected.paint ?? EMPTY_PAINT) : undefined}
+                  onClear={selected ? () => dispatch({ type: "setObjectExtras", id: selected.id, extras: { paint: undefined } }) : null}
+                />
+              ) : measuring ? (
+                <MeasurePanel key="measure" points={measurePoints} onClear={() => setMeasurePoints([])} />
+              ) : cutting ? (
+                <CutPanel
+                  key={`cut-${cutting.id}`}
+                  object={cutting}
+                  height={cutAt}
+                  tilt={cutTilt}
+                  onPlane={(h, tilt) => setCutPlane({ id: cutting.id, h, tilt })}
+                />
+              ) : (
+                selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />
+              )}
+            </AnimatePresence>
+
+            {previewing && preview.loading && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="glass rounded-full px-5 py-3">
+                  <InlineLoader size="sm" label={t.preview.loading} />
+                </div>
+              </div>
+            )}
+            {previewing && result && preview.layers && preview.layers.length > 0 && (
+              <PreviewOverlay
+                layers={preview.layers}
+                upTo={preview.upTo}
+                onUpTo={preview.setUpTo}
+                moves={preview.moves}
+                onMoves={preview.setMoves}
+                colorBy={preview.colorBy}
+                onColorBy={preview.setColorBy}
+                hidden={preview.hidden}
+                onToggle={preview.toggle}
+                result={result}
+                pauses={pausesOf(state.slice)}
+                onPauses={(pauses) => dispatch({ type: "setPauses", pauses })}
+              />
+            )}
+
+            {setup && <ViewButtons onView={requestView} />}
+
+            <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
+
+            <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />
+          </div>
+        </main>
       </div>
     </div>
   );
@@ -284,6 +292,7 @@ export function Workspace() {
 
 /** Camera presets next to the view cube (bottom left, as in Anycubic Slicer Next). */
 function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {
+  const lens = useLens();
   const items: {
     kind: ViewKind;
     label: string;
@@ -296,14 +305,14 @@ function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {
     { kind: "fit", label: t.view.fit, key: "Z", Icon: Maximize },
   ];
   return (
-    <div role="toolbar" aria-label="Vistas" className="glass pointer-events-auto absolute bottom-4 left-[136px] z-10 flex gap-0.5 rounded-xl p-1">
+    <div role="toolbar" aria-label="Vistas" ref={lens} className="glass pointer-events-auto absolute bottom-4 left-[136px] z-10 flex gap-0.5 rounded-full p-1">
       {items.map(({ kind, label, key, Icon }) => (
         <Hint key={kind} label={label} keys={key} side="top">
           <button
             type="button"
             aria-label={label}
             onClick={() => onView(kind)}
-            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring active:scale-90"
+            className="flex size-8 items-center justify-center rounded-full text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring active:scale-90"
           >
             <Icon className="size-4" />
           </button>
@@ -323,7 +332,7 @@ function SliceError() {
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 6, transition: { duration: 0.12 } }}
-      className="glass pointer-events-auto absolute bottom-20 left-1/2 z-20 w-[min(520px,calc(100%-2rem))] -translate-x-1/2 rounded-2xl p-3.5 text-sm"
+      className="glass pointer-events-auto absolute bottom-20 left-1/2 z-20 w-[min(520px,calc(100%-2rem))] -translate-x-1/2 rounded-3xl p-4 text-sm"
     >
       <p className="flex items-center gap-2 font-semibold text-destructive">
         <FileWarning className="size-4" />

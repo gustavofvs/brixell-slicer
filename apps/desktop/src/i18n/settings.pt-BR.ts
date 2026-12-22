@@ -17,49 +17,58 @@ export interface SettingText {
   options?: Record<string, string>;
 }
 
-/** Sub-headings inside each tab, keyed by the `section` of each setting. */
-export const sectionLabels: Record<string, string> = {
-  layers: "Camadas",
-  lineWidth: "Largura das linhas",
-  seam: "Costura",
-  precision: "Precisão",
-  ironing: "Alisamento",
-  wallGenerator: "Gerador de paredes",
-  walls: "Paredes",
-  flow: "Fluxo",
-  topBottom: "Topo e fundo",
-  infill: "Preenchimento",
-  solidInfill: "Sólido interno",
-  bridges: "Pontes",
-  firstLayer: "Primeira camada",
-  printSpeed: "Velocidade de impressão",
-  overhangSpeed: "Balanços",
-  travel: "Viagem",
-  acceleration: "Aceleração e jerk",
-  supportType: "Tipo",
-  supportGaps: "Folgas",
-  supportBase: "Corpo do suporte",
-  supportInterface: "Interface",
-  tree: "Árvore",
-  brim: "Aba",
-  skirt: "Contorno",
-  raft: "Jangada",
-  primeTower: "Torre de limpeza",
-  flush: "Purga",
-  specialModes: "Modos",
-  fuzzySkin: "Textura áspera",
-  gcodeOutput: "G-code",
-};
-
-export const groupLabels = {
+/** Pages and groups of the advanced settings, in OrcaSlicer's order (see orcaLayout.ts). */
+export const orcaPageLabels = {
   quality: "Qualidade",
   strength: "Resistência",
   speed: "Velocidade",
   support: "Suporte",
-  adhesion: "Aderência na mesa",
-  multiColor: "Várias cores (ACE)",
-  special: "Modos especiais",
+  multimaterial: "Multimaterial",
+  others: "Outros",
 } as const;
+
+/** Same pages where only a few letters fit. */
+export const orcaPageShort: Record<keyof typeof orcaPageLabels, string> = {
+  quality: "Qualidade",
+  strength: "Resist.",
+  speed: "Veloc.",
+  support: "Suporte",
+  multimaterial: "Multi",
+  others: "Outros",
+};
+
+export const orcaGroupLabels: Record<string, string> = {
+  layerHeight: "Altura da camada",
+  lineWidth: "Largura da linha",
+  seam: "Costura",
+  precision: "Precisão",
+  ironing: "Alisamento",
+  wallGenerator: "Gerador de paredes",
+  wallsAndSurfaces: "Paredes e superfícies",
+  bridging: "Pontes",
+  overhangs: "Saliências",
+  walls: "Paredes",
+  shells: "Cascas superior e inferior",
+  infill: "Preenchimento",
+  advanced: "Avançado",
+  firstLayerSpeed: "Velocidade da primeira camada",
+  otherLayersSpeed: "Velocidade das outras camadas",
+  overhangSpeed: "Velocidade em saliências",
+  travelSpeed: "Velocidade de deslocamento",
+  acceleration: "Aceleração",
+  jerk: "Jerk (XY)",
+  support: "Suporte",
+  raft: "Jangada",
+  treeSupport: "Suportes em árvore",
+  primeTower: "Torre de purga",
+  flush: "Opções de purga",
+  skirt: "Saia",
+  brim: "Borda",
+  specialMode: "Modo especial",
+  fuzzySkin: "Pele difusa",
+  gcodeOutput: "Saída de G-code",
+  more: "Mais opções",
+};
 
 export const settingTexts: Record<string, SettingText> = {
   layer_height: {

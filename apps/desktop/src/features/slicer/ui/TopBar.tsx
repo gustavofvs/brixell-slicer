@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand/BrandMark";
+import { useLens } from "@/components/glass/useLens";
 import { LanguageMenu } from "@/components/LanguageMenu";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -45,6 +46,7 @@ export function TopBar() {
   const mod = modKeyLabel();
   const [sendOpen, setSendOpen] = useState(false);
   const accounts = useAccounts();
+  const lens = useLens({ bezel: 12, strength: 18 });
 
   const exportGcode = () =>
     void actions.saveGcode().then((ok) => {
@@ -63,7 +65,7 @@ export function TopBar() {
   return (
     <header
       data-tauri-drag-region
-      className={`relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar/98 pr-3 ${isMac() ? "pl-23" : "pl-4"}`}
+      className={`relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 bg-background pr-3 ${isMac() ? "pl-23" : "pl-4"}`}
     >
       <div data-tauri-drag-region className="flex min-w-max flex-1 items-center">
         <span data-tauri-drag-region className="flex items-center gap-2 text-sm font-semibold tracking-tight">
@@ -72,7 +74,7 @@ export function TopBar() {
         </span>
       </div>
 
-      <div className="glass inline-flex h-9 shrink-0 items-center gap-0.5 rounded-xl px-1">
+      <div ref={lens} className="glass inline-flex h-10 shrink-0 items-center gap-0.5 rounded-full px-1">
         <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
           <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0">
             {TABS.map(({ view, Icon }) => {
@@ -120,7 +122,7 @@ export function TopBar() {
           type="button"
           onClick={shell.openLauncher}
           aria-label={t.launcher.open}
-          className="inline-flex h-8.5 shrink-0 items-center gap-1.5 rounded-xl bg-transparent px-2.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring xl:px-3"
+          className="inline-flex h-8.5 shrink-0 items-center gap-1.5 rounded-full bg-transparent px-2.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring xl:px-3"
         >
           <Search className="size-3.5" />
           <Kbd className="hidden xl:inline-flex">{mod}K</Kbd>
@@ -130,7 +132,7 @@ export function TopBar() {
           {mode === "slicing" && (
             <motion.div key="slicing" {...swap} className="flex items-center gap-2">
               <InlineLoader size="sm" label={t.slice.slicing} />
-              <Button variant="outline" size="sm" className="h-8.5 rounded-xl px-3" onClick={actions.cancelSlice}>
+              <Button variant="outline" size="sm" className="h-8.5 rounded-full px-3" onClick={actions.cancelSlice}>
                 {t.slice.cancel}
               </Button>
             </motion.div>
@@ -138,17 +140,17 @@ export function TopBar() {
           {mode === "export" && (
             <motion.div key="export" {...swap} className="flex items-center gap-1.5">
               {state.slice.status === "done" && state.slice.stale && (
-                <Button variant="outline" size="sm" className="h-8.5 rounded-xl px-3" onClick={() => void actions.slice()}>
+                <Button variant="outline" size="sm" className="h-8.5 rounded-full px-3" onClick={() => void actions.slice()}>
                   <RefreshCw />
                   {t.slice.again}
                 </Button>
               )}
               <Hint label={t.slice.export}>
-                <Button variant="ghost" size="icon-sm" className="size-8.5 rounded-xl" aria-label={t.slice.export} onClick={exportGcode}>
+                <Button variant="ghost" size="icon-sm" className="size-8.5 rounded-full" aria-label={t.slice.export} onClick={exportGcode}>
                   <Download />
                 </Button>
               </Hint>
-              <Button size="sm" className="h-8.5 rounded-xl px-3.5" onClick={() => setSendOpen(true)}>
+              <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={() => setSendOpen(true)}>
                 <Printer />
                 {t.printer.send}
               </Button>
@@ -157,7 +159,7 @@ export function TopBar() {
           {mode === "slice" && (
             <motion.div key="slice" {...swap}>
               <Hint label={t.slice.button} keys={`${mod}R`}>
-                <Button size="sm" className="h-8.5 rounded-xl px-3.5" disabled={!state.setup || state.objects.length === 0} onClick={() => void actions.slice()}>
+                <Button size="sm" className="h-8.5 rounded-full px-3.5" disabled={!state.setup || state.objects.length === 0} onClick={() => void actions.slice()}>
                   <Layers2 />
                   {t.slice.button}
                 </Button>
@@ -171,7 +173,7 @@ export function TopBar() {
             variant="ghost"
             size="icon-sm"
             aria-label={t.accounts.title}
-            className="relative size-8.5 rounded-xl bg-transparent hover:bg-accent/70"
+            className="relative size-8.5 rounded-full bg-transparent hover:bg-accent/70"
             onClick={() => accounts.setOpen(true)}
           >
             <UserRound />
@@ -183,7 +185,7 @@ export function TopBar() {
             variant="ghost"
             size="icon-sm"
             aria-label={t.nav.settings}
-            className="size-8.5 rounded-xl bg-transparent hover:bg-accent/70"
+            className="size-8.5 rounded-full bg-transparent hover:bg-accent/70"
             onClick={() => shell.openSettings()}
           >
             <Settings />

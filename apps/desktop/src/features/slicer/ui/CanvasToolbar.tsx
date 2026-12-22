@@ -1,4 +1,22 @@
-import { ArrowDownToLine, Loader2, Paintbrush, Copy, Ruler, Scissors, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "lucide-react";
+import { useLens } from "@/components/glass/useLens";
+import {
+  ArrowDownToLine,
+  Loader2,
+  Paintbrush,
+  Copy,
+  Ruler,
+  Scissors,
+  LayoutGrid,
+  MousePointer2,
+  Move,
+  Plus,
+  Redo2,
+  Rotate3d,
+  Scaling,
+  Trash2,
+  Undo2,
+  Wand2,
+} from "lucide-react";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -28,7 +46,7 @@ const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Move }[] = [
 ];
 
 const item =
-  "flex size-9 items-center justify-center rounded-lg text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 ease-out-soft " +
+  "flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 ease-out-soft " +
   "hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35 " +
   "data-[state=on]:bg-foreground data-[state=on]:text-background [&_svg]:size-[18px]";
 
@@ -43,6 +61,7 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
   const has = state.objects.length > 0;
   const any = state.selection.length > 0;
   const mod = modKeyLabel();
+  const lens = useLens();
 
   const runPreparePerfect = async () => {
     setOptimizing(true);
@@ -63,11 +82,12 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
 
   return (
     <ToolbarPrimitive.Root
+      ref={lens}
       aria-label="Ferramentas da mesa"
-      className="glass pointer-events-auto absolute top-3 left-3 z-20 flex items-center gap-0.5 rounded-2xl p-1"
+      className="glass pointer-events-auto absolute top-3 left-3 z-20 flex items-center gap-0.5 rounded-full p-1"
     >
       <ShapeMenu onPick={(kind) => void actions.addPrimitive(kind)} onOpenFile={() => void actions.openFiles()} onText={onText}>
-        <ToolbarPrimitive.Button className="flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3 text-sm font-medium text-background outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/88 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95">
+        <ToolbarPrimitive.Button className="flex h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-medium text-background outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/88 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95">
           <Plus className="size-4" />
           {t.toolbar.add}
         </ToolbarPrimitive.Button>
@@ -104,7 +124,7 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
           aria-label={t.toolbar.preparePerfect}
           disabled={!has || optimizing}
           onClick={() => void runPreparePerfect()}
-          className="flex h-9 items-center gap-1.5 rounded-lg border border-border-strong/80 bg-transparent px-3 text-xs font-medium whitespace-nowrap text-foreground outline-none transition-[color,border-color,background-color,transform] duration-150 ease-out-soft hover:border-foreground/30 hover:bg-accent/60 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
+          className="flex h-9 items-center gap-1.5 rounded-full border border-border-strong/80 bg-transparent px-3 text-xs font-medium whitespace-nowrap text-foreground outline-none transition-[color,border-color,background-color,transform] duration-150 ease-out-soft hover:border-foreground/30 hover:bg-accent/60 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
         >
           {optimizing && <Loader2 className="size-3.5 animate-spin" />}
           <span>{optimizing ? t.toolbar.preparingPerfect : t.toolbar.preparePerfect}</span>
@@ -121,7 +141,19 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
         {TOOLS.map(({ tool, label, key, Icon }) => (
           <Hint
             key={tool}
-            label={tool === "layFace" ? t.toolbar.layFaceHint : tool === "select" ? t.toolbar.selectHint : tool === "cut" ? t.toolbar.cutHint : tool === "measure" ? t.toolbar.measureHint : tool === "paint" ? t.toolbar.paintHint : label}
+            label={
+              tool === "layFace"
+                ? t.toolbar.layFaceHint
+                : tool === "select"
+                  ? t.toolbar.selectHint
+                  : tool === "cut"
+                    ? t.toolbar.cutHint
+                    : tool === "measure"
+                      ? t.toolbar.measureHint
+                      : tool === "paint"
+                        ? t.toolbar.paintHint
+                        : label
+            }
             keys={key}
           >
             <ToolbarPrimitive.ToggleItem value={tool} aria-label={label} className={item}>

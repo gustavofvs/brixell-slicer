@@ -1,4 +1,4 @@
-import { CircleHelp, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -6,6 +6,7 @@ import { Switch } from "@/components/ui/switch";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { settingTexts } from "@/i18n/settings.pt-BR";
+import { cn } from "@/lib/utils";
 import type { SettingDef, SettingValue } from "../../types";
 import { NumberField } from "../NumberField";
 
@@ -17,61 +18,52 @@ interface Props {
   onReset: () => void;
 }
 
-/** One setting in an OrcaSlicer-inspired horizontal row: label/hint on left, compact control on right. */
+/**
+ * One setting as in OrcaSlicer: name on the left, undo arrow and control on the right, one
+ * line. The name opens the explanation; a changed setting has its name in the accent color.
+ */
 export function SettingRow({ def, value, modified, onChange, onReset }: Props) {
   const text = settingTexts[def.id];
   const label = text?.label ?? def.id;
   return (
-    <div className="flex items-center justify-between gap-2.5 px-3 py-2 transition-colors hover:bg-muted/25">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="truncate text-xs font-medium text-foreground">{label}</span>
-          {modified && (
-            <span className="rounded-full bg-primary/14 px-1.5 py-px text-[10px] leading-none font-semibold text-primary">
-              {t.sidebar.modified}
-            </span>
-          )}
-          {text && (
-            <Popover>
-              <Hint label={t.sidebar.more}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={t.sidebar.whatIs(label)}
-                    className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    <CircleHelp className="size-3" />
-                  </button>
-                </PopoverTrigger>
-              </Hint>
-              <PopoverContent side="right" align="start" className="flex flex-col gap-2 text-sm">
-                <p className="font-semibold">{label}</p>
-                <p className="text-muted-foreground">{text.what}</p>
-                <p>
-                  <span className="font-medium">{t.sidebar.when}: </span>
-                  <span className="text-muted-foreground">{text.when}</span>
-                </p>
-                <p>
-                  <span className="font-medium">{t.sidebar.effect}: </span>
-                  <span className="text-muted-foreground">{text.effect}</span>
-                </p>
-              </PopoverContent>
-            </Popover>
-          )}
-        </div>
-        {text && <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted-foreground">{text.what}</p>}
-      </div>
-
+    <div className="flex min-h-8.5 items-center justify-between gap-2">
+      {text ? (
+        <Popover>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              title={text.what}
+              aria-label={t.sidebar.whatIs(label)}
+              className={cn(
+                "min-w-0 flex-1 rounded-md py-1 text-left text-xs leading-snug text-pretty transition-colors duration-150 hover:text-foreground",
+                modified ? "font-medium text-primary dark:text-ring" : "text-foreground/80",
+              )}
+            >
+              {label}
+              {modified && <span className="sr-only">{t.sidebar.modified}</span>}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent side="right" align="start" sideOffset={14} className="flex w-80 flex-col gap-2.5 p-4 text-sm">
+            <p className="text-base font-semibold tracking-tight">{label}</p>
+            <p className="text-pretty text-muted-foreground">{text.what}</p>
+            <p className="text-pretty">
+              <span className="font-medium">{t.sidebar.when}: </span>
+              <span className="text-muted-foreground">{text.when}</span>
+            </p>
+            <p className="text-pretty">
+              <span className="font-medium">{t.sidebar.effect}: </span>
+              <span className="text-muted-foreground">{text.effect}</span>
+            </p>
+            <p className="selectable font-mono text-2xs text-muted-foreground">{def.id}</p>
+          </PopoverContent>
+        </Popover>
+      ) : (
+        <span className="min-w-0 flex-1 text-xs">{label}</span>
+      )}
       <div className="flex shrink-0 items-center gap-1">
         {modified && (
           <Hint label={t.sidebar.reset}>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="size-6 text-primary hover:bg-primary/12 hover:text-primary"
-              onClick={onReset}
-              aria-label={`${t.sidebar.reset}: ${label}`}
-            >
+            <Button variant="ghost" size="icon-xs" className="text-primary dark:text-ring" onClick={onReset} aria-label={`${t.sidebar.reset}: ${label}`}>
               <RotateCcw className="size-3" />
             </Button>
           </Hint>
@@ -104,7 +96,7 @@ function Control({
     case "choice":
       return (
         <Select value={String(value ?? "")} onValueChange={onChange}>
-          <SelectTrigger aria-label={label} className="h-7 w-28 rounded-md px-2 text-xs">
+          <SelectTrigger aria-label={label} className="h-7 w-30 rounded-lg px-2 text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -1,4 +1,5 @@
 import { Check, Layers, Plus, X } from "lucide-react";
+import { useLens } from "@/components/glass/useLens";
 import { toast } from "sonner";
 import { confirm } from "@/components/ui/confirm";
 import { Hint } from "@/components/ui/tooltip";
@@ -16,6 +17,7 @@ export function PlateBar() {
   const { state, dispatch, actions } = useSlicer();
   const plates = allPlates(state);
   const slices = allSlices(state);
+  const lens = useLens();
   const busy = slices.some((sl) => sl.status === "slicing");
 
   const removeOpen = async () => {
@@ -38,9 +40,10 @@ export function PlateBar() {
 
   return (
     <nav
+      ref={lens}
       aria-label={t.plates.label}
       className={cn(
-        "glass pointer-events-auto absolute z-10 flex max-w-[50%] items-center gap-0.5 rounded-2xl p-1",
+        "glass pointer-events-auto absolute z-10 flex max-w-[50%] items-center gap-0.5 rounded-full p-1",
         state.view === "preview" ? "top-3 left-3" : "right-3 bottom-3",
       )}
     >
@@ -57,8 +60,8 @@ export function PlateBar() {
               aria-current={open ? "true" : undefined}
               onClick={() => dispatch({ type: "selectPlate", index: i })}
               className={cn(
-                "flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm whitespace-nowrap outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring",
-                open ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                "flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring",
+                open ? "bg-foreground font-medium text-background" : "text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
             >
               {sl?.status === "slicing" ? (
@@ -67,7 +70,7 @@ export function PlateBar() {
                 fresh && <Check aria-label={t.plates.slicedMark} className="size-3.5" />
               )}
               {t.plate.name(i + 1)}
-              <span className={cn("rounded-full px-1.5 text-2xs tabular-nums", open ? "bg-primary-foreground/20" : "bg-muted")}>{objects.length}</span>
+              <span className={cn("rounded-full px-1.5 text-2xs tabular-nums", open ? "bg-background/20" : "bg-muted")}>{objects.length}</span>
             </button>
           );
         })}
@@ -79,7 +82,7 @@ export function PlateBar() {
             aria-label={t.plates.sliceAll}
             disabled={busy || plates.every((p) => p.length === 0)}
             onClick={() => void actions.sliceAll()}
-            className="flex size-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [&_svg]:size-4"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [&_svg]:size-4"
           >
             <Layers />
           </button>
@@ -91,7 +94,7 @@ export function PlateBar() {
             type="button"
             aria-label={t.plates.remove(state.plate + 1)}
             onClick={removeOpen}
-            className="flex size-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-4"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-4"
           >
             <X />
           </button>
@@ -102,7 +105,7 @@ export function PlateBar() {
           type="button"
           aria-label={t.plates.add}
           onClick={() => dispatch({ type: "addPlate" })}
-          className="flex size-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-4"
+          className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-4"
         >
           <Plus />
         </button>

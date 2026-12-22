@@ -514,7 +514,7 @@ function useActions(): LauncherAction[] {
 export function Launcher({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      <DialogContent showClose={false} className="top-[14vh] w-[min(640px,calc(100vw-3rem))] translate-y-0 rounded-2xl" aria-describedby="launcher-hint">
+      <DialogContent showClose={false} className="top-[14vh] w-[min(640px,calc(100vw-3rem))] translate-y-0" aria-describedby="launcher-hint">
         <DialogTitle className="sr-only">{t.launcher.open}</DialogTitle>
         <DialogDescription id="launcher-hint" className="sr-only">
           {t.launcher.placeholder}

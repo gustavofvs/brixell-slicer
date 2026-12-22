@@ -81,13 +81,13 @@ export function ConfirmHost() {
   return (
     <Dialog open={!!current} onOpenChange={(open) => !open && answer(null)}>
       {options && (
-        <DialogContent className="max-w-md gap-0 border border-border-strong/80 p-6" role="alertdialog">
+        <DialogContent className="max-w-md p-6" role="alertdialog">
           <div className="flex gap-4">
             <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-2xl", toneClass)}>
               <Icon className="size-5" aria-hidden="true" />
             </span>
             <div className="flex min-w-0 flex-col gap-1.5 pr-6">
-              <DialogTitle className="text-base">{options.title}</DialogTitle>
+              <DialogTitle className="text-lg">{options.title}</DialogTitle>
               {options.description && <DialogDescription>{options.description}</DialogDescription>}
             </div>
           </div>
@@ -104,7 +104,7 @@ export function ConfirmHost() {
                       autoFocus={i === mainChoices.length - 1}
                       onClick={() => answer(c.id)}
                       className={cn(
-                        "flex w-full items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring",
+                        "flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring",
                         isDefault
                           ? "border-foreground/22 bg-accent/85 text-foreground hover:bg-accent dark:border-white/[0.16] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]"
                           : c.variant === "destructive"

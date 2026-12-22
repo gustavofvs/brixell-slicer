@@ -48,10 +48,10 @@
   --stage-bottom: #d9dce3;
 
   /* Liquid glass */
-  --glass-bg: rgb(255 255 255 / 0.8);
-  --glass-border: rgb(0 0 0 / 0.08);
+  --glass-bg: rgb(255 255 255 / 0.56);
+  --glass-border: rgb(255 255 255 / 0.7);
   --glass-highlight: rgb(255 255 255 / 0.9);
-  --glass-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px rgb(15 23 42 / 0.08), 0 24px 48px -16px rgb(15 23 42 / 0.12);
+  --glass-shadow: 0 0 0 1px rgb(15 23 42 / 0.07), 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px rgb(15 23 42 / 0.08), 0 24px 48px -16px rgb(15 23 42 / 0.12);
 
   --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 12px rgb(15 23 42 / 0.04);
 
@@ -65,20 +65,20 @@
 
 .dark {
   color-scheme: dark;
-  --background: #121214;
+  --background: #161617;
   --foreground: #ededef;
-  --card: #1a1a1d;
+  --card: #1f1f21;
   --card-foreground: #ededef;
-  --popover: #1d1d21;
+  --popover: #1b1b1d;
   --popover-foreground: #ededef;
   --primary: #2563eb;
   --primary-hover: #3b74f0;
   --primary-foreground: #ffffff;
-  --secondary: #26262b;
+  --secondary: #2a2a2d;
   --secondary-foreground: #ededef;
-  --muted: #212125;
+  --muted: #252528;
   --muted-foreground: #a1a1aa;
-  --accent: #2a2a30;
+  --accent: #2e2e32;
   --accent-foreground: #ededef;
   --destructive: #ef5350;
   --destructive-foreground: #ffffff;
@@ -88,15 +88,15 @@
   --border-strong: rgb(255 255 255 / 0.12);
   --input: rgb(255 255 255 / 0.11);
   --ring: #60a5fa;
-  --sidebar: #1c1c1f;
+  --sidebar: #1b1b1d;
   --selection: rgb(96 165 250 / 0.16);
 
-  --stage-top: #55565d;
-  --stage-bottom: #3f4046;
+  --stage-top: #4a4b51;
+  --stage-bottom: #303136;
 
-  --glass-bg: rgb(28 28 32 / 0.78);
-  --glass-border: rgb(255 255 255 / 0.09);
-  --glass-highlight: rgb(255 255 255 / 0.08);
+  --glass-bg: rgb(24 24 26 / 0.58);
+  --glass-border: rgb(255 255 255 / 0.12);
+  --glass-highlight: rgb(255 255 255 / 0.24);
   --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.32), 0 24px 48px -16px rgb(0 0 0 / 0.45);
 
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
@@ -104,7 +104,7 @@
 }
 
 @theme inline {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, ui-sans-serif, sans-serif;
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, ui-sans-serif, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 
   /* Type scale: 13px body, headings up to 20px (hierarchy from weight). */
@@ -152,10 +152,10 @@
   /* Radii: 0.45rem base, 16px cards/shells, 24px windows. */
   --radius-sm: 0.3rem;
   --radius-md: 0.45rem;
-  --radius-lg: 0.625rem;
-  --radius-xl: 0.75rem;
-  --radius-2xl: 1rem;
-  --radius-3xl: 1.5rem;
+  --radius-lg: 0.7rem;
+  --radius-xl: 0.9rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.75rem;
 
   --shadow-card: var(--shadow-card);
   --shadow-pop: var(--shadow-pop);
@@ -272,30 +272,35 @@
 }
 
 /*
- * Liquid glass: blurred and saturated backdrop, a specular line on the top
- * edge and a layered shadow. Only for surfaces that float.
+ * Liquid glass, for surfaces that float: a clear body, a bright rim where the light
+ * enters (top left) and leaves (bottom right), and a layered shadow. useLens() adds real
+ * refraction on engines that can draw it.
  */
 @utility glass {
   background-color: var(--glass-bg);
-  -webkit-backdrop-filter: blur(10px) saturate(125%);
-  backdrop-filter: blur(10px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
   border: 1px solid var(--glass-border);
   box-shadow:
     inset 0 1px 0 0 var(--glass-highlight),
+    inset 1px 0 0 0 color-mix(in srgb, var(--glass-highlight) 35%, transparent),
+    inset 0 -1px 0 0 color-mix(in srgb, var(--glass-highlight) 30%, transparent),
+    inset 0 -10px 20px -14px var(--glass-highlight),
     var(--glass-shadow);
 }
 
 /*
- * Glass for windows that hold text over a busy page (dialogs, menus): same blur and
- * edge light, with enough body for the words to win over what is behind.
+ * Glass for windows that hold text over a busy page (dialogs, menus): same rim, with
+ * enough body for the words to win over what is behind.
  */
 @utility glass-dense {
-  background-color: color-mix(in oklab, var(--popover) 94%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-  backdrop-filter: blur(24px) saturate(140%);
+  background-color: color-mix(in oklab, var(--popover) 84%, transparent);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
   border: 1px solid var(--glass-border);
   box-shadow:
     inset 0 1px 0 0 var(--glass-highlight),
+    inset 0 -1px 0 0 color-mix(in srgb, var(--glass-highlight) 25%, transparent),
     var(--glass-shadow);
 }
 
@@ -303,6 +308,45 @@
 @utility stage {
   background:
     /* Neutral studio gray, as Orca: nothing tints the filament colors. */ linear-gradient(180deg, var(--stage-top), var(--stage-bottom));
+}
+
+/* Where a hero light shines: dark enough for it in the dark theme, a clean sheet in the light one. */
+@utility hero {
+  background: radial-gradient(120% 90% at 58% 100%, #dfe7fb 0%, #eef1f8 45%, #f8f8fa 100%);
+  @variant dark {
+    background: radial-gradient(120% 90% at 58% 100%, #1b2136 0%, #17181d 48%, #141416 100%);
+  }
+}
+
+/*
+ * A physical key: colored cap (--key), lit top edge, visible side. Presses down when its
+ * button is held.
+ */
+@utility keycap {
+  --side: color-mix(in oklab, var(--key) 62%, black);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--key) 86%, white), var(--key) 55%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    inset 0 0 0 1px rgb(0 0 0 / 0.08),
+    0 4px 0 var(--side),
+    0 5px 0 rgb(0 0 0 / 0.25),
+    0 10px 14px -4px rgb(0 0 0 / 0.4);
+  margin-bottom: 5px;
+  transition:
+    transform 120ms var(--ease-out),
+    box-shadow 120ms var(--ease-out);
+  button:hover > & {
+    transform: translateY(-1px);
+  }
+  button:active > & {
+    transform: translateY(4px);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      inset 0 0 0 1px rgb(0 0 0 / 0.12),
+      0 0 0 var(--side),
+      0 1px 0 rgb(0 0 0 / 0.25),
+      0 2px 4px rgb(0 0 0 / 0.3);
+  }
 }
 
 @utility drag-region {
@@ -403,4 +447,92 @@
  */
 :focus-visible {
   --tw-outline-style: solid;
+}
+
+/* Light effects: same shapes and shadows, nothing that is recomposed on every frame. */
+:root[data-fx="light"] :is(.glass, .glass-dense) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: var(--popover);
+}
+
+/* Windows come into focus: scale with a soft overshoot, and leave faster than they came. */
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
+  }
+  60% {
+    opacity: 1;
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes overlay-out {
+  to {
+    opacity: 0;
+  }
+}
+.dialog-overlay[data-state="open"] {
+  animation: overlay-in 260ms var(--ease-apple);
+}
+.dialog-overlay[data-state="closed"] {
+  animation: overlay-out 160ms var(--ease-apple) forwards;
+}
+.dialog-content[data-state="open"] {
+  animation: dialog-in 420ms cubic-bezier(0.3, 1.25, 0.4, 1);
+}
+.dialog-content[data-state="closed"] {
+  animation: dialog-out 160ms var(--ease-apple) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog-content[data-state="open"] {
+    animation: overlay-in 120ms linear;
+  }
+  .dialog-content[data-state="closed"] {
+    animation: overlay-out 100ms linear forwards;
+  }
+}
+
+/* A scroller whose ends fade out while there is more to see. */
+@utility scroll-fade {
+  @supports (animation-timeline: scroll()) {
+    mask-image: linear-gradient(to bottom, transparent, black var(--fade-top, 0px), black calc(100% - var(--fade-bottom, 0px)), transparent);
+    animation: scroll-fade linear;
+    animation-timeline: scroll(self);
+  }
+}
+@property --fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade {
+  0% {
+    --fade-top: 0px;
+    --fade-bottom: 24px;
+  }
+  8%,
+  92% {
+    --fade-top: 24px;
+    --fade-bottom: 24px;
+  }
+  100% {
+    --fade-top: 24px;
+    --fade-bottom: 0px;
+  }
 }

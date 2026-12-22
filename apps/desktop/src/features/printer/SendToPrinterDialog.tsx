@@ -1,8 +1,8 @@
-import { AlertTriangle, ExternalLink, Loader2, LogIn, Pause, Play, Printer, RefreshCw, Send, Square, Tag } from "lucide-react";
+import { AlertTriangle, ExternalLink, Loader2, LogIn, Pause, Play, RefreshCw, Send, Square, Tag } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -111,21 +111,20 @@ function Body(props: SendToPrinterProps) {
   };
 
   return (
-    <DialogContent className="max-w-xl gap-4 p-6" closeLabel={t.printer.close}>
-      <div className="flex items-start gap-3 pr-8">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-          <Printer className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <DialogTitle>{t.printer.title}</DialogTitle>
-          <DialogDescription>{t.printer.subtitle}</DialogDescription>
-        </div>
-      </div>
+    <DialogContent className="max-w-xl" closeLabel={t.printer.close}>
+      <DialogHeader>
+        <DialogTitle>{t.printer.title}</DialogTitle>
+        <DialogDescription>{t.printer.subtitle}</DialogDescription>
+      </DialogHeader>
 
-      {phase.kind === "checking" && <Busy label={t.printer.checking} />}
+      {phase.kind === "checking" && (
+        <DialogBody className="pb-6">
+          <Busy label={t.printer.checking} />
+        </DialogBody>
+      )}
 
       {phase.kind === "signedOut" && (
-        <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+        <div className="mx-6 mb-6 flex flex-col gap-3 rounded-3xl bg-foreground/[0.04] p-5">
           <p className="font-medium">{t.printer.signedOutTitle}</p>
           <p className="text-sm text-muted-foreground">{t.printer.signedOutBody}</p>
           {phase.waiting ? (
@@ -142,7 +141,7 @@ function Body(props: SendToPrinterProps) {
       {phase.kind === "ready" && <Ready {...props} status={phase.status} onSignOut={() => void signOut()} onExpired={() => void check()} />}
 
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="px-6 pb-6 text-sm text-destructive">
           {error}
         </p>
       )}
@@ -304,187 +303,183 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const active = running ? shownJob : null;
 
   return (
-    <div className="flex min-h-0 flex-col gap-4">
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="truncate">{who && t.printer.signedAs(who)}</span>
-        <Button variant="ghost" size="sm" onClick={onSignOut}>
-          {t.printer.signOut}
-        </Button>
-      </div>
+    <>
+      <DialogBody className="flex flex-col gap-4 pb-4">
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="truncate">{who && t.printer.signedAs(who)}</span>
+          <Button variant="ghost" size="sm" onClick={onSignOut}>
+            {t.printer.signOut}
+          </Button>
+        </div>
 
-      {printers === null && !error && <Busy label={t.printer.loadingPrinters} />}
-      {printers?.length === 0 && <p className="text-sm text-muted-foreground">{t.printer.noPrinters}</p>}
+        {printers === null && !error && <Busy label={t.printer.loadingPrinters} />}
+        {printers?.length === 0 && <p className="text-sm text-muted-foreground">{t.printer.noPrinters}</p>}
 
-      {printers && printers.length > 0 && (
-        <RadioGroup value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
-          {printers.map((p) => (
-            <RadioCard key={p.id} value={String(p.id)} className="flex-row items-center gap-3 py-2.5">
-              <RadioDot />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{p.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">{p.model}</span>
-              </span>
-              <StatusPill printer={p} />
-            </RadioCard>
-          ))}
-        </RadioGroup>
-      )}
+        {printers && printers.length > 0 && (
+          <RadioGroup value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
+            {printers.map((p) => (
+              <RadioCard key={p.id} value={String(p.id)} className="flex-row items-center gap-3 py-2.5">
+                <RadioDot />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{p.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{p.model}</span>
+                </span>
+                <StatusPill printer={p} />
+              </RadioCard>
+            ))}
+          </RadioGroup>
+        )}
 
-      {printer && !detail && !error && <Busy label={t.printer.loadingPrinters} />}
+        {printer && !detail && !error && <Busy label={t.printer.loadingPrinters} />}
 
-      {active && (
-        <section className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4" aria-live="polite">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-medium">{t.printer.jobTitle}</p>
-            <span className="text-xs text-muted-foreground">{t.printer.jobState[active.state]}</span>
-          </div>
-          <p className="truncate text-sm">{active.name}</p>
-          <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={active.progress} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out" style={{ width: `${active.progress}%` }} />
-          </div>
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="font-num">{active.progress}%</span>
-            {active.remainingMinutes !== null && <span>{t.printer.remaining(active.remainingMinutes)}</span>}
-          </div>
-          {confirmStop ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm">{t.printer.stopConfirm}</span>
-              <Button size="sm" variant="destructive" onClick={() => void control("stop")}>
-                {t.printer.stopYes}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setConfirmStop(false)}>
-                {t.printer.keep}
-              </Button>
+        {active && (
+          <section className="flex flex-col gap-2 rounded-3xl bg-foreground/[0.04] p-4" aria-live="polite">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-medium">{t.printer.jobTitle}</p>
+              <span className="text-xs text-muted-foreground">{t.printer.jobState[active.state]}</span>
             </div>
-          ) : (
-            <div className="flex gap-2">
-              {active.state === "paused" ? (
-                <Button size="sm" variant="outline" onClick={() => void control("resume")}>
-                  <Play />
-                  {t.printer.resume}
-                </Button>
-              ) : (
-                <Button size="sm" variant="outline" disabled={active.state !== "printing"} onClick={() => void control("pause")}>
-                  <Pause />
-                  {t.printer.pause}
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={() => setConfirmStop(true)}>
-                <Square />
-                {t.printer.stop}
-              </Button>
+            <p className="truncate text-sm">{active.name}</p>
+            <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={active.progress} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out" style={{ width: `${active.progress}%` }} />
             </div>
-          )}
-        </section>
-      )}
-
-      {detail && hasAce && !active && (
-        <section className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium">{t.printer.chooseSlots}</p>
-            <Button variant="ghost" size="sm" onClick={() => printerId !== null && void loadDetail(printerId)}>
-              <RefreshCw />
-              {t.printer.refresh}
-            </Button>
-          </div>
-          {slots.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t.printer.noLoadedSlots}</p>
-          ) : (
-            used.map(({ filament, grams }) => (
-              <div key={filament} className="flex items-center gap-3">
-                <span className="min-w-0 flex-1 truncate text-sm">{t.printer.filamentN(filament + 1, formatGrams(grams))}</span>
-                <Select
-                  value={chosen[filament] === undefined ? undefined : String(chosen[filament])}
-                  onValueChange={(v) => setChosen((c) => ({ ...c, [filament]: Number(v) }))}
-                >
-                  <SelectTrigger size="sm" className="w-48">
-                    <SelectValue placeholder="—" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {slots.map((s) => {
-                      const tracked = spools[String(s.index)];
-                      return (
-                        <SelectItem key={s.index} value={String(s.index)}>
-                          <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
-                          {t.printer.slotN(s.index + 1, s.material)}
-                          {tracked && (
-                            <span className="font-num text-2xs text-muted-foreground">
-                              · {formatGrams(tracked.remainingGrams)}
-                            </span>
-                          )}
-                          {s.rfid && <Tag className="size-3 text-muted-foreground" aria-label={t.printer.rfid} />}
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="font-num">{active.progress}%</span>
+              {active.remainingMinutes !== null && <span>{t.printer.remaining(active.remainingMinutes)}</span>}
+            </div>
+            {confirmStop ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm">{t.printer.stopConfirm}</span>
+                <Button size="sm" variant="destructive" onClick={() => void control("stop")}>
+                  {t.printer.stopYes}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmStop(false)}>
+                  {t.printer.keep}
+                </Button>
               </div>
-            ))
-          )}
-          {slots.length > 0 && mapping === null && <p className="text-xs text-destructive">{t.printer.duplicateSlot}</p>}
-          {lowSlotWarnings.map((w) => (
-            <p key={w.slotIndex} role="status" className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/8 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
-              <AlertTriangle className="size-3.5 shrink-0" />
-              {t.printer.lowFilamentWarning(w.slotIndex + 1, formatGrams(w.remaining), formatGrams(w.needed))}
-            </p>
-          ))}
-        </section>
-      )}
+            ) : (
+              <div className="flex gap-2">
+                {active.state === "paused" ? (
+                  <Button size="sm" variant="outline" onClick={() => void control("resume")}>
+                    <Play />
+                    {t.printer.resume}
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="outline" disabled={active.state !== "printing"} onClick={() => void control("pause")}>
+                    <Pause />
+                    {t.printer.pause}
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => setConfirmStop(true)}>
+                  <Square />
+                  {t.printer.stop}
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
 
-      {detail && !active && (
-        <section className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3.5">
-          <p className="text-sm font-medium">{t.printer.options.title}</p>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 max-[520px]:grid-cols-1">
-            {(
-              [
-                ["autoLeveling", t.printer.options.autoLeveling, t.printer.options.autoLevelingHint],
-                ["timelapse", t.printer.options.timelapse, t.printer.options.timelapseHint],
-                ["vibrationCompensation", t.printer.options.vibrationCompensation, t.printer.options.vibrationCompensationHint],
-                ["flowCalibration", t.printer.options.flowCalibration, t.printer.options.flowCalibrationHint],
-              ] as const
-            ).map(([key, label, hint]) => {
-              const supported = detail.features[key] !== false;
-              const id = `print-opt-${key}`;
-              return (
-                <div key={key} className="flex items-start justify-between gap-2.5">
-                  <div className="min-w-0">
-                    <label htmlFor={id} className={`block text-xs font-medium ${supported ? "" : "text-muted-foreground"}`}>
-                      {label}
-                    </label>
-                    <p className="text-2xs leading-tight text-muted-foreground">{supported ? hint : t.printer.options.unsupported}</p>
-                  </div>
-                  <Switch
-                    id={id}
-                    checked={supported && options[key]}
-                    disabled={!supported}
-                    onCheckedChange={(checked) => toggleOption(key, checked)}
-                  />
+        {detail && hasAce && !active && (
+          <section className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium">{t.printer.chooseSlots}</p>
+              <Button variant="ghost" size="sm" onClick={() => printerId !== null && void loadDetail(printerId)}>
+                <RefreshCw />
+                {t.printer.refresh}
+              </Button>
+            </div>
+            {slots.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t.printer.noLoadedSlots}</p>
+            ) : (
+              used.map(({ filament, grams }) => (
+                <div key={filament} className="flex items-center gap-3">
+                  <span className="min-w-0 flex-1 truncate text-sm">{t.printer.filamentN(filament + 1, formatGrams(grams))}</span>
+                  <Select
+                    value={chosen[filament] === undefined ? undefined : String(chosen[filament])}
+                    onValueChange={(v) => setChosen((c) => ({ ...c, [filament]: Number(v) }))}
+                  >
+                    <SelectTrigger size="sm" className="w-48">
+                      <SelectValue placeholder="—" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {slots.map((s) => {
+                        const tracked = spools[String(s.index)];
+                        return (
+                          <SelectItem key={s.index} value={String(s.index)}>
+                            <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
+                            {t.printer.slotN(s.index + 1, s.material)}
+                            {tracked && <span className="font-num text-2xs text-muted-foreground">· {formatGrams(tracked.remainingGrams)}</span>}
+                            {s.rfid && <Tag className="size-3 text-muted-foreground" aria-label={t.printer.rfid} />}
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
+              ))
+            )}
+            {slots.length > 0 && mapping === null && <p className="text-xs text-destructive">{t.printer.duplicateSlot}</p>}
+            {lowSlotWarnings.map((w) => (
+              <p
+                key={w.slotIndex}
+                role="status"
+                className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/8 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300"
+              >
+                <AlertTriangle className="size-3.5 shrink-0" />
+                {t.printer.lowFilamentWarning(w.slotIndex + 1, formatGrams(w.remaining), formatGrams(w.needed))}
+              </p>
+            ))}
+          </section>
+        )}
 
-      {detail && busyNow && (
-        <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
-          {t.printer.busyBlock(detail.printer.name)}
-        </p>
-      )}
-      {detail && !detail.printer.online && (
-        <p role="status" className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
-          {t.printer.offlineBlock(detail.printer.name)}
-        </p>
-      )}
-      {props.stale && <p className="text-sm text-warning">{t.printer.stale}</p>}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+        {detail && !active && (
+          <section className="flex flex-col gap-2 rounded-3xl bg-foreground/[0.04] p-4">
+            <p className="text-sm font-medium">{t.printer.options.title}</p>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 max-[520px]:grid-cols-1">
+              {(
+                [
+                  ["autoLeveling", t.printer.options.autoLeveling, t.printer.options.autoLevelingHint],
+                  ["timelapse", t.printer.options.timelapse, t.printer.options.timelapseHint],
+                  ["vibrationCompensation", t.printer.options.vibrationCompensation, t.printer.options.vibrationCompensationHint],
+                  ["flowCalibration", t.printer.options.flowCalibration, t.printer.options.flowCalibrationHint],
+                ] as const
+              ).map(([key, label, hint]) => {
+                const supported = detail.features[key] !== false;
+                const id = `print-opt-${key}`;
+                return (
+                  <div key={key} className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <label htmlFor={id} className={`block text-xs font-medium ${supported ? "" : "text-muted-foreground"}`}>
+                        {label}
+                      </label>
+                      <p className="text-2xs leading-tight text-muted-foreground">{supported ? hint : t.printer.options.unsupported}</p>
+                    </div>
+                    <Switch id={id} checked={supported && options[key]} disabled={!supported} onCheckedChange={(checked) => toggleOption(key, checked)} />
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
+        {detail && busyNow && (
+          <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
+            {t.printer.busyBlock(detail.printer.name)}
+          </p>
+        )}
+        {detail && !detail.printer.online && (
+          <p role="status" className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
+            {t.printer.offlineBlock(detail.printer.name)}
+          </p>
+        )}
+        {props.stale && <p className="text-sm text-warning">{t.printer.stale}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+      </DialogBody>
       {active && props.onOpenWorkbench && (
-        <div className="flex justify-end">
+        <DialogFooter>
           <Button
             variant="outline"
             size="sm"
@@ -496,11 +491,11 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             <ExternalLink />
             {t.printer.openWorkbench}
           </Button>
-        </div>
+        </DialogFooter>
       )}
 
       {!active && (
-        <div className="flex items-center justify-end gap-2">
+        <DialogFooter>
           {sentOnce && props.onOpenWorkbench && (
             <Button
               variant="outline"
@@ -517,9 +512,9 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             {sending ? <Loader2 className="animate-spin" /> : <Send />}
             {sending ? t.printer.sending : t.printer.sendNow}
           </Button>
-        </div>
+        </DialogFooter>
       )}
-    </div>
+    </>
   );
 }
 

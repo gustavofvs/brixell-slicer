@@ -42,14 +42,14 @@ const NAV: { group: string; items: { id: SettingsSection; Icon: typeof Palette }
 export function AppSettingsDialog({ section, onSectionChange }: { section: SettingsSection | null; onSectionChange: (s: SettingsSection | null) => void }) {
   return (
     <Dialog open={section !== null} onOpenChange={(o) => !o && onSectionChange(null)}>
-      <DialogContent closeLabel={t.appSettings.close} className="h-[min(620px,calc(100dvh-3rem))] max-w-3xl p-0" aria-describedby={undefined}>
+      <DialogContent closeLabel={t.appSettings.close} className="h-[min(660px,calc(100dvh-3rem))] max-w-4xl" aria-describedby={undefined}>
         <TabsPrimitive.Root
           orientation="vertical"
           value={section ?? "appearance"}
           onValueChange={(v) => onSectionChange(v as SettingsSection)}
-          className="grid h-full min-h-0 grid-cols-[200px_minmax(0,1fr)]"
+          className="grid h-full min-h-0 grid-cols-[224px_minmax(0,1fr)]"
         >
-          <nav className="flex flex-col gap-4 border-r border-border bg-sidebar/60 p-3 pt-4">
+          <nav className="flex flex-col gap-4 m-2 mr-0 rounded-[22px] bg-foreground/[0.045] p-3 pt-4">
             <DialogTitle className="px-2 text-base">{t.appSettings.title}</DialogTitle>
             <LayoutGroup id="settings-nav">
               <TabsPrimitive.List aria-label={t.appSettings.title} className="flex flex-col gap-4">
@@ -252,7 +252,7 @@ function CostSection() {
   return (
     <>
       <PageTitle title={t.appSettings.costTitle} hint={t.appSettings.costHint} />
-      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+      <div className="divide-y divide-border overflow-hidden rounded-3xl bg-foreground/[0.04]">
         {Array.from({ length: ACE_SLOTS }, (_, i) =>
           field(
             t.appSettings.pricePerKg(i + 1),
@@ -271,7 +271,7 @@ function CostSection() {
           ),
         )}
       </div>
-      <div className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+      <div className="mt-4 divide-y divide-border overflow-hidden rounded-3xl bg-foreground/[0.04]">
         {field(t.appSettings.printerWatts, <NumberField label={t.appSettings.printerWatts} hideLabel unit="W" min={0} value={cost.printerWatts} onCommit={(v) => set({ printerWatts: v })} />)}
         {field(t.appSettings.energyPrice, <NumberField label={t.appSettings.energyPrice} hideLabel unit="R$" min={0} value={cost.energyPriceKwh} onCommit={(v) => set({ energyPriceKwh: v })} />)}
         {field(t.appSettings.printerPrice, <NumberField label={t.appSettings.printerPrice} hideLabel unit="R$" min={0} value={cost.printerPrice} onCommit={(v) => set({ printerPrice: v })} />)}
@@ -346,7 +346,7 @@ function HubSection() {
   return (
     <>
       <PageTitle title={t.appSettings.hubTitle} hint={t.appSettings.hubHint} />
-      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+      <div className="divide-y divide-border overflow-hidden rounded-3xl bg-foreground/[0.04]">
         <Row>
           <span className="text-sm">{t.appSettings.hubStatusLabel}</span>
           <span className={tokenStatus.configured ? "text-xs font-medium text-success" : "text-xs text-muted-foreground"}>
@@ -362,7 +362,7 @@ function HubSection() {
 
       <div className="mt-6">
         <PageTitle title={t.appSettings.hubCacheTitle} hint={t.appSettings.hubCacheHint} />
-        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+        <div className="divide-y divide-border overflow-hidden rounded-3xl bg-foreground/[0.04]">
           <Row>
             <span className="text-sm text-muted-foreground tabular-nums">
               {cacheStats

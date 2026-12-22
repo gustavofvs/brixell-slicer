@@ -29,7 +29,7 @@ export function ProjectTabBar() {
   return (
     <LayoutGroup id="project-tabs">
       <div
-        className="flex h-10 shrink-0 items-center gap-1 border-b border-border bg-sidebar/95 px-2.5"
+        className="flex h-10 shrink-0 items-center gap-1 bg-background px-3"
         aria-label={t.projects.tabListLabel}
       >
         <div
@@ -65,7 +65,7 @@ export function ProjectTabBar() {
                   }}
                   style={{ transformOrigin: "left center" }}
                   className={cn(
-                    "group relative flex h-7.5 max-w-56 shrink-0 items-center gap-2 rounded-lg pr-2 pl-2.5 text-xs whitespace-nowrap transition-colors duration-150",
+                    "group relative flex h-7.5 max-w-56 shrink-0 items-center gap-2 rounded-full pr-2 pl-3 text-xs whitespace-nowrap transition-colors duration-150",
                     active
                       ? "text-foreground"
                       : "text-muted-foreground hover:bg-accent/50 hover:text-foreground dark:hover:bg-white/[0.04]",
@@ -116,7 +116,7 @@ export function ProjectTabBar() {
                         void actions.closeProjectTab(tab.id);
                       }}
                       className={cn(
-                        "relative z-10 flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-opacity duration-150 hover:bg-background/70 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring",
+                        "relative z-10 flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-opacity duration-150 hover:bg-background/70 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring",
                         active ? "opacity-80 hover:opacity-100" : "opacity-0 group-hover:opacity-80 hover:opacity-100",
                       )}
                     >
@@ -143,7 +143,7 @@ export function ProjectTabBar() {
               transition={TAB_SPRING}
               aria-label={t.projects.newTab}
               onClick={actions.newProjectTab}
-              className="flex size-7.5 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex size-7.5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
               <Plus className="size-4" />
             </motion.button>

@@ -35,7 +35,7 @@ type Value = number | string;
 export function ProfileEditor({ target, onTargetChange }: { target: ProfileTarget | null; onTargetChange: (t: ProfileTarget | null) => void }) {
   return (
     <Dialog open={target !== null} onOpenChange={(o) => !o && onTargetChange(null)}>
-      <DialogContent closeLabel={t.appSettings.close} className="h-[min(680px,calc(100dvh-3rem))] max-w-4xl p-0">
+      <DialogContent closeLabel={t.appSettings.close} className="h-[min(720px,calc(100dvh-3rem))] max-w-5xl">
         {target && <Editor target={target} onTargetChange={onTargetChange} />}
       </DialogContent>
     </Dialog>
@@ -159,10 +159,10 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[240px_minmax(0,1fr)]">
-      <nav className="flex min-h-0 flex-col gap-3 border-r border-border bg-sidebar/60 p-3 pt-4">
+    <div className="grid h-full min-h-0 grid-cols-[256px_minmax(0,1fr)]">
+      <nav className="flex min-h-0 flex-col gap-3 m-2 mr-0 rounded-[22px] bg-foreground/[0.045] p-3 pt-4">
         <DialogTitle className="px-2 text-base">{t.profiles.title}</DialogTitle>
-        <div role="tablist" aria-label={t.profiles.title} className="grid grid-cols-2 gap-1 rounded-xl bg-foreground/5 p-1">
+        <div role="tablist" aria-label={t.profiles.title} className="grid grid-cols-2 gap-1 rounded-full bg-foreground/[0.06] p-1">
           {(["machine", "filament"] as const).map((kind) => {
             const Icon = kind === "machine" ? Printer : Disc3;
             const active = target.kind === kind;
@@ -178,7 +178,7 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
                   if (name) onTargetChange(kind === "filament" ? { kind, name, slot: 0 } : { kind, name });
                 }}
                 className={cn(
-                  "flex h-7 items-center justify-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                  "flex h-7 items-center justify-center gap-1.5 rounded-full text-xs font-medium text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring",
                   active && "bg-card text-foreground shadow-card",
                 )}
               >
@@ -210,9 +210,9 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
       </nav>
 
       <div className="flex min-h-0 flex-col">
-        <header className="border-b border-border px-7 pt-5 pb-4 pr-14">
+        <header className="px-7 pt-6 pr-16 pb-3">
           <div className="flex items-center gap-2">
-            <h3 className="truncate text-lg font-semibold">{detail?.name ?? target.name}</h3>
+            <h3 className="truncate text-xl font-semibold tracking-[-0.025em]">{detail?.name ?? target.name}</h3>
             {detail && (
               <span
                 className={cn(
@@ -228,11 +228,11 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
         </header>
 
         <ScrollArea className="min-h-0 flex-1">
-          <div className="flex flex-col gap-5 px-7 py-5">
+          <div className="flex flex-col gap-7 px-7 py-3">
             {groups.map(({ group, fields }) => (
               <section key={group} aria-label={t.profiles.groups[group] ?? group}>
-                <h4 className="mb-2 text-xs font-medium text-muted-foreground">{t.profiles.groups[group] ?? group}</h4>
-                <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+                <h4 className="mb-1 text-sm font-semibold">{t.profiles.groups[group] ?? group}</h4>
+                <div className="divide-y divide-border">
                   {fields.map((f) => (
                     <FieldRow
                       key={f.id}
@@ -248,7 +248,7 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
           </div>
         </ScrollArea>
 
-        <footer className="flex items-center gap-2 border-t border-border px-7 py-3">
+        <footer className="flex items-center gap-2 border-t border-border px-7 py-4">
           {detail?.user && (
             <Button variant="destructive" size="sm" disabled={busy} onClick={() => void remove()}>
               <Trash2 />
@@ -307,7 +307,7 @@ function ProfileList({
             aria-current={active || undefined}
             onClick={() => onPick({ ...target, name: p.name })}
             className={cn(
-              "flex min-h-8 items-center gap-2 rounded-lg px-2 py-1 text-left text-sm text-muted-foreground outline-none transition-colors duration-100 hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+              "flex min-h-8 items-center gap-2 rounded-xl px-2.5 py-1 text-left text-sm text-muted-foreground outline-none transition-colors duration-100 hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
               active && "bg-accent text-foreground",
             )}
           >
@@ -335,7 +335,7 @@ function FieldRow({ field, value, changed, onChange }: { field: ProfileField; va
   );
   if (multiline) {
     return (
-      <label className="flex flex-col gap-2 px-4 py-3">
+      <label className="flex flex-col gap-2 py-3">
         {label}
         <textarea
           value={typeof value === "string" ? value : ""}
@@ -348,7 +348,7 @@ function FieldRow({ field, value, changed, onChange }: { field: ProfileField; va
     );
   }
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-2">
+    <div className="flex min-h-14 items-center justify-between gap-4 py-2">
       {label}
       <div className="w-40 shrink-0">
         {(k.type === "number" || k.type === "integer") && typeof value === "number" && (

@@ -116,7 +116,7 @@ export function ObjectExtrasDialog({ target, onClose }: { target: ExtrasTarget |
   const object = target ? state.objects.find((o) => o.id === target.id) : undefined;
   return (
     <Dialog open={object !== undefined} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex h-[min(720px,88vh)] w-[min(760px,94vw)] max-w-none flex-col gap-0 p-0">
+      <DialogContent className="h-[min(720px,88vh)] w-[min(760px,94vw)]">
         {object && target && <Editor key={`${object.id}:${target.tab}`} object={object} tab={target.tab} />}
       </DialogContent>
     </Dialog>
@@ -134,9 +134,9 @@ function Editor({ object, tab: firstTab }: { object: PlateObject; tab: ExtrasTab
 
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as ExtrasTab)} className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-col gap-3 border-b border-border px-6 pt-5 pb-3 pr-14">
+      <header className="flex flex-col gap-3 pt-6 pr-16 pb-3 pl-6">
         <div>
-          <DialogTitle className="truncate text-lg">{object.name}</DialogTitle>
+          <DialogTitle className="truncate">{object.name}</DialogTitle>
           <DialogDescription>{t.extras.description}</DialogDescription>
         </div>
         <TabsList className="w-fit">
@@ -198,7 +198,7 @@ function SettingsList({
   return (
     <div className="flex flex-col gap-2">
       {shown.length > 0 && (
-        <div className="divide-y divide-border rounded-2xl border border-border bg-card px-4 shadow-card">
+        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border">
           {shown.map((d) => (
             <SettingRow
               key={d.id}
@@ -264,7 +264,7 @@ function Ranges({
     <div className="flex flex-col gap-4">
       <p className="text-xs text-muted-foreground">{t.extras.rangesHint}</p>
       {ranges.map((r, i) => (
-        <section key={i} aria-label={t.extras.rangeLabel(r.from, r.to)} className="flex flex-col gap-3 rounded-2xl border border-border p-4">
+        <section key={i} aria-label={t.extras.rangeLabel(r.from, r.to)} className="flex flex-col gap-3 rounded-3xl bg-foreground/[0.04] p-4">
           <div className="flex flex-wrap items-end gap-3">
             <NumberField label={t.extras.from} value={r.from} min={0} max={height} step={0.2} unit="mm" onCommit={(v) => put(i, { from: Math.min(v, r.to) })} />
             <NumberField label={t.extras.to} value={r.to} min={0} max={height} step={0.2} unit="mm" onCommit={(v) => put(i, { to: Math.max(v, r.from) })} />
@@ -302,7 +302,7 @@ function Volumes({
     <div className="flex flex-col gap-4">
       <p className="text-xs text-muted-foreground">{t.extras.volumesHint}</p>
       {volumes.map((v, i) => (
-        <section key={v.id} aria-label={v.name} className="flex flex-col gap-3 rounded-2xl border border-border p-4">
+        <section key={v.id} aria-label={v.name} className="flex flex-col gap-3 rounded-3xl bg-foreground/[0.04] p-4">
           <div className="flex items-center gap-2">
             <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: VOLUME_COLORS[v.kind] }} />
             <Select value={v.kind} onValueChange={(kind) => put(i, { kind: kind as VolumeKind, settings: kind === "modifier" ? v.settings : {} })}>

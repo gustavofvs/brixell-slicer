@@ -16,7 +16,7 @@ export function MeasurePanel({ points, onClear }: { points: MeasurePoint[]; onCl
       transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
       aria-label={t.measure.title}
       aria-live="polite"
-      className="glass pointer-events-auto absolute top-3 right-3 z-20 flex w-64 flex-col gap-3 rounded-2xl p-3.5"
+      className="glass pointer-events-auto absolute top-3 right-3 z-20 flex w-64 flex-col gap-3 rounded-3xl p-3.5"
     >
       <div className="flex items-center gap-2">
         <Ruler className="size-4 text-muted-foreground" />
