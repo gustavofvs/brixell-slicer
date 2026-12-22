@@ -1,3 +1,4 @@
+import { useEffects, type EffectsPreference } from "@/lib/effects";
 import { Calculator, Compass, Info, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
@@ -133,10 +134,13 @@ const THEMES: { id: ThemePreference; Icon: typeof Sun }[] = [
 
 const SPOOL_STYLES: SpoolStyle[] = ["perforated", "classic"];
 
+const EFFECTS = ["auto", "full", "light"] as const;
+
 function Appearance() {
   const theme = useTheme();
   const spool = useSpoolStyle();
   const brixMotion = useCelebrationPrefs();
+  const effects = useEffects();
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -149,6 +153,18 @@ function Appearance() {
                 <Icon className="size-4 text-muted-foreground" />
                 {t.theme[id]}
               </span>
+            </RadioCard>
+          ))}
+        </RadioGroup>
+      </div>
+
+      <div>
+        <PageTitle title={t.effects.title} hint={t.effects.hint} />
+        <RadioGroup aria-label={t.effects.title} value={effects.preference} onValueChange={(v) => effects.setPreference(v as EffectsPreference)} className="grid-cols-3 gap-3">
+          {EFFECTS.map((id) => (
+            <RadioCard key={id} value={id} className="gap-1 p-3">
+              <span className="text-sm font-medium">{t.effects[id].label}</span>
+              <span className="text-xs text-pretty text-muted-foreground">{t.effects[id].detail}</span>
             </RadioCard>
           ))}
         </RadioGroup>

@@ -25,8 +25,11 @@ interface SuggestedSettingsCardProps {
 export function SuggestedSettingsCard({ recommendations, currentValues, onApply }: SuggestedSettingsCardProps) {
   if (recommendations.settings.length === 0 && !recommendations.suggestedMaterial) return null;
 
+  // A description can mention a setting twice; the last mention wins, as it does when applied.
+  const settings = [...new Map(recommendations.settings.map((s) => [s.settingId, s])).values()];
+
   const patch: Record<string, SettingValue> = {};
-  for (const s of recommendations.settings) {
+  for (const s of settings) {
     patch[s.settingId] = s.value;
   }
 
@@ -50,7 +53,7 @@ export function SuggestedSettingsCard({ recommendations, currentValues, onApply 
 
       {recommendations.settings.length > 0 && (
         <div className="mt-2 divide-y divide-border">
-          {recommendations.settings.map((s) => {
+          {settings.map((s) => {
             const label = settingTexts[s.settingId]?.label ?? s.settingId;
             const current = currentValues[s.settingId];
             return (

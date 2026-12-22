@@ -159,10 +159,12 @@ export function HubScreen() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-col gap-3 px-6 pt-4 pb-3">
-        <div className="grid grid-cols-[1fr_minmax(240px,520px)_1fr] items-center gap-4 max-[900px]:grid-cols-[auto_minmax(0,1fr)]">
+      <div className="flex flex-col gap-4 px-8 pt-6 pb-4">
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+          <div className="flex min-w-0 flex-col gap-3">
+            <h1 className="text-[clamp(2rem,3.2vw,2.75rem)] leading-none font-medium tracking-[-0.05em]">{t.hub.title}</h1>
           <Tabs value={tab} onValueChange={(v) => setTab(v as HubTab)}>
-            <TabsList className="h-9" aria-label={t.hub.title}>
+            <TabsList className="h-10" aria-label={t.hub.title}>
               <TabsTrigger aria-controls={undefined} value="explore">{t.hub.tabs.explore}</TabsTrigger>
               <TabsTrigger aria-controls={undefined} value="library">
                 {t.hub.tabs.library}
@@ -174,23 +176,24 @@ export function HubScreen() {
               </TabsTrigger>
             </TabsList>
           </Tabs>
+          </div>
 
           <form
             role="search"
-            className="relative"
+            className="relative w-[min(100%,520px)]"
             onSubmit={(e) => {
               e.preventDefault();
               if (exploring) void runSearch(1);
             }}
           >
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               disabled={exploring && !tokenStatus.configured}
               placeholder={exploring ? t.hub.searchPlaceholder : t.hub.searchLocalPlaceholder}
               aria-label={exploring ? t.hub.searchPlaceholder : t.hub.searchLocalPlaceholder}
-              className="h-10 rounded-xl pr-28 pl-10 text-base"
+              className="glass h-12 rounded-full border-0 pr-28 pl-11 text-base shadow-none"
             />
             <span className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5">
               {query !== "" && (
@@ -199,7 +202,7 @@ export function HubScreen() {
                 </Button>
               )}
               {exploring && query !== "" && (
-                <Button type="submit" size="sm" className="h-7 rounded-lg px-2.5" disabled={loading || !tokenStatus.configured}>
+                <Button type="submit" size="sm" className="h-8 rounded-full px-3.5" disabled={loading || !tokenStatus.configured}>
                   {t.hub.searchButton}
                 </Button>
               )}
@@ -217,7 +220,7 @@ export function HubScreen() {
               onClick={() => setFilters({ commercialOnly: !filters.commercialOnly, personalOnly: false })}
             />
             <Select value={filters.partCount} onValueChange={(v) => setFilters({ partCount: v as PartCountFilter })}>
-              <SelectTrigger className="w-auto" aria-label={t.hub.filters.parts}>
+              <SelectTrigger className="w-auto rounded-full" aria-label={t.hub.filters.parts}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -227,7 +230,7 @@ export function HubScreen() {
               </SelectContent>
             </Select>
             <Select value={filters.sort} onValueChange={(v) => setFilters({ sort: v as SortOrder })}>
-              <SelectTrigger className="ml-auto w-auto" aria-label={t.hub.filters.sort}>
+              <SelectTrigger className="ml-auto w-auto rounded-full" aria-label={t.hub.filters.sort}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -241,8 +244,8 @@ export function HubScreen() {
         )}
       </div>
 
-      <ScrollArea className="min-h-0 flex-1 border-t border-border">
-        <div className="px-6 pt-5 pb-24">
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="px-8 pt-3 pb-24">
           {!exploring ? (
             <LibraryView queueOnly={tab === "queue"} filter={localTerm} onExplore={() => setTab("explore")} onImport={handleImport} importingId={importingId} />
           ) : (
@@ -256,7 +259,7 @@ export function HubScreen() {
                       variant="ghost"
                       size="sm"
                       aria-pressed={term === idea}
-                      className={cn("rounded-full px-3", term === idea && "bg-accent text-foreground")}
+                      className={cn("rounded-full border border-border px-3.5", term === idea && "border-foreground/25 bg-accent text-foreground")}
                       onClick={() => (term === idea ? clearQuery() : searchIdea(idea))}
                     >
                       {label}
@@ -379,7 +382,7 @@ function FilterChip({ on, label, onClick }: { on: boolean; label: string; onClic
       variant="outline"
       aria-pressed={on}
       onClick={onClick}
-      className={cn(on && "border-primary/60 bg-selection hover:border-primary hover:bg-selection dark:bg-selection")}
+      className={cn("rounded-full", on && "border-foreground/30 bg-accent hover:bg-accent dark:bg-white/[0.1]")}
     >
       {on && <Check className="size-3.5" />}
       {label}

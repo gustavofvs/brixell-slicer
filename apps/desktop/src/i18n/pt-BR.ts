@@ -858,6 +858,13 @@ export const ptBR = {
     perforated: "Perfurado (Cinza claro)",
     classic: "Clássico (Grafite)",
   },
+  effects: {
+    title: "Efeitos visuais",
+    hint: "Vidro líquido, luz em movimento e entradas animadas.",
+    auto: { label: "Automático", detail: "Escolhe conforme o computador." },
+    full: { label: "Completo", detail: "Todos os efeitos ligados." },
+    light: { label: "Leve", detail: "Mesmo visual, sem redesenhar a cada quadro." },
+  },
   brixMotion: {
     title: "Animações do Brix",
     hint: "Comportamento do mascote ao adicionar modelos à mesa.",

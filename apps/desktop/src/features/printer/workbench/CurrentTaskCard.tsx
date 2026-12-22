@@ -61,7 +61,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
     return (
       <section className="flex flex-col items-start gap-4 p-5">
         <div>
-          <h3 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+          <h3 className="flex items-center gap-2 text-xl font-medium tracking-[-0.03em]">
             <StatusDot tone={!online ? "off" : busy ? "warn" : "ok"} />
             {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.workbench.task.idleTitle}
           </h3>
@@ -80,7 +80,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
   return (
     <section className="flex flex-col gap-4 p-5">
       <div className="flex items-center gap-3">
-        {job.imageUrl && <img src={job.imageUrl} alt="" className="size-12 shrink-0 rounded-lg bg-muted object-cover" draggable={false} />}
+        {job.imageUrl && <img src={job.imageUrl} alt="" className="size-12 shrink-0 rounded-2xl bg-muted object-cover" draggable={false} />}
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-base font-semibold" title={job.name}>
             {job.name || t.printer.workbench.task.title}
@@ -94,7 +94,10 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
 
       <div>
         <div className="flex items-end justify-between gap-3">
-          <span className="font-num text-5xl leading-none tracking-tight">{job.progress}%</span>
+          <span className="font-num text-6xl leading-[0.9] font-medium tracking-[-0.06em]">
+            {job.progress}
+            <span className="text-3xl text-muted-foreground">%</span>
+          </span>
           {job.remainingMinutes !== null && (
             <p className="text-right text-sm leading-snug">
               {t.printer.workbench.task.left(t.printer.workbench.task.minutesShort(job.remainingMinutes))}
@@ -103,7 +106,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
           )}
         </div>
         <div
-          className="mt-3 h-2 overflow-hidden rounded-full bg-muted"
+          className="mt-4 h-2.5 overflow-hidden rounded-full bg-muted shadow-[inset_0_1px_2px_rgb(0_0_0/0.25)]"
           role="progressbar"
           aria-label={job.name || t.printer.workbench.task.title}
           aria-valuenow={job.progress}
@@ -111,7 +114,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
           aria-valuemax={100}
         >
           <motion.div
-            className={cn("h-full origin-left rounded-full", paused ? "bg-amber-500" : "bg-primary")}
+            className={cn("h-full origin-left rounded-full", paused ? "bg-amber-500" : "bg-[linear-gradient(90deg,var(--primary),color-mix(in_oklab,var(--primary)_55%,white))] shadow-[0_0_14px_var(--primary)]")}
             initial={false}
             animate={{ scaleX: job.progress / 100 }}
             transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
@@ -151,7 +154,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
       {job.speedModes.length > 0 && (
         <div>
           <p className="mb-1.5 text-xs text-muted-foreground">{t.printer.workbench.task.speedMode}</p>
-          <div role="group" aria-label={t.printer.workbench.task.speedMode} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+          <div role="group" aria-label={t.printer.workbench.task.speedMode} className="flex gap-0.5 rounded-full bg-muted p-0.5">
             {job.speedModes.map((m) => {
               const on = job.speedMode === m.mode;
               return (
@@ -162,7 +165,7 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
                   title={m.title}
                   onClick={() => !on && void onSpeedMode(m.mode)}
                   className={cn(
-                    "h-7 min-w-0 flex-1 truncate rounded-md px-1.5 text-xs font-medium transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring",
+                    "h-8 min-w-0 flex-1 truncate rounded-full px-1.5 text-xs font-medium transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring",
                     on ? "bg-card text-foreground shadow-xs dark:bg-white/[0.12]" : "text-muted-foreground hover:text-foreground",
                   )}
                 >

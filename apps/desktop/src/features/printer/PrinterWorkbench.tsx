@@ -664,7 +664,7 @@ export function PrinterWorkbench() {
     >
       <nav
         aria-label={t.printer.workbench.title}
-        className="flex min-h-0 flex-col gap-3 border-r border-border bg-sidebar/75 p-3 max-[860px]:border-r-0 max-[860px]:border-b"
+        className="glass-dense m-2.5 mr-0 flex min-h-0 flex-col gap-3 rounded-[22px] bg-popover! p-3 max-[860px]:mr-2.5 max-[860px]:mb-0"
       >
         <div className="flex flex-col gap-3">
           <div className="px-2 pt-1.5">
@@ -682,7 +682,7 @@ export function PrinterWorkbench() {
                 </SelectContent>
               </Select>
             ) : (
-              <h1 className="truncate text-base leading-tight font-semibold tracking-tight" title={printerName}>
+              <h1 className="truncate text-lg leading-tight font-semibold tracking-[-0.025em]" title={printerName}>
                 {printerName}
               </h1>
             )}
@@ -708,7 +708,7 @@ export function PrinterWorkbench() {
               }}
               placeholder={t.printer.workbench.searchPlaceholder}
               aria-label={t.printer.workbench.searchPlaceholder}
-              className="h-8 w-full rounded-lg border border-border bg-muted/45 pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-border-strong focus:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-search-cancel-button]:hidden"
+              className="h-9 w-full rounded-full border border-border bg-muted/45 pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-border-strong focus:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-search-cancel-button]:hidden"
             />
             {navQuery.trim().length > 0 && (
               <button
@@ -736,7 +736,7 @@ export function PrinterWorkbench() {
                   <div key={id} className="flex flex-col gap-0.5">
                     <TabsPrimitive.Trigger
                       value={id}
-                      className="relative flex h-9 w-full items-center justify-between gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent/55 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:font-medium data-[state=active]:text-foreground max-[860px]:w-auto max-[860px]:shrink-0"
+                      className="relative flex h-9 w-full items-center justify-between gap-2.5 rounded-full px-3 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent/55 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:font-medium data-[state=active]:text-foreground max-[860px]:w-auto max-[860px]:shrink-0"
                     >
                       {activeTab === id && <ActivePill layoutId="printer-workbench-pill" variant="nav" />}
                       <span className="relative z-10 flex items-center gap-2.5 truncate">
@@ -780,8 +780,8 @@ export function PrinterWorkbench() {
       </nav>
 
       <div className="flex min-h-0 flex-col">
-        <header className="flex min-h-14 max-w-[1240px] flex-wrap items-center justify-between gap-2.5 px-6 pt-3">
-          <h2 className="text-lg font-semibold tracking-tight">{t.printer.workbench.tabs[activeTab]}</h2>
+        <header className="flex min-h-16 max-w-[1240px] flex-wrap items-end justify-between gap-2.5 px-8 pt-6">
+          <h2 className="text-[clamp(1.75rem,2.6vw,2.25rem)] leading-none font-medium tracking-[-0.045em]">{t.printer.workbench.tabs[activeTab]}</h2>
           <div className="flex flex-wrap items-center gap-1.5">
             {timeText && (
               <span className="mr-1.5 text-xs text-muted-foreground tabular-nums max-[720px]:hidden">{t.printer.workbench.updatedAt(timeText)}</span>
@@ -824,7 +824,7 @@ export function PrinterWorkbench() {
         </header>
 
         <ScrollArea className="min-h-0 flex-1">
-          <div className="flex max-w-[1240px] flex-col gap-4 px-6 pt-3 pb-8">
+          <div className="flex max-w-[1240px] flex-col gap-5 px-8 pt-5 pb-10">
             {error && (
               <p role="alert" className="rounded-xl border border-destructive/40 px-3.5 py-2 text-sm text-destructive">
                 {error}
@@ -869,12 +869,12 @@ export function PrinterWorkbench() {
                       {allSlots.length > 0 && (
                         <section>
                           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                            <h3 className="text-base font-semibold">{t.printer.workbench.ace.title}</h3>
+                            <h3 className="text-xl font-medium tracking-[-0.03em]">{t.printer.workbench.ace.title}</h3>
                             <Button size="sm" variant="ghost" onClick={() => setActiveTab("ace")}>
                               {t.printer.workbench.ace.manage}
                             </Button>
                           </div>
-                          <div className="grid grid-cols-4 gap-2 max-[560px]:grid-cols-2">
+                          <div className={cn(panel, "grid grid-cols-4 gap-1 p-2 max-[560px]:grid-cols-2")}>
                             {allSlots.slice(0, 8).map((slot) => {
                               const tracked = activeSpools[String(slot.index)];
                               const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
@@ -885,7 +885,7 @@ export function PrinterWorkbench() {
                                   key={slot.index}
                                   type="button"
                                   onClick={() => setActiveTab("ace")}
-                                  className="flex flex-col items-center gap-2 rounded-xl px-2 py-3 text-center transition-colors outline-none hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring"
+                                  className="flex flex-col items-center gap-2 rounded-[20px] px-2 py-4 text-center transition-colors outline-none hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring"
                                 >
                                   <FilamentSpool
                                     color={slot.color}
@@ -1089,11 +1089,11 @@ function EmptyStage({
 }) {
   return (
     <div className="h-full p-5">
-      <div className="stage flex h-full flex-col items-center justify-center gap-7 overflow-y-auto rounded-3xl border border-border p-8 text-center">
+      <div className="hero relative flex h-full flex-col items-center justify-center gap-7 overflow-y-auto rounded-[32px] border border-border p-8 text-center">
         <div className="flex h-[min(38dvh,320px)] items-center justify-center">{figure}</div>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-balance">{title}</h1>
-          <p className="mx-auto mt-2 max-w-[52ch] text-sm text-pretty text-foreground/80">{body}</p>
+          <h1 className="text-[clamp(2rem,3.4vw,2.75rem)] leading-[1.02] font-medium tracking-[-0.05em] text-balance">{title}</h1>
+          <p className="mx-auto mt-3 max-w-[52ch] text-base text-pretty text-foreground/80">{body}</p>
         </div>
         {error && (
           <p className="glass rounded-lg px-3 py-2 text-sm text-destructive" role="alert">
@@ -1110,7 +1110,7 @@ function Reading({ label, current, target }: { label: string; current: number | 
   return (
     <span className="block px-5 py-4">
       <span className="block text-xs text-muted-foreground">{label}</span>
-      <span className="mt-0.5 block font-num text-2xl leading-tight">{current === null ? "—" : `${current}°`}</span>
+      <span className="mt-1 block font-num text-3xl leading-none font-medium tracking-[-0.04em]">{current === null ? "—" : `${current}°`}</span>
       <span className="block text-xs text-muted-foreground tabular-nums">
         {target ? t.printer.workbench.thermal.target(target) : t.printer.workbench.thermal.off}
       </span>

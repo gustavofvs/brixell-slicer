@@ -393,13 +393,13 @@ export function CameraPanel({
         expanded
           ? "fixed inset-0 z-50 rounded-none border-0 bg-black"
           : state === "live" || state === "connecting"
-            ? "rounded-2xl bg-black"
-            : "stage rounded-2xl border border-border"
+            ? "rounded-[28px] bg-black"
+            : "hero rounded-[28px] border border-border"
       }`}
     >
       <div
         className={`relative w-full overflow-hidden ${
-          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : "aspect-video"
+          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : "aspect-video min-h-[340px]"
         }`}
       >
         <div ref={containerRef} className="h-full w-full" />
@@ -545,7 +545,7 @@ export function CameraPanel({
             ) : (
               <>
                 {poster && <div className="flex min-h-0 w-full flex-1 items-center justify-center">{poster}</div>}
-                <div className="glass flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-xl py-2.5 pr-2.5 pl-4 text-left">
+                <div className="glass flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-[26px] py-2 pr-2 pl-5 text-left">
                   <p role={error ? "alert" : undefined} className="min-w-[14rem] flex-1 text-sm text-pretty">
                     {error ?? (unavailable ? t.printer.workbench.camera.unavailable : t.printer.workbench.camera.idleHint)}
                   </p>

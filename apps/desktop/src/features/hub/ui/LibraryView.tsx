@@ -152,7 +152,7 @@ export function LibraryView({ queueOnly, filter, importingId, onImport, onExplor
 
 function CollectionChip({ active, name, count, onClick }: { active: boolean; name: string; count: number; onClick: () => void }) {
   return (
-    <Button variant="ghost" size="sm" aria-pressed={active} onClick={onClick} className={cn("max-w-56 rounded-full", active && "bg-accent text-foreground")}>
+    <Button variant="ghost" size="sm" aria-pressed={active} onClick={onClick} className={cn("max-w-56 rounded-full border border-border px-3.5", active && "border-foreground/25 bg-accent text-foreground")}>
       <span className="truncate">{name}</span>
       <span className="text-xs font-normal text-muted-foreground tabular-nums">{count}</span>
     </Button>

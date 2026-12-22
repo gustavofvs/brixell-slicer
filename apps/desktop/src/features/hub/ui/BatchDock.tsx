@@ -25,7 +25,7 @@ export function BatchDock({ count, busy, onImportArrange, onAddQueue, onClear }:
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
           transition={{ duration: 0.18, ease: EASE_OUT }}
-          className="glass fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-2xl px-4 py-2.5"
+          className="glass-dense fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-full py-2 pr-2 pl-5"
         >
           <span className="text-sm font-semibold tabular-nums">{t.hub.batch.selected(count)}</span>
           <Button size="sm" className={primaryBtn} disabled={busy} onClick={onImportArrange}>

@@ -193,7 +193,7 @@ describe("PrinterWorkbench", () => {
     renderWorkbench();
 
     expect(await screen.findByText("suporte-vaso")).toBeInTheDocument();
-    expect(screen.getByText("64%")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "suporte-vaso" })).toHaveAttribute("aria-valuenow", "64");
     expect(screen.getByText("128 / 200")).toBeInTheDocument();
 
     // Switch to Filamentos & Secagem side tab.

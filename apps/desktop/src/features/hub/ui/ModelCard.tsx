@@ -57,7 +57,7 @@ export function HubThumbnail({ thingId, url, alt, className }: { thingId: number
 
 /** Buttons over a photo keep their own dark backing, so they read on white and on black pictures. */
 export const overPhoto =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-black/60 text-white transition-[background-color,opacity,transform] duration-150 outline-none hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95";
+  "inline-flex items-center justify-center gap-1.5 rounded-full bg-black/45 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_4px_14px_-4px_rgb(0_0_0/0.5)] backdrop-blur-md transition-[background-color,opacity,transform] duration-150 outline-none hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95";
 const reveal = "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
 const conceal = "transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0";
 
@@ -100,20 +100,20 @@ export const ModelCard = memo(function ModelCard({
   const actionLabel = single ? t.home.stripOpenOnPlate : t.hub.card.chooseFiles(summary.fileCount);
   return (
     <article className="group relative min-w-0">
-      <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-muted">
+      <div className="relative aspect-[4/3] overflow-hidden rounded-[24px] bg-muted shadow-[0_18px_40px_-24px_rgb(0_0_0/0.55)] transition-shadow duration-300 group-hover:shadow-[0_26px_50px_-22px_rgb(0_0_0/0.6)]">
         <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(summary.id)} className="block size-full">
           <HubThumbnail
             thingId={summary.id}
             url={summary.thumbnailUrl}
             alt=""
-            className="transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+            className="transition-transform duration-300 ease-out group-hover:scale-[1.04]"
           />
         </button>
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute inset-0 rounded-2xl border transition-colors duration-150",
-            selected || batchSelected ? "border-2 border-primary" : "border-border group-hover:border-foreground/30",
+            "pointer-events-none absolute inset-0 rounded-[24px] border transition-colors duration-150",
+            selected || batchSelected ? "border-2 border-primary" : "border-white/[0.07] group-hover:border-foreground/25",
           )}
         />
 
@@ -172,7 +172,7 @@ export const ModelCard = memo(function ModelCard({
           disabled={importing}
           onClick={() => (single ? onImport(summary) : onOpen(summary.id))}
           aria-label={`${actionLabel}: ${summary.title}`}
-          className={cn(overPhoto, "absolute right-2 bottom-2 h-8 px-3 text-xs font-medium", !importing && reveal)}
+          className={cn(overPhoto, "absolute right-2.5 bottom-2.5 h-8 px-3.5 text-xs font-medium", !importing && reveal)}
         >
           {importing ? <Loader2 className="size-3.5 animate-spin" /> : single ? <Box className="size-3.5" /> : <Files className="size-3.5" />}
           {actionLabel}
@@ -180,7 +180,7 @@ export const ModelCard = memo(function ModelCard({
       </div>
 
       <button type="button" onClick={() => onOpen(summary.id)} style={{ height: CARD_TEXT_HEIGHT }} className="block w-full rounded-lg pt-2.5 text-left">
-        <h3 className="truncate text-sm font-medium" title={summary.title}>
+        <h3 className="truncate text-sm font-medium tracking-[-0.01em]" title={summary.title}>
           {summary.title}
         </h3>
         <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
@@ -212,7 +212,7 @@ export const ModelCard = memo(function ModelCard({
 export function ModelCardSkeleton() {
   return (
     <div aria-hidden="true" className="animate-pulse">
-      <div className="aspect-[4/3] rounded-2xl bg-muted" />
+      <div className="aspect-[4/3] rounded-[24px] bg-muted" />
       <div style={{ height: CARD_TEXT_HEIGHT }} className="flex flex-col gap-2 pt-3">
         <span className="h-3.5 w-3/4 rounded-md bg-muted" />
         <span className="h-3 w-1/2 rounded-md bg-muted" />
