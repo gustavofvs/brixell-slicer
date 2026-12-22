@@ -66,12 +66,13 @@ interface HubContextValue {
   refreshLibrary: () => Promise<void>;
   toggleFavorite: (summary: CatalogSummary) => Promise<void>;
   toggleQueue: (summary: CatalogSummary) => Promise<void>;
-  createCollection: (name: string) => Promise<void>;
+  /** False when it could not be saved (the reason was shown). */
+  createCollection: (name: string) => Promise<boolean>;
   deleteCollection: (id: string) => Promise<void>;
   setCollectionItem: (collectionId: string, summary: CatalogSummary, included: boolean) => Promise<void>;
-  addJournalEntry: (summary: CatalogSummary, outcome: PrintOutcome, notes: string) => Promise<void>;
+  addJournalEntry: (summary: CatalogSummary, outcome: PrintOutcome, notes: string) => Promise<boolean>;
   deleteJournalEntry: (id: string) => Promise<void>;
-  savePlateVariant: (summary: CatalogSummary, name: string, notes: string) => Promise<void>;
+  savePlateVariant: (summary: CatalogSummary, name: string, notes: string) => Promise<boolean>;
   deleteVariant: (id: string) => Promise<void>;
   reprintFromJournal: (entry: PrintJournalEntry) => Promise<void>;
   batchIds: number[];
@@ -91,6 +92,17 @@ export function useHub(): HubContextValue {
 
 export function isPrintableCatalogFile(file: CatalogFile): boolean {
   return file.format === "stl" || file.format === "3mf" || file.format === "obj";
+}
+
+/** Runs a change to the library; when it fails, says why instead of failing in silence. */
+async function saved(change: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await change();
+    return true;
+  } catch (err) {
+    toast.error(errorMessage(asAppError(err)));
+    return false;
+  }
 }
 
 export function HubProvider({ children }: { children: ReactNode }) {
@@ -116,6 +128,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const seqRef = useRef(0);
   const loadingMoreRef = useRef(false);
+  /** The model whose details were asked for last: a slower, older answer is thrown away. */
+  const wantedRef = useRef<number | null>(null);
 
   const refreshLibrary = useCallback(async () => {
     if (!desktop) return;
@@ -226,6 +240,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (slicerState.view !== "hub") return;
     return () => {
       hubApi.releaseThumbnails();
+      wantedRef.current = null;
       setSelectedId(null);
       setDetail(null);
       setPage((prev) => (prev && prev.items.length > 20 ? { ...prev, page: 1, hasMore: true, items: prev.items.slice(0, 20) } : prev));
@@ -257,29 +272,30 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const setFilters = useCallback(
     (patch: Partial<SearchFilters>) => {
-      setFiltersState((prev) => {
-        const next = { ...prev, ...patch };
-        if (tokenStatus.configured) void runSearch(1, next);
-        return next;
-      });
+      const next = { ...filters, ...patch };
+      setFiltersState(next);
+      if (tokenStatus.configured) void runSearch(1, next);
     },
-    [tokenStatus.configured, runSearch],
+    [filters, tokenStatus.configured, runSearch],
   );
 
   const openModel = useCallback(async (thingId: number) => {
+    wantedRef.current = thingId;
     setSelectedId(thingId);
     setDetailLoading(true);
     try {
       const res = await hubApi.detail(thingId);
-      setDetail(res);
+      if (wantedRef.current === thingId) setDetail(res);
     } catch (err) {
-      toast.error(errorMessage(asAppError(err)));
+      if (wantedRef.current === thingId) toast.error(errorMessage(asAppError(err)));
     } finally {
-      setDetailLoading(false);
+      if (wantedRef.current === thingId) setDetailLoading(false);
     }
   }, []);
 
   const closeDetail = useCallback(() => {
+    wantedRef.current = null;
+    setDetailLoading(false);
     setSelectedId(null);
     setDetail(null);
   }, []);
@@ -311,7 +327,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const toggleFavorite = useCallback(
     async (summary: CatalogSummary) => {
-      const next = await hubApi.toggleFavorite(summary);
+      let next = false;
+      if (!(await saved(async () => (next = await hubApi.toggleFavorite(summary))))) return;
       setPage((prev) => (prev ? { ...prev, items: prev.items.map((it) => (it.id === summary.id ? { ...it, isFavorite: next } : it)) } : prev));
       setDetail((prev) =>
         prev && prev.detail.summary.id === summary.id ? { ...prev, detail: { ...prev.detail, summary: { ...prev.detail.summary, isFavorite: next } } } : prev,
@@ -323,7 +340,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const toggleQueue = useCallback(
     async (summary: CatalogSummary) => {
-      await hubApi.toggleQueue(summary);
+      await saved(() => hubApi.toggleQueue(summary));
       await refreshLibrary();
     },
     [refreshLibrary],
@@ -331,15 +348,16 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const createCollection = useCallback(
     async (name: string) => {
-      await hubApi.createCollection(name);
+      const ok = await saved(() => hubApi.createCollection(name));
       await refreshLibrary();
+      return ok;
     },
     [refreshLibrary],
   );
 
   const deleteCollection = useCallback(
     async (id: string) => {
-      await hubApi.deleteCollection(id);
+      await saved(() => hubApi.deleteCollection(id));
       await refreshLibrary();
     },
     [refreshLibrary],
@@ -347,7 +365,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const setCollectionItem = useCallback(
     async (collectionId: string, summary: CatalogSummary, included: boolean) => {
-      await hubApi.setCollectionItem(collectionId, summary, included);
+      await saved(() => hubApi.setCollectionItem(collectionId, summary, included));
       await refreshLibrary();
     },
     [refreshLibrary],
@@ -356,7 +374,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const addJournalEntry = useCallback(
     async (summary: CatalogSummary, outcome: PrintOutcome, notes: string) => {
       const sliceDone = slicerState.slice.status === "done" ? slicerState.slice.result : null;
-      await hubApi.addJournalEntry(summary, {
+      const ok = await saved(() =>
+        hubApi.addJournalEntry(summary, {
         id: "",
         thingId: summary.id,
         createdAtMs: 0,
@@ -369,15 +388,17 @@ export function HubProvider({ children }: { children: ReactNode }) {
         printSeconds: sliceDone?.summary.printSeconds ?? null,
         gramsTotal: sliceDone ? sliceDone.summary.gramsPerFilament.reduce((a, b) => a + b, 0) : null,
         costTotal: sliceDone?.cost.total ?? null,
-      });
+      }),
+      );
       await refreshLibrary();
+      return ok;
     },
     [slicerState.setup, slicerState.process, slicerState.overrides, slicerState.slots, slicerState.slice, refreshLibrary],
   );
 
   const deleteJournalEntry = useCallback(
     async (id: string) => {
-      await hubApi.deleteJournalEntry(id);
+      await saved(() => hubApi.deleteJournalEntry(id));
       await refreshLibrary();
     },
     [refreshLibrary],
@@ -386,7 +407,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const savePlateVariant = useCallback(
     async (summary: CatalogSummary, name: string, notes: string) => {
       const obj = slicerState.objects.find((o) => o.id === slicerState.selectedId) ?? slicerState.objects[0];
-      await hubApi.saveVariant(summary, {
+      const ok = await saved(() =>
+        hubApi.saveVariant(summary, {
         id: "",
         originThingId: summary.id,
         originFileId: obj?.origin?.fileId ?? null,
@@ -396,15 +418,17 @@ export function HubProvider({ children }: { children: ReactNode }) {
         scale: obj?.placement.scale ?? 1,
         rotation: obj?.placement.rotation ?? [0, 0, 0],
         createdAtMs: 0,
-      });
+      }),
+      );
       await refreshLibrary();
+      return ok;
     },
     [slicerState.objects, slicerState.selectedId, refreshLibrary],
   );
 
   const deleteVariant = useCallback(
     async (id: string) => {
-      await hubApi.deleteVariant(id);
+      await saved(() => hubApi.deleteVariant(id));
       await refreshLibrary();
     },
     [refreshLibrary],
@@ -412,38 +436,36 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const reprintFromJournal = useCallback(
     async (entry: PrintJournalEntry) => {
-      if (entry.printerName && entry.printerName !== slicerState.setup?.machine.name) {
-        await slicerActions.choosePrinter(entry.printerName);
-      }
-      if (entry.processName) slicerDispatch({ type: "setProcess", process: entry.processName });
-      if (Object.keys(entry.overrides).length > 0) slicerDispatch({ type: "setOverrides", values: entry.overrides });
-      entry.slots.forEach((slot, idx) => slicerDispatch({ type: "setSlot", slot: idx, patch: slot }));
-
-      const saved = library.savedThings.find((s) => s.summary.id === entry.thingId);
-      let paths = saved?.pinnedFiles ?? [];
-      if (paths.length === 0) {
-        const res = await hubApi.detail(entry.thingId);
-        const printable = res.detail.files.filter(isPrintableCatalogFile);
-        const first = printable[0];
-        if (first) {
-          const p = await downloadFile(entry.thingId, first);
-          if (p) paths = [p];
+      const thing = library.savedThings.find((s) => s.summary.id === entry.thingId);
+      const title = thing?.summary.title ?? `#${entry.thingId}`;
+      try {
+        let paths = thing?.pinnedFiles ?? [];
+        if (paths.length === 0) {
+          const res = await hubApi.detail(entry.thingId);
+          const first = res.detail.files.find(isPrintableCatalogFile);
+          if (!first) {
+            toast.error(t.hub.detail.noPrintableFiles);
+            return;
+          }
+          const path = first.cachedPath ?? (await downloadFile(entry.thingId, first));
+          if (!path) return;
+          paths = [path];
         }
-      }
-      if (paths.length > 0) {
-        const imported = await slicerActions.importCatalogFiles(
-          paths.map((path) => ({
-            path,
-            origin: { provider: "thingiverse", thingId: entry.thingId, title: saved?.summary.title ?? `#${entry.thingId}` },
-          })),
-          { arrange: true, multiPlate: true, autoFit: false, autoOrient: false, repair: false },
+        // The project is picked first, so the settings of that print go to it and not to the one open now.
+        if (!(await slicerActions.pickImportTarget(paths.length, title))) return;
+        if (entry.printerName) await slicerActions.choosePrinter(entry.printerName);
+        if (entry.processName) slicerDispatch({ type: "setProcess", process: entry.processName });
+        if (Object.keys(entry.overrides).length > 0) slicerDispatch({ type: "setOverrides", values: entry.overrides });
+        if (entry.slots.length > 0) slicerDispatch({ type: "syncSlots", slots: entry.slots });
+        await slicerActions.importCatalogFiles(
+          paths.map((path) => ({ path, origin: { provider: "thingiverse", thingId: entry.thingId, title } })),
+          { arrange: true, multiPlate: true, autoFit: false, autoOrient: false, repair: false, targetResolved: true },
         );
-        if (!imported) return;
-      } else {
-        slicerDispatch({ type: "setView", view: "prepare" });
+      } catch (err) {
+        toast.error(errorMessage(asAppError(err)));
       }
     },
-    [slicerState.setup, slicerActions, slicerDispatch, library.savedThings, downloadFile],
+    [slicerActions, slicerDispatch, library.savedThings, downloadFile],
   );
 
   const toggleBatch = useCallback((id: number) => {
@@ -486,17 +508,27 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const ok = await slicerActions.pickImportTarget(batchIds.length);
     if (!ok) return;
     const importItems: { path: string; origin: { provider: "thingiverse"; thingId: number; fileId: number; title: string } }[] = [];
+    // One model that fails (offline, removed from the site) doesn't stop the others.
+    const missing: number[] = [];
     for (const id of batchIds) {
-      const res = await hubApi.detail(id);
-      const first = res.detail.files.find(isPrintableCatalogFile);
-      if (!first) continue;
-      const path = first.cachedPath ?? (await downloadFile(id, first));
-      if (!path) continue;
-      await hubApi.pinFile(res.detail.summary, path);
-      importItems.push({
-        path,
-        origin: { provider: "thingiverse", thingId: id, fileId: first.id, title: res.detail.summary.title },
-      });
+      try {
+        const res = await hubApi.detail(id);
+        const first = res.detail.files.find(isPrintableCatalogFile);
+        const path = first && (first.cachedPath ?? (await downloadFile(id, first)));
+        if (!first || !path) {
+          missing.push(id);
+          if (!first) toast.error(`${res.detail.summary.title}: ${t.hub.detail.noPrintableFiles}`);
+          continue;
+        }
+        await hubApi.pinFile(res.detail.summary, path);
+        importItems.push({
+          path,
+          origin: { provider: "thingiverse", thingId: id, fileId: first.id, title: res.detail.summary.title },
+        });
+      } catch (err) {
+        missing.push(id);
+        toast.error(errorMessage(asAppError(err)));
+      }
     }
     if (importItems.length > 0) {
       const imported = await slicerActions.importCatalogFiles(importItems, {
@@ -508,7 +540,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         targetResolved: true,
       });
       if (imported) {
-        setBatchIds([]);
+        setBatchIds(missing);
         await refreshLibrary();
       }
     }

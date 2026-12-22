@@ -638,8 +638,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                 <Button
                   size="sm"
                   onClick={() => {
-                    void addJournalEntry(summary, journalOutcome, journalNotes);
-                    setJournalNotes("");
+                    void addJournalEntry(summary, journalOutcome, journalNotes).then((ok) => ok && setJournalNotes(""));
                   }}
                 >
                   {t.hub.detail.journalSave}
@@ -704,7 +703,8 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                   variant="outline"
                   disabled={!variantName.trim() || slicerState.objects.length === 0}
                   onClick={() => {
-                    void savePlateVariant(summary, variantName, "").then(() => {
+                    void savePlateVariant(summary, variantName, "").then((ok) => {
+                      if (!ok) return;
                       setVariantName("");
                       toast.success(t.hub.detail.variantsTitle);
                     });

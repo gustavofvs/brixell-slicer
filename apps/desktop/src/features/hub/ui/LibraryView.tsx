@@ -84,7 +84,8 @@ export function LibraryView({ queueOnly, filter, importingId, onImport, onExplor
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!newName.trim()) return;
-                  void createCollection(newName.trim()).then(() => {
+                  void createCollection(newName.trim()).then((ok) => {
+                    if (!ok) return;
                     setNewName("");
                     setCreating(false);
                   });

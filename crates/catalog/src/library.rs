@@ -118,12 +118,17 @@ impl LibraryStore {
     pub fn load(path: PathBuf) -> Result<Self, CatalogError> {
         let data = if path.exists() {
             let bytes = fs::read(&path)?;
-            serde_json::from_slice::<PersistedLibrary>(&bytes).unwrap_or_else(|_| {
-                PersistedLibrary {
-                    version: SCHEMA_VERSION,
-                    ..Default::default()
+            match serde_json::from_slice::<PersistedLibrary>(&bytes) {
+                Ok(data) => data,
+                Err(_) => {
+                    // The next save would write over favourites and print notes: keep them aside.
+                    fs::copy(&path, path.with_extension(format!("broken-{}", now_ms())))?;
+                    PersistedLibrary {
+                        version: SCHEMA_VERSION,
+                        ..Default::default()
+                    }
                 }
-            })
+            }
         } else {
             PersistedLibrary {
                 version: SCHEMA_VERSION,
@@ -503,6 +508,21 @@ fn now_ms() -> u64 {
 mod tests {
     use super::*;
     use crate::provider::LicenseInfo;
+
+    #[test]
+    fn an_unreadable_library_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.v1.json");
+        fs::write(&path, b"{ not json").unwrap();
+        let mut store = LibraryStore::load(path).unwrap();
+        store.create_collection("Vasos").unwrap();
+        let kept = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains("broken"))
+            .any(|e| fs::read(e.path()).unwrap() == b"{ not json");
+        assert!(kept);
+    }
 
     fn sample_summary(id: u64, title: &str) -> CatalogSummary {
         CatalogSummary {

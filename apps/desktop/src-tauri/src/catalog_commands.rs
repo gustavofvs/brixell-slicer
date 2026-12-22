@@ -470,12 +470,16 @@ pub async fn estimate_catalog_file(
 
     let ws = std::sync::Arc::clone(&app_state.workspace);
     let estimate = tauri::async_runtime::spawn_blocking(move || {
-        lock(&ws).estimate_file(
-            Path::new(&args.path),
+        // The slice can take a while: only the profiles are read with the workspace locked.
+        let setup = lock(&ws).estimate_setup(
             &args.machine,
             &args.process,
             &args.overrides,
             &args.filament,
+        )?;
+        Workspace::estimate_file(
+            Path::new(&args.path),
+            setup,
             &args.cost,
             args.scale,
             work_dir,

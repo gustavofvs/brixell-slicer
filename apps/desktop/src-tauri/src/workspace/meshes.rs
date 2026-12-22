@@ -5,12 +5,13 @@ use super::{AppError, CatalogEstimate, Model, ModelInfo, Workspace};
 use brixell_core::cost::{self, CostInputs};
 use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SlicerEngine};
 use brixell_core::profiles::{FilamentInfo, MachineInfo, ProfileKind};
-use brixell_core::settings::{self, Overrides, SettingValue};
+use brixell_core::settings::{self, Overrides};
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
     BoolOp, CutError, CutOptions, Mesh, MeshReport, Primitive, PrintabilityReport, TextOptions,
     Transform, analyze_printability, repair_mesh,
 };
+use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,6 +20,15 @@ const FIT_TOLERANCE: f32 = 0.5;
 /// Above this triangle count, Prepare viewport lazily requests a simplified display mesh.
 pub const DISPLAY_LOD_THRESHOLD: usize = 150_000;
 pub const DISPLAY_LOD_TARGET: usize = 75_000;
+
+/// The profiles behind a quick estimate (see [`Workspace::estimate_setup`]).
+pub struct EstimateSetup {
+    machine: MachineInfo,
+    machine_values: Map<String, Value>,
+    process_values: Map<String, Value>,
+    filament_info: FilamentInfo,
+    filament_values: Map<String, Value>,
+}
 
 impl Workspace {
     /// Parses a model file and computes its report without holding the workspace lock.
@@ -341,30 +351,14 @@ impl Workspace {
         Ok(Self::pack_mesh_bytes(&mesh))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn estimate_file(
+    /// Everything an estimate needs from the profiles, so the slow part runs without the workspace.
+    pub fn estimate_setup(
         &self,
-        path: &Path,
         machine_name: &str,
         process_name: &str,
         overrides: &Overrides,
         filament_name: &str,
-        cost_inputs: &CostInputs,
-        scale: f32,
-        work_dir: PathBuf,
-    ) -> Result<CatalogEstimate, AppError> {
-        let (name, raw_mesh) = Self::load_merged_mesh(path)?;
-        let scale = if scale.is_finite() && scale > 0.01 {
-            scale
-        } else {
-            1.0
-        };
-        let mut mesh = if (scale - 1.0).abs() > 1e-4 {
-            raw_mesh.transformed(&Transform::scale(scale))
-        } else {
-            raw_mesh
-        };
-
+    ) -> Result<EstimateSetup, AppError> {
         let machine_profile = self.library.get(ProfileKind::Machine, machine_name)?;
         let machine = MachineInfo::from_profile(machine_profile)?;
         let process = self.library.get(ProfileKind::Process, process_name)?;
@@ -376,6 +370,40 @@ impl Workspace {
         let filament_info = FilamentInfo::from_profile(filament_profile);
         let mut filament_values = filament_profile.values.clone();
         allow_printer(&mut filament_values, machine_name);
+        Ok(EstimateSetup {
+            machine,
+            machine_values: machine_profile.values.clone(),
+            process_values,
+            filament_info,
+            filament_values,
+        })
+    }
+
+    pub fn estimate_file(
+        path: &Path,
+        setup: EstimateSetup,
+        cost_inputs: &CostInputs,
+        scale: f32,
+        work_dir: PathBuf,
+    ) -> Result<CatalogEstimate, AppError> {
+        let EstimateSetup {
+            machine,
+            machine_values,
+            process_values,
+            filament_info,
+            filament_values,
+        } = setup;
+        let (name, raw_mesh) = Self::load_merged_mesh(path)?;
+        let scale = if scale.is_finite() && scale > 0.01 {
+            scale
+        } else {
+            1.0
+        };
+        let mut mesh = if (scale - 1.0).abs() > 1e-4 {
+            raw_mesh.transformed(&Transform::scale(scale))
+        } else {
+            raw_mesh
+        };
 
         if let Some(b) = mesh.bounds() {
             let center = b.center();
@@ -397,7 +425,7 @@ impl Workspace {
                     filament: 1,
                     extras: Default::default(),
                 }],
-                machine: machine_profile.values.clone(),
+                machine: machine_values,
                 process: process_values.clone(),
                 filaments: vec![filament_values],
                 work_dir: work_dir.clone(),
@@ -426,31 +454,15 @@ impl Workspace {
 
         // Fast volumetric fallback when mesh is non-manifold or larger than bed before scaling.
         let report = mesh.report();
-        let infill_pct = overrides
-            .get("sparse_infill_density")
-            .and_then(|v| match v {
-                SettingValue::Number(n) => Some(*n),
-                _ => None,
-            })
-            .unwrap_or(15.0)
-            .clamp(0.0, 100.0)
-            / 100.0;
-        let walls = overrides
-            .get("wall_loops")
-            .and_then(|v| match v {
-                SettingValue::Number(n) => Some(*n),
-                _ => None,
-            })
-            .unwrap_or(2.0)
-            .clamp(1.0, 10.0);
-        let layer_h = overrides
-            .get("layer_height")
-            .and_then(|v| match v {
-                SettingValue::Number(n) => Some(*n),
-                _ => None,
-            })
-            .unwrap_or(0.2)
-            .clamp(0.04, 0.36);
+        let number = |id: &str, default: f64| {
+            process_values
+                .get(id)
+                .and_then(first_number)
+                .unwrap_or(default)
+        };
+        let infill_pct = number("sparse_infill_density", 15.0).clamp(0.0, 100.0) / 100.0;
+        let walls = number("wall_loops", 2.0).clamp(1.0, 10.0);
+        let layer_h = number("layer_height", 0.2).clamp(0.04, 0.36);
 
         let shell_mm3 = report.surface_area_mm2 * walls * machine.nozzle_diameter * 0.9;
         let vol_mm3 = if report.volume_mm3 > 1.0 {
@@ -489,6 +501,16 @@ fn load_objects(path: &Path) -> Result<Vec<brixell_mesh::LoadedObject>, AppError
         };
         AppError::new(code, e)
     })
+}
+
+/// The number in a profile value: `"15%"`, `"0.2"`, `["2"]` or `3`.
+fn first_number(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().trim_end_matches('%').parse().ok(),
+        Value::Array(a) => a.first().and_then(first_number),
+        _ => None,
+    }
 }
 
 fn merge(objects: Vec<brixell_mesh::LoadedObject>) -> Mesh {

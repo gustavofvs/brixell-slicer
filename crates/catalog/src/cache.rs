@@ -293,9 +293,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CatalogError> {
     }
     let part = DiskCache::part_path(path);
     fs::write(&part, bytes)?;
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
+    // `rename` replaces the old file on every system, so there is always one whole copy.
     fs::rename(&part, path)?;
     Ok(())
 }
