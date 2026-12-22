@@ -16,13 +16,14 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { t } from "@/i18n/pt-BR";
 import { BRIXELL_EASE, panelUnveil } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
 import type { BrixMood } from "../brixMotion";
+import { signalBrix } from "../brixSignals";
 import { meshCache } from "../meshCache";
 import { formatPreparePerfectSummary } from "../preparePerfect";
 import { answerSlicerQuestion, diagnosePlate, type SlicerBrixActionId, type SlicerBrixReply } from "../slicerBrixAdvisor";
@@ -44,7 +45,7 @@ const BADGE_STYLE = {
 } as const;
 
 export function Assistant({ className = "bottom-4 left-4" }: { className?: string }) {
-  const { state, dispatch, actions } = useSlicer();
+  const { state, dispatch, actions, activeProjectTabId } = useSlicer();
   const [open, setOpen] = useState(false);
   const [dismissedTip, setDismissedTip] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
@@ -62,6 +63,17 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
         : state.slice.status === "done" && !state.slice.stale
           ? "proud"
           : "idle";
+  // Finishing a slice deserves a cheer even when the plate has a warning, and a
+  // new part gets a hop. Changing plate or project is neither.
+  const place = `${activeProjectTabId}:${state.plate}`;
+  const seen = useRef({ place, slicing: state.slice.status === "slicing", parts: state.objects.length });
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = { place, slicing: state.slice.status === "slicing", parts: state.objects.length };
+    if (before.place !== place) return;
+    if (before.slicing && state.slice.status === "done") signalBrix("cheer");
+    else if (state.objects.length > before.parts) signalBrix("hop");
+  }, [place, state.slice.status, state.objects.length]);
   const showWhisper = !open && dismissedTip !== diagnosis.headline;
   const hasParts = state.objects.length > 0;
   const hasIssues =
@@ -433,7 +445,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: -4, scale: 0.97, transition: { duration: 0.12 } }}
               transition={{ duration: 0.24, ease: BRIXELL_EASE }}
-              className="glass group pointer-events-auto mb-2 flex max-w-[min(460px,calc(100vw-38rem))] min-w-0 items-center gap-1.5 rounded-full border border-white/12 py-1.5 pr-1.5 pl-3 shadow-pop"
+              className="glass group pointer-events-auto mb-12 flex max-w-[min(460px,calc(100vw-38rem))] min-w-0 items-center gap-1.5 rounded-full border border-white/12 py-1.5 pr-1.5 pl-3 shadow-pop"
             >
               <button
                 type="button"

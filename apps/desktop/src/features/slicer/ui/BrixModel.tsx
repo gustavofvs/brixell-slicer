@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BRIX_OVERSCAN, BrixMotion, type BrixGesture, type BrixMood } from "../brixMotion";
+import { onBrixSignal } from "../brixSignals";
 import type { BrixStage } from "../brixStage";
 
 /** The pointer draws Brix's eye within this many pixels. */
@@ -9,6 +10,12 @@ const FRAME_MS = 1000 / 40;
 const SLEEP_AFTER_MS = 120_000;
 /** Pixels a press moves before it turns Brix instead of clicking. */
 const DRAG_SLOP = 5;
+
+/** Loads the model ahead of time. Three.js comes with it, so only where 3D is next. */
+export async function preloadBrix(): Promise<BrixStage | null> {
+  const { loadBrixStage } = await import("../brixStage");
+  return loadBrixStage();
+}
 
 interface BrixModelProps {
   size: number;
@@ -81,6 +88,8 @@ export function BrixModel({ size, mood = "idle", gesture, interactive = false, o
       blinkTimer = window.setTimeout(() => {
         if (!asleep) {
           motion.blink();
+          // Breathes now and then. A float that never stops would redraw the window all the time.
+          if (Math.random() < 0.5) motion.play("breathe");
           wake();
         }
         blinkLater();
@@ -144,9 +153,8 @@ export function BrixModel({ size, mood = "idle", gesture, interactive = false, o
       wake();
     };
 
-    void import("../brixStage")
-      .then((m) => m.loadBrixStage())
-      .then((loaded) => {
+    let offSignal = () => {};
+    void preloadBrix().then((loaded) => {
         if (disposed || !loaded) return;
         stage = loaded;
         const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -156,6 +164,11 @@ export function BrixModel({ size, mood = "idle", gesture, interactive = false, o
         if (optionsRef.current.gesture) motion.play(optionsRef.current.gesture);
         blinkLater();
         if (interactive) {
+          offSignal = onBrixSignal((signal) => {
+            stayAwake();
+            motion.play(signal);
+            wake();
+          });
           stayAwake();
           window.addEventListener("pointermove", onMove, { passive: true });
           window.addEventListener("pointerup", onUp);
@@ -170,6 +183,7 @@ export function BrixModel({ size, mood = "idle", gesture, interactive = false, o
 
     return () => {
       disposed = true;
+      offSignal();
       wakeRef.current = () => {};
       cancelAnimationFrame(frame);
       window.clearTimeout(blinkTimer);

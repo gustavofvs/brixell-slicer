@@ -87,6 +87,15 @@ def soften(obj, width, segments=2, angle=20):
     apply(obj, mod)
 
 
+def flatten(obj):
+    """Points the normals of the big faces straight out; the cuts leave them smeared."""
+    if "custom_normal" in obj.data.attributes:
+        obj.data.attributes.remove(obj.data.attributes["custom_normal"])
+    mod = obj.modifiers.new("weighted", "WEIGHTED_NORMAL")
+    mod.mode, mod.weight = "FACE_AREA", 100
+    apply(obj, mod)
+
+
 def chamfered_box(half, chamfer):
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=2 * half)
@@ -180,7 +189,9 @@ def join(name, *objs):
 # --- Body: one chamfered cube cut in two along the stepped seam ---------------
 VISOR_Z, VISOR_W, VISOR_H, VISOR_R = 0.17, 0.67, 0.5, 0.27
 
+# The outside is rounded before the cuts, whose small corners would limit it.
 shell = add("Shell", chamfered_box(1, CHAMFER), WHITE)
+soften(shell, 0.045, 3)
 boolean(shell, base_volume(WHITE), "DIFFERENCE")
 opening = add("opening", prism([(x, z + VISOR_Z) for x, z in rounded_rect(VISOR_W, VISOR_H, VISOR_R, 8)], -1.2, -0.9), WHITE)
 boolean(shell, opening, "DIFFERENCE")
@@ -188,11 +199,14 @@ for side in (-1, 1):
     hole = lathe([(0.17, -0.1), (0.17, 0.3)], 28)
     bmesh.ops.transform(hole, matrix=Matrix.Translation((side * 1.0, 0, 0.02)) @ Matrix.Rotation(side * math.pi / 2, 4, "Y"), verts=hole.verts)
     boolean(shell, add("hole", hole, WHITE), "DIFFERENCE")
-soften(shell, 0.028)
+soften(shell, 0.014, 2, 35)
+flatten(shell)
 
 base = add("Base", chamfered_box(1, CHAMFER), BLUE)
+soften(base, 0.045, 3)
 boolean(base, base_volume(BLUE), "INTERSECT")
-soften(base, 0.022)
+soften(base, 0.014, 2, 35)
+flatten(base)
 # Printed layer lines all the way around.
 for z in (-0.57, -0.62, -0.67):
     ring = add("ring", box(-2, 2, -2, 2, z - 0.011, z + 0.011), GROOVE)

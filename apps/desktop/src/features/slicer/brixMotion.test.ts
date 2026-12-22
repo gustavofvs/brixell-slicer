@@ -39,7 +39,7 @@ describe("BrixMotion", () => {
       lowest = Math.min(lowest, brix.pose.lid);
     }
     expect(lowest).toBeLessThan(0.2);
-    expect(run(brix, 2)).toBe(false);
+    expect(run(brix, 3)).toBe(false);
     expect(brix.pose.lid).toBeCloseTo(1, 1);
   });
 
@@ -68,16 +68,22 @@ describe("BrixMotion", () => {
     expect(brix.pose.yaw).toBeCloseTo(rest, 1);
   });
 
-  it("cheers when a slice finishes, not when a sliced plate opens", () => {
-    const opened = new BrixMotion();
-    opened.setMood("proud");
-    run(opened, 0.4);
-    expect(opened.pose.lift).toBeCloseTo(0, 2);
-    const finished = new BrixMotion();
-    finished.setMood("busy");
-    finished.setMood("proud");
-    run(finished, 0.4);
-    expect(finished.pose.lift).toBeGreaterThan(0.1);
+  it("does not cheer just because an already sliced plate opens", () => {
+    const brix = new BrixMotion();
+    brix.setMood("proud");
+    run(brix, 0.4);
+    expect(brix.pose.lift).toBeCloseTo(0, 2);
+  });
+
+  it("cheers over a worried mood", () => {
+    const brix = new BrixMotion();
+    brix.setMood("busy");
+    brix.setMood("warn");
+    brix.play("cheer");
+    run(brix, 0.4);
+    expect(brix.pose.lift).toBeGreaterThan(0.1);
+    run(brix, 3);
+    expect(brix.eyes).toBe("Open");
   });
 
   it("survives a long pause between frames", () => {

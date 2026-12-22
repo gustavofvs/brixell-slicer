@@ -60,7 +60,20 @@ class BrixStage {
     const pmrem = new PMREMGenerator(renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.5;
+    // Off the cube map's seams, which speckle a face that points right at one.
+    this.scene.environmentRotation.set(0.1, 0.4, 0);
     pmrem.dispose();
+    // The room's ceiling lamp would white out the face when he looks up, and wash
+    // out the blue. The face has its own painted reflection.
+    const mirror: Record<string, number> = { BrixGlass: 0.012, BrixGloss: 0, BrixBlue: 0.3 };
+    model.traverse((node) => {
+      if (!(node instanceof Mesh) || !(node.material instanceof MeshStandardMaterial)) return;
+      const intensity = mirror[node.material.name];
+      if (intensity === undefined) return;
+      node.material.envMap = this.scene.environment;
+      node.material.envMapIntensity = intensity;
+      node.material.envMapRotation.copy(this.scene.environmentRotation);
+    });
     const key = new DirectionalLight(0xffffff, 1.5);
     key.position.set(-3, 5, 6);
     this.scene.add(key, new HemisphereLight(0xffffff, 0x7f93bd, 0.35));

@@ -32,7 +32,7 @@ export function BrixFace({ size = 56, mood = "idle", gesture, live = false, inte
       className={cn("relative inline-flex shrink-0 items-center justify-center select-none", interactive && model && "touch-none")}
       style={{ width: size, height: size }}
     >
-      <span className={cn("absolute inset-0 drop-shadow-[0_4px_10px_rgba(0,0,0,0.2)]", mood !== "sleep" && "brix-float")}>
+      <span className="absolute inset-0 drop-shadow-[0_4px_10px_rgba(0,0,0,0.2)]">
         {!(model && ready) && <img src={brixMascot} alt="" draggable={false} className="size-full object-contain" />}
         {model && <BrixModel size={size} mood={mood} gesture={gesture} interactive={interactive} onReady={onReady} />}
       </span>

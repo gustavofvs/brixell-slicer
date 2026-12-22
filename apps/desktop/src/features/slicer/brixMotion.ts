@@ -4,7 +4,7 @@
  * Three.js in here; brixStage.ts draws the pose.
  */
 export type BrixMood = "idle" | "proud" | "busy" | "warn" | "error" | "sleep";
-export type BrixGesture = "wave" | "hop" | "cheer" | "shake" | "dizzy";
+export type BrixGesture = "wave" | "hop" | "cheer" | "shake" | "dizzy" | "breathe";
 export type BrixEyes = "Happy" | "Open" | "Sleep" | "Cross";
 
 /** The drawing is this much larger than the box Brix takes, so a jump or a wave is not cut. */
@@ -37,7 +37,7 @@ const CHANNELS = Object.keys(REST) as Channel[];
 const QUICK: Partial<Record<Channel, [number, number]>> = { lid: [1600, 72], gazeX: [320, 30], gazeY: [320, 30], stretch: [420, 22], lift: [360, 26] };
 const SOFT: [number, number] = [150, 17];
 
-const GESTURE_SECONDS: Record<BrixGesture, number> = { wave: 1.25, hop: 0.6, cheer: 1.25, shake: 0.7, dizzy: 1.5 };
+const GESTURE_SECONDS: Record<BrixGesture, number> = { wave: 1.25, hop: 0.6, cheer: 1.25, shake: 0.7, dizzy: 1.5, breathe: 1.6 };
 
 const wave = (p: number, cycles: number) => Math.sin(p * Math.PI * 2 * cycles);
 /** 0 at both ends, 1 in the middle, flat on top. */
@@ -60,11 +60,8 @@ export class BrixMotion {
 
   setMood(mood: BrixMood): void {
     if (mood === this.mood) return;
-    // Cheers for work that just finished, not for opening a plate already sliced.
-    const finished = this.mood === "busy" && mood === "proud";
     this.mood = mood;
-    if (finished) this.play("cheer");
-    else if (mood === "warn" || mood === "error") this.play("shake");
+    if (mood === "warn" || mood === "error") this.play("shake");
   }
 
   setLook(look: BrixLook): void {
@@ -72,6 +69,8 @@ export class BrixMotion {
   }
 
   play(name: BrixGesture): void {
+    // Breathing is filler: it never cuts a real reaction short.
+    if (name === "breathe" && this.gesture) return;
     this.gesture = { name, at: this.clock };
   }
 
@@ -203,6 +202,10 @@ export class BrixMotion {
         target.heat = 1;
         return "Happy";
       }
+      case "breathe":
+        target.lift += Math.sin(p * Math.PI) * 0.09;
+        target.roll += wave(p, 1) * 0.03;
+        return null;
       case "shake":
         target.yaw += wave(p, 2) * 0.35 * k;
         return null;
