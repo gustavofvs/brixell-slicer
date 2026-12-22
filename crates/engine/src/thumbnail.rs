@@ -7,6 +7,7 @@
 //! `miniz_oxide` for the compression.
 
 use brixell_core::engine::SliceJob;
+use brixell_mesh::Vec3;
 use rayon::prelude::*;
 use std::fmt::Write as _;
 
@@ -57,8 +58,9 @@ fn filament_colour(job: &SliceJob, slot: u8) -> [f32; 3] {
     colour(text)
 }
 
-/// A triangle in view space (x, y up, depth) and its shaded colour.
-type Tri = ([(f32, f32, f32); 3], [f32; 3]);
+/// One pixel while drawing: how near the viewer it is and its colour.
+type Pixel = (f32, [u8; 3]);
+const EMPTY: Pixel = (f32::MIN, [0; 3]);
 
 /// RGBA pixels of the plate, `w` × `h`.
 pub fn render(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
@@ -66,107 +68,129 @@ pub fn render(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
     let (yaw, pitch) = (-45f32.to_radians(), 60f32.to_radians());
     let (sy, cy) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();
-    let view = |x: f32, y: f32, z: f32| {
-        let (rx, ry) = (x * cy - y * sy, x * sy + y * cy);
+    let view = |v: Vec3| {
+        let (rx, ry) = (v.x * cy - v.y * sy, v.x * sy + v.y * cy);
         // Screen x, screen y (up), depth (towards the viewer is larger).
-        (rx, z * sp + ry * cp, -ry * sp + z * cp)
+        (rx, v.z * sp + ry * cp, -ry * sp + v.z * cp)
     };
-    let mut tris: Vec<Tri> = Vec::new();
-    for o in &job.objects {
-        let rgb = filament_colour(job, o.filament);
-        for t in &o.mesh.triangles {
-            let p = t.map(|i| {
-                let v = o.mesh.vertices[i as usize];
-                (v.x, v.y, v.z)
-            });
-            // Flat shading from the face normal in model space.
-            let (a, b, c) = (p[0], p[1], p[2]);
-            let (ux, uy, uz) = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
-            let (vx, vy, vz) = (c.0 - a.0, c.1 - a.1, c.2 - a.2);
-            let n = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
-            let len = (n.0 * n.0 + n.1 * n.1 + n.2 * n.2).sqrt();
-            if len <= 0.0 {
-                continue;
-            }
-            let light = (0.35f32, -0.55, 0.76);
-            let lambert = ((n.0 * light.0 + n.1 * light.1 + n.2 * light.2) / len).abs();
-            let shade = 0.35 + 0.65 * lambert;
-            tris.push((p.map(|q| view(q.0, q.1, q.2)), rgb.map(|ch| ch * shade)));
-        }
-    }
-    let mut out = vec![0u8; (w * h * 4) as usize];
-    if tris.is_empty() {
-        return out;
-    }
     // Fit the picture with a small margin.
-    let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
-    for (p, _) in &tris {
-        for q in p {
-            x0 = x0.min(q.0);
-            x1 = x1.max(q.0);
-            y0 = y0.min(q.1);
-            y1 = y1.max(q.1);
-        }
+    let none = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    let join = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| {
+        (a.0.min(b.0), a.1.max(b.1), a.2.min(b.2), a.3.max(b.3))
+    };
+    let (x0, x1, y0, y1) = job
+        .objects
+        .iter()
+        .filter(|o| !o.mesh.triangles.is_empty())
+        .map(|o| {
+            o.mesh
+                .vertices
+                .par_iter()
+                .map(|&v| {
+                    let q = view(v);
+                    (q.0, q.0, q.1, q.1)
+                })
+                .reduce(|| none, join)
+        })
+        .fold(none, join);
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    if x0 > x1 {
+        return out;
     }
     let margin = 0.06;
     let scale = ((w as f32) * (1.0 - 2.0 * margin) / (x1 - x0).max(1e-3))
         .min((h as f32) * (1.0 - 2.0 * margin) / (y1 - y0).max(1e-3));
     let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-    let to_px = |q: (f32, f32, f32)| {
+    let to_px = |v: Vec3| {
+        let q = view(v);
         (
             (q.0 - cx) * scale + w as f32 / 2.0,
             h as f32 / 2.0 - (q.1 - cy) * scale,
             q.2,
         )
     };
-    let screen: Vec<Tri> = tris.par_iter().map(|(p, c)| (p.map(to_px), *c)).collect();
 
-    // Rasterise row bands in parallel, each with its own depth buffer.
-    let rows_per_band = 8u32;
-    out.par_chunks_mut((w * 4 * rows_per_band) as usize)
-        .enumerate()
-        .for_each(|(band, pixels)| {
-            let row0 = band as u32 * rows_per_band;
-            let rows = (pixels.len() / (w as usize * 4)) as u32;
-            let mut depth = vec![f32::MIN; (w * rows) as usize];
-            for (p, c) in &screen {
-                let ymin = p.iter().map(|q| q.1).fold(f32::MAX, f32::min);
-                let ymax = p.iter().map(|q| q.1).fold(f32::MIN, f32::max);
-                if ymax < row0 as f32 || ymin > (row0 + rows) as f32 {
-                    continue;
-                }
-                let area = edge(p[0], p[1], p[2]);
-                if area.abs() < 1e-9 {
-                    continue;
-                }
-                let xmin = p.iter().map(|q| q.0).fold(f32::MAX, f32::min).max(0.0) as u32;
-                let xmax = (p.iter().map(|q| q.0).fold(f32::MIN, f32::max).ceil() as u32).min(w);
-                let ya = (ymin.max(row0 as f32) as u32).max(row0);
-                let yb = (ymax.ceil() as u32).min(row0 + rows);
-                for py in ya..yb {
-                    for px in xmin..xmax {
-                        let s = (px as f32 + 0.5, py as f32 + 0.5, 0.0);
-                        let w0 = edge(p[1], p[2], s) / area;
-                        let w1 = edge(p[2], p[0], s) / area;
-                        let w2 = 1.0 - w0 - w1;
-                        if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
-                            continue;
-                        }
-                        let z = w0 * p[0].2 + w1 * p[1].2 + w2 * p[2].2;
-                        let k = ((py - row0) * w + px) as usize;
-                        if z > depth[k] {
-                            depth[k] = z;
-                            let px4 = k * 4;
-                            pixels[px4] = (c[0] * 255.0) as u8;
-                            pixels[px4 + 1] = (c[1] * 255.0) as u8;
-                            pixels[px4 + 2] = (c[2] * 255.0) as u8;
-                            pixels[px4 + 3] = 255;
-                        }
+    // Each core draws its share of the triangles on a picture of its own;
+    // the nearest pixels of all of them make the final one.
+    let mut picture = vec![EMPTY; (w * h) as usize];
+    for o in &job.objects {
+        let rgb = filament_colour(job, o.filament);
+        let share = (o.mesh.triangles.len() / rayon::current_num_threads()).max(10_000);
+        let parts: Vec<Vec<Pixel>> = o
+            .mesh
+            .triangles
+            .par_chunks(share)
+            .map(|triangles| {
+                let mut part = vec![EMPTY; (w * h) as usize];
+                for t in triangles {
+                    let p = t.map(|i| o.mesh.vertices[i as usize]);
+                    if let Some(shade) = shade(p) {
+                        let color = rgb.map(|ch| (ch * shade * 255.0) as u8);
+                        draw(&mut part, w, h, p.map(to_px), color);
                     }
                 }
+                part
+            })
+            .collect();
+        for part in parts {
+            for (pixel, new) in picture.iter_mut().zip(part) {
+                if new.0 > pixel.0 {
+                    *pixel = new;
+                }
             }
-        });
+        }
+    }
+    for (px, (depth, [r, g, b])) in out.as_chunks_mut::<4>().0.iter_mut().zip(picture) {
+        if depth > EMPTY.0 {
+            *px = [r, g, b, 255];
+        }
+    }
     out
+}
+
+/// Flat shading from the face normal in model space.
+fn shade([a, b, c]: [Vec3; 3]) -> Option<f32> {
+    let (ux, uy, uz) = (b.x - a.x, b.y - a.y, b.z - a.z);
+    let (vx, vy, vz) = (c.x - a.x, c.y - a.y, c.z - a.z);
+    let n = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    let len = (n.0 * n.0 + n.1 * n.1 + n.2 * n.2).sqrt();
+    let light = (0.35f32, -0.55, 0.76);
+    let lambert = ((n.0 * light.0 + n.1 * light.1 + n.2 * light.2) / len).abs();
+    (len > 0.0).then_some(0.35 + 0.65 * lambert)
+}
+
+/// Fills the pixels whose centre the triangle covers, where it is nearest.
+fn draw(picture: &mut [Pixel], w: u32, h: u32, p: [(f32, f32, f32); 3], color: [u8; 3]) {
+    let min = |f: fn(&(f32, f32, f32)) -> f32| p.iter().map(f).fold(f32::MAX, f32::min);
+    let max = |f: fn(&(f32, f32, f32)) -> f32| p.iter().map(f).fold(f32::MIN, f32::max);
+    // The first and last pixels with their centre inside the bounds.
+    let first = |v: f32| (v - 0.5).ceil().max(0.0) as u32;
+    let last = |v: f32, size: u32| ((v - 0.5).floor() + 1.0).clamp(0.0, size as f32) as u32;
+    let (xa, xb) = (first(min(|q| q.0)), last(max(|q| q.0), w));
+    let (ya, yb) = (first(min(|q| q.1)), last(max(|q| q.1), h));
+    if xa >= xb || ya >= yb {
+        return;
+    }
+    let area = edge(p[0], p[1], p[2]);
+    if area.abs() < 1e-9 {
+        return;
+    }
+    for py in ya..yb {
+        for px in xa..xb {
+            let s = (px as f32 + 0.5, py as f32 + 0.5, 0.0);
+            let w0 = edge(p[1], p[2], s) / area;
+            let w1 = edge(p[2], p[0], s) / area;
+            let w2 = 1.0 - w0 - w1;
+            if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                continue;
+            }
+            let z = w0 * p[0].2 + w1 * p[1].2 + w2 * p[2].2;
+            let pixel = &mut picture[(py * w + px) as usize];
+            if z > pixel.0 {
+                *pixel = (z, color);
+            }
+        }
+    }
 }
 
 fn edge(a: (f32, f32, f32), b: (f32, f32, f32), c: (f32, f32, f32)) -> f32 {
