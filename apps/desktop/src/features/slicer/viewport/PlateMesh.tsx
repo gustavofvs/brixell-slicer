@@ -127,7 +127,8 @@ export function PlateMesh({
   const painted = Boolean(paint && !isEmptyPaint(paint));
   // These pick exact triangles or points; the rest is as good with the light copy.
   const exact = tool === "paint" || tool === "measure" || tool === "layFace";
-  const drawLight = dense && light && tool !== "paint" && !painted;
+  // While slicing a part is drawn twice (printed and ghost), so the light copy does for both.
+  const drawLight = dense && (light || printing) && tool !== "paint" && !painted;
   const wantFull = !drawLight || exact;
 
   // Dense parts arrive as a light copy; the whole mesh follows when it is the one to draw.
