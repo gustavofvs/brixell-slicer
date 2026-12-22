@@ -729,7 +729,12 @@ pub static SETTINGS: &[SettingDef] = &[
         "support_type",
         Support,
         Simple,
-        &["tree(auto)", "normal(auto)"],
+        &[
+            "tree(auto)",
+            "normal(auto)",
+            "tree(manual)",
+            "normal(manual)",
+        ],
     )
     .sec("supportType"),
     num(
@@ -742,7 +747,32 @@ pub static SETTINGS: &[SettingDef] = &[
         "°",
     )
     .sec("supportType"),
+    choice(
+        "support_style",
+        Support,
+        Advanced,
+        &[
+            "default",
+            "grid",
+            "snug",
+            "tree_slim",
+            "tree_strong",
+            "tree_hybrid",
+            "organic",
+        ],
+    )
+    .sec("supportType"),
+    pct(
+        "support_threshold_overlap",
+        Support,
+        Advanced,
+        0.0,
+        100.0,
+        5.0,
+    )
+    .sec("supportType"),
     toggle("support_on_build_plate_only", Support, Advanced).sec("supportType"),
+    toggle("support_critical_regions_only", Support, Advanced).sec("supportType"),
     toggle("support_remove_small_overhang", Support, Advanced).sec("supportType"),
     num("support_expansion", Support, Advanced, 0.0, 10.0, 0.1, "mm").sec("supportType"),
     num(
@@ -776,6 +806,28 @@ pub static SETTINGS: &[SettingDef] = &[
     )
     .sec("supportGaps"),
     num(
+        "support_object_first_layer_gap",
+        Support,
+        Advanced,
+        0.0,
+        5.0,
+        0.05,
+        "mm",
+    )
+    .sec("supportGaps"),
+    toggle("bridge_no_support", Support, Advanced).sec("supportGaps"),
+    num(
+        "max_bridge_length",
+        Support,
+        Advanced,
+        0.0,
+        100.0,
+        1.0,
+        "mm",
+    )
+    .sec("supportGaps"),
+    int("enforce_support_layers", Support, Advanced, 0, 50).sec("supportType"),
+    num(
         "support_base_pattern_spacing",
         Support,
         Advanced,
@@ -785,9 +837,47 @@ pub static SETTINGS: &[SettingDef] = &[
         "mm",
     )
     .sec("supportBase"),
+    choice(
+        "support_base_pattern",
+        Support,
+        Advanced,
+        &[
+            "default",
+            "rectilinear",
+            "rectilinear-grid",
+            "honeycomb",
+            "lightning",
+            "hollow",
+        ],
+    )
+    .sec("supportBase"),
     num("support_angle", Support, Advanced, 0.0, 359.0, 1.0, "°").sec("supportBase"),
     num("support_speed", Support, Advanced, 10.0, 600.0, 5.0, "mm/s").sec("supportBase"),
     int("support_interface_top_layers", Support, Advanced, 0, 10).sec("supportInterface"),
+    choice(
+        "support_interface_pattern",
+        Support,
+        Advanced,
+        &[
+            "auto",
+            "rectilinear",
+            "concentric",
+            "rectilinear_interlaced",
+            "grid",
+        ],
+    )
+    .sec("supportInterface"),
+    toggle("support_interface_loop_pattern", Support, Advanced).sec("supportInterface"),
+    num(
+        "support_bottom_interface_spacing",
+        Support,
+        Advanced,
+        0.0,
+        5.0,
+        0.05,
+        "mm",
+    )
+    .sec("supportInterface"),
     int("support_interface_bottom_layers", Support, Advanced, -1, 10).sec("supportInterface"),
     num(
         "support_interface_spacing",
@@ -846,6 +936,69 @@ pub static SETTINGS: &[SettingDef] = &[
         0.2,
         5.0,
         0.1,
+        "mm",
+    )
+    .sec("tree"),
+    num(
+        "tree_support_branch_diameter",
+        Support,
+        Advanced,
+        0.4,
+        10.0,
+        0.1,
+        "mm",
+    )
+    .sec("tree"),
+    num(
+        "tree_support_branch_angle_organic",
+        Support,
+        Advanced,
+        0.0,
+        75.0,
+        1.0,
+        "°",
+    )
+    .sec("tree"),
+    num(
+        "tree_support_angle_slow",
+        Support,
+        Advanced,
+        0.0,
+        75.0,
+        1.0,
+        "°",
+    )
+    .sec("tree"),
+    num(
+        "tree_support_branch_diameter_organic",
+        Support,
+        Advanced,
+        0.4,
+        10.0,
+        0.1,
+        "mm",
+    )
+    .sec("tree"),
+    num(
+        "tree_support_branch_distance_organic",
+        Support,
+        Advanced,
+        0.2,
+        10.0,
+        0.1,
+        "mm",
+    )
+    .sec("tree"),
+    pct("tree_support_top_rate", Support, Advanced, 5.0, 100.0, 5.0).sec("tree"),
+    int("tree_support_wall_count", Support, Advanced, 0, 5).sec("tree"),
+    toggle("tree_support_auto_brim", Support, Advanced).sec("tree"),
+    num(
+        "tree_support_brim_width",
+        Support,
+        Advanced,
+        0.0,
+        20.0,
+        0.5,
         "mm",
     )
     .sec("tree"),

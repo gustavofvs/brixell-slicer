@@ -597,6 +597,18 @@ fn hash_support(h: &mut FastHash, s: &Support) {
     hash_f64(h, s.expansion);
     h.add_word(u64::from(s.plate_only));
     h.add_word(u64::from(s.remove_small));
+    hash_f64(h, s.threshold_overlap);
+    hash_f64(h, s.first_layer_gap);
+    hash_f64(h, s.bottom_interface_spacing);
+    s.style.hash(h);
+    s.base_pattern.hash(h);
+    s.interface_pattern.hash(h);
+    h.add_word(u64::from(s.interface_loops));
+    h.add_word(u64::from(s.critical_only));
+    h.add_word(u64::from(s.bridge_no_support));
+    hash_f64(h, s.max_bridge_length);
+    h.add_word(s.enforce_layers as u64);
+    h.add_word(s.walls as u64);
     if let Some(t) = &s.tree {
         h.add_word(1);
         hash_tree(h, t);
@@ -610,6 +622,12 @@ fn hash_tree(h: &mut FastHash, t: &Tree) {
     hash_f64(h, t.branch_distance);
     hash_f64(h, t.branch_angle);
     hash_f64(h, t.diameter_angle);
+    hash_f64(h, t.branch_radius);
+    hash_f64(h, t.max_radius);
+    hash_f64(h, t.slow_angle.unwrap_or(-1.0));
+    hash_f64(h, t.tip_pitch);
+    hash_f64(h, t.brim);
+    h.add_word(u64::from(t.hybrid));
 }
 
 fn hash_raft(h: &mut FastHash, r: &Raft) {

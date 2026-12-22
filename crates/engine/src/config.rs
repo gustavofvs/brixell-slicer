@@ -143,15 +143,23 @@ pub enum Brim {
 /// Support settings; `None` in [`Config::support`] when supports are off.
 #[derive(Debug, Clone)]
 pub struct Support {
-    /// Surfaces flatter than this (degrees from horizontal) get support.
+    /// Surfaces flatter than this (degrees from horizontal) get support;
+    /// 0 means "use [`Support::threshold_overlap`]".
     pub threshold_angle: f64,
+    /// With a 0° threshold: a line needs support when less than this share
+    /// of its width rests on the layer below.
+    pub threshold_overlap: f64,
     pub top_z_distance: f64,
     pub bottom_z_distance: f64,
     pub xy_distance: f64,
+    /// XY gap to the part on the first layer only.
+    pub first_layer_gap: f64,
     pub top_interface_layers: usize,
     pub bottom_interface_layers: usize,
     pub base_spacing: f64,
     pub interface_spacing: f64,
+    /// Line gap of the interface layers that stand on the part.
+    pub bottom_interface_spacing: f64,
     pub width: f64,
     pub speed: f64,
     pub interface_speed: f64,
@@ -159,8 +167,139 @@ pub struct Support {
     pub expansion: f64,
     pub plate_only: bool,
     pub remove_small: bool,
+    pub style: SupportStyle,
+    pub base_pattern: SupportBase,
+    pub interface_pattern: SupportInterface,
+    /// The top contact layer is printed as loops.
+    pub interface_loops: bool,
+    /// Only floating islands and long cantilevers get support.
+    pub critical_only: bool,
+    /// Bridges (held at both ends) shorter than [`Support::max_bridge_length`]
+    /// get no support.
+    pub bridge_no_support: bool,
+    pub max_bridge_length: f64,
+    /// Everything that hangs in the first N layers gets support.
+    pub enforce_layers: usize,
+    /// Loops around each base island.
+    pub walls: usize,
     /// Branches instead of columns (`tree(auto)`).
     pub tree: Option<Tree>,
+}
+
+impl Default for Support {
+    fn default() -> Self {
+        Self {
+            threshold_angle: 30.0,
+            threshold_overlap: 0.5,
+            top_z_distance: 0.2,
+            bottom_z_distance: 0.2,
+            xy_distance: 0.35,
+            first_layer_gap: 0.35,
+            top_interface_layers: 2,
+            bottom_interface_layers: 2,
+            base_spacing: 2.5,
+            interface_spacing: 0.5,
+            bottom_interface_spacing: 0.5,
+            width: 0.42,
+            speed: 150.0,
+            interface_speed: 80.0,
+            angle: 0.0,
+            expansion: 0.0,
+            plate_only: false,
+            remove_small: true,
+            style: SupportStyle::Default,
+            base_pattern: SupportBase::Default,
+            interface_pattern: SupportInterface::Auto,
+            interface_loops: false,
+            critical_only: false,
+            bridge_no_support: false,
+            max_bridge_length: 0.0,
+            enforce_layers: 0,
+            walls: 1,
+            tree: None,
+        }
+    }
+}
+
+/// `support_style`: how columns or branches are shaped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SupportStyle {
+    Default,
+    /// Columns closed into blocks that follow the support grid.
+    Grid,
+    /// Columns that follow the overhang's outline.
+    Snug,
+    TreeSlim,
+    TreeStrong,
+    /// Columns under wide flat overhangs, branches elsewhere.
+    TreeHybrid,
+    Organic,
+}
+
+impl SupportStyle {
+    fn parse(s: &str) -> Self {
+        match s {
+            "grid" => Self::Grid,
+            "snug" => Self::Snug,
+            "tree_slim" => Self::TreeSlim,
+            "tree_strong" => Self::TreeStrong,
+            "tree_hybrid" => Self::TreeHybrid,
+            "organic" => Self::Organic,
+            _ => Self::Default,
+        }
+    }
+}
+
+/// `support_base_pattern`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SupportBase {
+    Default,
+    Rectilinear,
+    /// Lines that cross every other layer.
+    RectilinearGrid,
+    Honeycomb,
+    /// Sparse lines, half as many.
+    Lightning,
+    /// Only the loops around each island.
+    Hollow,
+}
+
+impl SupportBase {
+    fn parse(s: &str) -> Self {
+        match s {
+            "rectilinear" => Self::Rectilinear,
+            "rectilinear-grid" => Self::RectilinearGrid,
+            "honeycomb" => Self::Honeycomb,
+            "lightning" => Self::Lightning,
+            "hollow" => Self::Hollow,
+            _ => Self::Default,
+        }
+    }
+}
+
+/// `support_interface_pattern`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SupportInterface {
+    /// Lines turning 90° each layer (rectilinear interlaced).
+    Auto,
+    /// Lines in the same direction on every layer.
+    Rectilinear,
+    Concentric,
+    RectilinearInterlaced,
+    /// Lines both ways on every layer.
+    Grid,
+}
+
+impl SupportInterface {
+    fn parse(s: &str) -> Self {
+        match s {
+            "rectilinear" => Self::Rectilinear,
+            "concentric" => Self::Concentric,
+            "rectilinear_interlaced" => Self::RectilinearInterlaced,
+            "grid" => Self::Grid,
+            _ => Self::Auto,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -172,6 +311,36 @@ pub struct Tree {
     pub branch_angle: f64,
     /// How fast a branch thickens going down (degrees).
     pub diameter_angle: f64,
+    /// Radius a branch takes right below its slender neck, mm.
+    pub branch_radius: f64,
+    /// Thickest a branch gets (radius), mm.
+    pub max_radius: f64,
+    /// Lean allowed when a branch only gathers with others, not dodging the
+    /// part (degrees); `None` = the branch angle.
+    pub slow_angle: Option<f64>,
+    /// Tip grid pitch as a share of half the branch distance.
+    pub tip_pitch: f64,
+    /// Extra radius of each trunk on the first layer, mm.
+    pub brim: f64,
+    /// Columns under wide flat overhangs.
+    pub hybrid: bool,
+}
+
+impl Default for Tree {
+    fn default() -> Self {
+        Self {
+            tip_diameter: 0.8,
+            branch_distance: 5.0,
+            branch_angle: 45.0,
+            diameter_angle: 5.0,
+            branch_radius: 0.4,
+            max_radius: 3.0,
+            slow_angle: None,
+            tip_pitch: 1.0,
+            brim: 0.6,
+            hybrid: false,
+        }
+    }
 }
 
 /// A raft: support-like layers under the parts, which then start a small
@@ -699,9 +868,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("small_area_infill_flow_compensation", "0"),
     ("infill_combination", "0"),
     ("enable_extra_bridge_layer", "disabled"),
-    ("support_style", "default"),
-    ("support_base_pattern", "default"),
-    ("support_interface_pattern", "auto"),
 ];
 
 /// The first setting of `job` the engine cannot follow yet, if any.
@@ -794,14 +960,78 @@ impl Config {
         let support_settings = {
             let top_layers = l.num("support_interface_top_layers", 2.0).max(0.0) as usize;
             let bottom = l.num("support_interface_bottom_layers", -1.0);
+            let style = SupportStyle::parse(l.str("support_style").unwrap_or("default"));
+            let sup_width = width("support_line_width");
+            let xy = l.num("support_object_xy_distance", 0.35).max(0.0);
+            let interface_spacing = l.num("support_interface_spacing", 0.5).max(0.0);
+            let tree_walls = l.count("tree_support_wall_count", 0);
+            let tree = kind.starts_with("tree").then(|| {
+                let tip = l.num("tree_support_tip_diameter", 0.8).max(0.2);
+                let branch = l.num("tree_support_branch_diameter", 2.0).clamp(0.4, 10.0);
+                let brim = if l.flag("tree_support_auto_brim", true) {
+                    0.6
+                } else {
+                    l.num("tree_support_brim_width", 3.0).clamp(0.0, 20.0)
+                };
+                let classic = Tree {
+                    tip_diameter: tip,
+                    branch_distance: l.num("tree_support_branch_distance", 5.0).max(1.0),
+                    branch_angle: l.num("tree_support_branch_angle", 45.0).clamp(0.0, 75.0),
+                    diameter_angle: l
+                        .num("tree_support_branch_diameter_angle", 5.0)
+                        .clamp(0.0, 15.0),
+                    branch_radius: tip / 2.0,
+                    max_radius: 3.0,
+                    slow_angle: None,
+                    tip_pitch: (0.3
+                        / (l.num_or_percent("tree_support_top_rate", 1.0, 0.3)).clamp(0.05, 1.0))
+                    .clamp(0.3, 6.0),
+                    brim,
+                    hybrid: false,
+                };
+                match style {
+                    SupportStyle::Organic => Tree {
+                        branch_distance: (l.num("tree_support_branch_distance_organic", 1.0) * 5.0)
+                            .clamp(1.0, 50.0),
+                        branch_angle: l
+                            .num("tree_support_branch_angle_organic", 40.0)
+                            .clamp(0.0, 75.0),
+                        branch_radius: (l.num("tree_support_branch_diameter_organic", 2.0) / 2.0)
+                            .clamp(tip / 2.0, 5.0),
+                        slow_angle: Some(l.num("tree_support_angle_slow", 25.0).clamp(0.0, 75.0)),
+                        ..classic
+                    },
+                    SupportStyle::TreeSlim => Tree {
+                        tip_diameter: branch,
+                        branch_radius: branch / 2.0,
+                        diameter_angle: 0.0,
+                        max_radius: (branch / 2.0).max(1.0),
+                        ..classic
+                    },
+                    SupportStyle::TreeStrong => Tree {
+                        tip_diameter: branch,
+                        branch_radius: branch / 2.0,
+                        diameter_angle: 8.0,
+                        max_radius: 5.0,
+                        ..classic
+                    },
+                    SupportStyle::TreeHybrid => Tree {
+                        tip_diameter: branch,
+                        branch_radius: branch / 2.0,
+                        hybrid: true,
+                        ..classic
+                    },
+                    _ => classic,
+                }
+            });
             Support {
-                threshold_angle: {
-                    let a = l.num("support_threshold_angle", 30.0);
-                    if a > 0.0 { a.min(89.0) } else { 30.0 }
-                },
+                threshold_angle: l.num("support_threshold_angle", 30.0).clamp(0.0, 89.0),
+                threshold_overlap: (l.num_or_percent("support_threshold_overlap", 1.0, 0.5))
+                    .clamp(0.0, 1.0),
                 top_z_distance: l.num("support_top_z_distance", 0.2).max(0.0),
                 bottom_z_distance: l.num("support_bottom_z_distance", 0.2).max(0.0),
-                xy_distance: l.num("support_object_xy_distance", 0.35).max(0.0),
+                xy_distance: xy,
+                first_layer_gap: l.num("support_object_first_layer_gap", xy).max(0.0),
                 top_interface_layers: top_layers,
                 bottom_interface_layers: if bottom < 0.0 {
                     top_layers
@@ -809,22 +1039,35 @@ impl Config {
                     bottom as usize
                 },
                 base_spacing: l.num("support_base_pattern_spacing", 2.5).max(0.1),
-                interface_spacing: l.num("support_interface_spacing", 0.5).max(0.0),
-                width: width("support_line_width"),
+                interface_spacing,
+                bottom_interface_spacing: l
+                    .num("support_bottom_interface_spacing", interface_spacing)
+                    .max(0.0),
+                width: sup_width,
                 speed: l.num("support_speed", 150.0).max(1.0),
                 interface_speed: l.num("support_interface_speed", 80.0).max(1.0),
                 angle: l.num("support_angle", 0.0),
                 expansion: l.num("support_expansion", 0.0),
                 plate_only: l.flag("support_on_build_plate_only", false),
                 remove_small: l.flag("support_remove_small_overhang", true),
-                tree: kind.starts_with("tree").then(|| Tree {
-                    tip_diameter: l.num("tree_support_tip_diameter", 0.8).max(0.2),
-                    branch_distance: l.num("tree_support_branch_distance", 5.0).max(1.0),
-                    branch_angle: l.num("tree_support_branch_angle", 45.0).clamp(0.0, 75.0),
-                    diameter_angle: l
-                        .num("tree_support_branch_diameter_angle", 5.0)
-                        .clamp(0.0, 15.0),
-                }),
+                style,
+                base_pattern: SupportBase::parse(
+                    l.str("support_base_pattern").unwrap_or("default"),
+                ),
+                interface_pattern: SupportInterface::parse(
+                    l.str("support_interface_pattern").unwrap_or("auto"),
+                ),
+                interface_loops: l.flag("support_interface_loop_pattern", false),
+                critical_only: l.flag("support_critical_regions_only", false),
+                bridge_no_support: l.flag("bridge_no_support", false),
+                max_bridge_length: l.num("max_bridge_length", 10.0).max(0.0),
+                enforce_layers: l.count("enforce_support_layers", 0),
+                walls: match (tree.is_some(), tree_walls, style) {
+                    (true, 0, SupportStyle::TreeStrong) => 2,
+                    (true, 0, _) | (false, _, _) => 1,
+                    (true, n, _) => n.min(10),
+                },
+                tree,
             }
         };
 

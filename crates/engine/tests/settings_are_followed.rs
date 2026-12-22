@@ -111,7 +111,9 @@ fn moves(job: &SliceJob) -> Result<String, String> {
 /// Settings these three plates cannot show: a width used only when the
 /// others are zero, an order that needs parts further apart, a speed the
 /// default role-based wipe replaces, width tuning that needs a tapered wall,
-/// and comments, which these moves leave out (each has its own test).
+/// comments, which these moves leave out, and support rules for shapes
+/// these plates lack: bridges, gentle slopes, trunks on the plate (each has
+/// its own test).
 const SEEN_ELSEWHERE: &[&str] = &[
     "line_width",
     "print_sequence",
@@ -121,6 +123,12 @@ const SEEN_ELSEWHERE: &[&str] = &[
     "gcode_label_objects",
     "gcode_comments",
     "min_width_top_surface",
+    "support_critical_regions_only",
+    "support_object_first_layer_gap",
+    "bridge_no_support",
+    "max_bridge_length",
+    "tree_support_auto_brim",
+    "tree_support_brim_width",
 ];
 
 #[test]
@@ -144,6 +152,7 @@ fn every_value_on_screen_slices() {
                 ("enable_support", "1"),
                 ("support_type", "normal(auto)"),
                 ("support_interface_bottom_layers", "2"),
+                ("support_threshold_angle", "0"),
                 ("raft_layers", "2"),
                 ("only_one_wall_top", "1"),
                 ("overhang_reverse", "1"),
@@ -154,11 +163,22 @@ fn every_value_on_screen_slices() {
             &[
                 ("enable_support", "1"),
                 ("support_type", "tree(auto)"),
+                ("support_style", "tree_hybrid"),
+                ("tree_support_auto_brim", "0"),
                 ("wall_generator", "arachne"),
                 ("brim_type", "outer_only"),
                 ("seam_slope_type", "all"),
             ],
             true,
+        ),
+        job(
+            &[
+                ("enable_support", "1"),
+                ("support_type", "tree(auto)"),
+                ("support_style", "organic"),
+                ("support_interface_loop_pattern", "1"),
+            ],
+            false,
         ),
     ];
     let plain: Vec<_> = jobs.par_iter().map(|j| moves(j).unwrap()).collect();

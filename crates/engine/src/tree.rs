@@ -15,14 +15,10 @@ use crate::support::SupportLayer;
 use rayon::prelude::*;
 use std::collections::HashMap;
 
-/// Thickest a branch gets (radius, mm).
-const MAX_RADIUS: f64 = 3.0;
 /// Sides of the polygon drawn for a branch.
 const CIRCLE_SIDES: usize = 16;
 /// Layers below a tip where the branch stays slender for easier removal.
 const NECK_LAYERS: u16 = 2;
-/// Extra radius added on layer 0 for stronger trunk bed adhesion.
-const BED_FLARE_MM: f64 = 0.6;
 
 #[derive(Debug, Clone, Copy)]
 struct Node {
@@ -42,12 +38,17 @@ pub fn generate(
     contact: &[Shapes],
 ) -> Vec<SupportLayer> {
     let n = layers.len();
-    let clear: Vec<Obstacle> = slices
-        .par_iter()
-        .map(|s| Obstacle::new(geom::offset(s, to_units(sup.xy_distance))))
+    let clear: Vec<Obstacle> = crate::support::clearance(sup, slices)
+        .into_par_iter()
+        .map(Obstacle::new)
         .collect();
+    let max_r = tree.max_radius.max(tree.tip_diameter / 2.0);
     let tips: Vec<Vec<Node>> = contact.par_iter().map(|c| tips(c, tree)).collect();
     let lean = tree.branch_angle.to_radians().tan();
+    // Gathering with neighbours may lean less than dodging the part.
+    let gather = tree
+        .slow_angle
+        .map_or(lean, |a| a.min(tree.branch_angle).to_radians().tan());
     let thicken = tree.diameter_angle.to_radians().tan();
     let bottom_gap = crate::support::layers_in(sup.bottom_z_distance, cfg.layer_height);
 
@@ -56,6 +57,7 @@ pub fn generate(
     let mut nodes: Vec<Node> = Vec::new();
     for j in (0..n).rev() {
         let step = lean * layers[j].height;
+        let slow = gather * layers[j].height;
         let mut next: Vec<Node> = Vec::with_capacity(nodes.len() + tips[j].len());
         // Existing branches move down one layer.
         let pull = attraction(&nodes, tree.branch_distance);
@@ -65,11 +67,11 @@ pub fn generate(
             let next_r = if age < NECK_LAYERS {
                 node.r
             } else {
-                (node.r + thicken * layers[j].height).min(MAX_RADIUS)
+                (node.r.max(tree.branch_radius) + thicken * layers[j].height).min(max_r)
             };
             let mut nd = Node {
-                x: node.x + dx.clamp(-step, step),
-                y: node.y + dy.clamp(-step, step),
+                x: node.x + dx.clamp(-slow, slow),
+                y: node.y + dy.clamp(-slow, slow),
                 r: next_r,
                 age,
             };
@@ -96,7 +98,7 @@ pub fn generate(
                 next.push(t);
             }
         }
-        nodes = merge(next);
+        nodes = merge(next, max_r);
         circles[j] = nodes.clone();
     }
 
@@ -134,7 +136,7 @@ pub fn generate(
                 .map(|c| {
                     let flared = if j == 0 {
                         Node {
-                            r: (c.r + BED_FLARE_MM).min(MAX_RADIUS + BED_FLARE_MM),
+                            r: c.r + tree.brim,
                             ..*c
                         }
                     } else {
@@ -154,6 +156,7 @@ pub fn generate(
             SupportLayer {
                 base: geom::open(&base, min),
                 interface: geom::open(&interface, min),
+                ..Default::default()
             }
         })
         .collect()
@@ -167,7 +170,7 @@ fn tips(contact: &Shapes, tree: &Tree) -> Vec<Node> {
     if contact.is_empty() {
         return out;
     }
-    let pitch = (tree.branch_distance / 2.0).max(tree.tip_diameter * 2.0);
+    let pitch = (tree.branch_distance / 2.0 * tree.tip_pitch).max(tree.tip_diameter * 2.0);
     for shape in contact {
         let one = std::slice::from_ref(shape);
         let inner = geom::offset(one, -to_units(r));
@@ -254,7 +257,7 @@ fn attraction(nodes: &[Node], reach: f64) -> Vec<(f64, f64)> {
 }
 
 /// Joins branches that touch into one, at their weighted middle.
-fn merge(mut nodes: Vec<Node>) -> Vec<Node> {
+fn merge(mut nodes: Vec<Node>, max_r: f64) -> Vec<Node> {
     if nodes.len() < 2 {
         return nodes;
     }
@@ -268,7 +271,7 @@ fn merge(mut nodes: Vec<Node>) -> Vec<Node> {
         let mut a = nodes[i];
         for k in i + 1..nodes.len() {
             let b = nodes[k];
-            if b.x - a.x > MAX_RADIUS * 2.0 {
+            if b.x - a.x > max_r * 2.0 {
                 break;
             }
             if used[k] {
@@ -282,7 +285,7 @@ fn merge(mut nodes: Vec<Node>) -> Vec<Node> {
                     x: (a.x * wa + b.x * wb) / w,
                     y: (a.y * wa + b.y * wb) / w,
                     // Area of both, as one round branch.
-                    r: w.sqrt().min(MAX_RADIUS).max(a.r.max(b.r)),
+                    r: w.sqrt().min(max_r).max(a.r.max(b.r)),
                     age: a.age.max(b.age),
                 };
                 used[k] = true;
@@ -466,27 +469,8 @@ mod tests {
     fn tree_cfg() -> Config {
         let mut cfg = config();
         cfg.support = Some(Support {
-            threshold_angle: 30.0,
-            top_z_distance: 0.2,
-            bottom_z_distance: 0.2,
-            xy_distance: 0.35,
-            top_interface_layers: 2,
-            bottom_interface_layers: 2,
-            base_spacing: 2.5,
-            interface_spacing: 0.5,
-            width: 0.42,
-            speed: 150.0,
-            interface_speed: 80.0,
-            angle: 0.0,
-            expansion: 0.0,
-            plate_only: false,
-            remove_small: true,
-            tree: Some(Tree {
-                tip_diameter: 0.8,
-                branch_distance: 5.0,
-                branch_angle: 45.0,
-                diameter_angle: 5.0,
-            }),
+            tree: Some(Tree::default()),
+            ..Default::default()
         });
         cfg
     }
@@ -543,7 +527,7 @@ mod tests {
             r: 1.0,
             age: 0,
         };
-        let m = merge(vec![a, b, c]);
+        let m = merge(vec![a, b, c], 3.0);
         assert_eq!(m.len(), 2);
     }
 
@@ -579,5 +563,30 @@ mod tests {
             let wall = geom::offset(&slices[j], to_units(0.3));
             assert!(geom::intersect(&layer.base, &wall).is_empty(), "layer {j}");
         }
+    }
+
+    #[test]
+    fn trunk_brim_widens_the_first_layer() {
+        let mut cfg = tree_cfg();
+        let layers = plan_layers(&cfg, 12.0);
+        let slices: Vec<Shapes> = layers
+            .iter()
+            .map(|l| {
+                if l.slice_z >= 10.0 {
+                    vec![rect(0.0, 0.0, 20.0, 20.0)]
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect();
+        let first = |cfg: &Config| {
+            let s = crate::support::generate(cfg, &layers, &slices);
+            geom::area_mm2(&s[0].base)
+        };
+        let auto = first(&cfg);
+        if let Some(Tree { brim, .. }) = cfg.support.as_mut().and_then(|s| s.tree.as_mut()) {
+            *brim = 3.0;
+        }
+        assert!(first(&cfg) > auto + 5.0);
     }
 }

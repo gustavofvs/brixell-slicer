@@ -10,7 +10,7 @@
 //!    model) are dense interface; the rest is sparse base lines with a loop
 //!    around each island.
 
-use crate::config::{Config, Support};
+use crate::config::{Config, Support, SupportBase, SupportInterface, SupportStyle};
 use crate::geom::{self, Point, Shapes, to_units};
 use crate::infill;
 use crate::slicer::Layer;
@@ -22,6 +22,10 @@ use rayon::prelude::*;
 pub struct SupportLayer {
     pub base: Shapes,
     pub interface: Shapes,
+    /// Interface standing on the part, at the bottom interface spacing.
+    pub bottom: Shapes,
+    /// The top contact layer when it is printed as loops.
+    pub top: Shapes,
 }
 
 /// Volumes that change where support grows, sliced to the layers (empty
@@ -57,16 +61,99 @@ pub fn generate_masked(
     if n < 2 {
         return vec![SupportLayer::default(); n];
     }
-    let contact = contacts(cfg, sup, layers, slices, masks);
-    if let Some(tree) = &sup.tree {
-        return crate::tree::generate(cfg, sup, tree, layers, slices, &contact);
+    let contact = contacts(sup, layers, slices, masks);
+    let mut out = match &sup.tree {
+        Some(tree) if tree.hybrid => {
+            // Wide flat overhangs get columns, the rest branches.
+            let wide_min = to_units(tree.branch_distance);
+            let (wide, narrow): (Vec<Shapes>, Vec<Shapes>) = contact
+                .par_iter()
+                .map(|c| {
+                    if c.is_empty() {
+                        return (Vec::new(), Vec::new());
+                    }
+                    let wide = geom::open(c, wide_min);
+                    if wide.is_empty() {
+                        return (Vec::new(), c.clone());
+                    }
+                    let core = geom::intersect(c, &geom::offset(&wide, wide_min));
+                    (core.clone(), geom::difference(c, &core))
+                })
+                .unzip();
+            let columns = columns(cfg, sup, layers, slices, &wide);
+            let branches = crate::tree::generate(cfg, sup, tree, layers, slices, &narrow);
+            columns
+                .into_par_iter()
+                .zip(branches)
+                .map(|(a, b)| SupportLayer {
+                    base: merge(&a.base, &b.base),
+                    interface: merge(&a.interface, &b.interface),
+                    bottom: merge(&a.bottom, &b.bottom),
+                    top: Vec::new(),
+                })
+                .collect()
+        }
+        Some(tree) => crate::tree::generate(cfg, sup, tree, layers, slices, &contact),
+        None => columns(cfg, sup, layers, slices, &contact),
+    };
+    if sup.interface_loops {
+        // The interface right under the overhang is printed as loops.
+        out.par_iter_mut().enumerate().for_each(|(j, l)| {
+            let Some(c) = contact.get(j).filter(|c| !c.is_empty()) else {
+                return;
+            };
+            if l.interface.is_empty() {
+                return;
+            }
+            let top = geom::intersect(&l.interface, c);
+            if !top.is_empty() {
+                l.interface = geom::difference(&l.interface, &top);
+                l.top = top;
+            }
+        });
     }
-    // Model areas to keep clear of, with the XY gap.
-    let clear: Vec<Shapes> = slices
+    out
+}
+
+fn merge(a: &Shapes, b: &Shapes) -> Shapes {
+    match (a.is_empty(), b.is_empty()) {
+        (true, _) => b.clone(),
+        (_, true) => a.clone(),
+        _ => geom::union(a, b),
+    }
+}
+
+/// Model areas to keep clear of: the XY gap, or the first layer gap on the
+/// first layer.
+pub fn clearance(sup: &Support, slices: &[Shapes]) -> Vec<Shapes> {
+    slices
         .par_iter()
-        .map(|s| geom::offset(s, to_units(sup.xy_distance)))
-        .collect();
+        .enumerate()
+        .map(|(i, s)| {
+            let gap = if i == 0 {
+                sup.first_layer_gap
+            } else {
+                sup.xy_distance
+            };
+            geom::offset(s, to_units(gap))
+        })
+        .collect()
+}
+
+/// Columns under each contact area, down to the plate or the part.
+fn columns(
+    cfg: &Config,
+    sup: &Support,
+    layers: &[Layer],
+    slices: &[Shapes],
+    contact: &[Shapes],
+) -> Vec<SupportLayer> {
+    let n = layers.len();
+    let clear = clearance(sup, slices);
     let bottom_gap = layers_in(sup.bottom_z_distance, cfg.layer_height);
+    // Grid style closes nearby columns into blocks along the support lines.
+    let grid = matches!(sup.style, SupportStyle::Default | SupportStyle::Grid)
+        .then(|| to_units(sup.base_spacing + sup.width));
 
     // 2. Columns, top down.
     let mut areas: Vec<Shapes> = vec![Vec::new(); n];
@@ -75,7 +162,11 @@ pub fn generate_masked(
         let mut here = if contact[j].is_empty() {
             carry.clone()
         } else {
-            geom::union(&carry, &contact[j])
+            let joined = geom::union(&carry, &contact[j]);
+            match grid {
+                Some(r) => geom::offset(&geom::offset(&joined, r), -r),
+                None => joined,
+            }
         };
         if here.is_empty() {
             carry.clear();
@@ -124,10 +215,11 @@ pub fn generate_masked(
                     near.extend(c.iter().cloned());
                 }
             }
+            let mut under: Shapes = Vec::new();
             if !sup.plate_only {
                 for m in 1..=sup.bottom_interface_layers {
                     if let Some(below) = j.checked_sub(bottom_gap + m) {
-                        near.extend(slices[below].iter().cloned());
+                        under.extend(slices[below].iter().cloned());
                     }
                 }
             }
@@ -136,12 +228,24 @@ pub fn generate_masked(
             } else {
                 geom::intersect(area, &geom::union_all(&near))
             };
-            let base = geom::difference(area, &interface);
+            let bottom = if under.is_empty() {
+                Vec::new()
+            } else {
+                let b = geom::intersect(area, &geom::union_all(&under));
+                if interface.is_empty() {
+                    b
+                } else {
+                    geom::difference(&b, &interface)
+                }
+            };
+            let base = geom::difference(area, &merge(&interface, &bottom));
             // Bits too thin to print are dropped.
             let min = to_units(w * 0.5);
             SupportLayer {
                 base: geom::open(&base, min),
                 interface: geom::open(&interface, min),
+                bottom: geom::open(&bottom, min),
+                top: Vec::new(),
             }
         })
         .collect()
@@ -149,13 +253,7 @@ pub fn generate_masked(
 
 /// Overhang areas, filed under the layer whose top must hold them (a
 /// `top_z_distance` gap below).
-pub fn contacts(
-    cfg: &Config,
-    sup: &Support,
-    layers: &[Layer],
-    slices: &[Shapes],
-    masks: &Masks,
-) -> Vec<Shapes> {
+fn contacts(sup: &Support, layers: &[Layer], slices: &[Shapes], masks: &Masks) -> Vec<Shapes> {
     let n = layers.len();
     let overhangs: Vec<Shapes> = (0..n)
         .into_par_iter()
@@ -166,7 +264,7 @@ pub fn contacts(
             let mut ov = if masks.only_enforced {
                 Vec::new()
             } else {
-                overhang(cfg, sup, &layers[i], &slices[i], &slices[i - 1])
+                overhang(sup, i, &layers[i], &slices[i], &slices[i - 1])
             };
             if let Some(e) = masks.enforce.get(i).filter(|e| !e.is_empty()) {
                 let free = geom::difference(&slices[i], &slices[i - 1]);
@@ -215,8 +313,16 @@ pub fn layers_in(distance: f64, layer_height: f64) -> usize {
 }
 
 /// What of `slice` sticks out past `below` further than the angle allows.
-fn overhang(_cfg: &Config, sup: &Support, layer: &Layer, slice: &Shapes, below: &Shapes) -> Shapes {
-    let reach = layer.height / sup.threshold_angle.to_radians().tan();
+fn overhang(sup: &Support, index: usize, layer: &Layer, slice: &Shapes, below: &Shapes) -> Shapes {
+    let reach = if index < sup.enforce_layers {
+        // The first layers get support under anything that hangs.
+        0.0
+    } else if sup.threshold_angle > 0.0 {
+        layer.height / sup.threshold_angle.to_radians().tan()
+    } else {
+        // Held when at least the overlap share of a line rests below.
+        sup.width * (1.0 - sup.threshold_overlap)
+    };
     let held = geom::offset(below, to_units(reach));
     let out = geom::difference(slice, &held);
     if out.is_empty() {
@@ -227,6 +333,29 @@ fn overhang(_cfg: &Config, sup: &Support, layer: &Layer, slice: &Shapes, below: 
     if sup.remove_small {
         let min = 4.0 * sup.width * sup.width;
         out.retain(|s| geom::shape_area_mm2(s) >= min);
+    }
+    if sup.critical_only && !out.is_empty() {
+        // Islands that start in mid air, and parts sticking out more than
+        // 3 mm past the layer below (cantilevers).
+        let far = geom::offset(below, to_units(3.0));
+        out.retain(|s| {
+            let one = std::slice::from_ref(s);
+            let anchored =
+                !geom::intersect(&geom::offset(one, to_units(sup.width)), below).is_empty();
+            !anchored || !geom::difference(one, &far).is_empty()
+        });
+    }
+    if sup.bridge_no_support && sup.max_bridge_length > 0.0 && !out.is_empty() {
+        // A bridge: held below on two or more sides and narrower than the
+        // longest bridge the printer can span.
+        let half = to_units(sup.max_bridge_length / 2.0);
+        let touch = to_units(sup.width);
+        out.retain(|s| {
+            let one = std::slice::from_ref(s);
+            let anchors = geom::intersect(&geom::offset(one, touch), below);
+            let narrow = geom::open(one, half).is_empty();
+            !(anchors.len() >= 2 && narrow)
+        });
     }
     if sup.expansion != 0.0 && !out.is_empty() {
         out = geom::offset(&out, to_units(sup.expansion));
@@ -276,19 +405,24 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
     };
 
     if !layer.base.is_empty() {
-        // The loop sits half a line inside the area; lines fill what is left.
-        let ring = geom::clean(
+        // The loops sit half a line inside the area; lines fill what is left.
+        let mut ring = geom::clean(
             geom::offset(&layer.base, -to_units(w / 2.0)),
             to_units(cfg.resolution),
         );
-        for contour in ring.iter().flatten() {
-            let mut pts = contour.clone();
-            if let Some(&first) = pts.first() {
-                pts.push(first);
-            }
-            push(Role::Support, pts, &mut pos);
-        }
         let spacing_u = to_units(spacing);
+        for k in 0..sup.walls.max(1) {
+            if k > 0 {
+                ring = geom::offset(&ring, -spacing_u);
+            }
+            for contour in ring.iter().flatten() {
+                let mut pts = contour.clone();
+                if let Some(&first) = pts.first() {
+                    pts.push(first);
+                }
+                push(Role::Support, pts, &mut pos);
+            }
+        }
         let min_span = spacing_u.saturating_mul(2);
         let wide_ring: Shapes = ring
             .iter()
@@ -298,7 +432,12 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
             })
             .cloned()
             .collect();
-        let inside = if wide_ring.is_empty() {
+        let pattern = if raft_layer.is_some() {
+            SupportBase::Default
+        } else {
+            sup.base_pattern
+        };
+        let inside = if wide_ring.is_empty() || pattern == SupportBase::Hollow {
             Vec::new()
         } else {
             geom::offset(&wide_ring, -spacing_u)
@@ -309,23 +448,83 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
                 spacing / r.first_density
             } else if index == 0 {
                 spacing * 2.0
+            } else if pattern == SupportBase::Lightning {
+                (sup.base_spacing + spacing) * 2.0
             } else {
                 sup.base_spacing + spacing
             };
-            let lines = infill::lines(&inside, sup.angle + 90.0, to_units(pitch), to_units(w), 0);
-            for p in infill::connect(lines, to_units(pitch * 1.5), pos) {
-                push(Role::Support, p, &mut pos);
+            let mut angle = sup.angle + 90.0;
+            if pattern == SupportBase::RectilinearGrid && !index.is_multiple_of(2) {
+                angle += 90.0;
+            }
+            if pattern == SupportBase::Honeycomb && index > 0 {
+                let density = (spacing / pitch).clamp(0.05, 1.0);
+                for p in
+                    crate::curves::honeycomb(&inside, Point::new(0, 0), sup.angle, spacing, density)
+                {
+                    push(Role::Support, p, &mut pos);
+                }
+            } else {
+                let lines = infill::lines(&inside, angle, to_units(pitch), to_units(w), 0);
+                for p in infill::connect(lines, to_units(pitch * 1.5), pos) {
+                    push(Role::Support, p, &mut pos);
+                }
             }
         }
     }
-    if !layer.interface.is_empty() {
-        let pitch = (sup.interface_spacing + spacing).max(spacing);
-        // Turn 90° each layer so interface layers cross.
-        let angle = sup.angle + if index.is_multiple_of(2) { 0.0 } else { 90.0 };
-        let lines = infill::lines(&layer.interface, angle, to_units(pitch), to_units(w), 0);
-        for p in infill::connect(lines, to_units(pitch * 1.9), pos) {
-            push(Role::SupportInterface, p, &mut pos);
+    let start = pos;
+    let interface_lines = |area: &Shapes, gap: f64, out: &mut dyn FnMut(Vec<Point>)| {
+        let pitch = (gap + spacing).max(spacing);
+        let pattern = if raft_layer.is_some() {
+            SupportInterface::Auto
+        } else {
+            sup.interface_pattern
+        };
+        let turn = if index.is_multiple_of(2) { 0.0 } else { 90.0 };
+        let angles: &[f64] = match pattern {
+            SupportInterface::Rectilinear => &[0.0],
+            SupportInterface::Grid => &[0.0, 90.0],
+            SupportInterface::Concentric => {
+                for c in crate::curves::concentric(
+                    &geom::offset(area, -to_units(w / 2.0)),
+                    to_units(pitch),
+                    to_units(cfg.resolution),
+                ) {
+                    out(c);
+                }
+                return;
+            }
+            // Turn 90° each layer so interface layers cross.
+            SupportInterface::Auto | SupportInterface::RectilinearInterlaced => &[turn],
+        };
+        for a in angles {
+            let lines = infill::lines(area, sup.angle + a, to_units(pitch), to_units(w), 0);
+            for p in infill::connect(lines, to_units(pitch * 1.9), start) {
+                out(p);
+            }
         }
+    };
+    let mut interface: Vec<Vec<Point>> = Vec::new();
+    if !layer.interface.is_empty() {
+        interface_lines(&layer.interface, sup.interface_spacing, &mut |p| {
+            interface.push(p)
+        });
+    }
+    if !layer.bottom.is_empty() {
+        interface_lines(&layer.bottom, sup.bottom_interface_spacing, &mut |p| {
+            interface.push(p)
+        });
+    }
+    if !layer.top.is_empty() {
+        let pitch = to_units(spacing);
+        interface.extend(crate::curves::concentric(
+            &geom::offset(&layer.top, -to_units(w / 2.0)),
+            pitch,
+            to_units(cfg.resolution),
+        ));
+    }
+    for p in interface {
+        push(Role::SupportInterface, p, &mut pos);
     }
     out
 }
@@ -366,13 +565,13 @@ pub fn with_raft(
         };
         *layer = if k >= r - interface {
             SupportLayer {
-                base: Vec::new(),
                 interface: here,
+                ..Default::default()
             }
         } else {
             SupportLayer {
                 base: here,
-                interface: Vec::new(),
+                ..Default::default()
             }
         };
     }
@@ -403,22 +602,8 @@ mod tests {
     fn on() -> Config {
         let mut cfg = config();
         cfg.support = Some(Support {
-            threshold_angle: 30.0,
-            top_z_distance: 0.2,
-            bottom_z_distance: 0.2,
-            xy_distance: 0.35,
-            top_interface_layers: 2,
-            bottom_interface_layers: 2,
-            base_spacing: 2.5,
-            interface_spacing: 0.5,
-            width: 0.42,
-            speed: 150.0,
-            interface_speed: 80.0,
-            angle: 0.0,
-            expansion: 0.0,
-            plate_only: false,
-            remove_small: true,
             tree: None,
+            ..Default::default()
         });
         cfg
     }
@@ -489,5 +674,147 @@ mod tests {
             s.iter()
                 .all(|l| l.base.is_empty() && l.interface.is_empty())
         );
+    }
+
+    /// A wall leaning out 0.5 mm a layer: past the 30° limit, but anchored
+    /// all along.
+    fn slope(layers: &[Layer]) -> Vec<Shapes> {
+        layers
+            .iter()
+            .map(|l| {
+                let d = l.slice_z * 2.5;
+                vec![rect(-d, 0.0, 10.0, 10.0)]
+            })
+            .collect()
+    }
+
+    fn total(s: &[SupportLayer]) -> f64 {
+        s.iter()
+            .map(|l| {
+                geom::area_mm2(&l.base) + geom::area_mm2(&l.interface) + geom::area_mm2(&l.bottom)
+            })
+            .sum()
+    }
+
+    #[test]
+    fn critical_regions_only_skips_gentle_slopes_but_holds_the_table() {
+        let mut cfg = on();
+        let layers = plan_layers(&cfg, 4.0);
+        let slices = slope(&layers);
+        assert!(total(&generate(&cfg, &layers, &slices)) > 1.0);
+        if let Some(s) = &mut cfg.support {
+            s.critical_only = true;
+        }
+        assert!(total(&generate(&cfg, &layers, &slices)) < 1e-6);
+        let layers = plan_layers(&cfg, 6.0);
+        assert!(total(&generate(&cfg, &layers, &table(&layers))) > 50.0);
+    }
+
+    #[test]
+    fn zero_angle_uses_the_overlap() {
+        let mut cfg = on();
+        let layers = plan_layers(&cfg, 4.0);
+        let slices = slope(&layers);
+        if let Some(s) = &mut cfg.support {
+            s.threshold_angle = 0.0;
+            // 0.5 mm out on a 0.42 mm line: even 0% overlap leaves it hanging.
+            s.threshold_overlap = 0.0;
+        }
+        assert!(total(&generate(&cfg, &layers, &slices)) > 1.0);
+        let gentle: Vec<Shapes> = layers
+            .iter()
+            .map(|l| vec![rect(-l.slice_z, 0.0, 10.0, 10.0)])
+            .collect();
+        // 0.2 mm out: held with a 50% overlap, not with 90%.
+        if let Some(s) = &mut cfg.support {
+            s.threshold_overlap = 0.5;
+        }
+        assert!(total(&generate(&cfg, &layers, &gentle)) < 1e-6);
+        if let Some(s) = &mut cfg.support {
+            s.threshold_overlap = 0.9;
+        }
+        assert!(total(&generate(&cfg, &layers, &gentle)) > 1.0);
+    }
+
+    #[test]
+    fn bridges_go_unsupported_when_short_enough() {
+        let mut cfg = on();
+        let layers = plan_layers(&cfg, 6.0);
+        // Two 3 mm posts 6 mm apart with a deck across them at 4 mm.
+        let slices: Vec<Shapes> = layers
+            .iter()
+            .map(|l| {
+                if l.slice_z < 4.0 {
+                    vec![rect(0.0, 0.0, 3.0, 10.0), rect(9.0, 0.0, 12.0, 10.0)]
+                } else {
+                    vec![rect(0.0, 0.0, 12.0, 10.0)]
+                }
+            })
+            .collect();
+        assert!(total(&generate(&cfg, &layers, &slices)) > 20.0);
+        if let Some(s) = &mut cfg.support {
+            s.bridge_no_support = true;
+            s.max_bridge_length = 10.0;
+        }
+        assert!(total(&generate(&cfg, &layers, &slices)) < 1e-6);
+        // Longer than the limit: supported again.
+        if let Some(s) = &mut cfg.support {
+            s.max_bridge_length = 3.0;
+        }
+        assert!(total(&generate(&cfg, &layers, &slices)) > 20.0);
+    }
+
+    #[test]
+    fn first_layer_gap_widens_only_the_first_layer() {
+        let mut cfg = on();
+        let layers = plan_layers(&cfg, 6.0);
+        let slices = table(&layers);
+        let near = |s: &[SupportLayer], i: usize| {
+            let zone = geom::offset(&slices[i], to_units(1.0));
+            geom::area_mm2(&geom::intersect(&s[i].base, &zone))
+        };
+        let before = generate(&cfg, &layers, &slices);
+        if let Some(s) = &mut cfg.support {
+            s.first_layer_gap = 1.0;
+        }
+        let after = generate(&cfg, &layers, &slices);
+        assert!(near(&before, 0) > 0.5);
+        assert!(near(&after, 0) < 1e-6);
+        assert!((near(&before, 3) - near(&after, 3)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn base_and_interface_patterns_draw_differently() {
+        let cfg = on();
+        let layers = plan_layers(&cfg, 6.0);
+        let slices = table(&layers);
+        let s = generate(&cfg, &layers, &slices);
+        let draw = |f: &dyn Fn(&mut Support), j: usize| {
+            let mut c = cfg.clone();
+            if let Some(sup) = &mut c.support {
+                f(sup);
+            }
+            paths(&c, &s[j], j, Point::new(0, 0))
+                .iter()
+                .map(|p| p.points.clone())
+                .collect::<Vec<_>>()
+        };
+        let top = layers.iter().position(|l| l.slice_z >= 5.0).unwrap() - 2;
+        let plain = draw(&|_| {}, 3);
+        for b in [
+            SupportBase::RectilinearGrid,
+            SupportBase::Honeycomb,
+            SupportBase::Lightning,
+            SupportBase::Hollow,
+        ] {
+            assert_ne!(draw(&|s| s.base_pattern = b, 3), plain, "{b:?}");
+        }
+        let hollow = draw(&|s| s.base_pattern = SupportBase::Hollow, 3);
+        assert!(hollow.len() < plain.len());
+        let plain = draw(&|_| {}, top);
+        for i in [SupportInterface::Concentric, SupportInterface::Grid] {
+            assert_ne!(draw(&|s| s.interface_pattern = i, top), plain, "{i:?}");
+        }
+        assert_ne!(draw(&|s| s.walls = 3, 3), draw(&|_| {}, 3));
     }
 }
