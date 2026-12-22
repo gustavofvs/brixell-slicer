@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BrixMotion } from "./brixMotion";
+import { BrixMotion, idleGesture, type BrixGesture } from "./brixMotion";
 
 function run(motion: BrixMotion, seconds: number): boolean {
   let moving = true;
@@ -66,6 +66,36 @@ describe("BrixMotion", () => {
     }
     run(brix, 5);
     expect(brix.pose.yaw).toBeCloseTo(rest, 1);
+  });
+
+  it.each<BrixGesture>(["wave", "hop", "cheer", "flip", "dance", "shake", "dizzy", "smile", "breathe", "look", "reel", "stretch", "tap"])(
+    "ends %s in the resting pose with no filament left over",
+    (gesture) => {
+      const brix = new BrixMotion();
+      const rest = { ...brix.pose };
+      brix.play(gesture);
+      expect(run(brix, 9)).toBe(false);
+      for (const [channel, value] of Object.entries(rest)) expect(brix.pose[channel as keyof typeof rest], channel).toBeCloseTo(value, 1);
+      expect(brix.eyes).toBe("Happy");
+    },
+  );
+
+  it("lands on its feet when a flip is interrupted in the air", () => {
+    const brix = new BrixMotion();
+    brix.play("flip");
+    run(brix, 0.8);
+    brix.play("wave");
+    expect(Math.abs(brix.pose.pitch)).toBeLessThanOrEqual(Math.PI);
+    run(brix, 5);
+    expect(brix.pose.pitch).toBeCloseTo(0, 1);
+  });
+
+  it("does not drop a reaction to fidget", () => {
+    const brix = new BrixMotion();
+    brix.play("hop");
+    brix.play(idleGesture(0.99));
+    run(brix, 0.4);
+    expect(brix.pose.lift).toBeGreaterThan(0.1);
   });
 
   it("does not cheer just because an already sliced plate opens", () => {

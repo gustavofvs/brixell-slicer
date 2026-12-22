@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BRIX_OVERSCAN, BrixMotion, type BrixGesture, type BrixMood } from "../brixMotion";
+import { BRIX_OVERSCAN, BrixMotion, idleGesture, type BrixGesture, type BrixMood } from "../brixMotion";
 import { onBrixSignal } from "../brixSignals";
 import type { BrixStage } from "../brixStage";
 
@@ -72,7 +72,7 @@ export function BrixModel({ size, mood = "idle", gesture, interactive = false, o
         pointer = null;
       }
       const moving = motion.step(seconds);
-      stage?.draw(canvas, motion.pose, motion.eyes);
+      stage?.draw(canvas, motion);
       if (!moving) {
         cancelAnimationFrame(frame);
         frame = 0;
@@ -86,12 +86,15 @@ export function BrixModel({ size, mood = "idle", gesture, interactive = false, o
 
     const blinkLater = () => {
       blinkTimer = window.setTimeout(() => {
-        if (!asleep) {
+        const mood = optionsRef.current.mood;
+        if (asleep) {
+          if (Math.random() < 0.4) motion.play("doze");
+        } else {
           motion.blink();
-          // Breathes now and then. A float that never stops would redraw the window all the time.
-          if (Math.random() < 0.5) motion.play("breathe");
-          wake();
+          // Now and then he finds something to do. A float that never stops would redraw the window all the time.
+          if ((mood === "idle" || mood === "proud") && Math.random() < 0.55) motion.play(idleGesture(Math.random()));
         }
+        wake();
         blinkLater();
       }, 2800 + Math.random() * 4200);
     };
@@ -159,7 +162,7 @@ export function BrixModel({ size, mood = "idle", gesture, interactive = false, o
         stage = loaded;
         const ratio = Math.min(window.devicePixelRatio || 1, 2);
         canvas.width = canvas.height = Math.round(size * BRIX_OVERSCAN * ratio);
-        stage.draw(canvas, motion.pose, motion.eyes);
+        stage.draw(canvas, motion);
         optionsRef.current.onReady();
         if (optionsRef.current.gesture) motion.play(optionsRef.current.gesture);
         blinkLater();

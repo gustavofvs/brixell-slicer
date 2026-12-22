@@ -15,7 +15,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { t } from "@/i18n/pt-BR";
@@ -46,6 +46,7 @@ const BADGE_STYLE = {
 
 export function Assistant({ className = "bottom-4 left-4" }: { className?: string }) {
   const { state, dispatch, actions, activeProjectTabId } = useSlicer();
+  const reduced = Boolean(useReducedMotion());
   const [open, setOpen] = useState(false);
   const [dismissedTip, setDismissedTip] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
@@ -74,6 +75,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
     if (before.slicing && state.slice.status === "done") signalBrix("cheer");
     else if (state.objects.length > before.parts) signalBrix("hop");
   }, [place, state.slice.status, state.objects.length]);
+  const onPlate = state.slice.status === "slicing" && state.objects.length > 0 && !reduced;
   const showWhisper = !open && dismissedTip !== diagnosis.headline;
   const hasParts = state.objects.length > 0;
   const hasIssues =
@@ -215,7 +217,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
             {/* Header */}
             <header className="flex items-center justify-between gap-2.5 border-b border-border/70 px-4 py-3">
               <div className="flex min-w-0 items-center gap-2.5">
-                <BrixFace size={34} />
+                <BrixFace size={34} mood={mood} live />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-semibold tracking-tight text-foreground">{t.assistant.name}</span>
@@ -426,7 +428,16 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
           aria-expanded={open}
           className="pointer-events-auto relative shrink-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <BrixFace size={76} mood={mood} live interactive />
+          {/* While the plate prints he is up there laying the filament (PrintingBrix). */}
+          <motion.span
+            data-brix-home=""
+            className="inline-flex"
+            initial={false}
+            animate={onPlate ? { opacity: 0, scale: 0.4, x: 30, y: -40 } : { opacity: 1, scale: 1, x: 0, y: 0 }}
+            transition={onPlate ? { duration: 0.22, ease: BRIXELL_EASE } : { type: "spring", stiffness: 380, damping: 22 }}
+          >
+            <BrixFace size={76} mood={mood} live interactive />
+          </motion.span>
           {!open && (diagnosis.tone === "warn" || diagnosis.tone === "error") && (
             <span
               aria-hidden="true"

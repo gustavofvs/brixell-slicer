@@ -371,19 +371,23 @@ hub = add("hub", place(lathe([(0.0, 0.0), (0.25, 0.0), (0.27, 0.02), (0.27, 0.06
 soften(hub, 0.006, 2, 30)
 spool.append(hub)
 spool.append(badge("mark", 0.36, SPOOL + Vector((0, 0.195, 0)), -1, WHITE))
+reel = join("Reel", *spool)
+# Turns around its own axle.
+reel.data.transform(Matrix.Translation(-SPOOL))
+reel.location = SPOOL
 mount = add("mount", place(lathe([(0.2, 0.0), (0.2, 0.08)], 32), (SPOOL.x, 0.97, SPOOL.z), "Y"), TRIM)
-spool.append(smooth(mount))
+feed = [smooth(mount)]
 # The filament leaves the top of the winding and goes in behind the nozzle.
 strand = []
 for i in range(17):
     t = i / 16
     a, b, c, d = Vector((0, 1.19, 0.61)), Vector((0, 1.16, 1.32)), Vector((0, 0.62, 1.42)), Vector((0, 0.56, 0.98))
     strand.append((1 - t) ** 3 * a + 3 * t * (1 - t) ** 2 * b + 3 * t * t * (1 - t) * c + t**3 * d)
-spool.append(smooth(add("strand", pipe(strand, 0.02, 8), FILAMENT)))
+feed.append(smooth(add("strand", pipe(strand, 0.02, 8), FILAMENT)))
 guide = add("guide", place(lathe([(0.075, 0.0), (0.075, 0.03), (0.045, 0.045), (0.045, 0.1), (0.028, 0.108)], 24), (0, 0.56, 0.985)), BRASS)
 soften(guide, 0.005, 2, 30)
-spool.append(guide)
-spool = join("Spool", *spool)
+feed.append(guide)
+feed = join("Feed", *feed)
 
 
 # --- Face: a slightly domed glass with the eyes floating on it -----------------
@@ -633,7 +637,7 @@ paint_shadows(base, BLUE, "#1f56dc", 512)
 # --- Hierarchy and export ------------------------------------------------------
 root = bpy.data.objects.new("Brix", None)
 scene.collection.objects.link(root)
-for obj in [shell, base, ports, screws, spool, visor, gloss, bezel, cap, nozzle, drop, emblem, *eyes, *mouths, *arms]:
+for obj in [shell, base, ports, screws, reel, feed, visor, gloss, bezel, cap, nozzle, drop, emblem, *eyes, *mouths, *arms]:
     obj.parent = root
 
 triangles = 0

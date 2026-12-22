@@ -1,11 +1,14 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { BRIXELL_EASE } from "@/lib/motion";
 import { useBrixCelebration } from "../brixCelebration";
+import type { BrixGesture } from "../brixMotion";
 import { BrixFace } from "./Brix";
 
+const REACTIONS: BrixGesture[] = ["cheer", "flip", "dance"];
+
 /**
- * Celebrates a model landing on the plate: Brix pops up in the middle, jumps
- * in a full turn with the arms up and drops out. No bubble, no confetti.
+ * Celebrates a model landing on the plate: Brix pops up in the middle, does one
+ * of his moves, a different one each time, and drops out. No bubble, no confetti.
  */
 export function BrixCelebrateOverlay() {
   const event = useBrixCelebration();
@@ -29,7 +32,7 @@ export function BrixCelebrateOverlay() {
             exit={reduced ? { opacity: 0, scale: 0.94 } : { y: 64, scale: 0.72, opacity: 0, transition: { duration: 0.24, ease: BRIXELL_EASE } }}
             transition={reduced ? { duration: 0.2, ease: BRIXELL_EASE } : { type: "spring", stiffness: 420, damping: 22 }}
           >
-            <BrixFace size={190} live gesture="cheer" />
+            <BrixFace size={190} live gesture={REACTIONS[event.seq % REACTIONS.length]} />
           </motion.div>
         </motion.div>
       )}

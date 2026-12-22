@@ -58,4 +58,17 @@ describe("thread", () => {
     expect(at(1).z).toBeCloseTo(5);
     expect(Math.abs(at(0.5).y)).toBeGreaterThan(0.1);
   });
+
+  it("stays in one piece while a loop runs down it", () => {
+    const tip = { x: 0, y: 0, z: 30 };
+    const end = { x: 60, y: 0, z: 5 };
+    for (let time = 0; time < 6; time += 0.1) {
+      let before = tip;
+      for (let i = 1; i <= 56; i++) {
+        const now = thread({ x: 0, y: 0, z: 0 }, tip, { x: 0, y: 0, z: 1 }, end, 65, i / 56, time);
+        expect(Math.hypot(now.x - before.x, now.y - before.y, now.z - before.z)).toBeLessThan(10);
+        before = now;
+      }
+    }
+  });
 });

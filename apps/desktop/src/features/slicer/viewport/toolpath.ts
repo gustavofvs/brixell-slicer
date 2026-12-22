@@ -13,7 +13,8 @@ interface Point {
 /**
  * A point of the strand that runs from the nozzle (`s` = 0) to the part
  * (`s` = 1): out along the nozzle, over in an arc and down, swaying from side
- * to side in waves that travel with it and die out at both ends.
+ * to side in waves that travel with it and die out at both ends. The waves come
+ * and go, and every few seconds a loop runs down the strand.
  */
 export function thread<T extends Point>(out: T, tip: Point, up: Point, end: Point, reach: number, s: number, time: number): T {
   const u = 1 - s;
@@ -22,13 +23,21 @@ export function thread<T extends Point>(out: T, tip: Point, up: Point, end: Poin
   const c = 3 * u * s * s;
   const d = s * s * s;
   const push = reach * 0.45;
-  const sway = Math.sin(s * Math.PI) * Math.sin(s * 11 - time * 6) * Math.min(6, reach * 0.11);
+  const bell = Math.sin(Math.min(1, Math.max(0, s)) * Math.PI);
+  const swell = 0.62 + 0.38 * Math.sin(time * 0.9);
+  const sway = bell * (Math.sin(s * 8 - time * 4.2) + 0.35 * Math.sin(s * 15 - time * 6.7)) * Math.min(15, reach * 0.17) * swell;
+  // One full turn, over a short stretch that travels from the nozzle to the part.
+  const run = ((time + 2) % 5) / 2.6;
+  const k = run < 1 ? Math.min(1, Math.max(0, (s - run * 1.36 + 0.36) / 0.34)) : 0;
+  const turn = Math.PI * 2 * k * k * (3 - 2 * k);
+  const curl = bell * Math.min(15, reach * 0.2);
   const dx = end.x - tip.x;
   const dy = end.y - tip.y;
   const flat = Math.hypot(dx, dy) || 1;
-  out.x = a * tip.x + b * (tip.x + up.x * push) + c * end.x + d * end.x - (dy / flat) * sway;
-  out.y = a * tip.y + b * (tip.y + up.y * push) + c * end.y + d * end.y + (dx / flat) * sway;
-  out.z = a * tip.z + b * (tip.z + up.z * push) + c * (end.z + reach * 0.55) + d * end.z;
+  const forward = Math.sin(turn) * curl;
+  out.x = a * tip.x + b * (tip.x + up.x * push) + c * end.x + d * end.x + (dx * forward - dy * sway) / flat;
+  out.y = a * tip.y + b * (tip.y + up.y * push) + c * end.y + d * end.y + (dy * forward + dx * sway) / flat;
+  out.z = a * tip.z + b * (tip.z + up.z * push) + c * (end.z + reach * 0.55) + d * end.z + (1 - Math.cos(turn)) * curl;
   return out;
 }
 

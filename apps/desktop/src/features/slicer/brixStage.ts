@@ -9,14 +9,14 @@ import {
   PMREMGenerator,
   Scene,
   WebGLRenderer,
-  type Object3D,
+  Vector3,
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import brixModel from "@/assets/brand/brix.glb?url";
-import { BRIX_OVERSCAN, type BrixEyes, type BrixPose } from "./brixMotion";
-
-const EYES: BrixEyes[] = ["Happy", "Open", "Sleep", "Cross"];
+import { BRIX_OVERSCAN, type BrixMotion } from "./brixMotion";
+import { BrixRig } from "./brixRig";
+import { BrixStrand } from "./brixStrand";
 
 /**
  * The one place that draws Brix. Every Brix on screen shares this renderer and
@@ -27,11 +27,10 @@ class BrixStage {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(24, 1, 1, 30);
   private readonly renderer: WebGLRenderer;
-  private readonly brix: Group;
-  private readonly parts = new Map<string, Object3D>();
-  private readonly eyeRest = new Map<string, { x: number; y: number }>();
-  private readonly drop = new MeshStandardMaterial();
-  private readonly dropColor: MeshStandardMaterial["emissive"];
+  private readonly rig: BrixRig;
+  private readonly strand = new BrixStrand();
+  private readonly strandMesh: Mesh;
+  private readonly tip = new Vector3();
   private buffer = 0;
 
   constructor(renderer: WebGLRenderer, model: Group) {
@@ -41,21 +40,11 @@ class BrixStage {
     renderer.setClearColor(0, 0);
     renderer.setScissorTest(true);
 
-    model.traverse((node) => {
-      this.parts.set(node.name, node);
-      if (node.name.startsWith("Eye")) this.eyeRest.set(node.name, { x: node.position.x, y: node.position.y });
-    });
-    // Its own copy of the glow material, to heat up without lighting the eyes.
-    const filament = this.parts.get("Filament");
-    if (filament instanceof Mesh && filament.material instanceof MeshStandardMaterial) {
-      this.drop.copy(filament.material);
-      filament.material = this.drop;
-    }
-    this.dropColor = this.drop.emissive.clone();
-
-    this.brix = new Group();
-    this.brix.add(model);
-    this.scene.add(this.brix);
+    this.rig = new BrixRig(model);
+    this.scene.add(this.rig.body);
+    this.strandMesh = new Mesh(this.strand.geometry, new MeshStandardMaterial({ color: 0x35cdb8, emissive: 0x35cdb8, emissiveIntensity: 0.25, roughness: 0.3 }));
+    this.strandMesh.frustumCulled = false;
+    this.scene.add(this.strandMesh);
 
     const pmrem = new PMREMGenerator(renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -88,8 +77,8 @@ class BrixStage {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Draws a pose over the whole canvas, which must be square. */
-  draw(canvas: HTMLCanvasElement, pose: BrixPose, eyes: BrixEyes): void {
+  /** Draws him as he is now over the whole canvas, which must be square. */
+  draw(canvas: HTMLCanvasElement, motion: BrixMotion): void {
     const size = canvas.width;
     const context = canvas.getContext("2d");
     if (!context || size === 0 || this.renderer.getContext().isContextLost()) return;
@@ -97,7 +86,7 @@ class BrixStage {
       this.buffer = size;
       this.renderer.setSize(size, size, false);
     }
-    this.apply(pose, eyes);
+    this.apply(motion);
     // Three counts the viewport from the bottom left, the 2D copy from the top.
     this.renderer.setViewport(0, 0, size, size);
     this.renderer.setScissor(0, 0, size, size);
@@ -106,30 +95,36 @@ class BrixStage {
     context.drawImage(this.renderer.domElement, 0, this.buffer - size, size, size, 0, 0, size, size);
   }
 
-  private apply(pose: BrixPose, eyes: BrixEyes): void {
-    const wide = 1 / Math.sqrt(pose.stretch);
-    this.brix.rotation.set(pose.pitch, pose.yaw, pose.roll, "ZXY");
-    // Squashes towards the feet, not the centre.
-    this.brix.position.y = pose.lift + pose.stretch - 1;
-    this.brix.scale.set(wide, pose.stretch, wide);
-    this.parts.get("ArmL")?.rotation.set(0, 0, -pose.armL);
-    this.parts.get("ArmR")?.rotation.set(0, 0, pose.armR);
-
-    for (const shape of EYES) {
-      for (const side of ["L", "R"] as const) {
-        const eye = this.parts.get(`Eye${shape}${side}`);
-        const rest = this.eyeRest.get(`Eye${shape}${side}`);
-        if (!eye || !rest) continue;
-        eye.visible = shape === eyes;
-        eye.position.x = rest.x + pose.gazeX;
-        eye.position.y = rest.y + pose.gazeY;
-        eye.rotation.z = side === "L" ? pose.worry : -pose.worry;
-        eye.scale.y = Math.max(0.08, pose.lid);
-      }
-      const mouth = this.parts.get(`Mouth${shape}`);
-      if (mouth) mouth.visible = shape === eyes;
-    }
-    this.drop.emissive.copy(this.dropColor).multiplyScalar(0.25 + pose.heat);
+  private apply({ pose, eyes, reel, clock }: BrixMotion): void {
+    this.rig.apply(pose, eyes, reel);
+    const start = Math.max(0, pose.strandTail);
+    const end = Math.min(1, pose.strand);
+    this.strandMesh.visible = end - start > 0.02;
+    if (!this.strandMesh.visible) return;
+    this.rig.body.updateWorldMatrix(true, true);
+    const tip = this.rig.tip.getWorldPosition(this.tip);
+    const wrap = Math.min(1, Math.max(0, pose.wrap));
+    this.strand.update(
+      (out, s) => {
+        // Over the head: a thread that waves from side to side, wider toward its end.
+        const open = Math.min(1, s * 4);
+        const swing = Math.sin(clock * 4.2 - s * 4.6) * (0.1 + 0.8 * s) * open;
+        const depth = Math.cos(clock * 2.9 - s * 5) * 0.45 * s;
+        const height = 1.6 * s - 0.45 * s * s;
+        // Around the body: up out of the nozzle, then down in a widening coil.
+        const turn = s * Math.PI * 4.4 - clock * 2.4;
+        const wide = 1.62 * Math.min(1, s * 3.2) ** 0.7;
+        out.set(
+          tip.x + (swing * (1 - wrap) + Math.sin(turn) * wide * wrap),
+          tip.y + (height * (1 - wrap) + (0.32 * Math.sin(Math.min(1, s * 4) * Math.PI) - 2 * Math.max(0, s - 0.12)) * wrap),
+          tip.z + (depth * (1 - wrap) + Math.cos(turn) * wide * wrap),
+        );
+      },
+      start,
+      end,
+      // Tapers at the loose end, and at the other one once it has let go of the nozzle.
+      (s) => 0.046 * Math.min(1, (end - s) * 9 + 0.12) * Math.min(1, start > 0.01 ? (s - start) * 9 + 0.12 : 1),
+    );
   }
 }
 export type { BrixStage };

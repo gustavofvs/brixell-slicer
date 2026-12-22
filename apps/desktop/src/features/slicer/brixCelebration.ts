@@ -9,7 +9,7 @@ export interface BrixCelebrationEvent {
   cheer: string;
 }
 
-const DURATION_MS = 1350;
+const DURATION_MS = 1800;
 const SHAKE_DELAY_MS = 120;
 
 let nextSeq = 0;

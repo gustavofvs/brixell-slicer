@@ -1,8 +1,11 @@
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D } from "three";
+import { Color, Group, Mesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import brixModel from "@/assets/brand/brix.glb?url";
+import { BrixMotion } from "../brixMotion";
+import { BrixRig } from "../brixRig";
+import { BrixStrand } from "../brixStrand";
 import { thread } from "./toolpath";
 
 interface Props {
@@ -17,162 +20,160 @@ interface Props {
   still: boolean;
 }
 
-/** Points along the strand and around it. */
-const ALONG = 48;
-const AROUND = 8;
-/** Model units to mm: about 4 cm wide on the plate. */
-const SIZE = 14;
-
-function strandGeometry(): BufferGeometry {
-  const g = new BufferGeometry();
-  g.setAttribute("position", new BufferAttribute(new Float32Array(ALONG * AROUND * 3), 3));
-  g.setAttribute("normal", new BufferAttribute(new Float32Array(ALONG * AROUND * 3), 3));
-  const index: number[] = [];
-  for (let i = 0; i < ALONG - 1; i++)
-    for (let j = 0; j < AROUND; j++) {
-      const a = i * AROUND + j;
-      const b = i * AROUND + ((j + 1) % AROUND);
-      index.push(a, b, a + AROUND, b, b + AROUND, a + AROUND);
-    }
-  g.setIndex(index);
-  return g;
-}
+/** Model units to mm for each mm to the camera: he looks the same size at any zoom, within reason. */
+const SIZE = 0.034;
+const SIZES: [number, number] = [8, 28];
+/** Seconds to fly in from the corner, and when the strand starts to come out. */
+const FLIGHT = 0.95;
+const STRAND_FROM = 0.75;
+const STRAND_SECONDS = 0.55;
+/** Seconds between two looks up from the work. */
+const SMILE_EVERY = 4.6;
 
 /** Scratch vectors: there is a single 3D view, so one set is enough. */
+const middle = new Vector3();
 const home = new Vector3();
+const corner = new Vector3();
 const tip = new Vector3();
 const up = new Vector3();
-const point = new Vector3();
-const next = new Vector3();
-const tangent = new Vector3();
-const side = new Vector3();
-const lift = new Vector3();
 const right = new Vector3();
 
-/** A copy of the mascot with only its happy face showing. */
-function useBrix(color: string) {
-  const [model, setModel] = useState<Group | null>(null);
+/** Where the Brix of the assistant stands, in the view's -1..1 coordinates; the lower left without one. */
+function perch(canvas: HTMLElement): { x: number; y: number } {
+  const spot = document.querySelector("[data-brix-home]")?.getBoundingClientRect();
+  const view = canvas.getBoundingClientRect();
+  if (!spot || view.width === 0 || view.height === 0) return { x: -0.92, y: -0.8 };
+  const x = ((spot.left + spot.width / 2 - view.left) / view.width) * 2 - 1;
+  const y = 1 - ((spot.top + spot.height / 2 - view.top) / view.height) * 2;
+  return { x: Math.max(-1.1, Math.min(1.1, x)), y: Math.max(-1.1, Math.min(1.1, y)) };
+}
+
+/** One copy of the mascot for the plate, kept between slices. */
+let rig: Promise<BrixRig> | null = null;
+function loadRig(): Promise<BrixRig> {
+  rig ??= new GLTFLoader().loadAsync(brixModel).then(({ scene }) => new BrixRig(scene));
+  return rig;
+}
+
+/**
+ * Brix leaves his place by the assistant, flies in beside the print and lays it down with a soft
+ * strand from the nozzle on his head. The spool on his back feeds it, and now
+ * and then he looks up and smiles.
+ */
+export function PrintingBrix({ target, center, radius, color, startedAt, still }: Props) {
+  const [brix, setBrix] = useState<BrixRig | null>(null);
+  const [motion] = useState(() => new BrixMotion());
+  const place = useRef<Group>(null);
+  const facing = useRef<Group>(null);
+  const strandMesh = useRef<Mesh>(null);
+  const strand = useMemo(() => new BrixStrand(), []);
+  const tone = useMemo(() => new Color(color), [color]);
+  /** Where he is, without the flight in; null before the first frame. */
+  const at = useRef<{ position: Vector3; lean: number; smiles: number } | null>(null);
+  const from = useRef({ x: -0.92, y: -0.8 });
+  const invalidate = useThree((s) => s.invalidate);
+  const canvas = useThree((s) => s.gl.domElement);
+  useEffect(() => {
+    from.current = perch(canvas);
+  }, [canvas]);
+
+  useEffect(() => () => strand.dispose(), [strand]);
   useEffect(() => {
     let alive = true;
-    new GLTFLoader().load(
-      brixModel,
-      ({ scene }) => {
-        scene.traverse((node) => {
-          if (/^(Eye|Mouth)/.test(node.name)) node.visible = /^(Eye|Mouth)Happy/.test(node.name);
-        });
-        if (alive) setModel(scene);
+    loadRig().then(
+      (loaded) => {
+        if (!alive) return;
+        setBrix(loaded);
+        invalidate();
       },
-      undefined,
       // Without the mascot the print still shows.
-      (error) => console.warn("Brix 3D unavailable", error),
+      (error) => {
+        rig = null;
+        console.warn("Brix 3D unavailable", error);
+      },
     );
     return () => {
       alive = false;
     };
-  }, []);
-  // The drop on his nozzle is the filament being used.
-  useEffect(() => {
-    const drop = model?.getObjectByName("Filament");
-    if (!(drop instanceof Mesh)) return;
-    const material = new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.35 });
-    const before = drop.material as MeshStandardMaterial;
-    drop.material = material;
-    return () => {
-      drop.material = before;
-      material.dispose();
-    };
-  }, [model, color]);
-  return model;
-}
+  }, [invalidate]);
+  useEffect(() => brix?.setFilament(tone), [brix, tone]);
+  useEffect(() => motion.setMood("print"), [motion]);
 
-/**
- * Brix hovers beside the print and lays it down with a soft strand from the
- * nozzle on his head, which sways from side to side on its way to the part.
- */
-export function PrintingBrix({ target, center, radius, color, startedAt, still }: Props) {
-  const model = useBrix(color);
-  const body = useRef<Group>(null);
-  const facing = useRef<Group>(null);
-  const strand = useMemo(() => strandGeometry(), []);
-  const strandMesh = useRef<Mesh>(null);
-  useEffect(() => () => strand.dispose(), [strand]);
-  const tone = useMemo(() => new Color(color), [color]);
-  const parts = useRef<{ drop: Object3D; armL?: Object3D; armR?: Object3D; eyes: Object3D[] } | null>(null);
-  useEffect(() => {
-    const drop = model?.getObjectByName("Filament");
-    if (!model || !drop) return;
-    const eyes: Object3D[] = [];
-    model.traverse((node) => {
-      if (node.name.startsWith("EyeHappy")) eyes.push(node);
-    });
-    parts.current = { drop, armL: model.getObjectByName("ArmL"), armR: model.getObjectByName("ArmR"), eyes };
-  }, [model]);
-
-  useFrame(({ camera }) => {
-    const g = body.current;
-    const at = target.current;
+  useFrame(({ camera }, delta) => {
+    const g = place.current;
+    const lands = target.current;
     const mesh = strandMesh.current;
-    if (!g || !mesh) return;
-    const brix = parts.current;
-    g.visible = mesh.visible = at !== null && brix !== null;
-    if (!at || !brix) return;
-    const t = still ? 0 : (performance.now() - startedAt) / 1000;
-    const enter = still ? 1 : Math.min(1, t / 0.45);
-    const pop = 1 + 2.2 * (enter - 1) ** 3 + 1.2 * (enter - 1) ** 2;
+    if (!g || !mesh || !facing.current) return;
+    g.visible = mesh.visible = lands !== null && brix !== null;
+    if (!lands || !brix) return;
+    const t = still ? FLIGHT * 10 : (performance.now() - startedAt) / 1000;
+    const dt = Math.min(delta, 0.1);
+
+    middle.set(center[0], center[1], lands.z);
+    const size = Math.max(SIZES[0], Math.min(SIZES[1], camera.position.distanceTo(middle) * SIZE));
 
     // Beside the print as the camera sees it, so he never hides it; he drifts after the nozzle.
     right.setFromMatrixColumn(camera.matrixWorld, 0).setZ(0).normalize();
-    const away = radius + SIZE * 1.9;
-    home.set(center[0], center[1], at.z + SIZE * 1.5 + Math.sin(t * 2.1) * 1.6).addScaledVector(right, -away);
-    home.x += (at.x - center[0]) * 0.25;
-    home.y += (at.y - center[1]) * 0.25;
-    g.position.copy(home);
-    g.scale.setScalar(SIZE * pop);
-    if (facing.current) facing.current.rotation.z = Math.atan2(camera.position.x - g.position.x, g.position.y - camera.position.y);
-    brix.armL?.rotation.set(0, 0, -(1.3 + Math.sin(t * 3.2) * 0.35));
-    brix.armR?.rotation.set(0, 0, 1.3 + Math.sin(t * 3.2 + 1.4) * 0.35);
-    const blink = t % 3.4 > 3.28 ? 0.1 : 1;
-    for (const eye of brix.eyes) eye.scale.setY(blink);
+    const away = radius + size * 2.1 + (still ? 0 : Math.sin(t * 0.8) * size * 0.25);
+    home.set(center[0], center[1], lands.z + size * 1.5 + (still ? 0 : Math.sin(t * 2.1) * 1.8)).addScaledVector(right, -away);
+    home.x += (lands.x - center[0]) * 0.3;
+    home.y += (lands.y - center[1]) * 0.3;
+    at.current ??= { position: home.clone(), lean: 0, smiles: 0 };
+    const me = at.current;
+    const before = me.position.dot(right);
+    me.position.lerp(home, still ? 1 : 1 - Math.exp(-dt * 6));
+    // Leans into the way he goes.
+    const speed = dt > 0 ? (me.position.dot(right) - before) / dt : 0;
+    me.lean += (Math.max(-0.22, Math.min(0.22, speed * 0.01)) - me.lean) * (1 - Math.exp(-dt * 7));
+
+    // From where he lives on the screen, over an arc, turning once.
+    const p = Math.min(1, t / FLIGHT);
+    const rest = (1 - p) ** 3;
+    corner.set(from.current.x, from.current.y, 0.5).unproject(camera).sub(camera.position).setLength(camera.position.distanceTo(me.position) * 0.6).add(camera.position);
+    g.position.lerpVectors(me.position, corner, rest);
+    g.position.z += Math.sin(p * Math.PI) * size * 0.9;
+    // Lands with a small overshoot in size.
+    g.scale.setScalar(size * (1 - 0.62 * rest + 0.09 * Math.sin(Math.max(0, p * 2 - 1) * Math.PI)));
+    facing.current.rotation.set(0, me.lean, Math.atan2(camera.position.x - g.position.x, g.position.y - camera.position.y) - rest * Math.PI * 2);
+
+    if (!still) {
+      const smiles = Math.floor((t - 1.4) / SMILE_EVERY);
+      if (smiles > me.smiles) {
+        me.smiles = smiles;
+        motion.play("smile");
+      } else if (Math.random() < dt / 3.5) motion.blink();
+      motion.step(dt);
+    }
+    brix.apply(motion.pose, motion.eyes, motion.reel);
     g.updateWorldMatrix(true, true);
 
-    brix.drop.getWorldPosition(tip);
-    up.set(0, 1, 0).transformDirection(brix.drop.matrixWorld);
-    const position = strand.getAttribute("position") as BufferAttribute;
-    const normal = strand.getAttribute("normal") as BufferAttribute;
-    const reach = tip.distanceTo(at);
+    brix.tip.getWorldPosition(tip);
+    up.set(0, 1, 0).transformDirection(brix.tip.matrixWorld);
+    const reach = tip.distanceTo(lands);
     // The strand draws itself out as he arrives.
-    const out = still ? 1 : Math.min(1, Math.max(0, (t - 0.2) / 0.4));
-    for (let i = 0; i < ALONG; i++) {
-      const s = (i / (ALONG - 1)) * out;
-      thread(point, tip, up, at, reach, s, t);
-      thread(next, tip, up, at, reach, s + 0.01, t);
-      tangent.subVectors(next, point).normalize();
-      side.crossVectors(tangent, right).normalize();
-      lift.crossVectors(tangent, side);
-      // A touch thicker where it leaves the nozzle.
-      const thick = 0.75 + 0.45 * Math.max(0, 1 - s * 8);
-      for (let j = 0; j < AROUND; j++) {
-        const a = (j / AROUND) * Math.PI * 2;
-        const x = side.x * Math.cos(a) + lift.x * Math.sin(a);
-        const y = side.y * Math.cos(a) + lift.y * Math.sin(a);
-        const z = side.z * Math.cos(a) + lift.z * Math.sin(a);
-        position.setXYZ(i * AROUND + j, point.x + x * thick, point.y + y * thick, point.z + z * thick);
-        normal.setXYZ(i * AROUND + j, x, y, z);
-      }
-    }
-    position.needsUpdate = true;
-    normal.needsUpdate = true;
+    const out = Math.min(1, Math.max(0, (t - STRAND_FROM) / STRAND_SECONDS));
+    mesh.visible = out > 0;
+    if (out > 0)
+      strand.update(
+        (point, s) => thread(point, tip, up, lands, reach, s, still ? 0 : t),
+        0,
+        out,
+        // A touch thicker where it leaves the nozzle, with the plastic pulsing along.
+        (s) => (size / 17) * (0.8 + 0.5 * Math.max(0, 1 - s * 8) + (still ? 0 : 0.12 * Math.sin(s * 24 - t * 10))),
+      );
   });
 
   return (
     <>
-      <mesh ref={strandMesh} geometry={strand} frustumCulled={false} visible={false}>
-        <meshStandardMaterial color={tone} emissive={tone} emissiveIntensity={0.45} roughness={0.3} metalness={0.05} />
+      <mesh ref={strandMesh} geometry={strand.geometry} frustumCulled={false} visible={false}>
+        <meshStandardMaterial color={tone} emissive={tone} emissiveIntensity={0.4} roughness={0.25} metalness={0.05} />
       </mesh>
-      <group ref={body} visible={false}>
+      <group ref={place} visible={false}>
         <group ref={facing}>
           {/* Face up to the camera and head tipped toward the print, so the nozzle points at it. */}
-          <group rotation={[-0.28, 0.5, 0]}>{model && <primitive object={model} rotation-x={Math.PI / 2} />}</group>
+          <group rotation={[-0.28, 0.5, 0]}>
+            <group rotation-x={Math.PI / 2}>{brix && <primitive object={brix.body} />}</group>
+          </group>
         </group>
       </group>
     </>

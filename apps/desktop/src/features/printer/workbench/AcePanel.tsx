@@ -258,7 +258,7 @@ function AceBoxView({
             {/* Brix recommendation strip */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <BrixFace size={36} />
+                <BrixFace size={36} live />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-medium">{t.printer.workbench.ace.drying.recommended}</span>
