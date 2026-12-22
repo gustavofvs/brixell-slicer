@@ -53,6 +53,7 @@ function makePart(overrides: Partial<PlateObject> = {}): PlateObject {
       surfaceAreaMm2: 5000,
       openEdges: 0,
       nonManifoldEdges: 0,
+      unpairedEdges: 0,
       degenerateTriangles: 0,
       isWatertight: true,
       isInverted: false,
@@ -81,6 +82,17 @@ describe("slicerBrixAdvisor", () => {
     const meshDiag = diagnosePlate(makeState([openMesh]));
     expect(meshDiag.tone).toBe("warn");
     expect(meshDiag.openMeshIds).toEqual([3]);
+  });
+
+  it("says nothing about mesh details that print the same", () => {
+    const harmless = makePart({
+      id: 4,
+      report: { ...makePart().report, nonManifoldEdges: 502, degenerateTriangles: 563, isInverted: true },
+    });
+    const diag = diagnosePlate(makeState([harmless]));
+    expect(diag.tone).toBe("ok");
+    expect(diag.openMeshIds).toEqual([]);
+    expect(answerSlicerQuestion("verificar malha", makeState([harmless])).action?.id).not.toBe("repairOpenMeshes");
   });
 
   it("answers plate checks, support advice, cost/time, and arrange requests with actions", () => {

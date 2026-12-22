@@ -23,6 +23,7 @@ function makePart(id: number): PlateObject {
       isInverted: false,
       volumeMm3: 1000,
       nonManifoldEdges: 0,
+      unpairedEdges: 0,
     },
   };
 }

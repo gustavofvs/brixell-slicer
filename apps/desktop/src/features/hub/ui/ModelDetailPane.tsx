@@ -927,7 +927,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                   <li className={cn("flex items-center gap-2", printability.needsRepair ? "text-warning" : "text-success")}>
                     {printability.needsRepair ? <AlertTriangle className="size-3.5 shrink-0" /> : <CheckCircle2 className="size-3.5 shrink-0" />}
                     {printability.needsRepair
-                      ? t.hub.detail.meshNeedsRepair(printability.mesh.openEdges, printability.mesh.nonManifoldEdges)
+                      ? t.hub.detail.meshNeedsRepair(printability.mesh.unpairedEdges)
                       : t.hub.detail.watertightOk}
                   </li>
                   <li className={cn("flex items-center gap-2", printability.overhangLevel === "ok" ? "text-success" : "text-warning")}>

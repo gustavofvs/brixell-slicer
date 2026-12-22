@@ -37,7 +37,7 @@ pub use extrude::{Outline, extrude};
 pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
 pub use primitives::Primitive;
-pub use repair::{RepairReport, repair_mesh};
+pub use repair::{RepairReport, heal, repair_mesh};
 pub use shading::{Shaded, shade};
 pub use simplify::{simplify, simplify_fast_lod};
 pub use split::split_parts;

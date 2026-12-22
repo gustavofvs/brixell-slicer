@@ -744,3 +744,29 @@ fn lists_the_bundled_printer() {
     let names: Vec<_> = ws.printers().into_iter().map(|p| p.name).collect();
     assert_eq!(names, vec![DEFAULT_MACHINE.to_owned()]);
 }
+
+#[test]
+fn a_damaged_file_opens_ready_to_print() {
+    let mut mesh = Primitive::Cylinder.mesh(20.0);
+    let whole = mesh.report();
+    mesh.triangles.remove(7);
+    mesh.triangles[20].swap(1, 2);
+    mesh.triangles.push([0, 0, 1]);
+    assert!(!mesh.report().is_watertight);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.stl");
+    brixell_mesh::write_stl(&mesh, std::fs::File::create(&path).unwrap()).unwrap();
+
+    let opened = Workspace::read_file_models(&path).unwrap().remove(0);
+    assert!(opened.report.is_watertight, "{:?}", opened.report);
+    assert!((opened.report.volume_mm3 - whole.volume_mm3).abs() < 0.01 * whole.volume_mm3);
+    // Reading it again from disk gives the same part.
+    let again = Workspace::read_again(&path, &opened.name).unwrap();
+    assert_eq!(again.report(), opened.report);
+    assert!(
+        !Workspace::inspect_file(&path, 0.4, 45.0)
+            .unwrap()
+            .needs_repair
+    );
+}

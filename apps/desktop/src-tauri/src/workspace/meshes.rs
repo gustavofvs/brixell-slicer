@@ -9,7 +9,7 @@ use brixell_core::settings::{self, Overrides};
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
     BoolOp, CutError, CutOptions, Mesh, MeshReport, Primitive, PrintabilityReport, Shaded,
-    TextOptions, Transform, analyze_printability, repair_mesh,
+    TextOptions, Transform, analyze_printability, heal, repair_mesh,
 };
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -55,21 +55,11 @@ impl Workspace {
         Ok(objects
             .into_iter()
             .map(|object| {
-                let report = object.mesh.report();
-                let display_mesh =
-                    (object.mesh.triangles.len() > DISPLAY_LOD_THRESHOLD).then(|| {
-                        brixell_mesh::simplify_fast_lod(
-                            &object.mesh,
-                            display_lod_target(object.mesh.triangles.len()),
-                        )
-                    });
-                Model::with_display(
-                    object.name,
-                    path.to_owned(),
-                    object.mesh,
-                    report,
-                    display_mesh,
-                )
+                let (mesh, report) = heal(object.mesh);
+                let display_mesh = (mesh.triangles.len() > DISPLAY_LOD_THRESHOLD).then(|| {
+                    brixell_mesh::simplify_fast_lod(&mesh, display_lod_target(mesh.triangles.len()))
+                });
+                Model::with_display(object.name, path.to_owned(), mesh, report, display_mesh)
             })
             .collect())
     }
@@ -330,16 +320,17 @@ impl Workspace {
             return Err(AppError::new("sourceMissing", source.display().to_string()));
         }
         let mut objects = load_objects(source)?;
-        Ok(match objects.iter().position(|o| o.name == name) {
+        let mesh = match objects.iter().position(|o| o.name == name) {
             Some(i) if objects.len() > 1 => objects.swap_remove(i).mesh,
             _ => merge(objects),
-        })
+        };
+        Ok(heal(mesh).0)
     }
 
     /// Another file as one shape (Orca's "Replace with STL").
     pub(crate) fn read_replacement(path: &Path) -> Result<Model, AppError> {
         let (name, mesh) = Self::load_merged_mesh(path)?;
-        let report = mesh.report();
+        let (mesh, report) = heal(mesh);
         Ok(Model::new(name, path.to_owned(), mesh, report))
     }
 
@@ -359,7 +350,7 @@ impl Workspace {
     ) -> Result<PrintabilityReport, AppError> {
         let (_, mesh) = Self::load_merged_mesh(path)?;
         Ok(analyze_printability(
-            &mesh,
+            &heal(mesh).0,
             nozzle_diameter,
             overhang_angle_deg,
         ))

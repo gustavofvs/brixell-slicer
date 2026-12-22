@@ -34,7 +34,7 @@ export function ObjectsSection({ onExtras }: { onExtras: (target: ExtrasTarget) 
           <AnimatePresence initial={false}>
             {state.objects.map((o) => {
               const problem = checkFit(o.placement, o.footprint, bed, maxHeight);
-              const meshIssue = o.report.openEdges > 0 || o.report.nonManifoldEdges > 0;
+              const meshIssue = !o.report.isWatertight;
               const selected = state.selection.includes(o.id);
               return (
                 <motion.li

@@ -115,7 +115,7 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
     .filter((o) => Boolean(checkFit(o.placement, o.footprint, bedSize, maxHeight)))
     .map((o) => o.id);
   const openMeshIds = state.objects
-    .filter((o) => o.report.openEdges > 0 || !o.report.isWatertight || o.report.isInverted)
+    .filter((o) => !o.report.isWatertight)
     .map((o) => o.id);
   const stale = state.slice.status === "done" && state.slice.stale;
 

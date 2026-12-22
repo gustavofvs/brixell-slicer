@@ -1553,7 +1553,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     let repaired = 0;
     const brokenIds = initial.objects
       // A repaired mesh has other triangles, so painting would be lost: painted parts stay as they are.
-      .filter((o) => (o.report.openEdges > 0 || !o.report.isWatertight || o.report.isInverted) && isEmptyPaint(o.paint))
+      .filter((o) => !o.report.isWatertight && isEmptyPaint(o.paint))
       .map((o) => o.id);
     for (const id of brokenIds) {
       try {
@@ -1694,7 +1694,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
                 });
               }
               let model = rawModel;
-              if (options.repair && (!model.report.isWatertight || model.report.isInverted)) {
+              if (options.repair && !model.report.isWatertight) {
                 // A mesh that can't be repaired still goes on the plate as it came.
                 const repaired = await api.repairModel(model.id).catch(() => null);
                 if (repaired) {

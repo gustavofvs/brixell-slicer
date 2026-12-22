@@ -1,6 +1,7 @@
 use crate::geometry::Vec3;
 use crate::mesh::{Mesh, MeshReport, PointHasher};
 use serde::Serialize;
+use smallvec::SmallVec;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasherDefault;
 
@@ -15,8 +16,12 @@ pub struct RepairReport {
     pub watertight_after: bool,
 }
 
+/// The faces on a side. Nearly every side has one, so the list only goes to the
+/// heap past two.
+type Faces = SmallVec<[u32; 2]>;
+
 /// A side of a triangle, in the direction its winding walks it.
-type Sides = HashMap<(u32, u32), Vec<u32>, BuildHasherDefault<PointHasher>>;
+type Sides = HashMap<(u32, u32), Faces, BuildHasherDefault<PointHasher>>;
 
 /// Triangles thinner than this (mm) are lines, not faces.
 const FLAT: f32 = 1e-5;
@@ -44,7 +49,8 @@ pub fn repair_mesh(mesh: &Mesh) -> (Mesh, RepairReport) {
     const LOST: u32 = u32::MAX;
     let mut vertices: Vec<Vec3> = Vec::with_capacity(mesh.vertices.len());
     let mut remap: Vec<u32> = Vec::with_capacity(mesh.vertices.len());
-    let mut grid: HashMap<[i64; 3], u32> = HashMap::with_capacity(mesh.vertices.len());
+    let mut grid: HashMap<[i64; 3], u32, BuildHasherDefault<PointHasher>> =
+        HashMap::with_capacity_and_hasher(mesh.vertices.len(), Default::default());
     for &v in &mesh.vertices {
         if !v.is_finite() {
             remap.push(LOST);
@@ -65,7 +71,8 @@ pub fn repair_mesh(mesh: &Mesh) -> (Mesh, RepairReport) {
     // Drop faces that collapsed to a line. Of a repeated face one stays; a
     // face and its own back are a fold of no thickness, so both go.
     let mut triangles: Vec<[u32; 3]> = Vec::with_capacity(mesh.triangles.len());
-    let mut copies: HashMap<[u32; 3], i32> = HashMap::with_capacity(mesh.triangles.len());
+    let mut copies: HashMap<[u32; 3], i32, BuildHasherDefault<PointHasher>> =
+        HashMap::with_capacity_and_hasher(mesh.triangles.len(), Default::default());
     for tri in &mesh.triangles {
         let [a, b, c] = tri.map(|i| remap[i as usize]);
         if a == b || b == c || c == a || [a, b, c].contains(&LOST) {
@@ -109,7 +116,7 @@ pub fn repair_mesh(mesh: &Mesh) -> (Mesh, RepairReport) {
         after.is_inverted = false;
     }
 
-    let faults = |r: &MeshReport| r.open_edges + r.non_manifold_edges;
+    let faults = |r: &MeshReport| r.unpaired_edges + r.non_manifold_edges;
     let was = mesh.report();
     if !was.is_inverted && faults(&after) > faults(&was) {
         report = RepairReport {
@@ -124,6 +131,34 @@ pub fn repair_mesh(mesh: &Mesh) -> (Mesh, RepairReport) {
     }
     report.watertight_after = after.is_watertight;
     (repaired, report)
+}
+
+/// Closing a mesh by more than this much of its surface would invent a shape
+/// (a lone sheet turned into a block), so that is left for the person to ask.
+const HEAL_GROWTH: f64 = 1.5;
+
+/// What opening a file does with a damaged mesh: repairs it when that closes
+/// it without changing the part, so nobody has to ask for it. A sound mesh is
+/// not touched, and one that stays damaged comes back as it was, reported so.
+pub fn heal(mut mesh: Mesh) -> (Mesh, MeshReport) {
+    let mut report = mesh.report();
+    if report.is_watertight {
+        if report.is_inverted {
+            for tri in &mut mesh.triangles {
+                tri.swap(1, 2);
+            }
+            report.is_inverted = false;
+        }
+        return (mesh, report);
+    }
+    let (repaired, _) = repair_mesh(&mesh);
+    let after = repaired.report();
+    let same_part = after.surface_area_mm2 <= report.surface_area_mm2 * HEAL_GROWTH;
+    if after.is_watertight && !after.is_inverted && same_part {
+        (repaired, after)
+    } else {
+        (mesh, report)
+    }
 }
 
 /// The same three corners in one order, and which way round they were.
@@ -171,8 +206,8 @@ fn turn_stray_faces(mesh: &mut Mesh) -> bool {
         while let Some(&i) = piece.get(at) {
             at += 1;
             for (u, v) in sides_of(mesh.triangles[i]) {
-                let same = sides.get(&(u, v)).map_or(&[][..], Vec::as_slice);
-                let back = sides.get(&(v, u)).map_or(&[][..], Vec::as_slice);
+                let same = sides.get(&(u, v)).map_or(&[][..], Faces::as_slice);
+                let back = sides.get(&(v, u)).map_or(&[][..], Faces::as_slice);
                 if same.len() + back.len() != 2 {
                     continue;
                 }
@@ -234,7 +269,7 @@ fn remove_flat(mesh: &mut Mesh) -> usize {
             .max_by(|&x, &y| length(sides_of(tri)[x]).total_cmp(&length(sides_of(tri)[y])))
             .unwrap_or(0);
         let (u, v, w) = (tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]);
-        let Some(&[n]) = sides.get(&(v, u)).map(Vec::as_slice) else {
+        let Some(&[n]) = sides.get(&(v, u)).map(Faces::as_slice) else {
             continue;
         };
         if sides.get(&(u, v)).is_none_or(|f| f.len() != 1) {
@@ -256,7 +291,7 @@ fn remove_flat(mesh: &mut Mesh) -> usize {
         for (t, face) in [(i, tri), (n, other)] {
             for side in sides_of(face) {
                 if let Some(faces) = sides.get_mut(&side) {
-                    faces.retain(|&f| f != t);
+                    faces.retain(|f| *f != t);
                     if faces.is_empty() {
                         sides.remove(&side);
                     }
@@ -462,6 +497,38 @@ mod tests {
         assert!(report.watertight_after);
         assert!(repaired.report().is_watertight);
         assert!(!repaired.report().is_inverted);
+    }
+
+    #[test]
+    fn opening_heals_what_it_can_and_reports_the_rest() {
+        let sound = cube(10.0);
+        let (same, report) = heal(sound.clone());
+        assert_eq!(same.triangles, sound.triangles);
+        assert!(report.is_watertight);
+
+        let mut inverted = cube(10.0);
+        for t in &mut inverted.triangles {
+            t.swap(1, 2);
+        }
+        let (turned, report) = heal(inverted);
+        assert!(report.is_watertight && !report.is_inverted);
+        assert_eq!(turned.report(), report);
+
+        let mut torn = cube(10.0);
+        torn.triangles.remove(5);
+        torn.triangles[3].swap(1, 2);
+        let (closed, report) = heal(torn);
+        assert!(report.is_watertight, "{report:?}");
+        assert!((closed.report().volume_mm3 - 1000.0).abs() < 1e-3);
+
+        // A lone sheet is not a part: it stays as it came, and is reported.
+        let sheet = Mesh {
+            vertices: cube(10.0).vertices,
+            triangles: cube(10.0).triangles[..2].to_vec(),
+        };
+        let (kept, report) = heal(sheet.clone());
+        assert_eq!(kept.triangles, sheet.triangles);
+        assert!(!report.is_watertight);
     }
 
     /// Twelve faces of a box, two of them split so a flat face fills a crack.

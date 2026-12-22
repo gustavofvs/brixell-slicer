@@ -107,6 +107,8 @@ export interface MeshReport {
   surfaceAreaMm2: number;
   openEdges: number;
   nonManifoldEdges: number;
+  /** Holes, flaps and faces turned the wrong way: what breaks the outline of a layer. */
+  unpairedEdges: number;
   degenerateTriangles: number;
   isWatertight: boolean;
   isInverted: boolean;

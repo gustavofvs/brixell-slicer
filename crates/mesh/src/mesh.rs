@@ -27,9 +27,13 @@ pub struct MeshReport {
     pub open_edges: usize,
     /// Edges shared by more than two triangles: surfaces glued together.
     pub non_manifold_edges: usize,
+    /// Edges whose faces don't pair up, one each way: holes, flaps and faces
+    /// turned the wrong way. The outline of a layer breaks there.
+    pub unpaired_edges: usize,
     /// Triangles with (almost) zero area.
     pub degenerate_triangles: usize,
-    /// Closed, manifold surface: the slicer can tell inside from outside.
+    /// Every face has its neighbour: the slicer can tell inside from outside.
+    /// Surfaces that only touch along an edge are closed too.
     pub is_watertight: bool,
     /// The surface points inward (negative volume). Usually fixed by flipping.
     pub is_inverted: bool,
@@ -102,16 +106,27 @@ impl Mesh {
             }
             volume6 += f64::from(a.dot(b.cross(c)));
 
+            // A triangle that collapsed to a line has no sides: nothing is open
+            // or glued together because of it.
+            if tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0] {
+                continue;
+            }
             for (u, v) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
-                edges.push(u64::from(u.min(v)) << 32 | u64::from(u.max(v)));
+                // The last bit tells which way the triangle walks the edge.
+                let edge = u64::from(u.min(v)) << 33 | u64::from(u.max(v)) << 1;
+                edges.push(edge | u64::from(u > v));
             }
         }
 
         // Sorting puts equal edges side by side; on millions of them it beats
         // a hash map and uses every core.
         edges.par_sort_unstable();
-        let (mut open_edges, mut non_manifold_edges) = (0, 0);
-        for same in edges.chunk_by(|a, b| a == b) {
+        let (mut open_edges, mut non_manifold_edges, mut unpaired_edges) = (0, 0, 0);
+        for same in edges.chunk_by(|a, b| a >> 1 == b >> 1) {
+            let back = same.iter().filter(|e| **e & 1 == 1).count();
+            if back * 2 != same.len() {
+                unpaired_edges += 1;
+            }
             match same.len() {
                 1 => open_edges += 1,
                 2 => {}
@@ -132,8 +147,9 @@ impl Mesh {
             surface_area_mm2: area2 / 2.0,
             open_edges,
             non_manifold_edges,
+            unpaired_edges,
             degenerate_triangles: degenerate,
-            is_watertight: !self.triangles.is_empty() && open_edges == 0 && non_manifold_edges == 0,
+            is_watertight: !self.triangles.is_empty() && unpaired_edges == 0,
             is_inverted: volume < 0.0,
         }
     }
@@ -266,6 +282,39 @@ pub(crate) mod tests {
         let r = m.report();
         assert!(!r.is_watertight);
         assert_eq!(r.open_edges, 3);
+    }
+
+    #[test]
+    fn harmless_faces_do_not_count_as_damage() {
+        // Faces collapsed to a line, as most exporters leave them.
+        let mut m = cube(10.0);
+        m.triangles.extend([[0, 0, 1], [2, 3, 3], [5, 5, 5]]);
+        let r = m.report();
+        assert!(r.is_watertight, "{r:?}");
+        assert_eq!((r.open_edges, r.non_manifold_edges), (0, 0));
+        assert_eq!(r.degenerate_triangles, 3);
+
+        // Two cubes that touch along one edge.
+        let mut b = MeshBuilder::default();
+        for at in [Vec3::default(), Vec3::new(10.0, 10.0, 0.0)] {
+            let c = cube(10.0);
+            for i in 0..c.triangles.len() {
+                let [p, q, s] = c.triangle(i);
+                b.triangle(p + at, q + at, s + at);
+            }
+        }
+        let r = b.finish().report();
+        assert_eq!(r.non_manifold_edges, 1);
+        assert!(r.is_watertight, "{r:?}");
+    }
+
+    #[test]
+    fn finds_a_face_turned_the_wrong_way() {
+        let mut m = cube(10.0);
+        m.triangles[4].swap(1, 2);
+        let r = m.report();
+        assert_eq!((r.open_edges, r.unpaired_edges), (0, 3));
+        assert!(!r.is_watertight);
     }
 
     #[test]

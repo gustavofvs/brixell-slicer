@@ -42,8 +42,7 @@ pub fn analyze_printability(
     overhang_angle_deg: f32,
 ) -> PrintabilityReport {
     let report = mesh.report();
-    let needs_repair =
-        !report.is_watertight || report.is_inverted || report.degenerate_triangles > 0;
+    let needs_repair = !report.is_watertight;
 
     if mesh.triangles.is_empty() {
         return PrintabilityReport {

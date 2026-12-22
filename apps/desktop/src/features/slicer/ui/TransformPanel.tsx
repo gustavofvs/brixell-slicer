@@ -210,11 +210,12 @@ function Measure({ label, value }: { label: string; value: number }) {
 }
 
 export function meshProblems(report: MeshReport): string[] {
+  // Glued surfaces, triangles without area and a part facing inward print the same, so they are not problems.
+  if (report.isWatertight) return [];
   const problems: string[] = [];
   if (report.openEdges > 0) problems.push(t.object.meshOpen(report.openEdges));
-  if (report.nonManifoldEdges > 0) problems.push(t.object.meshNonManifold(report.nonManifoldEdges));
-  if (report.isInverted) problems.push(t.object.meshInverted);
-  if (report.degenerateTriangles > 0) problems.push(t.object.meshDegenerate(report.degenerateTriangles));
+  const turned = report.unpairedEdges - report.openEdges;
+  if (turned > 0) problems.push(t.object.meshTurned(turned));
   return problems;
 }
 

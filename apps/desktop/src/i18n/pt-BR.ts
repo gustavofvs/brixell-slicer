@@ -254,9 +254,7 @@ export const ptBR = {
     meshProblems: "Problemas na malha",
     meshOk: "Malha fechada, pronta para fatiar.",
     meshOpen: (n: number) => `${n} bordas abertas: a peça tem furos e pode sair com falhas.`,
-    meshNonManifold: (n: number) => `${n} bordas com mais de duas faces: superfícies coladas umas nas outras.`,
-    meshInverted: "A superfície está virada para dentro. O fatiador costuma corrigir sozinho.",
-    meshDegenerate: (n: number) => `${n} triângulos sem área (normalmente inofensivos).`,
+    meshTurned: (n: number) => `${n} bordas com faces viradas para o lado errado: a peça pode sair com falhas.`,
     triangles: (n: string) => `${n} triângulos`,
   },
   cut: {
@@ -782,7 +780,7 @@ export const ptBR = {
     },
     diagnostics: {
       outOfBounds: (n: number) => (n === 1 ? "1 peça fora dos limites da mesa" : `${n} peças fora dos limites da mesa`),
-      openMesh: (n: number) => (n === 1 ? "1 malha com defeitos" : `${n} malhas com defeitos`),
+      openMesh: (n: number) => (n === 1 ? "1 peça com furos que podem aparecer na impressão" : `${n} peças com furos que podem aparecer na impressão`),
       staleSlice: "A placa mudou desde o último fatiamento",
       supportsReducible: (curPct: number, optPct: number) => `Precisa de suporte nesta posição (${curPct}% em balanço) — girar reduz para ~${optPct}%`,
       supportsNeeded: (pct: number) => `Peça com ${pct}% em balanço: recomenda-se ativar suportes`,
@@ -1048,7 +1046,7 @@ export const ptBR = {
       autoRepairOnImport: "Consertar defeitos ao abrir",
       printabilityTitle: "Vai imprimir bem?",
       watertightOk: "Malha fechada e pronta para fatiar",
-      meshNeedsRepair: (open: number, nonManifold: number) => `Tem furos na superfície (${open + nonManifold} pontos); deixe o conserto ligado`,
+      meshNeedsRepair: (n: number) => `Tem furos na superfície (${n} pontos); deixe o conserto ligado`,
       overhangOk: "Sem partes no ar que precisem de suporte",
       overhangWarn: (pct: string) => `${pct}% da peça fica no ar e pede suporte`,
       thinWallsOk: "Paredes grossas o bastante para o bico",
