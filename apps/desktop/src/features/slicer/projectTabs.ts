@@ -87,3 +87,15 @@ export function allLiveModelIds(
   }
   return ids;
 }
+
+/** Model IDs visible on any plate of the active tab (including attached volumes). */
+export function activeTabModelIds(state: SlicerState): Set<number> {
+  const ids = new Set<number>();
+  for (const plate of allPlates(state)) {
+    for (const o of plate) {
+      ids.add(o.id);
+      for (const v of o.volumes ?? []) ids.add(v.id);
+    }
+  }
+  return ids;
+}

@@ -9,6 +9,7 @@ import { centroids, isEmptyPaint, underBrush, type ObjectPaint } from "../paint"
 import type { PlateObject, Tool } from "../state";
 import type { SceneTheme } from "./sceneTheme";
 import { PaintOverlay } from "./PaintOverlay";
+import { createBvhRaycast } from "./bvh";
 import { TRON_EDGES, TRON_SURFACE } from "./tron";
 
 /** Paint tool: brush size in plate mm and where each dab goes. `done` ends the stroke. */
@@ -46,7 +47,22 @@ const DEG = Math.PI / 180;
 const DROP_MS = 650;
 const DISPLAY_LOD_THRESHOLD = 150_000;
 const EMPTY_GEOMETRY = new BufferGeometry();
-const flatGeometryCache = new WeakMap<Float32Array, BufferGeometry>();
+const flatGeometryCache = new Map<Float32Array, BufferGeometry>();
+
+// Dispose GPU geometry buffers immediately when the refcounted meshCache releases their source positions.
+meshCache.onEvict((positions) => {
+  const geo = flatGeometryCache.get(positions);
+  if (geo) {
+    geo.dispose();
+    flatGeometryCache.delete(positions);
+  }
+});
+
+/** Disposes every cached plate BufferGeometry (used during full WebGL context teardown). */
+export function disposeAllPlateGeometries(): void {
+  for (const geo of flatGeometryCache.values()) geo.dispose();
+  flatGeometryCache.clear();
+}
 
 function geometryFromMeshData(data: { positions: Float32Array; indices: Uint32Array }): BufferGeometry {
   const cached = flatGeometryCache.get(data.positions);
@@ -66,7 +82,7 @@ function geometryFromMeshData(data: { positions: Float32Array; indices: Uint32Ar
  * Never dispose the returned geometry on unmount.
  */
 export function sharedFlatGeometry(id: number): BufferGeometry {
-  const data = meshCache.get(id);
+  const data = meshCache.getAny(id);
   return data ? geometryFromMeshData(data) : EMPTY_GEOMETRY;
 }
 
@@ -99,13 +115,32 @@ export function PlateMesh({
   const rightDown = useRef<{ x: number; y: number } | null>(null);
   const painting = useRef<{ erase: boolean } | null>(null);
   const [hovered, setHovered] = useState(false);
-  const [lodVersion, setLodVersion] = useState(0);
+  const [cacheVersion, setCacheVersion] = useState(0);
   const getThree = useThree((s) => s.get);
   const { placement: p, footprint: fp } = object;
+
+  // Re-render when meshCache hydrates or switches between LOD and full mesh.
+  useEffect(() => meshCache.subscribe(() => setCacheVersion((v) => v + 1)), []);
 
   const needsFullMesh = tool === "paint" || Boolean(paint && !isEmptyPaint(paint));
   const useDisplayLod = object.report.triangleCount > DISPLAY_LOD_THRESHOLD && !needsFullMesh;
 
+  // Lazy-fetch full mesh only when painting or rendering painted triangles.
+  useEffect(() => {
+    if (!needsFullMesh || meshCache.hasFull(object.id)) return;
+    let alive = true;
+    Promise.resolve(api.mesh(object.id))
+      .then((mesh) => {
+        if (!alive || !mesh) return;
+        meshCache.set(object.id, mesh);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [object.id, needsFullMesh]);
+
+  // Lazy-fetch LOD when full mesh arrived first on a dense part.
   useEffect(() => {
     if (!useDisplayLod || meshCache.getLod(object.id)) return;
     let alive = true;
@@ -113,25 +148,24 @@ export function PlateMesh({
       .then((lod) => {
         if (!alive || !lod) return;
         meshCache.setLod(object.id, lod);
-        setLodVersion((v) => v + 1);
       })
-      .catch(() => {
-        // Ignore in headless tests or environments without Tauri IPC.
-      });
+      .catch(() => {});
     return () => {
       alive = false;
     };
   }, [object.id, useDisplayLod, object.report.triangleCount]);
 
-  const fullGeometry = useMemo(() => sharedFlatGeometry(object.id), [object.id]);
   const geometry = useMemo(() => {
     if (useDisplayLod) {
       const lod = meshCache.getLod(object.id);
       if (lod) return geometryFromMeshData(lod);
     }
-    return fullGeometry;
+    const full = meshCache.getAny(object.id);
+    return full ? geometryFromMeshData(full) : EMPTY_GEOMETRY;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [object.id, useDisplayLod, fullGeometry, lodVersion]);
+  }, [object.id, useDisplayLod, cacheVersion]);
+
+  const bvhRaycast = useMemo(() => createBvhRaycast(geometry), [geometry]);
 
   const edges = useMemo(() => {
     if (!clip) return null;
@@ -220,6 +254,7 @@ export function PlateMesh({
       >
         <mesh
           geometry={geometry}
+          raycast={bvhRaycast}
           position={center}
           castShadow
           onPointerOver={(e) => {

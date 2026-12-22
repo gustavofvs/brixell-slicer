@@ -74,6 +74,8 @@ export const api = {
   slice: (request: SliceRequest, slicerPath?: string | null) => invoke<SliceResult>("slice", { args: { request, slicerPath } }),
   cancelSlice: () => invoke<void>("cancel_slice"),
   toolpaths: async (gcode?: string) => decodeToolpaths(await invoke<ArrayBuffer>("get_toolpaths", { gcode })),
+  /** Drops cached toolpaths, G-code text, and idle engine stage caches in Rust. */
+  releasePreviewCache: () => invoke<void>("release_preview_cache"),
   /** G-code lines `from..from+count` (from 1) of the last slice. */
   gcodeLines: (from: number, count: number, gcode?: string) => invoke<string[]>("get_gcode_lines", { from, count, gcode }),
 };

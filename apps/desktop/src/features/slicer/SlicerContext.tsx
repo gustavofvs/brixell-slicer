@@ -30,6 +30,7 @@ import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } 
 import { isEmptyPaint } from "./paint";
 import { flushRequest } from "./flush";
 import {
+  activeTabModelIds,
   allLiveModelIds,
   blankProjectState,
   deriveTabTitle,
@@ -77,6 +78,21 @@ import { Mat4, type Vec3Like } from "./math3d";
 const COST_KEY = "brixell.cost";
 const SLICER_PATH_KEY = "brixell.slicerPath";
 const PRINTER_KEY = "brixell.printer";
+const DISPLAY_LOD_THRESHOLD = 150_000;
+
+/** Loads LOD-first for dense meshes (>150k tris) so importing multi-million-triangle plates never stalls JS or VRAM. */
+async function fetchDisplayMesh(model: ModelInfo) {
+  if (model.report.triangleCount > DISPLAY_LOD_THRESHOLD && api.meshLod) {
+    const lod = await api.meshLod(model.id).catch(() => null);
+    if (lod) {
+      meshCache.setLod(model.id, lod);
+      return lod;
+    }
+  }
+  const mesh = await api.mesh(model.id);
+  meshCache.set(model.id, mesh);
+  return mesh;
+}
 
 function loadCost(): CostInputs {
   try {
@@ -364,8 +380,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const added: PlateObject[] = [];
     for (let idx = 0; idx < models.length; idx++) {
       const model = models[idx]!;
-      const mesh = await api.mesh(model.id);
-      meshCache.set(model.id, mesh);
+      const mesh = await fetchDisplayMesh(model);
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
       const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
@@ -751,13 +766,12 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     for (const [i, model] of models.entries()) {
       if (volumeItems.has(i)) continue;
       const saved = app.objects[i];
-      const mesh = await api.mesh(model.id);
-      meshCache.set(model.id, mesh);
+      const mesh = await fetchDisplayMesh(model);
       const volumes: ObjectVolume[] = [];
       for (const v of saved?.volumes ?? []) {
         const vm = models[v.item];
         if (!vm || !VOLUME_KINDS.includes(v.kind as VolumeKind)) continue;
-        meshCache.set(vm.id, await api.mesh(vm.id));
+        await fetchDisplayMesh(vm);
         volumes.push({ ...vm, kind: v.kind as VolumeKind, offset: v.offset, rotation: v.rotation, scale: v.scale, settings: v.settings ?? {} });
       }
       const placement: Placement = saved?.placement ?? { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
@@ -1019,7 +1033,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const place = useCallback((id: number, placement: Placement) => {
     const object = stateRef.current.objects.find((o) => o.id === id);
-    const mesh = meshCache.get(id);
+    const mesh = meshCache.getAny(id);
     if (!object || !mesh) return;
     const sameOrientation = object.placement.scale === placement.scale && object.placement.rotation.every((r, i) => r === placement.rotation[i]);
     // Moving keeps the footprint; turning or resizing needs a new one.
@@ -1049,7 +1063,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       let changed = 0;
       for (const id of targets) {
         const object = stateRef.current.objects.find((o) => o.id === id);
-        const mesh = meshCache.get(id);
+        const mesh = meshCache.getAny(id);
         if (!object || !mesh) continue;
         const normal = bestBaseNormal(mesh.positions, mesh.indices);
         if (!normal) continue;
@@ -1095,8 +1109,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const object = s.objects.find((o) => o.id === id);
     if (!object || !s.setup) return;
     const copy = await api.duplicateModel(id);
-    const mesh = meshCache.get(id) ?? (await api.mesh(copy.id));
-    meshCache.set(copy.id, mesh);
+    const existing = meshCache.get(id);
+    const existingLod = meshCache.getLod(id);
+    if (existing) meshCache.set(copy.id, existing);
+    else if (existingLod) meshCache.setLod(copy.id, existingLod);
+    else await fetchDisplayMesh(copy);
     const taken = stateRef.current.objects.map((o) => ({
       minX: o.placement.x + o.footprint.minX,
       maxX: o.placement.x + o.footprint.maxX,
@@ -1144,6 +1161,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const object = s.objects.find((o) => o.id === id);
     if (!object || !s.setup) return 0;
     const mesh = meshCache.get(id);
+    const lod = meshCache.getLod(id);
     const [rx, ry, rz] = object.placement.rotation;
     const fp0 = object.footprint;
     const flatZ = Math.abs(rx) < 0.01 && Math.abs(ry) < 0.01;
@@ -1180,6 +1198,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     for (const spot of packed.copies) {
       const copy = await api.duplicateModel(id);
       if (mesh) meshCache.set(copy.id, mesh);
+      else if (lod) meshCache.setLod(copy.id, lod);
       const copyFp = spot.deltaRz === 90 ? fp90 : fp0;
       copies.push({
         ...copy,
@@ -1224,7 +1243,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   );
   const redo = useCallback(() => dispatch({ type: "redo" }), []);
 
-  // Frees the models that no open project tab (or its undo history) uses any more.
+  // Frees Rust models that no open project tab (or its undo history) uses any more,
+  // and keeps JS meshCache strictly scoped to the active tab (inactive tabs re-hydrate on switch).
   const liveIds = useRef(new Set<number>());
   useEffect(() => {
     const now = allLiveModelIds(tabs, activeTabId, state);
@@ -1235,6 +1255,32 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }
     }
     liveIds.current = now;
+
+    const activeIds = activeTabModelIds(state);
+    meshCache.evictExcept(activeIds);
+
+    if (!inDesktopApp()) return;
+    let cancelled = false;
+    const missing: ModelInfo[] = [];
+    for (const plate of allPlates(state)) {
+      for (const o of plate) {
+        if (!meshCache.has(o.id)) missing.push(o);
+        for (const v of o.volumes ?? []) {
+          if (!meshCache.has(v.id)) missing.push(v);
+        }
+      }
+    }
+    if (missing.length > 0) {
+      void Promise.all(
+        missing.map(async (m) => {
+          if (cancelled || meshCache.has(m.id)) return;
+          await fetchDisplayMesh(m).catch(() => {});
+        }),
+      );
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [tabs, activeTabId, state]);
 
   const clearPlate = useCallback(() => {
@@ -1504,8 +1550,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const obj = stateRef.current.objects.find((o) => o.id === id);
     if (!obj) return null;
     const { model, report } = await api.repairModel(id);
-    const mesh = await api.mesh(id);
-    meshCache.set(id, mesh);
+    const mesh = await fetchDisplayMesh(model);
     const fp = footprint(mesh.positions, orientMatrix(model.report, obj.placement));
     dispatch({ type: "modelRepaired", id, model, footprint: fp });
     return report;
@@ -1535,7 +1580,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!latest.setup || latest.objects.length === 0) return null;
 
     const currentVals = effectiveValues(latest);
-    const plan = planPerfectPlate(latest.objects, (id) => meshCache.get(id), latest.setup.machine, currentVals, {
+    const plan = planPerfectPlate(latest.objects, (id) => meshCache.getAny(id), latest.setup.machine, currentVals, {
       slotColors: latest.slots.map((s) => s.color),
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),
@@ -1555,8 +1600,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const meshChanged = useCallback(async (id: number, model: ModelInfo) => {
     const obj = stateRef.current.objects.find((o) => o.id === id);
     if (!obj) return;
-    const mesh = await api.mesh(id);
-    meshCache.set(id, mesh);
+    const mesh = await fetchDisplayMesh(model);
     const fp = footprint(mesh.positions, orientMatrix(model.report, obj.placement));
     dispatch({ type: "modelRepaired", id, model, footprint: fp });
   }, []);
@@ -1597,7 +1641,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const scaleObjectToFit = useCallback((id: number) => {
     const s = stateRef.current;
     const obj = s.objects.find((o) => o.id === id);
-    const mesh = meshCache.get(id);
+    const mesh = meshCache.getAny(id);
     if (!obj || !mesh || !s.setup) return;
     const basePlacement: Placement = { ...obj.placement, scale: 1 };
     const unscaledFp = footprint(mesh.positions, orientMatrix(obj.report, basePlacement));
@@ -1670,8 +1714,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
                 const repaired = await api.repairModel(model.id);
                 model = repaired.model;
               }
-              const mesh = await api.mesh(model.id);
-              meshCache.set(model.id, mesh);
+              const mesh = await fetchDisplayMesh(model);
               const spec = byPath.get(model.source);
 
               let rotation: [number, number, number] = spec?.rotation ?? [0, 0, 0];
