@@ -22,6 +22,7 @@ import { allSlices, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { HubProvider } from "../../hub/HubContext";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
+import { preloadBrix } from "./BrixModel";
 import type { ProfileTarget } from "./ProfileEditor";
 import { HomeScreen } from "./HomeScreen";
 import { ShellContext, type SettingsSection, type Shell } from "./ShellContext";
@@ -44,6 +45,8 @@ function prefetchViewChunk(view: View): void {
   if (view === "hub") void loadHubScreen();
   else if (view === "printer") void loadPrinterWorkbench();
   else if (view === "prepare" || view === "preview") void loadViewport();
+  // Both can end in the celebration, which starts too fast to load the model then.
+  if (view === "hub" || view === "prepare") void preloadBrix();
 }
 
 const MODEL_EXT = /\.(stl|3mf|obj|amf|svg)$/i;
@@ -178,7 +181,8 @@ export function AppShell() {
         setSettings("appearance");
         return;
       }
-      if (typing) return;
+      // The search loads on demand: until its field has the focus, letters are still for it.
+      if (typing || launcher || settings !== null) return;
       if (mod && key === "n") {
         e.preventDefault();
         actions.newProjectTab();
@@ -242,7 +246,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.view, state.selection, state.objects.length, actions, dispatch, isWorkspace, projectTabs.length, activeProjectTabId]);
+  }, [state.view, state.selection, state.objects.length, actions, dispatch, isWorkspace, projectTabs.length, activeProjectTabId, launcher, settings]);
 
   return (
     <HubProvider>
