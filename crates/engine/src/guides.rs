@@ -33,9 +33,8 @@ pub fn plan(
         .iter()
         .map(|r| vec![Vec::new(); r.islands.len()])
         .collect();
-    for k in 0..cfgs.len().max(1) {
-        // Region 0 prints with the plate's settings.
-        let cfg = if k == 0 { base } else { &cfgs[k] };
+    // Region 0 prints with the plate's settings.
+    for (k, cfg) in std::iter::once(base).chain(cfgs.iter().skip(1)).enumerate() {
         if cfg.density <= 0.0 {
             continue;
         }
