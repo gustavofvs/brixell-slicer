@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
+// jsdom has no WebGL, and the lazy 3D bundle could still be loading when the
+// tests end, which fails the whole run on a slow machine.
+vi.mock("@/features/slicer/viewport/Viewport", () => ({ Viewport: () => null }));
 
 const { App } = await import("./App");
 const { PRODUCT } = await import("./config/product");
