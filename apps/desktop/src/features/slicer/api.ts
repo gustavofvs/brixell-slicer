@@ -21,10 +21,21 @@ import type {
   SliceResult,
 } from "./types";
 
+const loadingMeshes = new Map<number, Promise<MeshData>>();
+
 export const api = {
   printerSetup: (machine?: string) => invoke<PrinterSetup>("get_printer_setup", { machine }),
   openModels: (paths: string[]) => invoke<OpenResult>("open_models", { paths }),
-  mesh: async (id: number) => decodeMesh(await invoke<ArrayBuffer>("get_mesh", { id })),
+  /** Asked for twice at once (plate and cache), a mesh still travels only once. */
+  mesh: (id: number): Promise<MeshData> => {
+    const running = loadingMeshes.get(id);
+    if (running) return running;
+    const load = invoke<ArrayBuffer>("get_mesh", { id })
+      .then(decodeMesh)
+      .finally(() => loadingMeshes.delete(id));
+    loadingMeshes.set(id, load);
+    return load;
+  },
   meshLod: async (id: number): Promise<MeshData | null> => {
     const buf = await invoke<ArrayBuffer>("get_mesh_lod", { id });
     return buf.byteLength === 0 ? null : decodeMesh(buf);
