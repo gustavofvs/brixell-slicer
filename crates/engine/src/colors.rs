@@ -214,8 +214,11 @@ impl TowerShape {
             all.push(bar((x1, y0), (x0, y1)));
             outline = geom::union_all(&all);
             if rib.fillet {
-                let r = to_units((rib.width / 4.0).clamp(0.5, 3.0));
-                outline = geom::offset_round(&geom::offset_round(&outline, -r), r);
+                let r = (rib.width / 4.0).clamp(0.5, 3.0);
+                outline = outline
+                    .into_iter()
+                    .map(|shape| shape.iter().map(|c| fillet(c, r)).collect())
+                    .collect();
             }
             let bed = vec![geom::rect(
                 cfg.bed_min.0 + brim,
@@ -246,6 +249,57 @@ impl TowerShape {
             )
         })
     }
+}
+
+/// `c` with every corner rounded to radius `r` mm (less where the edges
+/// are too short).
+fn fillet(c: &[Point], r: f64) -> Vec<Point> {
+    let n = c.len();
+    if n < 3 {
+        return c.to_vec();
+    }
+    let mm = |p: Point| (geom::to_mm(p.x), geom::to_mm(p.y));
+    let mut out = Vec::with_capacity(n * 6);
+    for i in 0..n {
+        let (px, py) = mm(c[(i + n - 1) % n]);
+        let (x, y) = mm(c[i]);
+        let (nx, ny) = mm(c[(i + 1) % n]);
+        let (ax, ay, al) = (px - x, py - y, (px - x).hypot(py - y));
+        let (bx, by, bl) = (nx - x, ny - y, (nx - x).hypot(ny - y));
+        if al < 1e-6 || bl < 1e-6 {
+            continue;
+        }
+        let (ux, uy, vx, vy) = (ax / al, ay / al, bx / bl, by / bl);
+        let half = (ux * vx + uy * vy).clamp(-1.0, 1.0).acos() / 2.0;
+        if half < 1e-3 || (std::f64::consts::FRAC_PI_2 - half).abs() < 1e-3 {
+            out.push(c[i]);
+            continue;
+        }
+        // Tangent points along both edges, and the arc between them.
+        let d = (r / half.tan()).min(al / 2.0).min(bl / 2.0);
+        let rr = d * half.tan();
+        let (sx, sy) = (x + ux * d, y + uy * d);
+        let (ex, ey) = (x + vx * d, y + vy * d);
+        let (bisx, bisy) = (ux + vx, uy + vy);
+        let bl2 = bisx.hypot(bisy);
+        let k = rr / half.sin() / bl2;
+        let (cx, cy) = (x + bisx * k, y + bisy * k);
+        let a0 = (sy - cy).atan2(sx - cx);
+        let mut a1 = (ey - cy).atan2(ex - cx);
+        let mut sweep = a1 - a0;
+        if sweep > std::f64::consts::PI {
+            sweep -= std::f64::consts::TAU;
+        } else if sweep < -std::f64::consts::PI {
+            sweep += std::f64::consts::TAU;
+        }
+        a1 = a0 + sweep;
+        let steps = ((sweep.abs() / 0.2).ceil() as usize).max(1);
+        for k in 0..=steps {
+            let t = a0 + (a1 - a0) * k as f64 / steps as f64;
+            out.push(point_mm(cx + rr * t.cos(), cy + rr * t.sin()));
+        }
+    }
+    out
 }
 
 /// Closed loops along the borders of `shapes`.
