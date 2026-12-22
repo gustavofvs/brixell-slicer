@@ -2,7 +2,7 @@
 //! and Anycubic Slicer Next. Each half gets a flat cap where it was cut, so
 //! both stay closed and print as solids.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
@@ -27,8 +27,8 @@ type Edge = (u32, u32);
 const ON_PLANE: f32 = 1e-5;
 
 /// Cuts `mesh` at height `z`. The cap is filled for every closed outline the
-/// plane crosses (holes included); an open mesh still splits, with open caps
-/// where its outline doesn't close.
+/// plane crosses (holes included). Outlines broken by small gaps or by edges
+/// that several faces share are joined up; a wide opening stays uncapped.
 pub fn cut_at_z(mesh: &Mesh, z: f32) -> CutParts {
     let side: Vec<f32> = mesh
         .vertices
@@ -52,9 +52,16 @@ pub fn cut_at_z(mesh: &Mesh, z: f32) -> CutParts {
             Vec3::new(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, z)
         })
     };
-    // Cut outline pieces, as the edges they cross.
-    let mut links: Vec<(Edge, Edge)> = Vec::new();
-    let edge = |a: u32, b: u32| (a.min(b), a.max(b));
+    // Cut outline pieces, with the solid on their left seen from above.
+    let mut links: Vec<[Vec3; 2]> = Vec::new();
+
+    let add = |half: &mut MeshBuilder, [a, b, c]: [Vec3; 3]| {
+        // A corner right by the plane rounds onto it and leaves a triangle
+        // folded flat, which closes nothing.
+        if a != b && b != c && c != a {
+            half.triangle(a, b, c);
+        }
+    };
 
     for &[a, b, c] in &mesh.triangles {
         let ids = [a, b, c];
@@ -62,11 +69,11 @@ pub fn cut_at_z(mesh: &Mesh, z: f32) -> CutParts {
         let count = up.iter().filter(|&&u| u).count();
         let v = |i: u32| mesh.vertices[i as usize];
         if count == 3 {
-            above.triangle(v(a), v(b), v(c));
+            add(&mut above, [v(a), v(b), v(c)]);
             continue;
         }
         if count == 0 {
-            below.triangle(v(a), v(b), v(c));
+            add(&mut below, [v(a), v(b), v(c)]);
             continue;
         }
         // Rotate so the lone vertex (the one on its own side) comes first,
@@ -80,13 +87,13 @@ pub fn cut_at_z(mesh: &Mesh, z: f32) -> CutParts {
         } else {
             (&mut below, &mut above)
         };
-        lone.triangle(v(l), pm, pn);
-        pair.triangle(pm, v(m), v(n));
-        pair.triangle(pm, v(n), pn);
-        links.push((edge(l, m), edge(l, n)));
+        add(lone, [v(l), pm, pn]);
+        add(pair, [pm, v(m), v(n)]);
+        add(pair, [pm, v(n), pn]);
+        links.push(if lone_up { [pm, pn] } else { [pn, pm] });
     }
 
-    let loops = outline_loops(&links, |e| crossing[&e]);
+    let loops = outline_loops(&links);
     cap(&mut below, &loops, true);
     cap(&mut above, &loops, false);
     // A part thinner than this is only the cap (the plane touched a flat face).
@@ -347,44 +354,94 @@ fn connector_spots(mesh: &Mesh, count: usize, r: f32) -> Vec<(f32, f32)> {
     chosen
 }
 
-/// Chains the outline pieces into closed loops of points. Pieces that don't
-/// close (an open mesh) are left out.
-fn outline_loops(links: &[(Edge, Edge)], at: impl Fn(Edge) -> Vec3) -> Vec<Vec<Vec3>> {
-    let mut next: HashMap<Edge, Vec<Edge>> = HashMap::new();
-    for &(p, q) in links {
-        next.entry(p).or_default().push(q);
-        next.entry(q).or_default().push(p);
-    }
-    let mut loops = Vec::new();
-    let mut used: HashMap<Edge, bool> = HashMap::new();
-    for &(start, _) in links {
-        if used.get(&start).copied().unwrap_or(false) {
-            continue;
+/// Widest break in an outline that is joined with a straight line, in mm.
+const MAX_GAP: f32 = 2.0;
+
+/// Chains the outline pieces into closed loops of points, following their
+/// direction. Where several loops touch, each one comes out on its own.
+/// Loose ends (a damaged mesh) are joined to the nearest one.
+fn outline_loops(links: &[[Vec3; 2]]) -> Vec<Vec<Vec3>> {
+    let mut points: Vec<Vec3> = Vec::new();
+    let mut index: HashMap<[u32; 2], usize> = HashMap::new();
+    let mut outs: Vec<Vec<usize>> = Vec::new();
+    let mut balance: Vec<i32> = Vec::new();
+    for link in links {
+        let [from, to] = link.map(|v| {
+            // Adding 0.0 turns -0.0 into 0.0, so both are one point.
+            *index
+                .entry([(v.x + 0.0).to_bits(), (v.y + 0.0).to_bits()])
+                .or_insert_with(|| {
+                    points.push(v);
+                    outs.push(Vec::new());
+                    balance.push(0);
+                    points.len() - 1
+                })
+        });
+        if from != to {
+            outs[from].push(to);
+            balance[from] += 1;
+            balance[to] -= 1;
         }
-        let mut chain = vec![start];
-        used.insert(start, true);
-        let mut prev = start;
-        let mut current = next[&start][0];
-        let closed = loop {
-            if current == start {
-                break true;
+    }
+    let mut loops: Vec<Vec<usize>> = Vec::new();
+    let mut open: Vec<Vec<usize>> = Vec::new();
+    // Where the current walk has each point.
+    let mut at: Vec<Option<usize>> = vec![None; points.len()];
+    let loose = (0..points.len()).filter(|&i| balance[i] > 0);
+    for start in loose.chain(0..points.len()).collect::<Vec<_>>() {
+        while !outs[start].is_empty() {
+            let mut path = vec![start];
+            at[start] = Some(0);
+            let mut current = start;
+            while let Some(next) = outs[current].pop() {
+                if let Some(i) = at[next] {
+                    let closed = path.split_off(i + 1);
+                    for &p in &closed {
+                        at[p] = None;
+                    }
+                    if closed.len() >= 2 {
+                        loops.push(std::iter::once(next).chain(closed).collect());
+                    }
+                } else {
+                    at[next] = Some(path.len());
+                    path.push(next);
+                }
+                current = next;
             }
-            if used.get(&current).copied().unwrap_or(false) {
-                break false;
+            for &p in &path {
+                at[p] = None;
             }
-            used.insert(current, true);
-            chain.push(current);
-            let Some(&following) = next[&current].iter().find(|&&e| e != prev) else {
-                break false;
+            if path.len() > 1 {
+                open.push(path);
+            }
+        }
+    }
+    while let Some(mut chain) = open.pop() {
+        loop {
+            let end = points[chain[chain.len() - 1]];
+            let gap = |start: usize| {
+                let p = points[start];
+                (p.x - end.x).hypot(p.y - end.y)
             };
-            prev = current;
-            current = following;
-        };
-        if closed && chain.len() >= 3 {
-            loops.push(chain.into_iter().map(&at).collect());
+            let own = gap(chain[0]);
+            let near = (0..open.len())
+                .map(|i| (i, gap(open[i][0])))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .filter(|&(_, d)| d < own && d <= MAX_GAP);
+            if let Some((i, _)) = near {
+                chain.extend(open.swap_remove(i));
+                continue;
+            }
+            if own <= MAX_GAP && chain.len() >= 3 {
+                loops.push(chain);
+            }
+            break;
         }
     }
     loops
+        .into_iter()
+        .map(|l| l.into_iter().map(|i| points[i]).collect())
+        .collect()
 }
 
 /// Signed area in XY (positive = counter-clockwise from above).
@@ -411,54 +468,176 @@ fn contains(poly: &[Vec3], p: Vec3) -> bool {
     inside
 }
 
-/// Fills the cut outlines: loops inside an even number of others are solid,
-/// the ones directly inside them are their holes. The cap faces up on the
-/// part below and down on the part above.
+/// Whether most of `inner` lies inside `outer`, so touching at a corner
+/// doesn't decide it.
+fn holds(outer: &[Vec3], inner: &[Vec3]) -> bool {
+    let step = (inner.len() / 7).max(1);
+    let (mut total, mut within) = (0, 0);
+    for i in (0..inner.len()).step_by(step) {
+        let (a, b) = (inner[i], inner[(i + 1) % inner.len()]);
+        total += 1;
+        within += usize::from(contains(outer, (a + b) * 0.5));
+    }
+    within * 2 > total
+}
+
+/// Fills the cut outlines. Counter-clockwise loops are solid and clockwise
+/// ones are holes in the smallest loop around them, so shells that sit inside
+/// one another each get their own cap. The cap faces up on the part below and
+/// down on the part above.
 fn cap(builder: &mut MeshBuilder, loops: &[Vec<Vec3>], facing_up: bool) {
-    let depth: Vec<usize> = loops
-        .iter()
-        .enumerate()
-        .map(|(i, l)| {
-            loops
-                .iter()
-                .enumerate()
-                .filter(|&(j, o)| j != i && contains(o, l[0]))
-                .count()
-        })
-        .collect();
-    for (i, outer) in loops.iter().enumerate() {
-        if depth[i] % 2 == 1 {
-            continue;
+    let areas: Vec<f64> = loops.iter().map(|l| area(l)).collect();
+    let mut holes: Vec<Vec<usize>> = vec![Vec::new(); loops.len()];
+    let mut own: Vec<usize> = Vec::new();
+    for (i, l) in loops.iter().enumerate() {
+        let parent = (0..loops.len())
+            .filter(|&j| areas[i] < 0.0 && areas[j] > -areas[i] && holds(&loops[j], l))
+            .min_by(|&a, &b| areas[a].total_cmp(&areas[b]));
+        match parent {
+            Some(j) => holes[j].push(i),
+            None => own.push(i),
         }
-        let holes: Vec<&Vec<Vec3>> = loops
-            .iter()
-            .enumerate()
-            .filter(|&(j, h)| depth[j] == depth[i] + 1 && contains(outer, h[0]))
-            .map(|(_, h)| h)
-            .collect();
-        let mut points: Vec<Vec3> = outer.clone();
-        let mut hole_starts = Vec::with_capacity(holes.len());
-        for h in &holes {
+    }
+    for i in own {
+        let mut points = loops[i].clone();
+        let mut hole_starts = Vec::with_capacity(holes[i].len());
+        for &h in &holes[i] {
             hole_starts.push(points.len());
-            points.extend_from_slice(h);
+            points.extend_from_slice(&loops[h]);
         }
-        let flat: Vec<f64> = points
-            .iter()
-            .flat_map(|p| [f64::from(p.x), f64::from(p.y)])
-            .collect();
-        let Ok(tris) = earcutr::earcut(&flat, &hole_starts, 2) else {
-            continue;
-        };
-        for t in tris.as_chunks::<3>().0 {
-            let [a, b, c] = [points[t[0]], points[t[1]], points[t[2]]];
-            let up = area(&[a, b, c]) > 0.0;
-            if up == facing_up {
+        // A clockwise loop with nothing around it is a shell turned inside out.
+        let up = facing_up == (areas[i] > 0.0);
+        for [a, b, c] in fill(&points, &hole_starts) {
+            let (a, b, c) = (points[a], points[b], points[c]);
+            if up {
                 builder.triangle(a, b, c);
             } else {
                 builder.triangle(a, c, b);
             }
         }
     }
+}
+
+/// Counter-clockwise triangles over an outline (and its holes) that use every
+/// one of its points, so the cap meets the sides with no crack.
+fn fill(points: &[Vec3], hole_starts: &[usize]) -> Vec<[usize; 3]> {
+    let flat: Vec<f64> = points
+        .iter()
+        .flat_map(|p| [f64::from(p.x), f64::from(p.y)])
+        .collect();
+    let Ok(ids) = earcutr::earcut(&flat, hole_starts, 2) else {
+        return Vec::new();
+    };
+    let mut tris: Vec<[usize; 3]> = ids.as_chunks::<3>().0.to_vec();
+    let turn: f64 = tris.iter().map(|t| area(&t.map(|i| points[i]))).sum();
+    if turn < 0.0 {
+        for t in &mut tris {
+            t.swap(1, 2);
+        }
+    }
+    // Earcut leaves out points in the middle of a straight run. Find the
+    // edges that jump over them and split their triangles there.
+    let mut ring_next: Vec<usize> = (1..=points.len()).collect();
+    let mut ring_prev: Vec<usize> = (0..points.len()).map(|i| i.wrapping_sub(1)).collect();
+    let mut from = 0;
+    for &to in hole_starts.iter().chain(std::iter::once(&points.len())) {
+        ring_next[to - 1] = from;
+        ring_prev[from] = to - 1;
+        from = to;
+    }
+    // The filled side is on the left of every ring, or of none.
+    let outer = &points[..hole_starts.first().copied().unwrap_or(points.len())];
+    let next = if area(outer) > 0.0 {
+        ring_next
+    } else {
+        ring_prev
+    };
+    let sides: HashSet<(usize, usize)> = tris
+        .iter()
+        .flat_map(|&[a, b, c]| [(a, b), (b, c), (c, a)])
+        .collect();
+    let jumps = |a: usize, b: usize| next[a] != b && !sides.contains(&(b, a));
+    let mut done = Vec::with_capacity(tris.len());
+    let mut edges_done: HashSet<(usize, usize)> = HashSet::new();
+    while let Some(t) = tris.pop() {
+        let jump = (0..3)
+            .map(|k| [t[k], t[(k + 1) % 3], t[(k + 2) % 3]])
+            .find(|&[a, b, _]| {
+                sides.contains(&(a, b)) && jumps(a, b) && !edges_done.contains(&(a, b))
+            });
+        let Some([a, b, c]) = jump else {
+            done.push(t);
+            continue;
+        };
+        edges_done.insert((a, b));
+        let mut run = vec![a];
+        let mut at = next[a];
+        while at != b && run.len() <= points.len() && on_segment(points[a], points[b], points[at]) {
+            run.push(at);
+            at = next[at];
+        }
+        if at != b {
+            done.push(t);
+            continue;
+        }
+        run.push(b);
+        tris.extend(run.windows(2).map(|w| [w[0], w[1], c]));
+    }
+    patch(&mut done, &next);
+    done
+}
+
+/// Adds the slivers earcut drops now and then next to a hole: every ring
+/// edge, and every edge inside, ends up with a triangle on its side.
+fn patch(tris: &mut Vec<[usize; 3]>, next: &[usize]) {
+    let sides: HashSet<(usize, usize)> = tris
+        .iter()
+        .flat_map(|&[a, b, c]| [(a, b), (b, c), (c, a)])
+        .collect();
+    // Edges a triangle is still missing on, by where they start.
+    let mut wanted: HashMap<usize, Vec<usize>> = HashMap::new();
+    for &(a, b) in &sides {
+        if next[a] != b && !sides.contains(&(b, a)) {
+            wanted.entry(b).or_default().push(a);
+        }
+    }
+    if wanted.is_empty() {
+        return;
+    }
+    for (a, &b) in next.iter().enumerate() {
+        if !sides.contains(&(a, b)) {
+            wanted.entry(a).or_default().push(b);
+        }
+    }
+    let mut starts: Vec<usize> = wanted.keys().copied().collect();
+    starts.sort_unstable();
+    for start in starts {
+        while let Some(mut at) = wanted.get_mut(&start).and_then(Vec::pop) {
+            let mut before = at;
+            while let Some(to) = wanted.get_mut(&at).and_then(Vec::pop) {
+                if before != at {
+                    tris.push([start, before, at]);
+                }
+                if to == start {
+                    break;
+                }
+                before = at;
+                at = to;
+            }
+        }
+    }
+}
+
+/// Whether `p` sits on the way from `a` to `b`, within a hair.
+fn on_segment(a: Vec3, b: Vec3, p: Vec3) -> bool {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len = dx.hypot(dy);
+    if len == 0.0 {
+        return (p.x - a.x).hypot(p.y - a.y) < 1e-3;
+    }
+    let along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len;
+    let off = ((p.x - a.x) * dy - (p.y - a.y) * dx) / len;
+    off.abs() < 1e-3 && along > -1e-3 && along < len + 1e-3
 }
 
 #[cfg(test)]
@@ -609,6 +788,69 @@ mod tests {
             below.volume_mm3,
             20.0 * 20.0 * 10.0 - 10.0 * 10.0 * 5.0,
             epsilon = 1e-2
+        );
+    }
+
+    #[test]
+    fn shells_that_overlap_each_get_a_cap() {
+        // A small block sunk into a big one, both solid.
+        let mut both = cube(20.0);
+        both.append(&cube(5.0).transformed(&Transform {
+            m: [
+                [1.0, 0.0, 0.0, 5.0],
+                [0.0, 1.0, 0.0, 5.0],
+                [0.0, 0.0, 1.0, 5.0],
+            ],
+        }));
+        let parts = cut_at_z(&both, 7.0);
+        for half in [parts.below.unwrap(), parts.above.unwrap()] {
+            assert!(half.report().is_watertight, "{:?}", half.report());
+        }
+    }
+
+    #[test]
+    fn blocks_that_share_an_edge_are_capped() {
+        let mut both = cube(10.0);
+        both.append(&cube(10.0).transformed(&Transform {
+            m: [
+                [1.0, 0.0, 0.0, 10.0],
+                [0.0, 1.0, 0.0, 10.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ],
+        }));
+        // One shared edge, so four faces meet on it.
+        let mut b = MeshBuilder::with_capacity(24);
+        for t in &both.triangles {
+            let [p, q, r] = t.map(|i| both.vertices[i as usize]);
+            b.triangle(p, q, r);
+        }
+        let parts = cut_at_z(&b.finish(), 4.0);
+        let (below, above) = (parts.below.unwrap().report(), parts.above.unwrap().report());
+        assert_eq!((below.open_edges, above.open_edges), (0, 0));
+        assert_relative_eq!(below.volume_mm3, 800.0, epsilon = 1e-2);
+        assert_relative_eq!(above.volume_mm3, 1200.0, epsilon = 1e-2);
+    }
+
+    #[test]
+    fn a_missing_face_does_not_lose_the_cap() {
+        let mut torn = crate::primitives::Primitive::Cylinder.mesh(20.0);
+        let mid = |m: &Mesh, t: &[u32; 3]| {
+            let z = t.map(|i| m.vertices[i as usize].z);
+            z.iter().any(|&v| v > 8.0) && z.iter().any(|&v| v < 7.0)
+        };
+        let gone = torn.triangles.iter().position(|t| mid(&torn, t)).unwrap();
+        torn.triangles.remove(gone);
+        let whole = torn.report().volume_mm3;
+        let parts = cut_at_z(&torn, 7.5);
+        let (below, above) = (parts.below.unwrap().report(), parts.above.unwrap().report());
+        assert!(
+            below.open_edges <= 4 && above.open_edges <= 4,
+            "{below:?} {above:?}"
+        );
+        assert_relative_eq!(
+            below.volume_mm3 + above.volume_mm3,
+            whole,
+            max_relative = 0.02
         );
     }
 
