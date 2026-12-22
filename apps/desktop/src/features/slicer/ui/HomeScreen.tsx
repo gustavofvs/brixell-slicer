@@ -1,3 +1,6 @@
+import emptyRecentDark from "@/assets/banners/empty-recent-dark.webp";
+import emptyRecentLight from "@/assets/banners/empty-recent-light.webp";
+import { ThemedArt } from "@/components/brand/ThemedArt";
 import heroDark from "@/assets/banners/home-dark.webp";
 import heroLight from "@/assets/banners/home-light.webp";
 import { useTheme } from "@/lib/theme";
@@ -298,7 +301,10 @@ function RecentFiles() {
         )}
       </div>
       {recent.length === 0 ? (
-        <p className="mt-2 max-w-[60ch] text-sm text-pretty text-muted-foreground">{t.home.recentEmpty}</p>
+        <div className="mt-3 flex flex-col items-center text-center">
+          <ThemedArt light={emptyRecentLight} dark={emptyRecentDark} className="h-44 w-auto" />
+          <p className="max-w-[60ch] text-sm text-pretty text-muted-foreground">{t.home.recentEmpty}</p>
+        </div>
       ) : (
         <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-x-4 gap-y-6">
           {shown.map((r) => (

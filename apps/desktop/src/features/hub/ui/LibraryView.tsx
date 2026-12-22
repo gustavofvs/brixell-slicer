@@ -1,3 +1,7 @@
+import emptyLibraryDark from "@/assets/banners/empty-library-dark.webp";
+import emptyLibraryLight from "@/assets/banners/empty-library-light.webp";
+import emptyQueueDark from "@/assets/banners/empty-queue-dark.webp";
+import emptyQueueLight from "@/assets/banners/empty-queue-light.webp";
 import { Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +23,9 @@ interface LibraryViewProps {
   onImport: (summary: CatalogSummary) => void;
   onExplore: () => void;
 }
+
+const EMPTY_LIBRARY = { light: emptyLibraryLight, dark: emptyLibraryDark };
+const EMPTY_QUEUE = { light: emptyQueueLight, dark: emptyQueueDark };
 
 export function LibraryView({ queueOnly, filter, importingId, onImport, onExplore }: LibraryViewProps) {
   const { library, selectedId, batchIds, openModel, toggleBatch, toggleFavorite, toggleQueue, createCollection, deleteCollection } = useHub();
@@ -125,6 +132,7 @@ export function LibraryView({ queueOnly, filter, importingId, onImport, onExplor
             body={queueOnly ? t.hub.emptyQueueHint : t.hub.emptyLibraryHint}
             action={t.home.exploreModels}
             onAction={onExplore}
+            art={queueOnly ? EMPTY_QUEUE : EMPTY_LIBRARY}
           />
         )
       ) : (

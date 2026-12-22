@@ -1,3 +1,6 @@
+import printerArtDark from "@/assets/banners/printer-dark.webp";
+import printerArtLight from "@/assets/banners/printer-light.webp";
+import { ThemedArt } from "@/components/brand/ThemedArt";
 import {
   ChevronRight,
   Cpu,
@@ -562,7 +565,7 @@ export function PrinterWorkbench() {
   if (!desktop || phase.kind === "signedOut") {
     return (
       <EmptyStage
-        figure={<PrinterFigure photo={printerPhoto(state.setup?.machine.model)} colors={state.slots.map((s) => s.color)} className="max-h-full w-auto" />}
+        figure={<ThemedArt light={printerArtLight} dark={printerArtDark} className="max-h-full w-auto rounded-3xl" />}
         title={t.printer.workbench.signedOutTitle}
         body={desktop ? t.printer.workbench.signedOutBody : t.printer.workbench.desktopOnly}
         error={error}
