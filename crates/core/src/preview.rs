@@ -27,7 +27,7 @@ pub fn pack_toolpaths(layers: &[LayerPaths]) -> Vec<u8> {
         // Beads sit up to one layer height below the layer's z.
         grow(2, l.z);
         grow(2, 0.0);
-        for s in l.segments.chunks_exact(2) {
+        for s in l.segments.as_chunks::<2>().0 {
             grow(0, s[0]);
             grow(1, s[1]);
         }
@@ -56,7 +56,7 @@ pub fn pack_toolpaths(layers: &[LayerPaths]) -> Vec<u8> {
     for l in layers {
         let layer_height = (l.z - below).max(0.05);
         below = l.z;
-        for (i, s) in l.segments.chunks_exact(4).enumerate() {
+        for (i, s) in l.segments.as_chunks::<4>().0.iter().enumerate() {
             let feature = l.features[i];
             let or = |values: &[f32], other: f32| match values.get(i) {
                 Some(&v) if v > 0.0 => v,
@@ -79,8 +79,8 @@ pub fn pack_toolpaths(layers: &[LayerPaths]) -> Vec<u8> {
                 u16::from(feature) | u16::from(tool) << 8,
             ];
             let mut bytes = [0u8; 16];
-            for (to, v) in bytes.chunks_exact_mut(2).zip(bead) {
-                to.copy_from_slice(&v.to_le_bytes());
+            for (to, v) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(bead) {
+                *to = v.to_le_bytes();
             }
             out.extend_from_slice(&bytes);
         }
@@ -134,8 +134,10 @@ mod tests {
         assert_eq!(bytes.len(), 32 + 12 + 33);
         let u16s = |at: usize, n: usize| -> Vec<u16> {
             bytes[at..at + n * 2]
-                .chunks_exact(2)
-                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| u16::from_le_bytes(*b))
                 .collect()
         };
         assert_eq!(&bytes[..4], &1u32.to_le_bytes());
