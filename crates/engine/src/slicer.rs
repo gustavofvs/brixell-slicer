@@ -140,10 +140,48 @@ pub fn slice_mesh(mesh: &Mesh, layers: &[Layer], tolerance: i32) -> Vec<Shapes> 
                     let hi = z[0].max(z[1]).max(z[2]);
                     (lo < p && hi >= p).then_some(i as u32)
                 });
-                slice_plane(mesh, tris, p, tolerance)
+                slice_plane(mesh, tris, 0, p, tolerance)
             })
             .collect();
     }
+
+    // Detect uniform layer spacing (after layer 0) for O(1) Z-index mapping instead of 2× binary search.
+    let uniform_step: Option<(f32, f32, usize)> = if layer_zs.len() >= 3 {
+        let base = layer_zs[1];
+        let step = layer_zs[2] - layer_zs[1];
+        let tol = (step * 1e-3).max(1e-5);
+        let is_uniform = step > 1e-5
+            && layer_zs
+                .iter()
+                .enumerate()
+                .skip(1)
+                .all(|(i, &z)| ((base + (i - 1) as f32 * step) - z).abs() <= tol);
+        is_uniform.then_some((base, 1.0 / step, layer_zs.len()))
+    } else {
+        None
+    };
+
+    let find_first_above = |z: f32| -> usize {
+        if let Some((base, inv_step, len)) = uniform_step {
+            if z < layer_zs[0] {
+                return 0;
+            }
+            if z < base {
+                return 1;
+            }
+            let est = 1 + ((z - base) * inv_step).floor().max(0.0) as usize;
+            let mut idx = est.min(len);
+            while idx > 1 && layer_zs[idx - 1] > z {
+                idx -= 1;
+            }
+            while idx < len && layer_zs[idx] <= z {
+                idx += 1;
+            }
+            idx
+        } else {
+            layer_zs.partition_point(|&pz| pz <= z)
+        }
+    };
 
     // 1. Compute each crossing triangle's exact [start, end) layer range in parallel.
     let ranges: Vec<(u32, u32)> = mesh
@@ -153,19 +191,50 @@ pub fn slice_mesh(mesh: &Mesh, layers: &[Layer], tolerance: i32) -> Vec<Shapes> 
             let z = t.map(|v| mesh.vertices[v as usize].z);
             let lo = z[0].min(z[1]).min(z[2]);
             let hi = z[0].max(z[1]).max(z[2]);
-            let start = layer_zs.partition_point(|&pz| pz <= lo) as u32;
-            let end = layer_zs.partition_point(|&pz| pz <= hi) as u32;
+            let start = find_first_above(lo) as u32;
+            let end = if hi == lo {
+                start
+            } else {
+                find_first_above(hi) as u32
+            };
             (start, end)
         })
         .collect();
 
     // 2. Two-pass bucket fill: exact allocation, zero reallocations, O(total crossings).
-    let mut counts = vec![0usize; layers.len()];
-    for &(start, end) in &ranges {
-        for c in &mut counts[start as usize..end as usize] {
-            *c += 1;
+    let n_layers = layers.len();
+    let counts: Vec<usize> = if ranges.len() >= 100_000 {
+        ranges
+            .par_chunks(32_768)
+            .fold(
+                || vec![0usize; n_layers],
+                |mut acc, chunk| {
+                    for &(start, end) in chunk {
+                        for c in &mut acc[start as usize..end as usize] {
+                            *c += 1;
+                        }
+                    }
+                    acc
+                },
+            )
+            .reduce(
+                || vec![0usize; n_layers],
+                |mut a, b| {
+                    for (x, y) in a.iter_mut().zip(b) {
+                        *x += y;
+                    }
+                    a
+                },
+            )
+    } else {
+        let mut counts = vec![0usize; n_layers];
+        for &(start, end) in &ranges {
+            for c in &mut counts[start as usize..end as usize] {
+                *c += 1;
+            }
         }
-    }
+        counts
+    };
     let mut buckets: Vec<Vec<u32>> = counts.into_iter().map(Vec::with_capacity).collect();
     for (ti, &(start, end)) in ranges.iter().enumerate() {
         for b in &mut buckets[start as usize..end as usize] {
@@ -181,7 +250,7 @@ pub fn slice_mesh(mesh: &Mesh, layers: &[Layer], tolerance: i32) -> Vec<Shapes> 
             if tris.is_empty() {
                 Vec::new()
             } else {
-                slice_plane(mesh, tris.iter().copied(), z, tolerance)
+                slice_plane(mesh, tris.iter().copied(), tris.len(), z, tolerance)
             }
         })
         .collect()
@@ -190,10 +259,11 @@ pub fn slice_mesh(mesh: &Mesh, layers: &[Layer], tolerance: i32) -> Vec<Shapes> 
 fn slice_plane(
     mesh: &Mesh,
     triangles: impl Iterator<Item = u32>,
+    hint_len: usize,
     z: f32,
     tolerance: i32,
 ) -> Shapes {
-    let mut segments: Vec<Segment> = Vec::new();
+    let mut segments: Vec<Segment> = Vec::with_capacity(hint_len);
     for t in triangles {
         let idx = mesh.triangles[t as usize];
         let v = idx.map(|i| mesh.vertices[i as usize]);

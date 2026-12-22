@@ -244,7 +244,7 @@ pub fn simplify_loop(points: &[Point], tolerance: i32) -> Contour {
         while out.len() >= 2 {
             let a = out[out.len() - 2];
             let b = out[out.len() - 1];
-            if deviation2(a, b, p) <= tol2 && between(a, b, p) {
+            if within_tol(a, b, p, tol2) && between(a, b, p) {
                 out.pop();
             } else {
                 break;
@@ -256,7 +256,7 @@ pub fn simplify_loop(points: &[Point], tolerance: i32) -> Contour {
     while out.len() > 3 {
         let n = out.len();
         let (a, b, c) = (out[n - 2], out[n - 1], out[0]);
-        if deviation2(a, b, c) <= tol2 && between(a, b, c) {
+        if within_tol(a, b, c, tol2) && between(a, b, c) {
             out.pop();
         } else {
             break;
@@ -265,7 +265,7 @@ pub fn simplify_loop(points: &[Point], tolerance: i32) -> Contour {
     while out.len() > 3 {
         let n = out.len();
         let (a, b, c) = (out[n - 1], out[0], out[1]);
-        if deviation2(a, b, c) <= tol2 && between(a, b, c) {
+        if within_tol(a, b, c, tol2) && between(a, b, c) {
             out.remove(0);
         } else {
             break;
@@ -274,17 +274,18 @@ pub fn simplify_loop(points: &[Point], tolerance: i32) -> Contour {
     out
 }
 
-/// Squared distance from `b` to the line a→c, times |ac|², compared against
-/// tolerance² × |ac|² without dividing.
-fn deviation2(a: Point, b: Point, c: Point) -> i128 {
+/// Checks whether the squared distance from `b` to line `a→c` is ≤ `tol2`
+/// without performing any 128-bit integer division (`cross² ≤ tol2 × |ac|²`).
+#[inline]
+fn within_tol(a: Point, b: Point, c: Point, tol2: i128) -> bool {
     let (acx, acy) = (i128::from(c.x - a.x), i128::from(c.y - a.y));
     let (abx, aby) = (i128::from(b.x - a.x), i128::from(b.y - a.y));
     let len2 = acx * acx + acy * acy;
     if len2 == 0 {
-        return abx * abx + aby * aby;
+        return abx * abx + aby * aby <= tol2;
     }
     let cross = acx * aby - acy * abx;
-    cross * cross / len2
+    cross * cross <= tol2 * len2
 }
 
 /// `b` projects between `a` and `c` (so removing it does not cut a spike).

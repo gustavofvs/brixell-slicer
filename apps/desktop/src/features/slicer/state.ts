@@ -133,7 +133,7 @@ export interface History {
 }
 
 /** Steps kept for undo. */
-export const HISTORY_LIMIT = 100;
+export const HISTORY_LIMIT = 40;
 /** Changes to the same thing closer than this merge into one step. */
 const MERGE_MS = 700;
 

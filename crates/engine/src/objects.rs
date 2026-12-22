@@ -113,7 +113,7 @@ pub fn cut_cached(
     let n = layers.len();
     let keys_and_origins: Vec<(u64, (i32, i32))> = job
         .objects
-        .iter()
+        .par_iter()
         .map(|o| crate::cache::object_cut_key(o, layers_sig, tolerance))
         .collect();
     let cached_hits: Vec<Option<Arc<crate::cache::CachedCutObject>>> = match cache {

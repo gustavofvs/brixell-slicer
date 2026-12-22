@@ -20,7 +20,8 @@ import type {
   TokenStatus,
 } from "./types";
 
-const MAX_THUMB_CACHE = 96;
+const MAX_THUMB_CACHE = 48;
+const MAX_RECENT_THUMB_CACHE = 24;
 const MAX_CONCURRENT_THUMBS = 6;
 const THUMB_RETRY_DELAY_MS = 350;
 
@@ -181,6 +182,14 @@ export const hubApi = {
     thumbUrlCache.clear();
   },
 
+  releaseRecentThumbnails() {
+    recentThumbInFlight.clear();
+    for (const url of recentThumbCache.values()) {
+      if (url) URL.revokeObjectURL(url);
+    }
+    recentThumbCache.clear();
+  },
+
   downloadFile: (thingId: number, file: CatalogFile) => invoke<string>("catalog_download_file", { thingId, file }),
   cancelDownload: (taskId: string) => invoke<boolean>("catalog_cancel_download", { taskId }),
   onDownloadProgress: (cb: (p: DownloadProgress) => void): Promise<UnlistenFn> =>
@@ -209,7 +218,12 @@ export const hubApi = {
   previewMesh: async (path: string): Promise<MeshData> => decodeMesh(await invoke<ArrayBuffer>("get_preview_mesh", { path })),
   async recentThumbnailUrl(path: string): Promise<string | null> {
     if (!path || !path.toLowerCase().endsWith(".3mf")) return null;
-    if (recentThumbCache.has(path)) return recentThumbCache.get(path) ?? null;
+    if (recentThumbCache.has(path)) {
+      const hit = recentThumbCache.get(path) ?? null;
+      recentThumbCache.delete(path);
+      recentThumbCache.set(path, hit);
+      return hit;
+    }
     const pending = recentThumbInFlight.get(path);
     if (pending) return pending;
 
@@ -220,7 +234,7 @@ export const hubApi = {
           return null;
         }
         const objectUrl = URL.createObjectURL(new Blob([buffer]));
-        if (recentThumbCache.size >= 64) {
+        if (recentThumbCache.size >= MAX_RECENT_THUMB_CACHE) {
           const oldest = recentThumbCache.keys().next().value;
           if (oldest) {
             const oldUrl = recentThumbCache.get(oldest);
