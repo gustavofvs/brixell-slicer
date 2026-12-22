@@ -31,9 +31,9 @@ export function qualityLevels(processes: ProcessInfo[]): { level: QualityLevel; 
     h >= 0.27 ? "draft" : h >= 0.23 ? "fast" : h >= 0.19 ? "standard" : h >= 0.15 ? "fine" : h >= 0.11 ? "detailed" : "ultra";
   const order: QualityLevel[] = ["draft", "fast", "standard", "fine", "detailed", "ultra"];
   const best = new Map<QualityLevel, ProcessInfo>();
-  // "Standard" presets first, so a level keeps the plain one when both exist.
-  // The user's own presets last: simple mode shows the vendor's levels.
-  const rank = (p: ProcessInfo) => Number(p.user) * 2 + Number(isHighQuality(p));
+  // The tuned presets first, then the vendor's "Standard" and "High Quality".
+  // The user's own presets last: simple mode shows the bundled levels.
+  const rank = (p: ProcessInfo) => Number(p.user) * 4 + (isRecommended(p) ? 0 : isHighQuality(p) ? 2 : 1);
   const sorted = [...processes].sort((a, b) => rank(a) - rank(b));
   for (const p of sorted) {
     const level = levelOf(p.layerHeight);
@@ -44,4 +44,9 @@ export function qualityLevels(processes: ProcessInfo[]): { level: QualityLevel; 
 
 export function isHighQuality(p: ProcessInfo): boolean {
   return /high quality/i.test(p.name);
+}
+
+/** Tuned by us from the vendor's preset (resources/profiles/README.md). */
+export function isRecommended(p: ProcessInfo): boolean {
+  return /recommended/i.test(p.name);
 }

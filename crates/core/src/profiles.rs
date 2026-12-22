@@ -421,7 +421,7 @@ pub(crate) mod tests {
             "Kobra 4 feeds the ACE through one nozzle"
         );
 
-        assert_eq!(lib.compatible(ProfileKind::Process, KOBRA4).count(), 9);
+        assert_eq!(lib.compatible(ProfileKind::Process, KOBRA4).count(), 15);
         let pla = lib
             .get(
                 ProfileKind::Filament,
@@ -478,6 +478,34 @@ pub(crate) mod tests {
         let mut values = abs.values.clone();
         use_nozzle_values(&mut values, &machine);
         assert_eq!(values, abs.values);
+    }
+
+    /// Above what the plastic can melt the engine slows the line down, so a
+    /// recommended outer wall or top would not print at the speed it states.
+    #[test]
+    fn recommended_visible_lines_stay_under_the_pla_flow_limit() {
+        let lib = bundled();
+        let pla = "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle";
+        let limit = lib
+            .get(ProfileKind::Filament, pla)
+            .unwrap()
+            .get_f64("filament_max_volumetric_speed")
+            .unwrap();
+        let recommended: Vec<_> = lib
+            .of_kind(ProfileKind::Process)
+            .filter(|p| p.name.contains("Recommended"))
+            .collect();
+        assert_eq!(recommended.len(), 6);
+        for p in recommended {
+            let n = |key: &str| p.get_f64(key).unwrap();
+            let h = n("layer_height");
+            for line in ["outer_wall", "top_surface"] {
+                let width = n(&format!("{line}_line_width"));
+                let area = h * (width - h * (1.0 - std::f64::consts::FRAC_PI_4));
+                let flow = area * n(&format!("{line}_speed"));
+                assert!(flow < limit * 0.95, "{} {line}: {flow:.1} mm³/s", p.name);
+            }
+        }
     }
 
     #[test]

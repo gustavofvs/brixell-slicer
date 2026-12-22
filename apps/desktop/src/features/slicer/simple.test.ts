@@ -26,6 +26,11 @@ describe("simple mode", () => {
     ]);
   });
 
+  it("prefers the recommended preset over the vendor's", () => {
+    const levels = qualityLevels([p("0.20mm High Quality", 0.2), p("0.20mm Standard", 0.2), p("0.20mm Recommended", 0.2)]);
+    expect(levels.map((l) => l.process.name)).toEqual(["0.20mm Recommended"]);
+  });
+
   it("recognizes a choice only when all its values match", () => {
     expect(matchChoice({ enable_support: false, support_type: "tree(auto)" }, SUPPORT_CHOICES)).toBe("none");
     expect(matchChoice({ enable_support: true, support_type: "normal(auto)", support_on_build_plate_only: true }, SUPPORT_CHOICES)).toBeNull();

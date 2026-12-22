@@ -1,22 +1,52 @@
-# Perfis de impressora
+# Printer profiles
 
-Perfis no formato do OrcaSlicer (JSON achatado, sem `inherits`), usados pela ponte de linha de comando
-e como valores de partida das configurações do Brixell.
+Profiles in OrcaSlicer's format (flattened JSON, no `inherits`), used by the engine and the command-line
+bridge, and as the starting values of the app's settings.
 
 ## anycubic-kobra-4
 
-- **Origem:** Anycubic Slicer Next 2.0.0.7 (macOS), pasta `Contents/Resources/profiles/Anycubic` do app,
-  perfis `Anycubic Kobra 4 0.4 nozzle`. Copiados sem alteração em 2026-12-18.
-- **Licença:** AGPL-3.0, a mesma do Anycubic Slicer Next (derivado do OrcaSlicer / Bambu Studio / PrusaSlicer).
-  Créditos à Anycubic e aos autores desses projetos.
-- **Conteúdo:** máquina (mesa 260 × 260 × 260 mm, firmware Klipper, ACE por troca de filamento),
-  9 perfis de processo (0,08 a 0,28 mm) e 20 perfis de filamento para bico 0,4 mm.
+- **Source:** Anycubic Slicer Next 2.0.0.7 (macOS), folder `Contents/Resources/profiles/Anycubic`,
+  profiles `Anycubic Kobra 4 0.4 nozzle`. Copied unchanged on 2026-12-18.
+- **License:** AGPL-3.0, the same as Anycubic Slicer Next (derived from OrcaSlicer, Bambu Studio and
+  PrusaSlicer). Credits to Anycubic and to the authors of those projects.
+- **Content:** the machine (260 × 260 × 260 mm bed, Klipper firmware, ACE filament changes), 9 process
+  profiles (0.08 to 0.28 mm) and 20 filament profiles for the 0.4 mm nozzle.
 
-Para atualizar: copie de novo os arquivos `*Kobra 4 0.4 nozzle*` de uma versão nova do Anycubic Slicer Next
-e rode `cargo test -p brixell-core` (os testes conferem que os perfis abrem e têm os campos que usamos).
+To update: copy the `*Kobra 4 0.4 nozzle*` files again from a newer Anycubic Slicer Next, apply the table
+below to the `Recommended` files, and run `cargo test -p brixell-core`.
 
-## Fotos das impressoras
+### Recommended presets (ours)
 
-- `apps/desktop/src/assets/printers/kobra-4.webp`: capa `Anycubic Kobra 4_cover.png` da mesma pasta de perfis
-  do Anycubic Slicer Next 2.0.0.7, reduzida para 640 px em WebP. Imagem e marca são da Anycubic; usadas só para
-  mostrar qual impressora está escolhida, como os fatiadores fazem.
+The `Recommended` process profiles are Anycubic's `Standard` ones with these changes. `0.20mm Recommended`
+is the app's default; Anycubic's own nine stay in the list, untouched.
+
+| Layer (mm) | Outer wall and top (mm/s) | Bottom layers | Sparse infill |
+|---|---|---|---|
+| 0.08 | 60 and 120 (same) | 7 (same) | grid → cubic |
+| 0.12 | 60 and 150 (same) | 3 → 5 | grid → cubic |
+| 0.16 | 200 → 120 | 3 → 4 | grid → cubic |
+| 0.20 | 200 → 120 | 3 → 4 | grid → cubic |
+| 0.24 | 200 → 110 | 3 (same) | grid → cubic |
+| 0.28 | 200 → 100 | 3 (same) | grid → cubic |
+
+- **Speed:** at 0.20 mm, 200 mm/s asks for 15 mm³/s of plastic, over the 12 mm³/s Anycubic sets for its PLA,
+  so visible lines ran at the limit of the hotend. The new speeds leave a margin.
+- **Infill:** grid lines cross at the same spot on every layer, where plastic piles up and the nozzle can
+  scrape. Cubic moves the crossings on each layer and takes the same time. Gyroid never crosses itself but
+  made a 140 × 90 × 40 mm test part 34% slower.
+- **Bottom:** three thin layers are little for a flat, closed base.
+
+These come from the profile's own limits, the OrcaSlicer documentation and slicing tests. They have not been
+compared in real prints yet.
+
+### Values per nozzle material
+
+Anycubic keeps copies of some filament keys per nozzle (`_HS` for hardened steel, `_BRASS`) and leaves the
+plain key at a value it does not print with (ABS: 205 °C plain, 270 °C in `_HS`). `use_nozzle_values` in
+`crates/core/src/profiles.rs` picks the copy for the machine's `nozzle_type` before slicing.
+
+## Printer photos
+
+- `apps/desktop/src/assets/printers/kobra-4.webp`: the cover `Anycubic Kobra 4_cover.png` from the same
+  Anycubic Slicer Next 2.0.0.7 folder, reduced to 640 px in WebP. Image and brand belong to Anycubic; used only
+  to show which printer is selected, as slicers do.

@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
-import { ADHESION_CHOICES, isHighQuality, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { ADHESION_CHOICES, isHighQuality, isRecommended, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
 import { useSlicer } from "../../SlicerContext";
 import { currentStrength, effectiveValues } from "../../state";
 import type { SettingDef, SettingValue } from "../../types";
@@ -271,7 +271,7 @@ function AdvancedProcess() {
   const [page, setPage] = useState<OrcaPage>(pages[0]?.page ?? "quality");
   const values = effectiveValues(state);
   const preset = setup.processes.find((p) => p.name === state.process);
-  const processes = [...setup.processes].sort((a, b) => b.layerHeight - a.layerHeight);
+  const processes = [...setup.processes].sort((a, b) => b.layerHeight - a.layerHeight || Number(isRecommended(b)) - Number(isRecommended(a)));
   const isModified = (id: string) => id in state.overrides && preset?.values[id] !== state.overrides[id];
   const changed = Object.keys(state.overrides).filter(isModified).length;
   const [query, setQuery] = useState("");
@@ -300,7 +300,7 @@ function AdvancedProcess() {
           <SelectContent>
             {processes.map((p) => (
               <SelectItem key={p.name} value={p.name}>
-                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isHighQuality(p) ? "Alta qualidade" : "Padrão"}`}
+                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isRecommended(p) ? "Recomendado" : isHighQuality(p) ? "Alta qualidade" : "Padrão"}`}
               </SelectItem>
             ))}
           </SelectContent>

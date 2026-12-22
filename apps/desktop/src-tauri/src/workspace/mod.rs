@@ -93,7 +93,7 @@ impl Model {
 }
 
 pub const DEFAULT_MACHINE: &str = "Anycubic Kobra 4 0.4 nozzle";
-pub(crate) const DEFAULT_PROCESS: &str = "0.20mm Standard @Anycubic Kobra 4 0.4 nozzle";
+pub(crate) const DEFAULT_PROCESS: &str = "0.20mm Recommended @Anycubic Kobra 4 0.4 nozzle";
 pub(crate) const DEFAULT_FILAMENT: &str = "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle";
 
 #[derive(Debug, Default)]

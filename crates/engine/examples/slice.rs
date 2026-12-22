@@ -5,7 +5,8 @@
 //!
 //! Several models, joined by `+`, stand side by side, each in the next colour.
 //!
-//! `process` is a profile name such as "0.20mm Standard" (the default).
+//! `process` is a profile name such as "0.20mm Standard" (the default is
+//! "0.20mm Recommended").
 //! Settings after it, as `key=value`, override the process profile, e.g.
 //! `brim_type=outer_only skirt_loops=2`.
 
@@ -34,7 +35,7 @@ fn main() {
     let process = args
         .get(3)
         .filter(|a| !a.contains('='))
-        .map_or("0.20mm Standard", String::as_str);
+        .map_or("0.20mm Recommended", String::as_str);
     let overrides: Vec<(&str, &str)> = args[3..].iter().filter_map(|a| a.split_once('=')).collect();
     let t0 = Instant::now();
     let models: Vec<&str> = args[1].split('+').collect();
@@ -82,6 +83,9 @@ fn main() {
         plate: Default::default(),
     };
     let mut job = job;
+    for f in &mut job.filaments {
+        brixell_core::profiles::use_nozzle_values(f, &job.machine);
+    }
     for (k, v) in overrides {
         job.process
             .insert(k.to_owned(), Value::String(v.to_owned()));
