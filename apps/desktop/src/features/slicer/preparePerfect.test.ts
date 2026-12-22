@@ -182,7 +182,19 @@ describe("planPerfectPlate", () => {
     expect(plan.report.supports).toBe("tree");
     expect(plan.overrides.enable_support).toBe(true);
     expect(plan.overrides.support_type).toBe("tree(auto)");
-    expect(plan.overrides.support_on_build_plate_only).toBe(true);
+    // Overhangs above the part itself need supports standing on it.
+    expect(plan.overrides.support_on_build_plate_only).toBe(false);
+  });
+
+  it("keeps parts with their own heights upright and supports painted by hand on", () => {
+    const tee = makeTShape();
+    const ranged = { ...makeObj(1, tee), ranges: [{ from: 1, to: 2, settings: {} }] } as unknown as PlateObject;
+    const plan = planPerfectPlate([ranged], () => tee, machine, {});
+    expect(plan.places[0]!.placement.rotation).toEqual([0, 0, 0]);
+
+    const cube = makeBox(20, 20, 20);
+    const painted = { ...makeObj(1, cube), paint: { supportEnforce: [3], supportBlock: [], seam: [] } } as unknown as PlateObject;
+    expect(planPerfectPlate([painted], () => cube, machine, {}).overrides.enable_support).toBe(true);
   });
 
   it("reports overflowCount cleanly when too many parts cannot fit on one bed", () => {

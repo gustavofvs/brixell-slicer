@@ -59,6 +59,16 @@ describe("slicer state", () => {
     expect(idsInHistory(s).has(7)).toBe(true);
   });
 
+  it("undoes new places and the settings that came with them together", () => {
+    let s = reducer(initialState(), { type: "objectsAdded", objects: [obj(1)] });
+    const { placement, footprint } = obj(1);
+    s = reducer(s, { type: "placeMany", places: [{ id: 1, placement: { ...placement, x: 50 }, footprint }], values: { enable_support: true } });
+    expect(s.overrides).toEqual({ enable_support: true });
+    s = reducer(s, { type: "undo" });
+    expect(s.overrides).toEqual({});
+    expect(s.objects[0]?.placement.x).toBe(0);
+  });
+
   it("fills four ACE slots and the default preset on setup", () => {
     const s = reducer(initialState(), { type: "setupLoaded", setup });
     expect(s.process).toBe("0.20");

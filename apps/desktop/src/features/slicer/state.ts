@@ -217,6 +217,8 @@ export type Action =
   | {
       type: "placeMany";
       places: { id: number; placement: Placement; footprint: Footprint }[];
+      /** Settings that go with the new places, in the same undo step. */
+      values?: Record<string, SettingValue>;
     }
   /** A part cut in two: its pieces take its place (one undo step). */
   /** Puts `parts` where `id` (and the `also` parts) were: cut, split, boolean. */
@@ -262,6 +264,11 @@ function outdated(slice: SliceState): SliceState {
 
 function stale(state: SlicerState): SliceState {
   return outdated(state.slice);
+}
+
+/** A part whose settings or shape follow its height: turning it over would put them in the wrong place. */
+export function keepsUpright(o: PlateObject): boolean {
+  return o.calibration !== undefined || (o.ranges?.length ?? 0) > 0 || (o.layerHeights?.length ?? 0) > 0;
 }
 
 /** Settings, filaments and models count for every plate, not only the open one. */
@@ -628,7 +635,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
           const p = byId.get(o.id);
           return p ? { ...o, placement: p.placement, footprint: p.footprint } : o;
         }),
-        slice: stale(state),
+        ...(action.values ? { overrides: { ...state.overrides, ...action.values }, ...staleAll(state) } : { slice: stale(state) }),
       };
     }
     case "cutDone": {

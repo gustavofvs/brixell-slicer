@@ -18,7 +18,7 @@ import {
   type OrientationContext,
   type Placement,
 } from "./geometry";
-import type { ColorChange, PlateObject } from "./state";
+import { keepsUpright, type ColorChange, type PlateObject } from "./state";
 import type { MachineInfo, SettingValue } from "./types";
 
 const FILAMENT_AREA_MM2 = Math.PI * 0.875 * 0.875;
@@ -282,7 +282,7 @@ export function planPerfectPlate(
     };
 
     let nextPlacement: Placement = obj.placement;
-    const normal = bestBaseNormal(mesh.positions, mesh.indices, overhangDeg, ctx);
+    const normal = keepsUpright(obj) ? null : bestBaseNormal(mesh.positions, mesh.indices, overhangDeg, ctx);
     if (normal) {
       const candidateRot = layOnFace([0, 0, 0], normal);
       if (!sameRotation(candidateRot, obj.placement.rotation)) {
@@ -357,9 +357,12 @@ export function planPerfectPlate(
   const filamentSavedGrams = Math.max(0, Math.round((beforeOverhead.grams - afterOverhead.grams) * 10) / 10);
   const timeSavedMinutes = Math.max(0, Math.round((beforeOverhead.seconds - afterOverhead.seconds) / 60));
 
+  // Supports may also stand on the part: from the plate alone, an overhang above the part itself would print in the air.
+  const chosenByHand = objects.some((o) => (o.paint?.supportEnforce.length ?? 0) > 0 || o.volumes?.some((v) => v.kind === "supportEnforcer"));
+  const supported = afterMetrics.anyNeedsSupports || chosenByHand;
   const overrides: Record<string, SettingValue> = afterMetrics.anyNeedsSupports
-    ? { enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: true }
-    : { enable_support: false };
+    ? { enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: false }
+    : { enable_support: chosenByHand };
 
   if (afterMetrics.anyLowAdhesion) {
     overrides.brim_type = "outer_only";
@@ -376,7 +379,7 @@ export function planPerfectPlate(
       oriented,
       scaledToFit,
       overflowCount,
-      supports: afterMetrics.anyNeedsSupports ? "tree" : "off",
+      supports: supported ? "tree" : "off",
       brim: afterMetrics.anyLowAdhesion ? "brim" : "auto",
       savings: {
         timeSavedMinutes,

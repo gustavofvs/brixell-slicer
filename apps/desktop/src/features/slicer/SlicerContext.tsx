@@ -49,6 +49,7 @@ import {
   DEFAULT_COST,
   effectiveValues,
   initialState,
+  keepsUpright,
   reducer,
   usedSlotCount,
   VOLUME_KINDS,
@@ -1068,7 +1069,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       for (const id of targets) {
         const object = stateRef.current.objects.find((o) => o.id === id);
         const mesh = meshCache.getAny(id);
-        if (!object || !mesh) continue;
+        if (!object || !mesh || keepsUpright(object)) continue;
         const normal = bestBaseNormal(mesh.positions, mesh.indices);
         if (!normal) continue;
         const nextRot = layOnFace([0, 0, 0], normal);
@@ -1561,7 +1562,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
     let repaired = 0;
     const brokenIds = initial.objects
-      .filter((o) => o.report.openEdges > 0 || !o.report.isWatertight || o.report.isInverted)
+      // A repaired mesh has other triangles, so painting would be lost: painted parts stay as they are.
+      .filter((o) => (o.report.openEdges > 0 || !o.report.isWatertight || o.report.isInverted) && isEmptyPaint(o.paint))
       .map((o) => o.id);
     for (const id of brokenIds) {
       try {
@@ -1582,12 +1584,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       colorChanges: colorsOf(latest.slice),
     });
 
-    dispatch({ type: "placeMany", places: plan.places });
-    for (const [id, value] of Object.entries(plan.overrides)) {
-      if (currentVals[id] !== value) {
-        dispatch({ type: "setOverride", id, value });
-      }
-    }
+    const values = Object.fromEntries(Object.entries(plan.overrides).filter(([id, value]) => currentVals[id] !== value));
+    dispatch({ type: "placeMany", places: plan.places, values });
 
     return { ...plan.report, repaired, durationMs: Math.round(performance.now() - t0) };
   }, [dispatch, repairModel]);
@@ -1707,9 +1705,12 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
               }
               let model = rawModel;
               if (options.repair && (!model.report.isWatertight || model.report.isInverted)) {
-                const repaired = await api.repairModel(model.id);
-                void api.removeModel(rawModel.id);
-                model = repaired.model;
+                // A mesh that can't be repaired still goes on the plate as it came.
+                const repaired = await api.repairModel(model.id).catch(() => null);
+                if (repaired) {
+                  void api.removeModel(rawModel.id);
+                  model = repaired.model;
+                }
               }
               const mesh = await fetchDisplayMesh(model);
               const spec = byPath.get(model.source);
