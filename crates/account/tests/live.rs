@@ -23,10 +23,23 @@ async fn person(client: &Client, server: &Server) -> Session {
     client.renew(refresh).await.unwrap()
 }
 
+/// Only reads: safe against the real server, which is what it is for.
+#[tokio::test]
+#[ignore = "needs the network"]
+async fn gallery_opens_signed_out() {
+    let client = Client::new(Server::current().unwrap()).unwrap();
+    client.gallery(None, &Gallery::default()).await.unwrap();
+}
+
 #[tokio::test]
 #[ignore = "needs an account server"]
 async fn share_find_like_report_and_erase() {
-    let server = Server::current().expect("BRIXELL_ACCOUNT_URL and BRIXELL_ACCOUNT_KEY");
+    // Without these it would create accounts on the real server.
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let server = Server {
+        url: var("BRIXELL_ACCOUNT_URL"),
+        key: var("BRIXELL_ACCOUNT_KEY"),
+    };
     let client = Client::new(server.clone()).unwrap();
     let (ana, bia) = (
         person(&client, &server).await,

@@ -17,10 +17,10 @@ pub struct Server {
     pub key: String,
 }
 
-/// The production project. Empty until it exists: the app then says that
-/// accounts are not available yet.
-const URL: &str = "";
-const PUBLISHABLE_KEY: &str = "";
+/// The production project. The publishable key only names the project, like an
+/// app id; the secret key must never appear in this repository.
+const URL: &str = "https://kaejkonnbnhciplaakxq.supabase.co";
+const PUBLISHABLE_KEY: &str = "sb_publishable_BlyRg11PUoOpgJWiyJPs9w_6E6Cs-7P";
 
 impl Server {
     /// The server this build talks to. Debug builds may point somewhere else.
