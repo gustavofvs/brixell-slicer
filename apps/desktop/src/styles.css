@@ -416,3 +416,12 @@
     animation: none;
   }
 }
+
+/*
+ * `outline-none` also sets --tw-outline-style to none, which silently cancels
+ * every `focus-visible:outline-2` next to it. Kept outside the layers so
+ * keyboard focus is always visible.
+ */
+:focus-visible {
+  --tw-outline-style: solid;
+}

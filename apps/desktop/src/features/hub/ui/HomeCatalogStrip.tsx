@@ -78,8 +78,8 @@ export function HomeCatalogStrip() {
           <h2 className="text-lg font-semibold tracking-tight">{t.nav.hub}</h2>
           <Tabs value={mode} onValueChange={(v) => setUserMode(v as "queue" | "trending")}>
             <TabsList aria-label={t.hub.title}>
-              <TabsTrigger value="trending">{t.home.stripTrendingTab}</TabsTrigger>
-              <TabsTrigger value="queue">
+              <TabsTrigger aria-controls={undefined} value="trending">{t.home.stripTrendingTab}</TabsTrigger>
+              <TabsTrigger aria-controls={undefined} value="queue">
                 {t.home.stripQueueTab}
                 {queueItems.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{queueItems.length}</span>}
               </TabsTrigger>

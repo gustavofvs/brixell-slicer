@@ -163,12 +163,12 @@ export function HubScreen() {
         <div className="grid grid-cols-[1fr_minmax(240px,520px)_1fr] items-center gap-4 max-[900px]:grid-cols-[auto_minmax(0,1fr)]">
           <Tabs value={tab} onValueChange={(v) => setTab(v as HubTab)}>
             <TabsList className="h-9" aria-label={t.hub.title}>
-              <TabsTrigger value="explore">{t.hub.tabs.explore}</TabsTrigger>
-              <TabsTrigger value="library">
+              <TabsTrigger aria-controls={undefined} value="explore">{t.hub.tabs.explore}</TabsTrigger>
+              <TabsTrigger aria-controls={undefined} value="library">
                 {t.hub.tabs.library}
                 <Count n={library.savedThings.length} />
               </TabsTrigger>
-              <TabsTrigger value="queue">
+              <TabsTrigger aria-controls={undefined} value="queue">
                 {t.hub.tabs.queue}
                 <Count n={queueIds.size} />
               </TabsTrigger>

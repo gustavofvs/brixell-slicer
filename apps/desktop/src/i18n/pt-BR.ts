@@ -1060,6 +1060,7 @@ export const ptBR = {
       journalPlaceholder: "Notas da impressão (material, temperatura, ajustes…)",
       journalSave: "Registrar no diário",
       journalReprint: "Reimprimir com este perfil",
+      journalOutcomeLabel: "Como ficou a impressão",
       journalOutcomes: {
         success: "Deu certo",
         tweaked: "Com ajustes",

@@ -620,7 +620,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
               <h4 className="mb-3 text-base font-semibold">{t.hub.detail.journalTitle}</h4>
               <div className="flex flex-wrap gap-2">
                 <Select value={journalOutcome} onValueChange={(v) => setJournalOutcome(v as PrintOutcome)}>
-                  <SelectTrigger className="w-36 shrink-0">
+                  <SelectTrigger className="w-36 shrink-0" aria-label={t.hub.detail.journalOutcomeLabel}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

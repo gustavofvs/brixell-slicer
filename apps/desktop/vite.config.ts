@@ -32,5 +32,9 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     restoreMocks: true,
+    // Drei's "main" is CommonJS, so tests would require("three") while the app imports the
+    // ES build: two copies and a race that randomly failed the whole run.
+    alias: [{ find: /^@react-three\/drei$/, replacement: "@react-three/drei/index.js" }],
+    server: { deps: { inline: [/@react-three\/drei/] } },
   },
 });

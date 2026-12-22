@@ -79,7 +79,7 @@ export function TopBar() {
               const disabled = view === "preview" && !sliced;
               const active = state.view === view;
               const trigger = (
-                <TabsTrigger
+                <TabsTrigger aria-controls={undefined}
                   key={view}
                   value={view}
                   disabled={disabled}
@@ -104,7 +104,7 @@ export function TopBar() {
               );
               return disabled ? (
                 <Hint key={view} label={t.nav.sliceFirst}>
-                  <span tabIndex={-1}>{trigger}</span>
+                  <span role="presentation">{trigger}</span>
                 </Hint>
               ) : (
                 trigger
