@@ -1,68 +1,174 @@
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
-import { Color, Group, Plane, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Color, Group, Vector3, type Mesh, type PointLight } from "three";
+import { useEffects } from "@/lib/effects";
+import { meshCache } from "../meshCache";
 import type { PlateObject } from "../state";
-import { TRON, TRON_SHEET } from "./tron";
-
-/**
- * The clipping plane shared by every part while slicing. There is a single 3D
- * view, so one plane at module level is enough and keeps React out of the
- * per-frame update.
- */
-export const SLICE_CLIP = new Plane(new Vector3(0, 0, -1), 0);
+import { PrintingBrix } from "./PrintingBrix";
+import { PRINT } from "./printing";
+import { along, route, sliceLoops, type Loop, type Route } from "./toolpath";
 
 interface Props {
   startedAt: number;
   objects: PlateObject[];
-  /** Theme accent: the neon colour. */
+  /** Theme accent: tints the light of the fresh plastic. */
   accent: string;
+  dark: boolean;
+  /** Filament colours by slot. */
+  slotColors: string[];
 }
 
-/** Seconds for the scan to reach about two thirds of the height. */
-const TAU = 3.5;
-const NEON = new Color("#3fe6ff");
+/** Seconds for the print to reach about two thirds of the height. */
+const TAU = 4;
+/** How fast the strand goes round the outline, in mm per second. */
+const SPEED = 70;
+/** Fresh bead left behind the nozzle: points and seconds it covers. */
+const TRAIL = 48;
+const TRAIL_SECONDS = 0.3;
+const BEAD = 0.7;
+
+/** The models' vertices in plate mm, from the light copy so dense parts stay cheap. */
+function plateMeshes(objects: PlateObject[], find: (name: string) => unknown) {
+  return objects.flatMap((o) => {
+    const data = meshCache.getLight(o.id);
+    const group = find(`obj-${o.id}`) as Group | undefined;
+    const mesh = group?.children[0] as Mesh | undefined;
+    if (!data || !mesh) return [];
+    mesh.updateWorldMatrix(true, false);
+    const positions = new Float32Array(data.positions.length);
+    const v = new Vector3();
+    for (let i = 0; i < positions.length; i += 3) v.fromArray(data.positions, i).applyMatrix4(mesh.matrixWorld).toArray(positions, i);
+    return [{ positions, indices: data.indices }];
+  });
+}
 
 /**
- * While the slicer runs, a laser sheet rises through the parts and builds them
- * out of neon layer lines. The real slicer gives no progress, so the height
- * eases toward the top and the view moves on when it is done.
+ * While the slicer runs the parts are printed in front of you: they grow layer
+ * by layer in their own colour, Brix lays a strand round the real outline, and
+ * what is still missing shows as glass. The real slicer gives no progress, so the
+ * height eases toward the top and the view moves on when it is done.
  */
-export function SliceAnimation({ startedAt, objects, accent }: Props) {
-  const rig = useRef<Group>(null);
+export function SliceAnimation({ startedAt, objects, accent, dark, slotColors }: Props) {
+  const scene = useThree((s) => s.scene);
+  const full = useEffects().level === "full";
+  const still = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false, []);
+  const head = useRef<Group>(null);
+  const target = useRef<Vector3 | null>(null);
+  const glow = useRef<PointLight>(null);
+  const meshes = useRef<ReturnType<typeof plateMeshes> | null>(null);
+  const layers = useRef(new Map<number, Route>());
   const top = Math.max(1, ...objects.map((o) => o.footprint.height));
-  const minX = Math.min(...objects.map((o) => o.placement.x + o.footprint.minX)) - 4;
-  const maxX = Math.max(...objects.map((o) => o.placement.x + o.footprint.maxX)) + 4;
-  const minY = Math.min(...objects.map((o) => o.placement.y + o.footprint.minY)) - 4;
-  const maxY = Math.max(...objects.map((o) => o.placement.y + o.footprint.maxY)) + 4;
-  const neon = useMemo(() => "#" + new Color(accent).lerp(NEON, 0.55).getHexString(), [accent]);
-  const w = maxX - minX;
-  const d = maxY - minY;
+  // About 60 visible layers whatever the size, never thinner than half a millimetre.
+  const step = Math.max(0.5, top / 60);
+
+  const minX = Math.min(...objects.map((o) => o.placement.x + o.footprint.minX));
+  const maxX = Math.max(...objects.map((o) => o.placement.x + o.footprint.maxX));
+  const minY = Math.min(...objects.map((o) => o.placement.y + o.footprint.minY));
+  const maxY = Math.max(...objects.map((o) => o.placement.y + o.footprint.maxY));
+  const filament = slotColors[(objects[0]?.filament ?? 1) - 1] ?? "#cccccc";
+
+  const trail = useMemo(() => {
+    const g = new BufferGeometry();
+    const quads = TRAIL - 1;
+    g.setAttribute("position", new BufferAttribute(new Float32Array(quads * 6 * 3), 3));
+    g.setAttribute("color", new BufferAttribute(new Float32Array(quads * 6 * 4), 4));
+    return g;
+  }, []);
+  useEffect(() => () => trail.dispose(), [trail]);
 
   useEffect(() => {
-    // The theme accent pulled toward cyan: the neon look.
-    TRON.uColor.value.set(accent).lerp(NEON, 0.55);
-    // About 25 visible layers whatever the size, never closer than 1.6 mm.
-    TRON.uSpacing.value = Math.max(1.6, top / 25);
-  }, [accent, top]);
+    PRINT.uLayer.value = step;
+    PRINT.uGlow.value.set(accent).lerp(new Color("#ffffff"), 0.75);
+    PRINT.uGhost.value.set(dark ? "#c9d6ee" : "#3f4a5c");
+    layers.current.clear();
+    meshes.current = null;
+  }, [accent, dark, step, objects]);
 
   useFrame(({ invalidate }) => {
     const t = (performance.now() - startedAt) / 1000;
     const progress = Math.min(0.97, 1 - Math.exp(-t / TAU));
-    const h = progress * top + 0.05;
-    SLICE_CLIP.constant = h;
-    TRON.uScan.value = h;
-    TRON.uTime.value = t;
-    if (rig.current) rig.current.position.z = h;
+    // Whole layers, like a printer: the height climbs in steps.
+    const layer = Math.max(1, Math.ceil((progress * top) / step));
+    const h = layer * step;
+    PRINT.uScan.value = h;
+
+    let way = layers.current.get(layer);
+    if (!way) {
+      meshes.current ??= plateMeshes(objects, (name) => scene.getObjectByName(name));
+      const loops: Loop[] = meshes.current.flatMap((m) => sliceLoops(m.positions, m.indices, Math.min(h - step / 2, top - 0.05)));
+      // A level with no surface to cut keeps the way of the layer below.
+      way = loops.length ? route(loops) : (layers.current.get(layer - 1) ?? route([]));
+      // Not before the parts are in the scene, or the empty answer would stick.
+      if (meshes.current.length) layers.current.set(layer, way);
+      else meshes.current = null;
+    }
+
+    const travelled = still ? 0 : t * SPEED;
+    const now = along(way, travelled);
+    if (head.current) {
+      head.current.visible = now !== null;
+      if (now) head.current.position.set(now.x, now.y, h);
+      target.current = now ? (target.current ?? new Vector3()).set(now.x, now.y, h + 0.3) : null;
+    }
+    if (glow.current) glow.current.visible = now?.lays ?? false;
+
+    const position = trail.getAttribute("position") as BufferAttribute;
+    const color = trail.getAttribute("color") as BufferAttribute;
+    const hot = PRINT.uGlow.value;
+    let previous = now;
+    for (let i = 1; i < TRAIL; i++) {
+      const next = still ? null : along(way, travelled - (i / (TRAIL - 1)) * TRAIL_SECONDS * SPEED);
+      const v = (i - 1) * 6;
+      const a = previous;
+      const b = next;
+      const len = a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+      // Nothing is laid while travelling, nor across the jump back to the start.
+      const draw = a?.lays && len > 0 && len < 8;
+      const nx = draw ? (-(a.y - b!.y) / len) * BEAD : 0;
+      const ny = draw ? ((a.x - b!.x) / len) * BEAD : 0;
+      const corners: [number, number, number][] = draw
+        ? [
+            [a.x + nx, a.y + ny, i - 1],
+            [a.x - nx, a.y - ny, i - 1],
+            [b!.x + nx, b!.y + ny, i],
+            [b!.x + nx, b!.y + ny, i],
+            [a.x - nx, a.y - ny, i - 1],
+            [b!.x - nx, b!.y - ny, i],
+          ]
+        : [];
+      for (let c = 0; c < 6; c++) {
+        const corner = corners[c];
+        position.setXYZ(v + c, corner?.[0] ?? 0, corner?.[1] ?? 0, h + 0.08);
+        color.setXYZW(v + c, hot.r, hot.g, hot.b, corner ? 1 - corner[2] / (TRAIL - 1) : 0);
+      }
+      previous = next;
+    }
+    position.needsUpdate = true;
+    color.needsUpdate = true;
     invalidate();
   });
 
   return (
-    <group ref={rig}>
-      {/* The laser sheet: soft light fading out to its edges, no outline. */}
-      <mesh position={[(minX + maxX) / 2, (minY + maxY) / 2, 0]} material={TRON_SHEET}>
-        <planeGeometry args={[w, d]} />
+    <>
+      <mesh geometry={trail} frustumCulled={false}>
+        <meshBasicMaterial vertexColors transparent depthWrite={false} toneMapped={false} side={2} />
       </mesh>
-      <pointLight position={[(minX + maxX) / 2, (minY + maxY) / 2, 6]} color={neon} intensity={900} distance={Math.max(w, d) * 1.5} decay={2} />
-    </group>
+      {/* Where the strand touches the part: a bead of molten plastic. */}
+      <group ref={head} visible={false}>
+        <mesh position={[0, 0, 0.3]}>
+          <sphereGeometry args={[0.85, 16, 12]} />
+          <meshBasicMaterial color="#ffffff" toneMapped={false} />
+        </mesh>
+        {full && <pointLight ref={glow} position={[0, 0, 2]} color={accent} intensity={180} distance={40} decay={2} />}
+      </group>
+      <PrintingBrix
+        target={target}
+        center={[(minX + maxX) / 2, (minY + maxY) / 2]}
+        radius={Math.max(maxX - minX, maxY - minY) / 2}
+        color={filament}
+        startedAt={startedAt}
+        still={still}
+      />
+    </>
   );
 }

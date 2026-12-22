@@ -1,7 +1,7 @@
 import { TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, Group, Mesh, Plane, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, Vector3 } from "three";
 import { api } from "../api";
 import { checkFit, type Placement } from "../geometry";
 import type { MeshData } from "../api";
@@ -12,7 +12,7 @@ import type { SceneTheme } from "./sceneTheme";
 import { PaintOverlay } from "./PaintOverlay";
 import { meshGeometry } from "./meshGeometry";
 import { createBvhRaycast, trianglesWithin } from "./bvh";
-import { TRON_EDGES, TRON_SURFACE } from "./tron";
+import { GHOST_MATERIAL, printedMaterial } from "./printing";
 
 /** Paint tool: brush size in plate mm and where each dab goes. `done` ends the stroke. */
 export interface Brush {
@@ -29,7 +29,8 @@ interface Props {
   tool: Tool;
   bed: [number, number];
   maxHeight: number;
-  clip: Plane | null;
+  /** Set while slicing: the part is shown being printed. */
+  printing: boolean;
   scene: SceneTheme;
   onSelect: (id: number, additive: boolean) => void;
   onPlace: (id: number, placement: Placement) => void;
@@ -96,7 +97,7 @@ export function PlateMesh({
   tool,
   bed,
   maxHeight,
-  clip,
+  printing,
   scene,
   onSelect,
   onPlace,
@@ -169,19 +170,14 @@ export function PlateMesh({
 
   const bvhRaycast = useMemo(() => createBvhRaycast(pickGeometry), [pickGeometry]);
 
-  const edges = useMemo(() => {
-    if (!clip) return null;
-    const triCount = geometry.index ? geometry.index.count / 3 : (geometry.getAttribute("position")?.count ?? 0) / 3;
-    return triCount <= 12_000 ? new EdgesGeometry(geometry, 28) : null;
-  }, [clip, geometry]);
-  useEffect(() => () => edges?.dispose(), [edges]);
-
   const { min, max } = object.report.bounds;
   const center: [number, number, number] = [-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2];
   const problem = checkFit(p, fp, bed, maxHeight);
   const accent = useMemo(() => new Color(scene.accent), [scene.accent]);
   const baseColorHex = problem ? scene.danger : color;
   const base = useMemo(() => new Color(baseColorHex), [baseColorHex]);
+  const printed = useMemo(() => (printing ? printedMaterial(base) : null), [printing, base]);
+  useEffect(() => () => printed?.dispose(), [printed]);
 
   // Drop-in when the part arrives: falls from above, squashes and settles.
   useFrame(({ invalidate }) => {
@@ -260,7 +256,7 @@ export function PlateMesh({
           geometry={geometry}
           raycast={bvhRaycast}
           position={center}
-          castShadow
+          castShadow={!printed}
           onPointerOver={(e) => {
             e.stopPropagation();
             setHovered(true);
@@ -335,9 +331,9 @@ export function PlateMesh({
             setOrbit(true);
           }}
         >
-          {clip ? (
-            // Slicing: the part is rebuilt out of neon layer lines (see tron.ts).
-            <primitive object={TRON_SURFACE} attach="material" />
+          {printed ? (
+            // Slicing: the part is printed again, layer by layer (see SliceAnimation).
+            <primitive object={printed} attach="material" />
           ) : (
             <meshStandardMaterial
               color={base}
@@ -356,25 +352,22 @@ export function PlateMesh({
             />
           )}
         </mesh>
-        {!clip && paint && !isEmptyPaint(paint) && meshCache.get(object.id) && (
+        {!printing && paint && !isEmptyPaint(paint) && meshCache.get(object.id) && (
           <group position={center}>
             <PaintOverlay mesh={meshCache.get(object.id)!} paint={paint} slotColors={slotColors} marks={tool === "paint"} />
           </group>
         )}
-        {edges && (
-          // Blueprint of what is still to be printed, lit once the scan passes.
-          <lineSegments geometry={edges} position={center} material={TRON_EDGES} />
-        )}
+        {printing && <mesh geometry={geometry} position={center} material={GHOST_MATERIAL} raycast={() => null} />}
       </group>
 
-      {selected && !clip && <CornerBrackets x={p.x} y={p.y} fp={fp} color={scene.foreground} />}
+      {selected && !printing && <CornerBrackets x={p.x} y={p.y} fp={fp} color={scene.foreground} />}
 
       <mesh ref={ripple} position={[p.x, p.y, 0.06]}>
         <ringGeometry args={[Math.max(width, depth) / 2, Math.max(width, depth) / 2 + 1.5, 64]} />
         <meshBasicMaterial color={accent} transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {primary && gizmoMode && !clip && (
+      {primary && gizmoMode && !printing && (
         <TransformControls
           object={group as React.RefObject<Group>}
           mode={gizmoMode}

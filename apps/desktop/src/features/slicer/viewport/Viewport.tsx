@@ -22,7 +22,7 @@ import type { ObjectPaint } from "../paint";
 import { PlateMesh, disposeAllPlateGeometries, type Brush } from "./PlateMesh";
 import { VolumeMeshes } from "./VolumeMeshes";
 import { readSceneTheme } from "./sceneTheme";
-import { SLICE_CLIP, SliceAnimation } from "./SliceAnimation";
+import { SliceAnimation } from "./SliceAnimation";
 import { LIGHT_ABOVE, STILL_AFTER_MS, Toolpaths } from "./Toolpaths";
 
 interface Props {
@@ -194,7 +194,7 @@ export function Viewport(props: Props) {
       frameloop="demand"
       dpr={[1, 1.5]}
       shadows="soft"
-      gl={{ alpha: true, antialias: true, localClippingEnabled: true, powerPreference: "high-performance" }}
+      gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }}
       camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
       onPointerMissed={(e) => e.button === 0 && onSelect(null)}
       onContextMenu={(e) => e.preventDefault()}
@@ -205,10 +205,10 @@ export function Viewport(props: Props) {
       aria-label="Mesa da impressora em 3D"
       className={tool === "layFace" || tool === "measure" || tool === "paint" ? "cursor-crosshair" : undefined}
     >
-      {/* The room dims while slicing, so the neon carries the scene. */}
-      <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 0.9 : 0.35]} />
+      {/* The room dims a little while slicing, so the fresh plastic carries the scene. */}
+      <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 0.9 : 0.6]} />
       {/* A soft studio made of light panels (no image to download): gives the parts plastic highlights. */}
-      <Environment resolution={64} environmentIntensity={slicingSince === null ? 0.75 : 0.2}>
+      <Environment resolution={64} environmentIntensity={slicingSince === null ? 0.75 : 0.5}>
         <Lightformer form="rect" intensity={2.4} color="#ffffff" position={[0, 0, 6]} scale={[10, 10, 1]} />
         <Lightformer form="rect" intensity={1.2} color="#ffffff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
         <Lightformer form="rect" intensity={1} color="#ffffff" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
@@ -217,7 +217,7 @@ export function Viewport(props: Props) {
       <directionalLight
         ref={keyLightRef}
         position={[w * 0.35, -d * 0.25, 520]}
-        intensity={slicingSince === null ? 1.8 : 0.5}
+        intensity={slicingSince === null ? 1.8 : 1.3}
         castShadow={preview === null}
         shadow-mapSize={[1024, 1024]}
         shadow-camera-left={-w * 0.6}
@@ -229,7 +229,7 @@ export function Viewport(props: Props) {
         shadow-normalBias={0.6}
         target-position={[w / 2, d / 2, 0]}
       />
-      <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.15} />
+      <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.35} />
       <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} model={bedModel} />
       {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} scene={scene} />}
       {plates && !preview && slicingSince === null && (
@@ -271,7 +271,7 @@ export function Viewport(props: Props) {
               tool={slicingSince === null ? tool : "select"}
               bed={bed}
               maxHeight={maxHeight}
-              clip={slicingSince === null ? null : SLICE_CLIP}
+              printing={slicingSince !== null}
               scene={scene}
               onSelect={onSelect}
               onPlace={onPlace}
@@ -292,7 +292,9 @@ export function Viewport(props: Props) {
               return o ? <CutPlane object={o} height={cut.height} tilt={cut.tilt} color={scene.accent} /> : null;
             })()}
           {measure && measure.points.length > 0 && <MeasureLine points={measure.points} color={scene.accent} />}
-          {slicingSince !== null && objects.length > 0 && <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} />}
+          {slicingSince !== null && objects.length > 0 && (
+            <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} dark={theme === "dark"} slotColors={slotColors} />
+          )}
         </>
       )}
       <OrbitControls
