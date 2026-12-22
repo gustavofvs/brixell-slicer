@@ -673,7 +673,6 @@ impl RawThingDetail {
                 push_unique(url);
             }
         }
-        drop(push_unique);
         if gallery_images.is_empty() && !self.thumbnail.trim().is_empty() {
             gallery_images.push(self.thumbnail.trim().to_owned());
         }

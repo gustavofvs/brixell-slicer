@@ -417,13 +417,9 @@ pub fn simplify_fast_lod(mesh: &Mesh, target: usize) -> Mesh {
             c.hi = p;
             c.has_bounds = true;
         } else {
-            for k in 0..3 {
-                if p[k] < c.lo[k] {
-                    c.lo[k] = p[k];
-                }
-                if p[k] > c.hi[k] {
-                    c.hi[k] = p[k];
-                }
+            for ((&v, lo), hi) in p.iter().zip(&mut c.lo).zip(&mut c.hi) {
+                *lo = lo.min(v);
+                *hi = hi.max(v);
             }
         }
     }
