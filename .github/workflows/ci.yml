@@ -13,7 +13,10 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main or dev always finishes: with several pushes an hour, cancelling
+  # would leave the slower Linux and Windows builds without a result. Only the
+  # newest push waits in line behind it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
