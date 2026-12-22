@@ -51,8 +51,12 @@ pub struct LayerMoves {
     pub height: f64,
     pub moves: Vec<Move>,
     pub seconds: f64,
-    /// Fan, 0–255.
-    pub fan: u8,
+    /// Fan of each filament (ACE slot from 0) on this layer, 0–255.
+    pub fans: Vec<u8>,
+    /// Filament loaded when the layer starts.
+    pub tool: u8,
+    /// Its temperature past the first layer.
+    pub nozzle_temp: f64,
     /// Everything pushed, purges included.
     pub filament_mm: f64,
     /// The same, per filament (ACE slot from 0).
@@ -496,13 +500,19 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         height: h,
         moves,
         seconds: 0.0,
-        fan: 0,
+        fans: Vec::new(),
+        tool: start.tool,
+        nozzle_temp: tools
+            .cfgs
+            .get(usize::from(start.tool))
+            .unwrap_or(base)
+            .nozzle_temp,
         filament_mm: filament,
         per_tool,
         purge_per_tool,
     };
     layer.seconds = estimate(base, &layer.moves, start.x, start.y);
-    cool(base, &mut layer, start);
+    cool((base, &tools.cfgs), &mut layer, start);
     layer.seconds += change_seconds;
     layer
 }
@@ -590,35 +600,55 @@ fn retract_with_wipe(
     (hx, hy)
 }
 
-/// Slows a quick layer so it has time to cool, and picks the fan speed.
-fn cool(cfg: &Config, layer: &mut LayerMoves, start: Start) {
+/// Slows a quick layer so it has time to cool, and picks the fan speed:
+/// each filament follows its own cooling settings.
+fn cool((base, cfgs): (&Config, &[Config]), layer: &mut LayerMoves, start: Start) {
     // Like Orca, judge the layer by its time at the set speeds, before
     // acceleration: the printer's real layer comes out a little longer.
     let (extrude_time, t) = nominal_seconds(&layer.moves, start.x, start.y);
-    if cfg.slow_down && t > 0.0 && t < cfg.slow_down_layer_time {
-        let extrude_time = extrude_time.max(1e-6);
-        let target = extrude_time + (cfg.slow_down_layer_time - t);
-        let factor = extrude_time / target;
+    let factors: Vec<f64> = cfgs
+        .iter()
+        .map(|cfg| {
+            if cfg.slow_down && t > 0.0 && t < cfg.slow_down_layer_time {
+                let extrude_time = extrude_time.max(1e-6);
+                extrude_time / (extrude_time + (cfg.slow_down_layer_time - t))
+            } else {
+                1.0
+            }
+        })
+        .collect();
+    if factors.iter().any(|&f| f < 1.0) {
+        let mut tool = usize::from(start.tool);
         for m in &mut layer.moves {
-            if matches!(m.kind, Kind::Extrude(_)) {
-                m.speed = (m.speed * factor).max(cfg.slow_down_min_speed.min(m.speed));
+            match m.kind {
+                Kind::ToolChange { to, .. } => tool = usize::from(to),
+                Kind::Extrude(_) => {
+                    let (Some(cfg), Some(&factor)) = (cfgs.get(tool), factors.get(tool)) else {
+                        continue;
+                    };
+                    m.speed = (m.speed * factor).max(cfg.slow_down_min_speed.min(m.speed));
+                }
+                _ => {}
             }
         }
-        layer.seconds = estimate(cfg, &layer.moves, start.x, start.y);
+        layer.seconds = estimate(base, &layer.moves, start.x, start.y);
     }
 
-    let percent = if layer.index < cfg.fan_off_layers {
-        0.0
-    } else if t < cfg.slow_down_layer_time {
-        cfg.fan_max
-    } else if t < cfg.fan_cooling_layer_time {
-        let span = (cfg.fan_cooling_layer_time - cfg.slow_down_layer_time).max(1e-6);
-        let k = (cfg.fan_cooling_layer_time - t) / span;
-        cfg.fan_min + (cfg.fan_max - cfg.fan_min) * k
-    } else {
-        cfg.fan_min
+    let fan = |cfg: &Config| {
+        let percent = if layer.index < cfg.fan_off_layers {
+            0.0
+        } else if t < cfg.slow_down_layer_time {
+            cfg.fan_max
+        } else if t < cfg.fan_cooling_layer_time {
+            let span = (cfg.fan_cooling_layer_time - cfg.slow_down_layer_time).max(1e-6);
+            let k = (cfg.fan_cooling_layer_time - t) / span;
+            cfg.fan_min + (cfg.fan_max - cfg.fan_min) * k
+        } else {
+            cfg.fan_min
+        };
+        (percent.clamp(0.0, 100.0) * 2.55).round() as u8
     };
-    layer.fan = (percent.clamp(0.0, 100.0) * 2.55).round() as u8;
+    layer.fans = cfgs.iter().map(fan).collect();
 }
 
 /// Time spent printing, and the whole layer's time, at the set speeds.
@@ -772,8 +802,8 @@ pub fn end_point(cfg: &Config, lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f
     (to_mm(p.x), to_mm(p.y))
 }
 
-/// The G-code of one filament change: from, to, the move where it happens.
-pub type ChangeText<'a> = dyn Fn(u8, u8, &Move) -> String + Sync + 'a;
+/// The G-code of one filament change: (from, to), the layer, the move where it happens.
+pub type ChangeText<'a> = dyn Fn((u8, u8), usize, &Move) -> String + Sync + 'a;
 
 /// Writes the moves of one layer. `before` and `after` are the printer's
 /// custom layer-change G-code, already filled in.
@@ -802,6 +832,8 @@ pub fn write_layer(
     let mut z_written = false;
     let mut wiping = false;
     let mut z_now = f64::NAN;
+    let fan_of = |tool: u8| layer.fans.get(usize::from(tool)).copied().unwrap_or(0);
+    let mut fan = fan_of(layer.tool);
     for m in &layer.moves {
         if (m.accel - accel).abs() > 0.5
             && !matches!(
@@ -842,13 +874,9 @@ pub fn write_layer(
                     if let Some((p, r)) = progress {
                         let _ = writeln!(out, "M73 P{p} R{r}");
                     }
-                    if layer.fan == 0 {
-                        out.push_str("M106 S0\n");
-                    } else {
-                        let _ = writeln!(out, "M106 S{}", layer.fan);
-                    }
+                    let _ = writeln!(out, "M106 S{fan}");
                     if layer.index == 1 {
-                        let _ = writeln!(out, "M104 S{}", cfg.nozzle_temp.round());
+                        let _ = writeln!(out, "M104 S{}", layer.nozzle_temp.round());
                         let _ = writeln!(out, "M140 S{}", cfg.bed_temp.round());
                     }
                 }
@@ -864,7 +892,7 @@ pub fn write_layer(
                 }
             }
             Kind::Fan(boost) => {
-                let s = boost.unwrap_or(0).max(layer.fan);
+                let s = boost.unwrap_or(0).max(fan);
                 let _ = writeln!(out, "M106 S{s}");
             }
             Kind::ToolChange { from, to } => {
@@ -872,18 +900,15 @@ pub fn write_layer(
                 if let Some(prev) = label.take() {
                     let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
                 }
-                push_block(out, &change(from, to, m));
+                push_block(out, &change((from, to), layer.index, m));
                 // The change code may move and set its own speeds and fan.
                 feed = -1.0;
                 accel = -1.0;
                 role = None;
                 // Unknown height: the next travel writes its Z.
                 z_now = -1.0;
-                if layer.fan == 0 {
-                    out.push_str("M106 S0\n");
-                } else {
-                    let _ = writeln!(out, "M106 S{}", layer.fan);
-                }
+                fan = fan_of(to);
+                let _ = writeln!(out, "M106 S{fan}");
             }
             Kind::Retract | Kind::Unretract => {
                 let _ = write!(out, "G1 E{:.5}", m.e);

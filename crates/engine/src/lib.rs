@@ -750,7 +750,7 @@ fn write_gcode(
         })
         .collect();
 
-    let change = |from: u8, to: u8, m: &gcode::Move| -> String {
+    let change = |(from, to): (u8, u8), layer: usize, m: &gcode::Move| -> String {
         let (old, new) = (&tools.cfgs[usize::from(from)], &tools.cfgs[usize::from(to)]);
         let mut s = String::new();
         let block = fill(&old.filament_end_gcode, None).unwrap_or_default();
@@ -764,8 +764,15 @@ fn write_gcode(
             s.push_str(line);
             s.push('\n');
         }
-        if (new.nozzle_temp - old.nozzle_temp).abs() > 0.5 {
-            let _ = writeln!(s, "M104 S{}", new.nozzle_temp.round());
+        let temp = |c: &Config| {
+            if layer == 0 {
+                c.first_layer_nozzle_temp
+            } else {
+                c.nozzle_temp
+            }
+        };
+        if (temp(new) - temp(old)).abs() > 0.5 {
+            let _ = writeln!(s, "M104 S{}", temp(new).round());
         }
         let block = fill(&new.filament_start_gcode, None).unwrap_or_default();
         push_block(&mut s, &block);
@@ -1034,6 +1041,63 @@ mod tests {
         // The preview sees both slots.
         let paths = brixell_core::gcode::toolpaths(&text);
         assert!(paths.iter().any(|l| l.tools.contains(&1)));
+    }
+
+    #[test]
+    fn each_colour_keeps_its_own_heat_and_fan() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.objects.push(PlacedObject {
+            name: "outro".into(),
+            mesh: cube(160.0, 120.0, 20.0, 10.0),
+            filament: 2,
+            extras: Default::default(),
+        });
+        let mut hot = j.filaments[0].clone();
+        for (key, value) in [
+            ("nozzle_temperature_initial_layer", "245"),
+            ("nozzle_temperature", "240"),
+            ("fan_min_speed", "20"),
+            ("fan_max_speed", "20"),
+        ] {
+            hot.insert(key.into(), Value::String(value.into()));
+        }
+        j.filaments.push(hot);
+        let (text, _) = BrixellEngine::new()
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap();
+        // What the printer runs with at every line printed, per filament.
+        let (mut layer, mut tool, mut temp, mut fan, mut over_air) = (0, 0, 0, 0, false);
+        let mut seen = std::collections::BTreeSet::new();
+        for line in text.lines() {
+            let number = |p: &str| line.strip_prefix(p).and_then(|v| v.parse::<i32>().ok());
+            if line == ";LAYER_CHANGE" {
+                layer += 1;
+            } else if let Some(t) = number("T") {
+                tool = t;
+            } else if let Some(t) = number("M104 S") {
+                temp = t;
+            } else if let Some(s) = number("M106 S") {
+                fan = s;
+            } else if let Some(role) = line.strip_prefix(";TYPE:") {
+                over_air = role.contains("ridge") || role.contains("verhang");
+            } else if layer > 0 && line.starts_with("G1 X") && line.contains(" E") && !over_air {
+                seen.insert((
+                    tool,
+                    layer.min(2),
+                    temp,
+                    (layer > 1 && tool == 1).then_some(fan),
+                ));
+            }
+        }
+        let hot: Vec<_> = seen.iter().filter(|s| s.0 == 1).collect();
+        assert_eq!(
+            hot,
+            [&(1, 1, 245, None), &(1, 2, 240, Some(51))],
+            "{seen:?}"
+        );
+        let cool: Vec<_> = seen.iter().filter(|s| s.0 == 0).map(|s| s.2).collect();
+        assert!(cool.iter().all(|&t| (1..=230).contains(&t)), "{seen:?}");
     }
 
     #[test]
