@@ -1,3 +1,4 @@
+import { canRefract } from "@/lib/effects";
 import { Box, Compass, FilePlus2, FolderOpen, Shapes, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type * as React from "react";
@@ -150,7 +151,16 @@ function PrinterPanel() {
   const online = detail?.printer.online ?? false;
 
   return (
-    <aside ref={lens} aria-labelledby="home-printer" className="glass relative m-4 flex flex-col rounded-3xl p-5 max-[720px]:mt-0">
+    <aside
+      ref={lens}
+      data-lens
+      aria-labelledby="home-printer"
+      className={cn(
+        "glass relative m-4 flex flex-col rounded-3xl p-5 max-[720px]:mt-0",
+        // Without refraction of its own the panel stays clearer, so the bent light shows through.
+        !canRefract() && "bg-glass/45 [-webkit-backdrop-filter:blur(3px)_saturate(1.7)]! [backdrop-filter:blur(3px)_saturate(1.7)]!",
+      )}
+    >
       {!machine ? (
         inDesktopApp() ? (
           <InlineLoader size="sm" label={t.plate.loading} className="m-auto" />
