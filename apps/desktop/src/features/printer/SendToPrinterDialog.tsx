@@ -1,5 +1,5 @@
 import { AlertTriangle, ExternalLink, Loader2, LogIn, Pause, Play, RefreshCw, Send, Square, Tag } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -26,7 +26,10 @@ import {
   type PrintOptions,
 } from "./cloudApi";
 import { buildMapping, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
+import { bedApi, type BedCalibration } from "./workbench/bedApi";
 import { formatGrams, loadSpoolInventory } from "./workbench/filamentTracker";
+
+const BedCheckDialog = lazy(() => import("./workbench/BedCheckDialog").then((m) => ({ default: m.BedCheckDialog })));
 
 const JOB_POLL_MS = 10_000;
 
@@ -165,6 +168,10 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const [error, setError] = useState<string | null>(null);
   const [options, setOptions] = useState<PrintOptions>(loadPrintOptions);
   const [sentOnce, setSentOnce] = useState(false);
+  const [bed, setBed] = useState<{ printerId: number; known: BedCalibration | null } | null>(null);
+  const [checkBed, setCheckBed] = useState(loadCheckBed);
+  /** The plate dialog: before a print, or only to learn the empty plate. */
+  const [bedDialog, setBedDialog] = useState<"print" | "learn" | null>(null);
 
   const toggleOption = (key: keyof PrintOptions, value: boolean) => {
     setOptions((prev) => {
@@ -212,6 +219,16 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     void loadDetail(printerId);
   }, [printerId, loadDetail]);
 
+  const loadBed = useCallback((id: number) => {
+    void bedApi.calibration(id).then(
+      (known) => setBed({ printerId: id, known }),
+      () => setBed({ printerId: id, known: null }),
+    );
+  }, []);
+  useEffect(() => {
+    if (printerId !== null) loadBed(printerId);
+  }, [printerId, loadBed]);
+
   // Detail of another printer, still on screen while the new one loads, is not shown.
   const detail = loaded && loaded.printer.id === printerId ? loaded : null;
   const shownJob = job && job.printerId === printerId ? job : null;
@@ -257,7 +274,12 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const busyNow = !!detail && (detail.printer.busy || running);
   const canSend = !!detail && detail.printer.online && !busyNow && mapping !== null && !props.stale && !sending;
 
-  const send = async () => {
+  const cameraKnowsBed = bed?.printerId === printerId && bed.known !== null;
+  const byCamera = cameraKnowsBed && checkBed;
+  const canLearnBed = !!detail && detail.features.camera !== false && detail.features.axisMove !== false;
+
+  const send = async (approvedBy: "person" | "camera") => {
+    setBedDialog(null);
     if (!canSend || printerId === null || mapping === null) return;
     setSending(true);
     setError(null);
@@ -277,6 +299,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         pauses: props.pauses,
         machine: props.machine,
         options: effectiveOptions,
+        bed: approvedBy,
       });
       setSentOnce(true);
       toast.success(t.printer.sentToast);
@@ -461,6 +484,38 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
+        {detail && !active && (
+          <section className="flex items-center justify-between gap-4 rounded-3xl bg-foreground/[0.04] p-4">
+            {cameraKnowsBed ? (
+              <>
+                <div className="min-w-0">
+                  <label htmlFor="print-check-bed" className="block text-sm font-medium">
+                    {t.printer.bed.send.label}
+                  </label>
+                  <p className="text-xs text-muted-foreground">{checkBed ? t.printer.bed.send.hint : t.printer.bed.send.unknown}</p>
+                </div>
+                <Switch
+                  id="print-check-bed"
+                  checked={checkBed}
+                  onCheckedChange={(on) => {
+                    setCheckBed(on);
+                    saveCheckBed(on);
+                  }}
+                />
+              </>
+            ) : (
+              <>
+                <p className="text-sm">{t.printer.bed.send.unknown}</p>
+                {canLearnBed && (
+                  <Button variant="outline" size="sm" disabled={!detail.printer.online || busyNow} onClick={() => setBedDialog("learn")}>
+                    {t.printer.bed.send.learn}
+                  </Button>
+                )}
+              </>
+            )}
+          </section>
+        )}
+
         {detail && busyNow && (
           <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
             {t.printer.busyBlock(detail.printer.name)}
@@ -508,14 +563,45 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
               {t.printer.openWorkbench}
             </Button>
           )}
-          <Button disabled={!canSend} onClick={() => void send()}>
+          <Button disabled={!canSend} onClick={() => (byCamera ? setBedDialog("print") : void send("person"))}>
             {sending ? <Loader2 className="animate-spin" /> : <Send />}
-            {sending ? t.printer.sending : t.printer.sendNow}
+            {sending ? t.printer.sending : byCamera ? t.printer.bed.send.check : t.printer.sendNow}
           </Button>
         </DialogFooter>
       )}
+
+      {detail && bedDialog && (
+        <Suspense fallback={null}>
+          <BedCheckDialog
+            printer={detail}
+            onApproved={bedDialog === "print" ? (by) => void send(by) : undefined}
+            onClose={() => {
+              setBedDialog(null);
+              loadBed(detail.printer.id);
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
+}
+
+const CHECK_BED_KEY = "brixell.cloud.checkBed";
+
+function loadCheckBed(): boolean {
+  try {
+    return localStorage.getItem(CHECK_BED_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function saveCheckBed(on: boolean) {
+  try {
+    localStorage.setItem(CHECK_BED_KEY, on ? "on" : "off");
+  } catch {
+    // Storage blocked: the choice lasts for this window only.
+  }
 }
 
 function StatusPill({ printer }: { printer: CloudPrinter }) {

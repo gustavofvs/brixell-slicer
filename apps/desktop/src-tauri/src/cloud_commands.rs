@@ -7,12 +7,13 @@
 //! commands). The token is kept in the system keychain (Keychain on macOS,
 //! Credential Manager on Windows), never in a file.
 
+use crate::bed_commands::{BedApproval, BedState};
 use crate::commands::AppState;
 use crate::workspace::AppError;
 use brixell_anycubic_cloud::{
     AceFeedAction, AiSettingsInput, CameraSession, CloudClient, CloudError, CloudJob, CloudPrinter,
-    CloudUser, FanChannel, JobControl, LOGIN_URL, MoveAxis, MoveDirection, PrintOptions,
-    PrinterDetail, SlotMapping,
+    CloudUser, FanChannel, JobControl, JobState, LOGIN_URL, MoveAxis, MoveDirection, PrintOptions,
+    PrinterDetail, Problem, SlotMapping,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -87,6 +88,12 @@ impl CloudState {
         CloudClient::new(token).map_err(map_err)
     }
 
+    /// Newest job of a printer that is on and free; an error otherwise.
+    pub(crate) async fn idle_printer(&self, printer_id: i64) -> Result<Option<i64>, AppError> {
+        let client = self.client()?;
+        self.check(ready(&client, printer_id).await)
+    }
+
     /// Forgets the token when the cloud says it no longer works.
     fn check<T>(&self, r: Result<T, CloudError>) -> Result<T, AppError> {
         if matches!(r, Err(CloudError::Expired)) {
@@ -94,6 +101,24 @@ impl CloudState {
         }
         r.map_err(map_err)
     }
+}
+
+async fn ready(client: &CloudClient, printer_id: i64) -> Result<Option<i64>, CloudError> {
+    let detail = client.printer_detail(printer_id).await?;
+    let job = client.current_job(printer_id).await?;
+    if !detail.printer.online {
+        return Err(CloudError::Invalid(Problem::Offline));
+    }
+    let working = job.as_ref().is_some_and(|j| {
+        matches!(
+            j.state,
+            JobState::Printing | JobState::Paused | JobState::Preparing
+        )
+    });
+    if detail.printer.busy || working {
+        return Err(CloudError::Invalid(Problem::Busy));
+    }
+    Ok(job.map(|j| j.project_id))
 }
 
 fn map_err(e: CloudError) -> AppError {
@@ -230,6 +255,8 @@ pub struct SendPrintArgs {
     /// Optional Anycubic pre-print checks.
     #[serde(default)]
     pub options: PrintOptions,
+    /// Who says the plate is empty. Without it nothing is printed.
+    pub bed: BedApproval,
 }
 
 /// File name safe for the printer screen: no folders, ends in `.gcode`.
@@ -249,8 +276,18 @@ fn printer_file_name(name: &str) -> String {
 pub async fn cloud_send_print(
     state: State<'_, CloudState>,
     app_state: State<'_, AppState>,
+    bed: State<'_, BedState>,
     args: SendPrintArgs,
 ) -> Result<String, AppError> {
+    let by_camera = args.bed != BedApproval::Person;
+    if by_camera {
+        // Before the upload, to not waste it.
+        bed.allow(
+            args.printer_id,
+            args.bed,
+            state.idle_printer(args.printer_id).await?,
+        )?;
+    }
     let (path, pause) =
         crate::commands::sliced_gcode(&app_state, args.gcode.as_deref(), args.machine.as_deref())?;
     let pauses = args.pauses.clone();
@@ -267,14 +304,28 @@ pub async fn cloud_send_print(
     .map_err(|e| AppError::new("readFailed", e))?;
     let client = state.client()?;
     let name = printer_file_name(&args.file_name);
+    let file_id = state.check(
+        client
+            .upload_print(args.printer_id, &name, bytes, args.filaments, &args.mapping)
+            .await,
+    )?;
+    if by_camera {
+        // The upload takes a while: the answer has to hold right now.
+        bed.allow(
+            args.printer_id,
+            args.bed,
+            state.idle_printer(args.printer_id).await?,
+        )?;
+    }
+    bed.spend(args.printer_id);
     state.check(
         client
-            .send_print(
+            .start_print(
                 args.printer_id,
+                file_id,
                 &name,
-                bytes,
-                args.filaments,
                 &args.mapping,
+                true,
                 args.options,
             )
             .await,
