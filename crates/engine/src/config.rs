@@ -92,6 +92,21 @@ pub struct Fuzzy {
     /// Mean distance between jittered points, mm.
     pub point_distance: f64,
     pub first_layer: bool,
+    pub noise: FuzzyNoise,
+    /// Feature size of the noise, mm.
+    pub scale: f64,
+    pub octaves: usize,
+    pub persistence: f64,
+}
+
+/// `fuzzy_skin_noise_type`: random jitter or a coherent texture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FuzzyNoise {
+    Classic,
+    Perlin,
+    Billow,
+    Ridged,
+    Voronoi,
 }
 
 /// Where thin gaps get a filling line.
@@ -952,7 +967,6 @@ pub const ROLE_FILAMENT_KEYS: [&str; 3] = [
 /// slices it with Orca instead of quietly printing something else.
 const NOT_YET: &[(&str, &str)] = &[
     ("spiral_mode_smooth", "0"),
-    ("fuzzy_skin_noise_type", "classic"),
     ("interlocking_beam", "0"),
     ("timelapse_type", "0"),
     ("slowdown_for_curled_perimeters", "0"),
@@ -1270,6 +1284,16 @@ impl Config {
                     thickness: l.num("fuzzy_skin_thickness", 0.3).max(0.0),
                     point_distance: l.num("fuzzy_skin_point_distance", 0.8).max(0.05),
                     first_layer: l.flag("fuzzy_skin_first_layer", false),
+                    noise: match l.str("fuzzy_skin_noise_type").unwrap_or("classic") {
+                        "perlin" => FuzzyNoise::Perlin,
+                        "billow" => FuzzyNoise::Billow,
+                        "ridgedmulti" => FuzzyNoise::Ridged,
+                        "voronoi" => FuzzyNoise::Voronoi,
+                        _ => FuzzyNoise::Classic,
+                    },
+                    scale: l.num("fuzzy_skin_scale", 1.0).clamp(0.05, 100.0),
+                    octaves: l.count("fuzzy_skin_octaves", 4).clamp(1, 10),
+                    persistence: l.num("fuzzy_skin_persistence", 0.5).clamp(0.0, 1.0),
                 })
             },
             resolution: l.num("resolution", 0.012).max(0.001),

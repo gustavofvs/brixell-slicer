@@ -149,6 +149,7 @@ fn every_value_on_screen_slices() {
                 ("skirt_loops", "2"),
                 ("ironing_type", "top"),
                 ("fuzzy_skin", "external"),
+                ("fuzzy_skin_noise_type", "perlin"),
                 ("min_bead_width", "85%"),
                 ("wipe", "1"),
                 ("small_perimeter_threshold", "5"),

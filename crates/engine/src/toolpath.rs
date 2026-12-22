@@ -244,7 +244,7 @@ fn object_centers(regions: &[LayerRegions], objects: usize) -> Vec<Point> {
 /// `point_distance` along it, each pushed sideways at random within
 /// ±thickness/2. The same seed gives the same skin, so slicing again
 /// changes nothing. The loop stays closed at its seam.
-fn fuzz(points: &[Point], f: Fuzzy, seed: u64) -> Vec<Point> {
+fn fuzz(points: &[Point], f: Fuzzy, seed: u64, z: f64) -> Vec<Point> {
     let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let mut rand = move || {
         // xorshift64*: plenty for a surface texture.
@@ -268,7 +268,17 @@ fn fuzz(points: &[Point], f: Fuzzy, seed: u64) -> Vec<Point> {
         let (nx, ny) = (-dy / len, dx / len);
         while next < walked + len {
             let t = (next - walked) / len;
-            let off = half * (2.0 * rand() - 1.0);
+            let off = if f.noise == crate::config::FuzzyNoise::Classic {
+                half * (2.0 * rand() - 1.0)
+            } else {
+                // A texture fixed in space: the same bump on every layer.
+                let at = [
+                    (f64::from(a.x) + dx * t) / geom::SCALE,
+                    (f64::from(a.y) + dy * t) / geom::SCALE,
+                    z,
+                ];
+                half * crate::noise::sample(f.noise, at, f.scale, f.octaves, f.persistence)
+            };
             out.push(Point::new(
                 (f64::from(a.x) + dx * t + nx * off).round() as i32,
                 (f64::from(a.y) + dy * t + ny * off).round() as i32,
@@ -520,7 +530,7 @@ fn island_paths(
                 };
                 if rough {
                     let seed = (index as u64) << 20 ^ (k as u64) << 10 ^ points.len() as u64;
-                    points = fuzz(&points, f, seed);
+                    points = fuzz(&points, f, seed, layer.print_z);
                 }
             }
             let scarf_data = if index > 0 && !cfg.spiral {

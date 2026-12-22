@@ -1310,6 +1310,37 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Deixe desligado para a base grudar melhor.",
     effect: "Ligado deixa a base texturizada.",
   },
+  fuzzy_skin_noise_type: {
+    label: "Tipo de textura",
+    what: "Clássica treme cada ponto ao acaso; as outras usam um ruído contínuo que se repete igual de camada em camada.",
+    when: "Troque para ter um desenho, como pedra, couro ou células.",
+    effect: "Muda o desenho da superfície, sem mudar o tempo.",
+    options: {
+      classic: "Clássica (aleatória)",
+      perlin: "Perlin (ondulada)",
+      billow: "Nuvem (bolhas suaves)",
+      ridgedmulti: "Cristas (vincos marcados)",
+      voronoi: "Células (Voronoi)",
+    },
+  },
+  fuzzy_skin_scale: {
+    label: "Tamanho do desenho",
+    what: "O tamanho de cada mancha do ruído, em mm. Vale para os tipos que não são clássicos.",
+    when: "Aumente para manchas grandes; baixe para um grão fino.",
+    effect: "Maior dá desenho largo; menor parece lixa.",
+  },
+  fuzzy_skin_octaves: {
+    label: "Camadas de detalhe",
+    what: "Quantas camadas de ruído, cada uma mais fina, se somam ao desenho.",
+    when: "Suba para um desenho mais rico; baixe para formas lisas.",
+    effect: "Mais detalhe custa um pouco mais de cálculo.",
+  },
+  fuzzy_skin_persistence: {
+    label: "Força do detalhe",
+    what: "Quanto cada camada de detalhe pesa em relação à anterior.",
+    when: "Suba para um desenho áspero; baixe para suave.",
+    effect: "Perto de 1 fica granulado; perto de 0 fica liso.",
+  },
   seam_slope_type: {
     label: "Costura em rampa",
     what: "Começa e termina a parede subindo aos poucos, em vez de num ponto só, para esconder a costura.",

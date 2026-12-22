@@ -1260,6 +1260,25 @@ pub static SETTINGS: &[SettingDef] = &[
     )
     .sec("fuzzySkin"),
     toggle("fuzzy_skin_first_layer", Special, Advanced).sec("fuzzySkin"),
+    choice(
+        "fuzzy_skin_noise_type",
+        Special,
+        Advanced,
+        &["classic", "perlin", "billow", "ridgedmulti", "voronoi"],
+    )
+    .sec("fuzzySkin"),
+    num("fuzzy_skin_scale", Special, Advanced, 0.1, 50.0, 0.1, "mm").sec("fuzzySkin"),
+    int("fuzzy_skin_octaves", Special, Advanced, 1, 10).sec("fuzzySkin"),
+    num(
+        "fuzzy_skin_persistence",
+        Special,
+        Advanced,
+        0.0,
+        1.0,
+        0.05,
+        "",
+    )
+    .sec("fuzzySkin"),
     toggle("exclude_object", Special, Advanced).sec("gcodeOutput"),
     // Seam ramp (scarf joint).
     choice(

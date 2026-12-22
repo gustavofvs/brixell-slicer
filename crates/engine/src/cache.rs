@@ -792,6 +792,10 @@ fn hash_fuzzy(h: &mut FastHash, f: Option<Fuzzy>) {
         hash_f64(h, f.thickness);
         hash_f64(h, f.point_distance);
         h.add_word(u64::from(f.first_layer));
+        f.noise.hash(h);
+        hash_f64(h, f.scale);
+        h.add_word(f.octaves as u64);
+        hash_f64(h, f.persistence);
     } else {
         h.add_word(0);
     }

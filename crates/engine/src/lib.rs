@@ -23,6 +23,7 @@ mod gcode;
 mod geom;
 mod guides;
 mod infill;
+mod noise;
 mod objects;
 mod overhang;
 mod paint;
