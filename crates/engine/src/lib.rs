@@ -14,6 +14,7 @@
 mod adjust;
 mod anchor;
 mod arachne;
+mod arcs;
 mod cache;
 mod colors;
 mod config;
@@ -1348,6 +1349,51 @@ mod tests {
         let (first_full, last_full) = ends(&j);
         assert!(first < first_full * 0.5, "{first} vs {first_full}");
         assert!(last < last_full * 0.5, "{last} vs {last_full}");
+    }
+
+    #[test]
+    fn arc_fitting_writes_curves_as_arcs_with_the_same_plastic() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut mesh = brixell_mesh::Primitive::Cylinder.mesh(30.0);
+        for v in &mut mesh.vertices {
+            v.x += 120.0;
+            v.y += 120.0;
+        }
+        mesh.vertices.iter_mut().for_each(|v| v.z = v.z.min(3.0));
+        let mut j = job(
+            vec![PlacedObject {
+                name: "cilindro".into(),
+                mesh,
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        let plastic = |text: &str| -> f64 {
+            text.lines()
+                .filter(|l| l.starts_with("G1 X") || l.starts_with("G2 ") || l.starts_with("G3 "))
+                .filter_map(|l| {
+                    l.split_whitespace()
+                        .find_map(|w| w.strip_prefix('E'))
+                        .and_then(|v| v.parse::<f64>().ok())
+                })
+                .sum()
+        };
+        let lines = run(&j).0;
+        j.process
+            .insert("enable_arc_fitting".into(), Value::String("1".into()));
+        let arcs = run(&j).0;
+        let count = arcs
+            .lines()
+            .filter(|l| l.starts_with("G2 ") || l.starts_with("G3 "))
+            .count();
+        assert!(count > 10, "{count}");
+        assert!(arcs.lines().count() < lines.lines().count());
+        let (a, b) = (plastic(&lines), plastic(&arcs));
+        assert!((a - b).abs() < a * 0.001, "{a} vs {b}");
+        // The preview reads them back as round paths.
+        let back = brixell_core::gcode::toolpaths(&arcs);
+        assert!(back.iter().any(|l| !l.segments.is_empty()));
     }
 
     #[test]

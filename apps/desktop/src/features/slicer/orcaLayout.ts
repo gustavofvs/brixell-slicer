@@ -58,6 +58,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
         id: "precision",
         settings: [
           "resolution",
+          "enable_arc_fitting",
           "xy_hole_compensation",
           "xy_contour_compensation",
           "elefant_foot_compensation",

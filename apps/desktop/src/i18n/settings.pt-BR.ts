@@ -349,6 +349,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Suba se a impressora engasga em curvas muito detalhadas.",
     effect: "Valor menor guarda mais detalhe e gera um G-code maior.",
   },
+  enable_arc_fitting: {
+    label: "Arcos (G2/G3)",
+    what: "Troca sequências de retinhas que formam uma curva por um único comando de arco.",
+    when: "Ligue se a impressora engasga em curvas ou o arquivo fica grande. A Kobra 4 aceita arcos.",
+    effect: "Curvas mais lisas e G-code menor; o desenho não muda além da precisão do contorno.",
+  },
   xy_hole_compensation: {
     label: "Compensar furos",
     what: "Aumenta (positivo) ou diminui (negativo) os furos da peça.",

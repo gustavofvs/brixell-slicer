@@ -248,6 +248,7 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("seam"),
     pct("seam_gap", Quality, Advanced, 0.0, 50.0, 1.0).sec("seam"),
     num("resolution", Quality, Advanced, 0.001, 0.1, 0.001, "mm").sec("precision"),
+    toggle("enable_arc_fitting", Quality, Advanced).sec("precision"),
     toggle("precise_outer_wall", Quality, Advanced).sec("precision"),
     num(
         "xy_hole_compensation",

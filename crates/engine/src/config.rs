@@ -628,6 +628,8 @@ pub struct Config {
     /// Vase mode: the single wall spirals up above the bottom layers.
     pub spiral: bool,
     pub resolution: f64,
+    /// `enable_arc_fitting`: curves written as G2/G3.
+    pub arc_fitting: bool,
     pub outer_wall_first: bool,
     pub seam: Seam,
     /// Progressive scarf seam ramp, when enabled (`seam_slope_type != "none"`).
@@ -1297,6 +1299,7 @@ impl Config {
                 })
             },
             resolution: l.num("resolution", 0.012).max(0.001),
+            arc_fitting: l.flag("enable_arc_fitting", false),
             seam: match l.str("seam_position").unwrap_or("aligned") {
                 "back" => Seam::Back,
                 "random" => Seam::Random,
