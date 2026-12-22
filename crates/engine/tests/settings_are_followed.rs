@@ -120,6 +120,7 @@ const SEEN_ELSEWHERE: &[&str] = &[
     "wall_transition_filter_deviation",
     "gcode_label_objects",
     "gcode_comments",
+    "min_width_top_surface",
 ];
 
 #[test]
@@ -133,6 +134,8 @@ fn every_value_on_screen_slices() {
                 ("min_bead_width", "85%"),
                 ("wipe", "1"),
                 ("small_perimeter_threshold", "5"),
+                ("hole_to_polyhole", "1"),
+                ("make_overhang_printable", "1"),
             ],
             false,
         ),
@@ -142,6 +145,8 @@ fn every_value_on_screen_slices() {
                 ("support_type", "normal(auto)"),
                 ("support_interface_bottom_layers", "2"),
                 ("raft_layers", "2"),
+                ("only_one_wall_top", "1"),
+                ("overhang_reverse", "1"),
             ],
             false,
         ),

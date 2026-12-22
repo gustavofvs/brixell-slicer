@@ -504,6 +504,13 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 let r = cfg.filament_diameter / 2.0;
                 iron.flow * iron.spacing * h * cfg.flow_ratio / (std::f64::consts::PI * r * r)
             }
+            // A round strand as wide as the nozzle, whatever the layer.
+            _ if (path.role == Role::Bridge && cfg.thick_bridges)
+                || (path.role == Role::InternalBridge && cfg.thick_internal_bridges) =>
+            {
+                let r = cfg.filament_diameter / 2.0;
+                (path.width / 2.0).powi(2) * cfg.flow_ratio / (r * r) * flow
+            }
             _ => cfg.e_per_mm(path.width, h) * flow,
         };
         let speed = cfg.limit_flow(speed_at(cfg, path, lp.index), path.width, h);

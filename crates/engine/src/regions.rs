@@ -89,6 +89,8 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
     // one line as wide as they are; the normal walls go around the rest.
     let thin = match cfg.thin_walls {
         Some(t) => thin_parts(shape, w.outer.max(2.0 * t.min_bead), t.min_feature),
+        // Classic walls: what cannot hold two lines prints as one.
+        None if cfg.detect_thin_wall => thin_parts(shape, 2.0 * w.outer, w.outer * 0.25),
         None => Vec::new(),
     };
     let rest = if thin.is_empty() {
@@ -224,13 +226,28 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
             let shapes = compensate(cfg, shapes, i);
             let loops = if i == 0 && cfg.one_wall_first_layer {
                 cfg.wall_loops.min(1)
+            } else if cfg.alternate_extra_wall && i % 2 == 1 {
+                cfg.wall_loops + 1
             } else {
                 cfg.wall_loops
             };
+            let above = slices.get(i + 1);
+            let min_top = to_units(cfg.min_top_width / 2.0);
             LayerRegions {
                 islands: shapes
                     .iter()
-                    .map(|s| walls(cfg, s, layer, w, loops))
+                    .map(|s| {
+                        // Nothing above this part: one wall leaves the top
+                        // skin room, when the top is wide enough to count.
+                        let uncovered = cfg.one_wall_top
+                            && i > 0
+                            && above.is_none_or(|a| {
+                                geom::intersect(std::slice::from_ref(s), a).is_empty()
+                            })
+                            && !geom::open(std::slice::from_ref(s), min_top).is_empty();
+                        let loops = if uncovered { loops.min(1) } else { loops };
+                        walls(cfg, s, layer, w, loops)
+                    })
                     .filter(|isl| !isl.walls.is_empty() || !isl.thin.is_empty())
                     .collect(),
             }

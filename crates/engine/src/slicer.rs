@@ -98,7 +98,42 @@ pub fn plan_variable_layers(cfg: &Config, top: f64, profile: &[(f64, f64)]) -> V
             slice_z,
         });
     }
+    if cfg.precise_z {
+        land_on_top(cfg, &mut layers, (top, lift), raft_layers + 1);
+    }
     layers
+}
+
+/// Stretches or squeezes the last few layers (never the first ones) so the
+/// last one ends right at the part's top, within the printer's layer limits.
+fn land_on_top(cfg: &Config, layers: &mut [Layer], (top, lift): (f64, f64), keep: usize) {
+    let target = top + lift;
+    let Some(last) = layers.last() else {
+        return;
+    };
+    let diff = target - last.print_z;
+    if diff.abs() < 1e-4 {
+        return;
+    }
+    let n = layers.len();
+    for k in 1..=4.min(n.saturating_sub(keep)) {
+        let from = n - k;
+        let share = diff / k as f64;
+        if layers[from..]
+            .iter()
+            .all(|l| (cfg.min_layer_height..=cfg.max_layer_height).contains(&(l.height + share)))
+        {
+            let mut z = layers[from - 1].print_z;
+            for l in &mut layers[from..] {
+                l.height += share;
+                z += l.height;
+                l.print_z = z;
+                // Cut in the part's own height, above any raft.
+                l.slice_z = (z - lift - l.height / 2.0).min(top - LAST_LAYER_MIN / 2.0);
+            }
+            return;
+        }
+    }
 }
 
 /// One cut of a triangle: from the edge where the surface goes down through

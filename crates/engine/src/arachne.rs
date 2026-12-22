@@ -22,6 +22,8 @@ pub struct BeadSpec {
     /// Width changes smaller than this are ironed out, mm
     /// (`wall_transition_filter_deviation`).
     pub filter: f64,
+    /// Beads shorter than this are dropped, mm (`min_length_factor` widths).
+    pub min_length: f64,
     pub default_width: f64,
     /// Added to the measured width ([`Config::rounding`]) where a bead fills
     /// a gap between lines; 0 where it is a wall by itself.
@@ -37,7 +39,7 @@ pub fn build_beads(shapes: &[Shape], spec: BeadSpec, start: Option<Point>) -> Ve
     let mut beads: Vec<gapfill::Bead> = shapes
         .iter()
         .flat_map(|part| gapfill::centerlines(part, spec.min_feature, spec.max_bead))
-        .filter(|(points, _)| points.len() >= 2)
+        .filter(|(points, _)| points.len() >= 2 && length_mm(points) >= spec.min_length)
         .collect();
     if beads.is_empty() {
         return Vec::new();
@@ -89,6 +91,13 @@ pub fn build_beads(shapes: &[Shape], spec: BeadSpec, start: Option<Point>) -> Ve
         });
     }
     out
+}
+
+fn length_mm(points: &[Point]) -> f64 {
+    points
+        .windows(2)
+        .map(|w| (geom::dist2(w[0], w[1]) as f64).sqrt() / geom::SCALE)
+        .sum()
 }
 
 /// Keeps a bead at one width until the measured one strays more than
@@ -151,6 +160,7 @@ mod tests {
             max_bead: 0.85,
             transition_len: 0.4,
             filter: 0.0,
+            min_length: 0.0,
             default_width: 0.42,
             rounding: 0.0,
         };

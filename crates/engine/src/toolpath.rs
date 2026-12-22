@@ -454,6 +454,10 @@ fn island_paths(
                 .map(|&p| nearest_vertex(contour, p))
                 .min_by_key(|&(_, d)| d)
             {
+                Some((i, _)) if k > 0 && cfg.staggered_seams => {
+                    // Each wall going in starts a little further back.
+                    step_back(contour, i, k as f64 * 2.0 * cfg.nozzle)
+                }
                 Some((i, _)) if k > 0 => i,
                 _ => pick_seam(cfg, contour, seam_target, index, island),
             };
@@ -467,6 +471,17 @@ fn island_paths(
             // seam stays where it was since the loop is closed.
             if let Some(ccw) = cfg.wall_ccw
                 && (geom::signed_area2(&points) > 0) != ccw
+            {
+                points.reverse();
+            }
+            // Over an overhang, odd layers go the other way round, so the
+            // curl of one layer is pressed flat by the next.
+            if let (Some((threshold, holes_only)), Some(b)) = (cfg.overhang_reverse, below)
+                && index % 2 == 1
+                && (hole || !holes_only)
+                && overhang::split(&points, &b.support, to_units(1.0))
+                    .iter()
+                    .any(|(hang, _)| *hang >= threshold)
             {
                 points.reverse();
             }
@@ -569,6 +584,7 @@ fn island_paths(
                 max_bead: w.outer * 2.0,
                 transition_len: t.transition_length,
                 filter: t.transition_filter,
+                min_length: cfg.min_length_factor * w.outer,
                 default_width: w.outer,
                 rounding: 0.0,
             },
@@ -584,8 +600,28 @@ fn island_paths(
                 max_bead: w.inner * 2.0,
                 transition_len: t.transition_length,
                 filter: t.transition_filter,
+                min_length: cfg.min_length_factor * w.inner,
                 default_width: w.inner,
                 rounding: Config::rounding(layer.height),
+            },
+            at,
+        ));
+    } else if cfg.detect_thin_wall && !island.thin.is_empty() {
+        // Classic walls: parts too thin for two lines get one line as wide
+        // as they are.
+        let at = out.last().and_then(|p| p.points.last().copied());
+        out.extend(arachne::build_beads(
+            &island.thin,
+            arachne::BeadSpec {
+                role: Role::OuterWall,
+                min_feature: w.outer * 0.25,
+                min_bead: w.outer * 0.5,
+                max_bead: w.outer * 2.0,
+                transition_len: cfg.nozzle,
+                filter: 0.0,
+                min_length: cfg.min_length_factor * w.outer,
+                default_width: w.outer,
+                rounding: 0.0,
             },
             at,
         ));
@@ -596,7 +632,10 @@ fn island_paths(
         .gaps
         .iter()
         .flat_map(|gap| gapfill::centerlines(gap, cfg.layer_height * 0.6, w.inner * 2.0))
-        .filter(|(points, _)| points.len() >= 2)
+        .filter(|(points, _)| {
+            points.len() >= 2
+                && (cfg.filter_gap_fill <= 0.0 || polyline_mm(points) >= cfg.filter_gap_fill)
+        })
         .collect();
     let mut at = out.last().and_then(|p| p.points.last().copied());
     while !beads.is_empty() {
@@ -744,9 +783,20 @@ fn island_paths(
     };
     let bottom_role = Role::BottomSurface;
     let sb = Config::spacing(w.solid, h);
+    // Narrow strips of solid infill go round as loops: quicker than short
+    // zig-zags (`detect_narrow_internal_solid_infill`).
+    let (narrow, wide): (Shapes, Shapes) =
+        if cfg.narrow_solid_loops {
+            island.solid.iter().cloned().partition(|sh| {
+                geom::offset(std::slice::from_ref(sh), -to_units(1.5 * sb)).is_empty()
+            })
+        } else {
+            (Vec::new(), island.solid.clone())
+        };
     for (shapes, role, pattern) in [
         (&island.bottom, bottom_role, cfg.bottom_pattern),
-        (&island.solid, Role::SolidInfill, cfg.solid_pattern),
+        (&wide, Role::SolidInfill, cfg.solid_pattern),
+        (&narrow, Role::SolidInfill, Pattern::Concentric),
     ] {
         let (loops, sets) = skin_fill(shapes, pattern, w.solid);
         let src = loops.unwrap_or(Source::Sets(&sets));
@@ -834,11 +884,17 @@ fn island_paths(
             }
             None => solid_angle,
         };
+        // Thick bridges: round strands one nozzle wide, side by side.
+        let (s, width) = if cfg.thick_bridges {
+            (cfg.nozzle, cfg.nozzle)
+        } else {
+            (s, w.solid)
+        };
         let pitch = s / cfg.bridge_density;
         fill(
             &island.bridge,
             Role::Bridge,
-            w.solid,
+            width,
             Source::Sets(&[(angle, pitch, 0.0)]),
             pitch * 1.9,
         );
@@ -850,11 +906,16 @@ fn island_paths(
         } else {
             solid_angle
         };
+        let (s, width) = if cfg.thick_internal_bridges {
+            (cfg.nozzle, cfg.nozzle)
+        } else {
+            (s, w.solid)
+        };
         let pitch = s / cfg.internal_bridge_density;
         fill(
             &island.internal_bridge,
             Role::InternalBridge,
-            w.solid,
+            width,
             Source::Sets(&[(angle, pitch, 0.0)]),
             pitch * 1.9,
         );
@@ -918,6 +979,29 @@ fn keep_travel_inside(island: &Island, paths: &mut [Path]) {
         };
         p.travel_inside = point_inside_travel(outline, a, b);
     }
+}
+
+/// The vertex `back` mm before vertex `i`, going backwards round `c`.
+fn step_back(c: &Contour, i: usize, back: f64) -> usize {
+    let n = c.len();
+    let mut left = back * geom::SCALE;
+    let mut j = i;
+    for _ in 0..n {
+        let prev = (j + n - 1) % n;
+        left -= (geom::dist2(c[j], c[prev]) as f64).sqrt();
+        j = prev;
+        if left <= 0.0 {
+            break;
+        }
+    }
+    j
+}
+
+fn polyline_mm(points: &[Point]) -> f64 {
+    points
+        .windows(2)
+        .map(|w| (geom::dist2(w[0], w[1]) as f64).sqrt() / geom::SCALE)
+        .sum()
 }
 
 /// Steps shorter than this are merged into the next one: the printer

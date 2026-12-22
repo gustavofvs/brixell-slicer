@@ -304,6 +304,27 @@ pub struct SmallPerimeter {
     pub speed: f64,
 }
 
+/// Round holes printed as polygons with few sides (Nophead's polyholes),
+/// which come out closer to their size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Polyholes {
+    /// How far points may stray from the circle and still count, mm, or a
+    /// share of the radius when `relative`.
+    pub threshold: f64,
+    pub relative: bool,
+    /// Turn the polygon a little on every layer.
+    pub twisted: bool,
+}
+
+/// Fills what hangs too far with a cone of plastic below it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PrintableOverhang {
+    /// Steepest overhang left alone, degrees from vertical.
+    pub angle: f64,
+    /// Holes in the base up to this area stay open, mm² (0 fills them all).
+    pub hole_area: f64,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     // Layers
@@ -358,6 +379,37 @@ pub struct Config {
     pub wall_ccw: Option<bool>,
     /// The first layer gets a single wall.
     pub one_wall_first_layer: bool,
+    /// One wall more on every other layer, interlocking the walls.
+    pub alternate_extra_wall: bool,
+    /// Parts of a layer that nothing covers get one wall, so the top skin
+    /// has room; only top areas at least `min_top_width` wide count.
+    pub one_wall_top: bool,
+    pub min_top_width: f64,
+    /// Parts too thin for two lines print as one line (classic walls).
+    pub detect_thin_wall: bool,
+    /// On odd layers, walls over an overhang go the other way round, when
+    /// more of their width hangs than this (%); `.1` only holes.
+    pub overhang_reverse: Option<(u8, bool)>,
+    /// Inner wall seams step back a little more for each wall going in.
+    pub staggered_seams: bool,
+    /// Bridges as round strands one nozzle wide.
+    pub thick_bridges: bool,
+    pub thick_internal_bridges: bool,
+    pub nozzle: f64,
+    /// Gap fill lines shorter than this are left out, mm.
+    pub filter_gap_fill: f64,
+    /// Narrow internal solid areas print as loops (`detect_narrow_internal_solid_infill`).
+    pub narrow_solid_loops: bool,
+    /// Variable-width beads shorter than this many widths are dropped.
+    pub min_length_factor: f64,
+    /// Holes are filled (`slicing_mode = close_holes`).
+    pub close_holes: bool,
+    /// Cracks narrower than twice this close when slicing, mm.
+    pub closing_radius: f64,
+    pub polyholes: Option<Polyholes>,
+    pub printable_overhang: Option<PrintableOverhang>,
+    /// The last layers stretch or shrink so the top lands at the model's height.
+    pub precise_z: bool,
     /// Rough outer surface, when on.
     pub fuzzy: Option<Fuzzy>,
     /// Vase mode: the single wall spirals up above the bottom layers.
@@ -639,19 +691,9 @@ const NOT_YET: &[(&str, &str)] = &[
     ("spiral_starting_flow_ratio", "0"),
     ("spiral_finishing_flow_ratio", "0"),
     ("fuzzy_skin_noise_type", "classic"),
-    ("hole_to_polyhole", "0"),
-    ("make_overhang_printable", "0"),
     ("interlocking_beam", "0"),
     ("timelapse_type", "0"),
     ("draft_shield", "disabled"),
-    ("alternate_extra_wall", "0"),
-    ("only_one_wall_top", "0"),
-    ("slicing_mode", "regular"),
-    ("staggered_inner_seams", "0"),
-    ("thick_bridges", "0"),
-    ("thick_internal_bridges", "0"),
-    ("detect_thin_wall", "0"),
-    ("overhang_reverse", "0"),
     ("slowdown_for_curled_perimeters", "0"),
     ("max_volumetric_extrusion_rate_slope", "0"),
     ("small_area_infill_flow_compensation", "0"),
@@ -681,6 +723,9 @@ pub fn not_followed(job: &SliceJob) -> Option<String> {
         if !same {
             return Some(format!("{key} = {value}"));
         }
+    }
+    if l.str("slicing_mode") == Some("even_odd") {
+        return Some("slicing_mode = even_odd".into());
     }
     let scripts = job.process.get("post_process").and_then(Value::as_array);
     if scripts.is_some_and(|s| {
@@ -834,6 +879,41 @@ impl Config {
                 _ => None,
             },
             one_wall_first_layer: l.flag("only_one_wall_first_layer", false),
+            alternate_extra_wall: l.flag("alternate_extra_wall", false),
+            one_wall_top: l.flag("only_one_wall_top", false),
+            min_top_width: l
+                .num_or_percent("min_width_top_surface", nozzle, nozzle * 3.0)
+                .max(0.0),
+            detect_thin_wall: l.flag("detect_thin_wall", false),
+            overhang_reverse: l.flag("overhang_reverse", false).then(|| {
+                (
+                    l.num("overhang_reverse_threshold", 50.0).clamp(0.0, 100.0) as u8,
+                    l.flag("overhang_reverse_internal_only", false),
+                )
+            }),
+            staggered_seams: l.flag("staggered_inner_seams", false),
+            thick_bridges: l.flag("thick_bridges", false),
+            thick_internal_bridges: l.flag("thick_internal_bridges", false),
+            nozzle,
+            filter_gap_fill: l.num("filter_out_gap_fill", 0.0).max(0.0),
+            narrow_solid_loops: l.flag("detect_narrow_internal_solid_infill", true),
+            min_length_factor: l.num("min_length_factor", 0.5).max(0.0),
+            close_holes: l.str("slicing_mode") == Some("close_holes"),
+            closing_radius: l.num("slice_closing_radius", 0.049).clamp(0.0, 2.0),
+            polyholes: l.flag("hole_to_polyhole", false).then(|| Polyholes {
+                threshold: l.num("hole_to_polyhole_threshold", 0.01).max(0.0),
+                relative: l.is_percent("hole_to_polyhole_threshold"),
+                twisted: l.flag("hole_to_polyhole_twisted", true),
+            }),
+            printable_overhang: l.flag("make_overhang_printable", false).then(|| {
+                PrintableOverhang {
+                    angle: l
+                        .num("make_overhang_printable_angle", 55.0)
+                        .clamp(0.0, 89.0),
+                    hole_area: l.num("make_overhang_printable_hole_size", 0.0).max(0.0),
+                }
+            }),
+            precise_z: l.flag("precise_z_height", false),
             fuzzy: {
                 let walls = match l.str("fuzzy_skin") {
                     Some("external") => Some(FuzzyWhere::Outside),

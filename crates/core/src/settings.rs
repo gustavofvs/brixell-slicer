@@ -1067,6 +1067,96 @@ pub static SETTINGS: &[SettingDef] = &[
     toggle("gcode_label_objects", Special, Advanced).sec("gcodeOutput"),
     toggle("gcode_comments", Special, Advanced).sec("gcodeOutput"),
     toggle("gcode_add_line_number", Special, Advanced).sec("gcodeOutput"),
+    // Walls, holes and overhangs.
+    toggle("alternate_extra_wall", Strength, Advanced).sec("walls"),
+    toggle("detect_thin_wall", Strength, Advanced).sec("walls"),
+    toggle("only_one_wall_top", Quality, Advanced).sec("walls"),
+    pct(
+        "min_width_top_surface",
+        Quality,
+        Advanced,
+        0.0,
+        1000.0,
+        10.0,
+    )
+    .sec("walls"),
+    toggle("staggered_inner_seams", Quality, Advanced).sec("seam"),
+    toggle("overhang_reverse", Quality, Advanced).sec("overhangs"),
+    toggle("overhang_reverse_internal_only", Quality, Advanced).sec("overhangs"),
+    pct(
+        "overhang_reverse_threshold",
+        Quality,
+        Advanced,
+        0.0,
+        100.0,
+        5.0,
+    )
+    .sec("overhangs"),
+    toggle("make_overhang_printable", Quality, Advanced).sec("overhangs"),
+    num(
+        "make_overhang_printable_angle",
+        Quality,
+        Advanced,
+        0.0,
+        89.0,
+        1.0,
+        "°",
+    )
+    .sec("overhangs"),
+    num(
+        "make_overhang_printable_hole_size",
+        Quality,
+        Advanced,
+        0.0,
+        1000.0,
+        1.0,
+        "mm²",
+    )
+    .sec("overhangs"),
+    toggle("thick_bridges", Quality, Advanced).sec("bridges"),
+    toggle("thick_internal_bridges", Quality, Advanced).sec("bridges"),
+    toggle("hole_to_polyhole", Quality, Advanced).sec("precision"),
+    num(
+        "hole_to_polyhole_threshold",
+        Quality,
+        Advanced,
+        0.001,
+        1.0,
+        0.001,
+        "mm",
+    )
+    .sec("precision"),
+    toggle("hole_to_polyhole_twisted", Quality, Advanced).sec("precision"),
+    num(
+        "slice_closing_radius",
+        Quality,
+        Advanced,
+        0.0,
+        2.0,
+        0.001,
+        "mm",
+    )
+    .sec("precision"),
+    toggle("precise_z_height", Quality, Advanced).sec("precision"),
+    num("min_length_factor", Quality, Advanced, 0.0, 10.0, 0.1, "").sec("wallGenerator"),
+    num(
+        "filter_out_gap_fill",
+        Strength,
+        Advanced,
+        0.0,
+        10.0,
+        0.1,
+        "mm",
+    )
+    .sec("infill"),
+    toggle("detect_narrow_internal_solid_infill", Strength, Advanced).sec("solidInfill"),
+    choice(
+        "slicing_mode",
+        Special,
+        Advanced,
+        &["regular", "close_holes"],
+    )
+    .sec("specialModes"),
 ];
 
 pub fn find(id: &str) -> Option<&'static SettingDef> {

@@ -484,8 +484,20 @@ pub fn masks_hash(masks: &Masks) -> u64 {
     h.finish()
 }
 
+/// The settings that change the cut layers themselves (see `adjust`).
+fn hash_adjust(h: &mut FastHash, cfg: &Config) {
+    h.add_word(u64::from(cfg.close_holes));
+    hash_f64(h, cfg.closing_radius);
+    format!("{:?}{:?}", cfg.polyholes, cfg.printable_overhang).hash(h);
+}
+
 pub fn regions_cfg_hash(cfg: &Config) -> u64 {
     let mut h = FastHash::default();
+    hash_adjust(&mut h, cfg);
+    h.add_word(u64::from(cfg.alternate_extra_wall));
+    h.add_word(u64::from(cfg.one_wall_top));
+    hash_f64(&mut h, cfg.min_top_width);
+    h.add_word(u64::from(cfg.detect_thin_wall));
     hash_f64(&mut h, cfg.layer_height);
     hash_f64(&mut h, cfg.first_layer_height);
     hash_f64(&mut h, cfg.first_layer_width);
@@ -621,6 +633,7 @@ pub fn supports_key(
     origins.hash(&mut h);
     h.add_word(layers_sig);
     h.add_word(masks_hash(masks));
+    hash_adjust(&mut h, cfg);
     hash_f64(&mut h, cfg.layer_height);
     hash_f64(&mut h, cfg.first_layer_height);
     hash_f64(&mut h, cfg.first_layer_width);
@@ -699,6 +712,15 @@ fn hash_ironing(h: &mut FastHash, iron: Option<&Ironing>) {
 }
 
 fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
+    format!("{:?}", cfg.overhang_reverse).hash(h);
+    h.add_word(u64::from(cfg.staggered_seams));
+    h.add_word(u64::from(cfg.thick_bridges));
+    h.add_word(u64::from(cfg.thick_internal_bridges));
+    hash_f64(h, cfg.nozzle);
+    hash_f64(h, cfg.filter_gap_fill);
+    h.add_word(u64::from(cfg.narrow_solid_loops));
+    hash_f64(h, cfg.min_length_factor);
+    h.add_word(u64::from(cfg.detect_thin_wall));
     hash_f64(h, cfg.layer_height);
     hash_f64(h, cfg.first_layer_height);
     hash_f64(h, cfg.first_layer_width);

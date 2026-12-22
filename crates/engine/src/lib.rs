@@ -11,6 +11,7 @@
 //! own. It sits behind [`SlicerEngine`], so the app swaps it for Orca profile
 //! by profile once it matches Orca on time, grams and quality.
 
+mod adjust;
 mod anchor;
 mod arachne;
 mod cache;
@@ -229,6 +230,14 @@ impl BrixellEngine {
             cut_keys,
             origins,
         } = objects::cut_cached(job, &layers, tolerance, Some(&self.cache), layers_sig);
+        if adjust::needed(&cfg) {
+            // Holes closed, polyholes, cones under steep overhangs.
+            cut.per_object = cut
+                .per_object
+                .iter()
+                .map(|o| Arc::new(adjust::adjust(&cfg, &layers, o)))
+                .collect();
+        }
         let mut slices: Vec<geom::Shapes> = vec![Vec::new(); layers.len()];
         for shape in &cut.per_object {
             slices = slices
@@ -1053,6 +1062,33 @@ mod tests {
         set(&mut j, "gcode_comments", "0");
         let (plain, _) = run(&j);
         assert!(!plain.contains("; printing object") && !plain.contains(" ; travel"));
+    }
+
+    #[test]
+    fn one_wall_on_top_only_where_the_top_is_wide_enough() {
+        let dir = tempfile::tempdir().unwrap();
+        let small = job(
+            vec![PlacedObject {
+                name: "pino".into(),
+                mesh: cube(120.0, 120.0, 3.0, 5.0),
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        let walls_on_top = |min: &str| {
+            let mut j = small.clone();
+            j.process
+                .insert("only_one_wall_top".into(), Value::String("1".into()));
+            j.process
+                .insert("min_width_top_surface".into(), Value::String(min.into()));
+            let (text, _) = run(&j);
+            let last = text.split(";LAYER_CHANGE").last().unwrap().to_owned();
+            last.matches(";TYPE:Inner wall").count()
+        };
+        // A 3 mm pin is narrower than 1000% of the nozzle: it keeps its walls.
+        assert_eq!(walls_on_top("0%"), 0);
+        assert!(walls_on_top("1000%") > 0);
     }
 
     #[test]
