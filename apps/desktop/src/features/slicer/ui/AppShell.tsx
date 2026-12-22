@@ -54,8 +54,11 @@ export function AppShell() {
   const [view, setView] = useState<ViewRequest>({ kind: "iso", n: 0 });
   const [dragging, setDragging] = useState(false);
   const isWorkspace = state.view === "prepare" || state.view === "preview";
+  const hasAnyParts = state.objects.length > 0 || projectTabs.some((tab) => tab.partCount > 0);
   const [workspaceAlive, setWorkspaceAlive] = useState(isWorkspace);
   const [hiddenAfterExit, setHiddenAfterExit] = useState(false);
+  const [workspaceAnimating, setWorkspaceAnimating] = useState(false);
+  const [screenAnimating, setScreenAnimating] = useState(false);
   if (isWorkspace && !workspaceAlive) setWorkspaceAlive(true);
   const hideWorkspace = !isWorkspace && hiddenAfterExit;
   // Preload heavy deferred chunks after first paint so switching views feels instant without slowing startup.
@@ -255,15 +258,20 @@ export function AppShell() {
                   }}
                   transition={{ duration: 0.22, ease: BRIXELL_EASE }}
                   onAnimationStart={() => {
+                    setWorkspaceAnimating(true);
                     if (isWorkspace) setHiddenAfterExit(false);
                   }}
                   onAnimationComplete={() => {
-                    if (!isWorkspace) setHiddenAfterExit(true);
+                    setWorkspaceAnimating(false);
+                    if (!isWorkspace) {
+                      if (!hasAnyParts) setWorkspaceAlive(false);
+                      else setHiddenAfterExit(true);
+                    }
                   }}
                   style={{
                     pointerEvents: isWorkspace ? "auto" : "none",
-                    visibility: hideWorkspace ? "hidden" : "visible",
-                    willChange: "transform, opacity",
+                    display: hideWorkspace ? "none" : undefined,
+                    willChange: workspaceAnimating ? "transform, opacity" : "auto",
                   }}
                   className={`absolute inset-0 ${isWorkspace ? "z-10" : "z-0"}`}
                 >
@@ -278,7 +286,9 @@ export function AppShell() {
                   <motion.div
                     key={state.view}
                     {...screenTransition}
-                    style={{ willChange: "transform, opacity" }}
+                    onAnimationStart={() => setScreenAnimating(true)}
+                    onAnimationComplete={() => setScreenAnimating(false)}
+                    style={{ willChange: screenAnimating ? "transform, opacity" : "auto" }}
                     className={`absolute inset-0 ${isWorkspace ? "z-0 pointer-events-none" : "z-10"}`}
                   >
                     {state.view === "home" ? (
@@ -330,7 +340,7 @@ export function AppShell() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0, transition: { duration: 0.12 } }}
                     transition={{ duration: 0.16 }}
-                    className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-primary/8 backdrop-blur-sm"
+                    className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary bg-primary/10"
                   >
                     <motion.p
                       initial={{ scale: 0.96 }}

@@ -63,7 +63,7 @@ export function ProjectTabBar() {
                     x: TAB_SPRING,
                     opacity: { duration: 0.16, ease: BRIXELL_EASE },
                   }}
-                  style={{ transformOrigin: "left center", willChange: "transform, opacity" }}
+                  style={{ transformOrigin: "left center" }}
                   className={cn(
                     "group relative flex h-7.5 max-w-56 shrink-0 items-center gap-2 rounded-lg pr-2 pl-2.5 text-xs whitespace-nowrap transition-colors duration-150",
                     active
@@ -132,7 +132,6 @@ export function ProjectTabBar() {
         <motion.div
           layout="position"
           transition={TAB_SPRING}
-          style={{ willChange: "transform" }}
           className="flex shrink-0 items-center"
         >
           <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border-strong/70" />

@@ -33,7 +33,6 @@ export function ActivePill({
       layoutId={layoutId}
       aria-hidden="true"
       transition={transition}
-      style={{ willChange: "transform" }}
       className={cn("pointer-events-none absolute", ACTIVE_PILL_STYLES[variant], className)}
     />
   );

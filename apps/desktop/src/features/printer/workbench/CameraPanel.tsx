@@ -492,8 +492,8 @@ export function CameraPanel({
 
           {state === "live" && (
             <div
-              className={`pointer-events-auto flex items-center gap-1 transition-opacity duration-200 ${
-                showOverlayHud ? "opacity-100" : "opacity-0 group-focus-within/cam:opacity-100 group-hover/cam:opacity-100"
+              className={`pointer-events-auto flex items-center gap-1 transition-[opacity,visibility] duration-200 ${
+                showOverlayHud ? "visible opacity-100" : "invisible opacity-0 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100"
               }`}
             >
               {expanded && online && !unavailable && (
@@ -599,8 +599,8 @@ export function CameraPanel({
         {/* Bottom floating result / calibration HUD */}
         {(bedResult || state === "live") && (
           <div
-            className={`pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2 transition-opacity duration-200 ${
-              showOverlayHud ? "opacity-100" : "opacity-0 group-focus-within/cam:opacity-100 group-hover/cam:opacity-100"
+            className={`pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2 transition-[opacity,visibility] duration-200 ${
+              showOverlayHud ? "visible opacity-100" : "invisible opacity-0 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100"
             }`}
           >
             <div className="pointer-events-auto flex flex-wrap items-center gap-2">
