@@ -142,6 +142,10 @@ pub struct MachineInfo {
     /// Limits of a variable layer height.
     pub min_layer_height: f64,
     pub max_layer_height: f64,
+    /// Free space the head needs around a part, and the height it clears,
+    /// to print whole parts one after the other.
+    pub head_radius: f64,
+    pub head_height: f64,
     /// Feeds several filaments through one nozzle (Anycubic ACE, Bambu AMS).
     pub multi_material: bool,
     /// One the user saved.
@@ -189,6 +193,10 @@ impl MachineInfo {
                 .ok_or_else(|| invalid("missing nozzle_diameter"))?,
             min_layer_height: p.get_f64("min_layer_height").unwrap_or(0.07),
             max_layer_height: p.get_f64("max_layer_height").unwrap_or(0.3),
+            head_radius: p.get_f64("extruder_clearance_radius").unwrap_or(40.0),
+            head_height: p
+                .get_f64("extruder_clearance_height_to_rod")
+                .unwrap_or(40.0),
             multi_material: p.get_str("single_extruder_multi_material") == Some("1"),
             user: p.user,
         })

@@ -776,7 +776,12 @@ pub async fn slice(
 
         let res = match engine.slice(&job, &cancel_run) {
             // Something the Brixell engine cannot print yet: let Orca do it.
-            Err(SliceError::Engine(_)) if fallback.is_some() && !cancel_run.is_cancelled() => {
+            // Orca would call the filament changer, so swaps by hand never go there.
+            Err(SliceError::Engine(_))
+                if fallback.is_some()
+                    && !job.plate.manual_changes
+                    && !cancel_run.is_cancelled() =>
+            {
                 fallback.expect("checked").slice(&job, &cancel_run)
             }
             other => other,
