@@ -76,6 +76,8 @@ function cloud(signedIn: boolean) {
         return null;
       case "cloud_send_print":
         return "msg-1";
+      case "bed_calibration":
+        return null;
       default:
         return undefined;
     }
@@ -167,9 +169,44 @@ describe("send to printer", () => {
             vibrationCompensation: false,
             flowCalibration: true,
           },
+          bed: "person",
         },
       }),
     );
+  });
+
+  it("checks the plate first when the camera knows it, and sends nothing when that fails", async () => {
+    cloud(true);
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, ...rest: unknown[]) => {
+      if (cmd === "bed_calibration") {
+        const corners = [
+          [0.2, 0.9],
+          [0.8, 0.9],
+          [0.7, 0.3],
+          [0.3, 0.3],
+        ];
+        return {
+          positions: [70, 120, 170],
+          setup: { widthMm: 260, depthMm: 260, corners, markedAtMm: 120, reversed: false },
+          frame: [640, 360],
+          proven: true,
+          savedAt: 1,
+        };
+      }
+      if (cmd === "bed_start") throw { code: "cloudInvalid", detail: "busy" };
+      return base(cmd, ...rest);
+    });
+    open();
+    const check = await screen.findByRole("button", { name: t.printer.bed.send.check });
+    await waitFor(() => expect(check).toBeEnabled());
+    await userEvent.click(check);
+    expect(await screen.findByText(new RegExp(t.printer.problems.busy))).toBeTruthy();
+    expect(invokeMock).not.toHaveBeenCalledWith("cloud_send_print", expect.anything());
+
+    // Only the person's own word goes on without the camera.
+    await userEvent.click(screen.getByRole("button", { name: t.printer.bed.sendNow }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("cloud_send_print", { args: expect.objectContaining({ bed: "person" }) }));
   });
 
   it("does not send an outdated slice", async () => {
