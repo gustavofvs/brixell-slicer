@@ -52,11 +52,21 @@ unsafe_code = "forbid"
 all = { level = "warn", priority = -1 }
 
 # Slicing is unusable unoptimised: with these, `pnpm dev` and the engine's
-# tests slice many times faster, still with overflow checks on.
-[profile.dev.package.brixell-engine]
-opt-level = 2
-[profile.dev.package.i_overlay]
-opt-level = 3
+# tests open and slice big models many times faster, still with overflow
+# checks on.
+[profile.dev.package]
+brixell-core = { opt-level = 2 }
+brixell-engine = { opt-level = 2 }
+brixell-mesh = { opt-level = 2 }
+i_float = { opt-level = 3 }
+i_key_sort = { opt-level = 3 }
+i_overlay = { opt-level = 3 }
+i_shape = { opt-level = 3 }
+i_tree = { opt-level = 3 }
+boolmesh = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+rayon = { opt-level = 3 }
+rayon-core = { opt-level = 3 }
 
 [profile.release]
 codegen-units = 1
@@ -64,3 +74,16 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# The app stays small (`s`), but the code that slices and reads models with
+# millions of triangles is built for speed.
+[profile.release.package]
+brixell-core = { opt-level = 3 }
+brixell-engine = { opt-level = 3 }
+brixell-mesh = { opt-level = 3 }
+i_float = { opt-level = 3 }
+i_key_sort = { opt-level = 3 }
+i_overlay = { opt-level = 3 }
+i_shape = { opt-level = 3 }
+i_tree = { opt-level = 3 }
+boolmesh = { opt-level = 3 }
