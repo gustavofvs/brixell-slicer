@@ -1,7 +1,7 @@
 //! Finds where a layer hangs over air, so those lines print slower (and with
 //! more fan), and picks the direction for bridges.
 
-use crate::geom::{self, Point, Shapes, to_units};
+use crate::geom::{self, Point, Shapes};
 use crate::infill;
 
 /// Shapes cut into horizontal bands, for fast "is this point inside?" tests.
@@ -27,9 +27,6 @@ impl ShapeIndex {
             let n = c.len();
             for i in 0..n {
                 let (a, b) = (c[i], c[(i + 1) % n]);
-                if a.y == b.y {
-                    continue;
-                }
                 let r0 = ((a.y.min(b.y) - lo.y) / band) as usize;
                 let r1 = ((a.y.max(b.y) - lo.y) / band) as usize;
                 for row in &mut rows[r0..=r1.min(count - 1)] {
@@ -62,35 +59,75 @@ impl ShapeIndex {
         }
         inside
     }
+
+    /// Whether some border is at most `reach` µm away from `p`.
+    fn near_border(&self, p: Point, reach: f64) -> bool {
+        let r = reach.ceil() as i32;
+        let row_at = |y: i32| i64::from(y - self.min_y).div_euclid(i64::from(self.band));
+        let (first, last) = (row_at(p.y - r).max(0), row_at(p.y + r));
+        if last < first {
+            return false;
+        }
+        let rows = self.rows.iter().skip(first as usize);
+        rows.take((last - first + 1) as usize)
+            .flatten()
+            .any(|&(a, b)| {
+                a.x.min(b.x) - r <= p.x
+                    && p.x <= a.x.max(b.x) + r
+                    && a.y.min(b.y) - r <= p.y
+                    && p.y <= a.y.max(b.y) + r
+                    && segment_dist2(a, b, p) <= reach * reach
+            })
+    }
+}
+
+/// Squared distance from `p` to the segment `a`–`b`.
+fn segment_dist2(a: Point, b: Point, p: Point) -> f64 {
+    let (dx, dy) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
+    let (px, py) = (f64::from(p.x - a.x), f64::from(p.y - a.y));
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        ((px * dx + py * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (ex, ey) = (px - dx * t, py - dy * t);
+    ex * ex + ey * ey
 }
 
 /// How well each point of the layer is held by the layer below.
 pub struct Support {
-    /// The layer below grown by −¼, 0, +¼ and +½ of a line width.
-    bands: [ShapeIndex; 4],
+    below: ShapeIndex,
+    /// A quarter of a line width, µm.
+    quarter: f64,
 }
 
 impl Support {
     pub fn new(below: &Shapes, width: f64) -> Self {
-        let q = width / 4.0;
-        let grown = |d: f64| ShapeIndex::new(&geom::offset(below, to_units(d)));
         Self {
-            bands: [grown(-q), grown(0.0), grown(q), grown(2.0 * q)],
+            below: ShapeIndex::new(below),
+            quarter: width / 4.0 * geom::SCALE,
         }
     }
 
-    /// 0 when fully held, up to 4 when the line hangs completely in the air.
-    /// Steps of a quarter line width, like Orca's overhang speed settings.
+    /// 0 when the line's centre is over the layer below, 2 and 3 when it is
+    /// up to a quarter and half a line width past its edge, and 4 when the
+    /// line hangs in the air: the steps of Orca's overhang speed settings.
+    /// (Step 1, held but close to the edge, prints like 0.)
     pub fn degree(&self, p: Point) -> u8 {
-        self.bands
-            .iter()
-            .position(|b| b.contains(p))
-            .map_or(4, |k| k as u8)
+        if self.below.contains(p) {
+            0
+        } else if self.below.near_border(p, self.quarter) {
+            2
+        } else if self.below.near_border(p, 2.0 * self.quarter) {
+            3
+        } else {
+            4
+        }
     }
 }
 
-/// Splits a wall into runs by how much it overhangs. Degrees 0 and 1 count
-/// as held. Runs shorter than `min_run` µm join the run before them.
+/// Splits a wall into runs by how much it overhangs. Runs shorter than `min_run` µm join the run before them.
 pub fn split(points: &[Point], support: &Support, min_run: i32) -> Vec<(u8, Vec<Point>)> {
     let step = 500.0; // test every 0.5 mm
     let mut runs: Vec<(u8, Vec<Point>)> = Vec::new();
@@ -108,7 +145,6 @@ pub fn split(points: &[Point], support: &Support, min_run: i32) -> Vec<(u8, Vec<
                 )
             };
             let d = support.degree(at(tm));
-            let d = if d <= 1 { 0 } else { d };
             match runs.last_mut() {
                 Some((cur, _)) if *cur == d => {}
                 Some((_, pts)) => {
@@ -183,6 +219,20 @@ mod tests {
         assert!(!idx.contains(point_mm(5.0, 5.0)));
         assert!(!idx.contains(point_mm(11.0, 5.0)));
         assert!(!idx.contains(point_mm(5.0, -1.0)));
+    }
+
+    #[test]
+    fn overhang_steps_follow_the_distance_to_the_layer_below() {
+        let support = Support::new(&vec![rect(0.0, 0.0, 10.0, 10.0)], 0.4);
+        let at = |x: f64, y: f64| support.degree(point_mm(x, y));
+        assert_eq!(at(9.99, 5.0), 0);
+        assert_eq!(at(10.09, 5.0), 2);
+        assert_eq!(at(10.15, 5.0), 3);
+        assert_eq!(at(10.25, 5.0), 4);
+        // Past the horizontal borders, first and last row included.
+        assert_eq!(at(5.0, 10.09), 2);
+        assert_eq!(at(5.0, -0.15), 3);
+        assert_eq!(at(5.0, -3.0), 4);
     }
 
     #[test]

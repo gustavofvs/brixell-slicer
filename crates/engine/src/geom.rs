@@ -92,6 +92,19 @@ pub fn clean(shapes: Shapes, tolerance: i32) -> Shapes {
         .collect()
 }
 
+/// How far (µm) the border of an area to fill may move when it is cleaned:
+/// half of what the printer resolves, and far less than the fill overlaps
+/// the walls.
+const AREA_TOLERANCE: i32 = 6;
+
+/// Cleans the border of an area to fill. Offsets and booleans pile up points
+/// a few µm apart on detailed models, and the cost of the next offset grows
+/// with the number of points *times* how many fit in its distance. Wall
+/// outlines never go through here: they keep the profile's resolution.
+pub fn tidy(area: Shapes) -> Shapes {
+    clean(area, AREA_TOLERANCE)
+}
+
 /// Convex hull of `points`, counter-clockwise (monotone chain).
 pub fn convex_hull(points: impl IntoIterator<Item = Point>) -> Contour {
     let mut pts: Vec<Point> = points.into_iter().collect();
@@ -126,7 +139,7 @@ pub fn convex_hull(points: impl IntoIterator<Item = Point>) -> Contour {
 
 /// Shrinks then grows back: removes every part thinner than `2 × width`.
 pub fn open(shapes: &[Shape], width: i32) -> Shapes {
-    offset(&offset(shapes, -width), width)
+    tidy(offset(&tidy(offset(shapes, -width)), width))
 }
 
 fn overlay(a: &[Shape], b: &[Shape], rule: OverlayRule) -> Shapes {

@@ -11,18 +11,26 @@ use crate::config::Config;
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
 
 /// Parts of `base` not covered by the wall lines nor by the fill area.
-/// `walls[k]` are wall centre lines, each `spacing[k]` wide.
-pub fn find(walls: &[Shapes], spacings: &[f64], fill_area: &[Shape], width: f64) -> Shapes {
+/// `walls[k]` are wall centre lines, each `spacing[k]` wide, and `inside` is
+/// what the innermost one leaves.
+pub fn find(
+    walls: &[Shapes],
+    spacings: &[f64],
+    inside: &[Shape],
+    fill_area: &[Shape],
+    width: f64,
+) -> Shapes {
     // Between the inner edge of each wall and the outer edge of the next one,
     // and between the innermost wall and the fill area.
     let mut gaps: Shapes = Vec::new();
     for k in 0..walls.len() {
-        let inner_edge = geom::offset(&walls[k], -to_units(spacings[k] / 2.0));
-        let next = match walls.get(k + 1) {
-            Some(w) => geom::offset(w, to_units(spacings[k + 1] / 2.0)),
-            None => fill_area.to_vec(),
+        let between = match walls.get(k + 1) {
+            Some(w) => geom::difference(
+                &geom::offset(&walls[k], -to_units(spacings[k] / 2.0)),
+                &geom::offset(w, to_units(spacings[k + 1] / 2.0)),
+            ),
+            None => geom::difference(inside, fill_area),
         };
-        let between = geom::difference(&inner_edge, &next);
         if !between.is_empty() {
             gaps.extend(between);
         }
@@ -293,10 +301,9 @@ mod tests {
     #[test]
     fn finds_the_gap_between_two_walls() {
         // A 2 mm wide bar: two 0.45 walls each side leave a sliver inside.
-        let base = vec![rect(0.0, 0.0, 30.0, 1.4)];
         let outer = vec![rect(0.2, 0.2, 29.8, 1.2)];
-        let _ = base;
-        let gaps = find(&[outer], &[0.4], &Vec::new(), 0.4);
+        let inside = geom::offset(&outer, -to_units(0.2));
+        let gaps = find(&[outer], &[0.4], &inside, &[], 0.4);
         assert_eq!(gaps.len(), 1);
         assert!((geom::shape_area_mm2(&gaps[0]) - 29.6 * 0.6).abs() < 1.0);
     }

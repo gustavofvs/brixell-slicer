@@ -113,14 +113,15 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
     }
     // Inside the innermost wall. Parts too narrow for infill lines are left
     // to gap fill; the rest grows a little into the wall so infill sticks.
-    let fill_area = match walls.last() {
-        Some(inner) => {
-            let inside = geom::offset(inner, -to_units(last_spacing / 2.0));
-            let wide = geom::open(&inside, to_units(si * 0.9));
-            geom::offset(&wide, to_units(cfg.infill_overlap.min(last_spacing / 2.0)))
-        }
+    let inside = match walls.last() {
+        Some(inner) => geom::tidy(geom::offset(inner, -to_units(last_spacing / 2.0))),
         None => Vec::new(),
     };
+    let wide = geom::open(&inside, to_units(si * 0.9));
+    let fill_area = geom::tidy(geom::offset(
+        &wide,
+        to_units(cfg.infill_overlap.min(last_spacing / 2.0)),
+    ));
     // Gaps between walls are always filled, as in Orca; `gap_fill_target`
     // only decides about gaps inside the infill ("nowhere" turns all off).
     // In Arachne mode, narrow wall cores become variable-width inner walls
@@ -131,7 +132,7 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
         let spacings: Vec<f64> = (0..walls.len())
             .map(|k| if k == 0 { so } else { si })
             .collect();
-        let found = gapfill::find(&walls, &spacings, &fill_area, w.inner);
+        let found = gapfill::find(&walls, &spacings, &inside, &fill_area, w.inner);
         (Vec::new(), found)
     } else if cfg.gap_fill == GapFill::Nowhere {
         (Vec::new(), Vec::new())
@@ -140,7 +141,7 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
             .map(|k| if k == 0 { so } else { si })
             .collect();
         (
-            gapfill::find(&walls, &spacings, &fill_area, w.inner),
+            gapfill::find(&walls, &spacings, &inside, &fill_area, w.inner),
             Vec::new(),
         )
     };
@@ -400,6 +401,60 @@ pub fn translate_regions(
         .collect()
 }
 
+/// What runs of `len` layers in a row have in common. Neighbour layers look at
+/// almost the same run, so the work is shared: runs of 2, 4, 8… layers are
+/// built once from two halves, and two of those (maybe overlapping) make any run.
+struct Common<'a> {
+    slices: &'a [Shapes],
+    len: usize,
+    /// How many layers each entry of `runs` spans.
+    span: usize,
+    /// `runs[i]`: layers `i..i + span`. Empty when `span` is 1.
+    runs: Vec<Shapes>,
+}
+
+impl<'a> Common<'a> {
+    fn new(slices: &'a [Shapes], len: usize) -> Self {
+        let mut span = 1;
+        let mut runs: Vec<Shapes> = Vec::new();
+        while span * 2 <= len {
+            let half = if span == 1 { slices } else { &runs };
+            let longer = (0..half.len().saturating_sub(span))
+                .into_par_iter()
+                .map(|i| geom::tidy(geom::intersect(&half[i], &half[i + span])))
+                .collect();
+            runs = longer;
+            span *= 2;
+        }
+        Self {
+            slices,
+            len,
+            span,
+            runs,
+        }
+    }
+
+    /// The shapes whose intersection is what layers `from..from + len` share.
+    /// Outside the model there is nothing.
+    fn parts(&self, from: isize) -> [Option<&Shapes>; 2] {
+        static NOTHING: Shapes = Vec::new();
+        if self.len == 0 {
+            return [None, None];
+        }
+        if from < 0 || from as usize + self.len > self.slices.len() {
+            return [Some(&NOTHING), None];
+        }
+        let from = from as usize;
+        let all = if self.span == 1 {
+            self.slices
+        } else {
+            &self.runs
+        };
+        let second = from + self.len - self.span;
+        [Some(&all[from]), (second > from).then(|| &all[second])]
+    }
+}
+
 /// Splits fill areas into top, bottom, solid and sparse.
 /// Width of the wall band (outer wall centre to the innermost wall's inner
 /// edge) times √2: how far top and bridge skins grow into solid next to them.
@@ -442,6 +497,10 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
     let top_layers = cfg.top_layers as isize;
     let bottom_layers = cfg.bottom_layers as isize;
 
+    // The model over `top_layers` up and `bottom_layers` down from a layer.
+    let up = Common::new(slices, cfg.top_layers);
+    let down = Common::new(slices, cfg.bottom_layers);
+
     regions.par_iter_mut().enumerate().for_each(|(i, layer)| {
         let i = i as isize;
         let w = Widths::for_layer(cfg, i as usize);
@@ -454,18 +513,19 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
                 Some(c) => geom::intersect(&c, other),
             });
         };
-        for k in 1..=top_layers {
-            narrow(slice_at(i + k));
-        }
-        for k in 1..=bottom_layers {
-            narrow(slice_at(i - k));
-        }
         // Walls right above or below stand on solid, not on sparse lines.
+        // The inner areas are the smallest: they go first.
         if top_layers > 0 {
             narrow(inner_at(i + 1));
         }
         if bottom_layers > 0 {
             narrow(inner_at(i - 1));
+        }
+        for part in up.parts(i + 1).into_iter().flatten() {
+            narrow(part);
+        }
+        for part in down.parts(i - bottom_layers).into_iter().flatten() {
+            narrow(part);
         }
         let covered = covered.unwrap_or_else(|| slice_at(i).clone());
         let above = slice_at(i + 1);
@@ -511,7 +571,7 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
             };
             // Skin strips too thin for straight lines get a gap-fill line.
             let raw_skins = geom::union(&top_raw, &bottom_raw);
-            let solid_raw = geom::difference(&solid_all, &raw_skins);
+            let solid_raw = geom::tidy(geom::difference(&solid_all, &raw_skins));
             let top = if top_raw.is_empty() {
                 Vec::new()
             } else {
@@ -580,7 +640,11 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
                 island.bridge = bottom;
             }
             island.solid = solid;
-            island.sparse = if cfg.density > 0.0 { keep } else { Vec::new() };
+            island.sparse = if cfg.density > 0.0 {
+                geom::tidy(keep)
+            } else {
+                Vec::new()
+            };
         }
     });
 }
@@ -590,6 +654,35 @@ mod tests {
     use super::*;
     use crate::slicer::{plan_layers, slice_mesh};
     use crate::testing::{config, cube};
+
+    #[test]
+    fn shared_runs_match_the_layer_by_layer_intersection() {
+        // Squares that shift to the right one step per layer.
+        let slices: Vec<Shapes> = (0..12)
+            .map(|i| vec![geom::rect(f64::from(i), 0.0, f64::from(i) + 20.0, 10.0)])
+            .collect();
+        for len in 0..=7 {
+            let common = Common::new(&slices, len);
+            for from in -2..12isize {
+                let parts: Vec<&Shapes> = common.parts(from).into_iter().flatten().collect();
+                if len == 0 {
+                    assert!(parts.is_empty());
+                    continue;
+                }
+                let found = parts
+                    .into_iter()
+                    .cloned()
+                    .reduce(|a, b| geom::intersect(&a, &b))
+                    .unwrap();
+                let fits = from >= 0 && from as usize + len <= slices.len();
+                let expected = if fits { (21 - len) as f64 * 10.0 } else { 0.0 };
+                assert!(
+                    (geom::area_mm2(&found) - expected).abs() < 0.01,
+                    "{len} layers from {from}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_box_gets_walls_skins_and_infill() {
