@@ -242,6 +242,8 @@ pub struct Ironing {
     pub inset: f64,
     /// Fixed direction, or `None` for across the top lines.
     pub angle: Option<f64>,
+    /// Loops going in from the edge instead of lines.
+    pub concentric: bool,
 }
 
 /// Where wall loops start (`seam_position`).
@@ -277,6 +279,28 @@ pub struct ScarfSeam {
     pub start_height: f64,
     pub steps: usize,
     /// Fastest the ramps print, mm/s; 0 keeps the wall's speed.
+    pub speed: f64,
+}
+
+/// Cornering speed (jerk) per kind of line, mm/s; written only when the
+/// profile sets a default (`default_jerk > 0`), as Orca does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Jerks {
+    pub default: f64,
+    pub outer: f64,
+    pub inner: f64,
+    pub infill: f64,
+    pub top: f64,
+    pub first_layer: f64,
+    pub travel: f64,
+}
+
+/// Holes and loops this small print at their own speed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SmallPerimeter {
+    /// Loops up to this radius count as small, mm.
+    pub radius: f64,
+    /// mm/s.
     pub speed: f64,
 }
 
@@ -465,6 +489,25 @@ pub struct Config {
     pub klipper: bool,
     /// Label objects so Klipper can skip one mid-print.
     pub exclude_object: bool,
+    /// `; printing object` comments around each object (`gcode_label_objects`).
+    pub label_objects: bool,
+    /// A short note after moves that are not lines (`gcode_comments`).
+    pub gcode_comments: bool,
+    /// `N1 ` before each command (`gcode_add_line_number`).
+    pub line_numbers: bool,
+    pub jerk: Option<Jerks>,
+    /// Kind of firmware, for the jerk command.
+    pub flavor: String,
+    /// Moves inside the infill skip the retraction (`reduce_infill_retraction`).
+    pub reduce_infill_retraction: bool,
+    /// Wipe at the speed of the line just printed (`role_based_wipe_speed`).
+    pub role_wipe_speed: bool,
+    /// After a closed wall, the nozzle glides on over its start (`wipe_on_loops`).
+    pub wipe_on_loops: bool,
+    /// The outer wall's filament comes back a little inside the part
+    /// (`wipe_before_external_loop`).
+    pub wipe_before_outer: bool,
+    pub small_perimeter: Option<SmallPerimeter>,
     /// `M201`…`M205` lines with the printer's limits, when the profile asks.
     pub machine_limits: Option<String>,
     pub pressure_advance: Option<f64>,
@@ -597,7 +640,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("spiral_finishing_flow_ratio", "0"),
     ("fuzzy_skin_noise_type", "classic"),
     ("hole_to_polyhole", "0"),
-    ("gcode_add_line_number", "0"),
     ("make_overhang_printable", "0"),
     ("interlocking_beam", "0"),
     ("timelapse_type", "0"),
@@ -615,8 +657,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("small_area_infill_flow_compensation", "0"),
     ("infill_combination", "0"),
     ("enable_extra_bridge_layer", "disabled"),
-    ("wipe_on_loops", "0"),
-    ("wipe_before_external_loop", "0"),
     ("support_style", "default"),
     ("support_base_pattern", "default"),
     ("support_interface_pattern", "auto"),
@@ -1053,6 +1093,42 @@ impl Config {
             klipper: l.str("gcode_flavor").is_some_and(|f| f == "klipper"),
             exclude_object: l.str("gcode_flavor").is_some_and(|f| f == "klipper")
                 && l.flag("exclude_object", false),
+            label_objects: l.flag("gcode_label_objects", true),
+            gcode_comments: l.flag("gcode_comments", false),
+            line_numbers: l.flag("gcode_add_line_number", false),
+            jerk: {
+                let default = l.num("default_jerk", 0.0);
+                let max_xy = {
+                    let m = l
+                        .num("machine_max_jerk_x", 0.0)
+                        .min(l.num("machine_max_jerk_y", 0.0));
+                    if m > 0.0 { m } else { f64::MAX }
+                };
+                let j = |key: &str| {
+                    let v = l.num(key, 0.0);
+                    (if v > 0.0 { v } else { default }).min(max_xy)
+                };
+                (default > 0.0).then(|| Jerks {
+                    default: default.min(max_xy),
+                    outer: j("outer_wall_jerk"),
+                    inner: j("inner_wall_jerk"),
+                    infill: j("infill_jerk"),
+                    top: j("top_surface_jerk"),
+                    first_layer: j("initial_layer_jerk"),
+                    travel: j("travel_jerk"),
+                })
+            },
+            flavor: l.str("gcode_flavor").unwrap_or("marlin").to_owned(),
+            reduce_infill_retraction: l.flag("reduce_infill_retraction", true),
+            role_wipe_speed: l.flag("role_based_wipe_speed", true),
+            wipe_on_loops: l.flag("wipe_on_loops", false),
+            wipe_before_outer: l.flag("wipe_before_external_loop", false),
+            small_perimeter: {
+                let radius = l.num("small_perimeter_threshold", 0.0);
+                let outer = l.num("outer_wall_speed", 60.0);
+                let speed = l.num_or_percent("small_perimeter_speed", outer, 0.0);
+                (radius > 0.0 && speed > 0.0).then_some(SmallPerimeter { radius, speed })
+            },
             machine_limits: l
                 .flag("emit_machine_limits_to_gcode", false)
                 .then(|| machine_limits(&l)),
@@ -1085,6 +1161,7 @@ impl Config {
                     speed: l.num("ironing_speed", 20.0).max(1.0),
                     inset: l.num("ironing_inset", 0.0).max(0.0),
                     angle: Some(l.num("ironing_angle", -1.0)).filter(|a| *a >= 0.0),
+                    concentric: l.str("ironing_pattern") == Some("concentric"),
                 })
             },
             thumbnails: l.str("thumbnails").unwrap_or("").to_owned(),

@@ -109,8 +109,18 @@ fn moves(job: &SliceJob) -> Result<String, String> {
 }
 
 /// Settings these three plates cannot show: a width used only when the
-/// others are zero, and an order that needs parts further apart.
-const SEEN_ELSEWHERE: &[&str] = &["line_width", "print_sequence"];
+/// others are zero, an order that needs parts further apart, a speed the
+/// default role-based wipe replaces, width tuning that needs a tapered wall,
+/// and comments, which these moves leave out (each has its own test).
+const SEEN_ELSEWHERE: &[&str] = &[
+    "line_width",
+    "print_sequence",
+    "wipe_speed",
+    "wall_transition_length",
+    "wall_transition_filter_deviation",
+    "gcode_label_objects",
+    "gcode_comments",
+];
 
 #[test]
 fn every_value_on_screen_slices() {
@@ -121,6 +131,8 @@ fn every_value_on_screen_slices() {
                 ("ironing_type", "top"),
                 ("fuzzy_skin", "external"),
                 ("min_bead_width", "85%"),
+                ("wipe", "1"),
+                ("small_perimeter_threshold", "5"),
             ],
             false,
         ),

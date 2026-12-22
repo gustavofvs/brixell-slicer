@@ -31,7 +31,25 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "support_line_width",
         ],
       },
-      { id: "seam", settings: ["seam_position", "seam_gap"] },
+      {
+        id: "seam",
+        settings: [
+          "seam_position",
+          "seam_gap",
+          "seam_slope_type",
+          "seam_slope_conditional",
+          "seam_slope_entire_loop",
+          "seam_slope_min_length",
+          "seam_slope_steps",
+          "scarf_joint_speed",
+          "seam_slope_start_height",
+          "seam_slope_inner_walls",
+          "role_based_wipe_speed",
+          "wipe_speed",
+          "wipe_on_loops",
+          "wipe_before_external_loop",
+        ],
+      },
       {
         id: "precision",
         settings: [
@@ -44,8 +62,17 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "hole_to_polyhole",
         ],
       },
-      { id: "ironing", settings: ["ironing_type", "ironing_flow", "ironing_spacing", "ironing_inset", "ironing_angle"] },
-      { id: "wallGenerator", settings: ["wall_generator", "min_feature_size", "min_bead_width"] },
+      { id: "ironing", settings: ["ironing_type", "ironing_pattern", "ironing_flow", "ironing_spacing", "ironing_inset", "ironing_angle"] },
+      {
+        id: "wallGenerator",
+        settings: [
+          "wall_generator",
+          "wall_transition_filter_deviation",
+          "wall_transition_length",
+          "min_feature_size",
+          "min_bead_width",
+        ],
+      },
       {
         id: "wallsAndSurfaces",
         settings: [
@@ -95,6 +122,8 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
         id: "otherLayersSpeed",
         settings: [
           "outer_wall_speed",
+          "small_perimeter_speed",
+          "small_perimeter_threshold",
           "inner_wall_speed",
           "sparse_infill_speed",
           "internal_solid_infill_speed",
@@ -134,7 +163,10 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "accel_to_decel_factor",
         ],
       },
-      { id: "jerk", settings: ["default_jerk"] },
+      {
+        id: "jerk",
+        settings: ["default_jerk", "outer_wall_jerk", "inner_wall_jerk", "infill_jerk", "top_surface_jerk", "initial_layer_jerk", "travel_jerk"],
+      },
       { id: "advanced", settings: ["max_volumetric_extrusion_rate_slope"] },
     ],
   },
@@ -180,7 +212,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
       { id: "brim", settings: ["brim_type", "brim_width", "brim_object_gap"] },
       { id: "specialMode", settings: ["print_sequence", "spiral_mode"] },
       { id: "fuzzySkin", settings: ["fuzzy_skin", "fuzzy_skin_point_distance", "fuzzy_skin_thickness", "fuzzy_skin_first_layer"] },
-      { id: "gcodeOutput", settings: ["gcode_add_line_number", "exclude_object"] },
+      { id: "gcodeOutput", settings: ["reduce_infill_retraction", "gcode_add_line_number", "gcode_comments", "gcode_label_objects", "exclude_object"] },
     ],
   },
 ];

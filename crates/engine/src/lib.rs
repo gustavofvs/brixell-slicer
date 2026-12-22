@@ -717,7 +717,7 @@ fn write_gcode(
         .map_err(SliceError::Engine)
     };
 
-    let labels = if cfg.exclude_object {
+    let labels = if cfg.exclude_object || cfg.label_objects {
         object_labels(job)
     } else {
         Vec::new()
@@ -807,7 +807,7 @@ fn write_gcode(
     if cfg.emit_m73 {
         let _ = writeln!(out, "M73 P0 R{}", (total / 60.0).ceil());
     }
-    if !labels.is_empty() {
+    if cfg.exclude_object {
         out.push_str(&object_defines(job, &labels));
     }
     if let Some(limits) = &cfg.machine_limits {
@@ -920,7 +920,26 @@ fn write_gcode(
         plan.changes,
         layers.len(),
     );
+    if cfg.line_numbers {
+        out = numbered(&out);
+    }
     Ok(out)
+}
+
+/// `N1 ` before every command, the way Orca numbers lines.
+fn numbered(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 4);
+    let mut n = 0u64;
+    for line in text.lines() {
+        let t = line.trim_start();
+        if !t.is_empty() && !t.starts_with(';') {
+            n += 1;
+            let _ = write!(out, "N{n} ");
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 fn push_block(out: &mut String, text: &str) {
@@ -997,6 +1016,43 @@ mod tests {
         let paths = brixell_core::gcode::toolpaths(&text);
         assert_eq!(paths.len(), 100);
         assert!(paths.iter().all(|l| !l.segments.is_empty()));
+    }
+
+    #[test]
+    fn gcode_output_options() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        let set = |j: &mut SliceJob, k: &str, v: &str| {
+            j.process.insert(k.into(), Value::String(v.into()));
+        };
+        set(&mut j, "gcode_comments", "1");
+        set(&mut j, "gcode_label_objects", "1");
+        set(&mut j, "gcode_add_line_number", "1");
+        set(&mut j, "outer_wall_jerk", "3");
+        set(&mut j, "wipe", "1");
+        set(&mut j, "role_based_wipe_speed", "0");
+        set(&mut j, "wipe_speed", "50%");
+        let (text, _) = run(&j);
+        assert!(text.contains(" ; travel\n") && text.contains(" ; retract\n"));
+        assert!(text.contains("; printing object cubo_id_0"));
+        assert!(text.contains("; stop printing object cubo_id_0"));
+        // Every command numbered, comments left alone.
+        assert!(text.lines().filter(|l| l.starts_with("G1 ")).count() == 0);
+        assert!(text.contains("N1 ") && text.contains("SQUARE_CORNER_VELOCITY=3"));
+        // Wipes at half the travel speed.
+        let travel = Config::from_job(&j).travel_speed;
+        let wipe_feed = format!(" F{}", (travel * 0.5 * 60.0).round());
+        let mut in_wipe = false;
+        let mut seen = false;
+        for l in text.lines() {
+            in_wipe = (in_wipe || l.ends_with(";WIPE_START")) && !l.ends_with(";WIPE_END");
+            seen |= in_wipe && l.contains(&wipe_feed);
+        }
+        assert!(seen, "no wipe at {wipe_feed}");
+        set(&mut j, "gcode_label_objects", "0");
+        set(&mut j, "gcode_comments", "0");
+        let (plain, _) = run(&j);
+        assert!(!plain.contains("; printing object") && !plain.contains(" ; travel"));
     }
 
     #[test]

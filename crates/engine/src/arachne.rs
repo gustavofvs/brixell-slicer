@@ -19,6 +19,9 @@ pub struct BeadSpec {
     pub min_bead: f64,
     pub max_bead: f64,
     pub transition_len: f64,
+    /// Width changes smaller than this are ironed out, mm
+    /// (`wall_transition_filter_deviation`).
+    pub filter: f64,
     pub default_width: f64,
     /// Added to the measured width ([`Config::rounding`]) where a bead fills
     /// a gap between lines; 0 where it is a wall by itself.
@@ -65,6 +68,7 @@ pub fn build_beads(shapes: &[Shape], spec: BeadSpec, start: Option<Point>) -> Ve
         for w in widths.iter_mut().skip(1) {
             *w = (*w).clamp(spec.min_bead, spec.max_bead);
         }
+        steady(&mut widths, spec.filter);
         gapfill::smooth_widths(&points, &mut widths, spec.transition_len);
         for w in widths.iter_mut().skip(1) {
             *w += spec.rounding;
@@ -85,6 +89,21 @@ pub fn build_beads(shapes: &[Shape], spec: BeadSpec, start: Option<Point>) -> Ve
         });
     }
     out
+}
+
+/// Keeps a bead at one width until the measured one strays more than
+/// `filter` from it, so small wobbles of the outline do not show.
+fn steady(widths: &mut [f64], filter: f64) {
+    if filter <= 0.0 || widths.len() < 3 {
+        return;
+    }
+    let mut held = widths[1];
+    for w in widths.iter_mut().skip(1) {
+        if (*w - held).abs() > filter {
+            held = *w;
+        }
+        *w = held;
+    }
 }
 
 #[cfg(test)]
@@ -116,6 +135,13 @@ mod tests {
     }
 
     #[test]
+    fn small_wobbles_keep_one_width() {
+        let mut w = vec![0.0, 0.40, 0.42, 0.39, 0.60, 0.61];
+        steady(&mut w, 0.05);
+        assert_eq!(w, vec![0.0, 0.40, 0.40, 0.40, 0.60, 0.60]);
+    }
+
+    #[test]
     fn tapered_wedge_produces_smooth_variable_width_bead() {
         let wedge = wedge_shape();
         let spec = BeadSpec {
@@ -124,6 +150,7 @@ mod tests {
             min_bead: 0.25,
             max_bead: 0.85,
             transition_len: 0.4,
+            filter: 0.0,
             default_width: 0.42,
             rounding: 0.0,
         };

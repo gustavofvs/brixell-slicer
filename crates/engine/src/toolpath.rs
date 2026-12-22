@@ -568,6 +568,7 @@ fn island_paths(
                 min_bead: t.min_bead,
                 max_bead: w.outer * 2.0,
                 transition_len: t.transition_length,
+                filter: t.transition_filter,
                 default_width: w.outer,
                 rounding: 0.0,
             },
@@ -582,6 +583,7 @@ fn island_paths(
                 min_bead: t.min_bead * 0.6,
                 max_bead: w.inner * 2.0,
                 transition_len: t.transition_length,
+                filter: t.transition_filter,
                 default_width: w.inner,
                 rounding: Config::rounding(layer.height),
             },
@@ -882,13 +884,16 @@ fn island_paths(
         };
         let area = geom::offset(&area, -to_units(inset));
         let angle = iron.angle.unwrap_or(solid_angle + 90.0);
-        fill(
-            &area,
-            Role::Ironing,
-            iron.spacing,
-            Source::Sets(&[(angle, iron.spacing, 0.0)]),
-            iron.spacing * 1.9,
-        );
+        let src = if iron.concentric {
+            Source::Loops(curves::concentric(
+                &area,
+                to_units(iron.spacing),
+                to_units(cfg.resolution).max(1),
+            ))
+        } else {
+            Source::Sets(&[(angle, iron.spacing, 0.0)])
+        };
+        fill(&area, Role::Ironing, iron.spacing, src, iron.spacing * 1.9);
     }
 }
 

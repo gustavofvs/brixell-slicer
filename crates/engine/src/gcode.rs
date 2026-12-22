@@ -165,11 +165,15 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
             _ => cfg.first_layer_infill_speed,
         };
     }
+    let small = |base: f64| match cfg.small_perimeter {
+        Some(sp) if is_small_loop(path, sp.radius) => sp.speed.min(base),
+        _ => base,
+    };
     match path.role {
-        Role::OuterWall => wall(cfg.outer_wall_speed),
+        Role::OuterWall => wall(small(cfg.outer_wall_speed)),
         // Nothing under it: a bridge along the wall.
         Role::OverhangWall => cfg.bridge_speed,
-        Role::InnerWall => wall(cfg.inner_wall_speed),
+        Role::InnerWall => wall(small(cfg.inner_wall_speed)),
         Role::SparseInfill => cfg.sparse_speed,
         Role::SolidInfill | Role::BottomSurface => cfg.solid_speed,
         Role::TopSurface => cfg.top_speed,
@@ -184,6 +188,50 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
             .prime_tower
             .as_ref()
             .map_or(cfg.sparse_speed, |t| t.speed),
+    }
+}
+
+/// A closed loop no longer than a circle of `radius` (Orca's small perimeter).
+fn is_small_loop(path: &Path, radius: f64) -> bool {
+    let (Some(a), Some(b)) = (path.points.first(), path.points.last()) else {
+        return false;
+    };
+    if path.points.len() < 4 || geom::dist2(*a, *b) > (geom::SCALE as i64).pow(2) {
+        return false;
+    }
+    path_length(path) <= 2.0 * std::f64::consts::PI * radius
+}
+
+fn path_length(path: &Path) -> f64 {
+    path.points
+        .windows(2)
+        .map(|w| (geom::dist2(w[0], w[1]) as f64).sqrt() / geom::SCALE)
+        .sum()
+}
+
+/// Cornering speed for a move, when the profile sets jerk.
+fn jerk_for(cfg: &Config, kind: Kind, first: bool) -> Option<f64> {
+    let j = cfg.jerk?;
+    Some(match kind {
+        Kind::Travel if first => j.first_layer,
+        Kind::Travel => j.travel,
+        Kind::Extrude(_) if first => j.first_layer,
+        Kind::Extrude(Role::OuterWall) => j.outer,
+        Kind::Extrude(Role::InnerWall) => j.inner,
+        Kind::Extrude(Role::TopSurface) => j.top,
+        Kind::Extrude(Role::SparseInfill | Role::SolidInfill | Role::BottomSurface) => j.infill,
+        Kind::Extrude(_) => j.default,
+        _ => return None,
+    })
+}
+
+/// The firmware's command for a cornering speed.
+fn jerk_line(cfg: &Config, jerk: f64) -> String {
+    let v = trim(jerk, 2);
+    match cfg.flavor.as_str() {
+        "klipper" => format!("SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY={v}"),
+        "reprapfirmware" => format!("M566 X{} Y{}", trim(jerk * 60.0, 0), trim(jerk * 60.0, 0)),
+        _ => format!("M205 X{v} Y{v}"),
     }
 }
 
@@ -294,13 +342,15 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
 
     let mut object: Option<usize> = None;
     let mut last: Option<&Path> = None;
+    let mut last_speed = 0.0f64;
     for path in &lp.paths {
         let Some(&p0) = path.points.first() else {
             continue;
         };
         if let Some(t) = path.tool.filter(|&t| t != tool) {
             if !retracted && cfg.retract_length > 0.0 {
-                (x, y) = retract_with_wipe(cfg, &mut moves, last, (x, y, z), travel_accel);
+                (x, y) =
+                    retract_with_wipe(cfg, &mut moves, (last, last_speed), (x, y, z), travel_accel);
             }
             moves.push(Move {
                 kind: Kind::ToolChange { from: tool, to: t },
@@ -346,9 +396,11 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         let (sx, sy) = (to_mm(p0.x), to_mm(p0.y));
         let dist = (sx - x).hypot(sy - y);
         if dist > 1e-6 {
-            let retract = !path.travel_inside && dist >= cfg.retract_min_travel;
+            let inside = path.travel_inside && cfg.reduce_infill_retraction;
+            let retract = !inside && dist >= cfg.retract_min_travel;
             if retract && !retracted && cfg.retract_length > 0.0 {
-                (x, y) = retract_with_wipe(cfg, &mut moves, last, (x, y, z), travel_accel);
+                (x, y) =
+                    retract_with_wipe(cfg, &mut moves, (last, last_speed), (x, y, z), travel_accel);
                 retracted = true;
             }
             let hop = retracted && cfg.z_hop > 0.0;
@@ -385,6 +437,24 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             }
             (x, y) = (sx, sy);
         }
+        // The outer wall's filament comes back a little inside the part, so
+        // the blob of the restart stays off the surface; then onto the start.
+        let inside_start = (retracted && cfg.wipe_before_outer && cfg.wall_ccw.is_none())
+            .then(|| path.role == Role::OuterWall)
+            .filter(|&o| o)
+            .and_then(|_| inward_point(path, path.width));
+        if let Some((ix, iy)) = inside_start {
+            moves.push(Move {
+                kind: Kind::Travel,
+                x: ix,
+                y: iy,
+                z,
+                e: 0.0,
+                speed: travel_speed,
+                accel: travel_accel,
+            });
+            (x, y) = (ix, iy);
+        }
         if retracted {
             moves.push(Move {
                 kind: Kind::Unretract,
@@ -396,6 +466,18 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 accel: travel_accel,
             });
             retracted = false;
+        }
+        if inside_start.is_some() {
+            (x, y) = (sx, sy);
+            moves.push(Move {
+                kind: Kind::Travel,
+                x,
+                y,
+                z,
+                e: 0.0,
+                speed: travel_speed,
+                accel: travel_accel,
+            });
         }
         if let Some(&dz0) = path.scarf_z.first()
             && dz0.abs() > 1e-4
@@ -500,12 +582,41 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 accel,
             });
             (x, y) = (nx, ny);
+            last_speed = speed;
         }
         last = Some(path);
+        // A closed wall: glide on over its start with the nozzle still
+        // full, so the end of the loop melts into its beginning.
+        let closed = path.points.len() > 3
+            && matches!(path.role, Role::OuterWall | Role::InnerWall)
+            && match (path.points.first(), path.points.last()) {
+                (Some(&a), Some(&b)) => {
+                    (geom::dist2(a, b) as f64).sqrt() / geom::SCALE <= path.width * 1.5
+                }
+                _ => false,
+            };
+        if cfg.wipe_on_loops
+            && closed
+            && !spiral
+            && let Some((gx, gy)) = glide_point(path, path.width)
+        {
+            moves.push(Move {
+                kind: Kind::Travel,
+                x: gx,
+                y: gy,
+                z,
+                e: 0.0,
+                speed: last_speed.max(1.0),
+                accel: travel_accel,
+            });
+            (x, y) = (gx, gy);
+            // A wipe would retrace from here, off the line.
+            last = None;
+        }
     }
     // Leave the layer retracted (and wiped), ready for the next one.
     if !spiral && cfg.retract_on_layer_change && !retracted && cfg.retract_length > 0.0 {
-        retract_with_wipe(cfg, &mut moves, last, (x, y, z), travel_accel);
+        retract_with_wipe(cfg, &mut moves, (last, last_speed), (x, y, z), travel_accel);
     }
 
     let mut layer = LayerMoves {
@@ -529,6 +640,34 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
     cool((base, &tools.cfgs), &mut layer, start);
     layer.seconds += change_seconds;
     layer
+}
+
+/// A point `d` mm along the start of a closed loop, bent a little inward.
+fn glide_point(path: &Path, d: f64) -> Option<(f64, f64)> {
+    let (a, b) = (path.points.first()?, path.points.get(1)?);
+    let (ax, ay, bx, by) = (to_mm(a.x), to_mm(a.y), to_mm(b.x), to_mm(b.y));
+    let len = (bx - ax).hypot(by - ay);
+    if len < 1e-6 {
+        return None;
+    }
+    let (ux, uy) = ((bx - ax) / len, (by - ay) / len);
+    let along = d.min(len);
+    // Loops go counter-clockwise round the part and clockwise round holes,
+    // so the plastic is always on the left.
+    let side = 0.3 * d;
+    Some((ax + ux * along - uy * side, ay + uy * along + ux * side))
+}
+
+/// A point `d` mm inside the part, beside the start of the wall.
+fn inward_point(path: &Path, d: f64) -> Option<(f64, f64)> {
+    let (a, b) = (path.points.first()?, path.points.get(1)?);
+    let (ax, ay, bx, by) = (to_mm(a.x), to_mm(a.y), to_mm(b.x), to_mm(b.y));
+    let len = (bx - ax).hypot(by - ay);
+    if len < 1e-6 {
+        return None;
+    }
+    let (ux, uy) = ((bx - ax) / len, (by - ay) / len);
+    Some((ax - uy * d, ay + ux * d))
 }
 
 /// Where a wipe goes: back along the end of `path` for `wipe_distance`.
@@ -567,10 +706,15 @@ fn wipe_trail(cfg: &Config, path: Option<&Path>) -> Vec<(f64, f64, f64)> {
 fn retract_with_wipe(
     cfg: &Config,
     moves: &mut Vec<Move>,
-    last: Option<&Path>,
+    (last, last_speed): (Option<&Path>, f64),
     (x, y, z): (f64, f64, f64),
     accel: f64,
 ) -> (f64, f64) {
+    let wipe_speed = if cfg.role_wipe_speed && last_speed > 0.0 {
+        last_speed
+    } else {
+        cfg.wipe_speed
+    };
     let trail = wipe_trail(cfg, last);
     let total = cfg.retract_length;
     let before = if trail.is_empty() {
@@ -603,7 +747,7 @@ fn retract_with_wipe(
             y: wy,
             z,
             e: -e,
-            speed: cfg.wipe_speed,
+            speed: wipe_speed,
             accel,
         });
         (hx, hy) = (wx, wy);
@@ -858,7 +1002,40 @@ pub fn write_layer(
     let mut z_now = f64::NAN;
     let fan_of = |tool: u8| layer.fans.get(usize::from(tool)).copied().unwrap_or(0);
     let mut fan = fan_of(layer.tool);
+    // The header set the default cornering speed on Klipper.
+    let mut jerk = if cfg.klipper {
+        cfg.square_corner_velocity
+    } else {
+        -1.0
+    };
+    let note = |out: &mut String, text: &str| {
+        if cfg.gcode_comments {
+            let _ = write!(out, " ; {text}");
+        }
+    };
+    let open = |out: &mut String, name: &str| {
+        if cfg.exclude_object {
+            let _ = writeln!(out, "EXCLUDE_OBJECT_START NAME={name}");
+        }
+        if cfg.label_objects {
+            let _ = writeln!(out, "; printing object {name}");
+        }
+    };
+    let close = |out: &mut String, name: &str| {
+        if cfg.exclude_object {
+            let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={name}");
+        }
+        if cfg.label_objects {
+            let _ = writeln!(out, "; stop printing object {name}");
+        }
+    };
     for m in &layer.moves {
+        if let Some(j) = jerk_for(cfg, m.kind, layer.index == 0)
+            && (j - jerk).abs() > 0.01
+        {
+            jerk = j;
+            let _ = writeln!(out, "{}", jerk_line(cfg, j));
+        }
         if (m.accel - accel).abs() > 0.5
             && !matches!(
                 m.kind,
@@ -891,6 +1068,14 @@ pub fn write_layer(
                 z_now = m.z;
                 let _ = write!(out, "G1 Z{}", trim(m.z, 3));
                 feed_part(out, &mut feed);
+                note(
+                    out,
+                    if z_written {
+                        "lift Z"
+                    } else {
+                        "move to next layer"
+                    },
+                );
                 out.push('\n');
                 if !z_written {
                     z_written = true;
@@ -908,10 +1093,10 @@ pub fn write_layer(
             Kind::Object(o) => {
                 // Lines of no object (skirt, supports) close the open label.
                 if let Some(prev) = label.take() {
-                    let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
+                    close(out, prev);
                 }
                 if let Some(name) = labels.get(o) {
-                    let _ = writeln!(out, "EXCLUDE_OBJECT_START NAME={name}");
+                    open(out, name);
                     label = Some(name);
                 }
             }
@@ -922,12 +1107,13 @@ pub fn write_layer(
             Kind::ToolChange { from, to } => {
                 // Never inside an object: skipping it would skip the change.
                 if let Some(prev) = label.take() {
-                    let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
+                    close(out, prev);
                 }
                 push_block(out, &change((from, to), layer.index, m));
                 // The change code may move and set its own speeds and fan.
                 feed = -1.0;
                 accel = -1.0;
+                jerk = -1.0;
                 role = None;
                 // Unknown height: the next travel writes its Z.
                 z_now = -1.0;
@@ -937,6 +1123,14 @@ pub fn write_layer(
             Kind::Retract | Kind::Unretract => {
                 let _ = write!(out, "G1 E{:.5}", m.e);
                 feed_part(out, &mut feed);
+                note(
+                    out,
+                    if m.kind == Kind::Retract {
+                        "retract"
+                    } else {
+                        "unretract"
+                    },
+                );
                 out.push('\n');
             }
             Kind::Wipe => {
@@ -946,6 +1140,7 @@ pub fn write_layer(
                 }
                 let _ = write!(out, "G1 X{:.3} Y{:.3} E{:.5}", m.x, m.y, m.e);
                 feed_part(out, &mut feed);
+                note(out, "wipe and retract");
                 out.push('\n');
             }
             Kind::Travel => {
@@ -955,6 +1150,7 @@ pub fn write_layer(
                     let _ = write!(out, " Z{}", trim(m.z, 3));
                 }
                 feed_part(out, &mut feed);
+                note(out, "travel");
                 out.push('\n');
             }
             Kind::Extrude(r) => {
@@ -979,7 +1175,7 @@ pub fn write_layer(
         out.push_str(";WIPE_END\n");
     }
     if let Some(prev) = label {
-        let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={prev}");
+        close(out, prev);
     }
 }
 

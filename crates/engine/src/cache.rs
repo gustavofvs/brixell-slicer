@@ -692,6 +692,7 @@ fn hash_ironing(h: &mut FastHash, iron: Option<&Ironing>) {
         hash_f64(h, ir.spacing);
         hash_f64(h, ir.inset);
         hash_opt_f64(h, ir.angle);
+        h.add_word(u64::from(ir.concentric));
     } else {
         h.add_word(0);
     }

@@ -970,6 +970,103 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("fuzzySkin"),
     toggle("fuzzy_skin_first_layer", Special, Advanced).sec("fuzzySkin"),
     toggle("exclude_object", Special, Advanced).sec("gcodeOutput"),
+    // Seam ramp (scarf joint).
+    choice(
+        "seam_slope_type",
+        Quality,
+        Advanced,
+        &["none", "external", "all"],
+    )
+    .sec("seam"),
+    toggle("seam_slope_conditional", Quality, Advanced).sec("seam"),
+    toggle("seam_slope_entire_loop", Quality, Advanced).sec("seam"),
+    toggle("seam_slope_inner_walls", Quality, Advanced).sec("seam"),
+    pct("seam_slope_start_height", Quality, Advanced, 0.0, 50.0, 1.0).sec("seam"),
+    num(
+        "seam_slope_min_length",
+        Quality,
+        Advanced,
+        1.0,
+        100.0,
+        1.0,
+        "mm",
+    )
+    .sec("seam"),
+    int("seam_slope_steps", Quality, Advanced, 2, 40).sec("seam"),
+    num(
+        "scarf_joint_speed",
+        Speed,
+        Advanced,
+        0.0,
+        500.0,
+        1.0,
+        "mm/s",
+    )
+    .sec("seam"),
+    toggle("wipe_on_loops", Quality, Advanced).sec("seam"),
+    toggle("wipe_before_external_loop", Quality, Advanced).sec("seam"),
+    // Variable-width walls.
+    pct(
+        "wall_transition_length",
+        Quality,
+        Advanced,
+        10.0,
+        200.0,
+        1.0,
+    )
+    .sec("wallGenerator"),
+    pct(
+        "wall_transition_filter_deviation",
+        Quality,
+        Advanced,
+        0.0,
+        100.0,
+        1.0,
+    )
+    .sec("wallGenerator"),
+    choice(
+        "ironing_pattern",
+        Quality,
+        Advanced,
+        &["zig-zag", "concentric"],
+    )
+    .sec("ironing"),
+    // Speeds of small loops.
+    pct("small_perimeter_speed", Speed, Advanced, 10.0, 100.0, 1.0).sec("printSpeed"),
+    num(
+        "small_perimeter_threshold",
+        Speed,
+        Advanced,
+        0.0,
+        10.0,
+        0.5,
+        "mm",
+    )
+    .sec("printSpeed"),
+    // Cornering speed by kind of line.
+    num("outer_wall_jerk", Speed, Advanced, 0.0, 50.0, 0.5, "mm/s").sec("acceleration"),
+    num("inner_wall_jerk", Speed, Advanced, 0.0, 50.0, 0.5, "mm/s").sec("acceleration"),
+    num("infill_jerk", Speed, Advanced, 0.0, 50.0, 0.5, "mm/s").sec("acceleration"),
+    num("top_surface_jerk", Speed, Advanced, 0.0, 50.0, 0.5, "mm/s").sec("acceleration"),
+    num(
+        "initial_layer_jerk",
+        Speed,
+        Advanced,
+        0.0,
+        50.0,
+        0.5,
+        "mm/s",
+    )
+    .sec("acceleration"),
+    num("travel_jerk", Speed, Advanced, 0.0, 50.0, 0.5, "mm/s").sec("acceleration"),
+    // Travel and wipe.
+    toggle("reduce_infill_retraction", Speed, Advanced).sec("travel"),
+    pct("wipe_speed", Speed, Advanced, 10.0, 100.0, 1.0).sec("travel"),
+    toggle("role_based_wipe_speed", Speed, Advanced).sec("travel"),
+    // G-code output.
+    toggle("gcode_label_objects", Special, Advanced).sec("gcodeOutput"),
+    toggle("gcode_comments", Special, Advanced).sec("gcodeOutput"),
+    toggle("gcode_add_line_number", Special, Advanced).sec("gcodeOutput"),
 ];
 
 pub fn find(id: &str) -> Option<&'static SettingDef> {
