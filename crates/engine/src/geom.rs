@@ -7,7 +7,10 @@
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::Overlay;
 use i_overlay::core::overlay_rule::OverlayRule;
+use i_overlay::i_float::int::angle::Angle;
 use i_overlay::i_float::int::point::IntPoint;
+use i_overlay::mesh::int::outline::offset::IntOutlineOffset;
+use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
 use std::cell::RefCell;
 
 pub type Point = IntPoint<i32>;
