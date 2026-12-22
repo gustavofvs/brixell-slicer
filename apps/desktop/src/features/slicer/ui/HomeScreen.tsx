@@ -1,9 +1,10 @@
-import { canRefract } from "@/lib/effects";
+import heroDark from "@/assets/banners/home-dark.webp";
+import heroLight from "@/assets/banners/home-light.webp";
+import { useTheme } from "@/lib/theme";
 import { tiltHandlers } from "@/lib/tilt";
 import { Box, Compass, FilePlus2, FolderOpen, Shapes, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type * as React from "react";
-import { LightBeam } from "@/components/glass/LightBeam";
 import { RevealWords } from "@/components/glass/Reveal";
 import { useLens } from "@/components/glass/useLens";
 import { Button } from "@/components/ui/button";
@@ -24,8 +25,6 @@ import { hubApi } from "../../hub/api";
 import { HomeCatalogStrip } from "../../hub/ui/HomeCatalogStrip";
 import { runningJob, usePrinterGlance } from "../../printer/usePrinterGlance";
 import { useSlicer } from "../SlicerContext";
-import { PrinterArt } from "./PrinterArt";
-import { printerPhoto } from "./printerPhoto";
 import { ShapeMenu } from "./ShapeMenu";
 import { useShell } from "./ShellContext";
 
@@ -34,28 +33,15 @@ const PRINTER_REFRESH_MS = 20_000;
 const RECENT_FIRST = 5;
 
 export function HomeScreen() {
-  const { state } = useSlicer();
-  const photo = printerPhoto(state.setup?.machine.model);
-
   return (
     <ScrollArea className="h-full">
       <div className="mx-auto flex max-w-[1240px] flex-col gap-12 px-6 pt-3 pb-16">
-        {/* The plate under a print head made of light, with the real printer standing in it. */}
+        {/* Brix and a glass benchy on the plate; the left side of the art melts into the page for the title. */}
         <section className="hero relative grid min-h-[440px] grid-cols-[minmax(0,1fr)_minmax(0,340px)_288px] items-stretch overflow-hidden rounded-[32px] border border-border max-[1080px]:grid-cols-[minmax(0,1fr)_288px] max-[720px]:grid-cols-1">
-          <LightBeam x={0.58} floor={0.13} />
+          <HeroArt />
           <StartActions />
-          <div aria-hidden={!photo} className="relative flex items-end justify-center pb-10 max-[1080px]:hidden">
-            {photo ? (
-              <img
-                src={photo.src}
-                alt={photo.alt}
-                draggable={false}
-                className="relative h-[330px] w-auto object-contain drop-shadow-[0_18px_30px_rgb(0_0_0/0.45)]"
-              />
-            ) : (
-              <PrinterArt className="relative w-64" slots={state.slots.map((s) => s.color)} />
-            )}
-          </div>
+          {/* The art's subject stands in this column. */}
+          <div aria-hidden="true" className="max-[1080px]:hidden" />
           <PrinterPanel />
         </section>
 
@@ -63,6 +49,22 @@ export function HomeScreen() {
         <HomeCatalogStrip />
       </div>
     </ScrollArea>
+  );
+}
+
+function HeroArt() {
+  const { resolved } = useTheme();
+  return (
+    <>
+      <img
+        src={resolved === "dark" ? heroDark : heroLight}
+        alt=""
+        draggable={false}
+        className="pointer-events-none absolute inset-0 size-full object-cover object-center max-[1080px]:object-left"
+      />
+      {/* In a narrow window the subject slides under the title, which then needs a veil to stay legible. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden bg-linear-to-r from-background from-30% via-background/80 via-50% to-transparent max-[1080px]:block" />
+    </>
   );
 }
 
@@ -154,13 +156,8 @@ function PrinterPanel() {
   return (
     <aside
       ref={lens}
-      data-lens
       aria-labelledby="home-printer"
-      className={cn(
-        "glass relative m-4 flex flex-col rounded-3xl p-5 max-[720px]:mt-0",
-        // Without refraction of its own the panel stays clearer, so the bent light shows through.
-        !canRefract() && "bg-glass/45 [-webkit-backdrop-filter:blur(3px)_saturate(1.7)]! [backdrop-filter:blur(3px)_saturate(1.7)]!",
-      )}
+      className="glass relative m-4 flex flex-col rounded-3xl p-5 max-[720px]:mt-0"
     >
       {!machine ? (
         inDesktopApp() ? (

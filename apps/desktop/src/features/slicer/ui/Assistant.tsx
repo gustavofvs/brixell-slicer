@@ -453,7 +453,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
                 className="flex min-w-0 items-center gap-2 text-left outline-none focus-visible:rounded-full focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <span className={cn("size-2 shrink-0 rounded-full", DOT_COLOR[diagnosis.tone])} aria-hidden="true" />
-                <span className="truncate text-xs font-medium text-foreground/95">{diagnosis.headline}</span>
+                <span className="line-clamp-2 text-xs leading-snug font-medium text-foreground/95">{diagnosis.headline}</span>
               </button>
 
               {primaryWhisperAction ? (
