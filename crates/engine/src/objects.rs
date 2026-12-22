@@ -121,7 +121,7 @@ pub fn cut_cached(
         .collect();
     let cached_hits: Vec<Option<Arc<crate::cache::CachedCutObject>>> = match cache {
         Some(c) => {
-            let guard = c.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut guard = c.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             keys_and_origins
                 .iter()
                 .map(|&(k, _)| guard.get_cut(k))

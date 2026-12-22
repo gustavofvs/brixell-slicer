@@ -24,11 +24,9 @@ use brixell_mesh::Mesh;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-const CUT_CAP: usize = 32;
-const REGIONS_OBJ_CAP: usize = 32;
-const REGIONS_PLATE_CAP: usize = 8;
-const SUPPORTS_CAP: usize = 8;
-const TOOLPATHS_CAP: usize = 8;
+/// Bytes the stages may keep between slices. A small piece fits many times,
+/// with a few of its settings each; of a dense one only the last slice stays.
+const BUDGET: usize = 128 << 20;
 
 /// Fast deterministic Fx-style hasher (no `unsafe`, no extra dependencies).
 #[derive(Default)]
@@ -177,62 +175,101 @@ impl CachedCutObject {
     }
 }
 
-struct CachedRegionsObject {
-    origin: (i32, i32),
-    regions: Arc<Vec<LayerRegions>>,
-}
+type CachedRegionsObject = ((i32, i32), Arc<Vec<LayerRegions>>);
 
 pub type PlateRegions = (Arc<Vec<LayerRegions>>, Arc<Vec<Config>>);
 
-struct CachedRegionsPlate {
-    regions: Arc<Vec<LayerRegions>>,
-    cfgs: Arc<Vec<Config>>,
+pub type CachedToolpaths = (Arc<Vec<toolpath::LayerPaths>>, colors::Plan);
+
+/// What one stage made, with how much memory it takes and when it was last used.
+struct Entry<V> {
+    key: u64,
+    value: V,
+    bytes: usize,
+    used: u64,
 }
 
-struct CachedToolpaths {
-    paths: Arc<Vec<toolpath::LayerPaths>>,
-    plan: colors::Plan,
+/// The kept outputs of one stage.
+struct Stage<V>(Vec<Entry<V>>);
+
+impl<V> Default for Stage<V> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<V> Stage<V> {
+    fn get(&mut self, key: u64, now: u64) -> Option<&V> {
+        let entry = self.0.iter_mut().find(|e| e.key == key)?;
+        entry.used = now;
+        Some(&entry.value)
+    }
+
+    fn insert(&mut self, key: u64, value: V, bytes: usize, now: u64) {
+        self.0.retain(|e| e.key != key);
+        self.0.push(Entry {
+            key,
+            value,
+            bytes,
+            used: now,
+        });
+    }
+
+    fn bytes(&self) -> usize {
+        self.0.iter().map(|e| e.bytes).sum()
+    }
+
+    fn oldest(&self) -> u64 {
+        self.0.iter().map(|e| e.used).min().unwrap_or(u64::MAX)
+    }
+
+    fn drop_used_at(&mut self, slice: u64) {
+        self.0.retain(|e| e.used != slice);
+    }
 }
 
 #[derive(Default)]
 pub struct SliceCache {
-    cut: Vec<(u64, Arc<CachedCutObject>)>,
-    regions_obj: Vec<(u64, CachedRegionsObject)>,
-    regions_plate: Vec<(u64, CachedRegionsPlate)>,
-    supports: Vec<(u64, Arc<Vec<SupportLayer>>)>,
-    toolpaths: Vec<(u64, CachedToolpaths)>,
+    /// Number of the slice under way: tells what the last ones used.
+    slice: u64,
+    cut: Stage<Arc<CachedCutObject>>,
+    regions_obj: Stage<CachedRegionsObject>,
+    regions_plate: Stage<PlateRegions>,
+    supports: Stage<Arc<Vec<SupportLayer>>>,
+    toolpaths: Stage<CachedToolpaths>,
 }
 
 impl SliceCache {
-    pub fn get_cut(&self, key: u64) -> Option<Arc<CachedCutObject>> {
-        self.cut
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| Arc::clone(v))
+    /// Marks the start of a slice. What the slices before it used can go when
+    /// the room runs out; what this one uses stays.
+    pub fn begin(&mut self) {
+        self.slice += 1;
+    }
+
+    pub fn get_cut(&mut self, key: u64) -> Option<Arc<CachedCutObject>> {
+        self.cut.get(key, self.slice).cloned()
     }
 
     pub fn insert_cut(&mut self, key: u64, value: Arc<CachedCutObject>) {
-        lru_insert(&mut self.cut, key, value, CUT_CAP);
+        let bytes = cut_bytes(&value);
+        self.cut.insert(key, value, bytes, self.slice);
+        self.make_room();
     }
 
     pub fn get_regions_obj(
-        &self,
+        &mut self,
         key: u64,
         target_origin: (i32, i32),
         object: usize,
     ) -> Option<Arc<Vec<LayerRegions>>> {
-        self.regions_obj
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| {
-                let dx = target_origin.0 - v.origin.0;
-                let dy = target_origin.1 - v.origin.1;
-                if dx == 0 && dy == 0 && object == 0 {
-                    Arc::clone(&v.regions)
-                } else {
-                    Arc::new(regions::translate_regions(&v.regions, dx, dy, object))
-                }
-            })
+        let (origin, regions) = self.regions_obj.get(key, self.slice)?;
+        let dx = target_origin.0 - origin.0;
+        let dy = target_origin.1 - origin.1;
+        Some(if dx == 0 && dy == 0 && object == 0 {
+            Arc::clone(regions)
+        } else {
+            Arc::new(regions::translate_regions(regions, dx, dy, object))
+        })
     }
 
     pub fn insert_regions_obj(
@@ -241,19 +278,14 @@ impl SliceCache {
         origin: (i32, i32),
         regions: Arc<Vec<LayerRegions>>,
     ) {
-        lru_insert(
-            &mut self.regions_obj,
-            key,
-            CachedRegionsObject { origin, regions },
-            REGIONS_OBJ_CAP,
-        );
+        let bytes = regions_bytes(&regions);
+        self.regions_obj
+            .insert(key, (origin, regions), bytes, self.slice);
+        self.make_room();
     }
 
-    pub fn get_regions_plate(&self, key: u64) -> Option<PlateRegions> {
-        self.regions_plate
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| (Arc::clone(&v.regions), Arc::clone(&v.cfgs)))
+    pub fn get_regions_plate(&mut self, key: u64) -> Option<PlateRegions> {
+        self.regions_plate.get(key, self.slice).cloned()
     }
 
     pub fn insert_regions_plate(
@@ -262,33 +294,34 @@ impl SliceCache {
         regions: Arc<Vec<LayerRegions>>,
         cfgs: Arc<Vec<Config>>,
     ) {
-        lru_insert(
-            &mut self.regions_plate,
-            key,
-            CachedRegionsPlate { regions, cfgs },
-            REGIONS_PLATE_CAP,
-        );
+        // A plate with one object shares its regions with the entry above.
+        let shared = self
+            .regions_obj
+            .0
+            .iter()
+            .any(|e| Arc::ptr_eq(&e.value.1, &regions));
+        let bytes = if shared { 0 } else { regions_bytes(&regions) };
+        self.regions_plate
+            .insert(key, (regions, cfgs), bytes, self.slice);
+        self.make_room();
     }
 
-    pub fn get_supports(&self, key: u64) -> Option<Arc<Vec<SupportLayer>>> {
-        self.supports
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| Arc::clone(v))
+    pub fn get_supports(&mut self, key: u64) -> Option<Arc<Vec<SupportLayer>>> {
+        self.supports.get(key, self.slice).cloned()
     }
 
     pub fn insert_supports(&mut self, key: u64, supports: Arc<Vec<SupportLayer>>) {
-        lru_insert(&mut self.supports, key, supports, SUPPORTS_CAP);
+        let bytes = supports
+            .iter()
+            .map(|l| [&l.base, &l.interface, &l.bottom, &l.top].map(shapes_bytes))
+            .map(|parts| parts.iter().sum::<usize>())
+            .sum();
+        self.supports.insert(key, supports, bytes, self.slice);
+        self.make_room();
     }
 
-    pub fn get_toolpaths(
-        &self,
-        key: u64,
-    ) -> Option<(Arc<Vec<toolpath::LayerPaths>>, colors::Plan)> {
-        self.toolpaths
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| (Arc::clone(&v.paths), v.plan.clone()))
+    pub fn get_toolpaths(&mut self, key: u64) -> Option<CachedToolpaths> {
+        self.toolpaths.get(key, self.slice).cloned()
     }
 
     pub fn insert_toolpaths(
@@ -297,35 +330,104 @@ impl SliceCache {
         paths: Arc<Vec<toolpath::LayerPaths>>,
         plan: colors::Plan,
     ) {
-        lru_insert(
-            &mut self.toolpaths,
-            key,
-            CachedToolpaths { paths, plan },
-            TOOLPATHS_CAP,
-        );
+        let bytes = paths.iter().flat_map(|l| &l.paths).map(path_bytes).sum();
+        self.toolpaths.insert(key, (paths, plan), bytes, self.slice);
+        self.make_room();
+    }
+
+    /// How much the stages keep, in bytes.
+    fn bytes(&self) -> usize {
+        self.cut.bytes()
+            + self.regions_obj.bytes()
+            + self.regions_plate.bytes()
+            + self.supports.bytes()
+            + self.toolpaths.bytes()
+    }
+
+    /// Lets go of what the oldest slices left until the rest fits [`BUDGET`].
+    fn make_room(&mut self) {
+        while self.bytes() > BUDGET {
+            let oldest = self
+                .cut
+                .oldest()
+                .min(self.regions_obj.oldest())
+                .min(self.regions_plate.oldest())
+                .min(self.supports.oldest())
+                .min(self.toolpaths.oldest());
+            if oldest >= self.slice {
+                break;
+            }
+            self.cut.drop_used_at(oldest);
+            self.regions_obj.drop_used_at(oldest);
+            self.regions_plate.drop_used_at(oldest);
+            self.supports.drop_used_at(oldest);
+            self.toolpaths.drop_used_at(oldest);
+        }
     }
 
     /// Drops every cached stage output and releases heap capacity.
     pub fn clear(&mut self) {
-        self.cut.clear();
-        self.cut.shrink_to_fit();
-        self.regions_obj.clear();
-        self.regions_obj.shrink_to_fit();
-        self.regions_plate.clear();
-        self.regions_plate.shrink_to_fit();
-        self.supports.clear();
-        self.supports.shrink_to_fit();
-        self.toolpaths.clear();
-        self.toolpaths.shrink_to_fit();
+        *self = Self::default();
     }
 }
 
-fn lru_insert<V>(entries: &mut Vec<(u64, V)>, key: u64, value: V, cap: usize) {
-    entries.retain(|(k, _)| *k != key);
-    entries.push((key, value));
-    if entries.len() > cap {
-        entries.remove(0);
-    }
+fn points_bytes(points: &Vec<Point>) -> usize {
+    size_of::<Vec<Point>>() + points.capacity() * size_of::<Point>()
+}
+
+fn shapes_bytes(shapes: &Shapes) -> usize {
+    shapes
+        .iter()
+        .map(|s| size_of::<geom::Shape>() + s.iter().map(points_bytes).sum::<usize>())
+        .sum()
+}
+
+fn cut_bytes(cut: &CachedCutObject) -> usize {
+    let layers = |l: &Vec<Shapes>| l.iter().map(shapes_bytes).sum::<usize>();
+    let seams = |h: &SeamHints| points_bytes(&h.enforce) + points_bytes(&h.block);
+    layers(&cut.shape)
+        + layers(&cut.block)
+        + layers(&cut.enforce)
+        + cut.seams.iter().map(seams).sum::<usize>()
+        + cut
+            .colors
+            .iter()
+            .flatten()
+            .flatten()
+            .map(|(_, s)| shapes_bytes(s))
+            .sum::<usize>()
+}
+
+fn regions_bytes(regions: &[LayerRegions]) -> usize {
+    regions
+        .iter()
+        .flat_map(|l| &l.islands)
+        .map(|i| {
+            let areas = [
+                &i.fill_area,
+                &i.gaps,
+                &i.thin,
+                &i.var_inner,
+                &i.top,
+                &i.bottom,
+                &i.bridge,
+                &i.internal_bridge,
+                &i.solid,
+                &i.sparse,
+            ];
+            size_of::<regions::Island>()
+                + i.walls.iter().map(shapes_bytes).sum::<usize>()
+                + areas.map(shapes_bytes).iter().sum::<usize>()
+                + points_bytes(&i.seam_enforce)
+                + points_bytes(&i.seam_block)
+        })
+        .sum()
+}
+
+fn path_bytes(path: &toolpath::Path) -> usize {
+    size_of::<toolpath::Path>()
+        + path.points.capacity() * size_of::<Point>()
+        + (path.widths.capacity() + path.scarf_z.capacity()) * size_of::<f64>()
 }
 
 #[inline]

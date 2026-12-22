@@ -268,6 +268,11 @@ impl BrixellEngine {
         let tolerance = geom::to_units(cfg.resolution).max(1);
         let layers_sig = cache::layers_signature(&layers);
 
+        self.cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .begin();
+
         // 1. Cut every object with its parts (Stage 1 cache + within-plate dedup), then merge.
         let objects::CutOutput {
             mut cut,
