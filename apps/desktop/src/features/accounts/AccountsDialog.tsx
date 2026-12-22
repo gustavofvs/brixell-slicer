@@ -1,14 +1,14 @@
-import { CloudOff, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/i18n/pt-BR";
 import { useAccounts } from "./AccountsContext";
 import { AccountsList } from "./AccountsList";
+import { BrixellCard } from "./BrixellCard";
 
 /**
  * "Suas contas": opens by itself on the first launch and later from the title
- * bar or the launcher. The Brixell account card waits for the account server;
- * the printer-maker accounts already work.
+ * bar or the launcher.
  */
 export function AccountsDialog() {
   const { open, setOpen, connectedCount } = useAccounts();
@@ -21,13 +21,7 @@ export function AccountsDialog() {
         </DialogHeader>
 
         <DialogBody className="flex flex-col gap-5">
-          <section aria-label={t.accounts.brixellTitle} className="flex items-center gap-3 rounded-2xl bg-foreground/[0.04] px-4 py-3">
-            <CloudOff className="size-5 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium">{t.accounts.brixellTitle}</p>
-              <p className="text-xs text-muted-foreground">{t.accounts.brixellSoon}</p>
-            </div>
-          </section>
+          <BrixellCard />
 
           <div className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">{t.accounts.printersTitle}</h3>

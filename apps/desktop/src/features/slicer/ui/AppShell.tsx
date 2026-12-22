@@ -30,9 +30,11 @@ import { TopBar } from "./TopBar";
 import { Workspace } from "./Workspace";
 
 const loadHubScreen = () => import("../../hub/ui/HubScreen").then((m) => ({ default: m.HubScreen }));
+const loadCommunityScreen = () => import("../../community/CommunityScreen").then((m) => ({ default: m.CommunityScreen }));
 const loadPrinterWorkbench = () => import("../../printer/PrinterWorkbench").then((m) => ({ default: m.PrinterWorkbench }));
 const loadViewport = () => import("../viewport/Viewport");
 const HubScreen = lazy(loadHubScreen);
+const CommunityScreen = lazy(loadCommunityScreen);
 const PrinterWorkbench = lazy(loadPrinterWorkbench);
 const ProfileEditor = lazy(() => import("./ProfileEditor").then((m) => ({ default: m.ProfileEditor })));
 const AppSettingsDialog = lazy(() => import("./AppSettingsDialog").then((m) => ({ default: m.AppSettingsDialog })));
@@ -43,6 +45,7 @@ function prefetchViewChunk(view: View): void {
   if (prefetchedViews.has(view)) return;
   prefetchedViews.add(view);
   if (view === "hub") void loadHubScreen();
+  else if (view === "community") void loadCommunityScreen();
   else if (view === "printer") void loadPrinterWorkbench();
   else if (view === "prepare" || view === "preview") void loadViewport();
   // Both can end in the celebration, which starts too fast to load the model then.
@@ -309,7 +312,7 @@ export function AppShell() {
                           </div>
                         }
                       >
-                        {state.view === "hub" ? <HubScreen /> : <PrinterWorkbench />}
+                        {state.view === "hub" ? <HubScreen /> : state.view === "community" ? <CommunityScreen /> : <PrinterWorkbench />}
                       </Suspense>
                     )}
                   </motion.div>

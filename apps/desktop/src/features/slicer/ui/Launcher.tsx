@@ -40,6 +40,7 @@ import {
   Minus,
   Shapes,
   Plus,
+  Users,
 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -347,7 +348,7 @@ function useActions(): LauncherAction[] {
         icon,
         keys,
         keywords: ["câmera", "camera"],
-        disabled: state.view === "home" || state.view === "hub" || state.view === "printer",
+        disabled: state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "printer",
         run: () => shell.requestView(kind),
       })),
       {
@@ -364,6 +365,14 @@ function useActions(): LauncherAction[] {
         icon: Compass,
         keywords: ["modelos", "thingiverse", "catalogo", "biblioteca"],
         run: () => dispatch({ type: "setView", view: "hub" }),
+      },
+      {
+        id: "go:community",
+        group: "go",
+        label: t.nav.community,
+        icon: Users,
+        keywords: ["comunidade", "configuracoes", "perfis", "compartilhar", "publicar"],
+        run: () => dispatch({ type: "setView", view: "community" }),
       },
       {
         id: "go:prepare",

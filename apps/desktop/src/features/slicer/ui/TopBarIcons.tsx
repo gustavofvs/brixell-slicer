@@ -27,6 +27,34 @@ export function HomeTabIcon({ active = false, className }: TopBarIconProps) {
   );
 }
 
+/** Sliders in a shared frame: settings that people pass on, for the Community tab. */
+export function CommunityTabIcon({ active = false, className }: TopBarIconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+      stroke="currentColor"
+      strokeWidth={active ? 1.9 : 1.65}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle
+        cx="9"
+        cy="8.2"
+        r="3.7"
+        fill="currentColor"
+        fillOpacity={active ? 0.18 : 0}
+        className="transition-[fill-opacity] duration-200"
+      />
+      <path d="M2.8 19.8a6.2 6.2 0 0 1 12.4 0" />
+      <path d="M15.6 4.9a3.7 3.7 0 0 1 0 6.6" />
+      <path d="M17.9 14.6a6.2 6.2 0 0 1 3.3 5.2" />
+    </svg>
+  );
+}
+
 /** Cohesive 3D models gallery mark for the Hub tab. */
 export function HubTabIcon({ active = false, className }: TopBarIconProps) {
   return (

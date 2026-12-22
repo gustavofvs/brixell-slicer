@@ -81,7 +81,7 @@ export type SliceState =
   | { status: "error"; error: AppError; pauses?: number[]; colors?: ColorChange[] };
 
 export type Level = "simple" | "advanced";
-export type View = "home" | "hub" | "prepare" | "preview" | "printer";
+export type View = "home" | "hub" | "community" | "prepare" | "preview" | "printer";
 /** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
 export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure" | "paint";
 
@@ -194,6 +194,8 @@ export type Action =
   | { type: "setOverride"; id: string; value: SettingValue }
   | { type: "setOverrides"; values: Record<string, SettingValue> }
   | { type: "clearOverride"; id: string }
+  /** A whole preset in place of the current settings; its filament goes to the slots with the same material. */
+  | { type: "useSetup"; process: string; filament?: string }
   | { type: "setLevel"; level: Level }
   | { type: "setSlot"; slot: number; patch: Partial<AceSlot> }
   /** A new slot at the end; `copy` (from 0) starts it as that slot. */
@@ -362,6 +364,7 @@ function undoKey(action: Action): string | null {
     case "moveToPlate":
     case "setProcess":
     case "setOverrides":
+    case "useSetup":
       // Quick repeats merge, so clearing the plate is one undo step.
       return `${action.type}:once`;
     case "place":
@@ -560,6 +563,13 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const overrides = { ...state.overrides };
       delete overrides[action.id];
       return { ...state, overrides, ...staleAll(state) };
+    }
+    case "useSetup": {
+      const material = (name: string | undefined) => state.setup?.filaments.find((f) => f.name === name)?.material;
+      const wanted = material(action.filament);
+      const slots =
+        action.filament && wanted ? state.slots.map((s) => (material(s.filament) === wanted ? { ...s, filament: action.filament! } : s)) : state.slots;
+      return { ...state, process: action.process, overrides: {}, slots, ...staleAll(state) };
     }
     case "setLevel":
       return { ...state, level: action.level };

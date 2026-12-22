@@ -504,4 +504,22 @@ describe("ACE slots", () => {
     s = reducer(s, { type: "syncSlots", slots: [{ filament: "PETG", color: "#000000" }] });
     expect(s.slots).toEqual([{ filament: "PETG", color: "#000000" }]);
   });
+
+  it("uses a whole setup in one undo step, changing only the slots of its material", () => {
+    let s = ready();
+    const filaments = [
+      { name: "PLA A", material: "PLA" },
+      { name: "PLA B", material: "PLA" },
+      { name: "PETG", material: "PETG" },
+    ];
+    s = { ...s, setup: { ...s.setup!, filaments: filaments as PrinterSetup["filaments"] } };
+    s = reducer(s, { type: "syncSlots", slots: [{ filament: "PLA A", color: "#ffffff" }, { filament: "PETG", color: "#000000" }] });
+    s = reducer(s, { type: "setOverride", id: "wall_loops", value: 5 });
+    const before = s;
+    s = reducer(s, { type: "useSetup", process: "0.12", filament: "PLA B" });
+    expect([s.process, s.overrides]).toEqual(["0.12", {}]);
+    expect(s.slots.map((x) => x.filament)).toEqual(["PLA B", "PETG"]);
+    s = reducer(s, { type: "undo" });
+    expect([s.process, s.overrides, s.slots]).toEqual([before.process, before.overrides, before.slots]);
+  });
 });

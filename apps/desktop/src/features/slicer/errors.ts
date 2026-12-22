@@ -69,6 +69,48 @@ export function errorMessage(error: AppError): string {
       return e.postProcessFailed(error.detail);
     case "calibrationFailed":
       return e.calibrationFailed;
+    case "accountNotConfigured":
+      return e.accountNotConfigured;
+    case "accountSignedOut":
+      return e.accountSignedOut;
+    case "accountLoginCancelled":
+      return e.accountLoginCancelled;
+    case "accountLogin":
+      return e.accountLogin;
+    case "accountNetwork":
+      return e.accountNetwork;
+    case "accountTaken":
+      return e.accountTaken;
+    case "accountLimit":
+      return e.accountLimit;
+    case "accountInvalid":
+      return e.accountInvalid;
+    case "accountForbidden":
+      return e.accountForbidden;
+    case "accountServer":
+      return e.accountServer;
+    case "accountKeychain":
+      return e.accountKeychain;
+    case "communityUnreadable":
+      return e.communityUnreadable;
+    case "communityNewer":
+      return e.communityNewer;
+    case "communityName":
+      return e.communityName;
+    case "communityAuthor":
+      return e.communityAuthor;
+    case "communityDescription":
+      return e.communityDescription;
+    case "communityPrinter":
+      return e.communityPrinter;
+    case "communityBase":
+      return e.communityBase;
+    case "communityNothing":
+      return e.communityNothing;
+    case "communityValue":
+      return e.communityValue;
+    case "writeFailed":
+      return e.writeFailed;
     default:
       return e.unknown;
   }
@@ -92,4 +134,19 @@ export const SELF_EXPLAINING = new Set([
   "connectorsDontFit",
   "cutMissed",
   "postProcessFailed",
+  "accountNotConfigured",
+  "accountSignedOut",
+  "accountLoginCancelled",
+  "accountNetwork",
+  "accountTaken",
+  "accountLimit",
+  "accountInvalid",
+  "accountForbidden",
+  "communityNewer",
+  "communityName",
+  "communityAuthor",
+  "communityDescription",
+  "communityPrinter",
+  "communityBase",
+  "communityNothing",
 ]);

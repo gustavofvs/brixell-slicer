@@ -21,11 +21,12 @@ const SendToPrinterDialog = lazy(() => import("../../printer/SendToPrinterDialog
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
 import { useShell } from "./ShellContext";
-import { HomeTabIcon, HubTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
+import { CommunityTabIcon, HomeTabIcon, HubTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
 
 const TABS: { view: View; Icon: (props: TopBarIconProps) => React.ReactNode }[] = [
   { view: "home", Icon: HomeTabIcon },
   { view: "hub", Icon: HubTabIcon },
+  { view: "community", Icon: CommunityTabIcon },
   { view: "prepare", Icon: PrepareTabIcon },
   { view: "preview", Icon: PreviewTabIcon },
   { view: "printer", Icon: PrinterTabIcon },
@@ -54,7 +55,7 @@ export function TopBar() {
     });
 
   const mode =
-    state.view === "home" || state.view === "hub" || state.view === "printer"
+    state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "printer"
       ? null
       : state.slice.status === "slicing"
         ? "slicing"

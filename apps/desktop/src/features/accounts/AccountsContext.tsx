@@ -4,6 +4,7 @@ import { inDesktopApp } from "@/lib/tauri";
 import { cloudApi } from "../printer/cloudApi";
 import { errorText } from "../printer/cloudErrorText";
 import { asAppError } from "../slicer/api";
+import { BrixellAccountProvider } from "./BrixellAccount";
 import { PROVIDERS, type Provider, type ProviderId } from "./providers";
 
 export type Connection =
@@ -141,7 +142,11 @@ export function AccountsProvider({ children, welcome = true }: { children: React
     };
   }, [anycubic, connect, disconnect, open, setOpen]);
 
-  return <AccountsContext.Provider value={value}>{children}</AccountsContext.Provider>;
+  return (
+    <AccountsContext.Provider value={value}>
+      <BrixellAccountProvider>{children}</BrixellAccountProvider>
+    </AccountsContext.Provider>
+  );
 }
 
 export function useAccounts(): Accounts {
