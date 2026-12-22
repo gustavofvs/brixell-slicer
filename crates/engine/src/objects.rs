@@ -554,7 +554,7 @@ pub fn build_cached(
             layers,
             &cut.per_object,
             &plain,
-            cut_keys,
+            (cut_keys, origins),
             cache.map(|c| (c, layers_sig)),
         )
     };
@@ -772,7 +772,7 @@ fn build_plain_disjoint(
     layers: &[Layer],
     per_object: &[Arc<Vec<Shapes>>],
     plain: &[usize],
-    cut_keys: &[u64],
+    (cut_keys, origins): (&[u64], &[(i32, i32)]),
     cache: Option<(&Mutex<crate::cache::SliceCache>, u64)>,
 ) -> Vec<LayerRegions> {
     let n = layers.len();
@@ -832,17 +832,21 @@ fn build_plain_disjoint(
             .get(obj)
             .copied()
             .unwrap_or_else(|| canonical_cut_hash(&per_object[obj], lo.x, lo.y));
+        // The cache places regions by the mesh's corner, as `cut_cached` does.
+        // The slices' own corner can sit inside it (a widest point between two
+        // layers), and mixing the two would shift the walls.
+        let (ox, oy) = origins.get(obj).copied().unwrap_or((lo.x, lo.y));
         if let Some(&idx) = by_hash.get(&h) {
             let group = &mut unique_singletons[idx];
             group
                 .dups
-                .push((obj, lo.x - group.origin.0, lo.y - group.origin.1));
+                .push((obj, ox - group.origin.0, oy - group.origin.1));
         } else {
             by_hash.insert(h, unique_singletons.len());
             unique_singletons.push(SingletonGroup {
                 rep: obj,
                 cut_key: h,
-                origin: (lo.x, lo.y),
+                origin: (ox, oy),
                 dups: Vec::new(),
             });
         }
@@ -1011,7 +1015,8 @@ mod tests {
             &layers,
             tol,
         ));
-        let regions = build_plain_disjoint(&cfg, &layers, &[c0, c1, c2], &[0, 1, 2], &[], None);
+        let regions =
+            build_plain_disjoint(&cfg, &layers, &[c0, c1, c2], &[0, 1, 2], (&[], &[]), None);
         let mid = &regions[25];
         assert_eq!(mid.islands.len(), 3);
         let mut objs: Vec<usize> = mid.islands.iter().map(|i| i.object).collect();

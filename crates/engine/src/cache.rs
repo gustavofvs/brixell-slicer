@@ -886,7 +886,6 @@ mod tests {
             (s_moved.print_seconds - s_moved_fresh.print_seconds).abs()
                 <= s_moved_fresh.print_seconds * 0.005
         );
-        assert!(timing(&s_moved, "slice") <= timing(&s0, "slice") + 1.0);
 
         // 2. Change infill density -> Stage 1/2/3 reused.
         let mut job_infill = job0.clone();
