@@ -359,8 +359,8 @@ fn triangulate_loop(mesh: &mut Mesh, sides: &mut Sides, loop_verts: &[u32]) -> b
             mesh.triangles.push([u, v, middle]);
         }
     }
-    for i in first..mesh.triangles.len() {
-        for side in sides_of(mesh.triangles[i]) {
+    for (i, &tri) in mesh.triangles.iter().enumerate().skip(first) {
+        for side in sides_of(tri) {
             sides.entry(side).or_default().push(i as u32);
         }
     }
@@ -516,7 +516,7 @@ mod tests {
             let mut m = ball.clone();
             m.triangles.retain(|_| {
                 seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-                (seed >> 33) % 100 >= 1 + round % 12
+                (seed >> 33) % 100 > round % 12
             });
             let (fixed, report) = repair_mesh(&m);
             let after = fixed.report();
