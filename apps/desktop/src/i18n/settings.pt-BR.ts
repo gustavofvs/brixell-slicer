@@ -349,6 +349,18 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Suba se a impressora engasga em curvas muito detalhadas.",
     effect: "Valor menor guarda mais detalhe e gera um G-code maior.",
   },
+  enable_extra_bridge_layer: {
+    label: "Segunda camada de ponte",
+    what: "Imprime a camada logo acima de uma ponte também como ponte, com as linhas cruzando as de baixo.",
+    when: "Use quando o preenchimento sólido sobre pontes sai falhado ou caído.",
+    effect: "Piso mais firme sobre o vão; gasta uma camada a mais com velocidade de ponte.",
+    options: {
+      disabled: "Desligada",
+      external_bridge_only: "Só em pontes sobre o ar",
+      internal_bridge_only: "Só em pontes sobre o preenchimento",
+      apply_to_all: "Em todas as pontes",
+    },
+  },
   enable_arc_fitting: {
     label: "Arcos (G2/G3)",
     what: "Troca sequências de retinhas que formam uma curva por um único comando de arco.",

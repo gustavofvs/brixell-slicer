@@ -1397,6 +1397,49 @@ mod tests {
     }
 
     #[test]
+    fn an_extra_bridge_layer_crosses_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        // Two pillars and a slab across them: a 20 mm bridge.
+        let mut mesh = cube(100.0, 120.0, 5.0, 6.0);
+        let other = cube(125.0, 120.0, 5.0, 6.0);
+        let mut slab = cube(100.0, 120.0, 30.0, 3.0);
+        slab.vertices.iter_mut().for_each(|v| {
+            v.y = 120.0 + (v.y - 120.0) / 6.0;
+            v.z += 6.0;
+        });
+        for m in [other, slab] {
+            let base = mesh.vertices.len() as u32;
+            mesh.vertices.extend(m.vertices);
+            mesh.triangles
+                .extend(m.triangles.iter().map(|t| t.map(|i| i + base)));
+        }
+        let mut j = job(
+            vec![PlacedObject {
+                name: "ponte".into(),
+                mesh,
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        let bridge_layers = |j: &SliceJob| {
+            run(j)
+                .0
+                .split(";LAYER_CHANGE")
+                .filter(|l| l.contains(";TYPE:Bridge"))
+                .count()
+        };
+        let one = bridge_layers(&j);
+        j.process.insert(
+            "enable_extra_bridge_layer".into(),
+            Value::String("external_bridge_only".into()),
+        );
+        let two = bridge_layers(&j);
+        assert!(one >= 1, "{one}");
+        assert_eq!(two, one + 1);
+    }
+
+    #[test]
     fn objects_print_in_list_order_when_asked() {
         let dir = tempfile::tempdir().unwrap();
         // The second object sits where the nozzle starts, the first far off.

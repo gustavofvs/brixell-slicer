@@ -1455,6 +1455,18 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("overhangs"),
     toggle("thick_bridges", Quality, Advanced).sec("bridges"),
     toggle("thick_internal_bridges", Quality, Advanced).sec("bridges"),
+    choice(
+        "enable_extra_bridge_layer",
+        Quality,
+        Advanced,
+        &[
+            "disabled",
+            "external_bridge_only",
+            "internal_bridge_only",
+            "apply_to_all",
+        ],
+    )
+    .sec("bridges"),
     toggle("hole_to_polyhole", Quality, Advanced).sec("precision"),
     num(
         "hole_to_polyhole_threshold",

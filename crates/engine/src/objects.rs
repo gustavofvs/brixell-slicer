@@ -775,6 +775,8 @@ fn carve(isl: &mut Island, zone: &Shapes) {
         &mut isl.bottom,
         &mut isl.bridge,
         &mut isl.internal_bridge,
+        &mut isl.extra_bridge,
+        &mut isl.extra_internal_bridge,
     ] {
         if !s.is_empty() {
             *s = geom::difference(s, zone);
@@ -800,6 +802,9 @@ fn clip(isl: &Island, zone: &Shapes, object: usize, region: u16) -> Island {
         bottom: cut(&isl.bottom),
         bridge: cut(&isl.bridge),
         internal_bridge: cut(&isl.internal_bridge),
+        extra_bridge: cut(&isl.extra_bridge),
+        extra_internal_bridge: cut(&isl.extra_internal_bridge),
+        extra_angles: isl.extra_angles,
         object,
         region,
         ..Default::default()

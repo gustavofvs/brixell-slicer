@@ -735,12 +735,7 @@ fn island_paths(
     }
 
     let h = layer.height;
-    let solid_angle = cfg.solid_angle
-        + if cfg.rotate_solid && index % 2 == 1 {
-            90.0
-        } else {
-            0.0
-        };
+    let solid_angle = crate::regions::solid_angle(cfg, index);
     let mut pos = out
         .last()
         .and_then(|p| p.points.last().copied())
@@ -977,6 +972,33 @@ fn island_paths(
             &island.internal_bridge,
             Role::InternalBridge,
             width,
+            Source::Sets(&[(angle, pitch, 0.0)]),
+            pitch * 1.9,
+        );
+    }
+    // Second bridge layers: bridge settings, across the strands below.
+    for (area, role, angle, density) in [
+        (
+            &island.extra_bridge,
+            Role::Bridge,
+            island.extra_angles.0,
+            cfg.bridge_density,
+        ),
+        (
+            &island.extra_internal_bridge,
+            Role::InternalBridge,
+            island.extra_angles.1,
+            cfg.internal_bridge_density,
+        ),
+    ] {
+        if area.is_empty() {
+            continue;
+        }
+        let pitch = Config::spacing(w.solid, h) / density.max(0.1);
+        fill(
+            area,
+            role,
+            w.solid,
             Source::Sets(&[(angle, pitch, 0.0)]),
             pitch * 1.9,
         );

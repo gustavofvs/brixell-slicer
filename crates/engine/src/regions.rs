@@ -34,6 +34,12 @@ pub struct Island {
     /// Solid skin over the sparse infill below: printed like a bridge
     /// because the grid under it holds it only every few millimetres.
     pub internal_bridge: Shapes,
+    /// Second bridge layer over the bridge below (`enable_extra_bridge_layer`),
+    /// printed across it with bridge settings.
+    pub extra_bridge: Shapes,
+    pub extra_internal_bridge: Shapes,
+    /// Line angles of the two, degrees.
+    pub extra_angles: (f64, f64),
     pub solid: Shapes,
     pub sparse: Shapes,
     /// Settings it prints with (see `Path::region`).
@@ -271,7 +277,86 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
     }
     shells(cfg, &mut regions);
     internal_bridges(cfg, &mut regions);
+    if cfg.extra_bridge != (false, false) {
+        extra_bridges(cfg, slices, &mut regions);
+    }
     regions
+}
+
+/// Solid angle of a layer, as the toolpath fills it.
+pub fn solid_angle(cfg: &Config, index: usize) -> f64 {
+    cfg.solid_angle
+        + if cfg.rotate_solid && index % 2 == 1 {
+            90.0
+        } else {
+            0.0
+        }
+}
+
+/// The solid layer right over a bridge becomes a second bridge, across the
+/// first: its lines rest on every strand below instead of along them, so
+/// the solid infill above sits on a firm, closed floor.
+fn extra_bridges(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
+    let firsts: Vec<(Shapes, Shapes)> = regions
+        .iter()
+        .map(|r| {
+            let ext: Shapes = r.islands.iter().flat_map(|i| i.bridge.clone()).collect();
+            let int: Shapes = r
+                .islands
+                .iter()
+                .flat_map(|i| i.internal_bridge.clone())
+                .collect();
+            (ext, int)
+        })
+        .collect();
+    regions
+        .par_iter_mut()
+        .enumerate()
+        .skip(1)
+        .for_each(|(i, layer)| {
+            let (ext, int) = &firsts[i - 1];
+            let w = Widths::for_layer(cfg, i - 1);
+            let spacing = to_units(Config::spacing(w.solid, 0.2));
+            for island in &mut layer.islands {
+                if island.solid.is_empty() {
+                    continue;
+                }
+                if cfg.extra_bridge.0 && !ext.is_empty() {
+                    let over = geom::open(&geom::intersect(&island.solid, ext), spacing / 2);
+                    if !over.is_empty() {
+                        let first = if cfg.bridge_angle != 0.0 {
+                            cfg.bridge_angle
+                        } else if i >= 2 {
+                            let under = geom::intersect(ext, &geom::offset(&over, spacing));
+                            crate::overhang::bridge_angle(
+                                &under,
+                                &slices[i - 2],
+                                spacing,
+                                to_units(w.solid),
+                            )
+                        } else {
+                            solid_angle(cfg, i - 1)
+                        };
+                        island.solid = geom::difference(&island.solid, &over);
+                        island.extra_bridge = over;
+                        island.extra_angles.0 = first + 90.0;
+                    }
+                }
+                if cfg.extra_bridge.1 && !int.is_empty() {
+                    let over = geom::open(&geom::intersect(&island.solid, int), spacing / 2);
+                    if !over.is_empty() {
+                        let first = if cfg.internal_bridge_angle != 0.0 {
+                            cfg.internal_bridge_angle
+                        } else {
+                            solid_angle(cfg, i - 1)
+                        };
+                        island.solid = geom::difference(&island.solid, &over);
+                        island.extra_internal_bridge = over;
+                        island.extra_angles.1 = first + 90.0;
+                    }
+                }
+            }
+        });
 }
 
 /// Carries every top skin down through the top shell layers, and every
@@ -425,6 +510,13 @@ pub fn translate_regions(
                     bottom: geom::translate_shapes(&isl.bottom, dx, dy),
                     bridge: geom::translate_shapes(&isl.bridge, dx, dy),
                     internal_bridge: geom::translate_shapes(&isl.internal_bridge, dx, dy),
+                    extra_bridge: geom::translate_shapes(&isl.extra_bridge, dx, dy),
+                    extra_internal_bridge: geom::translate_shapes(
+                        &isl.extra_internal_bridge,
+                        dx,
+                        dy,
+                    ),
+                    extra_angles: isl.extra_angles,
                     solid: geom::translate_shapes(&isl.solid, dx, dy),
                     sparse: geom::translate_shapes(&isl.sparse, dx, dy),
                     region: isl.region,
