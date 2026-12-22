@@ -271,9 +271,7 @@ describe("PrinterWorkbench", () => {
       }),
     );
     await user.click(screen.getByRole("button", { name: t.printer.workbench.ace.refreshSensors }));
-    await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith("cloud_refresh_ace", { printerId: 42 }),
-    );
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("cloud_refresh_ace", { printerId: 42 }));
 
     // Switch to Thermal tab and test quick combo + cool down + fan.
     await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.thermal }));
@@ -310,6 +308,8 @@ describe("PrinterWorkbench", () => {
     mockCloud(true, { ...detail, printer: { ...kobra, busy: false } }, null);
     renderWorkbench();
     await screen.findByText(t.printer.workbench.task.idleTitle);
+    // A heater that is off says so, instead of a target of 0°.
+    expect(screen.getAllByText(t.printer.workbench.thermal.off)).toHaveLength(2);
 
     await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.brix }));
     await user.click(screen.getByRole("button", { name: "Qual secagem recomenda?" }));
@@ -393,15 +393,14 @@ describe("PrinterWorkbench", () => {
     await waitFor(() => expect(spoolEl).not.toHaveAttribute("data-interactive-3d"));
   });
 
-  it("shows printer preview card with Anycubic brand mark and searches sub-features as sub-tabs", async () => {
+  it("shows the printer on the stage and searches sub-features as sub-tabs", async () => {
     const user = userEvent.setup();
     mockCloud(true);
     renderWorkbench();
     await screen.findByText("suporte-vaso");
 
-    // Active printer showcase photo and Anycubic brand indicator appear in the sidebar.
+    // With the camera closed the printer itself stands on the stage.
     expect(screen.getByRole("img", { name: "Foto da Anycubic Kobra 4" })).toBeInTheDocument();
-    expect(screen.getAllByText(t.printer.workbench.brandLabel).length).toBeGreaterThanOrEqual(1);
 
     const search = screen.getByRole("searchbox", { name: t.printer.workbench.searchPlaceholder });
     await user.type(search, "espaguete");

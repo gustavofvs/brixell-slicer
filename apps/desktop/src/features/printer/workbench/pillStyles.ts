@@ -1,6 +1,6 @@
 /**
- * Minimalist liquid-glass controls: quiet hairline borders, translucent glass
- * surfaces, soft rounded-xl geometry, and zero glow shadows.
+ * Quiet controls of the printer screen: a hairline and no fill at rest, a soft fill when chosen.
+ * The one action a panel exists for uses `primaryBtn`.
  */
 export function pillBtn(tone: "default" | "active" | "danger" = "default"): string {
   if (tone === "active") {
@@ -15,5 +15,9 @@ export function pillBtn(tone: "default" | "active" | "danger" = "default"): stri
 export const pillSelectTrigger =
   "rounded-xl border border-border/80 bg-card/55 px-3 shadow-none backdrop-blur-sm hover:border-border-strong hover:bg-accent/65";
 
-export const pillInput =
-  "rounded-xl border border-border/80 bg-card/55 px-3 shadow-none backdrop-blur-sm focus-visible:border-ring";
+export const pillInput = "rounded-xl border border-border/80 bg-card/55 px-3 shadow-none backdrop-blur-sm focus-visible:border-ring";
+
+export const primaryBtn = "bg-primary text-primary-foreground hover:bg-primary-hover";
+
+/** A panel that holds a whole block; inside it, sections are split by hairlines, never by more boxes. */
+export const panel = "rounded-2xl border border-border bg-card shadow-card";

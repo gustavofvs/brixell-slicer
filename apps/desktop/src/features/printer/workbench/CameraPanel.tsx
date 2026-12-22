@@ -1,5 +1,4 @@
 import {
-  Camera,
   CheckCircle2,
   Lightbulb,
   Loader2,
@@ -40,12 +39,8 @@ import {
   type BedCheckResult,
   type BedSignature,
 } from "./bedCheck";
-import {
-  runSafeBedInspection,
-  runSafeCleanCalibration,
-  type BedCheckStage,
-} from "./bedPositioning";
-import { pillBtn } from "./pillStyles";
+import { runSafeBedInspection, runSafeCleanCalibration, type BedCheckStage } from "./bedPositioning";
+import { pillBtn, primaryBtn } from "./pillStyles";
 
 const Z_CLEARANCE_OPTIONS = [50, 100, 150] as const;
 
@@ -66,6 +61,8 @@ interface CameraPanelProps {
   openSignal: number;
   onBedCheckResult: (result: BedCheckResult | null) => void;
   jobBadge?: string;
+  /** What stands on the stage while the camera is closed: the printer itself. */
+  poster?: React.ReactNode;
 }
 
 type StreamState = "idle" | "connecting" | "live" | "error";
@@ -95,6 +92,7 @@ export function CameraPanel({
   openSignal,
   onBedCheckResult,
   jobBadge,
+  poster,
 }: CameraPanelProps) {
   const [state, setState] = useState<StreamState>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -311,9 +309,7 @@ export function CameraPanel({
     setShowPositionConfig(false);
     setError(null);
     try {
-      const outcome = await runSafeCleanCalibration(
-        makeSafeDeps(controller.signal, { ...activeConfig, autoPosition: true }),
-      );
+      const outcome = await runSafeCleanCalibration(makeSafeDeps(controller.signal, { ...activeConfig, autoPosition: true }));
       if (outcome.kind === "done") {
         saveBedReference(printerId, outcome.signature);
         setReferenceEntry({ printerId, sig: outcome.signature });
@@ -398,7 +394,7 @@ export function CameraPanel({
           ? "fixed inset-0 z-50 rounded-none border-0 bg-black"
           : state === "live" || state === "connecting"
             ? "rounded-2xl bg-black"
-            : "rounded-2xl border border-border/80 bg-gradient-to-b from-card via-card to-muted/45 shadow-card"
+            : "stage rounded-2xl border border-border"
       }`}
     >
       <div
@@ -410,12 +406,7 @@ export function CameraPanel({
 
         {/* Subtle corner brackets while actively scanning, and highlight box only when occupied */}
         {(scanning || (bedResult?.status === "occupied" && bedResult.boundingBox)) && (
-          <svg
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-0 h-full w-full"
-            aria-hidden="true"
-          >
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
             {scanning && (
               <g stroke="var(--primary)" strokeWidth={0.55} fill="none" opacity={0.85}>
                 <path d={`M ${rx} ${ry + 6} L ${rx} ${ry} L ${rx + 6} ${ry}`} />
@@ -483,27 +474,19 @@ export function CameraPanel({
                 {t.printer.workbench.camera.live}
               </span>
             )}
-            {state === "live" && jobBadge && (
-              <span className="glass rounded-full px-2.5 py-1 font-num text-2xs text-foreground">
-                {jobBadge}
-              </span>
-            )}
+            {state === "live" && jobBadge && <span className="glass rounded-full px-2.5 py-1 font-num text-2xs text-foreground">{jobBadge}</span>}
           </div>
 
           {state === "live" && (
             <div
               className={`pointer-events-auto flex items-center gap-1 transition-[opacity,visibility] duration-200 ${
-                showOverlayHud ? "visible opacity-100" : "invisible opacity-0 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100"
+                showOverlayHud
+                  ? "visible opacity-100"
+                  : "invisible opacity-0 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100"
               }`}
             >
-              {expanded && online && !unavailable && (
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  className="glass rounded-full text-foreground"
-                  disabled={scanning}
-                  onClick={() => void runBedCheck()}
-                >
+              {online && !unavailable && (
+                <Button size="xs" variant="secondary" className="glass rounded-full text-foreground" disabled={scanning} onClick={() => void runBedCheck()}>
                   {scanning ? <Loader2 className="animate-spin" /> : <ScanLine />}
                   {scanning ? t.printer.workbench.camera.checkingBed : t.printer.workbench.camera.checkBed}
                 </Button>
@@ -552,7 +535,7 @@ export function CameraPanel({
 
         {/* Center idle / connecting state */}
         {state !== "live" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3.5 p-6 text-center">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-3 text-center">
             {state === "connecting" ? (
               <InlineLoader
                 size="sm"
@@ -561,35 +544,21 @@ export function CameraPanel({
               />
             ) : (
               <>
-                <span className="flex size-12 items-center justify-center rounded-2xl border border-border bg-muted/70 text-muted-foreground shadow-card">
-                  <Camera className="size-5.5" />
-                </span>
-                <div className="max-w-sm">
-                  <p className="text-sm font-semibold text-foreground">{t.printer.workbench.camera.idleTitle}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                {poster && <div className="flex min-h-0 w-full flex-1 items-center justify-center">{poster}</div>}
+                <div className="glass flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-xl py-2.5 pr-2.5 pl-4 text-left">
+                  <p role={error ? "alert" : undefined} className="min-w-[14rem] flex-1 text-sm text-pretty">
                     {error ?? (unavailable ? t.printer.workbench.camera.unavailable : t.printer.workbench.camera.idleHint)}
                   </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button
-                    size="sm"
-                    className="rounded-full bg-primary px-4 text-primary-foreground hover:bg-primary-hover"
-                    disabled={!online || unavailable}
-                    onClick={() => void start()}
-                  >
-                    <Video />
-                    {t.printer.workbench.camera.start}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="rounded-full px-4"
-                    disabled={!online || unavailable || scanning}
-                    onClick={() => void runBedCheck()}
-                  >
-                    <ScanLine />
-                    {t.printer.workbench.camera.checkBed}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="ghost" className={pillBtn()} disabled={!online || unavailable || scanning} onClick={() => void runBedCheck()}>
+                      <ScanLine />
+                      {t.printer.workbench.camera.checkBed}
+                    </Button>
+                    <Button size="sm" className={primaryBtn} disabled={!online || unavailable} onClick={() => void start()}>
+                      <Video />
+                      {t.printer.workbench.camera.start}
+                    </Button>
+                  </div>
                 </div>
               </>
             )}
@@ -600,24 +569,21 @@ export function CameraPanel({
         {(bedResult || state === "live") && (
           <div
             className={`pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2 transition-[opacity,visibility] duration-200 ${
-              showOverlayHud ? "visible opacity-100" : "invisible opacity-0 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100"
+              showOverlayHud
+                ? "visible opacity-100"
+                : "invisible opacity-0 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100"
             }`}
           >
             <div className="pointer-events-auto flex flex-wrap items-center gap-2">
               {bedResult && (
-                <div
-                  role="status"
-                  className="glass flex items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3 text-xs font-medium text-foreground"
-                >
+                <div role="status" className="glass flex items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3 text-xs font-medium text-foreground">
                   {bedResult.status === "clear" ? (
                     <>
                       <CheckCircle2 className="size-3.5 shrink-0 text-success" />
                       <span>
                         {t.printer.workbench.camera.bedClear(
                           bedResult.confidence,
-                          bedResult.mode === "calibrated"
-                            ? t.printer.workbench.camera.modeCalibrated
-                            : t.printer.workbench.camera.modeHeuristic,
+                          bedResult.mode === "calibrated" ? t.printer.workbench.camera.modeCalibrated : t.printer.workbench.camera.modeHeuristic,
                         )}
                       </span>
                     </>
@@ -716,14 +682,9 @@ export function CameraPanel({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="font-semibold">{t.printer.workbench.camera.autoPositionLabel}</p>
-                          <p className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">
-                            {t.printer.workbench.camera.autoPositionHint}
-                          </p>
+                          <p className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">{t.printer.workbench.camera.autoPositionHint}</p>
                         </div>
-                        <Switch
-                          checked={activeConfig.autoPosition}
-                          onCheckedChange={(checked) => updateBedConfig({ autoPosition: checked })}
-                        />
+                        <Switch checked={activeConfig.autoPosition} onCheckedChange={(checked) => updateBedConfig({ autoPosition: checked })} />
                       </div>
 
                       {busy && (

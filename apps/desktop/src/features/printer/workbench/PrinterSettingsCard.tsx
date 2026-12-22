@@ -1,4 +1,4 @@
-import { Cpu, Download, Lightbulb, RefreshCw, Repeat, ShieldAlert, SlidersHorizontal, Undo2 } from "lucide-react";
+import { Download, RefreshCw, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,13 +7,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
-import {
-  loadPrintOptions,
-  savePrintOptions,
-  type AiSettingsInput,
-  type PrinterDetail,
-  type PrintOptions,
-} from "../cloudApi";
+import { loadPrintOptions, savePrintOptions, type AiSettingsInput, type PrinterDetail, type PrintOptions } from "../cloudApi";
 import { pillBtn, pillInput, pillSelectTrigger } from "./pillStyles";
 
 export type LightChannelSelection = "auto" | 1 | 2 | 3;
@@ -88,16 +82,11 @@ export function PrinterSettingsCard({
   const lightPresets = [25, 50, 100];
 
   return (
-    <div className="flex flex-col gap-5">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight">{s.title}</h2>
-        <p className="mt-0.5 text-sm text-muted-foreground">{s.subtitle}</p>
-      </div>
-
+    <div className="divide-y divide-border">
       {/* Lighting */}
-      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-        <GroupHeader icon={<Lightbulb className="size-4 text-primary" />} title={s.light.title} hint={s.light.hint} />
-        <div className="divide-y divide-border">
+      <section className={group}>
+        <GroupHeader title={s.light.title} hint={s.light.hint} />
+        <div className="min-w-0 divide-y divide-border">
           <SettingRow label={s.light.state}>
             <Switch
               checked={lightOn}
@@ -128,7 +117,7 @@ export function PrinterSettingsCard({
             </Select>
           </SettingRow>
           <SettingRow label={`${s.light.brightness} (${lightBrightness}%)`}>
-            <div className="flex w-72 max-w-full items-center gap-2.5">
+            <div className="flex w-80 max-w-full items-center gap-2.5">
               <Slider
                 min={10}
                 max={100}
@@ -147,7 +136,7 @@ export function PrinterSettingsCard({
                 {lightPresets.map((pct) => (
                   <Button
                     key={pct}
-                    size="xs"
+                    size="sm"
                     variant="ghost"
                     disabled={!online}
                     className={cn("tabular-nums", pillBtn(lightBrightness === pct ? "active" : "default"))}
@@ -166,23 +155,14 @@ export function PrinterSettingsCard({
       </section>
 
       {/* AI detection */}
-      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-        <GroupHeader icon={<ShieldAlert className="size-4 text-primary" />} title={s.ai.title} hint={s.ai.hint} />
-        <div className="divide-y divide-border">
+      <section className={group}>
+        <GroupHeader title={s.ai.title} hint={s.ai.hint} />
+        <div className="min-w-0 divide-y divide-border">
           <SettingRow label={s.ai.enabled}>
-            <Switch
-              checked={aiEnabled}
-              disabled={!online}
-              aria-label={s.ai.enabled}
-              onCheckedChange={setAiEnabled}
-            />
+            <Switch checked={aiEnabled} disabled={!online} aria-label={s.ai.enabled} onCheckedChange={setAiEnabled} />
           </SettingRow>
           <SettingRow label={s.ai.sensitivity}>
-            <Select
-              value={String(aiSensitivity)}
-              disabled={!online || !aiEnabled}
-              onValueChange={(v) => setAiSensitivity(Number(v) as 0 | 1 | 2)}
-            >
+            <Select value={String(aiSensitivity)} disabled={!online || !aiEnabled} onValueChange={(v) => setAiSensitivity(Number(v) as 0 | 1 | 2)}>
               <SelectTrigger size="sm" aria-label={s.ai.sensitivity} className={cn("w-44", pillSelectTrigger)}>
                 <SelectValue />
               </SelectTrigger>
@@ -196,11 +176,7 @@ export function PrinterSettingsCard({
             </Select>
           </SettingRow>
           <SettingRow label={s.ai.action}>
-            <Select
-              value={String(aiNotice)}
-              disabled={!online || !aiEnabled}
-              onValueChange={(v) => setAiNotice(Number(v) as 0 | 1 | 2)}
-            >
+            <Select value={String(aiNotice)} disabled={!online || !aiEnabled} onValueChange={(v) => setAiNotice(Number(v) as 0 | 1 | 2)}>
               <SelectTrigger size="sm" aria-label={s.ai.action} className={cn("w-52", pillSelectTrigger)}>
                 <SelectValue />
               </SelectTrigger>
@@ -213,17 +189,13 @@ export function PrinterSettingsCard({
               </SelectContent>
             </Select>
           </SettingRow>
-          <div className="flex justify-end px-4 py-2.5">
+          <div className="flex justify-end py-3">
             <Button
               size="sm"
               variant="ghost"
               disabled={!online || busyKey === "ai"}
               className={pillBtn("active")}
-              onClick={() =>
-                void run("ai", () =>
-                  onSetAiSettings({ enabled: aiEnabled, sensitivity: aiSensitivity, noticeMode: aiNotice }),
-                )
-              }
+              onClick={() => void run("ai", () => onSetAiSettings({ enabled: aiEnabled, sensitivity: aiSensitivity, noticeMode: aiNotice }))}
             >
               {s.ai.apply}
             </Button>
@@ -233,17 +205,14 @@ export function PrinterSettingsCard({
 
       {/* ACE & feed controls */}
       {detail.ace.length > 0 && (
-        <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-          <GroupHeader icon={<Repeat className="size-4 text-primary" />} title={s.ace.title} hint={s.ace.hint} />
-          <div className="divide-y divide-border">
+        <section className={group}>
+          <GroupHeader title={s.ace.title} hint={s.ace.hint} />
+          <div className="min-w-0 divide-y divide-border">
             {detail.ace.map((box, idx) => (
-              <SettingRow
-                key={box.id}
-                label={box.name ?? t.printer.workbench.ace.unitLabel(idx + 1)}
-              >
+              <SettingRow key={box.id} label={box.name ?? t.printer.workbench.ace.unitLabel(idx + 1)}>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
-                    size="xs"
+                    size="sm"
                     variant="ghost"
                     disabled={!online || busyKey === `retract-${box.id}`}
                     className={pillBtn()}
@@ -266,7 +235,7 @@ export function PrinterSettingsCard({
                 </div>
               </SettingRow>
             ))}
-            <div className="flex justify-end px-4 py-2.5">
+            <div className="flex justify-end py-3">
               <Button
                 size="sm"
                 variant="ghost"
@@ -283,13 +252,9 @@ export function PrinterSettingsCard({
       )}
 
       {/* Default pre-print options (shared with SendToPrinterDialog) */}
-      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-        <GroupHeader
-          icon={<SlidersHorizontal className="size-4 text-primary" />}
-          title={s.printDefaults.title}
-          hint={s.printDefaults.hint}
-        />
-        <div className="divide-y divide-border">
+      <section className={group}>
+        <GroupHeader title={s.printDefaults.title} hint={s.printDefaults.hint} />
+        <div className="min-w-0 divide-y divide-border">
           {(
             [
               ["autoLeveling", t.printer.options.autoLeveling, t.printer.options.autoLevelingHint],
@@ -314,9 +279,9 @@ export function PrinterSettingsCard({
       </section>
 
       {/* Printer name & firmware updates */}
-      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-        <GroupHeader icon={<Cpu className="size-4 text-primary" />} title={s.identity.title} />
-        <div className="divide-y divide-border">
+      <section className={group}>
+        <GroupHeader title={s.identity.title} />
+        <div className="min-w-0 divide-y divide-border">
           <SettingRow label={s.identity.nameLabel}>
             <form
               className="flex items-center gap-2"
@@ -344,15 +309,12 @@ export function PrinterSettingsCard({
             </form>
           </SettingRow>
 
-          <SettingRow
-            label={s.identity.printerFw}
-            hint={detail.device.firmware ?? t.printer.workbench.device.none}
-          >
+          <SettingRow label={s.identity.printerFw} hint={detail.device.firmware ?? t.printer.workbench.device.none}>
             {detail.device.firmwareUpdateAvailable && detail.device.firmware ? (
               confirmFw === "printer" ? (
                 <div className="flex items-center gap-1.5">
                   <Button
-                    size="xs"
+                    size="sm"
                     variant="ghost"
                     disabled={!online || busyKey === "fw-printer"}
                     className={pillBtn("active")}
@@ -363,26 +325,18 @@ export function PrinterSettingsCard({
                   >
                     {s.identity.confirmUpdate}
                   </Button>
-                  <Button size="xs" variant="ghost" className={pillBtn()} onClick={() => setConfirmFw(null)}>
+                  <Button size="sm" variant="ghost" className={pillBtn()} onClick={() => setConfirmFw(null)}>
                     {t.printer.keep}
                   </Button>
                 </div>
               ) : (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={!online}
-                  className={pillBtn("active")}
-                  onClick={() => setConfirmFw("printer")}
-                >
+                <Button size="sm" variant="ghost" disabled={!online} className={pillBtn("active")} onClick={() => setConfirmFw("printer")}>
                   <Download />
                   {s.identity.updateNow}
                 </Button>
               )
             ) : (
-              <span className="rounded-full border border-border px-2.5 py-0.5 text-2xs text-muted-foreground">
-                {s.identity.upToDate}
-              </span>
+              <span className="text-sm text-muted-foreground">{s.identity.upToDate}</span>
             )}
           </SettingRow>
 
@@ -394,7 +348,7 @@ export function PrinterSettingsCard({
                   confirmFw === key ? (
                     <div className="flex items-center gap-1.5">
                       <Button
-                        size="xs"
+                        size="sm"
                         variant="ghost"
                         disabled={!online || busyKey === key}
                         className={pillBtn("active")}
@@ -405,26 +359,18 @@ export function PrinterSettingsCard({
                       >
                         {s.identity.confirmUpdate}
                       </Button>
-                      <Button size="xs" variant="ghost" className={pillBtn()} onClick={() => setConfirmFw(null)}>
+                      <Button size="sm" variant="ghost" className={pillBtn()} onClick={() => setConfirmFw(null)}>
                         {t.printer.keep}
                       </Button>
                     </div>
                   ) : (
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      disabled={!online}
-                      className={pillBtn("active")}
-                      onClick={() => setConfirmFw(key)}
-                    >
+                    <Button size="sm" variant="ghost" disabled={!online} className={pillBtn("active")} onClick={() => setConfirmFw(key)}>
                       <Download />
                       {s.identity.updateNow}
                     </Button>
                   )
                 ) : (
-                  <span className="rounded-full border border-border px-2.5 py-0.5 text-2xs text-muted-foreground">
-                    {s.identity.upToDate}
-                  </span>
+                  <span className="text-sm text-muted-foreground">{s.identity.upToDate}</span>
                 )}
               </SettingRow>
             );
@@ -435,24 +381,24 @@ export function PrinterSettingsCard({
   );
 }
 
-function GroupHeader({ icon, title, hint }: { icon: React.ReactNode; title: string; hint?: string }) {
+/** Name and why on the left, the controls on the right; one under the other in a narrow window. */
+const group = "grid grid-cols-[minmax(0,240px)_minmax(0,1fr)] gap-x-10 gap-y-2 py-6 first:pt-1 max-[980px]:grid-cols-1";
+
+function GroupHeader({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="border-b border-border px-4 py-3">
-      <div className="flex items-center gap-2">
-        {icon}
-        <h3 className="text-sm font-semibold">{title}</h3>
-      </div>
-      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+    <div className="pt-2.5">
+      <h3 className="text-base font-semibold">{title}</h3>
+      {hint && <p className="mt-1 text-sm text-pretty text-muted-foreground">{hint}</p>}
     </div>
   );
 }
 
 function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+    <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5">
       <div className="min-w-0 flex-1">
         <span className="block text-sm">{label}</span>
-        {hint && <span className="block text-2xs text-muted-foreground">{hint}</span>}
+        {hint && <span className="mt-0.5 block text-xs text-pretty text-muted-foreground">{hint}</span>}
       </div>
       <div className="shrink-0">{children}</div>
     </div>

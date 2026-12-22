@@ -1,95 +1,84 @@
-import { ChevronDown, Cpu } from "lucide-react";
-import { useState } from "react";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n/pt-BR";
 import { formatNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { CloudPrinter, DeviceInfo } from "../cloudApi";
+import { panel, primaryBtn } from "./pillStyles";
 
 interface DeviceInfoCardProps {
   printer: CloudPrinter;
   device: DeviceInfo;
+  /** The printer picture, on the stage beside the facts. */
+  figure: React.ReactNode;
+  onOpenUpdate: () => void;
 }
 
-export function DeviceInfoCard({ printer, device }: DeviceInfoCardProps) {
-  const [techOpen, setTechOpen] = useState(false);
-
-  const volume = device.buildVolume
-    ? `${formatNumber(device.buildVolume[0])} × ${formatNumber(device.buildVolume[1])} × ${formatNumber(device.buildVolume[2])} mm`
-    : t.printer.workbench.device.none;
+export function DeviceInfoCard({ printer, device, figure, onOpenUpdate }: DeviceInfoCardProps) {
+  const tx = t.printer.workbench.device;
+  const updatable = device.firmwareUpdateAvailable && device.latestFirmware;
 
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 shadow-card">
-      <div className="flex items-center gap-2">
-        <Cpu className="size-4 text-muted-foreground" />
-        <h2 className="text-base font-semibold">{t.printer.workbench.device.title}</h2>
-      </div>
-
-      <dl className="flex flex-col text-sm">
-        <Row label={t.printer.workbench.device.model} value={printer.model || t.printer.workbench.device.none} />
-        <Row
-          label={t.printer.workbench.device.firmware}
-          value={
-            <span className="flex flex-col items-end">
-              <span className="font-num">{device.firmware ?? t.printer.workbench.device.none}</span>
-              {device.firmwareUpdateAvailable && device.latestFirmware && (
-                <span className="text-2xs font-medium text-primary">
-                  {t.printer.workbench.device.updateAvailable(device.latestFirmware)}
-                </span>
-              )}
-            </span>
-          }
-        />
-        <Row label={t.printer.workbench.device.volume} value={volume} tabular />
-        <Row
-          label={t.printer.workbench.device.nozzle}
-          value={device.nozzleDiameter ? `${formatNumber(device.nozzleDiameter, 1)} mm` : t.printer.workbench.device.none}
-          tabular
-        />
-        <Row
-          label={t.printer.workbench.device.prints}
-          value={device.printCount !== null ? String(device.printCount) : t.printer.workbench.device.none}
-          tabular
-        />
-        <Row label={t.printer.workbench.device.totalTime} value={device.totalPrintTime ?? t.printer.workbench.device.none} tabular />
-        <Row label={t.printer.workbench.device.totalFilament} value={device.materialUsed ?? t.printer.workbench.device.none} tabular />
-      </dl>
-
-      {device.aceFirmware.length > 0 && (
-        <div className="flex flex-col gap-1 border-t border-border pt-2.5">
-          <p className="text-xs text-muted-foreground">{t.printer.workbench.device.aceFirmware}</p>
-          {device.aceFirmware.map((fw) => (
-            <div key={fw.boxId} className="flex items-center justify-between text-xs">
-              <span>{fw.name}</span>
-              <span className="font-num text-muted-foreground">
-                {fw.version || t.printer.workbench.device.none}
-                {fw.updateAvailable && fw.latestVersion ? ` → ${fw.latestVersion}` : ""}
-              </span>
-            </div>
-          ))}
+    <div className="flex flex-col gap-5">
+      {updatable && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-primary/10 py-3 pr-3 pl-5">
+          <p className="text-sm font-medium">{tx.updateAvailable(device.latestFirmware!)}</p>
+          <Button size="sm" className={primaryBtn} onClick={onOpenUpdate}>
+            {tx.seeUpdate}
+          </Button>
         </div>
       )}
 
-      {(device.mac || device.serial) && (
-        <Collapsible open={techOpen} onOpenChange={setTechOpen} className="border-t border-border pt-2">
-          <CollapsibleTrigger className="flex w-full items-center justify-between py-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
-            {t.printer.workbench.device.details}
-            <ChevronDown className={`size-3.5 transition-transform duration-150 ${techOpen ? "rotate-180" : ""}`} />
-          </CollapsibleTrigger>
-          <CollapsibleContent className="mt-1 flex flex-col text-xs">
-            {device.mac && <Row label={t.printer.workbench.device.mac} value={device.mac} mono />}
-            {device.serial && <Row label={t.printer.workbench.device.serial} value={device.serial} mono />}
-          </CollapsibleContent>
-        </Collapsible>
-      )}
-    </section>
+      <section className={cn(panel, "grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] overflow-hidden max-[720px]:grid-cols-1")}>
+        <div className="stage flex min-h-64 items-center justify-center p-6">{figure}</div>
+        <dl className="divide-y divide-border px-6 py-2 text-sm">
+          <Row label={tx.model} value={printer.model || tx.none} />
+          <Row
+            label={tx.volume}
+            value={
+              device.buildVolume
+                ? `${formatNumber(device.buildVolume[0])} × ${formatNumber(device.buildVolume[1])} × ${formatNumber(device.buildVolume[2])} mm`
+                : tx.none
+            }
+          />
+          <Row label={tx.nozzle} value={device.nozzleDiameter ? `${formatNumber(device.nozzleDiameter, 1)} mm` : tx.none} />
+          <Row label={tx.firmware} value={device.firmware ?? tx.none} />
+          {device.aceFirmware.map((fw) => (
+            <Row
+              key={fw.boxId}
+              label={`${tx.firmware} ${fw.name}`}
+              value={`${fw.version || tx.none}${fw.updateAvailable && fw.latestVersion ? ` (${tx.updateAvailable(fw.latestVersion)})` : ""}`}
+            />
+          ))}
+          {device.serial && <Row label={tx.serial} value={device.serial} code />}
+          {device.mac && <Row label={tx.mac} value={device.mac} code />}
+        </dl>
+      </section>
+
+      <dl className="grid grid-cols-3 gap-4 px-1 pt-1">
+        <Total label={tx.prints} value={device.printCount !== null ? formatNumber(device.printCount) : tx.none} />
+        <Total label={tx.totalTime} value={device.totalPrintTime ?? tx.none} />
+        <Total label={tx.totalFilament} value={device.materialUsed ?? tx.none} />
+      </dl>
+    </div>
   );
 }
 
-function Row({ label, value, mono = false, tabular = false }: { label: string; value: React.ReactNode; mono?: boolean; tabular?: boolean }) {
+function Row({ label, value, code = false }: { label: string; value: string; code?: boolean }) {
   return (
-    <div className="flex min-h-7 items-center justify-between gap-3 border-b border-border py-1 last:border-b-0">
+    <div className="flex min-h-10 items-center justify-between gap-4 py-2">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className={`min-w-0 truncate text-right ${mono ? "font-mono tabular-nums" : tabular ? "font-num" : ""}`}>{value}</dd>
+      <dd className={cn("min-w-0 text-right break-words tabular-nums", code && "font-mono text-xs select-text")}>{value}</dd>
+    </div>
+  );
+}
+
+function Total({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dd className="truncate font-num text-3xl tracking-tight" title={value}>
+        {value}
+      </dd>
+      <dt className="mt-0.5 text-sm text-muted-foreground">{label}</dt>
     </div>
   );
 }

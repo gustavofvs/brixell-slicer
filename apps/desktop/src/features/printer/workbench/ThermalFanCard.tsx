@@ -1,4 +1,4 @@
-import { Fan, Flame, Snowflake } from "lucide-react";
+import { Fan, Snowflake } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,7 +6,7 @@ import { Slider } from "@/components/ui/slider";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
 import type { FanChannel, Temperatures } from "../cloudApi";
-import { pillBtn, pillInput } from "./pillStyles";
+import { panel, pillBtn, pillInput } from "./pillStyles";
 
 interface ThermalFanCardProps {
   temperatures: Temperatures;
@@ -22,239 +22,102 @@ const NOZZLE_PRESETS = [0, 210, 240, 260];
 const BED_PRESETS = [0, 60, 75, 100];
 const FAN_PRESETS = [0, 50, 100];
 
-export function ThermalFanCard({
-  temperatures,
-  jobTargetNozzle,
-  jobTargetBed,
-  jobFanSpeed,
-  online,
-  onSetTemperature,
-  onSetFan,
-}: ThermalFanCardProps) {
-  const nozzleMin = temperatures.nozzleLimit?.[0] ?? 0;
-  const nozzleMax = temperatures.nozzleLimit?.[1] ?? 320;
-  const bedMin = temperatures.bedLimit?.[0] ?? 0;
-  const bedMax = temperatures.bedLimit?.[1] ?? 110;
-
-  const currentNozzle = temperatures.nozzle;
-  const targetNozzle = jobTargetNozzle ?? temperatures.targetNozzle ?? 0;
-  const currentBed = temperatures.bed;
-  const targetBed = jobTargetBed ?? temperatures.targetBed ?? 0;
-
-  const [nozzleInput, setNozzleInput] = useState("");
-  const [bedInput, setBedInput] = useState("");
+export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jobFanSpeed, online, onSetTemperature, onSetFan }: ThermalFanCardProps) {
   const [channel, setChannel] = useState<FanChannel>("part");
   const [draftFan, setDraftFan] = useState<number | null>(null);
   const fanValue = draftFan ?? (channel === "part" ? (jobFanSpeed ?? 0) : 0);
-
-  const applyCustomNozzle = () => {
-    const parsed = Number(nozzleInput);
-    if (!Number.isFinite(parsed)) return;
-    const clamped = Math.max(nozzleMin, Math.min(nozzleMax, Math.round(parsed)));
-    setNozzleInput("");
-    void onSetTemperature(clamped, null);
-  };
-
-  const applyCustomBed = () => {
-    const parsed = Number(bedInput);
-    if (!Number.isFinite(parsed)) return;
-    const clamped = Math.max(bedMin, Math.min(bedMax, Math.round(parsed)));
-    setBedInput("");
-    void onSetTemperature(null, clamped);
-  };
-
-  const heatingPct = (current: number | null, target: number) => {
-    if (current === null || target <= 0) return 0;
-    return Math.max(0, Math.min(100, Math.round((current / target) * 100)));
-  };
+  const tx = t.printer.workbench.thermal;
 
   const combos = [
-    { label: t.printer.workbench.thermal.presetPla, nozzle: 210, bed: 60 },
-    { label: t.printer.workbench.thermal.presetPetg, nozzle: 240, bed: 75 },
-    { label: t.printer.workbench.thermal.presetAbs, nozzle: 260, bed: 100 },
-    { label: t.printer.workbench.thermal.presetSwap, nozzle: 220, bed: 0 },
+    { label: tx.presetPla, nozzle: 210, bed: 60 },
+    { label: tx.presetPetg, nozzle: 240, bed: 75 },
+    { label: tx.presetAbs, nozzle: 260, bed: 100 },
+    { label: tx.presetSwap, nozzle: 220, bed: 0 },
   ];
 
   return (
-    <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-card">
-      {/* Material quick combos */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+    <section className={cn(panel, "divide-y divide-border overflow-hidden")}>
+      <div className="grid grid-cols-2 divide-x divide-border max-[720px]:grid-cols-1 max-[720px]:divide-x-0 max-[720px]:divide-y">
+        <Heater
+          label={tx.nozzle}
+          current={temperatures.nozzle}
+          target={jobTargetNozzle ?? temperatures.targetNozzle ?? 0}
+          min={temperatures.nozzleLimit?.[0] ?? 0}
+          max={temperatures.nozzleLimit?.[1] ?? 320}
+          presets={NOZZLE_PRESETS}
+          online={online}
+          onSet={(temp) => onSetTemperature(temp, null)}
+        />
+        <Heater
+          label={tx.bed}
+          current={temperatures.bed}
+          target={jobTargetBed ?? temperatures.targetBed ?? 0}
+          min={temperatures.bedLimit?.[0] ?? 0}
+          max={temperatures.bedLimit?.[1] ?? 110}
+          presets={BED_PRESETS}
+          online={online}
+          onSet={(temp) => onSetTemperature(null, temp)}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-5">
+        <h3 className="text-sm font-semibold">{tx.presetsTitle}</h3>
+        <div className="flex flex-wrap items-center gap-2">
           {combos.map((c) => (
             <Button
               key={c.label}
-              size="xs"
+              size="sm"
               variant="ghost"
               disabled={!online}
-              className={pillBtn()}
+              className={cn("tabular-nums", pillBtn())}
               onClick={() => void onSetTemperature(c.nozzle, c.bed)}
             >
               {c.label}
             </Button>
           ))}
-        </div>
-        <Button variant="ghost" size="sm" disabled={!online} className={pillBtn()} onClick={() => void onSetTemperature(0, 0)}>
-          <Snowflake />
-          {t.printer.workbench.thermal.coolDown}
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
-        {/* Nozzle */}
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-border bg-transparent p-4">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              <Flame className="size-4 text-orange-500" />
-              {t.printer.workbench.thermal.nozzle}
-            </span>
-            <span className="font-num text-lg">
-              {currentNozzle !== null ? `${currentNozzle}°C` : "—"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-            <span>{targetNozzle > 0 ? t.printer.workbench.thermal.target(targetNozzle) : t.printer.workbench.thermal.off}</span>
-            <span>{t.printer.workbench.thermal.limitHint(nozzleMin, nozzleMax)}</span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-background">
-            <div
-              className="h-full rounded-full bg-orange-500 transition-[width] duration-500"
-              style={{ width: `${heatingPct(currentNozzle, targetNozzle)}%` }}
-            />
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {NOZZLE_PRESETS.filter((v) => v <= nozzleMax).map((temp) => (
-              <Button
-                key={temp}
-                size="xs"
-                variant="ghost"
-                disabled={!online}
-                className={cn("tabular-nums", pillBtn(targetNozzle === temp ? "active" : "default"))}
-                onClick={() => void onSetTemperature(temp, null)}
-              >
-                {temp === 0 ? t.printer.workbench.thermal.off : `${temp}°`}
-              </Button>
-            ))}
-          </div>
-          <form
-            className="flex gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              applyCustomNozzle();
-            }}
-          >
-            <Input
-              type="number"
-              min={nozzleMin}
-              max={nozzleMax}
-              disabled={!online}
-              value={nozzleInput}
-              onChange={(e) => setNozzleInput(e.target.value)}
-              placeholder={`${nozzleMin}–${nozzleMax}°C`}
-              aria-label={t.printer.workbench.thermal.nozzle}
-              className={cn("h-7 flex-1 text-xs font-num", pillInput)}
-            />
-            <Button type="submit" size="xs" variant="ghost" disabled={!online || !nozzleInput.trim()} className={pillBtn("active")}>
-              {t.printer.workbench.thermal.apply}
-            </Button>
-          </form>
-        </div>
-
-        {/* Bed */}
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-border bg-transparent p-4">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              <Flame className="size-4 text-primary" />
-              {t.printer.workbench.thermal.bed}
-            </span>
-            <span className="font-num text-lg">
-              {currentBed !== null ? `${currentBed}°C` : "—"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-            <span>{targetBed > 0 ? t.printer.workbench.thermal.target(targetBed) : t.printer.workbench.thermal.off}</span>
-            <span>{t.printer.workbench.thermal.limitHint(bedMin, bedMax)}</span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-background">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-500"
-              style={{ width: `${heatingPct(currentBed, targetBed)}%` }}
-            />
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {BED_PRESETS.filter((v) => v <= bedMax).map((temp) => (
-              <Button
-                key={temp}
-                size="xs"
-                variant="ghost"
-                disabled={!online}
-                className={cn("tabular-nums", pillBtn(targetBed === temp ? "active" : "default"))}
-                onClick={() => void onSetTemperature(null, temp)}
-              >
-                {temp === 0 ? t.printer.workbench.thermal.off : `${temp}°`}
-              </Button>
-            ))}
-          </div>
-          <form
-            className="flex gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              applyCustomBed();
-            }}
-          >
-            <Input
-              type="number"
-              min={bedMin}
-              max={bedMax}
-              disabled={!online}
-              value={bedInput}
-              onChange={(e) => setBedInput(e.target.value)}
-              placeholder={`${bedMin}–${bedMax}°C`}
-              aria-label={t.printer.workbench.thermal.bed}
-              className={cn("h-7 flex-1 text-xs font-num", pillInput)}
-            />
-            <Button type="submit" size="xs" variant="ghost" disabled={!online || !bedInput.trim()} className={pillBtn("active")}>
-              {t.printer.workbench.thermal.apply}
-            </Button>
-          </form>
+          <Button size="sm" variant="ghost" disabled={!online} className={pillBtn()} onClick={() => void onSetTemperature(0, 0)}>
+            <Snowflake />
+            {tx.coolDown}
+          </Button>
         </div>
       </div>
 
-      {/* Fan control */}
-      <div className="flex flex-col gap-2.5 border-t border-border pt-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-4 px-6 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
             <Fan
-              className={`size-4 text-muted-foreground ${fanValue > 0 ? "animate-spin" : ""}`}
+              className={cn("size-4 text-muted-foreground", fanValue > 0 && "animate-spin motion-reduce:animate-none")}
               style={{ animationDuration: fanValue > 60 ? "1.1s" : "2.4s" }}
             />
-            <span className="text-sm font-medium">{t.printer.workbench.thermal.fanTitle}</span>
-            <span className="font-num text-xs text-muted-foreground">{fanValue}%</span>
-          </div>
-          <div className="flex items-center gap-1.5" role="group" aria-label={t.printer.workbench.thermal.fanTitle}>
+            {tx.fanTitle}
+            <span className="font-num font-normal text-muted-foreground">{fanValue}%</span>
+          </h3>
+          <div className="flex items-center gap-1.5" role="group" aria-label={tx.fanTitle}>
             {(["part", "aux", "box"] as const).map((ch) => (
               <Button
                 key={ch}
-                size="xs"
+                size="sm"
                 variant="ghost"
+                aria-pressed={channel === ch}
                 className={pillBtn(channel === ch ? "active" : "default")}
                 onClick={() => {
                   setChannel(ch);
                   setDraftFan(null);
                 }}
               >
-                {t.printer.workbench.thermal.fanChannels[ch]}
+                {tx.fanChannels[ch]}
               </Button>
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           <Slider
             min={0}
             max={100}
             step={5}
             disabled={!online}
             value={[fanValue]}
-            thumbLabel={t.printer.workbench.thermal.fanTitle}
+            thumbLabel={tx.fanTitle}
             onValueChange={([v]) => setDraftFan(v ?? 0)}
             onValueCommit={([v]) => void onSetFan(v ?? 0, channel)}
             className="flex-1"
@@ -263,7 +126,7 @@ export function ThermalFanCard({
             {FAN_PRESETS.map((pct) => (
               <Button
                 key={pct}
-                size="xs"
+                size="sm"
                 variant="ghost"
                 disabled={!online}
                 className={cn("tabular-nums", pillBtn(fanValue === pct ? "active" : "default"))}
@@ -279,5 +142,102 @@ export function ThermalFanCard({
         </div>
       </div>
     </section>
+  );
+}
+
+interface HeaterProps {
+  label: string;
+  current: number | null;
+  /** 0 means off. */
+  target: number;
+  min: number;
+  max: number;
+  presets: number[];
+  online: boolean;
+  onSet: (temp: number) => Promise<void>;
+}
+
+/** One heater: what it reads now, where it is going, and the ways to change it. */
+function Heater({ label, current, target, min, max, presets, online, onSet }: HeaterProps) {
+  const [draft, setDraft] = useState("");
+  const tx = t.printer.workbench.thermal;
+  const at = (temp: number) => Math.max(0, Math.min(100, (temp / max) * 100));
+
+  const apply = () => {
+    const parsed = Number(draft);
+    if (!draft.trim() || !Number.isFinite(parsed)) return;
+    setDraft("");
+    void onSet(Math.max(min, Math.min(max, Math.round(parsed))));
+  };
+
+  return (
+    <div className="flex flex-col gap-5 p-6">
+      <div>
+        <h3 className="text-sm font-semibold">{label}</h3>
+        <p className="mt-1 flex items-baseline gap-3">
+          <span className="font-num text-5xl leading-none tracking-tight">{current !== null ? `${current}°` : "—"}</span>
+          <span className="text-sm text-muted-foreground tabular-nums">{target > 0 ? tx.target(target) : tx.off}</span>
+        </p>
+      </div>
+
+      {/* The bar is the whole range of the heater; the tick is where it is going. */}
+      <div>
+        <div className="relative h-2 rounded-full bg-muted" aria-hidden="true">
+          <div className="h-full rounded-full bg-orange-500 transition-[width] duration-500" style={{ width: `${at(current ?? 0)}%` }} />
+          {target > 0 && (
+            <span
+              className="absolute -top-1 h-4 w-0.5 -translate-x-1/2 rounded-full bg-foreground transition-[left] duration-500"
+              style={{ left: `${at(target)}%` }}
+            />
+          )}
+        </div>
+        <p className="mt-2 flex justify-between text-xs text-muted-foreground tabular-nums" aria-hidden="true">
+          <span>0°</span>
+          <span>{max}°</span>
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {presets
+          .filter((v) => v <= max)
+          .map((temp) => (
+            <Button
+              key={temp}
+              size="sm"
+              variant="ghost"
+              disabled={!online}
+              aria-pressed={target === temp}
+              className={cn("tabular-nums", pillBtn(target === temp ? "active" : "default"))}
+              onClick={() => void onSet(temp)}
+            >
+              {temp === 0 ? tx.off : `${temp}°`}
+            </Button>
+          ))}
+        <form
+          className="flex min-w-36 flex-1 gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            apply();
+          }}
+        >
+          <Input
+            type="number"
+            min={min}
+            max={max}
+            disabled={!online}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={tx.other}
+            aria-label={`${label}: ${tx.limitHint(min, max)}`}
+            className={cn("h-8 min-w-0 flex-1 font-num text-sm", pillInput)}
+          />
+          {draft.trim() !== "" && (
+            <Button type="submit" size="sm" variant="ghost" disabled={!online} className={pillBtn("active")}>
+              {tx.apply}
+            </Button>
+          )}
+        </form>
+      </div>
+    </div>
   );
 }
