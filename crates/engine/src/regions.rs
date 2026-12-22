@@ -103,11 +103,15 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
     let tol = to_units(cfg.resolution);
     let mut current = geom::clean(geom::offset(&rest, -to_units(w.outer / 2.0)), tol);
     let mut last_spacing = so;
+    // Two sides of one inner wall may overlap by 40% like in Orca; closer
+    // than that they would pile up, so one gap line fills the place instead.
+    let squeeze = to_units(si * 0.6 / 2.0);
     for k in 0..loops {
         if current.is_empty() {
             break;
         }
         walls.push(current.clone());
+        last_spacing = if k == 0 { so } else { si };
         if k + 1 < loops {
             let step = match k {
                 // Side by side with no overlap: nothing pushes the outer wall out.
@@ -115,8 +119,8 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
                 0 => (so + si) / 2.0,
                 _ => si,
             };
-            current = geom::clean(geom::offset(&current, -to_units(step)), tol);
-            last_spacing = si;
+            let core = geom::offset(&current, -(to_units(step) + squeeze));
+            current = geom::clean(geom::offset(&core, squeeze), tol);
         }
     }
     // Inside the innermost wall. Parts too narrow for infill lines are left
@@ -253,7 +257,6 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
     regions
 }
 
-/// The first solid layer over sparse infill becomes an internal bridge.
 /// Carries every top skin down through the top shell layers, and every
 /// bottom or bridge skin up through the bottom ones, as solid infill. The
 /// geometric test in `classify` misses skins that grew past the wall above.
@@ -315,6 +318,9 @@ fn shells(cfg: &Config, regions: &mut [LayerRegions]) {
     });
 }
 
+/// The first solid layer over sparse infill becomes an internal bridge. Only
+/// well inside the sparse area: the narrow strips a leaning wall leaves along
+/// its border, layer after layer, hold on to the solid beside them.
 fn internal_bridges(cfg: &Config, regions: &mut [LayerRegions]) {
     let sparse_below: Vec<Shapes> = regions
         .par_iter()
@@ -333,7 +339,7 @@ fn internal_bridges(cfg: &Config, regions: &mut [LayerRegions]) {
                 return;
             }
             let w = Widths::for_layer(cfg, i);
-            let sliver = to_units(Config::spacing(w.solid, 0.2) / 2.0);
+            let spacing = to_units(Config::spacing(w.solid, 0.2));
             for island in &mut layer.islands {
                 if island.solid.is_empty() {
                     continue;
@@ -349,7 +355,14 @@ fn internal_bridges(cfg: &Config, regions: &mut [LayerRegions]) {
                 if local_below.is_empty() {
                     continue;
                 }
-                let over = geom::open(&geom::intersect(&island.solid, &local_below), sliver);
+                let inner = geom::offset(&local_below, -3 * spacing);
+                let core = geom::intersect(&island.solid, &inner);
+                if core.is_empty() {
+                    continue;
+                }
+                // Back to the border and one line on, onto what holds it.
+                let reach = geom::offset(&core, 4 * spacing);
+                let over = geom::open(&geom::intersect(&island.solid, &reach), spacing / 2);
                 if !over.is_empty() {
                     island.solid = geom::difference(&island.solid, &over);
                     island.internal_bridge = over;
@@ -684,6 +697,34 @@ mod tests {
                     (geom::area_mm2(&found) - expected).abs() < 0.01,
                     "{len} layers from {from}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn walls_never_pile_up_in_a_thin_bar() {
+        let cfg = config();
+        let w = Widths::for_layer(&cfg, 1);
+        let layer = plan_layers(&cfg, 2.0)[1];
+        for tenths in 8..30 {
+            let thick = f64::from(tenths) * 0.1;
+            let bar = geom::rect(0.0, 0.0, 40.0, thick);
+            let island = walls(&cfg, &bar, &layer, w, 4);
+            // Lines side by side across the bar, far from its ends.
+            let mut sides: Vec<f64> = island
+                .walls
+                .iter()
+                .flatten()
+                .flat_map(|s| s.iter())
+                .flat_map(|c| c.iter().map(|p| geom::to_mm(p.y)))
+                .collect();
+            sides.sort_by(f64::total_cmp);
+            sides.dedup_by(|a, b| (*a - *b).abs() < 0.005);
+            // The outer wall has to go around; the ones inside must fit.
+            let inner = &sides[1..sides.len() - 1];
+            let least = Config::spacing(w.inner, layer.height) * 0.59;
+            for pair in inner.windows(2) {
+                assert!(pair[1] - pair[0] > least, "{thick} mm: {sides:?}");
             }
         }
     }
