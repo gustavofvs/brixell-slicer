@@ -1,8 +1,10 @@
 //! Desktop entry point. `main.rs` stays thin; all app wiring lives here.
 
+mod account_commands;
 mod catalog_commands;
 mod cloud_commands;
 mod commands;
+mod community_commands;
 #[cfg(test)]
 mod flow_tests;
 mod workspace;
@@ -52,12 +54,14 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let state = commands::AppState::load(app.handle());
             let catalog_state = catalog_commands::CatalogState::load(app.handle());
             app.manage(state);
             app.manage(catalog_state);
             app.manage(cloud_commands::CloudState::default());
+            app.manage(account_commands::AccountState::default());
             app.manage(UnsavedChanges::default());
             Ok(())
         })
@@ -148,6 +152,22 @@ pub fn run() {
             catalog_commands::get_preview_mesh,
             catalog_commands::estimate_catalog_file,
             catalog_commands::get_recent_thumbnail,
+            account_commands::account_status,
+            account_commands::account_sign_in,
+            account_commands::account_cancel_sign_in,
+            account_commands::account_sign_out,
+            account_commands::account_set_username,
+            account_commands::account_delete,
+            community_commands::community_gallery,
+            community_commands::community_changes,
+            community_commands::community_publish,
+            community_commands::community_unpublish,
+            community_commands::community_like,
+            community_commands::community_report,
+            community_commands::community_moderate,
+            community_commands::community_install,
+            community_commands::community_read_file,
+            community_commands::community_save_file,
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"))

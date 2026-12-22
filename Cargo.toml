@@ -16,6 +16,7 @@ brixell-orca-bridge = { path = "crates/orca-bridge" }
 brixell-engine = { path = "crates/engine" }
 brixell-catalog = { path = "crates/catalog" }
 brixell-anycubic-cloud = { path = "crates/anycubic-cloud" }
+brixell-account = { path = "crates/account" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
@@ -36,8 +37,9 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "str
 tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros", "io-util", "fs", "net"] }
 futures-util = "0.3"
 sha2 = "0.11"
+base64 = "0.23"
 md-5 = "0.11"
-uuid = { version = "1.26", features = ["v4"] }
+uuid = { version = "1.26", features = ["v4", "serde"] }
 keyring = "3.6"
 regex = "1.13"
 url = "2.5"
@@ -47,6 +49,7 @@ tauri-build = { version = "2.8", features = [] }
 tauri-plugin-updater = "2.14"
 tauri-plugin-process = "2.4"
 tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
