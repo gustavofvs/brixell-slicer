@@ -303,6 +303,7 @@ dependencies = [
  "boolmesh",
  "earcutr",
  "i_overlay",
+ "memchr",
  "quick-xml 0.42.0",
  "rayon",
  "serde",

@@ -4,11 +4,14 @@
 use crate::geometry::{Transform, Vec3};
 use crate::mesh::Mesh;
 use crate::{LoadError, LoadedObject};
+use memchr::{memchr, memmem, memrchr};
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 use std::collections::HashMap;
 use std::io::{BufReader, Read, Seek};
+use std::str::FromStr;
+use std::sync::OnceLock;
 use zip::ZipArchive;
 
 const DEFAULT_MODEL_PATH: &str = "3D/3dmodel.model";
@@ -147,7 +150,7 @@ fn load_file<R: Read + Seek>(
     if entry.size() > MAX_PART_BYTES {
         return Err(err(format!("part {path} is too large")));
     }
-    let model = parse_model(BufReader::new(entry.take(MAX_PART_BYTES)))?;
+    let model = parse_model(entry.take(MAX_PART_BYTES))?;
     files.insert(path.to_owned(), model);
     Ok(())
 }
@@ -188,13 +191,6 @@ fn attr(e: &BytesStart<'_>, name: &str) -> Option<String> {
     })
 }
 
-fn attr_f32(e: &BytesStart<'_>, name: &str) -> Result<f32, LoadError> {
-    attr(e, name)
-        .and_then(|v| v.trim().parse::<f32>().ok())
-        .filter(|v| v.is_finite())
-        .ok_or_else(|| err(format!("bad or missing attribute {}", name)))
-}
-
 fn attr_u32(e: &BytesStart<'_>, name: &str) -> Result<u32, LoadError> {
     attr(e, name)
         .and_then(|v| v.trim().parse::<u32>().ok())
@@ -225,8 +221,10 @@ fn unit_to_mm(unit: Option<&str>) -> Result<f32, LoadError> {
     })
 }
 
-fn parse_model<R: std::io::BufRead>(input: R) -> Result<ModelFile, LoadError> {
-    let mut reader = Reader::from_reader(input);
+fn parse_model<R: Read>(input: R) -> Result<ModelFile, LoadError> {
+    let (outline, runs) = split_model(input)?;
+    let mut runs = runs.into_iter();
+    let mut reader = Reader::from_reader(outline.as_slice());
     let mut buf = Vec::new();
     let mut model = ModelFile {
         unit_to_mm: 1.0,
@@ -256,19 +254,15 @@ fn parse_model<R: std::io::BufRead>(input: R) -> Result<ModelFile, LoadError> {
                     vertices.clear();
                     triangles.clear();
                 }
-                "vertex" => vertices.push(Vec3::new(
-                    attr_f32(&e, "x")?,
-                    attr_f32(&e, "y")?,
-                    attr_f32(&e, "z")?,
-                )),
-                "triangle" => {
-                    let t = [
-                        attr_u32(&e, "v1")?,
-                        attr_u32(&e, "v2")?,
-                        attr_u32(&e, "v3")?,
-                    ];
-                    triangles.push(t);
-                }
+                RUN => match runs
+                    .next()
+                    .ok_or_else(|| err("bad XML: unexpected element"))?
+                {
+                    Run::Vertices(v) if vertices.is_empty() => vertices = v,
+                    Run::Vertices(v) => vertices.extend(v),
+                    Run::Triangles(t) if triangles.is_empty() => triangles = t,
+                    Run::Triangles(t) => triangles.extend(t),
+                },
                 "component" => {
                     let (_, def) = current
                         .as_mut()
@@ -306,6 +300,186 @@ fn parse_model<R: std::io::BufRead>(input: R) -> Result<ModelFile, LoadError> {
         buf.clear();
     }
     Ok(model)
+}
+
+/// Stands in the outline for a run of vertices or triangles.
+const RUN: &str = "brixell-run";
+/// Bytes of XML each task reads.
+const BLOCK: usize = 2 * 1024 * 1024;
+
+enum Run {
+    Vertices(Vec<Vec3>),
+    Triangles(Vec<[u32; 3]>),
+}
+
+/// Takes the vertices and triangles, nearly all of the file, out of the XML.
+/// They are read block by block on every core while the package is still being
+/// unpacked. What is left is a short outline with a [`RUN`] where each run was.
+fn split_model<R: Read>(mut input: R) -> Result<(Vec<u8>, Vec<Run>), LoadError> {
+    let (mut outline, mut runs) = (Vec::new(), Vec::new());
+    let mut rest: Vec<u8> = Vec::new();
+    let mut next_block = || -> Result<Option<Vec<u8>>, LoadError> {
+        let mut block = std::mem::take(&mut rest);
+        loop {
+            let read = (&mut input)
+                .take(BLOCK as u64)
+                .read_to_end(&mut block)
+                .map_err(|e| err(format!("bad XML: {e}")))?;
+            if read == 0 {
+                return Ok((!block.is_empty()).then_some(block));
+            }
+            // Cut after a whole element; the start of the next one waits, and so
+            // does a comment that goes on in the next block.
+            let mut end = memrchr(b'>', &block).map_or(0, |i| i + 1);
+            if let Some(open) = memmem::rfind(&block[..end], b"<!--")
+                && memmem::find(&block[open..end], b"-->").is_none()
+            {
+                end = open;
+            }
+            if end > 0 {
+                rest = block.split_off(end);
+                return Ok(Some(block));
+            }
+        }
+    };
+    let batch = rayon::current_num_threads() * 4;
+    loop {
+        // This thread unpacks the next blocks while the others read.
+        let read: Vec<OnceLock<_>> = (0..batch).map(|_| OnceLock::new()).collect();
+        rayon::in_place_scope(|tasks| -> Result<(), LoadError> {
+            for slot in &read {
+                let Some(block) = next_block()? else {
+                    break;
+                };
+                tasks.spawn(move |_| {
+                    let _ = slot.set(split_block(&block));
+                });
+            }
+            Ok(())
+        })?;
+        for part in read.into_iter().map(OnceLock::into_inner) {
+            let Some(part) = part else {
+                return Ok((outline, runs));
+            };
+            let (text, found) = part?;
+            outline.extend(text);
+            runs.extend(found);
+        }
+    }
+}
+
+/// The outline and the runs of one block of XML (see [`split_model`]).
+fn split_block(xml: &[u8]) -> Result<(Vec<u8>, Vec<Run>), LoadError> {
+    let (mut outline, mut runs) = (Vec::new(), Vec::new());
+    // Text before `kept` is already in the outline or in a run.
+    let (mut at, mut kept) = (0, 0);
+    // Whether the last run can still grow: nothing else came after it.
+    let mut open = false;
+    let keep = |text: &[u8], open: &mut bool, outline: &mut Vec<u8>| {
+        if !text.iter().all(u8::is_ascii_whitespace) {
+            outline.extend_from_slice(text);
+            *open = false;
+        }
+    };
+    while let Some(start) = memchr(b'<', &xml[at..]).map(|i| at + i) {
+        let tag = &xml[start + 1..];
+        at = start + 1;
+        if tag.starts_with(b"!--") {
+            at += memmem::find(tag, b"-->").unwrap_or(0);
+            continue;
+        }
+        let closes = tag.first() == Some(&b'/');
+        let name = &tag[usize::from(closes)..];
+        let len = name
+            .iter()
+            .position(|b| b.is_ascii_whitespace() || matches!(b, b'/' | b'>'))
+            .unwrap_or(name.len());
+        let (name, inside) = name.split_at(len);
+        let vertex = match local(name) {
+            b"vertex" => true,
+            b"triangle" => false,
+            _ => continue,
+        };
+        let Some(end) = memchr(b'>', inside) else {
+            return Err(err("bad XML: element without an end"));
+        };
+        keep(&xml[kept..start], &mut open, &mut outline);
+        at = start + 1 + usize::from(closes) + len + end + 1;
+        kept = at;
+        if closes {
+            continue;
+        }
+        let inside = &inside[..end];
+        let grows = open
+            && match runs.last() {
+                Some(Run::Vertices(_)) => vertex,
+                Some(Run::Triangles(_)) => !vertex,
+                None => false,
+            };
+        if !grows {
+            // About as many as fit in the rest of the block.
+            let room = (xml.len() - start) / 40;
+            outline.extend_from_slice(format!("<{RUN}/>").as_bytes());
+            runs.push(if vertex {
+                Run::Vertices(Vec::with_capacity(room))
+            } else {
+                Run::Triangles(Vec::with_capacity(room))
+            });
+            open = true;
+        }
+        match runs.last_mut() {
+            Some(Run::Vertices(v)) => {
+                let [x, y, z] = numbers::<f32>(inside, [b"x", b"y", b"z"])?;
+                if !(x.is_finite() && y.is_finite() && z.is_finite()) {
+                    return Err(err("vertex with a coordinate that is not a number"));
+                }
+                v.push(Vec3::new(x, y, z));
+            }
+            Some(Run::Triangles(t)) => t.push(numbers(inside, [b"v1", b"v2", b"v3"])?),
+            None => {}
+        }
+    }
+    keep(&xml[kept..], &mut open, &mut outline);
+    Ok((outline, runs))
+}
+
+/// A name without its namespace prefix.
+fn local(name: &[u8]) -> &[u8] {
+    memchr(b':', name).map_or(name, |i| &name[i + 1..])
+}
+
+/// Three numeric attributes of an element, from the text after its name.
+fn numbers<T: FromStr + Copy + Default>(
+    mut text: &[u8],
+    names: [&[u8]; 3],
+) -> Result<[T; 3], LoadError> {
+    let mut out = [T::default(); 3];
+    let mut found = [false; 3];
+    while let Some(eq) = memchr(b'=', text) {
+        let key = local(text[..eq].trim_ascii());
+        let value = text[eq + 1..].trim_ascii_start();
+        let Some((&quote, value)) = value.split_first() else {
+            break;
+        };
+        let Some(end) = memchr(quote, value) else {
+            break;
+        };
+        if let Some(k) = names.iter().position(|n| *n == key) {
+            let number = std::str::from_utf8(&value[..end]).ok();
+            if let Some(n) = number.and_then(|v| v.trim().parse().ok()) {
+                out[k] = n;
+                found[k] = true;
+            }
+        }
+        text = &value[end + 1..];
+    }
+    match found.iter().position(|f| !f) {
+        Some(k) => Err(err(format!(
+            "bad or missing attribute {}",
+            String::from_utf8_lossy(names[k])
+        ))),
+        None => Ok(out),
+    }
 }
 
 /// One object to write: its name, its mesh in its own coordinates, and where
@@ -551,6 +725,63 @@ mod tests {
             .to_owned();
         let e = parse(package(&[("3D/3dmodel.model", root)]), "x").unwrap_err();
         assert!(e.to_string().contains("nested too deep"));
+    }
+
+    #[test]
+    fn reads_vertices_and_triangles_block_by_block() {
+        // Comments, end tags, prefixes, extra attributes and elements between.
+        let xml = r#"<?xml version="1.0"?>
+<m:model xmlns:m="x" unit="centimeter"><metadata name="a">1 > 0</metadata>
+<!-- <vertex x="9" y="9" z="9"/> --><m:object id="1" name="A"><m:mesh><m:vertices>
+<m:vertex x="0" y="0" z="0"/><m:vertex z='1e0' y=" 2 " x="1"></m:vertex>
+<!-- here --><m:vertex x="-1.5" y="0" z="0" /></m:vertices><m:triangles>
+<m:triangle v1="0" v2="1" v3="2" pid="7" p1="3"/><m:triangle v1="2" v2="1" v3="0"/>
+</m:triangles></m:mesh></m:object><m:build><m:item objectid="1"/></m:build></m:model>"#;
+        let model = parse_model(xml.as_bytes()).unwrap();
+        assert_eq!(model.unit_to_mm, 10.0);
+        assert_eq!(model.build.len(), 1);
+        let mesh = model.objects[&1].mesh.as_ref().unwrap();
+        assert_eq!(
+            mesh.vertices,
+            [
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(1.0, 2.0, 1.0),
+                Vec3::new(-1.5, 0.0, 0.0)
+            ]
+        );
+        assert_eq!(mesh.triangles, [[0, 1, 2], [2, 1, 0]]);
+        for bad in [
+            r#"x="1" y="2""#,
+            r#"x="1" y="2" z="inf""#,
+            r#"x="1" y="b" z="3""#,
+        ] {
+            assert!(split_block(format!("<vertex {bad}/>").as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn large_models_read_the_same_across_blocks() {
+        let n = 90_000u32;
+        let mut xml = String::from("<model><resources><object id=\"1\"><mesh><vertices>");
+        for i in 0..n {
+            xml += &format!("<vertex x=\"{i}\" y=\"0.5\" z=\"-{i}.25\"/>\n");
+            if i % 1000 == 0 {
+                xml += "<!-- a <vertex/> that does not count -->";
+            }
+        }
+        xml += "</vertices><triangles>";
+        for i in 2..n {
+            xml += &format!("<triangle v1=\"0\" v2=\"{}\" v3=\"{i}\"/>", i - 1);
+        }
+        xml +=
+            "</triangles></mesh></object></resources><build><item objectid=\"1\"/></build></model>";
+        assert!(xml.len() > BLOCK * 2);
+        let model = parse_model(xml.as_bytes()).unwrap();
+        let mesh = model.objects[&1].mesh.as_ref().unwrap();
+        assert_eq!(mesh.vertices.len(), n as usize);
+        assert_eq!(mesh.vertices[77_777], Vec3::new(77_777.0, 0.5, -77_777.25));
+        assert_eq!(mesh.triangles.len(), n as usize - 2);
+        assert_eq!(mesh.triangles[50_000], [0, 50_001, 50_002]);
     }
 
     #[test]

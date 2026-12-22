@@ -12,6 +12,7 @@ boolmesh = { workspace = true }
 earcutr = { workspace = true }
 i_overlay = { workspace = true }
 usvg = { workspace = true }
+memchr = { workspace = true }
 quick-xml = { workspace = true }
 rayon = { workspace = true }
 serde = { workspace = true }
