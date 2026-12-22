@@ -72,7 +72,7 @@ export function CutPanel({
       exit={{ opacity: 0, x: 12, transition: { duration: 0.12 } }}
       transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
       aria-label={t.cut.title}
-      className="glass pointer-events-auto absolute top-3 right-3 z-20 flex max-h-[calc(100%-1.5rem)] w-72 flex-col gap-4 overflow-y-auto rounded-3xl p-3.5"
+      className="glass pointer-events-auto absolute top-[4.25rem] right-3 z-20 flex max-h-[calc(100%-5rem)] w-72 flex-col gap-4 overflow-y-auto rounded-3xl p-3.5"
       onKeyDown={(e) => {
         if (e.key === "Enter" && !busy) void run();
       }}

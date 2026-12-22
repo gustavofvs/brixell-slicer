@@ -135,7 +135,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
                         label={t.preview.features[f] ?? f}
                         aside={share(times.byFeature[i] ?? 0)}
                       >
-                        <span aria-hidden="true" className="size-2.5 rounded-sm" style={{ background: FEATURE_COLORS[f] }} />
+                        <span aria-hidden="true" className="size-2.5 rounded-sm ring-1 ring-foreground/25 ring-inset" style={{ background: FEATURE_COLORS[f] }} />
                       </LegendItem>
                     ) : null,
                   )
