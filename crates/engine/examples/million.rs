@@ -110,7 +110,7 @@ fn main() {
     lap("read file");
     let report = object.mesh.report();
     lap("check mesh");
-    let lod = simplify_fast_lod(&object.mesh, 75_000);
+    let lod = simplify_fast_lod(&object.mesh, 300_000);
     lap("display mesh");
     let b = object.mesh.bounds().expect("bounds");
     let c = b.center();

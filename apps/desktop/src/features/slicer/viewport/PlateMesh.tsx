@@ -4,12 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, EdgesGeometry, Euler, Group, Mesh, Plane, Vector3 } from "three";
 import { api } from "../api";
 import { checkFit, type Placement } from "../geometry";
-import { meshCache } from "../meshCache";
+import { DENSE_TRIANGLES, meshCache } from "../meshCache";
 import { centroids, isEmptyPaint, underBrush, type ObjectPaint } from "../paint";
 import type { PlateObject, Tool } from "../state";
 import type { SceneTheme } from "./sceneTheme";
 import { PaintOverlay } from "./PaintOverlay";
-import { createBvhRaycast } from "./bvh";
+import { createBvhRaycast, trianglesWithin } from "./bvh";
 import { TRON_EDGES, TRON_SURFACE } from "./tron";
 
 /** Paint tool: brush size in plate mm and where each dab goes. `done` ends the stroke. */
@@ -40,12 +40,13 @@ interface Props {
   paint?: ObjectPaint;
   slotColors?: string[];
   brush?: Brush | null;
+  /** Draw dense parts with their light copy. */
+  light?: boolean;
 }
 
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
 const DEG = Math.PI / 180;
 const DROP_MS = 650;
-const DISPLAY_LOD_THRESHOLD = 150_000;
 const EMPTY_GEOMETRY = new BufferGeometry();
 const flatGeometryCache = new Map<Float32Array, BufferGeometry>();
 
@@ -82,7 +83,7 @@ function geometryFromMeshData(data: { positions: Float32Array; indices: Uint32Ar
  * Never dispose the returned geometry on unmount.
  */
 export function sharedFlatGeometry(id: number): BufferGeometry {
-  const data = meshCache.getAny(id);
+  const data = meshCache.getLight(id);
   return data ? geometryFromMeshData(data) : EMPTY_GEOMETRY;
 }
 
@@ -107,6 +108,7 @@ export function PlateMesh({
   paint,
   slotColors = [],
   brush,
+  light = false,
 }: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
@@ -122,12 +124,16 @@ export function PlateMesh({
   // Re-render when meshCache hydrates or switches between LOD and full mesh.
   useEffect(() => meshCache.subscribe(() => setCacheVersion((v) => v + 1)), []);
 
-  const needsFullMesh = tool === "paint" || Boolean(paint && !isEmptyPaint(paint));
-  const useDisplayLod = object.report.triangleCount > DISPLAY_LOD_THRESHOLD && !needsFullMesh;
+  const dense = object.report.triangleCount > DENSE_TRIANGLES;
+  const painted = Boolean(paint && !isEmptyPaint(paint));
+  // These pick exact triangles or points; the rest is as good with the light copy.
+  const exact = tool === "paint" || tool === "measure" || tool === "layFace";
+  const drawLight = dense && light && tool !== "paint" && !painted;
+  const wantFull = !drawLight || exact;
 
-  // Lazy-fetch full mesh only when painting or rendering painted triangles.
+  // Dense parts arrive as a light copy; the whole mesh follows when it is the one to draw.
   useEffect(() => {
-    if (!needsFullMesh || meshCache.hasFull(object.id)) return;
+    if (!wantFull || meshCache.hasFull(object.id)) return;
     let alive = true;
     Promise.resolve(api.mesh(object.id))
       .then((mesh) => {
@@ -138,11 +144,11 @@ export function PlateMesh({
     return () => {
       alive = false;
     };
-  }, [object.id, needsFullMesh]);
+  }, [object.id, wantFull]);
 
-  // Lazy-fetch LOD when full mesh arrived first on a dense part.
+  // Painted parts can get here without their light copy.
   useEffect(() => {
-    if (!useDisplayLod || meshCache.getLod(object.id)) return;
+    if (!dense || meshCache.getLod(object.id)) return;
     let alive = true;
     Promise.resolve(api.meshLod?.(object.id))
       .then((lod) => {
@@ -153,19 +159,17 @@ export function PlateMesh({
     return () => {
       alive = false;
     };
-  }, [object.id, useDisplayLod, object.report.triangleCount]);
+  }, [object.id, dense]);
 
-  const geometry = useMemo(() => {
-    if (useDisplayLod) {
-      const lod = meshCache.getLod(object.id);
-      if (lod) return geometryFromMeshData(lod);
-    }
+  const [geometry, pickGeometry] = useMemo(() => {
     const full = meshCache.getAny(object.id);
-    return full ? geometryFromMeshData(full) : EMPTY_GEOMETRY;
+    const small = meshCache.getLight(object.id);
+    if (!full || !small) return [EMPTY_GEOMETRY, EMPTY_GEOMETRY];
+    return [geometryFromMeshData(drawLight ? small : full), geometryFromMeshData(exact ? full : small)];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [object.id, useDisplayLod, cacheVersion]);
+  }, [object.id, drawLight, exact, cacheVersion]);
 
-  const bvhRaycast = useMemo(() => createBvhRaycast(geometry), [geometry]);
+  const bvhRaycast = useMemo(() => createBvhRaycast(pickGeometry), [pickGeometry]);
 
   const edges = useMemo(() => {
     if (!clip) return null;
@@ -209,7 +213,9 @@ export function PlateMesh({
     const data = meshCache.get(object.id);
     if (!brush || !painting.current || !data) return;
     const local = e.object.worldToLocal(e.point.clone());
-    const tris = underBrush(centroids(data), [local.x, local.y, local.z], brush.radius / p.scale, e.faceIndex ?? undefined);
+    const at: [number, number, number] = [local.x, local.y, local.z];
+    const near = trianglesWithin(pickGeometry, centroids(data), at, brush.radius / p.scale);
+    const tris = underBrush(centroids(data), at, brush.radius / p.scale, e.faceIndex ?? undefined, near);
     brush.onStroke(object.id, tris, painting.current.erase, done);
   };
   const endStroke = () => {

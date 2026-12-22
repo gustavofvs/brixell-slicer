@@ -2,6 +2,9 @@ import { BackSide, BufferGeometry, DoubleSide, FrontSide, Matrix4, Mesh, Ray, Ve
 
 const BVH_MIN_TRIANGLES = 4_000;
 const LEAF_SIZE = 8;
+/** Bigger meshes build their tree in small turns, so opening or painting one never holds the window. */
+const BUILD_AT_ONCE = 20_000;
+const TURN_MS = 6;
 
 interface MeshBvh {
   /** Flat node AABBs: [minX, minY, minZ, maxX, maxY, maxZ] per node. */
@@ -26,7 +29,8 @@ const localOrigin = new Vector3();
 const localDir = new Vector3();
 const hitPoint = new Vector3();
 
-function buildBvh(geometry: BufferGeometry): MeshBvh | null {
+/** Builds the tree, stopping now and then so the caller can take a break. */
+function* buildBvh(geometry: BufferGeometry): Generator<void, MeshBvh | null> {
   const posAttr = geometry.getAttribute("position");
   if (!posAttr) return null;
   const positions = posAttr.array as ArrayLike<number>;
@@ -38,6 +42,7 @@ function buildBvh(geometry: BufferGeometry): MeshBvh | null {
   const triOrder = new Uint32Array(triCountTotal);
   const centroids = new Float32Array(triCountTotal * 3);
   for (let t = 0; t < triCountTotal; t++) {
+    if (t % 50_000 === 49_999) yield;
     triOrder[t] = t;
     const base = t * 3;
     const i0 = (indices ? indices[base]! : base) * 3;
@@ -93,10 +98,16 @@ function buildBvh(geometry: BufferGeometry): MeshBvh | null {
   const stackStart: number[] = [0];
   const stackCount: number[] = [triCountTotal];
 
+  let handled = 0;
   while (stackNode.length > 0) {
     const nodeIdx = stackNode.pop()!;
     const start = stackStart.pop()!;
     const count = stackCount.pop()!;
+    handled += count;
+    if (handled > 20_000) {
+      handled = 0;
+      yield;
+    }
     updateNodeBounds(nodeIdx, start, count);
 
     if (count <= LEAF_SIZE || nodeCount + 2 > maxNodes) {
@@ -154,12 +165,63 @@ function buildBvh(geometry: BufferGeometry): MeshBvh | null {
   };
 }
 
-function getOrBuildBvh(geometry: BufferGeometry): MeshBvh | null {
+const building = new WeakSet<BufferGeometry>();
+
+/** The tree of a geometry; null while it is being built and for small meshes, which do not need one. */
+function readyBvh(geometry: BufferGeometry): MeshBvh | null {
   const existing = bvhCache.get(geometry);
   if (existing) return existing;
-  const built = buildBvh(geometry);
-  if (built) bvhCache.set(geometry, built);
-  return built;
+  const triangles = (geometry.index?.count ?? geometry.getAttribute("position")?.count ?? 0) / 3;
+  if (triangles <= BVH_MIN_TRIANGLES || building.has(geometry)) return null;
+  const build = buildBvh(geometry);
+  const turn = (until: number): MeshBvh | null => {
+    let step = build.next();
+    while (!step.done && performance.now() < until) step = build.next();
+    if (!step.done) {
+      setTimeout(() => turn(performance.now() + TURN_MS), 0);
+      return null;
+    }
+    building.delete(geometry);
+    if (step.value) bvhCache.set(geometry, step.value);
+    return step.value;
+  };
+  building.add(geometry);
+  if (triangles <= BUILD_AT_ONCE) return turn(Infinity);
+  setTimeout(() => turn(performance.now() + TURN_MS), 0);
+  return null;
+}
+
+/** Triangles whose center is within `radius` of `p`, or null while the tree is not ready. */
+export function trianglesWithin(geometry: BufferGeometry, centers: Float32Array, p: readonly [number, number, number], radius: number): number[] | null {
+  const bvh = readyBvh(geometry);
+  if (!bvh) return null;
+  const { bounds, leftOrFirst, triCount, triOrder } = bvh;
+  const r2 = radius * radius;
+  const out: number[] = [];
+  const stack = [0];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    let away = 0;
+    for (let k = 0; k < 3; k++) {
+      const gap = Math.max(bounds[node * 6 + k]! - p[k]!, p[k]! - bounds[node * 6 + 3 + k]!, 0);
+      away += gap * gap;
+    }
+    if (away > r2) continue;
+    const first = leftOrFirst[node]!;
+    const count = triCount[node]!;
+    if (count === 0) {
+      stack.push(first, first + 1);
+      continue;
+    }
+    for (let i = first; i < first + count; i++) {
+      const t = triOrder[i]!;
+      const dx = centers[t * 3]! - p[0];
+      const dy = centers[t * 3 + 1]! - p[1];
+      const dz = centers[t * 3 + 2]! - p[2];
+      if (dx * dx + dy * dy + dz * dz <= r2) out.push(t);
+    }
+  }
+  return out;
 }
 
 function rayAabbDist(
@@ -196,12 +258,14 @@ const traverseStack = new Int32Array(128);
  * Automatically delegates smaller meshes to `Mesh.prototype.raycast`.
  */
 export function createBvhRaycast(geometry: BufferGeometry): Mesh["raycast"] {
-  const bvh = getOrBuildBvh(geometry);
-  if (!bvh) {
-    return Mesh.prototype.raycast;
-  }
+  readyBvh(geometry);
 
   return function bvhRaycast(this: Mesh, raycaster: Raycaster, intersects: Intersection[]) {
+    const bvh = readyBvh(geometry);
+    if (!bvh) {
+      Mesh.prototype.raycast.call(this, raycaster, intersects);
+      return;
+    }
     const material = (Array.isArray(this.material) ? this.material[0] : this.material) as Material | undefined;
     if (!material) return;
     const side = material.side ?? FrontSide;

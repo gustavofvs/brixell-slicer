@@ -7,7 +7,7 @@ mod project;
 mod slicing;
 mod types;
 
-pub use meshes::DISPLAY_LOD_TARGET;
+pub use meshes::display_lod_target;
 pub use slicing::{calibration_inputs, run_post_process, take_post_process};
 pub use types::*;
 

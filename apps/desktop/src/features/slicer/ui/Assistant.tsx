@@ -52,7 +52,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
   const [reply, setReply] = useState<SlicerBrixReply | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
-  const diagnosis = useMemo(() => diagnosePlate(state, meshCache.get), [state]);
+  const diagnosis = useMemo(() => diagnosePlate(state, meshCache.getLight), [state]);
   const busy = actionBusy || state.slice.status === "slicing";
   const mood: BrixMood = busy
     ? "busy"
@@ -183,7 +183,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
   const ask = (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed) return;
-    setReply(answerSlicerQuestion(trimmed, state, meshCache.get));
+    setReply(answerSlicerQuestion(trimmed, state, meshCache.getLight));
     setQuestion("");
   };
 

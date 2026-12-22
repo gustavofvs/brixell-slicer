@@ -278,7 +278,7 @@ pub async fn get_mesh_lod(state: State<'_, AppState>, id: u32) -> Result<Respons
         };
         let lod = Arc::new(brixell_mesh::simplify_fast_lod(
             &source,
-            crate::workspace::DISPLAY_LOD_TARGET,
+            crate::workspace::display_lod_target(source.triangles.len()),
         ));
         let packed = Workspace::pack_mesh_bytes(&lod);
         lock(&ws).set_display_mesh(id, lod);

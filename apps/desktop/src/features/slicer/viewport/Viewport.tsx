@@ -1,10 +1,11 @@
 import type { ColorBy } from "../colorModes";
 import { Environment, GizmoHelper, GizmoViewcube, Lightformer, OrbitControls } from "@react-three/drei";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type DirectionalLight, NeutralToneMapping, type Vector3 } from "three";
 import type { ResolvedTheme } from "@/lib/theme";
 import type { Placement } from "../geometry";
+import { DENSE_TRIANGLES } from "../meshCache";
 import type { PlateObject, Tool } from "../state";
 import type { PreviewPaths } from "../types";
 import { Bed, releaseBedContext, retainBedContext } from "./Bed";
@@ -68,6 +69,35 @@ interface Props {
   } | null;
 }
 
+/** Triangles the plate draws whole; above this, dense parts keep their light copy. */
+const WHOLE_TRIANGLES = 4_000_000;
+/** A frame slower than this (ms), this many times in a row, means the computer needs the light copies to turn smoothly. */
+const SLOW_FRAME_MS = 30;
+const SLOW_FRAMES = 6;
+
+/** Watches the frames while the camera moves and tells when they come too slowly. */
+function SlowFrames({ moving, onSlow }: { moving: boolean; onSlow: () => void }) {
+  const last = useRef(0);
+  const slow = useRef(0);
+  useEffect(() => {
+    last.current = 0;
+    slow.current = 0;
+  }, [moving]);
+  useFrame(() => {
+    if (!moving) return;
+    const now = performance.now();
+    const took = now - last.current;
+    // A long gap is the hand standing still, not the drawing.
+    if (last.current > 0 && took < 600) slow.current = took > SLOW_FRAME_MS ? slow.current + 1 : 0;
+    last.current = now;
+    if (slow.current >= SLOW_FRAMES) {
+      slow.current = 0;
+      onSlow();
+    }
+  });
+  return null;
+}
+
 function WebGLCleanup() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
@@ -120,6 +150,15 @@ export function Viewport(props: Props) {
   } = props;
   const [w, d] = bed;
   const [interacting, setInteracting] = useState(false);
+  const [slowDevice, setSlowDevice] = useState(false);
+  const { triangles, dense } = useMemo(
+    () => ({
+      triangles: objects.reduce((sum, o) => sum + o.report.triangleCount, 0),
+      dense: objects.some((o) => o.report.triangleCount > DENSE_TRIANGLES),
+    }),
+    [objects],
+  );
+  const lightParts = triangles > WHOLE_TRIANGLES || (slowDevice && interacting);
   const keyLightRef = useRef<DirectionalLight>(null);
 
   // Release the 1024×1024 shadow map render target whenever Preview hides shadows.
@@ -242,6 +281,7 @@ export function Viewport(props: Props) {
               paint={paint?.draft?.id === o.id ? paint.draft.paint : o.paint}
               slotColors={slotColors}
               brush={slicingSince === null ? paint?.brush : null}
+              light={lightParts}
             />
           ))}
           {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} /> : null))}
@@ -262,13 +302,14 @@ export function Viewport(props: Props) {
         maxPolarAngle={Math.PI * 0.495}
         onStart={() => {
           window.clearTimeout(stillTimer.current);
-          if (preview && preview.paths.total > LIGHT_ABOVE) setInteracting(true);
+          if (preview ? preview.paths.total > LIGHT_ABOVE : dense) setInteracting(true);
         }}
         onEnd={() => {
           stillTimer.current = window.setTimeout(() => setInteracting(false), STILL_AFTER_MS);
         }}
       />
       <CameraRig bed={bed} request={view} focus={focus} />
+      {dense && !preview && !slowDevice && <SlowFrames moving={interacting} onSlow={() => setSlowDevice(true)} />}
       <WebGLCleanup />
       {plates && <PlateGlide bed={bed} count={plates.all.length} open={plates.open} />}
       {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}

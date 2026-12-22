@@ -25,7 +25,7 @@ import {
   volumeMatrix,
   type Placement,
 } from "./geometry";
-import { meshCache } from "./meshCache";
+import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
 import { isEmptyPaint } from "./paint";
 import { flushRequest } from "./flush";
@@ -79,11 +79,9 @@ import { Mat4, type Vec3Like } from "./math3d";
 const COST_KEY = "brixell.cost";
 const SLICER_PATH_KEY = "brixell.slicerPath";
 const PRINTER_KEY = "brixell.printer";
-const DISPLAY_LOD_THRESHOLD = 150_000;
-
-/** Loads LOD-first for dense meshes (>150k tris) so importing multi-million-triangle plates never stalls JS or VRAM. */
+/** Dense parts come as a light copy first, so they show up at once; the plate then loads the whole mesh (see PlateMesh). */
 async function fetchDisplayMesh(model: ModelInfo) {
-  if (model.report.triangleCount > DISPLAY_LOD_THRESHOLD && api.meshLod) {
+  if (model.report.triangleCount > DENSE_TRIANGLES && api.meshLod) {
     const lod = await api.meshLod(model.id).catch(() => null);
     if (lod) {
       meshCache.setLod(model.id, lod);
@@ -421,8 +419,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }));
     const parts: PlateObject[] = [];
     for (const [i, model] of models.entries()) {
-      const mesh = await api.mesh(model.id);
-      meshCache.set(model.id, mesh);
+      const mesh = await fetchDisplayMesh(model);
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
       const { min, max } = model.report.bounds;
@@ -538,7 +535,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const c = mid(main);
       const volumes: ObjectVolume[] = [];
       for (const m of others) {
-        meshCache.set(m.id, await api.mesh(m.id));
+        await fetchDisplayMesh(m);
         const p = mid(m);
         volumes.push({ ...m, kind: "part", offset: [p[0] - c[0], p[1] - c[1], p[2] - c[2]], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} });
       }
@@ -577,7 +574,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }
       const object = stateRef.current.objects.find((o) => o.id === attach.id);
       if (!object) return;
-      meshCache.set(model.id, await api.mesh(model.id));
+      await fetchDisplayMesh(model);
       // On top of the part, half sunk in: embossed as a part, engraved as a negative.
       const lift = object.footprint.height / 2 + (attach.kind === "part" ? options.depth / 2 - 0.2 : -options.depth / 2 + 0.01);
       const volume: ObjectVolume = { ...model, kind: attach.kind, offset: [0, 0, lift], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} };
@@ -1028,7 +1025,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       model = await api.addPrimitive(shape, Math.max(5, Math.round(side * 0.5)));
     }
     if (!model) return null;
-    meshCache.set(model.id, await api.mesh(model.id));
+    await fetchDisplayMesh(model);
     const volume: ObjectVolume = { ...model, kind, offset: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} };
     const now = stateRef.current.objects.find((o) => o.id === id);
     if (!now) return null;
@@ -1114,11 +1111,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const object = s.objects.find((o) => o.id === id);
     if (!object || !s.setup) return;
     const copy = await api.duplicateModel(id);
-    const existing = meshCache.get(id);
-    const existingLod = meshCache.getLod(id);
-    if (existing) meshCache.set(copy.id, existing);
-    else if (existingLod) meshCache.setLod(copy.id, existingLod);
-    else await fetchDisplayMesh(copy);
+    if (!meshCache.share(id, copy.id)) await fetchDisplayMesh(copy);
     const taken = stateRef.current.objects.map((o) => ({
       minX: o.placement.x + o.footprint.minX,
       maxX: o.placement.x + o.footprint.maxX,
@@ -1164,8 +1157,6 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const s = stateRef.current;
     const object = s.objects.find((o) => o.id === id);
     if (!object || !s.setup) return 0;
-    const mesh = meshCache.get(id);
-    const lod = meshCache.getLod(id);
     const [rx, ry, rz] = object.placement.rotation;
     const fp0 = object.footprint;
     const flatZ = Math.abs(rx) < 0.01 && Math.abs(ry) < 0.01;
@@ -1201,8 +1192,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const copies: PlateObject[] = [];
     for (const spot of packed.copies) {
       const copy = await api.duplicateModel(id);
-      if (mesh) meshCache.set(copy.id, mesh);
-      else if (lod) meshCache.setLod(copy.id, lod);
+      meshCache.share(id, copy.id);
       const copyFp = spot.deltaRz === 90 ? fp90 : fp0;
       copies.push({
         ...object,
@@ -1578,7 +1568,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!latest.setup || latest.objects.length === 0) return null;
 
     const currentVals = effectiveValues(latest);
-    const plan = planPerfectPlate(latest.objects, (id) => meshCache.getAny(id), latest.setup.machine, currentVals, {
+    const plan = planPerfectPlate(latest.objects, meshCache.getLight, latest.setup.machine, currentVals, {
       slotColors: latest.slots.map((s) => s.color),
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),

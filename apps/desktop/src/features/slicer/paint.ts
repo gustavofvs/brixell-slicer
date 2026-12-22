@@ -48,10 +48,14 @@ export function centroids(mesh: MeshData): Float32Array {
   return out;
 }
 
-/** Triangles whose center is within `radius` of `p` (model coordinates), plus the one hit. */
-export function underBrush(centers: Float32Array, p: [number, number, number], radius: number, hit?: number): number[] {
-  const r2 = radius * radius;
+/** Triangles whose center is within `radius` of `p` (model coordinates), plus the one hit. `near` is that list when the caller already has it. */
+export function underBrush(centers: Float32Array, p: [number, number, number], radius: number, hit?: number, near?: number[] | null): number[] {
   const out: number[] = hit !== undefined ? [hit] : [];
+  if (near) {
+    for (const t of near) if (t !== hit) out.push(t);
+    return out;
+  }
+  const r2 = radius * radius;
   for (let t = 0; t * 3 < centers.length; t++) {
     const dx = centers[t * 3]! - p[0];
     const dy = centers[t * 3 + 1]! - p[1];

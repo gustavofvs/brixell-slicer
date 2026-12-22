@@ -3,6 +3,9 @@ import type { MeshData } from "./api";
 type EvictListener = (positions: Float32Array) => void;
 type ChangeListener = () => void;
 
+/** Parts with more triangles also have a light copy (`DISPLAY_LOD_THRESHOLD` in Rust). */
+export const DENSE_TRIANGLES = 150_000;
+
 /**
  * Mesh data for the 3D view, by model id. Kept out of React state (it can be large).
  * Refcounts `positions` buffers across full and LOD maps so GPU geometries are disposed
@@ -36,6 +39,8 @@ export const meshCache = {
   get: (id: number) => meshes.get(id),
   getLod: (id: number) => lodMeshes.get(id),
   getAny: (id: number) => meshes.get(id) ?? lodMeshes.get(id),
+  /** The light copy of a dense part when there is one: enough for picking and estimates. */
+  getLight: (id: number) => lodMeshes.get(id) ?? meshes.get(id),
   has: (id: number) => meshes.has(id) || lodMeshes.has(id),
   hasFull: (id: number) => meshes.has(id),
 
@@ -48,12 +53,16 @@ export const meshCache = {
     } else {
       meshes.set(id, data);
     }
-    const prevLod = lodMeshes.get(id);
-    if (prevLod) {
-      lodMeshes.delete(id);
-      release(prevLod.positions);
-    }
     notifyChange();
+  },
+
+  /** Gives a copy of a part the meshes of the original. */
+  share: (from: number, to: number) => {
+    const full = meshes.get(from);
+    const lod = lodMeshes.get(from);
+    if (full) meshCache.set(to, full);
+    if (lod) meshCache.setLod(to, lod);
+    return Boolean(full ?? lod);
   },
 
   setLod: (id: number, data: MeshData) => {

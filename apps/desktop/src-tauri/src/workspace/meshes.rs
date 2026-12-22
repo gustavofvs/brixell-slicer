@@ -17,9 +17,15 @@ use std::sync::Arc;
 
 /// Half a millimetre of slack for rounding at the bed edges.
 const FIT_TOLERANCE: f32 = 0.5;
-/// Above this triangle count, Prepare viewport lazily requests a simplified display mesh.
+/// Parts with more triangles get a light copy: the plate shows it first, picks
+/// on it, and turns it on slow computers.
 pub const DISPLAY_LOD_THRESHOLD: usize = 150_000;
-pub const DISPLAY_LOD_TARGET: usize = 75_000;
+
+/// Triangles of the light copy: a quarter, within what looks right and what
+/// any computer can turn.
+pub fn display_lod_target(triangles: usize) -> usize {
+    (triangles / 4).clamp(75_000, 300_000)
+}
 
 /// The profiles behind a quick estimate (see [`Workspace::estimate_setup`]).
 pub struct EstimateSetup {
@@ -46,8 +52,13 @@ impl Workspace {
             .into_iter()
             .map(|object| {
                 let report = object.mesh.report();
-                let display_mesh = (object.mesh.triangles.len() > DISPLAY_LOD_THRESHOLD)
-                    .then(|| brixell_mesh::simplify_fast_lod(&object.mesh, DISPLAY_LOD_TARGET));
+                let display_mesh =
+                    (object.mesh.triangles.len() > DISPLAY_LOD_THRESHOLD).then(|| {
+                        brixell_mesh::simplify_fast_lod(
+                            &object.mesh,
+                            display_lod_target(object.mesh.triangles.len()),
+                        )
+                    });
                 Model::with_display(
                     object.name,
                     path.to_owned(),

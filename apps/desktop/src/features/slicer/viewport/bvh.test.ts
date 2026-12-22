@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BackSide, DoubleSide, FrontSide, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Vector3 } from "three";
-import { createBvhRaycast } from "./bvh";
+import { centroids, underBrush } from "../paint";
+import { createBvhRaycast, trianglesWithin } from "./bvh";
 
 describe("BVH raycast", () => {
   it("matches Three.js Mesh.prototype.raycast across sides and transforms", () => {
@@ -47,7 +48,7 @@ describe("BVH raycast", () => {
     geo.dispose();
   });
 
-  it("answers raycasts in under 1 ms on a dense 80k-triangle mesh", () => {
+  it("answers raycasts in under 1 ms on a dense 80k-triangle mesh", async () => {
     // 200 x 200 segments = ~79,600 triangles.
     const geo = new SphereGeometry(20, 200, 200);
     const mat = new MeshBasicMaterial({ side: FrontSide });
@@ -57,6 +58,16 @@ describe("BVH raycast", () => {
     mesh.raycast = createBvhRaycast(geo);
 
     const rc = new Raycaster();
+    // The tree is built in the background; until then the plain raycast answers.
+    rc.set(new Vector3(100, 100, 80), new Vector3(0, 0, -1));
+    expect(rc.intersectObject(mesh, false)).toHaveLength(1);
+    const positions = geo.getAttribute("position").array as Float32Array;
+    const centers = centroids({ positions, indices: new Uint32Array(geo.index!.array) });
+    await vi.waitFor(() => expect(trianglesWithin(geo, centers, [0, 0, 20], 2)).not.toBeNull(), 5000);
+    const found = trianglesWithin(geo, centers, [0, 0, 20], 2)!.sort((a, b) => a - b);
+    expect(found.length).toBeGreaterThan(10);
+    expect(found).toEqual(underBrush(centers, [0, 0, 20], 2));
+
     // Warm up JIT.
     rc.set(new Vector3(100, 100, 80), new Vector3(0, 0, -1));
     rc.intersectObject(mesh, false);
