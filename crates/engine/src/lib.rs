@@ -460,18 +460,13 @@ impl BrixellEngine {
                 tool = t;
             }
         }
-        let moves: Vec<gcode::LayerMoves> = paths
-            .par_iter()
-            .zip(starts.par_iter())
-            .map(|(lp, &s)| gcode::layer_moves(&cfg, &tools, lp, s))
-            .collect();
-        let text = write_gcode(&cfg, job, &slices, &moves, &tools, &plan)?;
+        let (text, layers) = write_gcode(&cfg, job, &slices, &paths, &starts, &tools, &plan)?;
         lap(&mut stats, "gcode");
 
-        stats.layers = moves.len();
-        stats.print_seconds = moves.iter().map(|m| m.seconds).sum();
-        stats.filament_mm = moves.iter().map(|m| m.filament_mm).sum();
-        stats.grams = per_tool_mm(&tools, &moves)
+        stats.layers = layers.len();
+        stats.print_seconds = layers.iter().map(|m| m.seconds).sum();
+        stats.filament_mm = layers.iter().map(|m| m.filament_mm).sum();
+        stats.grams = per_tool_mm(&tools, &layers)
             .iter()
             .zip(&tools.cfgs)
             .map(|(&mm, c)| grams(c, mm))
@@ -695,23 +690,11 @@ fn write_gcode(
     cfg: &Config,
     job: &SliceJob,
     slices: &[geom::Shapes],
-    layers: &[gcode::LayerMoves],
+    paths: &[toolpath::LayerPaths],
+    starts: &[gcode::Start],
     tools: &gcode::Tools,
     plan: &colors::Plan,
-) -> Result<String, SliceError> {
-    let total: f64 = layers.iter().map(|l| l.seconds).sum();
-    let per_tool = per_tool_mm(tools, layers);
-    let per_tool_g: Vec<f64> = per_tool
-        .iter()
-        .zip(&tools.cfgs)
-        .map(|(&mm, c)| grams(c, mm))
-        .collect();
-    let grams_total: f64 = per_tool_g.iter().sum();
-    let purge_grams: f64 = purge_per_tool_mm(tools, layers)
-        .iter()
-        .zip(&tools.cfgs)
-        .map(|(&mm, c)| grams(c, mm))
-        .sum();
+) -> Result<(String, Vec<gcode::LayerMoves>), SliceError> {
     let first_box = slices
         .first()
         .and_then(|s| geom::bounds(s))
@@ -730,9 +713,9 @@ fn write_gcode(
             None => b,
         })
         .unwrap_or(((0.0, 0.0), (0.0, 0.0)));
-    let max_z = layers.last().map_or(0.0, |l| l.print_z);
+    let max_z = paths.last().map_or(0.0, |l| l.layer.print_z);
 
-    let computed = |name: &str, index: Option<usize>, layer: Option<&gcode::LayerMoves>| {
+    let computed = |name: &str, index: Option<usize>, layer: Option<&toolpath::LayerPaths>| {
         let pair = |a: (f64, f64)| match index {
             Some(1) => gcode::trim(a.1, 3),
             _ => gcode::trim(a.0, 3),
@@ -761,15 +744,15 @@ fn write_gcode(
                 gcode::trim(cfg.first_layer_height, 3)
             }
             "max_layer_z" => gcode::trim(max_z, 3),
-            "total_layer_count" => layers.len().to_string(),
+            "total_layer_count" => paths.len().to_string(),
             "layer_num" => layer.map(|l| l.index.to_string())?,
-            "layer_z" => layer.map(|l| gcode::trim(l.print_z, 3))?,
+            "layer_z" => layer.map(|l| gcode::trim(l.layer.print_z, 3))?,
             "filament_type" => cfg.filament_type.clone(),
             _ => return None,
         };
         Some(v)
     };
-    let fill = |text: &str, layer: Option<&gcode::LayerMoves>| {
+    let fill = |text: &str, layer: Option<&toolpath::LayerPaths>| {
         template::expand(text, &|name: &str, index: Option<usize>| {
             computed(name, index, layer).or_else(|| profile_value(job, name, index))
         })
@@ -786,28 +769,10 @@ fn write_gcode(
     let filament_start = fill(&cfg.filament_start_gcode, None)?;
     let filament_end = fill(&cfg.filament_end_gcode, None)?;
     // Check the layer templates once before writing in parallel.
-    if let Some(l) = layers.first() {
+    if let Some(l) = paths.first() {
         fill(&cfg.before_layer_gcode, Some(l))?;
         fill(&cfg.layer_gcode, Some(l))?;
     }
-
-    // Progress for the printer's screen: time left at the start of each layer.
-    let mut elapsed = 0.0;
-    let progress: Vec<Option<(u32, u32)>> = layers
-        .iter()
-        .map(|l| {
-            let p = cfg.emit_m73.then(|| {
-                let pct = if total > 0.0 {
-                    elapsed / total * 100.0
-                } else {
-                    0.0
-                };
-                (pct.floor() as u32, ((total - elapsed) / 60.0).ceil() as u32)
-            });
-            elapsed += l.seconds;
-            p
-        })
-        .collect();
 
     let change = |(from, to): (u8, u8), layer: usize, m: &gcode::Move| -> String {
         let (old, new) = (&tools.cfgs[usize::from(from)], &tools.cfgs[usize::from(to)]);
@@ -837,19 +802,37 @@ fn write_gcode(
         push_block(&mut s, &block);
         s
     };
-    let bodies: Vec<String> = layers
+    // The moves of a layer only live until its text is written: all of them at
+    // once take more memory than the rest of a slice.
+    let (layers, bodies): (Vec<gcode::LayerMoves>, Vec<(String, Option<usize>)>) = paths
         .par_iter()
-        .zip(progress.par_iter())
-        .map(|(l, p)| {
-            let before = fill(&cfg.before_layer_gcode, Some(l)).unwrap_or_default();
-            let after = fill(&cfg.layer_gcode, Some(l)).unwrap_or_default();
-            let mut s = String::with_capacity(l.moves.len() * 32 + 256);
-            gcode::write_layer(cfg, l, &before, &after, *p, &labels, &change, &mut s);
-            s
+        .zip(starts)
+        .map(|(lp, &start)| {
+            let mut l = gcode::layer_moves(cfg, tools, lp, start);
+            let before = fill(&cfg.before_layer_gcode, Some(lp)).unwrap_or_default();
+            let after = fill(&cfg.layer_gcode, Some(lp)).unwrap_or_default();
+            let mut s = String::with_capacity(l.moves.len() * 40 + 256);
+            let progress = gcode::write_layer(cfg, &l, &before, &after, &labels, &change, &mut s);
+            s.shrink_to_fit();
+            l.moves = Vec::new();
+            (l, (s, progress))
         })
+        .unzip();
+    let total: f64 = layers.iter().map(|l| l.seconds).sum();
+    let per_tool = per_tool_mm(tools, &layers);
+    let per_tool_g: Vec<f64> = per_tool
+        .iter()
+        .zip(&tools.cfgs)
+        .map(|(&mm, c)| grams(c, mm))
         .collect();
+    let grams_total: f64 = per_tool_g.iter().sum();
+    let purge_grams: f64 = purge_per_tool_mm(tools, &layers)
+        .iter()
+        .zip(&tools.cfgs)
+        .map(|(&mm, c)| grams(c, mm))
+        .sum();
 
-    let mut out = String::with_capacity(bodies.iter().map(String::len).sum::<usize>() + 4096);
+    let mut out = String::with_capacity(bodies.iter().map(|(s, _)| s.len()).sum::<usize>() + 4096);
     let time = gcode::duration(total);
     let _ = write!(
         out,
@@ -896,8 +879,22 @@ fn write_gcode(
         );
     }
     out.push_str("M106 S0\n");
-    for b in &bodies {
-        out.push_str(b);
+    let mut elapsed = 0.0;
+    for (l, (body, progress)) in layers.iter().zip(bodies) {
+        let (before, after) = body.split_at(progress.filter(|_| cfg.emit_m73).unwrap_or(0));
+        out.push_str(before);
+        if cfg.emit_m73 && progress.is_some() {
+            // For the printer's screen: time left at the start of each layer.
+            let done = if total > 0.0 {
+                elapsed / total * 100.0
+            } else {
+                0.0
+            };
+            let left = ((total - elapsed) / 60.0).ceil() as u32;
+            let _ = writeln!(out, "M73 P{} R{left}", done.floor() as u32);
+        }
+        out.push_str(after);
+        elapsed += l.seconds;
     }
     // Lift away from the print before the printer's end code.
     let lift = (max_z + 2.0).min(cfg.max_height);
@@ -982,7 +979,7 @@ fn write_gcode(
     if cfg.line_numbers {
         out = numbered(&out);
     }
-    Ok(out)
+    Ok((out, layers))
 }
 
 /// `N1 ` before every command, the way Orca numbers lines.

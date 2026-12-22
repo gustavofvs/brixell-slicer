@@ -1031,18 +1031,19 @@ pub fn end_point(cfg: &Config, lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f
 pub type ChangeText<'a> = dyn Fn((u8, u8), usize, &Move) -> String + Sync + 'a;
 
 /// Writes the moves of one layer. `before` and `after` are the printer's
-/// custom layer-change G-code, already filled in.
+/// custom layer-change G-code, already filled in. Returns where the print's
+/// progress goes in `out`: it is only known once every layer is written.
 #[allow(clippy::too_many_arguments)]
 pub fn write_layer(
     cfg: &Config,
     layer: &LayerMoves,
     before: &str,
     after: &str,
-    progress: Option<(u32, u32)>,
     labels: &[String],
     change: &ChangeText,
     out: &mut String,
-) {
+) -> Option<usize> {
+    let mut progress = None;
     let mut label: Option<&str> = None;
     let _ = write!(
         out,
@@ -1137,9 +1138,7 @@ pub fn write_layer(
                 if !z_written {
                     z_written = true;
                     push_block(out, after);
-                    if let Some((p, r)) = progress {
-                        let _ = writeln!(out, "M73 P{p} R{r}");
-                    }
+                    progress = Some(out.len());
                     let _ = writeln!(out, "M106 S{fan}");
                     if layer.index == 1 {
                         let _ = writeln!(out, "M104 S{}", layer.nozzle_temp.round());
@@ -1234,6 +1233,7 @@ pub fn write_layer(
     if let Some(prev) = label {
         close(out, prev);
     }
+    progress
 }
 
 fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
