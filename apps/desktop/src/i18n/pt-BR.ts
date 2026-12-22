@@ -988,7 +988,7 @@ export const ptBR = {
       makes: (n: number) => (n === 1 ? "1 pessoa já imprimiu" : `${n.toLocaleString("pt-BR")} pessoas já imprimiram`),
     },
     catalogUnavailableTitle: "Catálogo online indisponível",
-    catalogUnavailableHint: "Seus modelos salvos, coleções e o diário continuam funcionando sem internet.",
+    catalogUnavailableHint: "Esta versão do app foi montada sem a chave de acesso ao Thingiverse. Seus modelos salvos, coleções e o diário continuam funcionando.",
     emptySearch: "Nenhum modelo encontrado",
     emptySearchHint: "Tente outra palavra, de preferência em inglês, ou use menos filtros.",
     emptyLibrary: "Sua biblioteca começa vazia",
