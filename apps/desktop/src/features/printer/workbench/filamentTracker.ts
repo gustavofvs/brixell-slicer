@@ -199,7 +199,8 @@ export function reconcileInventory(
       const key = String(activeSlot.index);
       const entry = next[key];
       if (entry) {
-        const prevMm = entry.lastJobId === job.projectId ? entry.lastJobMm : 0;
+        // The printer counts the whole job, so what earlier slots used is already deducted from them.
+        const prevMm = Math.max(0, ...Object.values(next).map((s) => (s.lastJobId === job.projectId ? s.lastJobMm : 0)));
         const deltaMm = Math.max(0, job.filamentUsedMm - prevMm);
         if (deltaMm > 0 || entry.lastJobId !== job.projectId) {
           const usedGrams = mmToGrams(deltaMm, activeSlot.material || entry.material);

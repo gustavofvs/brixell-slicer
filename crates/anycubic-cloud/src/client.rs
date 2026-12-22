@@ -138,10 +138,7 @@ impl CloudClient {
         let data = self
             .call(Method::GET, "/user/profile/userInfo", &[], None)
             .await
-            .map_err(|e| match e {
-                CloudError::Refused(_) => CloudError::Expired,
-                other => other,
-            })?;
+            .map_err(profile_error)?;
         model::parse_user(&data)
     }
 
@@ -672,4 +669,26 @@ fn net_error(e: reqwest::Error) -> CloudError {
 
 fn short(s: &str) -> String {
     s.chars().take(120).collect()
+}
+
+/// The profile call only fails for a valid address when the token is no good, except
+/// when the server itself is down (`HTTP 5xx`): that must not sign the user out.
+fn profile_error(e: CloudError) -> CloudError {
+    match e {
+        CloudError::Refused(m) if !m.starts_with("HTTP ") => CloudError::Expired,
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_down_does_not_look_like_an_expired_sign_in() {
+        let down = profile_error(CloudError::Refused("HTTP 502".into()));
+        assert!(matches!(down, CloudError::Refused(_)));
+        let refused = profile_error(CloudError::Refused("user not found".into()));
+        assert!(matches!(refused, CloudError::Expired));
+    }
 }

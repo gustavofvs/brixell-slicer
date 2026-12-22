@@ -8,6 +8,7 @@ import {
   saveSpoolInventory,
   spoolFillLevel,
   updateSpoolWeight,
+  type SpoolInventory,
 } from "./filamentTracker";
 
 function makeDetail(): PrinterDetail {
@@ -135,6 +136,19 @@ describe("filamentTracker", () => {
     expect(nextJob.changed).toBe(true);
     expect(nextJob.inventory["0"]!.lastJobId).toBe(202);
     expect(nextJob.inventory["0"]!.remainingGrams).toBeLessThan(grown.inventory["0"]!.remainingGrams - 14);
+  });
+
+  it("charges each colour of a job only for what it printed", () => {
+    const detail = makeDetail();
+    const slot = (loadedSlot: number) => ({ ...detail, ace: [{ ...detail.ace[0]!, loadedSlot }] });
+    const used = (inv: SpoolInventory, key: string) => 1000 - inv[key]!.remainingGrams;
+
+    let inv = reconcileInventory({}, slot(0), makeJob(7, 10_000), 1).inventory;
+    inv = reconcileInventory(inv, slot(1), makeJob(7, 11_000), 2).inventory;
+    inv = reconcileInventory(inv, slot(0), makeJob(7, 12_000), 3).inventory;
+
+    expect(used(inv, "0")).toBeCloseTo(mmToGrams(11_000, "PLA"), 0);
+    expect(used(inv, "1")).toBeCloseTo(mmToGrams(1_000, "PETG"), 0);
   });
 
   it("persists and clamps manual spool weight updates in localStorage", () => {
