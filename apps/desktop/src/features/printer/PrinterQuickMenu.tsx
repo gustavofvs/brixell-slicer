@@ -1,9 +1,10 @@
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import quickFilamentsImg from "@/assets/printers/quick-filaments.webp";
 import quickSettingsImg from "@/assets/printers/quick-settings.webp";
 import quickThermalImg from "@/assets/printers/quick-thermal.webp";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { t } from "@/i18n/pt-BR";
 import { BRIXELL_EASE, panelUnveil, staggerRise } from "@/lib/motion";
@@ -14,10 +15,11 @@ import { useSlicer } from "../slicer/SlicerContext";
 import { printerPhoto } from "../slicer/ui/printerPhoto";
 import { runningJob, usePrinterGlance } from "./usePrinterGlance";
 import { formatGrams } from "./workbench/filamentTracker";
+import { primaryBtn } from "./workbench/pillStyles";
 import { setWorkbenchTab, type WorkbenchSideTab } from "./workbench/workbenchNav";
 
 /**
- * OpenBot-style two-column glass mega-menu next to the Impressora tab.
+ * A glance at the printer and its shortcuts, next to the printer tab.
  * Fetches live telemetry strictly on open (zero idle network traffic).
  */
 export function PrinterQuickMenu() {
@@ -37,7 +39,7 @@ export function PrinterQuickMenu() {
   const activeJob = runningJob(snap?.job);
   const photo = printerPhoto(detail?.printer.model ?? state.setup?.machine.model);
 
-  const badgeText = !detail ? q.badgeConnect : !detail.printer.online ? q.badgeOffline : activeJob || detail.printer.busy ? q.badgeLive : q.badgeReady;
+  const statusText = !detail?.printer.online ? t.printer.offline : detail.printer.busy ? t.printer.busy : t.printer.online;
 
   const allSlots = detail?.ace.flatMap((b) => b.slots) ?? [];
   const loadedSlots = allSlots.filter((s) => s.loaded);
@@ -72,51 +74,41 @@ export function PrinterQuickMenu() {
         </button>
       </PopoverTrigger>
 
-      <PopoverContent align="start" sideOffset={10} className="glass w-[min(500px,calc(100vw-2rem))] overflow-hidden rounded-3xl p-0">
+      <PopoverContent align="start" sideOffset={10} className="glass-dense w-[min(500px,calc(100vw-2rem))] overflow-hidden rounded-2xl p-0">
         <motion.div {...panelUnveil} className="relative overflow-hidden">
           <div className="grid grid-cols-[196px_minmax(0,1fr)] gap-3 p-3.5 max-[520px]:grid-cols-1">
-            {/* Left minimalist liquid-glass stage card */}
             <motion.button
               type="button"
               {...staggerRise(0, 0.02)}
-              whileHover={{ scale: 1.01 }}
               whileTap={{ scale: 0.985 }}
               onClick={() => goTo("overview")}
-              className="group relative flex min-h-[196px] flex-col justify-between overflow-hidden rounded-2xl border border-border bg-muted/55 p-3.5 text-left text-foreground transition-colors hover:border-border-strong hover:bg-muted/75 focus-visible:outline-2 focus-visible:outline-ring"
+              className="group flex flex-col overflow-hidden rounded-xl text-left text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
             >
-              {photo && (
-                <img
-                  src={photo.src}
-                  alt=""
-                  draggable={false}
-                  className="pointer-events-none absolute -right-4 bottom-8 size-28 object-contain opacity-35 transition-transform duration-300 group-hover:scale-105"
-                />
-              )}
-
-              <span className="relative inline-flex w-fit items-center gap-1.5 rounded-lg border border-border bg-card/70 px-2 py-0.5 text-2xs font-medium tracking-wide text-foreground backdrop-blur-sm">
-                {badgeText === q.badgeLive && <span className="size-1.5 rounded-full bg-success" />}
-                {badgeText}
+              <span className="stage flex h-28 w-full items-center justify-center rounded-xl p-2.5">
+                {photo && <img src={photo.src} alt="" draggable={false} className="max-h-full object-contain drop-shadow-lg" />}
               </span>
-
-              <div className="relative flex flex-col gap-1">
-                <p className="truncate text-sm font-semibold">{detail?.printer.name ?? q.connectTitle}</p>
+              <span className="flex w-full flex-col gap-0.5 px-1 pt-2.5">
+                <span className="truncate text-sm font-semibold">{detail?.printer.name ?? q.connectTitle}</span>
                 {loading && !detail ? (
-                  <p className="text-xs text-muted-foreground">{q.loading}</p>
+                  <span className="text-xs text-muted-foreground">{q.loading}</span>
                 ) : activeJob ? (
                   <>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {activeJob.name} · <span className="font-num text-foreground">{activeJob.progress}%</span>
-                    </p>
-                    <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-border">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${activeJob.progress}%` }} />
-                    </div>
+                    <span className="truncate text-xs text-muted-foreground">
+                      <span className="font-num text-foreground">{activeJob.progress}%</span> {activeJob.name}
+                    </span>
+                    <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-muted">
+                      <span className="block h-full rounded-full bg-primary" style={{ width: `${activeJob.progress}%` }} />
+                    </span>
                   </>
                 ) : detail ? (
-                  <p className="text-xs text-muted-foreground font-num">{thermalSub}</p>
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className={cn("size-2 rounded-full", detail.printer.online ? "bg-success" : "bg-muted-foreground/60")} />
+                    {statusText}
+                  </span>
                 ) : (
-                  <p className="text-xs leading-snug text-muted-foreground">{q.connectBody}</p>
+                  <span className="text-xs leading-snug text-pretty text-muted-foreground">{q.connectBody}</span>
                 )}
-              </div>
+              </span>
             </motion.button>
 
             {/* Right quick-jump rows */}
@@ -127,30 +119,21 @@ export function PrinterQuickMenu() {
             </div>
           </div>
 
-          {/* Bottom footer strip */}
-          <motion.div {...staggerRise(4, 0.04)} className="flex items-center justify-between gap-3 border-t border-border bg-muted/35 px-4 py-2.5 text-xs">
-            <span className="truncate text-muted-foreground">{q.footerHint}</span>
+          <motion.div {...staggerRise(4, 0.04)} className="p-3.5 pt-0">
             {showConnect ? (
-              <button
-                type="button"
+              <Button
+                className={cn("w-full", primaryBtn)}
                 onClick={() => {
                   setOpen(false);
                   accounts.setOpen(true);
                 }}
-                className="inline-flex shrink-0 items-center gap-1 font-semibold text-foreground transition-colors hover:text-primary"
               >
                 {q.connectAccount}
-                <ArrowRight className="size-3.5" />
-              </button>
+              </Button>
             ) : (
-              <button
-                type="button"
-                onClick={() => goTo("overview")}
-                className="inline-flex shrink-0 items-center gap-1 font-semibold text-foreground transition-colors hover:text-primary"
-              >
+              <Button variant="secondary" className="w-full" onClick={() => goTo("overview")}>
                 {q.openPanel}
-                <ArrowRight className="size-3.5" />
-              </button>
+              </Button>
             )}
           </motion.div>
         </motion.div>

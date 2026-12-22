@@ -1,3 +1,4 @@
+import { formatNumber } from "@/lib/format";
 import { hexOf } from "../aceSync";
 import type { CloudAceSlot, CloudJob, PrinterDetail } from "../cloudApi";
 
@@ -80,7 +81,7 @@ export function spoolFillLevel(remainingGrams: number, capacityGrams: number): S
 
 export function formatGrams(grams: number): string {
   if (!Number.isFinite(grams) || grams <= 0) return "0 g";
-  if (grams < 10) return `${grams.toFixed(1)} g`;
+  if (grams < 10) return `${formatNumber(grams, 1)} g`;
   return `${Math.round(grams)} g`;
 }
 

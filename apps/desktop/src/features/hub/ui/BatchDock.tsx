@@ -2,6 +2,7 @@ import { BookmarkPlus, Layers, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n/pt-BR";
+import { primaryBtn } from "../../printer/workbench/pillStyles";
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
@@ -27,7 +28,7 @@ export function BatchDock({ count, busy, onImportArrange, onAddQueue, onClear }:
           className="glass fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-2xl px-4 py-2.5"
         >
           <span className="text-sm font-semibold tabular-nums">{t.hub.batch.selected(count)}</span>
-          <Button size="sm" disabled={busy} onClick={onImportArrange}>
+          <Button size="sm" className={primaryBtn} disabled={busy} onClick={onImportArrange}>
             <Layers className="size-4" />
             <span className="truncate">{t.hub.batch.importArrange}</span>
           </Button>

@@ -339,7 +339,7 @@ describe("HubScreen", () => {
 
     const selectAll = screen.getByRole("checkbox", { name: t.hub.detail.selectAllFiles });
     expect(selectAll).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("button", { name: t.hub.detail.addToPlate })).toBeDisabled();
+    expect(screen.getByRole("button", { name: t.hub.detail.importAllArrange(2) })).toBeEnabled();
 
     await user.click(screen.getByRole("checkbox", { name: "Octopus_v6.stl" }));
     expect(selectAll).toHaveAttribute("aria-checked", "mixed");

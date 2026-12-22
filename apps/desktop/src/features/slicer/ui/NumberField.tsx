@@ -32,7 +32,7 @@ export function NumberField(props: Props) {
 
 function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, className = "", hideLabel = false, compact = false }: Props) {
   const id = useId();
-  const shown = Number.isInteger(value) ? String(value) : value.toFixed(digits).replace(/\.?0+$/, "");
+  const shown = Number.isInteger(value) ? String(value) : value.toFixed(digits).replace(/\.?0+$/, "").replace(".", ",");
   const [draft, setDraft] = useState(shown);
 
   const clamp = (n: number) => {

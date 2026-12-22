@@ -14,6 +14,7 @@ import { t } from "@/i18n/pt-BR";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
+import { formatNumber } from "@/lib/format";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -211,7 +212,7 @@ function Appearance() {
 /** A tiny window drawn with the theme's own tokens. */
 function ThemePreview({ kind }: { kind: ThemePreference }) {
   const pane = (dark: boolean) => (
-    <div className={cn("flex h-full flex-1 gap-1 p-1.5", dark ? "dark bg-background" : "bg-background")}>
+    <div className={cn("flex h-full flex-1 gap-1 p-1.5", dark ? "dark bg-background" : "light bg-background")}>
       <div className="w-1/3 rounded-sm bg-sidebar ring-1 ring-border" />
       <div className="flex flex-1 flex-col gap-1">
         <div className="h-1.5 w-2/3 rounded-full bg-foreground/60" />
@@ -243,7 +244,7 @@ function CostSection() {
   const cost = state.cost;
   const set = (patch: Partial<CostInputs>) => actions.setCost({ ...cost, ...patch });
   const field = (label: string, node: React.ReactNode) => (
-    <Row>
+    <Row key={label}>
       <span className="text-sm">{label}</span>
       <div className="w-36 shrink-0">{node}</div>
     </Row>
@@ -256,7 +257,6 @@ function CostSection() {
           field(
             t.appSettings.pricePerKg(i + 1),
             <NumberField
-              key={i}
               label={t.appSettings.pricePerKg(i + 1)}
               hideLabel
               unit="R$"
@@ -286,7 +286,7 @@ function CostSection() {
 }
 
 function formatMb(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${formatNumber(bytes / (1024 * 1024), 1)} MB`;
 }
 
 function HubSection() {

@@ -392,7 +392,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           ) : (
             used.map(({ filament, grams }) => (
               <div key={filament} className="flex items-center gap-3">
-                <span className="min-w-0 flex-1 truncate text-sm">{t.printer.filamentN(filament + 1, `${grams.toFixed(1)} g`)}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">{t.printer.filamentN(filament + 1, formatGrams(grams))}</span>
                 <Select
                   value={chosen[filament] === undefined ? undefined : String(chosen[filament])}
                   onValueChange={(v) => setChosen((c) => ({ ...c, [filament]: Number(v) }))}
@@ -425,7 +425,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           {lowSlotWarnings.map((w) => (
             <p key={w.slotIndex} role="status" className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/8 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
               <AlertTriangle className="size-3.5 shrink-0" />
-              {t.printer.lowFilamentWarning(w.slotIndex + 1, formatGrams(w.remaining), `${w.needed.toFixed(1)} g`)}
+              {t.printer.lowFilamentWarning(w.slotIndex + 1, formatGrams(w.remaining), formatGrams(w.needed))}
             </p>
           ))}
         </section>

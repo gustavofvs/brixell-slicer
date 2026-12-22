@@ -105,7 +105,7 @@ describe("filamentTracker", () => {
     expect(spoolFillLevel(120, 1000)).toMatchObject({ tier: "low", status: "critical", percent: 12 });
     expect(spoolFillLevel(0, 1000)).toMatchObject({ tier: "empty", status: "empty", percent: 0 });
     expect(formatGrams(0)).toBe("0 g");
-    expect(formatGrams(7.46)).toBe("7.5 g");
+    expect(formatGrams(7.46)).toBe("7,5 g");
     expect(formatGrams(742.3)).toBe("742 g");
   });
 

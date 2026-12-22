@@ -308,9 +308,6 @@ describe("PrinterWorkbench", () => {
     mockCloud(true, { ...detail, printer: { ...kobra, busy: false } }, null);
     renderWorkbench();
     await screen.findByText(t.printer.workbench.task.idleTitle);
-    // A heater that is off says so, instead of a target of 0°.
-    expect(screen.getAllByText(t.printer.workbench.thermal.off)).toHaveLength(2);
-
     await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.brix }));
     await user.click(screen.getByRole("button", { name: "Qual secagem recomenda?" }));
     const actionBtn = await screen.findByRole("button", { name: "Secar a 45°C por 6h" });

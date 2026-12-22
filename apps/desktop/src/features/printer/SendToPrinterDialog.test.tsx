@@ -128,7 +128,7 @@ describe("send to printer", () => {
     cloud(true);
     open();
     expect(await screen.findByText("Kobra da oficina")).toBeTruthy();
-    await screen.findByText(t.printer.filamentN(2, "7.5 g"));
+    await screen.findByText(t.printer.filamentN(2, "7,5 g"));
 
     // Toggle supported options; unsupported resonance compensation stays disabled.
     const leveling = screen.getByRole("switch", { name: t.printer.options.autoLeveling });
@@ -189,7 +189,7 @@ describe("send to printer", () => {
     );
     cloud(true);
     open();
-    expect(await screen.findByText(t.printer.lowFilamentWarning(2, "3.0 g", "7.5 g"))).toBeTruthy();
+    expect(await screen.findByText(t.printer.lowFilamentWarning(2, "3,0 g", "7,5 g"))).toBeTruthy();
   });
 });
 

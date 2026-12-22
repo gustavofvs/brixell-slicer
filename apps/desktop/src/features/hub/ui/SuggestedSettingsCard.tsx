@@ -1,4 +1,4 @@
-import { Check, SlidersHorizontal } from "lucide-react";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n/pt-BR";
 import { settingTexts } from "@/i18n/settings.pt-BR";
@@ -31,14 +31,11 @@ export function SuggestedSettingsCard({ recommendations, currentValues, onApply 
   }
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-3.5 shadow-card">
+    <section className="border-t border-border pt-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <SlidersHorizontal className="size-4 text-primary" />
-          <h4 className="text-sm font-semibold">{t.hub.detail.settingsTitle}</h4>
-        </div>
+        <h4 className="text-base font-semibold">{t.hub.detail.settingsTitle}</h4>
         {recommendations.settings.length > 0 && (
-          <Button size="xs" onClick={() => onApply(patch)}>
+          <Button size="sm" onClick={() => onApply(patch)}>
             <Check className="size-3.5" />
             <span className="truncate">{t.hub.detail.applySettings}</span>
           </Button>
@@ -46,25 +43,21 @@ export function SuggestedSettingsCard({ recommendations, currentValues, onApply 
       </div>
 
       {recommendations.suggestedMaterial && (
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-2 text-sm text-muted-foreground">
           {t.object.filament}: <span className="font-medium text-foreground">{recommendations.suggestedMaterial}</span>
         </p>
       )}
 
       {recommendations.settings.length > 0 && (
-        <div className="mt-2.5 divide-y divide-border overflow-hidden rounded-xl border border-border">
+        <div className="mt-2 divide-y divide-border">
           {recommendations.settings.map((s) => {
             const label = settingTexts[s.settingId]?.label ?? s.settingId;
             const current = currentValues[s.settingId];
             return (
-              <div key={s.settingId} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-2 text-xs">
+              <div key={s.settingId} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-sm">
                 <span className="truncate font-medium">{label}</span>
-                <span className="text-muted-foreground tabular-nums">
-                  {current !== undefined ? formatSettingVal(current, s.settingId) : "—"}
-                </span>
-                <span className="font-semibold text-primary tabular-nums">
-                  → {formatSettingVal(s.value, s.settingId)}
-                </span>
+                <span className="text-muted-foreground tabular-nums">{current !== undefined ? formatSettingVal(current, s.settingId) : "—"}</span>
+                <span className="font-semibold text-primary tabular-nums">→ {formatSettingVal(s.value, s.settingId)}</span>
               </div>
             );
           })}
