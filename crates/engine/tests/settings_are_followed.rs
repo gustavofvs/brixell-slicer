@@ -41,21 +41,26 @@ fn profile(kind: &str, name: &str) -> Map<String, Value> {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// Two plates joined by a pillar: a bridge, supports on the bed and on the part, flat tops.
+/// Two plates joined by a pillar: a bridge, supports on the bed and on the part, flat tops, thin ribs.
 fn beam() -> Mesh {
-    let block = |w: f32, h: f32, z: f32| {
+    let block = |(w, d): (f32, f32), h: f32, z: f32| {
         let mut t = Transform::IDENTITY;
-        (t.m[0][0], t.m[1][1], t.m[2][2]) = (w, w, h);
+        (t.m[0][0], t.m[1][1], t.m[2][2]) = (w, d, h);
         t.m[2][3] = z + h / 2.0;
         Primitive::Cube.mesh(1.0).transformed(&t)
     };
-    let mut mesh = block(12.0, 1.2, 0.0);
-    mesh.append(&block(5.0, 4.0, 1.0));
-    mesh.append(&block(20.0, 1.4, 4.8));
+    let mut mesh = block((12.0, 12.0), 1.2, 0.0);
+    mesh.append(&block((5.0, 5.0), 4.0, 1.0));
+    // A nub too small to need a support.
+    mesh.append(&block((0.5, 7.0), 0.6, 3.0));
+    mesh.append(&block((20.0, 20.0), 2.4, 4.8));
+    // Ribs about as thin as one line.
+    mesh.append(&block((0.3, 14.0), 1.5, 7.0));
+    mesh.append(&block((8.0, 0.5), 1.5, 7.0));
     mesh
 }
 
-/// A ball (overhangs, thin tops) and the beam, in two colours when asked.
+/// A ring (overhangs, a hole) and the beam, in two colours when asked.
 fn job(rich: &[(&str, &str)], colours: bool) -> SliceJob {
     let at = |mesh: Mesh, x: f32| {
         let b = mesh.bounds().unwrap();
@@ -79,7 +84,7 @@ fn job(rich: &[(&str, &str)], colours: bool) -> SliceJob {
     }
     SliceJob {
         objects: vec![
-            part("ball", at(Primitive::Sphere.mesh(8.0), 100.0), 1),
+            part("ring", at(Primitive::Torus.mesh(12.0), 100.0), 1),
             part("beam", at(beam(), 125.0), if colours { 2 } else { 1 }),
         ],
         machine: profile("machine", "Anycubic Kobra 4 0.4 nozzle"),
@@ -103,6 +108,10 @@ fn moves(job: &SliceJob) -> Result<String, String> {
         .join("\n"))
 }
 
+/// Settings these three plates cannot show: a width used only when the
+/// others are zero, and an order that needs parts further apart.
+const SEEN_ELSEWHERE: &[&str] = &["line_width", "print_sequence"];
+
 #[test]
 fn every_value_on_screen_slices() {
     let jobs = [
@@ -110,6 +119,7 @@ fn every_value_on_screen_slices() {
             &[
                 ("skirt_loops", "2"),
                 ("ironing_type", "top"),
+                ("fuzzy_skin", "external"),
                 ("min_bead_width", "85%"),
             ],
             false,
@@ -119,8 +129,7 @@ fn every_value_on_screen_slices() {
                 ("enable_support", "1"),
                 ("support_type", "normal(auto)"),
                 ("support_interface_bottom_layers", "2"),
-                ("brim_type", "outer_only"),
-                ("fuzzy_skin", "external"),
+                ("raft_layers", "2"),
             ],
             false,
         ),
@@ -129,6 +138,7 @@ fn every_value_on_screen_slices() {
                 ("enable_support", "1"),
                 ("support_type", "tree(auto)"),
                 ("wall_generator", "arachne"),
+                ("brim_type", "outer_only"),
                 ("seam_slope_type", "all"),
             ],
             true,
@@ -146,7 +156,7 @@ fn every_value_on_screen_slices() {
                     min, max, percent, ..
                 } => {
                     let unit = if percent { "%" } else { "" };
-                    [min, (min + max) / 2.0, max]
+                    [min, min + (max - min) / 20.0, (min + max) / 2.0, max]
                         .map(|v| format!("{v}{unit}"))
                         .into()
                 }
@@ -176,13 +186,16 @@ fn every_value_on_screen_slices() {
         })
         .collect();
     for (id, value, wrong, _) in &results {
-        if !wrong.is_empty() {
-            println!("WRONG {id}={value}: {wrong:?}");
+        // Printing one part at a time has real limits, and says so.
+        if *id != "print_sequence" {
+            assert!(wrong.is_empty(), "{id}={value}: {wrong:?}");
         }
     }
-    for d in SETTINGS {
-        if results.iter().filter(|r| r.0 == d.id).all(|r| !r.3) {
-            println!("NO EFFECT {}", d.id);
-        }
-    }
+    let idle: Vec<_> = SETTINGS
+        .iter()
+        .map(|d| d.id)
+        .filter(|id| results.iter().all(|r| r.0 != *id || !r.3))
+        .filter(|id| !SEEN_ELSEWHERE.contains(id) && !ONLY_ORCA.contains(id))
+        .collect();
+    assert!(idle.is_empty(), "change nothing: {idle:?}");
 }

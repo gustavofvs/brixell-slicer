@@ -95,6 +95,9 @@ fn segment_dist2(a: Point, b: Point, p: Point) -> f64 {
     ex * ex + ey * ey
 }
 
+/// From this step on the line's centre is over air: an overhang wall.
+pub const OVER_AIR: u8 = 3;
+
 /// How well each point of the layer is held by the layer below.
 pub struct Support {
     below: ShapeIndex,
@@ -110,19 +113,27 @@ impl Support {
         }
     }
 
-    /// 0 when the line's centre is over the layer below, 2 and 3 when it is
-    /// up to a quarter and half a line width past its edge, and 4 when the
-    /// line hangs in the air: the steps of Orca's overhang speed settings.
-    /// (Step 1, held but close to the edge, prints like 0.)
+    /// How much of the line hangs past the layer below, in the steps of
+    /// Orca's overhang settings: 0 under a tenth of its width, then 1 up to
+    /// a quarter, 2 up to half (the centre line reaches the edge), 3 up to
+    /// three quarters, 4 up to 95% and 5 when it is all in the air.
     pub fn degree(&self, p: Point) -> u8 {
+        let near = |quarters: f64| self.below.near_border(p, quarters * self.quarter);
         if self.below.contains(p) {
-            0
-        } else if self.below.near_border(p, self.quarter) {
-            2
-        } else if self.below.near_border(p, 2.0 * self.quarter) {
+            // The centre is held; the outer half may hang.
+            if !near(1.6) {
+                0
+            } else if near(1.0) {
+                2
+            } else {
+                1
+            }
+        } else if near(1.0) {
             3
-        } else {
+        } else if near(1.8) {
             4
+        } else {
+            5
         }
     }
 }
@@ -225,14 +236,16 @@ mod tests {
     fn overhang_steps_follow_the_distance_to_the_layer_below() {
         let support = Support::new(&vec![rect(0.0, 0.0, 10.0, 10.0)], 0.4);
         let at = |x: f64, y: f64| support.degree(point_mm(x, y));
-        assert_eq!(at(9.99, 5.0), 0);
-        assert_eq!(at(10.09, 5.0), 2);
-        assert_eq!(at(10.15, 5.0), 3);
-        assert_eq!(at(10.25, 5.0), 4);
+        assert_eq!(at(9.8, 5.0), 0);
+        assert_eq!(at(9.88, 5.0), 1);
+        assert_eq!(at(9.95, 5.0), 2);
+        assert_eq!(at(10.05, 5.0), 3);
+        assert_eq!(at(10.15, 5.0), 4);
+        assert_eq!(at(10.25, 5.0), 5);
         // Past the horizontal borders, first and last row included.
-        assert_eq!(at(5.0, 10.09), 2);
-        assert_eq!(at(5.0, -0.15), 3);
-        assert_eq!(at(5.0, -3.0), 4);
+        assert_eq!(at(5.0, 10.09), 3);
+        assert_eq!(at(5.0, -0.15), 4);
+        assert_eq!(at(5.0, -3.0), 5);
     }
 
     #[test]
@@ -242,7 +255,7 @@ mod tests {
         let wall = [point_mm(1.0, 5.0), point_mm(20.0, 5.0)];
         let runs = split(&wall, &support, 300);
         assert_eq!(runs.first().unwrap().0, 0);
-        assert_eq!(runs.last().unwrap().0, 4);
+        assert_eq!(runs.last().unwrap().0, 5);
         let end_of_held = runs[0].1.last().unwrap();
         assert!((geom::to_mm(end_of_held.x) - 10.0).abs() < 0.6);
     }

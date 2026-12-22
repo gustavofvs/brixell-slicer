@@ -19,6 +19,9 @@ pub enum Kind {
     Z,
     /// From here on the moves print this object (Klipper exclude object).
     Object(usize),
+    /// From here on the part fan runs at least this fast (0–255), over air;
+    /// `None` goes back to the layer's own speed.
+    Fan(Option<u8>),
     /// Swap to another filament (the printer's change G-code goes here).
     ToolChange {
         from: u8,
@@ -231,6 +234,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         });
     };
 
+    let mut boost: Option<u8> = None;
     // Layer change.
     if !spiral && cfg.retract_on_layer_change && !retracted && cfg.retract_length > 0.0 {
         moves.push(Move {
@@ -308,8 +312,10 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             // lines of the old colour.
             retracted = cfg.retract_length > 0.0;
             last = None;
-            // The writer closed the object label for the change.
+            // The writer closed the object label for the change, and set the
+            // layer's fan again.
             object = None;
+            boost = None;
         }
         if object != Some(path.object) {
             object = Some(path.object);
@@ -406,6 +412,23 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         };
         let speed = cfg.limit_flow(speed_at(cfg, path, lp.index), path.width, h);
         let accel = accel_for(cfg, path.role, first);
+        let hangs = path.role == Role::Bridge || path.overhang >= cfg.overhang_fan_from;
+        let wanted = cfg
+            .overhang_fan
+            .filter(|_| hangs && lp.index >= cfg.fan_off_layers)
+            .map(|percent| (percent * 2.55).round() as u8);
+        if wanted != boost {
+            boost = wanted;
+            moves.push(Move {
+                kind: Kind::Fan(boost),
+                x,
+                y,
+                z,
+                e: 0.0,
+                speed: 0.0,
+                accel: 0.0,
+            });
+        }
         let climb = spiral && matches!(path.role, Role::OuterWall | Role::OverhangWall);
         let total: f64 = if climb {
             path.points
@@ -620,7 +643,7 @@ fn nominal_seconds(moves: &[Move], x0: f64, y0: f64) -> (f64, f64) {
                 }
                 z = Some(m.z);
             }
-            Kind::Object(_) | Kind::ToolChange { .. } => {}
+            Kind::Object(_) | Kind::Fan(_) | Kind::ToolChange { .. } => {}
         }
     }
     (extrude, total)
@@ -650,7 +673,7 @@ pub fn estimate(cfg: &Config, moves: &[Move], x0: f64, y0: f64) -> f64 {
                 flush(&mut run, &mut total);
                 total += m.e.abs() / m.speed.max(1e-3);
             }
-            Kind::Object(_) => {}
+            Kind::Object(_) | Kind::Fan(_) => {}
             Kind::ToolChange { .. } => flush(&mut run, &mut total),
             Kind::Z => {
                 flush(&mut run, &mut total);
@@ -671,6 +694,8 @@ fn plan_run(cfg: &Config, run: &[(f64, f64, f64, f64, f64)]) -> f64 {
         return 0.0;
     }
     let scv2 = cfg.square_corner_velocity.powi(2);
+    // Klipper's own when the profile leaves it alone: half.
+    let accel_to_decel = cfg.accel_to_decel.unwrap_or(0.5);
     // Highest speed allowed at the start of each move.
     let mut entry = vec![0.0f64; n + 1];
     for i in 1..n {
@@ -699,7 +724,7 @@ fn plan_run(cfg: &Config, run: &[(f64, f64, f64, f64, f64)]) -> f64 {
         let vf2 = entry[i + 1].min(vi2 + 2.0 * a * len);
         entry[i + 1] = vf2;
         // Short moves only reach part of their speed (accel-to-decel).
-        let cruise = v.min(((vi2 + vf2) / 2.0 + cfg.accel_to_decel * a * len).sqrt());
+        let cruise = v.min(((vi2 + vf2) / 2.0 + accel_to_decel * a * len).sqrt());
         t += trapezoid(
             len,
             vi2.sqrt(),
@@ -779,9 +804,19 @@ pub fn write_layer(
     let mut z_now = f64::NAN;
     for m in &layer.moves {
         if (m.accel - accel).abs() > 0.5
-            && !matches!(m.kind, Kind::Z | Kind::Object(_) | Kind::ToolChange { .. })
+            && !matches!(
+                m.kind,
+                Kind::Z | Kind::Object(_) | Kind::Fan(_) | Kind::ToolChange { .. }
+            )
         {
             accel = m.accel;
+            if let Some(share) = cfg.accel_to_decel.filter(|_| cfg.klipper) {
+                let _ = writeln!(
+                    out,
+                    "SET_VELOCITY_LIMIT ACCEL_TO_DECEL={}",
+                    (accel * share).round()
+                );
+            }
             let _ = writeln!(out, "M204 S{}", accel.round());
         }
         if wiping && m.kind != Kind::Wipe {
@@ -828,6 +863,10 @@ pub fn write_layer(
                     label = Some(name);
                 }
             }
+            Kind::Fan(boost) => {
+                let s = boost.unwrap_or(0).max(layer.fan);
+                let _ = writeln!(out, "M106 S{s}");
+            }
             Kind::ToolChange { from, to } => {
                 // Never inside an object: skipping it would skip the change.
                 if let Some(prev) = label.take() {
@@ -871,19 +910,6 @@ pub fn write_layer(
             }
             Kind::Extrude(r) => {
                 if role != Some(r) {
-                    let hangs =
-                        |r: Option<Role>| matches!(r, Some(Role::OverhangWall | Role::Bridge));
-                    if let Some(fan) = cfg
-                        .overhang_fan
-                        .filter(|_| layer.index >= cfg.fan_off_layers)
-                    {
-                        let boosted = ((fan * 2.55).round() as u8).max(layer.fan);
-                        if hangs(Some(r)) && !hangs(role) && boosted != layer.fan {
-                            let _ = writeln!(out, "M106 S{boosted}");
-                        } else if !hangs(Some(r)) && hangs(role) && boosted != layer.fan {
-                            let _ = writeln!(out, "M106 S{}", layer.fan);
-                        }
-                    }
                     role = Some(r);
                     let _ = writeln!(out, ";TYPE:{}", r.type_name());
                     let _ = writeln!(out, ";WIDTH:{}", trim(width_of(cfg, r, layer.index), 3));

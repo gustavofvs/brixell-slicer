@@ -166,6 +166,146 @@ pub fn honeycomb(
     out
 }
 
+/// Straight lines that turn 90° every few millimetres of height, through
+/// waves that lean from one direction into the other, so nothing starts in
+/// the air. `pitch` is the distance between lines, mm.
+pub fn cross_hatch(
+    shapes: &[Shape],
+    origin: Point,
+    angle_deg: f64,
+    z: f64,
+    pitch: f64,
+) -> Vec<Vec<Point>> {
+    use std::f64::consts::PI;
+    /// Heights of the straight and the leaning part, in pitches.
+    const STRAIGHT: f64 = 0.5;
+    const LEAN: f64 = 1.0;
+    let frame = Frame::new(origin, angle_deg);
+    let Some((x0, y0, x1, y1)) = frame.bounds(shapes) else {
+        return Vec::new();
+    };
+    let step = z / (pitch * (STRAIGHT + LEAN));
+    let turn = ((step.fract() * (STRAIGHT + LEAN) - STRAIGHT) / LEAN).max(0.0);
+    let mut across = (step.floor() as i64).rem_euclid(2) == 1;
+    // The curves cos(πy/p) + r·cos(πx/p) = 0: lines along x at r = 0,
+    // diagonal ones at r = 1. Past the middle they are the same seen from y.
+    let t = if turn > 0.5 {
+        across = !across;
+        1.0 - turn
+    } else {
+        turn
+    };
+    // The crests move the same way on every layer, at 45° at most.
+    let lean = (t * PI).sin();
+    let (lo, hi, side_lo, side_hi) = if across {
+        (y0, y1, x0, x1)
+    } else {
+        (x0, x1, y0, y1)
+    };
+    let (k0, k1) = (
+        (side_lo / pitch).floor() as i64 - 1,
+        (side_hi / pitch).ceil() as i64 + 1,
+    );
+    let (m0, m1) = if lean > 0.0 {
+        (
+            (lo / pitch * 12.0).floor() as i64 - 1,
+            (hi / pitch * 12.0).ceil() as i64 + 1,
+        )
+    } else {
+        (0, 1)
+    };
+    (k0..=k1)
+        .map(|k| {
+            (m0..=m1)
+                .map(|m| {
+                    let (along, wave) = if lean > 0.0 {
+                        let u = m as f64 * PI / 12.0;
+                        (m as f64 / 12.0 * pitch, (-lean * u.cos()).acos() / PI)
+                    } else {
+                        (if m == 0 { lo - 1.0 } else { hi + 1.0 }, 0.5)
+                    };
+                    // cos has a line on each side of every full turn.
+                    let side = if k.rem_euclid(2) == 0 {
+                        k as f64 + wave
+                    } else {
+                        (k + 1) as f64 - wave
+                    } * pitch;
+                    if across {
+                        frame.to_bed(side, along)
+                    } else {
+                        frame.to_bed(along, side)
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Honeycomb whose cells close at the top and bottom: a stack of truncated
+/// octahedra. Every layer draws the slanted walls of all cells, and the
+/// upright ones of one direction, twice; the next layer those of the other.
+pub fn honeycomb_3d(
+    shapes: &[Shape],
+    origin: Point,
+    angle_deg: f64,
+    (z, index): (f64, usize),
+    spacing: f64,
+    density: f64,
+) -> Vec<Vec<Point>> {
+    // Half a cell. Its walls are 1.31 long per square of this side, over
+    // all heights.
+    let unit = 1.31 * spacing / density.max(1e-6);
+    let frame = Frame::new(origin, angle_deg);
+    let Some((x0, y0, x1, y1)) = frame.bounds(shapes) else {
+        return Vec::new();
+    };
+    // Height in the cell, folded: past its middle the neighbours, half a
+    // cell away in both directions, look the same.
+    let h = (z / unit).rem_euclid(2.0);
+    let h = if h > 1.0 { 2.0 - h } else { h };
+    let (h, moved) = if h > 0.5 { (1.0 - h, 1.0) } else { (h, 0.0) };
+    let across = index % 2 == 1;
+    let (lo, hi, side_lo, side_hi) = if across {
+        (x0, x1, y0, y1)
+    } else {
+        (y0, y1, x0, x1)
+    };
+    let flat = 0.5 - h;
+    let reach = 0.5 + h;
+    let gap = spacing / 2.0;
+    let m0 = (lo / unit / 2.0).floor() as i64 - 1;
+    let m1 = (hi / unit / 2.0).ceil() as i64 + 1;
+    let k0 = (side_lo / unit / 2.0).floor() as i64 - 1;
+    let k1 = (side_hi / unit / 2.0).ceil() as i64 + 1;
+    let mut out = Vec::new();
+    for k in k0..=k1 {
+        for way in [-1.0, 1.0] {
+            let base = (2.0 * k as f64 + 1.0 + moved) * unit + way * gap;
+            let mut line = Vec::new();
+            for m in m0..=m1 {
+                let mid = (2.0 * m as f64 + moved) * unit;
+                for (along, out) in [
+                    (-flat, 0.0),
+                    (flat, 0.0),
+                    (flat + reach, reach),
+                    (2.0 - flat - reach, reach),
+                ] {
+                    let along = mid + along * unit;
+                    let side = base + way * (out * unit - gap * (out / reach)).max(0.0);
+                    line.push(if across {
+                        frame.to_bed(along, side)
+                    } else {
+                        frame.to_bed(side, along)
+                    });
+                }
+            }
+            line.dedup();
+            out.push(line);
+        }
+    }
+    out
+}
+
 /// Loops `pitch` µm apart going in from the outline of `shapes`.
 pub fn concentric(shapes: &[Shape], pitch: i32, tolerance: i32) -> Vec<Vec<Point>> {
     let mut out = Vec::new();
@@ -301,8 +441,8 @@ impl EdgeGrid {
 }
 
 /// Cuts `curves` to the inside of `shapes`. Pieces shorter than `min_len`
-/// µm, or not ending on the outline at both ends, are dropped.
-pub fn clip(curves: &[Vec<Point>], shapes: &[Shape], min_len: f64, set: u8) -> Pieces {
+/// µm are dropped, and those that stop inside the area too, unless `free`.
+pub fn clip(curves: &[Vec<Point>], shapes: &[Shape], min_len: f64, set: u8, free: bool) -> Pieces {
     let mut pieces = Pieces::default();
     let Some(grid) = EdgeGrid::new(shapes) else {
         return pieces;
@@ -315,7 +455,8 @@ pub fn clip(curves: &[Vec<Point>], shapes: &[Shape], min_len: f64, set: u8) -> P
         };
         let mut inside = index.contains(first);
         // Current piece: where it entered (if on the outline) and its points.
-        let mut entered: Option<OnOutline> = None;
+        let stop = free.then_some(OnOutline::FREE);
+        let mut entered: Option<OnOutline> = if inside { stop } else { None };
         let mut points: Vec<Point> = if inside { vec![first] } else { Vec::new() };
         let mut length = 0.0;
         for w in curve.windows(2) {
@@ -356,6 +497,19 @@ pub fn clip(curves: &[Vec<Point>], shapes: &[Shape], min_len: f64, set: u8) -> P
                 points.push(q);
             }
         }
+        if let (true, Some(a), Some(b), true) = (inside, entered, stop, length >= min_len)
+            && points.len() > 1
+        {
+            pieces.lines.push(Line {
+                a: points[0],
+                b: points[points.len() - 1],
+                row: row as i64,
+                set,
+                at_a: a,
+                at_b: b,
+            });
+            pieces.inner.push(points[1..points.len() - 1].to_vec());
+        }
     }
     pieces
 }
@@ -373,7 +527,7 @@ mod tests {
     }
 
     fn filled_length(curves: &[Vec<Point>], area: &[Shape]) -> f64 {
-        let cut = clip(curves, area, 0.0, 0);
+        let cut = clip(curves, area, 0.0, 0, false);
         cut.lines
             .iter()
             .zip(&cut.inner)
@@ -390,7 +544,7 @@ mod tests {
     fn clips_a_line_to_a_square() {
         let sq = vec![rect(0.0, 0.0, 10.0, 10.0)];
         let line = vec![point_mm(-5.0, 5.0), point_mm(15.0, 5.0)];
-        let cut = clip(&[line], &sq, 0.0, 0);
+        let cut = clip(&[line], &sq, 0.0, 0, false);
         assert_eq!(cut.lines.len(), 1);
         assert!((length(&[cut.lines[0].a, cut.lines[0].b]) - 10.0).abs() < 0.01);
     }
@@ -402,7 +556,7 @@ mod tests {
         hole.reverse();
         area.push(hole);
         let line = vec![point_mm(-5.0, 5.0), point_mm(5.0, 5.0), point_mm(35.0, 5.0)];
-        let cut = clip(&[line], &[area], 0.0, 0);
+        let cut = clip(&[line], &[area], 0.0, 0, false);
         assert_eq!(cut.lines.len(), 2);
         assert_eq!(cut.inner[0].len(), 1);
     }
@@ -427,6 +581,63 @@ mod tests {
         );
         // The 2.44 fit trades some length for the gyroid's weight.
         assert!(gy > 0.6 * want && gy < 1.4 * want, "gyroid {gy} vs {want}");
+    }
+
+    #[test]
+    fn stacked_patterns_lay_down_their_density_and_stand_on_the_layer_below() {
+        let sq = vec![rect(0.0, 0.0, 40.0, 40.0)];
+        let o = point_mm(20.0, 20.0);
+        let (spacing, density, h) = (0.4, 0.15, 0.2);
+        let want = 1600.0 * density / spacing;
+        let hatch = |i: usize| cross_hatch(&sq, o, 0.0, i as f64 * h, spacing / density);
+        let comb = |i: usize| honeycomb_3d(&sq, o, 0.0, (i as f64 * h, i), spacing, density);
+        let mean = |f: &dyn Fn(usize) -> Vec<Vec<Point>>| {
+            (0..100).map(|i| filled_length(&f(i), &sq)).sum::<f64>() / 100.0 / want
+        };
+        let (a, b) = (mean(&hatch), mean(&comb));
+        assert!((0.95..1.2).contains(&a), "cross hatch {a}");
+        assert!((0.9..1.1).contains(&b), "3D honeycomb {b}");
+
+        // How much of each layer has something within a line of it below.
+        let held = |up: &[Vec<Point>], below: &[&[Vec<Point>]]| {
+            let (mut on, mut all) = (0, 0);
+            for w in up.iter().flat_map(|l| l.windows(2)) {
+                let n = (geom::dist2(w[0], w[1]) as f64).sqrt() / 300.0;
+                for s in 0..=n as i32 {
+                    let t = f64::from(s) / n.max(1.0);
+                    let p = (
+                        f64::from(w[0].x) + f64::from(w[1].x - w[0].x) * t,
+                        f64::from(w[0].y) + f64::from(w[1].y - w[0].y) * t,
+                    );
+                    if !(5_000.0..35_000.0).contains(&p.0) || !(5_000.0..35_000.0).contains(&p.1) {
+                        continue;
+                    }
+                    all += 1;
+                    let near = below
+                        .iter()
+                        .copied()
+                        .flatten()
+                        .flat_map(|l| l.windows(2))
+                        .any(|e| {
+                            let (ax, ay) = (f64::from(e[0].x), f64::from(e[0].y));
+                            let (dx, dy) = (f64::from(e[1].x) - ax, f64::from(e[1].y) - ay);
+                            let u = (((p.0 - ax) * dx + (p.1 - ay) * dy)
+                                / (dx * dx + dy * dy).max(1.0))
+                            .clamp(0.0, 1.0);
+                            (ax + dx * u - p.0).hypot(ay + dy * u - p.1) < spacing * geom::SCALE
+                        });
+                    on += i32::from(near);
+                }
+            }
+            f64::from(on) / f64::from(all)
+        };
+        for i in 2..40 {
+            let k = held(&hatch(i), &[&hatch(i - 1)]);
+            assert!(k > 0.8, "cross hatch layer {i}: {k}");
+            // The upright walls of a direction come every other layer.
+            let k = held(&comb(i), &[&comb(i - 1), &comb(i - 2)]);
+            assert!(k > 0.8, "3D honeycomb layer {i}: {k}");
+        }
     }
 
     #[test]

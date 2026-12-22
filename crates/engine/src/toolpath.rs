@@ -8,6 +8,7 @@ use crate::config::{Config, Fuzzy, FuzzyWhere, IronWhere, Pattern, ScarfSeam, Sc
 use crate::curves;
 use crate::gapfill;
 use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
+use crate::guides;
 use crate::infill;
 use crate::overhang::{self, Support};
 use crate::regions::{Island, LayerRegions, Widths};
@@ -77,7 +78,7 @@ pub struct Path {
     /// Line width in mm.
     pub width: f64,
     pub points: Vec<Point>,
-    /// For walls: 0 when held by the layer below, 2–4 by quarter widths of overhang.
+    /// For walls: 0 when held by the layer below, 1–5 by how much hangs ([`Support::degree`]).
     pub overhang: u8,
     /// Width of the segment ending at each point (gap fill); empty when all
     /// segments use `width`.
@@ -139,6 +140,7 @@ pub fn plan_with(
         }
     }
     let centers = object_centers(regions, heights.len());
+    let guides = guides::plan((cfg, region_cfgs), layers, regions, slices, &centers);
     // Skirt and brim come from the first layer and print before it. Over a
     // raft the skirt goes round the raft and there is no brim.
     let (brim, skirt) = match (&cfg.raft, supports.first(), regions.first()) {
@@ -183,7 +185,7 @@ pub fn plan_with(
                 (cfg, region_cfgs),
                 layer,
                 index,
-                region,
+                (region, &guides[index]),
                 below,
                 (&heights, &centers),
             ));
@@ -283,6 +285,8 @@ enum Source<'a> {
     Sets(&'a [(f64, f64, f64)]),
     /// Curves to cut to the area and join with anchors.
     Curves(Vec<Vec<Point>>),
+    /// Lines like curves, that may stop inside the area.
+    Branches(&'a [Vec<Point>]),
     /// Closed loops printed as they are.
     Loops(Vec<Vec<Point>>),
 }
@@ -307,7 +311,7 @@ fn plan_layer(
     (cfg, region_cfgs): (&Config, &[Config]),
     layer: &Layer,
     index: usize,
-    region: &LayerRegions,
+    (region, guides): (&LayerRegions, &[Vec<Vec<Point>>]),
     below: Option<&Shapes>,
     (heights, centers): (&[f64], &[Point]),
 ) -> Vec<Path> {
@@ -318,13 +322,17 @@ fn plan_layer(
     });
     let mut paths = Vec::new();
     let mut pos = geom::point_mm(cfg.bed_min.0, cfg.bed_min.1);
-    let mut left: Vec<&Island> = region.islands.iter().collect();
+    let mut left: Vec<(&Island, &[Vec<Point>])> = region
+        .islands
+        .iter()
+        .zip(guides.iter().map(Vec::as_slice))
+        .collect();
     while !left.is_empty() {
         // Next island: the one whose outline starts closest.
         let (k, _) = left
             .iter()
             .enumerate()
-            .map(|(k, isl)| {
+            .map(|(k, (isl, _))| {
                 let d = isl
                     .walls
                     .first()
@@ -335,7 +343,7 @@ fn plan_layer(
             })
             .min_by_key(|&(_, d)| d)
             .expect("islands left");
-        let island = left.swap_remove(k);
+        let (island, guide) = left.swap_remove(k);
         let first = paths.len();
         let cfg = region_cfgs
             .get(usize::from(island.region))
@@ -353,7 +361,7 @@ fn plan_layer(
             cfg,
             layer,
             index,
-            island,
+            (island, guide),
             (
                 w,
                 topmost,
@@ -400,7 +408,7 @@ fn island_paths(
     cfg: &Config,
     layer: &Layer,
     index: usize,
-    island: &Island,
+    (island, guide): (&Island, &[Vec<Point>]),
     (w, topmost, origin): (Widths, bool, Point),
     below: Option<&Below<'_>>,
     out: &mut Vec<Path>,
@@ -491,7 +499,7 @@ fn island_paths(
             if let Some(runs) = scarf_data.and_then(|s| split_scarf(s, below)) {
                 for (k, (degree, (points, scarf_z, scarf_flow))) in runs.into_iter().enumerate() {
                     out.push(Path {
-                        role: if degree >= 2 {
+                        role: if degree >= overhang::OVER_AIR {
                             Role::OverhangWall
                         } else {
                             role
@@ -519,7 +527,7 @@ fn island_paths(
             };
             for (k, (degree, points)) in runs.into_iter().enumerate() {
                 out.push(Path {
-                    role: if degree >= 2 {
+                    role: if degree >= overhang::OVER_AIR {
                         Role::OverhangWall
                     } else {
                         role
@@ -665,7 +673,11 @@ fn island_paths(
                 }
             }
             Source::Curves(curves) => {
-                let cut = curves::clip(&curves, shapes, f64::from(to_units(width)), 0);
+                let cut = curves::clip(&curves, shapes, f64::from(to_units(width)), 0, false);
+                anchors(cut.lines, &cut.inner, pos)
+            }
+            Source::Branches(lines) => {
+                let cut = curves::clip(lines, shapes, f64::from(to_units(width)), 0, true);
                 anchors(cut.lines, &cut.inner, pos)
             }
             Source::Loops(loops) => anchor::order(loops, pos),
@@ -758,9 +770,7 @@ fn island_paths(
                 let a = angle + if index % 2 == 1 { 90.0 } else { 0.0 };
                 vec![(a, s / d, 0.0)]
             }
-            Pattern::Gyroid | Pattern::Honeycomb | Pattern::Concentric | Pattern::Unsupported => {
-                Vec::new()
-            }
+            _ => Vec::new(),
         };
         // Orca stops sparse lines half a line further from the walls than
         // the solid fill, and counts the overlap from the wall's spacing.
@@ -776,6 +786,18 @@ fn island_paths(
                 // Sized from the line width: that matches Orca's weight.
                 Source::Curves(curves::honeycomb(&sparse, origin, angle - 45.0, ws, d))
             }
+            Pattern::CrossHatch => {
+                Source::Curves(curves::cross_hatch(&sparse, origin, angle, z, s / d))
+            }
+            Pattern::Honeycomb3d => Source::Curves(curves::honeycomb_3d(
+                &sparse,
+                origin,
+                angle,
+                (z, index),
+                s,
+                d,
+            )),
+            Pattern::AdaptiveCubic | Pattern::Lightning => Source::Branches(guide),
             Pattern::Concentric => Source::Loops(curves::concentric(
                 &sparse,
                 to_units(s / d),
@@ -1081,7 +1103,7 @@ fn split_scarf(scarf: Scarf, below: Option<&Below<'_>>) -> Option<Vec<(u8, Scarf
     };
     if ramps
         .iter()
-        .any(|&(a, b)| runs_of(a, b).any(|(degree, _)| degree >= 2))
+        .any(|&(a, b)| runs_of(a, b).any(|(degree, _)| degree >= overhang::OVER_AIR))
     {
         return None;
     }

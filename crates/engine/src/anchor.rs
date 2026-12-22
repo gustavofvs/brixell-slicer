@@ -37,6 +37,7 @@ pub fn connect(
         let l = &lines[e / 2];
         if e.is_multiple_of(2) { l.at_a } else { l.at_b }
     };
+    ends.retain(|&e| at(e).contour != OnOutline::FREE.contour);
     ends.sort_unstable_by(|&x, &y| {
         let (p, q) = (at(x), at(y));
         p.contour.cmp(&q.contour).then(p.s.total_cmp(&q.s))
@@ -102,6 +103,7 @@ pub fn connect(
         if len < 1.0 {
             return Vec::new();
         }
+        // Ends that stop inside have no room, so they never get here.
         let a = at(e);
         let ring = rings[a.contour as usize]
             .get_or_insert_with(|| Ring::new(contours[a.contour as usize]));

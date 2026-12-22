@@ -20,6 +20,14 @@ pub struct Line {
     pub at_b: OnOutline,
 }
 
+impl OnOutline {
+    /// An end that stops inside the area and not on its outline.
+    pub const FREE: Self = Self {
+        contour: u32::MAX,
+        s: 0.0,
+    };
+}
+
 /// A spot on the outline: which contour (counted over all shapes) and how
 /// far along it, in µm from its first point.
 #[derive(Debug, Clone, Copy, Default)]

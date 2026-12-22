@@ -26,6 +26,14 @@ pub enum Pattern {
     Gyroid,
     /// Zig-zags meeting into hexagons, the same on every layer.
     Honeycomb,
+    /// Straight lines that slowly turn 90° with height.
+    CrossHatch,
+    /// Honeycomb cells closed at the top and bottom.
+    Honeycomb3d,
+    /// Cubic, dense near the surface and sparse deep inside.
+    AdaptiveCubic,
+    /// Branches that only hold the roofs.
+    Lightning,
     /// Loops following the outline inward.
     Concentric,
     /// Solid lines printed side by side in one direction.
@@ -53,6 +61,10 @@ impl Pattern {
             "cubic" => Self::Cubic,
             "gyroid" => Self::Gyroid,
             "honeycomb" => Self::Honeycomb,
+            "crosshatch" => Self::CrossHatch,
+            "3dhoneycomb" => Self::Honeycomb3d,
+            "adaptivecubic" => Self::AdaptiveCubic,
+            "lightning" => Self::Lightning,
             "concentric" => Self::Concentric,
             "monotonic" | "monotonicline" => Self::Monotonic,
             _ => Self::Unsupported,
@@ -362,6 +374,9 @@ pub struct Config {
     pub internal_bridge_flow: f64,
     /// Fan (%) while printing overhangs and bridges.
     pub overhang_fan: Option<f64>,
+    /// The overhang step (see [`crate::overhang::Support::degree`]) from
+    /// which walls get that fan.
+    pub overhang_fan_from: u8,
     // Accelerations (mm/s²)
     pub outer_wall_accel: f64,
     pub inner_wall_accel: f64,
@@ -375,8 +390,9 @@ pub struct Config {
     pub max_accel: f64,
     pub square_corner_velocity: f64,
     /// Share of the acceleration the printer may use to reach cruise speed
-    /// on short moves (Klipper's accel-to-decel / minimum cruise ratio).
-    pub accel_to_decel: f64,
+    /// on short moves (Klipper's accel-to-decel / minimum cruise ratio);
+    /// `None` leaves the printer's own.
+    pub accel_to_decel: Option<f64>,
     // Retraction
     pub retract_length: f64,
     pub retract_speed: f64,
@@ -911,6 +927,14 @@ impl Config {
             overhang_fan: l
                 .flag("enable_overhang_bridge_fan", true)
                 .then(|| l.num("overhang_fan_speed", 100.0)),
+            overhang_fan_from: match l.num("overhang_fan_threshold", 95.0) {
+                p if p <= 0.0 => 0,
+                p if p <= 10.0 => 1,
+                p if p <= 25.0 => 2,
+                p if p <= 50.0 => 3,
+                p if p <= 75.0 => 4,
+                _ => 5,
+            },
             outer_wall_accel: accel("outer_wall_acceleration"),
             inner_wall_accel: accel("inner_wall_acceleration"),
             sparse_accel: accel("sparse_infill_acceleration"),
@@ -921,11 +945,9 @@ impl Config {
             max_accel: l.num("machine_max_acceleration_extruding", 20000.0),
             // Klipper's cornering limit; Orca sends the default jerk as it.
             square_corner_velocity: l.num("default_jerk", 5.0).clamp(1.0, 20.0),
-            accel_to_decel: if l.flag("accel_to_decel_enable", false) {
-                (l.num("accel_to_decel_factor", 50.0) / 100.0).clamp(0.05, 1.0)
-            } else {
-                0.5
-            },
+            accel_to_decel: l
+                .flag("accel_to_decel_enable", false)
+                .then(|| (l.num("accel_to_decel_factor", 50.0) / 100.0).clamp(0.05, 1.0)),
             retract_length: filament_override(filament, "filament_retraction_length")
                 .unwrap_or_else(|| number(&job.machine, "retraction_length").unwrap_or(0.8)),
             retract_speed: filament_override(filament, "filament_retraction_speed")

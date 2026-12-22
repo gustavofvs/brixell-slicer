@@ -20,6 +20,7 @@ mod curves;
 mod gapfill;
 mod gcode;
 mod geom;
+mod guides;
 mod infill;
 mod objects;
 mod overhang;
@@ -1062,6 +1063,10 @@ mod tests {
             ("sparse_infill_pattern", "honeycomb"),
             ("sparse_infill_pattern", "cubic"),
             ("sparse_infill_pattern", "concentric"),
+            ("sparse_infill_pattern", "crosshatch"),
+            ("sparse_infill_pattern", "3dhoneycomb"),
+            ("sparse_infill_pattern", "adaptivecubic"),
+            ("sparse_infill_pattern", "lightning"),
             ("top_surface_pattern", "concentric"),
             ("bottom_surface_pattern", "alignedrectilinear"),
             ("fuzzy_skin", "allwalls"),
@@ -1074,7 +1079,7 @@ mod tests {
             assert!(text.contains(";TYPE:Sparse infill"), "{key}={value}");
         }
         for (key, value) in [
-            ("sparse_infill_pattern", "lightning"),
+            ("sparse_infill_pattern", "quartercubic"),
             ("top_surface_pattern", "hilbertcurve"),
         ] {
             let mut j = one_cube(dir.path());
