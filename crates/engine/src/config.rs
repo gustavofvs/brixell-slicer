@@ -102,6 +102,33 @@ pub enum GapFill {
     Nowhere,
 }
 
+/// How far the solid shell follows walls that lean (Orca's "ensure vertical
+/// shell thickness").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VerticalShell {
+    /// Only what tops and bottoms ask for.
+    None,
+    /// Under and over the walls of the next layer.
+    Critical,
+    /// Half of the shell layers.
+    Moderate,
+    /// All of the shell layers.
+    All,
+}
+
+impl VerticalShell {
+    /// How many layers away the walls count, for a shell of `shell` layers.
+    pub fn reach(self, shell: usize) -> usize {
+        match self {
+            _ if shell == 0 => 0,
+            Self::None => 0,
+            Self::Critical => 1,
+            Self::Moderate => (shell / 2).max(1),
+            Self::All => (shell - 1).max(1),
+        }
+    }
+}
+
 /// Which brim loops go around the first layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Brim {
@@ -328,6 +355,7 @@ pub struct Config {
     pub bottom_pattern: Pattern,
     pub solid_pattern: Pattern,
     pub min_sparse_area: f64,
+    pub vertical_shell: VerticalShell,
     // Speeds (mm/s)
     pub outer_wall_speed: f64,
     pub inner_wall_speed: f64,
@@ -846,6 +874,15 @@ impl Config {
                     .unwrap_or("monotonic"),
             ),
             min_sparse_area: l.num("minimum_sparse_infill_area", 15.0),
+            vertical_shell: match l
+                .str("ensure_vertical_shell_thickness")
+                .unwrap_or("ensure_all")
+            {
+                "none" | "0" | "disabled" => VerticalShell::None,
+                "ensure_critical_only" => VerticalShell::Critical,
+                "ensure_moderate" => VerticalShell::Moderate,
+                _ => VerticalShell::All,
+            },
             outer_wall_speed: l.num("outer_wall_speed", 60.0),
             inner_wall_speed: l.num("inner_wall_speed", 100.0),
             sparse_speed: l.num("sparse_infill_speed", 150.0),

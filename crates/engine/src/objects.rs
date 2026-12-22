@@ -260,6 +260,7 @@ pub const REGION_KEYS: &[&str] = &[
     "infill_anchor",
     "infill_anchor_max",
     "minimum_sparse_infill_area",
+    "ensure_vertical_shell_thickness",
     "bridge_angle",
     "bridge_density",
     "bridge_flow",

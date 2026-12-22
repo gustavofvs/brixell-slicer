@@ -84,7 +84,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "infill_wall_overlap",
         ],
       },
-      { id: "advanced", settings: ["bridge_angle", "internal_bridge_angle", "minimum_sparse_infill_area"] },
+      { id: "advanced", settings: ["bridge_angle", "internal_bridge_angle", "minimum_sparse_infill_area", "ensure_vertical_shell_thickness"] },
     ],
   },
   {

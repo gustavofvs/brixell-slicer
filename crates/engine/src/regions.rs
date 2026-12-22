@@ -496,20 +496,18 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
             &slices[i as usize]
         }
     };
-    // Inner areas (inside the walls) of every layer, to keep the walls of
-    // the next layer up or down on solid skin (a light form of Orca's
-    // "ensure vertical shell thickness").
+    // Inner areas (inside the walls) of every layer: where a wall leans, the
+    // walls of the layers near it stand on solid, not on sparse lines.
     let inner: Vec<Shapes> = regions
         .par_iter()
         .map(|r| r.islands.iter().flat_map(|i| i.fill_area.clone()).collect())
         .collect();
-    let inner_at = |i: isize| -> &Shapes {
-        if i < 0 || i as usize >= n {
-            &empty
-        } else {
-            &inner[i as usize]
-        }
-    };
+    let (reach_up, reach_down) = (
+        cfg.vertical_shell.reach(cfg.top_layers),
+        cfg.vertical_shell.reach(cfg.bottom_layers),
+    );
+    let walls_up = Common::new(&inner, reach_up);
+    let walls_down = Common::new(&inner, reach_down);
     let min_sparse = cfg.min_sparse_area;
     let top_layers = cfg.top_layers as isize;
     let bottom_layers = cfg.bottom_layers as isize;
@@ -530,13 +528,13 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
                 Some(c) => geom::intersect(&c, other),
             });
         };
-        // Walls right above or below stand on solid, not on sparse lines.
         // The inner areas are the smallest: they go first.
-        if top_layers > 0 {
-            narrow(inner_at(i + 1));
+        for part in walls_up.parts(i + 1).into_iter().flatten() {
+            narrow(part);
         }
-        if bottom_layers > 0 {
-            narrow(inner_at(i - 1));
+        let from = i - reach_down as isize;
+        for part in walls_down.parts(from).into_iter().flatten() {
+            narrow(part);
         }
         for part in up.parts(i + 1).into_iter().flatten() {
             narrow(part);

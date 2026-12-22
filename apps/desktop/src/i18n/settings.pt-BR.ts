@@ -569,6 +569,18 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Suba para peças com partes estreitas que ficam frágeis.",
     effect: "Partes pequenas mais fortes; um pouco mais de material.",
   },
+  ensure_vertical_shell_thickness: {
+    label: "Garantir espessura da casca vertical",
+    what: "Põe camadas cheias por dentro das paredes inclinadas, onde só as paredes deixariam a casca fina.",
+    when: "Deixe em tudo; diminua só para gastar menos plástico.",
+    effect: "Paredes inclinadas mais fortes e lisas; um pouco mais de tempo.",
+    options: {
+      none: "Nenhum",
+      ensure_critical_only: "Só o crítico",
+      ensure_moderate: "Moderado",
+      ensure_all: "Tudo",
+    },
+  },
   internal_solid_infill_pattern: {
     label: "Desenho do sólido interno",
     what: "Como as camadas cheias de dentro são desenhadas.",

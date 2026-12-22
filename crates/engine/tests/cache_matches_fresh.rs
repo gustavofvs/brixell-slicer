@@ -226,6 +226,15 @@ fn every_named_choice_invalidates_what_it_changes() {
         ("wall_direction", &["auto", "ccw", "cw"]),
         ("fuzzy_skin", &["none", "external", "all", "allwalls"]),
         ("ironing_type", &["no ironing", "top", "topmost", "solid"]),
+        (
+            "ensure_vertical_shell_thickness",
+            &[
+                "none",
+                "ensure_critical_only",
+                "ensure_moderate",
+                "ensure_all",
+            ],
+        ),
         ("gap_fill_target", &["everywhere", "topbottom", "nowhere"]),
         (
             "brim_type",

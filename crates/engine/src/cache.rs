@@ -517,6 +517,7 @@ pub fn regions_cfg_hash(cfg: &Config) -> u64 {
     hash_f64(&mut h, cfg.resolution);
     h.add_word(u64::from(cfg.density > 0.0));
     hash_f64(&mut h, cfg.min_sparse_area);
+    h.add_word(cfg.vertical_shell as u64);
     let gf: u64 = match cfg.gap_fill {
         GapFill::Everywhere => 0,
         GapFill::TopBottom => 1,

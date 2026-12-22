@@ -441,6 +441,18 @@ pub static SETTINGS: &[SettingDef] = &[
     )
     .sec("infill"),
     choice(
+        "ensure_vertical_shell_thickness",
+        Strength,
+        Advanced,
+        &[
+            "none",
+            "ensure_critical_only",
+            "ensure_moderate",
+            "ensure_all",
+        ],
+    )
+    .sec("infill"),
+    choice(
         "internal_solid_infill_pattern",
         Strength,
         Advanced,
