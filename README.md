@@ -12,6 +12,9 @@ A fast, lightweight 3D slicer with live printer control, a built-in 3D model hub
 
 This version works with **Anycubic printers only** (Kobra 4 and its ACE Pro multi-color unit, through the Anycubic Cloud). Bambu Lab, Creality, Prusa, Elegoo, and Flashforge are planned for future releases.
 
+You will also be able to add a printer yourself, with a plugin. The format is a draft and the app cannot install plugins
+yet: see [Integration plugins](docs/plugins/README.md).
+
 ## What it does
 
 ### Fast native Rust slicer & 3D workspace
@@ -43,6 +46,7 @@ This version works with **Anycubic printers only** (Kobra 4 and its ACE Pro mult
 
 - Control and monitor printers on your local network (LAN) and from the browser.
 - Bambu Lab, Creality, Prusa, Elegoo, and Flashforge printer drivers.
+- Integration plugins, so anyone can connect another printer.
 - Turn Shopee, Mercado Livre, and TikTok Shop orders into a production queue.
 - Track stock, filament, costs, and real profit per order.
 - Connect your own AI (Claude Code, Codex, Gemini CLI) through MCP to slice and create products and listings.
@@ -50,6 +54,10 @@ This version works with **Anycubic printers only** (Kobra 4 and its ACE Pro mult
 ## Release notes
 
 Every version is documented in full on the [Releases page](https://github.com/gustavofvs/brixell-slicer/releases).
+
+## Contributing
+
+Bug reports, ideas, code and printer integrations are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
