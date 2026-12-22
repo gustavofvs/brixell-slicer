@@ -25,7 +25,8 @@ type ToolpathsCache = Arc<Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>>;
 
 pub struct AppState {
     pub workspace: Arc<Mutex<Workspace>>,
-    pub cancel: Mutex<Option<CancelToken>>,
+    /// The slices running now: two tabs may slice at once.
+    pub cancel: Mutex<Vec<CancelToken>>,
     /// The last file read for the preview's code panel.
     pub gcode_lines: Mutex<Option<(PathBuf, Arc<GcodeText>)>>,
     /// Recent slices by what went in, so slicing the same plate again is instant.
@@ -150,7 +151,7 @@ impl AppState {
         }
         Self {
             workspace: Arc::new(Mutex::new(workspace)),
-            cancel: Mutex::new(None),
+            cancel: Mutex::new(Vec::new()),
             gcode_lines: Mutex::new(None),
             slice_cache: Arc::new(Mutex::new(Vec::new())),
             toolpaths_cache: Arc::new(Mutex::new(None)),
@@ -708,7 +709,7 @@ pub async fn slice(
         .unwrap_or_default();
 
     let cancel = CancelToken::default();
-    *lock(&state.cancel) = Some(cancel.clone());
+    lock(&state.cancel).push(cancel.clone());
     let fallback =
         if engine_id == ENGINE_ID && std::env::var("BRIXELL_ENGINE").as_deref() != Ok(ENGINE_ID) {
             orca_engine(args.slicer_path.as_deref())
@@ -723,10 +724,19 @@ pub async fn slice(
         let scripts = crate::workspace::take_post_process(&mut job);
         let (flavor, base_retraction) = crate::workspace::calibration_inputs(&job);
         let key = slice_key(&job, &engine_id, &(&bands_for_key, &scripts));
-        let hit = lock(&cache)
-            .iter()
-            .find(|(k, out)| *k == key && out.gcode_path.exists())
-            .map(|(_, out)| out.clone());
+        let hit = {
+            let mut cache = lock(&cache);
+            let at = cache
+                .iter()
+                .position(|(k, out)| *k == key && out.gcode_path.exists());
+            // Back to the end of the queue: the plates in use stay longest.
+            at.map(|i| {
+                let entry = cache.remove(i);
+                let out = entry.1.clone();
+                cache.push(entry);
+                out
+            })
+        };
         if let Some(out) = hit {
             let _ = std::fs::remove_dir(&job.work_dir);
             return Ok::<_, AppError>((out, key, flavor, base_retraction, scripts, true));
@@ -747,7 +757,7 @@ pub async fn slice(
         Ok((output, key, flavor, base_retraction, scripts, false))
     })
     .await;
-    *lock(&state.cancel) = None;
+    lock(&state.cancel).retain(|c| !c.is(&cancel));
 
     let (output, key, flavor, base_retraction, scripts, from_cache) = match prep_and_run {
         Ok(Ok(val)) => val,
@@ -793,7 +803,7 @@ pub async fn slice(
 
 #[tauri::command]
 pub fn cancel_slice(state: State<'_, AppState>) {
-    if let Some(c) = lock(&state.cancel).as_ref() {
+    for c in lock(&state.cancel).iter() {
         c.cancel();
     }
 }
