@@ -305,6 +305,28 @@ impl CloudClient {
         Err(CloudError::Invalid(Problem::FileNotRead))
     }
 
+    /// Checks the printer and the slots, then uploads. The print starts with
+    /// [`Self::start_print`]. Returns the file's id.
+    pub async fn upload_print(
+        &self,
+        printer_id: i64,
+        file_name: &str,
+        bytes: Vec<u8>,
+        filaments: usize,
+        mapping: &[SlotMapping],
+    ) -> Result<i64, CloudError> {
+        let detail = self.printer_detail(printer_id).await?;
+        if !detail.printer.online {
+            return Err(CloudError::Invalid(Problem::Offline));
+        }
+        if detail.printer.busy {
+            return Err(CloudError::Invalid(Problem::Busy));
+        }
+        model::check_mapping(&detail, filaments, mapping)?;
+        let bytes = crate::prepare::prepare_gcode(bytes, mapping);
+        self.upload_gcode(file_name, bytes, true).await
+    }
+
     /// Uploads, checks the slots and starts the print in one go.
     pub async fn send_print(
         &self,
@@ -315,16 +337,9 @@ impl CloudClient {
         mapping: &[SlotMapping],
         options: PrintOptions,
     ) -> Result<String, CloudError> {
-        let detail = self.printer_detail(printer_id).await?;
-        if !detail.printer.online {
-            return Err(CloudError::Invalid(Problem::Offline));
-        }
-        if detail.printer.busy {
-            return Err(CloudError::Invalid(Problem::Busy));
-        }
-        model::check_mapping(&detail, filaments, mapping)?;
-        let bytes = crate::prepare::prepare_gcode(bytes, mapping);
-        let file_id = self.upload_gcode(file_name, bytes, true).await?;
+        let file_id = self
+            .upload_print(printer_id, file_name, bytes, filaments, mapping)
+            .await?;
         self.start_print(printer_id, file_id, file_name, mapping, true, options)
             .await
     }
