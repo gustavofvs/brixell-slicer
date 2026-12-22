@@ -513,6 +513,7 @@ pub fn regions_cfg_hash(cfg: &Config) -> u64 {
     hash_f64(&mut h, cfg.xy_contour);
     hash_f64(&mut h, cfg.xy_hole);
     h.add_word(u64::from(cfg.one_wall_first_layer));
+    h.add_word(u64::from(cfg.precise_outer_wall));
     hash_f64(&mut h, cfg.resolution);
     h.add_word(u64::from(cfg.density > 0.0));
     hash_f64(&mut h, cfg.min_sparse_area);
@@ -712,6 +713,7 @@ fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
     hash_f64(h, cfg.bridge_density);
     hash_f64(h, cfg.internal_bridge_density);
     h.add_word(u64::from(cfg.infill_first));
+    hash_f64(h, cfg.seam_gap);
     cfg.wall_ccw.hash(h);
     h.add_word(u64::from(cfg.one_wall_first_layer));
     hash_fuzzy(h, cfg.fuzzy);

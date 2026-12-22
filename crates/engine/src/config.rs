@@ -284,6 +284,10 @@ pub struct Config {
     /// Bridge line density, 1 = solid.
     pub bridge_density: f64,
     pub internal_bridge_density: f64,
+    /// How much each wall loop stops short of closing, so the seam does not bulge, mm.
+    pub seam_gap: f64,
+    /// Inner walls keep clear of the outer one, which then keeps its exact size.
+    pub precise_outer_wall: bool,
     /// Print the infill of an island before its walls.
     pub infill_first: bool,
     /// Which way walls go round: None keeps outlines counter-clockwise
@@ -549,13 +553,13 @@ const NOT_YET: &[(&str, &str)] = &[
     ("spiral_finishing_flow_ratio", "0"),
     ("fuzzy_skin_noise_type", "classic"),
     ("hole_to_polyhole", "0"),
+    ("gcode_add_line_number", "0"),
     ("make_overhang_printable", "0"),
     ("interlocking_beam", "0"),
     ("timelapse_type", "0"),
     ("draft_shield", "disabled"),
     ("alternate_extra_wall", "0"),
     ("only_one_wall_top", "0"),
-    ("precise_outer_wall", "0"),
     ("slicing_mode", "regular"),
     ("staggered_inner_seams", "0"),
     ("thick_bridges", "0"),
@@ -800,6 +804,13 @@ impl Config {
                     }
                 })
             },
+            seam_gap: l
+                .num_or_percent("seam_gap", nozzle, nozzle * 0.1)
+                .clamp(0.0, nozzle),
+            // As in Orca, only with the inner walls printed first.
+            precise_outer_wall: l.flag("precise_outer_wall", false)
+                && l.str("wall_sequence")
+                    .is_none_or(|s| s == "inner wall/outer wall"),
             outer_wall_first: l
                 .str("wall_sequence")
                 .is_some_and(|s| s.starts_with("outer")),

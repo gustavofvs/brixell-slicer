@@ -76,7 +76,7 @@ export const settingTexts: Record<string, SettingText> = {
   },
   seam_gap: {
     label: "Folga da costura",
-    what: "Para a volta da parede um pouco antes de fechar, em % da largura da linha.",
+    what: "Para a volta da parede um pouco antes de fechar, em % do bico.",
     when: "Aumente se a costura fica com um calombo; diminua se fica um buraquinho.",
     effect: "Costura mais discreta, sem mudar o tempo.",
   },
@@ -86,29 +86,11 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Ligue em peças que precisam encaixar com medida certa.",
     effect: "Medidas mais fiéis; quase não muda o tempo.",
   },
-  hole_to_polyhole: {
-    label: "Furos em polígono",
-    what: "Troca furos redondos por polígonos de poucos lados, que saem no diâmetro certo.",
-    when: "Use em furos para parafusos e eixos que costumam sair apertados.",
-    effect: "Furos na medida, com um aspecto facetado.",
-  },
-  max_volumetric_extrusion_rate_slope: {
-    label: "Rampa do fluxo",
-    what: "Limita quão rápido o fluxo de plástico pode subir ou descer, em mm³/s por segundo. 0 desliga.",
-    when: "Use se aparecem marcas onde a velocidade muda de repente (por exemplo, entre parede e preenchimento).",
-    effect: "Paredes mais uniformes; a impressão pode demorar um pouco mais.",
-  },
   slow_down_layers: {
     label: "Camadas de transição",
     what: "Quantas camadas depois da primeira sobem aos poucos até a velocidade normal.",
     when: "Aumente se as primeiras camadas soltam da mesa.",
     effect: "Base mais firme, alguns segundos a mais.",
-  },
-  gcode_add_line_number: {
-    label: "Numerar linhas do G-code",
-    what: "Põe um número em cada linha do G-code (N1, N2…).",
-    when: "Só se a sua impressora ou um programa pedir.",
-    effect: "Arquivo maior; a impressão não muda.",
   },
   seam_position: {
     label: "Posição da costura",
@@ -556,13 +538,13 @@ export const settingTexts: Record<string, SettingText> = {
   },
   infill_wall_overlap: {
     label: "Encosto do preenchimento na parede",
-    what: "Quanto o preenchimento entra na parede, em % da largura da linha.",
+    what: "Quanto o preenchimento entra na parede, em % do bico.",
     when: "Suba se o preenchimento se solta das paredes.",
     effect: "Peça mais unida; valor alto pode marcar a parede por fora.",
   },
   infill_anchor: {
     label: "Âncora do preenchimento",
-    what: "Liga as pontas do preenchimento ao longo da parede, em % da largura da linha.",
+    what: "Liga as pontas do preenchimento ao longo da parede, em % do bico.",
     when: "Suba para um preenchimento mais preso às paredes.",
     effect: "Peça mais firme; um pouco mais de material.",
   },

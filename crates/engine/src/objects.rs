@@ -299,6 +299,8 @@ pub const REGION_KEYS: &[&str] = &[
     "fuzzy_skin_point_distance",
     "fuzzy_skin_first_layer",
     "seam_position",
+    "seam_gap",
+    "precise_outer_wall",
     "seam_slope_type",
     "seam_slope_conditional",
     "seam_slope_entire_loop",

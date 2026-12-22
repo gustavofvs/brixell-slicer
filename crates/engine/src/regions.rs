@@ -101,7 +101,12 @@ fn walls(cfg: &Config, shape: &Shape, layer: &Layer, w: Widths, loops: usize) ->
         }
         walls.push(current.clone());
         if k + 1 < loops {
-            let step = if k == 0 { (so + si) / 2.0 } else { si };
+            let step = match k {
+                // Side by side with no overlap: nothing pushes the outer wall out.
+                0 if cfg.precise_outer_wall => (w.outer + w.inner) / 2.0,
+                0 => (so + si) / 2.0,
+                _ => si,
+            };
             current = geom::clean(geom::offset(&current, -to_units(step)), tol);
             last_spacing = si;
         }

@@ -510,6 +510,9 @@ fn island_paths(
                 }
                 continue;
             }
+            if !cfg.spiral {
+                clip_end(&mut points, f64::from(to_units(cfg.seam_gap)));
+            }
             let runs = match below {
                 Some(b) => overhang::split(&points, &b.support, to_units(1.0)),
                 None => vec![(0, points)],
@@ -1091,6 +1094,29 @@ fn split_scarf(scarf: Scarf, below: Option<&Below<'_>>) -> Option<Vec<(u8, Scarf
     Some(out)
 }
 
+/// Takes `gap` (µm) off the end of a line. Loops too small for it stay whole.
+fn clip_end(points: &mut Vec<Point>, gap: f64) {
+    let length: f64 = points
+        .windows(2)
+        .map(|w| (geom::dist2(w[0], w[1]) as f64).sqrt())
+        .sum();
+    if gap <= 0.0 || length < gap * 10.0 {
+        return;
+    }
+    let mut left = gap;
+    while let [.., a, b] = points[..] {
+        let len = (geom::dist2(a, b) as f64).sqrt();
+        points.pop();
+        if len > left {
+            let t = left / len;
+            let to = |a: i32, b: i32| (f64::from(b) + f64::from(a - b) * t).round() as i32;
+            points.push(Point::new(to(a.x, b.x), to(a.y, b.y)));
+            return;
+        }
+        left -= len;
+    }
+}
+
 /// Builds a progressive scarf seam ramp with complementary start/overlap wedges
 /// so total extruded volume over the seam matches a standard closed loop.
 fn apply_scarf(points: &[Point], h: f64, scarf: &ScarfSeam) -> Option<Scarf> {
@@ -1284,7 +1310,9 @@ mod tests {
         assert_eq!(mid[1].role, Role::OuterWall);
         assert!(mid[2..].iter().all(|p| p.role == Role::SparseInfill));
         // Walls are closed loops starting at the back of the part.
-        assert!(mid[1].points.first() == mid[1].points.last());
+        // They stop a tenth of the nozzle short of closing (the profile's seam gap).
+        let (first, last) = (mid[1].points[0], *mid[1].points.last().unwrap());
+        assert!(((geom::dist2(first, last) as f64).sqrt() - 40.0).abs() <= 1.0);
         assert!(geom::to_mm(mid[1].points[0].y) > 69.0);
         // The first layer is all bottom skin inside its walls.
         assert!(

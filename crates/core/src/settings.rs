@@ -249,7 +249,6 @@ pub static SETTINGS: &[SettingDef] = &[
     pct("seam_gap", Quality, Advanced, 0.0, 50.0, 1.0).sec("seam"),
     num("resolution", Quality, Advanced, 0.001, 0.1, 0.001, "mm").sec("precision"),
     toggle("precise_outer_wall", Quality, Advanced).sec("precision"),
-    toggle("hole_to_polyhole", Quality, Advanced).sec("precision"),
     num(
         "xy_hole_compensation",
         Quality,
@@ -712,16 +711,6 @@ pub static SETTINGS: &[SettingDef] = &[
     toggle("accel_to_decel_enable", Speed, Advanced).sec("acceleration"),
     pct("accel_to_decel_factor", Speed, Advanced, 10.0, 100.0, 1.0).sec("acceleration"),
     num("default_jerk", Speed, Advanced, 0.0, 50.0, 0.5, "mm/s").sec("acceleration"),
-    num(
-        "max_volumetric_extrusion_rate_slope",
-        Speed,
-        Advanced,
-        0.0,
-        1000.0,
-        1.0,
-        "mm³/s²",
-    )
-    .sec("printSpeed"),
     int("slow_down_layers", Speed, Advanced, 0, 20).sec("firstLayer"),
     toggle("enable_support", Support, Simple).sec("supportType"),
     choice(
@@ -969,7 +958,6 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("fuzzySkin"),
     toggle("fuzzy_skin_first_layer", Special, Advanced).sec("fuzzySkin"),
     toggle("exclude_object", Special, Advanced).sec("gcodeOutput"),
-    toggle("gcode_add_line_number", Special, Advanced).sec("gcodeOutput"),
 ];
 
 pub fn find(id: &str) -> Option<&'static SettingDef> {
