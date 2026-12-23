@@ -114,7 +114,8 @@ fn moves(job: &SliceJob) -> Result<String, String> {
 /// comments, which these moves leave out, and support rules for shapes
 /// these plates lack: bridges, gentle slopes, trunks on the plate (each has
 /// its own test), and filament choices that need an object's own settings,
-/// a third colour or painted parts, and vase and list-order settings.
+/// a third colour or painted parts, vase and list-order settings, and
+/// colour blocks, which need parts further apart.
 const SEEN_ELSEWHERE: &[&str] = &[
     "line_width",
     "print_sequence",
@@ -148,6 +149,7 @@ const SEEN_ELSEWHERE: &[&str] = &[
     "interlocking_depth",
     "interlocking_boundary_avoidance",
     "print_order",
+    "brixell_color_blocks",
     "reduce_crossing_wall",
     "max_travel_detour_distance",
 ];

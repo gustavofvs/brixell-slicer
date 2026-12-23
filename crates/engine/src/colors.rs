@@ -1,14 +1,15 @@
 //! Several colours on one plate (Anycubic ACE and other filament changers).
 //!
 //! Each object prints with its own filament. On every layer the colours go
-//! in an order that starts with the one already loaded, so a layer needs at
-//! most one change per extra colour. After each change the new colour primes
+//! in the order that purges least over the whole print (see `order.rs`), so
+//! a layer needs at most one change per extra colour. After each change the new colour primes
 //! a strip of a small tower beside the print, so the first lines on the
 //! parts come out clean; layers without a change still get a light tower
 //! layer so it keeps growing straight up to the last change.
 
 use crate::config::{Config, PrimeTower};
 use crate::geom::{self, Point, Shapes, point_mm, to_units};
+use crate::order;
 use crate::regions::Widths;
 use crate::skirt::NO_OBJECT;
 use crate::toolpath::{LayerPaths, Path, Role};
@@ -24,18 +25,24 @@ pub struct Plan {
     pub tower: Option<((f64, f64), (f64, f64))>,
 }
 
+/// What changing between the plate's filaments costs, to compare orders.
+pub fn costs(cfg: &Config) -> order::Costs<'_> {
+    order::Costs {
+        volumes: &cfg.flush_volumes,
+        multiplier: cfg.flush_multiplier,
+        fallback: crate::DEFAULT_FLUSH,
+    }
+}
+
 /// Gives every path its filament, puts each layer in colour order and adds
 /// the prime tower. `object_tool[o]` is the filament of object `o`;
 /// `changes` are (height, filament) pairs going up: from the layer at that
-/// height on, every object prints with that filament. `by_hand`: the person
-/// swaps the spools, so each layer ends, when it can, with a colour the next
-/// one needs, which saves stops.
+/// height on, every object prints with that filament.
 pub fn assign(
     cfg: &Config,
     paths: &mut [LayerPaths],
     object_tool: &[u8],
     changes: &[(f64, u8)],
-    by_hand: bool,
 ) -> Plan {
     paths.par_iter_mut().for_each(|lp| {
         let z = lp.layer.print_z;
@@ -75,50 +82,27 @@ pub fn assign(
         }
     });
 
-    // Colour order, layer by layer, starting with the loaded one.
+    // The colour order that costs least over the whole print.
+    let sets: Vec<Vec<u8>> = paths
+        .iter()
+        .map(|lp| {
+            let mut used: Vec<u8> = lp.paths.iter().filter_map(|p| p.tool).collect();
+            used.sort_unstable();
+            used.dedup();
+            used
+        })
+        .collect();
+    let orders = order::cheapest(&sets, &costs(cfg));
     let mut current: Option<u8> = None;
-    let mut orders: Vec<Vec<u8>> = Vec::with_capacity(paths.len());
     let mut starts: Vec<Option<u8>> = Vec::with_capacity(paths.len());
-    let tools_of = |lp: &LayerPaths| {
-        let mut used: Vec<u8> = lp.paths.iter().filter_map(|p| p.tool).collect();
-        used.sort_unstable();
-        used.dedup();
-        used
-    };
-    for i in 0..paths.len() {
-        let mut used = tools_of(&paths[i]);
-        let next = if by_hand && used.len() > 1 {
-            paths[i + 1..]
-                .iter()
-                .map(tools_of)
-                .find(|t| !t.is_empty())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let lp = &mut paths[i];
-        if let Some(c) = current
-            && let Some(i) = used.iter().position(|&t| t == c)
-        {
-            used.remove(i);
-            used.insert(0, c);
-        }
-        // The loaded colour, if this layer uses it, has to stay first.
-        let free = usize::from(current.is_some() && used.first() == current.as_ref());
-        if let Some(i) = (free..used.len()).rev().find(|&i| next.contains(&used[i])) {
-            let t = used.remove(i);
-            used.push(t);
-        }
+    for (lp, used) in paths.iter_mut().zip(&orders) {
         let rank = |t: Option<u8>| {
             t.and_then(|t| used.iter().position(|&u| u == t))
                 .unwrap_or(0)
         };
         lp.paths.sort_by_key(|p| rank(p.tool));
         starts.push(current);
-        if let Some(&last) = used.last() {
-            current = Some(last);
-        }
-        orders.push(used);
+        current = used.last().copied().or(current);
     }
 
     // Changes per layer: every colour of the order that is not loaded yet.
@@ -602,7 +586,7 @@ mod tests {
         let mut cfg = config();
         cfg.prime_tower = None;
         let mut paths = layers(3);
-        let plan = assign(&cfg, &mut paths, &[0, 1], &[], false);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
         assert_eq!(plan.first_tool, 0);
         let tools = |lp: &LayerPaths| lp.paths.iter().map(|p| p.tool.unwrap()).collect::<Vec<_>>();
         assert_eq!(tools(&paths[0]), vec![0, 0, 1]);
@@ -612,15 +596,13 @@ mod tests {
     }
 
     #[test]
-    fn by_hand_a_layer_ends_with_a_colour_the_next_one_needs() {
+    fn a_layer_ends_with_a_colour_the_next_one_needs() {
         let mut cfg = config();
         cfg.prime_tower = None;
         let mut paths = layers(2);
         // The second layer only has the object of filament 0.
         paths[1].paths.retain(|p| p.object == 0);
-        let mut same = paths.clone();
-        assert_eq!(assign(&cfg, &mut same, &[0, 1], &[], false).changes, 2);
-        let plan = assign(&cfg, &mut paths, &[0, 1], &[], true);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
         assert_eq!((plan.first_tool, plan.changes), (1, 1));
     }
 
@@ -630,7 +612,7 @@ mod tests {
         cfg.prime_tower = None;
         let mut paths = layers(4);
         // Both objects use filament 0; from 0.6 mm (third layer) on, filament 2.
-        let plan = assign(&cfg, &mut paths, &[0, 0], &[(0.6, 2)], false);
+        let plan = assign(&cfg, &mut paths, &[0, 0], &[(0.6, 2)]);
         let tools = |lp: &LayerPaths| lp.paths.iter().map(|p| p.tool.unwrap()).collect::<Vec<_>>();
         assert_eq!(tools(&paths[1]), vec![0, 0, 0]);
         assert_eq!(tools(&paths[2]), vec![2, 2, 2]);
@@ -655,7 +637,7 @@ mod tests {
             rib: None,
         });
         let mut paths = layers(2);
-        let plan = assign(&cfg, &mut paths, &[0, 1], &[], false);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
         let ((x0, y0), (x1, y1)) = plan.tower.unwrap();
         assert!((x1 - x0 - 30.0).abs() < 1e-9 && y1 - y0 >= MIN_DEPTH);
         for lp in &paths {
