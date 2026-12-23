@@ -771,6 +771,7 @@ fn plan_object(
 fn carve(isl: &mut Island, zone: &Shapes) {
     for s in [
         &mut isl.sparse,
+        &mut isl.sparse_thick,
         &mut isl.solid,
         &mut isl.top,
         &mut isl.bottom,
@@ -799,6 +800,8 @@ fn clip(isl: &Island, zone: &Shapes, object: usize, region: u16) -> Island {
     Island {
         fill_area: cut(&isl.fill_area),
         sparse: cut(&isl.sparse),
+        sparse_thick: cut(&isl.sparse_thick),
+        sparse_depth: isl.sparse_depth,
         solid: cut(&isl.solid),
         top: cut(&isl.top),
         bottom: cut(&isl.bottom),

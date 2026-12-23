@@ -418,6 +418,7 @@ fn regions_bytes(regions: &[LayerRegions]) -> usize {
                 &i.overhang_anchor,
                 &i.solid,
                 &i.sparse,
+                &i.sparse_thick,
             ];
             size_of::<regions::Island>()
                 + i.walls.iter().map(shapes_bytes).sum::<usize>()
@@ -641,6 +642,7 @@ pub fn regions_cfg_hash(cfg: &Config) -> u64 {
     h.add_word(u64::from(cfg.extra_bridge.0) | u64::from(cfg.extra_bridge.1) << 1);
     h.add_word(u64::from(cfg.overhang_perimeters));
     h.add_word(u64::from(cfg.supportless));
+    hash_f64(&mut h, cfg.infill_combination.unwrap_or(0.0));
     hash_f64(&mut h, cfg.bridge_angle);
     hash_f64(&mut h, cfg.internal_bridge_angle);
     hash_f64(&mut h, cfg.solid_angle);

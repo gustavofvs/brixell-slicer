@@ -741,6 +741,9 @@ fn island_paths(
         .last()
         .and_then(|p| p.points.last().copied())
         .unwrap_or(seam_target);
+    // Width that carries the plastic of a thicker layer, for sparse lines
+    // printed for several layers at once.
+    let thick_width: std::cell::Cell<Option<f64>> = std::cell::Cell::new(None);
     // `join` < 0: join sparse lines along the outline with anchors.
     let mut fill = |shapes: &Shapes, role: Role, width: f64, src: Source, join: f64| {
         if shapes.is_empty() {
@@ -798,7 +801,7 @@ fn island_paths(
             pos = *points.last().expect("paths have points");
             out.push(Path {
                 role,
-                width,
+                width: thick_width.get().unwrap_or(width),
                 points,
                 overhang: 0,
                 widths: Vec::new(),
@@ -856,7 +859,15 @@ fn island_paths(
         let src = loops.unwrap_or(Source::Sets(&sets));
         fill(shapes, role, w.solid, src, sb * 1.9);
     }
-    if cfg.density > 0.0 && !island.sparse.is_empty() {
+    // Sparse infill, then the part printed for the layers below too
+    // (`infill_combination`): same lines, as much plastic as that depth.
+    for (area, depth) in [
+        (&island.sparse, 0.0),
+        (&island.sparse_thick, island.sparse_depth),
+    ] {
+        if cfg.density <= 0.0 || area.is_empty() {
+            continue;
+        }
         let ws = w.sparse;
         let angle = cfg.infill_angle;
         let s = Config::spacing(ws, h);
@@ -900,7 +911,7 @@ fn island_paths(
         let extra = s / 2.0
             + cfg.infill_overlap * (1.0 - si / w.inner)
             + (cfg.solid_overlap.min(si / 2.0) - cfg.infill_overlap.min(si / 2.0));
-        let sparse = geom::offset(&island.sparse, -to_units(extra));
+        let sparse = geom::offset(area, -to_units(extra));
         let src = match cfg.sparse_pattern {
             // Orca turns these 45° less than the straight patterns.
             Pattern::Gyroid => {
@@ -929,7 +940,9 @@ fn island_paths(
             )),
             _ => Source::Sets(&sets),
         };
+        thick_width.set((depth > h).then(|| Config::width_for(ws, depth, h)));
         fill(&sparse, Role::SparseInfill, ws, src, -1.0);
+        thick_width.set(None);
     }
     if !island.bridge.is_empty() {
         let s = Config::spacing(w.solid, h);

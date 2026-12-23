@@ -209,6 +209,18 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Ligue quando a peça tem partes salientes, pontes longas ou ângulos muito deitados.",
     effect: "Evita que a peça caia ou deforme; gasta material e precisa ser retirado depois.",
   },
+  infill_combination: {
+    label: "Juntar o preenchimento de várias camadas",
+    what: "Imprime o preenchimento de dentro só a cada poucas camadas, mais grosso, enquanto as paredes e as faces continuam em todas.",
+    when: "Ligue em camadas finas (0,12 mm ou menos) para ganhar tempo sem perder detalhe por fora.",
+    effect: "Fatias mais rápidas por dentro; o preenchimento fica um pouco menos firme.",
+  },
+  infill_combination_max_layer_height: {
+    label: "Altura máxima do preenchimento junto",
+    what: "Até que altura as camadas se juntam no preenchimento, em porcentagem do bico. 100% num bico de 0,4 mm junta até 0,4 mm.",
+    when: "Abaixe se o preenchimento sair falhado ou com pouco plástico.",
+    effect: "Mais alto: menos passadas e mais rápido. 0 usa o máximo que o bico aguenta.",
+  },
   brixell_supportless: {
     label: "Imprimir sem suporte",
     what: "Desliga os suportes e imprime cada parte solta como arcos que crescem a partir da peça, um encostado no outro, devagar e com a ventoinha no máximo.",

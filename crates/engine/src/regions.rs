@@ -46,6 +46,10 @@ pub struct Island {
     pub overhang_anchor: Shapes,
     pub solid: Shapes,
     pub sparse: Shapes,
+    /// Part of `sparse` printed for the layers below too
+    /// (`infill_combination`), `sparse_depth` mm thick in all.
+    pub sparse_thick: Shapes,
+    pub sparse_depth: f64,
     /// Settings it prints with (see `Path::region`).
     pub region: u16,
     /// Painted colour (slot from 0); `None` prints with the object's.
@@ -287,7 +291,58 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
     if cfg.extra_bridge != (false, false) {
         extra_bridges(cfg, slices, &mut regions);
     }
+    if let Some(max) = cfg.infill_combination {
+        combine_infill(layers, max, &mut regions);
+    }
     regions
+}
+
+/// Sparse infill every few layers (`infill_combination`): runs of layers no
+/// thicker than `max` together print the sparse area they all share once,
+/// on the top layer of the run, as thick as the whole run. Walls and skins
+/// keep every layer. Orca's idea: fewer, thicker infill lines are quicker.
+fn combine_infill(layers: &[Layer], max: f64, regions: &mut [LayerRegions]) {
+    let mut start = 0;
+    while start < regions.len() {
+        let mut end = start;
+        let mut depth = layers[start].height;
+        while end + 1 < regions.len() && depth + layers[end + 1].height <= max + 1e-9 {
+            end += 1;
+            depth += layers[end].height;
+        }
+        if end > start {
+            let mut shared: Shapes = regions[start]
+                .islands
+                .iter()
+                .flat_map(|i| i.sparse.clone())
+                .collect();
+            for r in &regions[start + 1..=end] {
+                if shared.is_empty() {
+                    break;
+                }
+                let all: Shapes = r.islands.iter().flat_map(|i| i.sparse.clone()).collect();
+                shared = geom::intersect(&shared, &all);
+            }
+            if !shared.is_empty() {
+                for r in &mut regions[start..end] {
+                    for island in &mut r.islands {
+                        if !island.sparse.is_empty() {
+                            island.sparse = geom::difference(&island.sparse, &shared);
+                        }
+                    }
+                }
+                for island in &mut regions[end].islands {
+                    let thick = geom::intersect(&island.sparse, &shared);
+                    if !thick.is_empty() {
+                        island.sparse = geom::difference(&island.sparse, &thick);
+                        island.sparse_thick = thick;
+                        island.sparse_depth = depth;
+                    }
+                }
+            }
+        }
+        start = end + 1;
+    }
 }
 
 /// Bridge skin that touches the layer below in one spot only cannot span:
@@ -572,6 +627,8 @@ pub fn translate_regions(
                     overhang_anchor: geom::translate_shapes(&isl.overhang_anchor, dx, dy),
                     solid: geom::translate_shapes(&isl.solid, dx, dy),
                     sparse: geom::translate_shapes(&isl.sparse, dx, dy),
+                    sparse_thick: geom::translate_shapes(&isl.sparse_thick, dx, dy),
+                    sparse_depth: isl.sparse_depth,
                     region: isl.region,
                     tool: isl.tool,
                     seam_enforce: shift_pts(&isl.seam_enforce),

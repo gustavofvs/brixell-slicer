@@ -160,6 +160,7 @@ fn every_value_on_screen_slices() {
                 ("single_loop_draft_shield", "1"),
                 ("hole_to_polyhole", "1"),
                 ("make_overhang_printable", "1"),
+                ("infill_combination", "1"),
             ],
             false,
         ),

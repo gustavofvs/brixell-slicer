@@ -131,6 +131,8 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "infill_direction",
           "infill_anchor",
           "infill_anchor_max",
+          "infill_combination",
+          "infill_combination_max_layer_height",
           "internal_solid_infill_pattern",
           "solid_infill_direction",
           "rotate_solid_infill_direction",

@@ -1822,6 +1822,49 @@ mod tests {
     }
 
     #[test]
+    fn combined_infill_prints_every_few_layers_with_more_plastic() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_part(
+            slab(100.0, 100.0, 0.0, 120.0, 120.0, 6.0),
+            dir.path(),
+            false,
+        );
+        j.process
+            .insert("enable_support".into(), Value::String("0".into()));
+        j.process
+            .insert("layer_height".into(), Value::String("0.1".into()));
+        let infill = |j: &SliceJob| {
+            let (text, _) = run(j);
+            let layers = text
+                .split(";LAYER_CHANGE")
+                .filter(|l| l.contains(";TYPE:Sparse infill"))
+                .count();
+            let e: f64 = text
+                .split(";TYPE:")
+                .filter(|b| b.starts_with("Sparse infill"))
+                .flat_map(|b| b.lines())
+                .filter_map(|l| {
+                    l.strip_prefix("G1 ")?
+                        .split_whitespace()
+                        .find_map(|w| w.strip_prefix('E')?.parse::<f64>().ok())
+                })
+                .filter(|e| *e > 0.0)
+                .sum();
+            (layers, e)
+        };
+        let (plain_layers, plain_e) = infill(&j);
+        j.process
+            .insert("infill_combination".into(), Value::String("1".into()));
+        let (layers, e) = infill(&j);
+        assert!(
+            layers * 3 < plain_layers,
+            "{layers} of {plain_layers} layers"
+        );
+        // About the same plastic, in fewer passes.
+        assert!((e / plain_e - 1.0).abs() < 0.25, "{e} vs {plain_e}");
+    }
+
+    #[test]
     fn travels_go_around_the_notch_of_a_u() {
         let dir = tempfile::tempdir().unwrap();
         let mut mesh = cube(100.0, 100.0, 5.0, 2.0);

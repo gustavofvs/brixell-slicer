@@ -645,6 +645,9 @@ pub struct Config {
     /// and skin over air is printed as arcs grown from what holds it (see
     /// `supportless.rs`).
     pub supportless: bool,
+    /// `infill_combination`: sparse infill is printed once every few layers,
+    /// as thick as those layers together, up to this height (mm).
+    pub infill_combination: Option<f64>,
     /// `reduce_crossing_wall`: travels go around outer walls.
     pub avoid_walls: bool,
     /// `max_travel_detour_distance`: how much longer such a travel may be,
@@ -1034,7 +1037,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("timelapse_type", "0"),
     ("slowdown_for_curled_perimeters", "0"),
     ("max_volumetric_extrusion_rate_slope", "0"),
-    ("infill_combination", "0"),
 ];
 
 /// The first setting of `job` the engine cannot follow yet, if any.
@@ -1343,6 +1345,18 @@ impl Config {
             thick_internal_bridges: l.flag("thick_internal_bridges", false),
             overhang_perimeters: l.flag("extra_perimeters_on_overhangs", false),
             supportless: l.flag("brixell_supportless", false),
+            infill_combination: l.flag("infill_combination", false).then(|| {
+                let key = "infill_combination_max_layer_height";
+                // Older profiles lack it: Orca reads that as 100% of the nozzle.
+                let v = l.num(key, 100.0);
+                let max = if l.is_percent(key) || l.str(key).is_none() {
+                    nozzle * v / 100.0
+                } else {
+                    v
+                };
+                // 0: as thick as the nozzle allows.
+                if max <= 0.0 { nozzle * 0.75 } else { max }
+            }),
             avoid_walls: l.flag("reduce_crossing_wall", false),
             max_detour: {
                 let text = l.str("max_travel_detour_distance").unwrap_or("0");
@@ -1824,6 +1838,14 @@ impl Config {
     pub fn line_area(width: f64, height: f64) -> f64 {
         let h = height.min(width);
         (width - h) * h + std::f64::consts::PI * (h / 2.0).powi(2)
+    }
+
+    /// The width of a line `height` thick that holds as much plastic as
+    /// lines `width` wide on every layer of `depth`: the infill keeps its
+    /// weight when several layers print at once.
+    pub fn width_for(width: f64, depth: f64, height: f64) -> f64 {
+        let area = Self::line_area(width, height) * depth / height;
+        (area - std::f64::consts::PI * (height / 2.0).powi(2)) / height + height
     }
 
     /// Filament (mm) to push per mm of line.
