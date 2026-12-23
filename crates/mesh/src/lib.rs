@@ -96,29 +96,42 @@ pub fn load(path: &Path) -> Result<Vec<LoadedObject>, LoadError> {
         .unwrap_or("model")
         .to_owned();
 
-    let objects = match ext.as_str() {
-        "stl" => {
-            let bytes = std::fs::read(path)?;
-            vec![LoadedObject {
-                name: fallback_name,
-                mesh: stl::parse(&bytes)?,
-            }]
+    // A project can hold far more than its models, so it is read in place.
+    let objects = if ext == "3mf" {
+        threemf::parse(std::fs::File::open(path)?, &fallback_name)?
+    } else {
+        // Before reading: the file may be huge and not a model at all.
+        if !SUPPORTED_EXTENSIONS.contains(&ext.as_str()) {
+            return Err(LoadError::UnsupportedFormat(ext));
         }
-        "3mf" => {
-            let file = std::fs::File::open(path)?;
-            threemf::parse(file, &fallback_name)?
-        }
-        "obj" => {
-            let bytes = std::fs::read(path)?;
-            // Some exporters write Latin-1 names; the numbers are ASCII either way.
-            obj::parse(&String::from_utf8_lossy(&bytes), &fallback_name)?
-        }
-        "amf" => amf::parse(&std::fs::read(path)?, &fallback_name)?,
-        "svg" => svg::parse(&std::fs::read(path)?, &fallback_name)?,
-        "step" | "stp" => step::parse(&std::fs::read(path)?, &fallback_name)?,
-        other => return Err(LoadError::UnsupportedFormat(other.to_owned())),
+        read(&ext, &std::fs::read(path)?, &fallback_name)?
     };
+    not_empty(objects)
+}
 
+/// Reads a model already in memory. `ext` is the file's extension in lower
+/// case; `name` is for formats that do not name their objects.
+pub fn load_bytes(ext: &str, bytes: &[u8], name: &str) -> Result<Vec<LoadedObject>, LoadError> {
+    not_empty(read(ext, bytes, name)?)
+}
+
+fn read(ext: &str, bytes: &[u8], name: &str) -> Result<Vec<LoadedObject>, LoadError> {
+    Ok(match ext {
+        "stl" => vec![LoadedObject {
+            name: name.to_owned(),
+            mesh: stl::parse(bytes)?,
+        }],
+        "3mf" => threemf::parse(std::io::Cursor::new(bytes), name)?,
+        // Some exporters write Latin-1 names; the numbers are ASCII either way.
+        "obj" => obj::parse(&String::from_utf8_lossy(bytes), name)?,
+        "amf" => amf::parse(bytes, name)?,
+        "svg" => svg::parse(bytes, name)?,
+        "step" | "stp" => step::parse(bytes, name)?,
+        other => return Err(LoadError::UnsupportedFormat(other.to_owned())),
+    })
+}
+
+fn not_empty(objects: Vec<LoadedObject>) -> Result<Vec<LoadedObject>, LoadError> {
     if objects.iter().all(|o| o.mesh.triangle_count() == 0) {
         return Err(LoadError::Empty);
     }
