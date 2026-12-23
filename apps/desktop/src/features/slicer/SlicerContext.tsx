@@ -11,6 +11,7 @@ import { api, asAppError } from "./api";
 import {
   arrangeAcrossPlates,
   arrangeSmart,
+  bestTurns,
   bestBaseNormal,
   findFreeSpot,
   fitScale,
@@ -27,7 +28,7 @@ import {
 } from "./geometry";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
-import { finePieces, isEmptyPaint, type ObjectPaint } from "./paint";
+import { finePieces, isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
 import { flushRequest } from "./flush";
 import {
   activeTabModelIds,
@@ -270,6 +271,12 @@ function hasExtras(o: PlateObject): boolean {
     (o.layerHeights?.length ?? 0) > 0 ||
     !isEmptyPaint(o.paint)
   );
+}
+
+/** Turns about Z that pack a part tighter, when its mesh is at hand (none for parts kept upright). */
+function turnsOf(o: PlateObject) {
+  const mesh = meshCache.getAny(o.id);
+  return mesh && !keepsUpright(o) ? bestTurns(mesh.positions, o.report, o.placement) : [];
 }
 
 /** A part's own settings, height ranges and volumes as the slicer takes them. */
@@ -1079,7 +1086,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         const object = stateRef.current.objects.find((o) => o.id === id);
         const mesh = meshCache.getAny(id);
         if (!object || !mesh || keepsUpright(object)) continue;
-        const normal = bestBaseNormal(mesh.positions, mesh.indices);
+        // The process's own overhang angle, the part's scale and its paint weigh in.
+        const angle = Number(effectiveValues(s).support_threshold_angle ?? 45);
+        const sc = object.placement.scale;
+        const ax = object.placement.axes ?? [1, 1, 1];
+        const normal = bestBaseNormal(mesh.positions, mesh.indices, Number.isFinite(angle) && angle >= 15 && angle <= 75 ? angle : 45, {
+          scale: [sc * ax[0], sc * ax[1], sc * ax[2]],
+          paintedColors: paintedColors(object.paint),
+          baseFilament: object.filament,
+        });
         if (!normal) continue;
         const nextRot = layOnFace([0, 0, 0], normal);
         const sameRot = nextRot.every((deg, idx) => Math.abs(deg - object.placement.rotation[idx]!) < 0.5);
@@ -1110,7 +1125,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!s.setup) return;
     const withAlt = s.objects.map((o) => {
       const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
-      return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
+      return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
     });
     const packed = arrangeSmart(withAlt, s.setup.machine.bedSize, 5);
     const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
@@ -1773,7 +1788,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             const combined = [...stateRef.current.objects, ...prepared];
             const withAlt = combined.map((o) => {
               const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
-              return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
+              return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
             });
             const arranged = arrangeSmart(withAlt, setup.machine.bedSize, 5);
             const byId = new Map(arranged.map((a) => [a.id, a]));

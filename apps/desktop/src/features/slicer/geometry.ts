@@ -863,6 +863,26 @@ export function bestBaseNormal(
     new Vec3(0, -1, 0),
   ];
 
+  // The twelve 45° edge directions: wedges and brackets often print best on an edge.
+  if (triCount <= 300_000) {
+    const r = Math.SQRT1_2;
+    const edges: [number, number, number][] = [
+      [r, r, 0],
+      [r, -r, 0],
+      [-r, r, 0],
+      [-r, -r, 0],
+      [r, 0, r],
+      [r, 0, -r],
+      [-r, 0, r],
+      [-r, 0, -r],
+      [0, r, r],
+      [0, r, -r],
+      [0, -r, r],
+      [0, -r, -r],
+    ];
+    for (const [x, y, z] of edges) candidates.push(new Vec3(x, y, z));
+  }
+
   const topClusters = [...groups.values()].sort((x, y) => y.area - x.area).slice(0, 6);
   for (const g of topClusters) {
     const dir = new Vec3(g.nx, g.ny, g.nz).normalize();
@@ -917,13 +937,96 @@ export function arrange<T extends { id: number; placement: Placement; footprint:
     });
 }
 
+/** A part turned on the bed: its footprint and how far it turned (degrees about Z). */
+export interface Turn {
+  fp: Footprint;
+  deltaRz: number;
+}
+
+/**
+ * The turn about Z that gives a part lying flat its smallest box on the bed, and the same plus 90°:
+ * a long part lying across the bed packs far tighter along an edge. Found from the outline of the
+ * part seen from above (convex hull), one candidate per hull edge. None when the part already sits square.
+ */
+export function bestTurns(positions: Float32Array, report: MeshReport, placement: Placement): Turn[] {
+  const [rx, ry] = placement.rotation;
+  if (Math.abs(rx) > 0.01 || Math.abs(ry) > 0.01) return [];
+  const e = orientMatrix(report, placement).elements;
+  const count = positions.length / 3;
+  const step = Math.max(1, Math.floor(count / 20000));
+  const pts: [number, number][] = [];
+  for (let i = 0; i < count; i += step) {
+    const x = positions[i * 3]!;
+    const y = positions[i * 3 + 1]!;
+    const z = positions[i * 3 + 2]!;
+    pts.push([e[0]! * x + e[4]! * y + e[8]! * z, e[1]! * x + e[5]! * y + e[9]! * z]);
+  }
+  const hull = convexHull2d(pts);
+  if (hull.length < 3) return [];
+  const boxArea = (a: number) => {
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [x, y] of hull) {
+      const u = x * c - y * s;
+      const v = x * s + y * c;
+      x0 = Math.min(x0, u);
+      x1 = Math.max(x1, u);
+      y0 = Math.min(y0, v);
+      y1 = Math.max(y1, v);
+    }
+    return (x1 - x0) * (y1 - y0);
+  };
+  let best = 0;
+  let bestArea = boxArea(0);
+  for (let i = 0; i < hull.length; i++) {
+    const [ax, ay] = hull[i]!;
+    const [bx, by] = hull[(i + 1) % hull.length]!;
+    // Turning by minus the edge's angle lays that edge along X.
+    const a = -Math.atan2(by - ay, bx - ax);
+    const area = boxArea(a);
+    if (area < bestArea * 0.995) {
+      bestArea = area;
+      best = a;
+    }
+  }
+  let deg = (best / DEG) % 90;
+  if (deg > 45) deg -= 90;
+  if (deg < -45) deg += 90;
+  if (Math.abs(deg) < 1) return [];
+  deg = Math.round(deg * 10) / 10;
+  const turned = (d: number): Turn => {
+    const rotation: [number, number, number] = [placement.rotation[0], placement.rotation[1], placement.rotation[2] + d];
+    return { fp: footprint(positions, orientMatrix(report, { ...placement, rotation })), deltaRz: d };
+  };
+  return [turned(deg), turned(deg + 90)];
+}
+
+/** Convex hull of points on the plane, counter-clockwise (monotone chain). */
+function convexHull2d(points: [number, number][]): [number, number][] {
+  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  const upper: [number, number][] = [];
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i]!;
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
 /**
  * Smart arrange using corner-first bottom-left edge-candidate packing with
- * optional 0°/90° Z-rotation per part (keeping print orientation and supports
+ * optional 0°/90° Z-rotation per part, plus the turn with the smallest box (`turns`) (keeping print orientation and supports
  * untouched). Centers the packed in-bed group cleanly, and stages any parts
  * that cannot fit cleanly outside the right edge of the bed with zero overlap.
  */
-export function arrangeSmart<T extends { id: number; placement: Placement; footprint: Footprint; footprint90?: Footprint }>(
+export function arrangeSmart<T extends { id: number; placement: Placement; footprint: Footprint; footprint90?: Footprint; turns?: Turn[] }>(
   objects: T[],
   bed: [number, number],
   gap = 5,
@@ -952,16 +1055,11 @@ export function arrangeSmart<T extends { id: number; placement: Placement; footp
     fp0: Footprint,
     fp90: Footprint,
     margin: number,
-  ): { x: number; y: number; fp: Footprint; deltaRz: 0 | 90 } | null => {
-    const variants: { fp: Footprint; deltaRz: 0 | 90 }[] =
-      fp90 !== fp0
-        ? [
-            { fp: fp0, deltaRz: 0 },
-            { fp: fp90, deltaRz: 90 },
-          ]
-        : [{ fp: fp0, deltaRz: 0 }];
+    turns: Turn[] = [],
+  ): { x: number; y: number; fp: Footprint; deltaRz: number } | null => {
+    const variants: Turn[] = [{ fp: fp0, deltaRz: 0 }, ...(fp90 !== fp0 ? [{ fp: fp90, deltaRz: 90 }] : []), ...turns];
 
-    let best: { x: number; y: number; fp: Footprint; deltaRz: 0 | 90; score: number } | null = null;
+    let best: { x: number; y: number; fp: Footprint; deltaRz: number; score: number } | null = null;
     for (const v of variants) {
       const fp = v.fp;
       const xs = new Set<number>([margin - fp.minX]);
@@ -992,7 +1090,7 @@ export function arrangeSmart<T extends { id: number; placement: Placement; footp
   for (const o of sorted) {
     const fp0 = o.footprint;
     const fp90 = o.footprint90 ?? fp0;
-    const chosen = findBestCorner(fp0, fp90, defaultMargin) ?? findBestCorner(fp0, fp90, 0);
+    const chosen = findBestCorner(fp0, fp90, defaultMargin, o.turns) ?? findBestCorner(fp0, fp90, 0, o.turns);
     const [rx, ry, rz] = o.placement.rotation;
 
     if (chosen) {
