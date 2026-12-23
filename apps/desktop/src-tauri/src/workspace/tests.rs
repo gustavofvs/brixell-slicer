@@ -776,12 +776,11 @@ fn every_printer_opens_with_presets_of_its_own() {
         assert!(!setup.default_process.is_empty(), "{}", p.name);
         assert!(!setup.default_filament.is_empty(), "{}", p.name);
         for process in &setup.processes {
-            assert_eq!(
-                process.values.len(),
-                setup.settings.len(),
-                "{} lacks a setting",
-                process.name
-            );
+            let lacks = setup
+                .settings
+                .iter()
+                .find(|d| !process.values.contains_key(d.id));
+            assert!(lacks.is_none(), "{} lacks {lacks:?}", process.name);
         }
     }
 }

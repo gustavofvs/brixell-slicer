@@ -404,8 +404,7 @@ impl ProfileLibrary {
         let mut lib = Self::default();
         lib.load_into(dir)?;
         lib.profiles.sort_by(|a, b| a.name.cmp(&b.name));
-        lib.vendors
-            .sort_by(|a, b| a.name().to_lowercase().cmp(&b.name().to_lowercase()));
+        lib.vendors.sort_by_key(|a| a.name().to_lowercase());
         Ok(lib)
     }
 

@@ -136,6 +136,17 @@ fn complete_bambu_machine(values: &mut Map<String, Value>) {
     values.insert("emit_machine_limits_to_gcode".to_owned(), "1".into());
 }
 
+/// The app has one bed temperature, `hot_plate_temp`. Bambu Lab's printers and
+/// some of Anycubic's come with a textured plate, which has its own; on the
+/// other Anycubic ones that value is only a leftover from the common profile.
+fn use_textured_plate(values: &mut Map<String, Value>) {
+    for end in ["", "_initial_layer"] {
+        if let Some(t) = values.get(&format!("textured_plate_temp{end}")).cloned() {
+            values.insert(format!("hot_plate_temp{end}"), t);
+        }
+    }
+}
+
 /// Fills in what a process leaves out and writes each value the way the app's
 /// settings and the engine read it.
 fn complete_process(values: &mut Map<String, Value>, bambu: bool) {
@@ -153,6 +164,11 @@ fn complete_process(values: &mut Map<String, Value>, bambu: bool) {
             values.insert((*key).to_owned(), (*value).into());
         }
     }
+
+    // Three Anycubic processes ask for it, from an old OrcaSlicer preset. The
+    // engine does not slow down for curled edges yet, and the app has no
+    // switch for it that the user could be told about.
+    values.insert("slowdown_for_curled_perimeters".to_owned(), "0".into());
 
     // Percentages of another setting, for the ones the app shows as a plain
     // number. The first layer's speeds are plain numbers written with a "%".
@@ -404,7 +420,11 @@ impl Vendor {
                     }
                 }
                 ProfileKind::Process => complete_process(&mut values, self.is_bambu()),
-                ProfileKind::Filament => {}
+                ProfileKind::Filament => {
+                    if self.is_bambu() || self.prints_on_textured(entry) {
+                        use_textured_plate(&mut values);
+                    }
+                }
             }
             Some(Profile {
                 name: entry.header.name.clone(),
@@ -415,6 +435,16 @@ impl Vendor {
             })
         };
         entry.full.get_or_init(build).as_ref()
+    }
+
+    /// Whether the printers of a filament come with a textured plate, by
+    /// their own profile.
+    fn prints_on_textured(&self, filament: &Entry) -> bool {
+        self.list(ProfileKind::Filament)
+            .printers_of(filament)
+            .iter()
+            .find_map(|p| self.get(ProfileKind::Machine, p))
+            .is_some_and(|m| texts(&m.values, "default_bed_type") == ["Textured PEI Plate"])
     }
 
     /// Written for Bambu Studio, whose settings differ here and there.

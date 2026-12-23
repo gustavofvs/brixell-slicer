@@ -22,6 +22,7 @@ pub const ORCA: &[(&str, &str)] = &[
     ("enforce_support_layers", "0"),
     ("ensure_vertical_shell_thickness", "ensure_all"),
     ("exclude_object", "0"),
+    ("extra_perimeters_on_overhangs", "0"),
     ("filter_out_gap_fill", "0"),
     ("flush_into_infill", "0"),
     ("fuzzy_skin", "none"),
