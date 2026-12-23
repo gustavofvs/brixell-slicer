@@ -1,0 +1,126 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { t } from "@/i18n/pt-BR";
+import { setHelp } from "@/lib/helpPrefs";
+import { askAboutNewParts, closeGuide, openGuide } from "../../guide/ask";
+import type { GuidePlan } from "../../guide/plan";
+import type { Answers, Recipe, Taste } from "../../guide/recipe";
+import { initialState, type PlateObject, type SlicerState } from "../../state";
+import type { SliceResult } from "../../types";
+
+const slicePictures = vi.fn(async () => ({ whole: null, closeup: null }));
+const cancelSlice = vi.fn(async () => undefined);
+vi.mock("../../api", async (original) => ({ ...(await original<typeof import("../../api")>()), api: { slicePictures, cancelSlice } }));
+const success = vi.fn();
+vi.mock("sonner", () => ({ toast: { success, warning: vi.fn(), dismiss: vi.fn() } }));
+
+const recipe = (taste: Taste): Recipe => ({ taste, process: taste, values: {}, reasons: [{ id: "supports", on: false }] });
+const planFor = (answers: Answers): GuidePlan =>
+  ({ answers, recipes: (["balanced", "beautiful", "extreme"] as const).map(recipe), places: [], cautions: [], misfits: [], repaired: 0 }) as unknown as GuidePlan;
+const resultOf = (r: Recipe) =>
+  ({ gcodePath: `/${r.taste}.gcode`, summary: { printSeconds: 3600, gramsPerFilament: [12] }, cost: { total: 3 } }) as unknown as SliceResult;
+
+const actions = {
+  guidePlan: vi.fn(async (a: Answers): Promise<GuidePlan | null> => planFor(a)),
+  guideSlice: vi.fn(async (_: GuidePlan, r: Recipe) => resultOf(r)),
+  guideChoose: vi.fn(),
+  scaleObjectToFit: vi.fn(),
+};
+const setPrinting = vi.fn();
+const part = { id: 1, name: "vaso", filament: 1 } as PlateObject;
+const shared: { state: SlicerState; activeProjectTabId: string } = { state: initialState(), activeProjectTabId: "a" };
+vi.mock("../../SlicerContext", () => ({ useSlicer: () => ({ ...shared, actions }) }));
+vi.mock("../ShellContext", () => ({ useShell: () => ({ setPrinting }) }));
+
+const { BrixGuide } = await import("./BrixGuide");
+
+const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+const answerAll = async () => {
+  act(openGuide);
+  await click(new RegExp(t.guide.purposes.display.label));
+  await click(new RegExp(t.guide.tastes.extreme.label));
+};
+
+describe("Brix's questions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    act(closeGuide);
+    shared.activeProjectTabId = "a";
+    shared.state = { ...initialState(), view: "prepare", objects: [part] };
+  });
+
+  it("asks when a part arrives, without taking the keyboard", () => {
+    render(<BrixGuide />);
+    act(askAboutNewParts);
+    expect(screen.getByRole("heading", { name: t.guide.purposeQuestion })).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("stays quiet when told to, and still answers when called", () => {
+    setHelp("ask", false);
+    render(<BrixGuide />);
+    act(askAboutNewParts);
+    expect(screen.queryByRole("region")).toBeNull();
+    act(openGuide);
+    expect(screen.getByRole("region", { name: t.guide.region })).toBeTruthy();
+  });
+
+  it("slices what was asked for first, then its neighbours, and prints the one chosen", async () => {
+    render(<BrixGuide />);
+    await answerAll();
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(actions.guideSlice).toHaveBeenCalledTimes(3));
+    expect(actions.guideSlice.mock.calls.map(([, r]) => r.taste)).toEqual(["extreme", "balanced", "beautiful"]);
+    expect(screen.getByRole("radio", { name: new RegExp(t.guide.tastes.extreme.label) })).toBeChecked();
+    expect(dialog.textContent).toContain(t.guide.reasons.supportsOff);
+
+    await userEvent.click(screen.getByRole("radio", { name: new RegExp(t.guide.tastes.balanced.label) }));
+    await waitFor(() => expect(screen.getByRole("button", { name: t.guide.print })).toBeEnabled());
+    await click(t.guide.print);
+    expect(actions.guideChoose).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ taste: "balanced" }), resultOf(recipe("balanced")));
+    expect(setPrinting).toHaveBeenCalledWith("guided");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("stops the slice under way when closed", async () => {
+    actions.guideSlice.mockImplementationOnce(() => new Promise(() => undefined));
+    render(<BrixGuide />);
+    await answerAll();
+    await waitFor(() => expect(actions.guideSlice).toHaveBeenCalled());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(cancelSlice).toHaveBeenCalled());
+    expect(actions.guideChoose).not.toHaveBeenCalled();
+  });
+
+  it("goes straight to what was asked for without the comparison", async () => {
+    setHelp("compare", false);
+    render(<BrixGuide />);
+    await answerAll();
+    await waitFor(() => expect(actions.guideChoose).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ taste: "extreme" }), expect.anything()));
+    expect(actions.guideSlice).toHaveBeenCalledTimes(1);
+    expect(success).toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("offers to shrink a part that does not fit", async () => {
+    actions.guidePlan.mockImplementation(async (a) => ({ ...planFor(a), recipes: [], misfits: [1] }));
+    render(<BrixGuide />);
+    await answerAll();
+    await userEvent.click(await screen.findByRole("button", { name: t.guide.shrink }));
+    expect(actions.scaleObjectToFit).toHaveBeenCalledWith(1);
+    await waitFor(() => expect(actions.guidePlan).toHaveBeenCalledTimes(2));
+    actions.guidePlan.mockImplementation(async (a) => planFor(a));
+  });
+
+  it("remembers the last answers and leaves when the plate changes", async () => {
+    const { rerender } = render(<BrixGuide />);
+    await answerAll();
+    act(openGuide);
+    expect(screen.getByRole("button", { name: t.guide.again(t.guide.purposes.display.label, t.guide.tastes.extreme.label) })).toBeTruthy();
+    shared.state = { ...shared.state, plate: 1 };
+    rerender(<BrixGuide />);
+    await waitFor(() => expect(screen.queryByRole("region")).toBeNull());
+  });
+});

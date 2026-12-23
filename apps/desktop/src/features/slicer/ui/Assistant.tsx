@@ -20,10 +20,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { t } from "@/i18n/pt-BR";
 import { BRIXELL_EASE, panelUnveil } from "@/lib/motion";
+import { useHelp } from "@/lib/helpPrefs";
 import { cn } from "@/lib/utils";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
 import type { BrixMood } from "../brixMotion";
 import { signalBrix } from "../brixSignals";
+import { useGuideRequest } from "../guide/ask";
 import { meshCache } from "../meshCache";
 import { formatPreparePerfectSummary } from "../preparePerfect";
 import { answerSlicerQuestion, diagnosePlate, type SlicerBrixActionId, type SlicerBrixReply } from "../slicerBrixAdvisor";
@@ -76,7 +78,10 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
     else if (state.objects.length > before.parts) signalBrix("hop");
   }, [place, state.slice.status, state.objects.length]);
   const onPlate = state.slice.status === "slicing" && state.objects.length > 0 && !reduced;
-  const showWhisper = !open && dismissedTip !== diagnosis.headline;
+  const mascot = useHelp("mascot");
+  const tips = useHelp("tips");
+  const asking = useGuideRequest() !== null;
+  const showWhisper = tips && !asking && !open && dismissedTip !== diagnosis.headline;
   const hasParts = state.objects.length > 0;
   const hasIssues =
     diagnosis.outOfBoundsIds.length > 0 ||
@@ -204,6 +209,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
               ? { id: "orient", label: t.assistant.actions.optimizeOrient }
               : null;
 
+  if (!mascot) return null;
   return (
     <div className={cn("pointer-events-none absolute z-20 flex flex-col items-start gap-2.5", className)}>
       <AnimatePresence>

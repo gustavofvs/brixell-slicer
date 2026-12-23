@@ -28,7 +28,9 @@ import { FilamentSection } from "./sidebar/FilamentSection";
 import { ObjectsSection } from "./sidebar/ObjectsSection";
 import { PrinterSection } from "./sidebar/PrinterSection";
 import { ProcessSection } from "./sidebar/ProcessSection";
+import { useGuideRequest } from "../guide/ask";
 import { addPoint, type MeasurePoint } from "../measure";
+import { BrixGuide } from "./guide/BrixGuide";
 import { CutPanel } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
 import { PaintPanel } from "./PaintPanel";
@@ -89,6 +91,8 @@ export function Workspace() {
     }),
     [paintRadius, paintMode, dispatch],
   );
+  // One thing at a time: the numbers of the part wait for the answer.
+  const asking = useGuideRequest() !== null;
   const previewing = state.view === "preview";
   const has = state.objects.length > 0;
   const slotColors = useMemo(() => state.slots.map((s) => s.color), [state.slots]);
@@ -248,7 +252,7 @@ export function Workspace() {
                   onPlane={(h, tilt) => setCutPlane({ id: cutting.id, h, tilt })}
                 />
               ) : (
-                selected && slicingSince === null && <TransformPanel key={selected.id} object={selected} />
+                selected && !asking && slicingSince === null && <TransformPanel key={selected.id} object={selected} />
               )}
             </AnimatePresence>
 
@@ -280,6 +284,7 @@ export function Workspace() {
 
             <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
 
+            {setup && <BrixGuide />}
             <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />
           </div>
         </main>

@@ -58,6 +58,7 @@ import type { CatalogSummary } from "../../hub/types";
 import { toast } from "sonner";
 import { allSlices } from "../state";
 import { formatPreparePerfectSummary } from "../preparePerfect";
+import { openGuide } from "../guide/ask";
 import { useSlicer } from "../SlicerContext";
 import { splitWithToast } from "./splitWithToast";
 import { saveWithToast } from "./saveWithToast";
@@ -225,6 +226,18 @@ function useActions(): LauncherAction[] {
         keywords: ["organizar", "auto"],
         disabled: !has,
         run: actions.arrangeAll,
+      },
+      {
+        id: "guide",
+        group: "plate",
+        label: t.guide.open,
+        icon: Wand2,
+        keywords: ["brix", "perguntas", "qualidade", "rápido", "bonito", "configurar", "automático", "imprimir"],
+        disabled: !has || state.slice.status === "slicing",
+        run: () => {
+          dispatch({ type: "setView", view: "prepare" });
+          openGuide();
+        },
       },
       {
         id: "preparePerfect",

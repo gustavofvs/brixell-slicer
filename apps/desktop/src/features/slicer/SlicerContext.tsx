@@ -38,6 +38,9 @@ import {
   type ProjectTabRecord,
   type ProjectTabSummary,
 } from "./projectTabs";
+import { askAboutNewParts } from "./guide/ask";
+import { planGuide, type GuidePlan } from "./guide/plan";
+import type { Answers, Recipe } from "./guide/recipe";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
 import {
   allPlates,
@@ -52,6 +55,7 @@ import {
   keepsUpright,
   reducer,
   usedSlotCount,
+  withRecipe,
   VOLUME_KINDS,
   type Action,
   type ObjectVolume,
@@ -73,6 +77,7 @@ import type {
   ProjectFile,
   RepairReport,
   SettingValue,
+  SliceResult,
 } from "./types";
 import { Mat4, type Vec3Like } from "./math3d";
 
@@ -209,6 +214,12 @@ export interface Actions {
   applySuggestedProfile: (values: Record<string, SettingValue>, label?: string) => void;
   /** Repairs broken meshes, orients all parts, packs them smartly, and auto-tunes supports & brim. */
   preparePerfect: () => Promise<PreparePerfectReport | null>;
+  /** Looks at the parts on the plate and works out up to three ways to print them. */
+  guidePlan: (answers: Answers) => Promise<GuidePlan | null>;
+  /** Slices the plate as one of those ways would leave it, without touching the plate. */
+  guideSlice: (plan: GuidePlan, recipe: Recipe) => Promise<SliceResult>;
+  /** Puts one of them on the plate (one undo step) and shows its layers. */
+  guideChoose: (plan: GuidePlan, recipe: Recipe, result: SliceResult) => void;
   /** Opens a new independent Fusion-style project tab. */
   newProjectTab: () => void;
   /** Switches immediately to another open project tab. */
@@ -986,6 +997,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             const opened = files.filter((f) => !failed.has(f));
             if (opened.length > 0) setRecent(rememberFiles(opened));
             await addModels(result.models);
+            if (result.models.length > 0) askAboutNewParts();
           },
         );
       } catch (err) {
@@ -1409,6 +1421,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     newProjectTab();
   }, [dispatch, newProjectTab]);
 
+  /** The files of the plate show the time and weight of their last slice on the home screen. */
+  const noteRecentSlice = useCallback((s: SlicerState, result: SliceResult) => {
+    const paths = [...new Set([...s.objects.map((o) => o.source), ...(projectPathRef.current ? [projectPathRef.current] : [])].filter(Boolean))];
+    const totalGrams = result.summary.gramsPerFilament.reduce((sum, g) => sum + g, 0);
+    if (paths.length > 0) setRecent(recordRecentSlice(paths, result.summary.printSeconds, totalGrams));
+  }, []);
+
   const slice = useCallback(async () => {
     const s = stateRef.current;
     if (!s.setup || s.objects.length === 0 || allSlices(s).some((sl) => sl.status === "slicing")) return;
@@ -1419,15 +1438,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     try {
       const result = await sliceObjects(s, s.objects, colorsOf(s.slice));
       dispatch({ type: "sliceDone", result, at });
-      const paths = [...new Set([...s.objects.map((o) => o.source), ...(projectPathRef.current ? [projectPathRef.current] : [])].filter(Boolean))];
-      const totalGrams = result.summary.gramsPerFilament.reduce((sum, g) => sum + g, 0);
-      if (paths.length > 0) setRecent(recordRecentSlice(paths, result.summary.printSeconds, totalGrams));
+      noteRecentSlice(s, result);
     } catch (err) {
       const error = asAppError(err);
       if (error.code === "cancelled") dispatch({ type: "sliceCancelled", at });
       else dispatch({ type: "sliceFailed", error, at });
     }
-  }, [dispatch]);
+  }, [dispatch, noteRecentSlice]);
 
   const saveAllGcode = useCallback(async () => {
     const s = stateRef.current;
@@ -1543,15 +1560,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     return report;
   }, [dispatch]);
 
-  const preparePerfect = useCallback(async (): Promise<PreparePerfectReport | null> => {
-    const initial = stateRef.current;
-    if (!initial.setup || initial.objects.length === 0) return null;
-    const t0 = performance.now();
-    // Yield one frame so the button spinner paints immediately before mesh analysis.
-    await new Promise<void>((r) => window.setTimeout(r, 0));
-
+  /** Closes the holes of every open mesh on the plate. Returns how many changed. */
+  const repairOpenMeshes = useCallback(async () => {
     let repaired = 0;
-    const brokenIds = initial.objects
+    const brokenIds = stateRef.current.objects
       // A repaired mesh has other triangles, so painting would be lost: painted parts stay as they are.
       .filter((o) => !o.report.isWatertight && isEmptyPaint(o.paint))
       .map((o) => o.id);
@@ -1563,7 +1575,47 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         // Non-blocking: continue optimizing remaining parts even if one mesh fails repair.
       }
     }
+    return repaired;
+  }, [repairModel]);
 
+  const guidePlan = useCallback(async (answers: Answers): Promise<GuidePlan | null> => {
+    const repaired = await repairOpenMeshes();
+    const s = stateRef.current;
+    if (!s.setup || s.objects.length === 0) return null;
+    // Two line widths: thinner walls need lines that change width.
+    const limit = (s.setup.machine.nozzleDiameter || 0.4) * 2.1;
+    const walls = await Promise.all(s.objects.map((o) => api.thinnestWall(o.id, limit).catch(() => null)));
+    const latest = stateRef.current;
+    if (!latest.setup) return null;
+    const material = (slot: number) => latest.setup!.filaments.find((f) => f.name === latest.slots[slot - 1]?.filament)?.material;
+    return planGuide(answers, latest.objects, meshCache.getLight, latest.setup, effectiveValues(latest), {
+      slotColors: latest.slots.map((x) => x.color),
+      flush: latest.flush,
+      colorChanges: colorsOf(latest.slice),
+      thinWalls: new Map(s.objects.flatMap((o, i) => (typeof walls[i] === "number" ? [[o.id, walls[i]] as [number, number]] : []))),
+      materials: [...new Set(latest.objects.flatMap((o) => material(o.filament) ?? []))],
+      repaired,
+    });
+  }, [repairOpenMeshes]);
+
+  const guideSlice = useCallback((plan: GuidePlan, recipe: Recipe) => {
+    const s = withRecipe(stateRef.current, { ...recipe, places: plan.places });
+    return sliceObjects(s, s.objects, colorsOf(s.slice));
+  }, []);
+
+  const guideChoose = useCallback((plan: GuidePlan, recipe: Recipe, result: SliceResult) => {
+    dispatch({ type: "useRecipe", process: recipe.process, values: recipe.values, places: plan.places, result });
+    noteRecentSlice(stateRef.current, result);
+  }, [dispatch, noteRecentSlice]);
+
+  const preparePerfect = useCallback(async (): Promise<PreparePerfectReport | null> => {
+    const initial = stateRef.current;
+    if (!initial.setup || initial.objects.length === 0) return null;
+    const t0 = performance.now();
+    // Yield one frame so the button spinner paints immediately before mesh analysis.
+    await new Promise<void>((r) => window.setTimeout(r, 0));
+
+    const repaired = await repairOpenMeshes();
     const latest = stateRef.current;
     if (!latest.setup || latest.objects.length === 0) return null;
 
@@ -1578,7 +1630,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     dispatch({ type: "placeMany", places: plan.places, values });
 
     return { ...plan.report, repaired, durationMs: Math.round(performance.now() - t0) };
-  }, [dispatch, repairModel]);
+  }, [dispatch, repairOpenMeshes]);
 
   /** A part got another shape, as a new model: fetch it and put it where the old one was. */
   const meshChanged = useCallback(async (id: number, model: ModelInfo) => {
@@ -1778,6 +1830,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           dispatch({ type: "objectsAdded", objects: prepared });
         },
       );
+      if (importedAny) askAboutNewParts();
       return importedAny;
     },
     [dispatch, pickImportTarget, withModelLoading],
@@ -1832,6 +1885,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       replaceModel,
       applySuggestedProfile,
       preparePerfect,
+      guidePlan,
+      guideSlice,
+      guideChoose,
       newProjectTab,
       switchProjectTab,
       closeProjectTab,
@@ -1884,6 +1940,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       replaceModel,
       applySuggestedProfile,
       preparePerfect,
+      guidePlan,
+      guideSlice,
+      guideChoose,
       newProjectTab,
       switchProjectTab,
       closeProjectTab,
