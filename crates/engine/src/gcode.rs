@@ -22,6 +22,8 @@ pub enum Kind {
     /// From here on the part fan runs at least this fast (0–255), over air;
     /// `None` goes back to the layer's own speed.
     Fan(Option<u8>),
+    /// The fan at exactly this (0-255): a hook set it for one line.
+    FanExact(u8),
     /// Swap to another filament (the printer's change G-code goes here).
     ToolChange {
         from: u8,
@@ -82,6 +84,28 @@ pub struct Tools {
     pub costs: Vec<ChangeCost>,
     /// Settings of the paths with `region` n > 0 (index 0 is unused).
     pub regions: Vec<Config>,
+    /// What a hook asked of each line, as `[layer][path]`; empty without one.
+    pub tweaks: Vec<Vec<Tweak>>,
+}
+
+/// Speed, flow and fan a hook gave to one line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tweak {
+    /// mm/s; `None` keeps the feature's.
+    pub speed: Option<f64>,
+    pub flow: f64,
+    /// Part fan, %; `None` keeps the layer's.
+    pub fan: Option<f64>,
+}
+
+impl Default for Tweak {
+    fn default() -> Self {
+        Self {
+            speed: None,
+            flow: 1.0,
+            fan: None,
+        }
+    }
 }
 
 impl Tools {
@@ -107,6 +131,11 @@ pub struct Start {
     pub tool: u8,
     /// The print's last layer.
     pub last: bool,
+    /// Position of the layer in the print.
+    pub at: usize,
+    /// Top of the lines a hook raised over their layer so far (absolute, mm):
+    /// travels stay above it. 0 without any.
+    pub raised: f64,
 }
 
 /// Speed of `path` on layer `index`: the first `slow_down_layers` layers
@@ -330,7 +359,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         });
     };
 
-    let mut boost: Option<u8> = None;
+    let mut boost = Kind::Fan(None);
     // Layer change.
     if !spiral && cfg.retract_on_layer_change && !retracted && cfg.retract_length > 0.0 {
         moves.push(Move {
@@ -372,15 +401,19 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             });
         }
     }
-    push_z(&mut moves, x, y, z);
+    push_z(&mut moves, x, y, z.max(start.raised));
 
     let mut object: Option<usize> = None;
     let mut last: Option<&Path> = None;
     let mut last_speed = 0.0f64;
-    for path in &lp.paths {
+    let tweaks = tools.tweaks.get(start.at).map_or(&[][..], Vec::as_slice);
+    // Where travels happen: the layer, or over the lines a hook raised.
+    let mut clear = z.max(start.raised);
+    for (nth, path) in lp.paths.iter().enumerate() {
         let Some(&p0) = path.points.first() else {
             continue;
         };
+        let tweak = tweaks.get(nth).copied().unwrap_or_default();
         if let Some(t) = path.tool.filter(|&t| t != tool) {
             if !retracted && cfg.retract_length > 0.0 {
                 (x, y) =
@@ -413,7 +446,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             // The writer closed the object label for the change, and set the
             // layer's fan again.
             object = None;
-            boost = None;
+            boost = Kind::Fan(None);
         }
         if object != Some(path.object) {
             object = Some(path.object);
@@ -438,6 +471,10 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 retracted = true;
             }
             let hop = retracted && cfg.z_hop > 0.0;
+            let over = clear > z + 1e-6;
+            if over && !hop {
+                push_z(&mut moves, x, y, clear);
+            }
             // Around the walls in the way, when asked; a travel that
             // crosses none stays straight.
             let way = match &walls {
@@ -459,21 +496,21 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                         kind: Kind::Travel,
                         x: x + (nx - x) * t,
                         y: y + (ny - y) * t,
-                        z: z + cfg.z_hop,
+                        z: clear + cfg.z_hop,
                         e: 0.0,
                         speed: travel_speed,
                         accel: travel_accel,
                     });
                 }
             } else if hop {
-                push_z(&mut moves, x, y, z + cfg.z_hop);
+                push_z(&mut moves, x, y, clear + cfg.z_hop);
             }
             for &(wx, wy) in &way {
                 moves.push(Move {
                     kind: Kind::Travel,
                     x: wx,
                     y: wy,
-                    z: if hop { z + cfg.z_hop } else { z },
+                    z: if hop { clear + cfg.z_hop } else { clear },
                     e: 0.0,
                     speed: travel_speed,
                     accel: travel_accel,
@@ -483,12 +520,12 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 kind: Kind::Travel,
                 x: sx,
                 y: sy,
-                z: if hop { z + cfg.z_hop } else { z },
+                z: if hop { clear + cfg.z_hop } else { clear },
                 e: 0.0,
                 speed: travel_speed,
                 accel: travel_accel,
             });
-            if hop {
+            if hop || over {
                 push_z(&mut moves, sx, sy, z);
             }
             (x, y) = (sx, sy);
@@ -577,14 +614,18 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             Role::OuterWall | Role::InnerWall | Role::OverhangWall
         );
         let hangs = path.role == Role::Bridge || is_wall && path.overhang >= cfg.overhang_fan_from;
-        let wanted = cfg
-            .overhang_fan
-            .filter(|_| hangs && lp.index >= cfg.fan_off_layers)
-            .map(|percent| (percent * 2.55).round() as u8);
+        let wanted = match tweak.fan {
+            Some(percent) => Kind::FanExact((percent * 2.55).round() as u8),
+            None => Kind::Fan(
+                cfg.overhang_fan
+                    .filter(|_| hangs && lp.index >= cfg.fan_off_layers)
+                    .map(|percent| (percent * 2.55).round() as u8),
+            ),
+        };
         if wanted != boost {
             boost = wanted;
             moves.push(Move {
-                kind: Kind::Fan(boost),
+                kind: boost,
                 x,
                 y,
                 z,
@@ -641,6 +682,17 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 Some(sc) if sc.speed > 0.0 && scarf_mult < 1.0 => speed.min(sc.speed),
                 _ => speed,
             };
+            scarf_mult *= tweak.flow;
+            // However fast a hook asks, the hotend melts only so much.
+            let speed = match tweak.speed {
+                Some(asked) => {
+                    let w = path.widths.get(i).copied().filter(|w| *w > 0.0);
+                    let w = w.unwrap_or(path.width) * tweak.flow.max(0.01);
+                    cfg.limit_flow(asked.min(travel_speed.max(speed)), w, h)
+                }
+                None if tweak.flow > 1.0 => speed / tweak.flow,
+                None => speed,
+            };
             let e = len * e_per_mm * scarf_mult;
             filament += e;
             if let Some(slot) = per_tool.get_mut(usize::from(tool)) {
@@ -648,6 +700,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             }
             walked += len;
             let mz = if let Some(&dz) = path.scarf_z.get(i) {
+                clear = clear.max(z + dz);
                 z + dz
             } else if climb && total > 0.0 {
                 z + h * (walked / total).min(1.0)
@@ -666,7 +719,8 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             (x, y) = (nx, ny);
             last_speed = speed;
         }
-        last = Some(path);
+        // A wipe back along a raised line would run through it.
+        last = Some(path).filter(|p| p.scarf_z.iter().all(|dz| *dz <= 0.0));
         // A closed wall: glide on over its start with the nozzle still
         // full, so the end of the loop melts into its beginning.
         let closed = path.points.len() > 3
@@ -923,7 +977,7 @@ fn nominal_seconds(moves: &[Move], x0: f64, y0: f64) -> (f64, f64) {
                 }
                 z = Some(m.z);
             }
-            Kind::Object(_) | Kind::Fan(_) | Kind::ToolChange { .. } => {}
+            Kind::Object(_) | Kind::Fan(_) | Kind::FanExact(_) | Kind::ToolChange { .. } => {}
         }
     }
     (extrude, total)
@@ -953,7 +1007,7 @@ pub fn estimate(cfg: &Config, moves: &[Move], x0: f64, y0: f64) -> f64 {
                 flush(&mut run, &mut total);
                 total += m.e.abs() / m.speed.max(1e-3);
             }
-            Kind::Object(_) | Kind::Fan(_) => {}
+            Kind::Object(_) | Kind::Fan(_) | Kind::FanExact(_) => {}
             Kind::ToolChange { .. } => flush(&mut run, &mut total),
             Kind::Z => {
                 flush(&mut run, &mut total);
@@ -1151,7 +1205,11 @@ pub fn write_layer(
         if (m.accel - accel).abs() > 0.5
             && !matches!(
                 m.kind,
-                Kind::Z | Kind::Object(_) | Kind::Fan(_) | Kind::ToolChange { .. }
+                Kind::Z
+                    | Kind::Object(_)
+                    | Kind::Fan(_)
+                    | Kind::FanExact(_)
+                    | Kind::ToolChange { .. }
             )
         {
             accel = m.accel;
@@ -1229,6 +1287,9 @@ pub fn write_layer(
                     open(out, name);
                     label = Some(name);
                 }
+            }
+            Kind::FanExact(s) => {
+                let _ = writeln!(out, "M106 S{s}");
             }
             Kind::Fan(boost) => {
                 let s = boost.unwrap_or(0).max(fan);

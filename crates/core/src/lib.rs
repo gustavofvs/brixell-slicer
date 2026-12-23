@@ -6,6 +6,7 @@ pub mod cost;
 pub mod engine;
 pub mod gcode;
 pub mod import;
+pub mod layer_hook;
 pub mod preview;
 pub mod product;
 pub mod profiles;

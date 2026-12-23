@@ -24,6 +24,7 @@ mod gapfill;
 mod gcode;
 mod geom;
 mod guides;
+mod hook;
 mod infill;
 mod noise;
 mod objects;
@@ -446,9 +447,22 @@ impl BrixellEngine {
             cfgs,
             costs,
             regions: region_cfgs.cfgs.as_ref().clone(),
+            tweaks: Vec::new(),
         };
         lap(&mut stats, "toolpaths");
         check()?;
+
+        // New ways of printing change the lines here. Without one this step
+        // costs nothing, and the cached lines above stay as planned.
+        let (paths, tweaks) = if job.plate.hooks.is_empty() {
+            (paths, Vec::new())
+        } else {
+            let changed = hook::run(&cfg, job, &slices, &paths, cancel)?;
+            lap(&mut stats, "hooks");
+            check()?;
+            changed
+        };
+        let tools = gcode::Tools { tweaks, ..tools };
 
         // 4. Moves, time and text.
         let mut starts = Vec::with_capacity(paths.len());
@@ -458,6 +472,8 @@ impl BrixellEngine {
         // retracts (the layer before ends with it).
         let ends_retracted = cfg.retract_on_layer_change && cfg.retract_length > 0.0;
         let mut printed_z = 0.0f64;
+        // How high a raised line of an earlier layer reaches.
+        let mut raised = 0.0f64;
         for (i, lp) in paths.iter().enumerate() {
             // A new object (printing one at a time) starts again at layer 0:
             // rise over everything printed so far before going over.
@@ -471,7 +487,12 @@ impl BrixellEngine {
                 retracted: i > 0 && ends_retracted && !gcode::spirals(&cfg, paths[i - 1].index),
                 tool,
                 last: i + 1 == paths.len(),
+                at: i,
+                raised,
             });
+            if !tools.tweaks.is_empty() {
+                raised = raised.max(hook::top(lp));
+            }
             at = gcode::end_point(&cfg, lp, at);
             if let Some(t) = lp.paths.iter().rev().find_map(|p| p.tool) {
                 tool = t;

@@ -114,6 +114,9 @@ pub struct PlateExtras {
     /// The person swaps the spools: every filament change becomes the
     /// printer's pause, with no tool command, purge or prime tower.
     pub manual_changes: bool,
+    /// Changes the planned lines of each layer before the G-code is written,
+    /// one after the other (new ways of printing, from plugins).
+    pub hooks: Vec<crate::layer_hook::Hook>,
 }
 
 /// Everything needed to slice one plate.
@@ -160,6 +163,9 @@ pub enum SliceError {
     Io(#[from] std::io::Error),
     #[error("the slicer failed: {0}")]
     Engine(String),
+    /// A way of printing from a plugin gave up or answered nonsense.
+    #[error("{0}")]
+    Hook(String),
 }
 
 impl SliceJob {
