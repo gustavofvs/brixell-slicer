@@ -360,7 +360,11 @@ mod tests {
             .find(|(s, _)| *s == 2)
             .map_or(0.0, |(_, a)| geom::area_mm2(a));
         assert!(at(5.0, 2) > 2.0, "the spot is painted: {}", at(5.0, 2));
-        assert!(at(5.0, 2) < whole_mid * 0.6, "{} vs {whole_mid}", at(5.0, 2));
+        assert!(
+            at(5.0, 2) < whole_mid * 0.6,
+            "{} vs {whole_mid}",
+            at(5.0, 2)
+        );
         // Below and above the spot the face keeps the part's colour.
         assert_eq!(at(2.0, 2), 0.0);
         assert_eq!(at(8.0, 2), 0.0);
