@@ -759,6 +759,7 @@ pub static SETTINGS: &[SettingDef] = &[
     num("default_jerk", Speed, Advanced, 0.0, 50.0, 0.5, "mm/s").sec("acceleration"),
     int("slow_down_layers", Speed, Advanced, 0, 20).sec("firstLayer"),
     toggle("enable_support", Support, Simple).sec("supportType"),
+    toggle("brixell_supportless", Support, Simple).sec("supportType"),
     choice(
         "support_type",
         Support,
@@ -1613,7 +1614,13 @@ impl SettingDef {
             }
             Kind::Toggle => profile
                 .get_str(self.id)
-                .map(|s| SettingValue::Bool(s == "1" || s == "true")),
+                .map(|s| SettingValue::Bool(s == "1" || s == "true"))
+                // Brixell's own switches are not in Orca's profiles: off.
+                .or_else(|| {
+                    self.id
+                        .starts_with("brixell_")
+                        .then_some(SettingValue::Bool(false))
+                }),
             Kind::Choice { .. } => profile
                 .get_str(self.id)
                 .map(|s| SettingValue::Text(s.to_owned())),

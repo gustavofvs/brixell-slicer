@@ -209,6 +209,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Ligue quando a peça tem partes salientes, pontes longas ou ângulos muito deitados.",
     effect: "Evita que a peça caia ou deforme; gasta material e precisa ser retirado depois.",
   },
+  brixell_supportless: {
+    label: "Imprimir sem suporte",
+    what: "Desliga os suportes e imprime cada parte solta como arcos que crescem a partir da peça, um encostado no outro, devagar e com a ventoinha no máximo.",
+    when: "Ligue para beirais, abas, pontes longas e o topo de um T ou de um cogumelo. Não serve para partes que começam no ar sem nada embaixo, como a ponta de um braço virado para baixo: o Brixell avisa quando a peça tem isso.",
+    effect: "Nada para arrancar depois e menos material; a parte de baixo fica com marcas de arco e essas camadas levam mais tempo.",
+  },
   support_type: {
     label: "Tipo de suporte",
     what: "O formato do suporte.",

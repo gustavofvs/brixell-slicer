@@ -281,7 +281,7 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
     }
     shells(cfg, &mut regions);
     internal_bridges(cfg, &mut regions);
-    if cfg.overhang_perimeters {
+    if cfg.overhang_perimeters || cfg.supportless {
         overhang_perimeters(cfg, slices, &mut regions);
     }
     if cfg.extra_bridge != (false, false) {
@@ -311,7 +311,16 @@ fn overhang_perimeters(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegi
                     let touch =
                         geom::intersect(&geom::offset(std::slice::from_ref(&piece), w), below);
                     // Two separate holds: a real bridge. One: a cantilever.
-                    if touch.len() == 1 {
+                    // Without supports, a bridge too long to span straight
+                    // grows from all its holds as well.
+                    let long = cfg.supportless
+                        && touch.len() > 1
+                        && !geom::difference(
+                            std::slice::from_ref(&piece),
+                            &geom::offset(&touch, to_units(crate::supportless::STRAIGHT_REACH)),
+                        )
+                        .is_empty();
+                    if touch.len() == 1 || long {
                         hanging.push(piece);
                         anchors.extend(touch);
                     } else {

@@ -36,6 +36,7 @@ mod skeleton;
 mod skirt;
 mod slicer;
 mod support;
+mod supportless;
 mod template;
 mod thumbnail;
 mod toolpath;
@@ -477,7 +478,21 @@ impl BrixellEngine {
                 tool = t;
             }
         }
-        let (text, layers) = write_gcode(&cfg, job, &slices, &paths, &starts, &tools, &plan)?;
+        // Without supports, parts that start in mid air cannot print.
+        let floating = if cfg.supportless {
+            supportless::floating_starts(&layers, &slices)
+        } else {
+            Vec::new()
+        };
+        let (text, layers) = write_gcode(
+            &cfg,
+            job,
+            (&slices, &floating),
+            &paths,
+            &starts,
+            &tools,
+            &plan,
+        )?;
         lap(&mut stats, "gcode");
 
         stats.layers = layers.len();
@@ -689,7 +704,7 @@ fn grams(cfg: &Config, filament_mm: f64) -> f64 {
 fn write_gcode(
     cfg: &Config,
     job: &SliceJob,
-    slices: &[geom::Shapes],
+    (slices, floating): (&[geom::Shapes], &[f64]),
     paths: &[toolpath::LayerPaths],
     starts: &[gcode::Start],
     tools: &gcode::Tools,
@@ -910,8 +925,15 @@ fn write_gcode(
          {origin}\
          ; estimated printing time (normal mode) = {time}\n\
          {bambu}\
+         {floating}\
          ; HEADER_BLOCK_END\n\n",
         version = env!("CARGO_PKG_VERSION"),
+        floating = if floating.is_empty() {
+            String::new()
+        } else {
+            let z: Vec<String> = floating.iter().map(|z| format!("{z:.2}")).collect();
+            format!("; supportless floating starts = {}\n", z.join(","))
+        },
         n = layers.len(),
         // Tells the preview where the app's zero is on this printer.
         origin = if cfg.origin == (0.0, 0.0) {
@@ -1642,6 +1664,160 @@ mod tests {
         let strands_off = count(&j, "Bridge");
         assert!(curves > curves_off + 10, "{curves} vs {curves_off}");
         assert!(strands < strands_off, "{strands} vs {strands_off}");
+    }
+
+    /// A box from (x0, y0, z0) to (x1, y1, z1), mm.
+    fn slab(x0: f32, y0: f32, z0: f32, x1: f32, y1: f32, z1: f32) -> brixell_mesh::Mesh {
+        // `cube` spans [x, x + s] here: a unit cube from the origin.
+        let mut m = cube(0.0, 0.0, 1.0, 1.0);
+        m.vertices.iter_mut().for_each(|v| {
+            v.x = x0 + v.x * (x1 - x0);
+            v.y = y0 + v.y * (y1 - y0);
+            v.z = z0 + v.z * (z1 - z0);
+        });
+        m
+    }
+
+    fn joined(parts: Vec<brixell_mesh::Mesh>) -> brixell_mesh::Mesh {
+        let mut out = brixell_mesh::Mesh::default();
+        for part in parts {
+            let base = out.vertices.len() as u32;
+            out.vertices.extend(part.vertices);
+            out.triangles
+                .extend(part.triangles.iter().map(|t| t.map(|i| i + base)));
+        }
+        out
+    }
+
+    fn one_part(mesh: brixell_mesh::Mesh, dir: &std::path::Path, supportless: bool) -> SliceJob {
+        let mut j = job(
+            vec![PlacedObject {
+                name: "peça".into(),
+                mesh,
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.to_owned(),
+        );
+        j.process
+            .insert("enable_support".into(), Value::String("1".into()));
+        j.process.insert(
+            "brixell_supportless".into(),
+            Value::String(if supportless { "1" } else { "0" }.into()),
+        );
+        j
+    }
+
+    /// Extruding moves of one kind, as (x, y, feed) per move, per block.
+    fn blocks(text: &str, kind: &str) -> Vec<Vec<(f64, f64, f64)>> {
+        let num = |l: &str, k: char| {
+            l.split_whitespace()
+                .find_map(|w| w.strip_prefix(k).and_then(|v| v.parse::<f64>().ok()))
+        };
+        let mut feed = 0.0;
+        let mut out = Vec::new();
+        let mut current: Option<Vec<(f64, f64, f64)>> = None;
+        for l in text.lines() {
+            if let Some(t) = l.strip_prefix(";TYPE:") {
+                out.extend(current.take());
+                current = t.starts_with(kind).then(Vec::new);
+            }
+            if l.starts_with("G1") {
+                if let Some(f) = num(l, 'F') {
+                    feed = f;
+                }
+                if let (Some(c), Some(x), Some(y), true) =
+                    (current.as_mut(), num(l, 'X'), num(l, 'Y'), l.contains(" E"))
+                {
+                    c.push((x, y, feed));
+                }
+            }
+        }
+        out.extend(current);
+        out.retain(|b| !b.is_empty());
+        out
+    }
+
+    #[test]
+    fn without_supports_a_shelf_grows_as_arcs_before_its_walls() {
+        let dir = tempfile::tempdir().unwrap();
+        // A post with a shelf 12 mm out of one side.
+        let mesh = joined(vec![
+            slab(110.0, 110.0, 0.0, 120.0, 120.0, 8.0),
+            slab(110.0, 110.0, 6.0, 132.0, 120.0, 8.0),
+        ]);
+        let (with_support, _) = run(&one_part(mesh.clone(), dir.path(), false));
+        assert!(with_support.contains(";TYPE:Support"));
+        let (text, _) = run(&one_part(mesh, dir.path(), true));
+        assert!(!text.contains(";TYPE:Support"), "supports were left on");
+        assert!(!text.contains("supportless floating starts"));
+        // The first layer of the shelf: arcs come before its walls.
+        let layer = text
+            .split(";LAYER_CHANGE")
+            .find(|l| l.contains(";TYPE:Overhang wall"))
+            .expect("arcs");
+        let arcs = layer.find(";TYPE:Overhang wall").unwrap();
+        let walls = layer.find(";TYPE:Outer wall").unwrap();
+        assert!(arcs < walls, "walls before the arcs");
+        // Slow, and growing away from the post ring by ring (the later
+        // blocks are walls over air).
+        let arcs = blocks(layer, "Overhang wall");
+        let moves = &arcs[0];
+        assert!(
+            moves
+                .iter()
+                .all(|m| m.2 <= 60.0 * supportless::ARC_SPEED + 1e-6)
+        );
+        let reach: Vec<f64> = moves.iter().map(|m| m.0).collect();
+        let mut far = 0.0f64;
+        for x in reach {
+            assert!(x > far - 1.0, "an arc at x={x} after one at {far}");
+            far = far.max(x);
+        }
+        assert!(far - moves[0].0 > 10.0, "the arcs stop at x={far}");
+    }
+
+    #[test]
+    fn without_supports_long_bridges_grow_arcs_and_short_ones_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let span = |gap: f32| {
+            joined(vec![
+                slab(100.0, 110.0, 0.0, 105.0, 120.0, 6.0),
+                slab(105.0 + gap, 110.0, 0.0, 110.0 + gap, 120.0, 6.0),
+                slab(100.0, 110.0, 6.0, 110.0 + gap, 120.0, 8.0),
+            ])
+        };
+        let (short, _) = run(&one_part(span(8.0), dir.path(), true));
+        assert!(short.contains(";TYPE:Bridge"));
+        let (long, _) = run(&one_part(span(40.0), dir.path(), true));
+        assert!(!long.contains(";TYPE:Bridge"), "a 40 mm span left straight");
+        assert!(long.contains(";TYPE:Overhang wall"));
+        assert!(!long.contains(";TYPE:Support"));
+    }
+
+    #[test]
+    fn without_supports_parts_that_start_in_air_are_named() {
+        let dir = tempfile::tempdir().unwrap();
+        // A block hanging 3 mm over another, touching nothing.
+        let mesh = joined(vec![
+            slab(110.0, 110.0, 0.0, 120.0, 120.0, 4.0),
+            slab(130.0, 110.0, 7.0, 140.0, 120.0, 10.0),
+        ]);
+        let (text, _) = run(&one_part(mesh.clone(), dir.path(), true));
+        let summary = brixell_core::gcode::summarize(&text);
+        assert_eq!(
+            summary.floating_starts.len(),
+            1,
+            "{:?}",
+            summary.floating_starts
+        );
+        assert!((summary.floating_starts[0] - 7.2).abs() < 0.25);
+        let (plain, _) = run(&one_part(mesh, dir.path(), false));
+        assert!(
+            brixell_core::gcode::summarize(&plain)
+                .floating_starts
+                .is_empty()
+        );
     }
 
     #[test]

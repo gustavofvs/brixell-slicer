@@ -159,6 +159,8 @@ export interface GcodeSummary {
   layerCount: number;
   filamentChanges: number;
   purgeGrams?: number;
+  /** Printing without supports: heights (mm) where a part starts in mid air. */
+  floatingStarts?: number[];
   maxZ: number;
   /** Filament swaps the person makes by hand, in print order (missing in old fixtures). */
   swaps?: FilamentSwap[];

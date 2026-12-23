@@ -450,6 +450,7 @@ fn island_paths(
     below: Option<&Below<'_>>,
     out: &mut Vec<Path>,
 ) {
+    let island_start = out.len();
     let seam_target = seam_target(island);
     // Painted seams: the loops get a vertex right where the paint is.
     let painted;
@@ -976,7 +977,7 @@ fn island_paths(
             pitch * 1.9,
         );
     }
-    if !island.overhang_fill.is_empty() {
+    if !island.overhang_fill.is_empty() && !cfg.supportless {
         // Rings around the hold, one line apart, cut to the overhang: each
         // one is printed against the one before.
         let s = to_units(Config::spacing(w.inner, h));
@@ -1065,6 +1066,56 @@ fn island_paths(
         };
         fill(&area, Role::Ironing, iron.spacing, src, iron.spacing * 1.9);
     }
+    if cfg.supportless && !island.overhang_fill.is_empty() {
+        supportless_arcs(island, w, h, out, island_start);
+    }
+}
+
+/// Without supports: arcs grown from the hold, ring by ring, printed before
+/// everything else on the island so the walls lean on them.
+fn supportless_arcs(island: &Island, w: Widths, h: f64, out: &mut Vec<Path>, start: usize) {
+    let s = to_units(Config::spacing(w.inner, h));
+    let mut rings = Vec::new();
+    for k in 1..=2000 {
+        let grown = geom::offset(&island.overhang_anchor, k * s - s / 2);
+        for c in grown.iter().flatten() {
+            if c.len() >= 3 {
+                let mut l = c.clone();
+                l.push(c[0]);
+                rings.push(l);
+            }
+        }
+        if geom::difference(&island.overhang_fill, &grown).is_empty() {
+            break;
+        }
+    }
+    let from = out
+        .get(start.wrapping_sub(1))
+        .and_then(|p| p.points.last().copied())
+        .unwrap_or_else(|| rings.first().map_or(Point::new(0, 0), |r| r[0]));
+    let arcs = crate::supportless::ordered_arcs(
+        &rings,
+        &island.overhang_fill,
+        f64::from(to_units(w.inner)),
+        from,
+    );
+    let end = out.len();
+    out.extend(arcs.into_iter().map(|points| Path {
+        role: Role::OverhangWall,
+        width: w.inner,
+        points,
+        // All in air: the overhang fan runs.
+        overhang: crate::overhang::IN_AIR,
+        widths: Vec::new(),
+        travel_inside: false,
+        tool: None,
+        object: 0,
+        region: Default::default(),
+        scarf_z: Vec::new(),
+        scarf_flow: Vec::new(),
+    }));
+    let added = out.len() - end;
+    out[start..].rotate_right(added);
 }
 
 /// Moves that stay inside the part's outer wall need no retraction: any

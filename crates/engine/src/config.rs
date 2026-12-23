@@ -641,6 +641,10 @@ pub struct Config {
     /// `extra_perimeters_on_overhangs`: overhang skin held on one side only
     /// is printed as curves growing out from what holds it.
     pub overhang_perimeters: bool,
+    /// `brixell_supportless`: print without any support. Supports are off,
+    /// and skin over air is printed as arcs grown from what holds it (see
+    /// `supportless.rs`).
+    pub supportless: bool,
     /// `reduce_crossing_wall`: travels go around outer walls.
     pub avoid_walls: bool,
     /// `max_travel_detour_distance`: how much longer such a travel may be,
@@ -1338,6 +1342,7 @@ impl Config {
             thick_bridges: l.flag("thick_bridges", false),
             thick_internal_bridges: l.flag("thick_internal_bridges", false),
             overhang_perimeters: l.flag("extra_perimeters_on_overhangs", false),
+            supportless: l.flag("brixell_supportless", false),
             avoid_walls: l.flag("reduce_crossing_wall", false),
             max_detour: {
                 let text = l.str("max_travel_detour_distance").unwrap_or("0");
@@ -1494,7 +1499,9 @@ impl Config {
             support: {
                 // "manual" types only support painted areas, and nothing is
                 // painted yet.
-                let on = l.flag("enable_support", false) && !kind.contains("manual");
+                let on = l.flag("enable_support", false)
+                    && !kind.contains("manual")
+                    && !l.flag("brixell_supportless", false);
                 on.then(|| support_settings.clone())
             },
             support_rules: support_settings.clone(),
