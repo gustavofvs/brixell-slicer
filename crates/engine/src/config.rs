@@ -837,6 +837,10 @@ pub struct Config {
     /// `max_volumetric_extrusion_rate_slope`: how fast the flow may change,
     /// mm³/s², and the longest piece a ramp is drawn with, mm.
     pub flow_slope: Option<(f64, f64)>,
+    /// `slowdown_for_curled_perimeters`: walls over the edge of an overhang
+    /// on the layer below, which curls up as it cools, slow down as over a
+    /// half-hanging line.
+    pub slow_curled: bool,
     pub aux_fan: Option<AuxFan>,
     /// Chamber fan, percent: while printing and once done.
     pub exhaust_fan: Option<(f64, f64)>,
@@ -1040,10 +1044,7 @@ pub const ROLE_FILAMENT_KEYS: [&str; 3] = [
 /// Settings the engine does not follow yet, with the value that changes
 /// nothing. A job that sets one of them otherwise is refused, so the app
 /// slices it with Orca instead of quietly printing something else.
-const NOT_YET: &[(&str, &str)] = &[
-    ("interlocking_beam", "0"),
-    ("slowdown_for_curled_perimeters", "0"),
-];
+const NOT_YET: &[(&str, &str)] = &[("interlocking_beam", "0")];
 
 /// The first setting of `job` the engine cannot follow yet, if any.
 pub fn not_followed(job: &SliceJob) -> Option<String> {
@@ -1707,6 +1708,7 @@ impl Config {
             main_extruder: brixell_core::vendor::main_extruder(&job.machine),
             timelapse_gcode: l.str("time_lapse_gcode").unwrap_or("").to_owned(),
             timelapse_smooth: l.str("timelapse_type") == Some("1"),
+            slow_curled: l.flag("slowdown_for_curled_perimeters", false),
             flow_slope: {
                 let slope = l.num("max_volumetric_extrusion_rate_slope", 0.0);
                 (slope > 0.0).then(|| {

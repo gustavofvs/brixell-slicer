@@ -19,7 +19,7 @@ fn every_setting_on_screen_is_followed() {
     let (before, rest) = CONFIG
         .split_once("const NOT_YET")
         .expect("the refused list");
-    let (refused, after) = rest.split_once("\n];").expect("the end of the list");
+    let (refused, after) = rest.split_once("];").expect("the end of the list");
     let quoted = |id: &str| format!("\"{id}\"");
     let missing: Vec<_> = SETTINGS
         .iter()

@@ -101,6 +101,8 @@ fn segment_dist2(a: Point, b: Point, p: Point) -> f64 {
 /// Share of the line past the layer below (%) that means nothing holds it: an
 /// overhang wall, printed like a bridge.
 pub const IN_AIR: u8 = 100;
+/// How hanging a wall over a curled edge counts as.
+const CURLED: u8 = 50;
 
 /// Hanging less than this share of the line (%) changes nothing.
 const HELD: f64 = 0.1;
@@ -108,6 +110,8 @@ const HELD: f64 = 0.1;
 /// How well each point of the layer is held by the layer below.
 pub struct Support {
     below: ShapeIndex,
+    /// Edges of the layer below that curl up (`slowdown_for_curled_perimeters`).
+    curled: Option<ShapeIndex>,
     /// Line width, µm.
     width: f64,
 }
@@ -116,6 +120,7 @@ impl Support {
     pub fn new(below: &Shapes, width: f64) -> Self {
         Self {
             below: ShapeIndex::new(below),
+            curled: None,
             width: width * geom::SCALE,
         }
     }
@@ -123,7 +128,21 @@ impl Support {
     /// How much of the line's width (%) hangs past the layer below, in steps
     /// of 5: 0 when held, 50 when the centre runs along the edge and
     /// [`IN_AIR`] when nothing holds it.
+    /// Also slows walls over `curled`, as over a half-hanging line.
+    pub fn with_curled(mut self, curled: &Shapes) -> Self {
+        self.curled = Some(ShapeIndex::new(curled));
+        self
+    }
+
     pub fn hang(&self, p: Point) -> u8 {
+        let own = self.own_hang(p);
+        match &self.curled {
+            Some(c) if own < CURLED && c.contains(p) => CURLED,
+            _ => own,
+        }
+    }
+
+    fn own_hang(&self, p: Point) -> u8 {
         let share = if self.below.contains(p) {
             match self.below.border_within(p, (0.5 - HELD) * self.width) {
                 Some(d) => 0.5 - d / self.width,

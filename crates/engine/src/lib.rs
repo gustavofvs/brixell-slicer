@@ -1606,6 +1606,32 @@ mod tests {
     }
 
     #[test]
+    fn walls_slow_down_over_the_curled_edge_below() {
+        let dir = tempfile::tempdir().unwrap();
+        // A wide block on a narrow one: the first layer of the wide block
+        // hangs out, and the walls above it pass over its curled edge.
+        let part = joined(vec![
+            slab(100.0, 100.0, 0.0, 110.0, 110.0, 4.0),
+            slab(97.0, 97.0, 4.0, 113.0, 113.0, 8.0),
+        ]);
+        let mut j = one_part(part, dir.path(), false);
+        j.process
+            .insert("enable_support".into(), Value::String("0".into()));
+        let (_, plain) = run(&j);
+        j.process.insert(
+            "slowdown_for_curled_perimeters".into(),
+            Value::String("1".into()),
+        );
+        let (_, slowed) = run(&j);
+        assert!(
+            slowed.print_seconds > plain.print_seconds + 0.3,
+            "{} vs {}",
+            slowed.print_seconds,
+            plain.print_seconds
+        );
+    }
+
+    #[test]
     fn vase_flow_ramps_in_and_out() {
         let dir = tempfile::tempdir().unwrap();
         let mut j = one_cube(dir.path());

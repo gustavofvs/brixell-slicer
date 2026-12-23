@@ -175,6 +175,10 @@ pub fn plan_with(
                 .checked_sub(1)
                 .filter(|_| index > raft)
                 .map(|i| &slices[i]);
+            let two_below = index
+                .checked_sub(2)
+                .filter(|_| index > raft + 1)
+                .map(|i| &slices[i]);
             let mut paths = Vec::new();
             if index < cfg.skirt_height {
                 paths.extend(skirt.iter().cloned());
@@ -194,7 +198,7 @@ pub fn plan_with(
                 layer,
                 index,
                 (region, &guides[index]),
-                below,
+                (below, two_below),
                 (&heights, &centers),
             ));
             if let Some(sup) = supports.get(index) {
@@ -330,13 +334,23 @@ fn plan_layer(
     layer: &Layer,
     index: usize,
     (region, guides): (&LayerRegions, &[Vec<Vec<Point>>]),
-    below: Option<&Shapes>,
+    (below, two_below): (Option<&Shapes>, Option<&Shapes>),
     (heights, centers): (&[f64], &[Point]),
 ) -> Vec<Path> {
     let w = Widths::for_layer(cfg, index);
-    let below = below.filter(|_| cfg.detect_overhangs).map(|shapes| Below {
-        shapes,
-        support: Support::new(shapes, w.outer),
+    let below = below.filter(|_| cfg.detect_overhangs).map(|shapes| {
+        let mut support = Support::new(shapes, w.outer);
+        if cfg.slow_curled
+            && let Some(two) = two_below
+        {
+            // The part of the layer below that hung out over the one under
+            // it: its edge curled up as it cooled.
+            let curled = geom::difference(shapes, &geom::offset(two, to_units(w.outer / 2.0)));
+            if !curled.is_empty() {
+                support = support.with_curled(&geom::offset(&curled, to_units(w.outer / 2.0)));
+            }
+        }
+        Below { shapes, support }
     });
     let mut paths = Vec::new();
     let mut pos = geom::point_mm(cfg.bed_min.0, cfg.bed_min.1);

@@ -621,6 +621,7 @@ pub static SETTINGS: &[SettingDef] = &[
     num("bridge_speed", Speed, Advanced, 5.0, 300.0, 5.0, "mm/s").sec("printSpeed"),
     pct("internal_bridge_speed", Speed, Advanced, 10.0, 300.0, 5.0).sec("printSpeed"),
     toggle("enable_overhang_speed", Speed, Advanced).sec("overhangSpeed"),
+    toggle("slowdown_for_curled_perimeters", Speed, Advanced).sec("overhangSpeed"),
     num(
         "overhang_1_4_speed",
         Speed,
@@ -1689,6 +1690,7 @@ const MISSING_DEFAULTS: &[(&str, &str)] = &[
     ("spiral_mode_smooth", "0"),
     ("spiral_mode_max_xy_smoothing", "200%"),
     ("timelapse_type", "0"),
+    ("slowdown_for_curled_perimeters", "0"),
     ("max_volumetric_extrusion_rate_slope", "0"),
     ("max_volumetric_extrusion_rate_slope_segment_length", "5"),
 ];

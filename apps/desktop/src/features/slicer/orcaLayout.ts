@@ -179,6 +179,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
         id: "overhangSpeed",
         settings: [
           "enable_overhang_speed",
+          "slowdown_for_curled_perimeters",
           "overhang_1_4_speed",
           "overhang_2_4_speed",
           "overhang_3_4_speed",

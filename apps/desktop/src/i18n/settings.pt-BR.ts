@@ -243,6 +243,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Diminua para uma rampa mais suave; aumente se o arquivo ficar grande demais.",
     effect: "Menor: rampa mais lisa e mais linhas no G-code.",
   },
+  slowdown_for_curled_perimeters: {
+    label: "Desacelerar em paredes curvadas",
+    what: "A borda de uma saliência costuma enrolar para cima ao esfriar. Com isso ligado, a parede da camada de cima passa devagar por ali, como numa saliência pela metade.",
+    when: "Ligue se o bico bate ou arrasta na borda de saliências, ou se ali a parede sai feia.",
+    effect: "Saliências mais limpas e menos batidas do bico; essas partes levam mais tempo.",
+  },
   infill_combination: {
     label: "Juntar o preenchimento de várias camadas",
     what: "Imprime o preenchimento de dentro só a cada poucas camadas, mais grosso, enquanto as paredes e as faces continuam em todas.",
