@@ -864,6 +864,8 @@ export const ptBR = {
     auto: { label: "Automático", detail: "Escolhe conforme o computador." },
     full: { label: "Completo", detail: "Todos os efeitos ligados." },
     light: { label: "Leve", detail: "Mesmo visual, sem redesenhar a cada quadro." },
+    edges: "Bordas de vidro",
+    edgesHint: "Contornos brilhantes nos painéis e botões.",
   },
   brixMotion: {
     title: "Animações do Brix",
