@@ -305,6 +305,17 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("walls"),
     choice("wall_direction", Quality, Advanced, &["auto", "ccw", "cw"]).sec("walls"),
     toggle("is_infill_first", Quality, Advanced).sec("walls"),
+    toggle("reduce_crossing_wall", Quality, Advanced).sec("walls"),
+    num(
+        "max_travel_detour_distance",
+        Quality,
+        Advanced,
+        0.0,
+        100.0,
+        1.0,
+        "mm",
+    )
+    .sec("walls"),
     toggle("only_one_wall_first_layer", Quality, Advanced).sec("walls"),
     toggle("detect_overhang_wall", Quality, Advanced).sec("walls"),
     choice(

@@ -139,6 +139,8 @@ const SEEN_ELSEWHERE: &[&str] = &[
     "spiral_starting_flow_ratio",
     "spiral_finishing_flow_ratio",
     "print_order",
+    "reduce_crossing_wall",
+    "max_travel_detour_distance",
 ];
 
 #[test]
@@ -150,6 +152,7 @@ fn every_value_on_screen_slices() {
                 ("ironing_type", "top"),
                 ("fuzzy_skin", "external"),
                 ("fuzzy_skin_noise_type", "perlin"),
+                ("reduce_crossing_wall", "1"),
                 ("min_bead_width", "85%"),
                 ("wipe", "1"),
                 ("small_perimeter_threshold", "5"),
