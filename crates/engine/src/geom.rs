@@ -333,6 +333,16 @@ pub fn shapes_from_loops(loops: Vec<Contour>) -> Shapes {
     solve(&[shape], &[], OverlayRule::Subject, FillRule::NonZero)
 }
 
+/// Shapes bounded by `loops` whatever way each one turns: inside is where
+/// an odd number of loops surround a point (holes printed like outlines).
+pub fn shapes_even_odd(loops: Vec<Contour>) -> Shapes {
+    if loops.is_empty() {
+        return Vec::new();
+    }
+    let shape: Shape = loops;
+    solve(&[shape], &[], OverlayRule::Subject, FillRule::EvenOdd)
+}
+
 /// Removes points the loop can do without: every removed point stays within
 /// `tolerance` µm of the edge that replaces it. Keeps the G-code short and the
 /// boolean operations fast without changing the print.

@@ -641,6 +641,11 @@ pub struct Config {
     /// `extra_perimeters_on_overhangs`: overhang skin held on one side only
     /// is printed as curves growing out from what holds it.
     pub overhang_perimeters: bool,
+    /// `reduce_crossing_wall`: travels go around outer walls.
+    pub avoid_walls: bool,
+    /// `max_travel_detour_distance`: how much longer such a travel may be,
+    /// mm, or a share of the straight travel when the bool is set; 0 is any.
+    pub max_detour: (f64, bool),
     pub nozzle: f64,
     /// Gap fill lines shorter than this are left out, mm.
     pub filter_gap_fill: f64,
@@ -1333,6 +1338,13 @@ impl Config {
             thick_bridges: l.flag("thick_bridges", false),
             thick_internal_bridges: l.flag("thick_internal_bridges", false),
             overhang_perimeters: l.flag("extra_perimeters_on_overhangs", false),
+            avoid_walls: l.flag("reduce_crossing_wall", false),
+            max_detour: {
+                let text = l.str("max_travel_detour_distance").unwrap_or("0");
+                let share = text.trim().ends_with('%');
+                let v: f64 = text.trim().trim_end_matches('%').parse().unwrap_or(0.0);
+                (v.max(0.0) / if share { 100.0 } else { 1.0 }, share)
+            },
             extra_bridge: match l.str("enable_extra_bridge_layer").unwrap_or("disabled") {
                 "external_bridge_only" => (true, false),
                 "internal_bridge_only" => (false, true),
