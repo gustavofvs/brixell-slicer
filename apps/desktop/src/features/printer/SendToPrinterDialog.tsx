@@ -515,10 +515,12 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
                         const tracked = spools[String(s.index)];
                         return (
                           <SelectItem key={s.index} value={String(s.index)}>
-                            <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
-                            {t.printer.slotN(s.index + 1, s.material)}
-                            {tracked && <span className="font-num text-2xs text-muted-foreground">· {formatGrams(tracked.remainingGrams)}</span>}
-                            {s.rfid && <Tag className="size-3 text-muted-foreground" aria-label={t.printer.rfid} />}
+                            <span className="flex items-center gap-2 whitespace-nowrap">
+                              <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
+                              {t.printer.slotN(s.index + 1, s.material)}
+                              {tracked && <span className="font-num text-2xs text-muted-foreground">· {formatGrams(tracked.remainingGrams)}</span>}
+                              {s.rfid && <Tag className="size-3 text-muted-foreground" aria-label={t.printer.rfid} />}
+                            </span>
                           </SelectItem>
                         );
                       })}

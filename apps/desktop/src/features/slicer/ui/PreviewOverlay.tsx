@@ -576,11 +576,11 @@ function LegendItem({
         type="button"
         aria-pressed={!off}
         onClick={() => onToggle(id)}
-        className="group flex h-7 w-full items-center gap-2 rounded-lg px-1.5 text-left transition-colors duration-100 outline-none hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring aria-[pressed=false]:text-muted-foreground"
+        className="group flex min-h-7 w-full items-center gap-2 rounded-lg px-1.5 text-left transition-colors duration-100 outline-none hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring aria-[pressed=false]:text-muted-foreground"
       >
         <span className="flex group-aria-[pressed=false]:opacity-35">{children}</span>
-        <span className="flex-1 group-aria-[pressed=false]:line-through">{label}</span>
-        {aside && <span className="text-2xs tabular-nums text-muted-foreground">{aside}</span>}
+        <span className="min-w-0 flex-1 leading-tight group-aria-[pressed=false]:line-through">{label}</span>
+        {aside && <span className="shrink-0 text-2xs whitespace-nowrap tabular-nums text-muted-foreground">{aside}</span>}
         {off ? <EyeOff aria-hidden="true" className="size-3.5" /> : <Eye aria-hidden="true" className="size-3.5 opacity-0 group-hover:opacity-60" />}
       </button>
     </li>
