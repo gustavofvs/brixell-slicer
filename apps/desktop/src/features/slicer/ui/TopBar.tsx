@@ -1,6 +1,6 @@
 import { Check, ChevronDown, Download, ExternalLink, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useLens } from "@/components/glass/useLens";
 import { LanguageMenu } from "@/components/LanguageMenu";
@@ -13,6 +13,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { APPLE_SPRING, BRIXELL_EASE } from "@/lib/motion";
 import { isMac, modKeyLabel } from "@/lib/platform";
+import { cn } from "@/lib/utils";
 import { useAccounts } from "../../accounts/AccountsContext";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
 import { PrinterQuickMenu } from "../../printer/PrinterQuickMenu";
@@ -45,6 +46,18 @@ const swap = {
   transition: { duration: 0.18, ease: BRIXELL_EASE },
 };
 
+/** Whether the window is narrower than `px`. */
+function useNarrower(px: number): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      window.addEventListener("resize", cb);
+      return () => window.removeEventListener("resize", cb);
+    },
+    () => window.innerWidth < px,
+    () => false,
+  );
+}
+
 /** Window title bar: the app draws it so it matches the rest (macOS keeps its traffic lights). */
 export function TopBar() {
   const { state, dispatch, actions, printers } = useSlicer();
@@ -53,6 +66,11 @@ export function TopBar() {
   const mod = modKeyLabel();
   const accounts = useAccounts();
   const lens = useLens({ bezel: 12, strength: 18 });
+  // Slicing and sending need room on the right: there, only the open tab keeps its name.
+  const working = state.view === "prepare" || state.view === "preview";
+  const small = useNarrower(1180);
+  const medium = useNarrower(1640);
+  const compact = small || (working && medium);
 
   const out = usePrintOut();
   const machine = state.setup?.machine;
@@ -75,7 +93,7 @@ export function TopBar() {
       <div data-tauri-drag-region className="flex min-w-max flex-1 items-center">
         <span data-tauri-drag-region className="flex items-center gap-2 text-sm font-semibold tracking-tight">
           <Logo />
-          Brixell
+          {!(small && working) && "Brixell"}
         </span>
       </div>
 
@@ -87,7 +105,6 @@ export function TopBar() {
               const active = state.view === view;
               const trigger = (
                 <TabsTrigger aria-controls={undefined}
-                  key={view}
                   data-lesson={`tab-${view}`}
                   value={view}
                   disabled={disabled}
@@ -95,7 +112,7 @@ export function TopBar() {
                   onFocus={() => shell.prefetchView(view)}
                 >
                   <motion.span
-                    className="inline-flex items-center gap-1.5"
+                    className="inline-flex items-center"
                     whileTap={disabled ? undefined : { scale: 0.96 }}
                     transition={{ duration: 0.12 }}
                   >
@@ -106,16 +123,22 @@ export function TopBar() {
                     >
                       <Icon active={active} />
                     </motion.span>
-                    <span>{t.nav[view]}</span>
+                    {/* Folded, not removed: screen readers still read the name. */}
+                    <span
+                      className={cn(
+                        "grid transition-[grid-template-columns,opacity] duration-200 ease-out motion-reduce:transition-none",
+                        compact && !active ? "grid-cols-[0fr] opacity-0" : "grid-cols-[1fr]",
+                      )}
+                    >
+                      <span className="min-w-0 overflow-hidden pl-1.5 whitespace-nowrap">{t.nav[view]}</span>
+                    </span>
                   </motion.span>
                 </TabsTrigger>
               );
-              return disabled ? (
-                <Hint key={view} label={t.nav.sliceFirst}>
+              return (
+                <Hint key={view} label={disabled ? t.nav.sliceFirst : t.nav[view]} off={!disabled && (!compact || active)}>
                   <span role="presentation">{trigger}</span>
                 </Hint>
-              ) : (
-                trigger
               );
             })}
           </TabsList>
