@@ -55,6 +55,12 @@ describe("the settings Brix chooses", () => {
     expect(values).not.toHaveProperty("ironing_type");
   });
 
+  it("does not take the quick Extreme preset for one of the same layer height", () => {
+    const quick = { ...setup.processes[3]!, name: "0.20mm Extreme", layerHeight: 0.2 };
+    const both = { ...setup, processes: [quick, ...setup.processes] };
+    expect(recipeFor({ purpose: "use", taste: "balanced" }, part, both, plate)!.process).toBe("0.2");
+  });
+
   it("thin layers keep the top as thick", () => {
     expect(pick({ purpose: "sell", taste: "extreme" }).values.top_shell_layers).toBe(7);
   });

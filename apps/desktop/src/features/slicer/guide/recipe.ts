@@ -1,5 +1,5 @@
 import type { Axis, Levels } from "../../learn/adjust";
-import { qualityLevels } from "../simple";
+import { isExtreme, qualityLevels } from "../simple";
 import type { PrinterSetup, ProcessInfo, SettingValue, StrengthId } from "../types";
 import type { PartFacts } from "./facts";
 
@@ -132,7 +132,8 @@ export interface PlateAdvice {
 
 export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, plate: PlateAdvice, levels: Levels = {}): Recipe | null {
   const { purpose, taste } = answers;
-  const presets = qualityLevels(setup.processes).map((l) => l.process);
+  // The Extreme preset is about time and has a light inside; here the answers decide that.
+  const presets = qualityLevels(setup.processes.filter((p) => !isExtreme(p))).map((l) => l.process);
   // Only settings this printer has.
   const known = new Set(setup.settings.map((s) => s.id));
   const learned: Levels = {};
