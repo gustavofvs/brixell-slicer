@@ -1457,13 +1457,30 @@ export const ptBR = {
         everyHint: "A Anycubic fala em meses, não em horas. Por isso o aviso também aparece três meses depois da última vez.",
         hours: (h: string) => `${h} h`,
         noHours: "A impressora não informou as horas impressas, então não dá para avisar a hora certa.",
-        steps: [
-          "Espere a mesa e o bico esfriarem e desligue a impressora.",
-          "Limpe a poeira e a graxa velha dos fusos do eixo Z com um pano que não solte fiapos.",
-          "Passe uma camada fina de graxa nos fusos do Z. Óleo comum escorre.",
-          "Nos eixos X e Y, veja antes o guia do seu modelo: em alguns, graxa estraga a peça.",
-          "Ligue, volte tudo ao zero, suba e desça o Z algumas vezes e tire o excesso.",
-        ],
+        steps: {
+          // From Anycubic's maintenance pages (see lubricationGuide), read on 2026-12-23.
+          kobra4: [
+            "Espere esfriar, desligue e tire da tomada.",
+            "Limpe o trilho do X e o fuso do Z com um pano que não solte fiapos.",
+            "Trilho do X: passe um pouco de óleo ou graxa e mova a cabeça com a mão para espalhar.",
+            "Fuso do Z: só graxa, nunca óleo. Puxe a correia do Z com a mão para subir e descer.",
+            "Trilho do Y: limpe e veja se a mesa corre leve. A graxa ali exige abrir a base, então só faça se ela prender, seguindo o guia.",
+          ],
+          kobraS1: [
+            "Espere esfriar, desligue e tire da tomada.",
+            "Limpe as hastes do X com pano e um pouco de álcool. Nunca passe graxa nelas: a bucha é de grafeno e já desliza sozinha.",
+            "Hastes do Y: limpe, passe um pouco de graxa e mova o eixo com a mão.",
+            "Limpe o fuso do Z, ligue e volte o Z ao zero.",
+            "Fuso do Z: passe um pouco de graxa, desça a mesa, passe no resto e volte ao zero. Evite óleo, que escorre.",
+          ],
+          other: [
+            "Espere esfriar, desligue e tire da tomada.",
+            "Limpe o fuso do Z com um pano que não solte fiapos.",
+            "Fuso do Z: passe uma camada fina de graxa. Evite óleo, que escorre.",
+            "Nos eixos X e Y, veja antes o guia do seu modelo: em alguns, não pode passar graxa.",
+            "Suba e desça o Z algumas vezes e tire o excesso.",
+          ],
+        },
         done: "Já lubrifiquei",
         doneToast: "Anotado. A contagem começou de novo.",
         guide: "Guia da Anycubic",

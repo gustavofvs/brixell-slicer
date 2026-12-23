@@ -151,3 +151,9 @@ const GUIDES: [RegExp, string][] = [
 export function lubricationGuide(model: string): string {
   return GUIDES.find(([pattern]) => pattern.test(model))?.[1] ?? "https://wiki.anycubic.com";
 }
+
+/** Which list of steps fits: X takes oil or grease on the Kobra 4 and X, and never grease on the S1. */
+export function lubricationSteps(model: string): "kobra4" | "kobraS1" | "other" {
+  if (/kobra\s*(4|x)\b/i.test(model)) return "kobra4";
+  return /kobra\s*s1\b/i.test(model) && !/max/i.test(model) ? "kobraS1" : "other";
+}

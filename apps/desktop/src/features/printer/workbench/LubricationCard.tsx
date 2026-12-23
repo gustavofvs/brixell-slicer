@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { t } from "@/i18n/pt-BR";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { LUBRICATION_INTERVALS, lubricationGuide, type LubricationStatus } from "./lubrication";
+import { LUBRICATION_INTERVALS, lubricationGuide, lubricationSteps, type LubricationStatus } from "./lubrication";
 import { panel, pillBtn, pillSelectTrigger, primaryBtn } from "./pillStyles";
 
 const wholeHours = (hours: number) => formatNumber(Math.floor(hours));
@@ -113,7 +113,7 @@ export function LubricationCard({
 
       <div className="flex min-w-0 flex-col gap-4">
         <ol className="list-decimal space-y-1.5 pl-4 text-sm text-pretty marker:text-muted-foreground">
-          {tx.steps.map((step) => (
+          {tx.steps[lubricationSteps(model)].map((step) => (
             <li key={step}>{step}</li>
           ))}
         </ol>

@@ -5,6 +5,7 @@ import {
   lubricationGuide,
   lubricationKey,
   lubricationStatus,
+  lubricationSteps,
   markLubricated,
   NEW_RECORD,
   parsePrintHours,
@@ -86,4 +87,12 @@ it("links each Kobra to its own guide", () => {
   expect(lubricationGuide(KOBRA)).toContain("/kobra-4/");
   expect(lubricationGuide("Anycubic Kobra S1 Max")).toContain("/kobra-s1-max-combo/");
   expect(lubricationGuide("Anycubic Kobra S1")).toContain("/kobra-s1-combo/");
+});
+
+it("never sends one model's steps to another", () => {
+  expect(lubricationSteps(KOBRA)).toBe("kobra4");
+  expect(lubricationSteps("Anycubic Kobra X")).toBe("kobra4");
+  expect(lubricationSteps("Anycubic Kobra S1 Combo")).toBe("kobraS1");
+  expect(lubricationSteps("Anycubic Kobra S1 Max")).toBe("other");
+  expect(lubricationSteps("Anycubic Kobra 3 V2")).toBe("other");
 });
