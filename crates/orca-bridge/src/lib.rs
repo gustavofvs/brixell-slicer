@@ -147,7 +147,18 @@ pub(crate) fn prepare(job: &SliceJob) -> Result<Prepared, SliceError> {
             Ok(path)
         };
     let machine = write_profile("machine.json", &job.machine)?;
-    let process = write_profile("process.json", &job.process)?;
+    // Orca has no "print without supports" mode: it at least prints none,
+    // and never sees Brixell's own keys.
+    let mut process_values = job.process.clone();
+    let supportless = process_values
+        .get("brixell_supportless")
+        .and_then(|v| v.as_str())
+        .is_some_and(|v| v == "1" || v == "true");
+    process_values.retain(|k, _| !k.starts_with("brixell_"));
+    if supportless {
+        process_values.insert("enable_support".into(), json!("0"));
+    }
+    let process = write_profile("process.json", &process_values)?;
     let filaments = job
         .filaments
         .iter()

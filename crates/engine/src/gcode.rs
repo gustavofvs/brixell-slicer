@@ -207,6 +207,15 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
     match path.role {
         Role::OuterWall => wall(small(cfg.outer_wall_speed)),
         // Nothing under it: a bridge along the wall.
+        // Without supports every line over air is an arc or leans on one.
+        Role::OverhangWall if cfg.supportless => {
+            let base = if cfg.overhang_totally_speed > 0.0 {
+                cfg.overhang_totally_speed
+            } else {
+                cfg.bridge_speed
+            };
+            base.min(crate::supportless::ARC_SPEED)
+        }
         Role::OverhangWall if cfg.overhang_totally_speed > 0.0 => cfg.overhang_totally_speed,
         Role::OverhangWall => cfg.bridge_speed,
         Role::InnerWall => wall(small(cfg.inner_wall_speed)),

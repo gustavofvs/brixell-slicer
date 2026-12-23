@@ -640,6 +640,7 @@ pub fn regions_cfg_hash(cfg: &Config) -> u64 {
     hash_f64(&mut h, cfg.resolution);
     h.add_word(u64::from(cfg.extra_bridge.0) | u64::from(cfg.extra_bridge.1) << 1);
     h.add_word(u64::from(cfg.overhang_perimeters));
+    h.add_word(u64::from(cfg.supportless));
     hash_f64(&mut h, cfg.bridge_angle);
     hash_f64(&mut h, cfg.internal_bridge_angle);
     hash_f64(&mut h, cfg.solid_angle);
@@ -855,6 +856,7 @@ fn hash_ironing(h: &mut FastHash, iron: Option<&Ironing>) {
 
 fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
     format!("{:?}", cfg.overhang_reverse).hash(h);
+    h.add_word(u64::from(cfg.supportless));
     h.add_word(u64::from(cfg.staggered_seams));
     h.add_word(u64::from(cfg.thick_bridges));
     h.add_word(u64::from(cfg.thick_internal_bridges));

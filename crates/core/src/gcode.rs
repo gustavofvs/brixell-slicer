@@ -25,6 +25,10 @@ pub struct GcodeSummary {
     pub max_z: f64,
     /// Filament swaps the person makes by hand, in print order.
     pub swaps: Vec<FilamentSwap>,
+    /// Printing without supports: heights (mm) where a part starts in mid
+    /// air, which that mode cannot print.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub floating_starts: Vec<f64>,
 }
 
 /// One stop of the print for a filament swap by hand.
@@ -125,6 +129,7 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
                         }
                     }
                     "filament used [g]" => s.grams_per_filament = list(value),
+                    "supportless floating starts" => s.floating_starts = list(value),
                     "filament used [mm]" => s.mm_per_filament = list(value),
                     "total purge used [g]" => {
                         if let Ok(g) = value.parse::<f64>()
