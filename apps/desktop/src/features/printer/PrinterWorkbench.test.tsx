@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { resetPrepTracking } from "./prepStages";
 import { PrinterWorkbench } from "./PrinterWorkbench";
+import { forgetPlace, keepPlace } from "./workbench/headPosition";
 import { setWorkbenchTab } from "./workbench/workbenchNav";
 
 function renderWorkbench() {
@@ -222,6 +223,65 @@ describe("PrinterWorkbench", () => {
     await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.axis }));
     expect(screen.getByText(t.printer.workbench.axis.lockedBusy)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "+X" })).toBeDisabled();
+  });
+
+  it("shows on the plate where the axes went, from home on, and forgets it when a print starts", async () => {
+    const user = userEvent.setup();
+    const tx = t.printer.workbench.axis;
+    forgetPlace(42);
+    const idle = { ...detail, printer: { ...kobra, busy: false } };
+    mockCloud(true, idle, null);
+    setWorkbenchTab("axis");
+    renderWorkbench();
+
+    // Nothing is known before going home, and moving doesn't invent a place.
+    expect(await screen.findByRole("img", { name: tx.plateUnknown })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "+X" }));
+    expect(screen.getByText(tx.xyUnknown)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: tx.homeAll }));
+    expect(await screen.findByText(tx.xyAt(0, 0))).toBeInTheDocument();
+    expect(screen.getByText(tx.zAt(0))).toBeInTheDocument();
+
+    // At the edge no order goes out.
+    invokeMock.mockClear();
+    await user.click(screen.getByRole("button", { name: "-X" }));
+    expect(screen.getByText(tx.edge)).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith("cloud_move_axis", expect.anything());
+
+    await user.click(screen.getByRole("button", { name: "50 mm" }));
+    for (let i = 0; i < 6; i++) await user.click(screen.getByRole("button", { name: "+X" }));
+    expect(await screen.findByText(tx.xyAt(260, 0))).toBeInTheDocument();
+    // The last of them only had 10 mm left.
+    expect(invokeMock).toHaveBeenCalledWith("cloud_move_axis", { printerId: 42, axis: "x", direction: "positive", distanceMm: 10 });
+
+    // The button under the pointer shows where it leads.
+    await user.hover(screen.getByRole("button", { name: "+Y" }));
+    expect(screen.getByTestId("head-target")).toBeInTheDocument();
+
+    // Correcting by keyboard: from the shown place, 10 mm to the left.
+    await user.click(screen.getByRole("button", { name: tx.place }));
+    expect(screen.getByRole("application")).toHaveFocus();
+    await user.keyboard("{ArrowLeft}{Enter}");
+    expect(screen.getByText(tx.xyAt(250, 0))).toBeInTheDocument();
+
+    mockCloud(true, detail, activeJob);
+    await user.click(screen.getByRole("button", { name: t.printer.refresh }));
+    expect(await screen.findByRole("img", { name: tx.plateUnknown })).toBeInTheDocument();
+  });
+
+  it("does not move the drawing when the printer refuses the order", async () => {
+    const user = userEvent.setup();
+    const tx = t.printer.workbench.axis;
+    keepPlace(42, { xy: [100, 100], z: 20, justHomed: null }, null);
+    mockCloud(true, { ...detail, printer: { ...kobra, busy: false } }, null);
+    setWorkbenchTab("axis");
+    renderWorkbench();
+    expect(await screen.findByText(tx.xyAt(100, 100))).toBeInTheDocument();
+    invokeMock.mockRejectedValueOnce({ code: "cloudNetwork", message: "" });
+    await user.click(screen.getByRole("button", { name: "+X" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "+X" })).toBeEnabled());
+    expect(screen.getByText(tx.xyAt(100, 100))).toBeInTheDocument();
   });
 
   it("warns when it is time to lubricate, can be put off, and starts over once done", async () => {
