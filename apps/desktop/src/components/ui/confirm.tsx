@@ -106,7 +106,7 @@ export function ConfirmHost() {
                       className={cn(
                         "flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring",
                         isDefault
-                          ? "border-foreground/22 bg-accent/85 text-foreground hover:bg-accent dark:border-white/[0.16] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]"
+                          ? "border-foreground/22 bg-accent/85 text-foreground hover:bg-accent dark:border-edge dark:bg-white/[0.08] dark:hover:bg-white/[0.12]"
                           : c.variant === "destructive"
                             ? "border-destructive/35 bg-destructive/10 text-destructive hover:bg-destructive/15"
                             : "border-border bg-card/70 text-foreground hover:border-border-strong hover:bg-accent/70",

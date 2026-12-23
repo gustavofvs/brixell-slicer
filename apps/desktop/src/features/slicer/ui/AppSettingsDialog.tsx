@@ -182,6 +182,15 @@ function Appearance() {
             </RadioCard>
           ))}
         </RadioGroup>
+        <div className="mt-3 overflow-hidden rounded-2xl border border-border bg-card">
+          <Row>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">{t.effects.edges}</p>
+              <p className="text-xs text-muted-foreground">{t.effects.edgesHint}</p>
+            </div>
+            <Switch aria-label={t.effects.edges} checked={effects.glassEdges} onCheckedChange={effects.setGlassEdges} />
+          </Row>
+        </div>
       </div>
 
       <div>
