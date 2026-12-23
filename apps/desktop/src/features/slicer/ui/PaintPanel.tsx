@@ -48,7 +48,7 @@ export function PaintPanel({ mode, onMode, radius, onRadius, slotColors, paint, 
             onClick={() => onMode(m)}
             className={cn(
               "flex items-center gap-2 rounded-lg border border-transparent px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent/60",
-              mode === m && "border-foreground/20 bg-accent/90 font-medium text-foreground dark:border-white/[0.16] dark:bg-white/[0.08]",
+              mode === m && "border-foreground/20 bg-accent/90 font-medium text-foreground dark:border-edge dark:bg-white/[0.08]",
             )}
           >
             <span className="size-3 shrink-0 rounded-full" style={{ background: PAINT_COLORS[m] }} />

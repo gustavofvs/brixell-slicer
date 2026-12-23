@@ -9,10 +9,10 @@ type TabsVariant = "segment" | "line" | "pill";
 export type ActivePillVariant = TabsVariant | "nav" | "tab";
 
 const ACTIVE_PILL_STYLES: Record<ActivePillVariant, string> = {
-  segment: "inset-0 rounded-full border border-border-strong/60 bg-card shadow-xs dark:border-white/[0.12] dark:bg-white/[0.09]",
-  pill: "inset-0 rounded-full border border-white/80 bg-white/70 shadow-[inset_0_1px_0_white,0_1px_3px_rgb(15_23_42/0.14)] dark:border-white/[0.14] dark:bg-white/[0.12] dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_2px_8px_rgb(0_0_0/0.3)]",
-  nav: "inset-0 rounded-full border border-foreground/10 bg-accent dark:border-white/[0.1] dark:bg-white/[0.08]",
-  tab: "inset-0 rounded-full border border-foreground/15 bg-accent/95 shadow-xs dark:border-white/[0.12] dark:bg-white/[0.08]",
+  segment: "inset-0 rounded-full border border-border-strong/60 bg-card shadow-xs dark:border-edge dark:bg-white/[0.09]",
+  pill: "inset-0 rounded-full border border-white/80 bg-white/70 shadow-[inset_0_1px_0_white,0_1px_3px_rgb(15_23_42/0.14)] dark:border-edge dark:bg-white/[0.12] dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_2px_8px_rgb(0_0_0/0.3)]",
+  nav: "inset-0 rounded-full border border-foreground/10 bg-accent dark:border-edge dark:bg-white/[0.08]",
+  tab: "inset-0 rounded-full border border-foreground/15 bg-accent/95 shadow-xs dark:border-edge dark:bg-white/[0.08]",
   line: "inset-x-0 -bottom-px h-0.5 rounded-full bg-foreground",
 };
 
