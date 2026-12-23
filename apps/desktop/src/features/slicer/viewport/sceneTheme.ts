@@ -15,7 +15,7 @@ export interface SceneTheme {
   /** Shortcut tiles beside the plate: face and rim. */
   tile: string;
   tileRim: string;
-  plate: { top: string; bottom: string; minor: string; major: string; text: string; edge: string; tab: string; heater: string };
+  plate: { top: string; bottom: string; minor: string; major: string; text: string; edge: string; tab: string; heater: string; label: string };
 }
 
 function cssVar(name: string, fallback: string): string {
@@ -42,24 +42,26 @@ export function readSceneTheme(theme: ResolvedTheme): SceneTheme {
     // Graphite sheet on a darker heated bed, a grid you can read from across the room.
     plate: dark
       ? {
-          top: "#4a4d57",
-          bottom: "#3e414a",
-          minor: "rgba(255,255,255,0.09)",
-          major: "rgba(255,255,255,0.22)",
-          text: "rgba(255,255,255,0.55)",
-          edge: "#575a65",
+          top: "#41444e",
+          bottom: "#2c2e35",
+          minor: "rgba(255,255,255,0.08)",
+          major: "rgba(255,255,255,0.24)",
+          text: "rgba(255,255,255,0.86)",
+          edge: "#686c79",
           tab: "#666a76",
           heater: "#2a2b30",
+          label: "#ffffff",
         }
       : {
-          top: "#3d4049",
-          bottom: "#33363e",
+          top: "#444752",
+          bottom: "#2f3139",
           minor: "rgba(255,255,255,0.08)",
-          major: "rgba(255,255,255,0.2)",
-          text: "rgba(255,255,255,0.55)",
-          edge: "#4a4d57",
+          major: "rgba(255,255,255,0.22)",
+          text: "rgba(255,255,255,0.86)",
+          edge: "#6d717e",
           tab: "#5a5e69",
           heater: "#8c9099",
+          label: cssVar("--foreground", "#18181b"),
         },
   };
 }

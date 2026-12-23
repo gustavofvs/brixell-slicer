@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CloudAceSlot } from "./cloudApi";
-import { buildMapping, jobName, materialOf, suggestSlots, usedFilaments } from "./mapping";
+import { buildMapping, isOtherModel, jobName, materialOf, suggestSlots, usedFilaments } from "./mapping";
 
 const slot = (index: number, material = "PLA", loaded = true): CloudAceSlot => ({ index, material, color: [index, 0, 0], loaded, rfid: false });
 
@@ -11,6 +11,15 @@ describe("ACE slot mapping", () => {
       { filament: 3, grams: 2 },
     ]);
     expect(usedFilaments([])).toEqual([{ filament: 0, grams: 0 }]);
+  });
+
+  it("tells another printer from the same one spelled differently", () => {
+    const known = ["Anycubic Kobra 4", "Anycubic Kobra 3", "Anycubic Kobra 3 Max", "Bambu Lab A1"];
+    expect(isOtherModel("Kobra 4 Combo", "Anycubic Kobra 4", known)).toBe(false);
+    expect(isOtherModel("Anycubic Kobra 3", "Anycubic Kobra 4", known)).toBe(true);
+    expect(isOtherModel("Kobra 3 Max", "Anycubic Kobra 3", known)).toBe(true);
+    // One the app has never heard of is not held back.
+    expect(isOtherModel("Kobra 9", "Anycubic Kobra 4", known)).toBe(false);
   });
 
   it("reads the material from a profile name", () => {

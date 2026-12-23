@@ -177,9 +177,9 @@ impl Frame {
 
     fn grow(&mut self, p: [f32; 3]) {
         let q = turn(p);
-        for i in 0..2 {
-            self.lo[i] = self.lo[i].min(q[i]);
-            self.hi[i] = self.hi[i].max(q[i]);
+        for (i, q) in q.into_iter().enumerate().take(2) {
+            self.lo[i] = self.lo[i].min(q);
+            self.hi[i] = self.hi[i].max(q);
         }
     }
 

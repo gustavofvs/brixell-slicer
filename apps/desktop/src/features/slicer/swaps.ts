@@ -3,7 +3,7 @@
  * the sliced plate asks of the person, and what would make it less.
  */
 
-import { arrangeSmart, type Footprint, partsOnPlate, type Placement } from "./geometry";
+import { arrangeSmart, bedOf, type Footprint, partsOnPlate, type Placement } from "./geometry";
 import { isEmptyPaint } from "./paint";
 import type { ColorChange, PlateObject } from "./state";
 import type { FilamentSwap, GcodeSummary, MachineInfo } from "./types";
@@ -63,11 +63,11 @@ export function oneByOnePlan(
   objects: readonly PlateObject[],
   colors: readonly ColorChange[],
   now: number,
-  machine: Pick<MachineInfo, "bedSize" | "maxHeight" | "headRadius" | "headHeight">,
+  machine: Pick<MachineInfo, "bedSize" | "blocked" | "maxHeight" | "headRadius" | "headHeight">,
 ): OneByOnePlan | null {
   const { inside: parts } = partsOnPlate(
     objects.filter((o) => o.printable !== false),
-    machine.bedSize,
+    bedOf(machine),
     machine.maxHeight,
   );
   if (parts.length < 2 || colors.length > 0) return null;
@@ -78,8 +78,8 @@ export function oneByOnePlan(
   const radius = machine.headRadius ?? 40;
   if (apart(parts, radius)) return { swaps, places: [] };
   for (const spare of SPARE_MM) {
-    const places = arrangeSmart(parts, machine.bedSize, radius + spare);
-    if (partsOnPlate(places, machine.bedSize, machine.maxHeight).outside.length === 0) return { swaps, places };
+    const places = arrangeSmart(parts, bedOf(machine), radius + spare);
+    if (partsOnPlate(places, bedOf(machine), machine.maxHeight).outside.length === 0) return { swaps, places };
   }
   return null;
 }

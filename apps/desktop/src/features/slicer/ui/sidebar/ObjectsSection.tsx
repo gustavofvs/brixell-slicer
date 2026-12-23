@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
-import { checkFit } from "../../geometry";
+import { bedOf, checkFit } from "../../geometry";
 import { useSlicer } from "../../SlicerContext";
 import { VOLUME_COLORS } from "../../volumes";
 import type { ExtrasTarget } from "../ObjectExtras";
@@ -14,7 +14,7 @@ const CHIP =
 
 export function ObjectsSection({ onExtras }: { onExtras: (target: ExtrasTarget) => void }) {
   const { state, dispatch, actions } = useSlicer();
-  const bed = state.setup?.machine.bedSize ?? [0, 0];
+  const bed = state.setup ? bedOf(state.setup.machine) : ([0, 0] as [number, number]);
   const maxHeight = state.setup?.machine.maxHeight ?? 0;
   const group = (o: { id: number; instanceOf?: number }) => o.instanceOf ?? o.id;
   const copies = (o: { id: number; instanceOf?: number }) => state.objects.filter((x) => group(x) === group(o)).length;

@@ -32,7 +32,6 @@ interface Props {
   plates: PlateObject[][];
   open: number;
   slotColors: string[];
-  plateText: string;
   plateName: (n: number) => string;
   scene: SceneTheme;
   onOpen: (index: number) => void;
@@ -43,13 +42,13 @@ interface Props {
 }
 
 /** The plates that are not open: their sheet and parts, beside the open one. Click one to open it. */
-export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateText, plateName, scene, onOpen, onAdd, addLabel, bedModel }: Props) {
+export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateName, scene, onOpen, onAdd, addLabel, bedModel }: Props) {
   // One spot more than there are plates: the last one holds the "new plate" button.
   const offsets = useMemo(() => plateOffsets(plates.length + 1, open, bed), [plates.length, open, bed]);
   const next = offsets[plates.length]!;
   return (
     <>
-      {onAdd && <AddPlate bed={bed} at={next} label={addLabel} accent={scene.accent} onAdd={onAdd} />}
+      {onAdd && <AddPlate bed={bed} at={next} label={addLabel} color={scene.plate.label} accent={scene.accent} onAdd={onAdd} />}
       {plates.map((objects, i) =>
         i === open ? null : (
           <group key={i} position={[offsets[i]![0], offsets[i]![1], 0]}>
@@ -60,7 +59,6 @@ export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateTex
               plateNumber={i + 1}
               showVolume={false}
               dim
-              plateText={plateText}
               scene={scene}
               model={bedModel}
             />
@@ -121,12 +119,14 @@ function AddPlate({
   bed: [w, d],
   at,
   label,
+  color,
   accent,
   onAdd,
 }: {
   bed: [number, number];
   at: [number, number];
   label: string;
+  color: string;
   accent: string;
   onAdd: () => void;
 }) {
@@ -153,17 +153,19 @@ function AddPlate({
       }}
     >
       <planeGeometry args={[w, d]} />
-      <meshBasicMaterial map={texture} color={hover ? accent : "#ffffff"} transparent opacity={hover ? 1 : 0.55} depthWrite={false} toneMapped={false} />
+      <meshBasicMaterial map={texture} color={hover ? accent : color} transparent opacity={hover ? 1 : 0.55} depthWrite={false} toneMapped={false} />
     </mesh>
   );
 }
 
 function addTexture(w: number, d: number, label: string): CanvasTexture | null {
   if (typeof document === "undefined") return null;
-  const k = 2;
+  const px = 2;
+  // Letters and lines grow with the bed, which the camera sees from further back.
+  const k = px * Math.max(1, Math.max(w, d) / 250);
   const c = document.createElement("canvas");
-  c.width = Math.round(w * k);
-  c.height = Math.round(d * k);
+  c.width = Math.round(w * px);
+  c.height = Math.round(d * px);
   const ctx = c.getContext("2d");
   if (!ctx) return null;
   const W = c.width;

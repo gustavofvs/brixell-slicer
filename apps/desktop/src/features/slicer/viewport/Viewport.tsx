@@ -4,7 +4,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type DirectionalLight, NeutralToneMapping, type Vector3 } from "three";
 import type { ResolvedTheme } from "@/lib/theme";
-import type { Placement } from "../geometry";
+import type { BedArea, Placement } from "../geometry";
 import { DENSE_TRIANGLES } from "../meshCache";
 import type { PlateObject, Tool } from "../state";
 import type { PreviewPaths } from "../types";
@@ -28,9 +28,10 @@ import { LIGHT_ABOVE, STILL_AFTER_MS, Toolpaths } from "./Toolpaths";
 interface Props {
   theme: ResolvedTheme;
   bed: [number, number];
+  /** The bed with the places it cannot print, for the parts to know. */
+  area: BedArea;
   maxHeight: number;
   plateName: string;
-  plateText: string;
   objects: PlateObject[];
   slotColors: string[];
   selection: number[];
@@ -124,9 +125,9 @@ export function Viewport(props: Props) {
   const {
     theme,
     bed,
+    area,
     maxHeight,
     plateName,
-    plateText,
     objects,
     slotColors,
     selection,
@@ -230,7 +231,7 @@ export function Viewport(props: Props) {
         target-position={[w / 2, d / 2, 0]}
       />
       <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.35} />
-      <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateText={plateText} scene={scene} model={bedModel} />
+      <Bed size={bed} maxHeight={maxHeight} plateName={plateName} scene={scene} model={bedModel} />
       {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} scene={scene} />}
       {plates && !preview && slicingSince === null && (
         <OtherPlates
@@ -239,7 +240,7 @@ export function Viewport(props: Props) {
           plates={plates.all}
           open={plates.open}
           slotColors={slotColors}
-          plateText={plateText}
+         
           plateName={plates.name}
           scene={scene}
           onOpen={plates.onOpen}
@@ -269,7 +270,7 @@ export function Viewport(props: Props) {
               selected={selection.includes(o.id)}
               primary={o.id === primaryId}
               tool={slicingSince === null ? tool : "select"}
-              bed={bed}
+              bed={area}
               maxHeight={maxHeight}
               printing={slicingSince !== null}
               scene={scene}

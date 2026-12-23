@@ -2,9 +2,10 @@
 //! asks for on behalf of a plugin. The window checks what a plugin may do
 //! first; everything that leaves the computer is checked again here.
 
-use crate::commands::AppState;
+use crate::commands::{AppState, write_print};
 use crate::plugin_hooks::{SharedAsks, lock};
 use crate::workspace::{AppError, Model, ModelInfo};
+use brixell_core::print_file::PrintFile;
 use brixell_plugins::endpoint::Endpoint;
 use brixell_plugins::github::{self, Link};
 use brixell_plugins::manifest::{JobFormat, Manifest, SettingKind};
@@ -769,11 +770,19 @@ pub async fn plugin_prepare_job(
         .printer
         .map(|p| p.job_format)
         .ok_or_else(|| AppError::new("pluginDenied", "it is not a printer"))?;
-    let (source, pause) = {
+    let (source, file, pause) = {
         let ws = lock(&app.workspace);
-        (ws.gcode(Some(&gcode))?, ws.pause_gcode(&machine))
+        let source = ws.gcode(Some(&gcode))?;
+        let file = ws.print_files.get(&source).cloned();
+        (source, file, ws.pause_gcode(&machine))
     };
-    let (job, path) = blocking(move || prepare(&source, &name, &pauses, &pause, format)).await?;
+    let file = match format {
+        JobFormat::Gcode => None,
+        // Only the printers that take this package have what goes in it.
+        JobFormat::Gcode3mf => Some(file.ok_or_else(|| AppError::new("notBambu", &machine))?),
+    };
+    let (job, path) =
+        blocking(move || prepare(&source, &name, &pauses, &pause, file.as_ref())).await?;
     let mut jobs = lock(&state.jobs);
     // One print at a time per plugin; an older file is no longer needed.
     jobs.retain(|_, (owner, _)| *owner != id);
@@ -786,32 +795,14 @@ fn prepare(
     name: &str,
     pauses: &[f64],
     pause: &str,
-    format: JobFormat,
+    file: Option<&PrintFile>,
 ) -> Result<(Job, PathBuf), AppError> {
     let failed = |e: std::io::Error| AppError::new("pluginUpload", e);
-    let dir = source.parent().unwrap_or(Path::new("."));
-    let token = uuid::Uuid::new_v4().to_string();
-    let mut path = source.to_owned();
-    if !pauses.is_empty() {
-        let text = std::fs::read_to_string(source).map_err(failed)?;
-        path = dir.join("with-pauses.gcode");
-        std::fs::write(
-            &path,
-            brixell_core::gcode::insert_pauses(&text, pauses, pause),
-        )
-        .map_err(failed)?;
-    }
-    let extension = match format {
-        JobFormat::Gcode => "gcode",
-        JobFormat::Gcode3mf => {
-            let packed = dir.join("plate_1.gcode.3mf");
-            job::gcode_3mf(&path, &packed)?;
-            path = packed;
-            "gcode.3mf"
-        }
-    };
+    let extension = if file.is_some() { "gcode.3mf" } else { "gcode" };
+    let path = source.with_file_name(format!("plugin.{extension}"));
+    write_print(source, &path, file, pauses, pause).map_err(failed)?;
     let job = Job {
-        id: token,
+        id: uuid::Uuid::new_v4().to_string(),
         file_name: job::file_name(name, extension),
         size_bytes: std::fs::metadata(&path).map_err(failed)?.len(),
         md5: job::md5(&path)?,
@@ -887,7 +878,7 @@ mod tests {
     }
 
     #[test]
-    fn a_print_gets_its_pauses_and_the_printers_format() {
+    fn a_print_gets_its_pauses_in_a_copy() {
         let dir = tempfile::tempdir().unwrap();
         let g = dir.path().join("plate_1.gcode");
         std::fs::write(
@@ -895,11 +886,9 @@ mod tests {
             "G28\n;LAYER_CHANGE\n;Z:0.2\nG1 X1\n;LAYER_CHANGE\n;Z:0.4\nG1 X2\n",
         )
         .unwrap();
-        let (job, path) = prepare(&g, "Peça", &[0.4], "M600", JobFormat::Gcode).unwrap();
+        let (job, path) = prepare(&g, "Peça", &[0.4], "M600", None).unwrap();
         assert_eq!(job.file_name, "Pe_a.gcode");
         assert!(std::fs::read_to_string(path).unwrap().contains("M600"));
-        let (job, path) = prepare(&g, "a", &[], "", JobFormat::Gcode3mf).unwrap();
-        assert!(job.file_name.ends_with(".gcode.3mf") && path.exists());
         assert!(!std::fs::read_to_string(&g).unwrap().contains("M600"));
     }
 }

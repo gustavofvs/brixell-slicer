@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import type { BedModel } from "./bedModels";
-import { type BufferGeometry, CanvasTexture, ExtrudeGeometry, Shape, SRGBColorSpace } from "three";
+import { type Box3, type BufferGeometry, CanvasTexture, ExtrudeGeometry, Shape, SRGBColorSpace } from "three";
+import type { Box } from "../geometry";
 import type { SceneTheme } from "./sceneTheme";
 
 interface Props {
@@ -15,14 +16,15 @@ interface Props {
   showVolume?: boolean;
   /** A plate that is not open: its accent labels fade. */
   dim?: boolean;
-  /** The printer's real plate (model + printed texture); null draws a generic sheet. */
+  /** The printer's plate, with its name and the places it cannot print; null draws a plain sheet. */
   model?: BedModel | null;
-  /** Text printed along the front edge of the sheet. */
-  plateText: string;
   scene: SceneTheme;
 }
 
 const PX_PER_MM = 4;
+const MAX_TEX_PX = 1400;
+/** A front lip at least this deep (mm) has room for the printer's name. */
+const LIP_FOR_TEXT = 9;
 const FONT = 'ui-sans-serif, -apple-system, "Segoe UI", sans-serif';
 const MAX_BED_TEX_CACHE = 4;
 
@@ -185,26 +187,39 @@ function sheetOutline(x: number, y: number, w: number, h: number, r: number): Sh
   return s;
 }
 
+interface Print {
+  w: number;
+  d: number;
+  /** Line along the front edge ("" leaves it out: it goes on the plate's lip, or the maker's print has it). */
+  text: string;
+  round: boolean;
+  blocked: Box[];
+}
+
 /**
  * Textured PEI sheet drawn once into a canvas: graphite base with fine
- * speckles, a grid every 10 mm (stronger every 50 mm) and a line of text
- * printed along the front edge, like a real spring-steel plate.
- * Layout follows Anycubic Slicer Next; colors are Brixell's own.
+ * speckles, a grid every 10 mm (stronger every 50 mm), hatching where the
+ * printer cannot print and a line of text along the front edge, like a real
+ * spring-steel plate. Layout follows Anycubic Slicer Next and Orca; colors
+ * are Brixell's own.
  */
-function plateTexture(w: number, d: number, text: string, look: SceneTheme["plate"]): CanvasTexture | null {
+function plateTexture({ w, d, text, round, blocked }: Print, look: SceneTheme["plate"]): CanvasTexture | null {
   if (typeof document === "undefined") return null;
-  const key = `${w}x${d}:${text}:${look.top}:${look.bottom}:${look.major}:${look.minor}:${look.text}`;
+  const key = JSON.stringify([w, d, text, round, blocked, look.top, look.bottom, look.major, look.minor, look.text]);
   const cached = lruGet(plateTexCache, key);
   if (cached) return cached;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(w * PX_PER_MM);
-  canvas.height = Math.round(d * PX_PER_MM);
+  // The biggest beds (420 mm) would take four times the memory of a small one for no sharper lines.
+  const px = Math.min(PX_PER_MM, MAX_TEX_PX / Math.max(w, d));
+  canvas.width = Math.round(w * px);
+  canvas.height = Math.round(d * px);
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   const W = canvas.width;
   const H = canvas.height;
 
-  const g = ctx.createLinearGradient(0, 0, W, H);
+  // Lit from the middle and darker towards the edges, so the eye rests where the print goes.
+  const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.hypot(W, H) / 2);
   g.addColorStop(0, look.top);
   g.addColorStop(1, look.bottom);
   ctx.fillStyle = g;
@@ -220,41 +235,75 @@ function plateTexture(w: number, d: number, text: string, look: SceneTheme["plat
     }
   }
 
-  // Grid. Canvas Y runs down and bed Y runs up, so rows are mirrored.
-  for (let mm = 0; mm <= Math.max(w, d); mm += 10) {
-    const major = mm % 50 === 0;
-    ctx.strokeStyle = major ? look.major : look.minor;
-    ctx.lineWidth = major ? 2 : 1;
-    if (mm <= w) {
+  // Grid. Canvas Y runs down and bed Y runs up, so rows are mirrored. A round bed has its zero in the middle.
+  const lines = (size: number, draw: (at: number) => void) => {
+    const zero = round ? size / 2 : 0;
+    for (let k = Math.ceil(-zero / 10); k * 10 + zero <= size; k++) {
+      const major = k % 5 === 0;
+      ctx.strokeStyle = major ? look.major : look.minor;
+      ctx.lineWidth = major ? 2 : 1;
       ctx.beginPath();
-      ctx.moveTo(mm * PX_PER_MM, 0);
-      ctx.lineTo(mm * PX_PER_MM, H);
+      draw((k * 10 + zero) * px);
       ctx.stroke();
     }
-    if (mm <= d) {
-      ctx.beginPath();
-      ctx.moveTo(0, H - mm * PX_PER_MM);
-      ctx.lineTo(W, H - mm * PX_PER_MM);
-      ctx.stroke();
+  };
+  lines(w, (x) => {
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+  });
+  lines(d, (y) => {
+    ctx.moveTo(0, H - y);
+    ctx.lineTo(W, H - y);
+  });
+
+  if (blocked.length > 0) {
+    ctx.save();
+    ctx.beginPath();
+    for (const b of blocked) ctx.rect(b.minX * px, H - b.maxY * px, (b.maxX - b.minX) * px, (b.maxY - b.minY) * px);
+    ctx.clip();
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+    // A strip along the edge is too thin for hatching: it only gets darker.
+    ctx.save();
+    ctx.beginPath();
+    for (const b of blocked) {
+      if (Math.min(b.maxX - b.minX, b.maxY - b.minY) >= 6) ctx.rect(b.minX * px, H - b.maxY * px, (b.maxX - b.minX) * px, (b.maxY - b.minY) * px);
     }
+    ctx.clip();
+    ctx.strokeStyle = look.major;
+    ctx.lineWidth = 0.7 * px;
+    ctx.beginPath();
+    for (let x = -H; x < W; x += 4 * px) {
+      ctx.moveTo(x, H);
+      ctx.lineTo(x + H, 0);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
-  // Printed text on the front edge, with a rule on each side (the real plate texture brings its own).
-  if (text) {
-    const y = H - 5 * PX_PER_MM;
-    ctx.font = `600 ${4.4 * PX_PER_MM}px ${FONT}`;
+  // Printed text on the front edge, with a rule on each side; on a round bed only the name fits.
+  if (text && round) {
+    ctx.font = `600 ${9 * px}px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = look.text;
+    ctx.fillText(text, W / 2, H - 0.07 * H);
+  } else if (text) {
+    const y = H - 5 * px;
+    ctx.font = `600 ${4.4 * px}px ${FONT}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = look.text;
     ctx.fillText(text, W / 2, y);
-    const half = ctx.measureText(text).width / 2 + 4 * PX_PER_MM;
+    const half = ctx.measureText(text).width / 2 + 4 * px;
     ctx.strokeStyle = look.major;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(8 * PX_PER_MM, y);
+    ctx.moveTo(8 * px, y);
     ctx.lineTo(W / 2 - half, y);
     ctx.moveTo(W / 2 + half, y);
-    ctx.lineTo(W - 8 * PX_PER_MM, y);
+    ctx.lineTo(W - 8 * px, y);
     ctx.stroke();
   }
 
@@ -270,37 +319,104 @@ function finish(canvas: HTMLCanvasElement): CanvasTexture {
   return tex;
 }
 
-/** The printer's own plate: its STL, and its SVG texture laid over the model's footprint. */
-function RealPlate({ model, w, d, color }: { model: BedModel; w: number; d: number; color: string }) {
+/**
+ * Where a plate's model goes on the bed. Bambu Lab draws its plates from the
+ * bed's corner, the others from its centre, and some are a hair off to a side.
+ */
+function platePosition(box: Box3, w: number, d: number): [number, number] {
+  const cornered = box.min.x > -w / 4;
+  return cornered ? [w / 2 - (box.min.x + box.max.x) / 2, 0] : [w / 2, d / 2];
+}
+
+/** The widest solid stretch of a plate along the line `y`: the lip has holes and is not always in the middle. */
+function solidStretch(geometry: BufferGeometry, y: number): [number, number] | null {
+  const p = geometry.getAttribute("position");
+  const spans: [number, number][] = [];
+  for (let i = 0; i + 2 < p.count; i += 3) {
+    // Only the top face, where the text goes.
+    if (Math.min(p.getZ(i), p.getZ(i + 1), p.getZ(i + 2)) < -0.05) continue;
+    const xs: number[] = [];
+    for (let k = 0; k < 3; k++) {
+      const a = i + k;
+      const b = i + ((k + 1) % 3);
+      const ya = p.getY(a) - y;
+      const yb = p.getY(b) - y;
+      if (ya * yb < 0) xs.push(p.getX(a) + ((p.getX(b) - p.getX(a)) * ya) / (ya - yb));
+    }
+    if (xs.length === 2) spans.push([Math.min(xs[0]!, xs[1]!), Math.max(xs[0]!, xs[1]!)]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  let best: [number, number] | null = null;
+  let run: [number, number] | null = null;
+  for (const [a, b] of spans) {
+    if (run && a <= run[1] + 0.05) run[1] = Math.max(run[1], b);
+    else run = [a, b];
+    if (!best || run[1] - run[0] > best[1] - best[0]) best = [run[0], run[1]];
+  }
+  return best;
+}
+
+/** The printer's own plate: its STL, with the maker's print or the printer's name on it. */
+function RealPlate({ stl, svg, text, w, d, scene }: { stl: string; svg: string | null; text: string; w: number; d: number; scene: SceneTheme }) {
   const [geometry, setGeometry] = useState<BufferGeometry | null>(null);
-  const [texture, setTexture] = useState<CanvasTexture | null>(null);
+  const [print, setPrint] = useState<CanvasTexture | null>(null);
   useEffect(() => {
     let live = true;
-    void loadBedStl(model.stl).then((g) => {
-      if (live && g) setGeometry(g);
-    });
-    void loadBedSvgTexture(model.texture).then((tex) => {
-      if (live && tex) setTexture(tex);
+    void loadBedStl(stl).then((g) => {
+      if (live) setGeometry(g);
     });
     return () => {
       live = false;
     };
-  }, [model]);
+  }, [stl]);
+  useEffect(() => {
+    let live = true;
+    void (svg ? loadBedSvgTexture(svg) : Promise.resolve(null)).then((tex) => {
+      if (live) setPrint(tex);
+    });
+    return () => {
+      live = false;
+    };
+  }, [svg]);
   const box = geometry?.boundingBox;
+  const lip = useMemo(() => {
+    if (!geometry?.boundingBox || svg) return null;
+    const { min } = geometry.boundingBox;
+    const depth = -(platePosition(geometry.boundingBox, w, d)[1] + min.y);
+    if (depth < LIP_FOR_TEXT) return null;
+    const at = min.y + depth / 2;
+    const solid = solidStretch(geometry, at + 0.013);
+    return solid && { x: (solid[0] + solid[1]) / 2, y: at, width: solid[1] - solid[0], depth };
+  }, [geometry, svg, w, d]);
+  if (!geometry || !box) return null;
+  const [x, y] = platePosition(box, w, d);
   return (
-    <group position={[w / 2, d / 2, -0.1]}>
-      {geometry && (
-        <mesh geometry={geometry} receiveShadow>
-          <meshStandardMaterial color={color} roughness={0.6} metalness={0.25} />
-        </mesh>
-      )}
-      {box && texture && (
-        <mesh position={[(box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, 0.07]}>
+    <>
+      <mesh geometry={geometry} position={[x, y, -0.1]} receiveShadow>
+        <meshStandardMaterial color={scene.plate.edge} roughness={0.5} metalness={0.35} envMapIntensity={0.7} />
+      </mesh>
+      {print && (
+        <mesh position={[x + (box.min.x + box.max.x) / 2, y + (box.min.y + box.max.y) / 2, -0.03]}>
           <planeGeometry args={[box.max.x - box.min.x, box.max.y - box.min.y]} />
-          <meshBasicMaterial map={texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} toneMapped={false} />
+          <meshBasicMaterial map={print} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} toneMapped={false} />
         </mesh>
       )}
-    </group>
+      {lip && <LipText text={text} x={x + lip.x} y={y + lip.y} width={lip.width} depth={lip.depth} color={scene.plate.text} />}
+    </>
+  );
+}
+
+/** The printer's name on the lip people lift the plate by. */
+function LipText({ text, x, y, width, depth, color }: { text: string; x: number; y: number; width: number; depth: number; color: string }) {
+  const label = useMemo(() => labelTexture(text, color, 600), [text, color]);
+  useEffect(() => () => label?.texture.dispose(), [label]);
+  if (!label) return null;
+  const h = Math.min(depth * 0.62, (width * 0.8) / label.aspect);
+  return (
+    <mesh position={[x, y, -0.03]}>
+      <planeGeometry args={[label.aspect * h, h]} />
+      <meshBasicMaterial map={label.texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} />
+    </mesh>
   );
 }
 
@@ -349,41 +465,86 @@ function OriginAxes({ length = 24 }: { length?: number }) {
   );
 }
 
-export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = true, dim = false, model = null, plateText, scene }: Props) {
-  const texture = useMemo(() => plateTexture(w, d, model ? "" : plateText, scene.plate), [w, d, model, plateText, scene.plate]);
-  const name = useMemo(() => (plateName ? labelTexture(plateName, dim ? scene.muted : scene.accent) : null), [plateName, dim, scene.accent, scene.muted]);
+/** The soft shadow the whole bed throws on the floor: one small blurred picture, no shadow map. */
+function FloorShadow({ w, d, round }: { w: number; d: number; round: boolean }) {
+  const texture = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const ctx = c.getContext("2d");
+    if (!ctx) return null;
+    // Drawn off the canvas: only its shadow shows. Unlike a blur filter, Safari has it.
+    ctx.shadowColor = "#000000";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetX = 256;
+    ctx.fillStyle = "#000000";
+    ctx.beginPath();
+    if (round) ctx.arc(64 - 256, 64, 32, 0, Math.PI * 2);
+    else ctx.rect(32 - 256, 32, 64, 64);
+    ctx.fill();
+    return finish(c);
+  }, [round]);
+  useEffect(() => () => texture?.dispose(), [texture]);
+  if (!texture) return null;
+  return (
+    <mesh position={[w / 2, d / 2 - 4, -14]}>
+      <planeGeometry args={[w * 2, d * 2]} />
+      <meshBasicMaterial map={texture} transparent opacity={0.5} depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
+}
+
+/** The printable face. The circle's texture spans its square, so the grid lands the same. */
+function Face({ w, d, round }: { w: number; d: number; round: boolean }) {
+  return round ? <circleGeometry args={[w / 2, 96]} /> : <planeGeometry args={[w, d]} />;
+}
+
+/** A plain rounded plate `m` mm larger than the bed all around. */
+function slab(w: number, d: number, m: number, r: number, round: boolean): Shape {
+  return round ? new Shape().absarc(w / 2, d / 2, w / 2 + m, 0, Math.PI * 2, false) : roundedRect(-m, -m, w + 2 * m, d + 2 * m, r);
+}
+
+export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = true, dim = false, model = null, scene }: Props) {
+  const stl = model?.stl ?? null;
+  const round = model?.round ?? false;
+  const about = model ? [model.maker, model.name].filter(Boolean).join(" ") : "";
+  const texture = useMemo(
+    () => plateTexture({ w, d, text: stl && !round ? "" : about, round, blocked: model?.blocked ?? [] }, scene.plate),
+    [w, d, stl, about, round, model?.blocked, scene.plate],
+  );
+  const name = useMemo(() => (plateName ? labelTexture(plateName, dim ? scene.muted : scene.plate.label) : null), [plateName, dim, scene.plate.label, scene.muted]);
   const number = useMemo(
-    () => (plateNumber > 0 ? labelTexture(String(plateNumber).padStart(2, "0"), dim ? scene.muted : scene.accent, 800) : null),
-    [plateNumber, dim, scene.accent, scene.muted],
+    () => (plateNumber > 0 ? labelTexture(String(plateNumber).padStart(2, "0"), dim ? scene.muted : scene.plate.label, 800) : null),
+    [plateNumber, dim, scene.plate.label, scene.muted],
   );
   useEffect(() => () => name?.texture.dispose(), [name]);
   useEffect(() => () => number?.texture.dispose(), [number]);
 
-  const hasModel = model !== null;
+  const hasModel = stl !== null;
 
   // The steel sheet: slightly larger than the printable area, rounded, with a grab tab at
   // the front and the two locating notches at the back, like a real spring-steel sheet.
   const sheet = useMemo(() => {
     if (hasModel) return null;
     const m = 3;
-    const s = sheetOutline(-m, -m, w + 2 * m, d + 2 * m, 7);
+    const s = round ? slab(w, d, m, 7, true) : sheetOutline(-m, -m, w + 2 * m, d + 2 * m, 7);
     const g = new ExtrudeGeometry(s, { depth: 1.2, bevelEnabled: true, bevelSize: 0.6, bevelThickness: 0.6, bevelSegments: 2, curveSegments: 12 });
     g.translate(0, 0, -1.9);
     return g;
-  }, [hasModel, w, d]);
+  }, [hasModel, round, w, d]);
 
   const tab = useMemo(() => {
-    if (hasModel) return null;
+    if (hasModel || round) return null;
     const g = new ExtrudeGeometry(roundedRect(w * 0.72, -14, 36, 14, 4), { depth: 1.2, bevelEnabled: false, curveSegments: 8 });
     g.translate(0, 0, -1.9);
     return g;
-  }, [hasModel, w]);
+  }, [hasModel, round, w]);
 
   // The heated bed under the sheet: a thicker aluminium slab, a little larger.
   const heater = useMemo(() => {
-    if (hasModel) return null;
-    const m = 9;
-    const g = new ExtrudeGeometry(roundedRect(-m, -m, w + 2 * m, d + 2 * m, 10), {
+    // Under a real plate it stays inside the outline, which is the plate's.
+    const m = hasModel ? -4 : 9;
+    const g = new ExtrudeGeometry(slab(w, d, m, 10, round), {
       depth: 5,
       bevelEnabled: true,
       bevelSize: 1.2,
@@ -393,41 +554,37 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
     });
     g.translate(0, 0, -10);
     return g;
-  }, [hasModel, w, d]);
+  }, [hasModel, round, w, d]);
 
   useEffect(() => () => sheet?.dispose(), [sheet]);
   useEffect(() => () => tab?.dispose(), [tab]);
   useEffect(() => () => heater?.dispose(), [heater]);
 
-  const labelH = 10;
+  const labelH = Math.max(10, Math.max(w, d) * 0.045);
   return (
     <group>
-      {model ? (
-        <RealPlate model={model} w={w} d={d} color={scene.plate.bottom} />
-      ) : (
-        heater &&
-        sheet &&
-        tab && (
-          <>
-            <mesh geometry={heater} receiveShadow>
-              <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} />
-            </mesh>
-            <mesh geometry={sheet}>
-              <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} />
-            </mesh>
-            <mesh geometry={tab}>
-              <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} />
-            </mesh>
-          </>
-        )
+      <FloorShadow w={w} d={d} round={round} />
+      <mesh geometry={heater} receiveShadow>
+        <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} />
+      </mesh>
+      {stl && <RealPlate stl={stl} svg={model?.texture ?? null} text={about} w={w} d={d} scene={scene} />}
+      {sheet && (
+        <mesh geometry={sheet}>
+          <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} />
+        </mesh>
+      )}
+      {tab && (
+        <mesh geometry={tab}>
+          <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} />
+        </mesh>
       )}
       <mesh position={[w / 2, d / 2, -0.06]}>
-        <planeGeometry args={[w, d]} />
+        <Face w={w} d={d} round={round} />
         <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} envMapIntensity={0.35} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
       {/* Catches only the shadows of the parts, so nothing else darkens the plate. */}
       <mesh position={[w / 2, d / 2, -0.03]} receiveShadow>
-        <planeGeometry args={[w, d]} />
+        <Face w={w} d={d} round={round} />
         <shadowMaterial transparent opacity={0.38} polygonOffset polygonOffsetFactor={-2} />
       </mesh>
       {name && (
@@ -442,7 +599,11 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
           <meshBasicMaterial map={number.texture} transparent depthWrite={false} />
         </mesh>
       )}
-      {showVolume && <OriginAxes />}
+      {showVolume && (
+        <group position={round ? [w / 2, d / 2, 0] : [0, 0, 0]}>
+          <OriginAxes />
+        </group>
+      )}
     </group>
   );
 }

@@ -84,7 +84,7 @@ function cloud(signedIn: boolean) {
   });
 }
 
-function open(stale = false, guided = false, byHand?: { swaps: number; start: number }) {
+function open(stale = false, guided = false, byHand?: { swaps: number; start: number }, model?: string) {
   render(
     <SendToPrinterDialog
       open
@@ -98,6 +98,8 @@ function open(stale = false, guided = false, byHand?: { swaps: number; start: nu
       pauses={[2.4]}
       byHand={byHand}
       machine="Anycubic Kobra 4 0.4 nozzle"
+      model={model}
+      knownModels={["Anycubic Kobra 4", "Anycubic Kobra 3"]}
     />,
   );
 }
@@ -125,6 +127,14 @@ describe("send to printer", () => {
     );
     open();
     expect(await screen.findByText(t.printer.busyBlock("Kobra da oficina"))).toBeTruthy();
+    expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("never sends what was sliced for another printer", async () => {
+    cloud(true);
+    open(false, false, undefined, "Anycubic Kobra 3");
+    expect(await screen.findByText(t.printer.wrongModel("Anycubic Kobra 3", "Anycubic Kobra 4"))).toBeTruthy();
+    await screen.findByText(t.printer.filamentN(2, "7,5 g"));
     expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
   });
 

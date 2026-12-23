@@ -8,7 +8,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
 import { formatMm, formatNumber } from "@/lib/format";
-import type { Placement } from "../geometry";
+import { bedOf, type Placement } from "../geometry";
 import { useSlicer } from "../SlicerContext";
 import type { PlateObject } from "../state";
 import type { MeshReport } from "../types";
@@ -21,7 +21,7 @@ const AXES = ["X", "Y", "Z"] as const;
 export function TransformPanel({ object }: { object: PlateObject }) {
   const { state, dispatch, actions } = useSlicer();
   const { placement: p, footprint: fp } = object;
-  const bed = state.setup?.machine.bedSize ?? [0, 0];
+  const bed = state.setup ? bedOf(state.setup.machine) : ([0, 0] as [number, number]);
   const set = (patch: Partial<Placement>) => actions.place(object.id, { ...p, ...patch });
   const [keepRatio, setKeepRatio] = useState(true);
   const axes = p.axes ?? [1, 1, 1];

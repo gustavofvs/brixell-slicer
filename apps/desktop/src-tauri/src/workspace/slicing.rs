@@ -10,6 +10,7 @@ use brixell_core::engine::{
     HeightRange, ObjectExtras, Paint, PaintPiece, PlacedObject, PlateExtras, SliceJob, SliceOutput,
     Volume, VolumeKind,
 };
+use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{MachineInfo, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides};
 use brixell_mesh::Transform;
@@ -138,7 +139,8 @@ impl Workspace {
         let mut filaments = req
             .filaments
             .iter()
-            .map(|name| {
+            .enumerate()
+            .map(|(slot, name)| {
                 let mut values = self
                     .library
                     .get(ProfileKind::Filament, name)?
@@ -146,6 +148,10 @@ impl Workspace {
                     .clone();
                 allow_printer(&mut values, &req.machine);
                 use_nozzle_values(&mut values, &machine_profile.values);
+                if let Some(colour) = req.colors.get(slot) {
+                    let colour = Value::String(colour.clone());
+                    values.insert("filament_colour".into(), Value::Array(vec![colour]));
+                }
                 Ok(as_system(values))
             })
             .collect::<Result<Vec<_>, AppError>>()?;
@@ -285,10 +291,12 @@ impl Workspace {
         })
     }
 
-    /// Prices the slice with the user's numbers and keeps the G-code for the preview.
+    /// Prices the slice with the user's numbers and keeps the G-code for the
+    /// preview, and what else the file of a Bambu Lab printer needs.
     pub fn finish_slice(
         &mut self,
         out: SliceOutput,
+        file: Option<PrintFile>,
         inputs: &CostInputs,
     ) -> Result<SliceResult, AppError> {
         let cost = cost::compute(
@@ -299,6 +307,9 @@ impl Workspace {
         .map_err(|e| AppError::new("invalidCost", e))?;
         self.last_gcode = Some(out.gcode_path.clone());
         self.sliced.insert(out.gcode_path.clone());
+        if let Some(file) = file {
+            self.print_files.insert(out.gcode_path.clone(), file);
+        }
         Ok(SliceResult {
             engine: out.engine,
             summary: out.summary,

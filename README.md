@@ -14,7 +14,13 @@ A fast, lightweight 3D slicer with live printer control, a built-in 3D model hub
 
 ## Printer support
 
-This version works with **Anycubic printers only** (Kobra 4 and its ACE Pro multi-color unit, through the Anycubic Cloud). Bambu Lab, Creality, Prusa, Elegoo, and Flashforge are planned for future releases.
+Slices for **every Bambu Lab and Anycubic FDM printer** (39 models, with their photo, their own build plate and the makers' presets for each nozzle):
+
+- **Anycubic with Wi-Fi** (Kobra X, 4, 3, S1 and the larger Kobra 2 lines): sends and controls prints through the Anycubic Cloud.
+- **Bambu Lab**: writes the `.gcode.3mf` its printers take, and opens it in Bambu Connect, which sends it.
+- **Older Anycubic**: exports the G-code for the memory card.
+
+The full list and the current limits are in [Supported printers](docs/printers.md). Creality, Prusa, Elegoo, and Flashforge are planned for future releases.
 
 You will also be able to add a printer yourself, with a plugin. The format is a draft and the app cannot install plugins
 yet: see [Integration plugins](docs/plugins/README.md).
@@ -56,7 +62,7 @@ yet: see [Integration plugins](docs/plugins/README.md).
 ## On the roadmap
 
 - Control and monitor printers on your local network (LAN) and from the browser.
-- Bambu Lab, Creality, Prusa, Elegoo, and Flashforge printer drivers.
+- Live control of Bambu Lab printers, and Creality, Prusa, Elegoo, and Flashforge support.
 - Integration plugins, so anyone can connect another printer.
 - Turn Shopee, Mercado Livre, and TikTok Shop orders into a production queue.
 - Track stock, filament, costs, and real profit per order.

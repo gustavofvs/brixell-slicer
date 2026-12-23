@@ -11,14 +11,14 @@ import { errorMessage } from "../../errors";
 import type { Answers, Recipe, Taste } from "../../guide/recipe";
 import { cautionText, reasonText } from "../../guide/texts";
 import { useSlicer } from "../../SlicerContext";
-import { useShell } from "../ShellContext";
+import { usePrintOut } from "../usePrintOut";
 import { GuideTrouble, Looking } from "./GuideTrouble";
 import { runOf, useGuideRuns, type Run } from "./useGuideRuns";
 
 /** What was asked for beside its quicker and prettier neighbours: pictures, time and cost instead of settings. */
 export function GuideOptions({ answers, onChange, onClose }: { answers: Answers; onChange: () => void; onClose: () => void }) {
   const { actions } = useSlicer();
-  const { setPrinting } = useShell();
+  const out = usePrintOut();
   const explain = useHelp("explain");
   const { plan, runs, error, again } = useGuideRuns(answers, true);
   const [taste, setTaste] = useState<Taste>(answers.taste);
@@ -35,7 +35,7 @@ export function GuideOptions({ answers, onChange, onClose }: { answers: Answers;
     if (!plan || !recipe || run?.status !== "done") return;
     actions.guideChoose(plan, recipe, run.result);
     onClose();
-    if (print) setPrinting("guided");
+    if (print) out.print("guided");
   };
 
   return (
@@ -114,7 +114,7 @@ export function GuideOptions({ answers, onChange, onClose }: { answers: Answers;
               </Button>
               <Button disabled={run?.status !== "done"} onClick={() => choose(true)}>
                 <Printer />
-                {t.guide.print}
+                {out.label}
               </Button>
             </>
           )}

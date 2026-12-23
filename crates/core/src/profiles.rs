@@ -163,6 +163,11 @@ pub struct MachineInfo {
     pub blocked: Vec<[f64; 4]>,
     /// Prints a `.gcode.3mf` project (Bambu Lab) instead of plain G-code.
     pub gcode_3mf: bool,
+    /// Prints what the Anycubic cloud sends. The older ones have no network,
+    /// and Bambu Lab's take files only from Bambu Lab's own programs.
+    pub cloud: bool,
+    /// Nozzles on its head. The app prints with the main one only.
+    pub nozzles: usize,
     /// File name of its build plate among the app's bed models.
     pub plate: Option<String>,
     /// Place among the vendor's printers, newest line first.
@@ -205,15 +210,22 @@ impl MachineInfo {
         let changer = known(vendor::CHANGER_KEY)
             .or_else(|| (anycubic && feeds_many).then(|| "ACE 2 Pro".to_owned()));
         let bed_size = [hi[0] - lo[0], hi[1] - lo[1]];
+        let brand = known(vendor::VENDOR_KEY)
+            .or_else(|| anycubic.then(|| "Anycubic".to_owned()))
+            .unwrap_or_default();
         Ok(Self {
             name: p.name.clone(),
             blocked: blocked_boxes(p, &bed_polygon, lo, hi),
             multi_material: changer.is_some() || (!ours && feeds_many),
-            vendor: known(vendor::VENDOR_KEY)
-                .or_else(|| anycubic.then(|| "Anycubic".to_owned()))
-                .unwrap_or_default(),
+            cloud: brand == "Anycubic" && p.get_str("gcode_flavor") == Some("klipper"),
+            vendor: brand,
             changer,
             gcode_3mf: p.values.contains_key(vendor::MODEL_ID_KEY),
+            nozzles: p
+                .values
+                .get("extruder_printable_area")
+                .and_then(Value::as_array)
+                .map_or(1, |a| a.len().max(1)),
             plate: known(vendor::PLATE_KEY),
             order: known(vendor::ORDER_KEY)
                 .and_then(|s| s.parse().ok())
