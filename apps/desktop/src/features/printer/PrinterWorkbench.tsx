@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Button } from "@/components/ui/button";
@@ -55,13 +55,26 @@ import {
   type PrinterDetail,
 } from "./cloudApi";
 import { errorText } from "./cloudErrorText";
+import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
+import type { BedReport } from "./workbench/bedApi";
+import { bedReportText } from "./workbench/bedText";
 import type { BrixActionId } from "./workbench/brixAdvisor";
 import { BrixCopilot } from "./workbench/BrixCopilot";
 import { CameraPanel } from "./workbench/CameraPanel";
 import { CurrentTaskCard, StatusDot } from "./workbench/CurrentTaskCard";
 import { DeviceInfoCard } from "./workbench/DeviceInfoCard";
+import { LubricationCard, LubricationNotice } from "./workbench/LubricationCard";
+import {
+  loadLubrication,
+  lubricationStatus,
+  markLubricated,
+  saveLubrication,
+  snoozeLubrication,
+  tracksLubrication,
+  type LubricationRecord,
+} from "./workbench/lubrication";
 import { recommendDrying } from "./workbench/dryingAdvisor";
 import { FilamentSpool } from "./workbench/FilamentSpool";
 import {
@@ -82,6 +95,8 @@ import { useWorkbenchTab, type WorkbenchSideTab } from "./workbench/workbenchNav
 
 type Phase = { kind: "checking" } | { kind: "signedOut" } | { kind: "ready"; status: CloudStatus };
 type SideTab = WorkbenchSideTab;
+
+const BedCheckDialog = lazy(() => import("./workbench/BedCheckDialog").then((m) => ({ default: m.BedCheckDialog })));
 
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 10_000;
@@ -121,6 +136,7 @@ export function PrinterWorkbench() {
   const [printerId, setPrinterId] = useState<number | null>(null);
   const [detail, setDetail] = useState<PrinterDetail | null>(null);
   const [job, setJob] = useState<CloudJob | null>(null);
+  const [prep, setPrep] = useState<PrepView | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [lightOn, setLightOn] = useState(false);
@@ -129,6 +145,8 @@ export function PrinterWorkbench() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useWorkbenchTab();
   const [navQuery, setNavQuery] = useState("");
+  const [bedCheck, setBedCheck] = useState<BedReport | null>(null);
+  const [bedOpen, setBedOpen] = useState(false);
   const [openSignal, setOpenSignal] = useState(0);
   const [spoolsState, setSpoolsState] = useState<{ printerId: number | null; inventory: SpoolInventory }>({
     printerId: null,
@@ -136,6 +154,9 @@ export function PrinterWorkbench() {
   });
 
   const activeSpools: SpoolInventory = printerId === null ? {} : spoolsState.printerId === printerId ? spoolsState.inventory : loadSpoolInventory(printerId);
+
+  const [lubeState, setLubeState] = useState<{ printerId: number; record: LubricationRecord } | null>(null);
+  const lubeRecord = printerId === null ? null : lubeState?.printerId === printerId ? lubeState.record : loadLubrication(printerId);
 
   const checkAuth = useCallback(() => {
     if (!desktop) return;
@@ -200,10 +221,12 @@ export function PrinterWorkbench() {
   const loadSnapshot = useCallback(
     (id: number, showErrors = false) =>
       Promise.all([cloudApi.printerDetail(id), cloudApi.job(id)]).then(
-        ([d, j]) => {
+        ([d, raw]) => {
+          const j = settleJob(raw, d);
           setError(null);
           setDetail(d);
           setJob(j);
+          setPrep(trackPrep(j, d, Date.now()));
           setUpdatedAt(new Date());
           const currentInv = loadSpoolInventory(id);
           const { inventory, changed } = reconcileInventory(currentInv, d, j, Date.now());
@@ -268,6 +291,27 @@ export function PrinterWorkbench() {
     },
     [printerId],
   );
+
+  const lubrication =
+    shownDetail && lubeRecord && updatedAt
+      ? lubricationStatus(shownDetail.printer.model, shownDetail.device, lubeRecord, updatedAt.getTime())
+      : null;
+  const saveLube = (record: LubricationRecord) => {
+    if (printerId === null) return;
+    saveLubrication(printerId, record);
+    setLubeState({ printerId, record });
+  };
+  const onLubricated = () => {
+    if (!lubrication || !lubeRecord) return;
+    const before = lubeRecord;
+    saveLube(markLubricated(before, lubrication.totalHours, Date.now()));
+    toast.success(t.printer.workbench.lubrication.doneToast, { action: { label: t.toolbar.undo, onClick: () => saveLube(before) } });
+  };
+  const onSnoozeLubrication = () => {
+    if (!lubrication || !lubeRecord) return;
+    saveLube(snoozeLubrication(lubeRecord, lubrication.totalHours, Date.now()));
+    toast.success(t.printer.workbench.lubrication.snoozed);
+  };
 
   const syncAce = () => {
     if (!shownDetail || !state.setup) return;
@@ -512,6 +556,10 @@ export function PrinterWorkbench() {
 
   const handleBrixAction = async (action: BrixActionId) => {
     switch (action) {
+      case "checkBed":
+        setActiveTab("overview");
+        setBedOpen(true);
+        return;
       case "openCamera":
         setActiveTab("overview");
         setOpenSignal((n) => n + 1);
@@ -550,6 +598,9 @@ export function PrinterWorkbench() {
         return;
       case "syncAce":
         syncAce();
+        return;
+      case "openLubrication":
+        setActiveTab("device");
         return;
     }
   };
@@ -599,8 +650,13 @@ export function PrinterWorkbench() {
   const online = shownDetail?.printer.online ?? false;
   const busy = !!shownDetail && (shownDetail.printer.busy || !!activeJob);
   const timeText = updatedAt?.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const jobBadge =
-    activeJob && activeJob.currentLayer !== null && activeJob.totalLayers !== null
+  const preparing = activeJob?.state === "preparing";
+  const stateText = !online ? t.printer.offline : preparing ? t.printer.jobState.preparing : busy ? t.printer.busy : t.printer.online;
+  const jobBadge = preparing
+    ? prep?.stage
+      ? t.printer.prep.now[prep.stage]
+      : t.printer.jobState.preparing
+    : activeJob && activeJob.currentLayer !== null && activeJob.totalLayers !== null
       ? `${activeJob.progress}% · ${activeJob.currentLayer}/${activeJob.totalLayers}`
       : activeJob
         ? `${activeJob.progress}%`
@@ -644,7 +700,9 @@ export function PrinterWorkbench() {
 
   const handleSelectSubFeature = (feat: WorkbenchFeature) => {
     setActiveTab(feat.tab);
-    if (feat.id === "camera" && online) {
+    if (feat.id === "bedCheck" && online) {
+      setBedOpen(true);
+    } else if (feat.id === "camera" && online) {
       setOpenSignal((n) => n + 1);
     }
   };
@@ -683,7 +741,7 @@ export function PrinterWorkbench() {
             {shownDetail && (
               <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
                 <StatusDot tone={!online ? "off" : activeJob?.state === "paused" ? "warn" : "ok"} />
-                {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.online}
+                {stateText}
               </p>
             )}
           </div>
@@ -842,16 +900,33 @@ export function PrinterWorkbench() {
                 <TabsPrimitive.Content value="overview" className="outline-none">
                   <motion.div {...tabPanelTransition} className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5 max-[1040px]:grid-cols-1">
                     <div className="flex min-w-0 flex-col gap-6">
+                      {lubrication?.notify && (
+                        <LubricationNotice
+                          status={lubrication}
+                          printing={!!activeJob}
+                          onOpen={() => setActiveTab("device")}
+                          onSnooze={onSnoozeLubrication}
+                        />
+                      )}
+
                       <CameraPanel
                         printerId={shownDetail.printer.id}
                         online={online}
                         supported={shownDetail.features.camera}
                         lightOn={lightOn}
                         onToggleLight={toggleLight}
+                        onCheckBed={() => setBedOpen(true)}
+                        paused={bedOpen}
                         openSignal={openSignal}
                         jobBadge={jobBadge}
                         poster={<PrinterFigure photo={activePhoto} colors={slotColors} className="max-h-full w-auto max-w-[70%]" />}
                       />
+
+                      {bedOpen && (
+                        <Suspense fallback={null}>
+                          <BedCheckDialog printer={shownDetail} onClose={() => setBedOpen(false)} onReport={setBedCheck} />
+                        </Suspense>
+                      )}
 
                       {allSlots.length > 0 && (
                         <section>
@@ -914,6 +989,7 @@ export function PrinterWorkbench() {
                     <div className={cn(panel, "min-w-0 divide-y divide-border overflow-hidden", activeJob && "max-[1040px]:order-first")}>
                       <CurrentTaskCard
                         job={shownJob}
+                        prep={prep}
                         online={online}
                         busy={busy}
                         onControl={onControl}
@@ -929,12 +1005,18 @@ export function PrinterWorkbench() {
                         <Reading
                           label={t.printer.workbench.thermal.nozzle}
                           current={shownDetail.temperatures.nozzle}
-                          target={activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle}
+                          target={
+                            preparing
+                              ? shownDetail.temperatures.targetNozzle || activeJob.targetNozzleTemp
+                              : (activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle)
+                          }
+                          working={!!activeJob}
                         />
                         <Reading
                           label={t.printer.workbench.thermal.bed}
                           current={shownDetail.temperatures.bed}
-                          target={activeJob?.targetBedTemp ?? shownDetail.temperatures.targetBed}
+                          target={activeJob?.targetBedTemp || shownDetail.temperatures.targetBed}
+                          working={!!activeJob}
                         />
                       </button>
 
@@ -947,7 +1029,7 @@ export function PrinterWorkbench() {
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium">{t.printer.workbench.copilot.ask}</span>
                           <span className="block text-xs text-pretty text-muted-foreground">
-                            {t.printer.workbench.copilot.subtitle}
+                            {(bedCheck && bedReportText(bedCheck)) ?? t.printer.workbench.copilot.subtitle}
                           </span>
                         </span>
                         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
@@ -977,7 +1059,7 @@ export function PrinterWorkbench() {
                 <TabsPrimitive.Content value="brix" className="outline-none">
                   <motion.div {...tabPanelTransition}>
                     <BrixCopilot
-                      context={{ detail: shownDetail, job: shownJob, lightOn, spools: activeSpools }}
+                      context={{ detail: shownDetail, job: shownJob, bedCheck, lightOn, spools: activeSpools, lubrication }}
                       busy={busy}
                       onAction={handleBrixAction}
                     />
@@ -1033,7 +1115,17 @@ export function PrinterWorkbench() {
                       device={shownDetail.device}
                       figure={<PrinterFigure photo={activePhoto} colors={slotColors} className="max-h-56 w-auto" decorative />}
                       onOpenUpdate={() => setActiveTab("settings")}
-                    />
+                    >
+                      {lubeRecord && tracksLubrication(shownDetail.printer.model) && (
+                        <LubricationCard
+                          model={shownDetail.printer.model}
+                          status={lubrication}
+                          busy={busy}
+                          onDone={onLubricated}
+                          onIntervalChange={(everyHours) => saveLube({ ...lubeRecord, everyHours })}
+                        />
+                      )}
+                    </DeviceInfoCard>
                   </motion.div>
                 </TabsPrimitive.Content>
               </>
@@ -1093,13 +1185,21 @@ function EmptyStage({
   );
 }
 
-function Reading({ label, current, target }: { label: string; current: number | null; target: number | null | undefined }) {
+interface ReadingProps {
+  label: string;
+  current: number | null;
+  target: number | null | undefined;
+  /** During a job a missing target means the cloud left it out, not that the heater is off. */
+  working: boolean;
+}
+
+function Reading({ label, current, target, working }: ReadingProps) {
   return (
     <span className="block px-5 py-4">
       <span className="block text-xs text-muted-foreground">{label}</span>
       <span className="mt-1 block font-num text-3xl leading-none font-medium tracking-[-0.04em]">{current === null ? "—" : `${current}°`}</span>
       <span className="block text-xs text-muted-foreground tabular-nums">
-        {target ? t.printer.workbench.thermal.target(target) : t.printer.workbench.thermal.off}
+        {target ? t.printer.workbench.thermal.target(target) : working ? t.printer.workbench.thermal.noTarget : t.printer.workbench.thermal.off}
       </span>
     </span>
   );

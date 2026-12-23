@@ -25,9 +25,10 @@ import { slotsFromAce, useAceSync, type SyncState } from "../../../printer/aceSy
 import { cloudApi, type PrinterDetail } from "../../../printer/cloudApi";
 import { errorText } from "../../../printer/cloudErrorText";
 import { useSlicer } from "../../SlicerContext";
-import { MAX_SLOTS, type AceSlot } from "../../state";
+import { MAX_SLOTS, severalFilaments, type AceSlot } from "../../state";
 import { CalibrationDialog } from "../CalibrationDialog";
 import { FlushDialog } from "../FlushDialog";
+import { ManualSwapToggle } from "../ManualSwapToggle";
 import { useShell } from "../ShellContext";
 import { Section } from "./Section";
 
@@ -51,7 +52,9 @@ export function FilamentSection() {
   const sync = useAceSync(apply);
 
   if (!state.setup) return null;
-  const multi = state.setup.machine.multiMaterial;
+  const multi = severalFilaments(state);
+  // Purge volumes and the spools read from the printer belong to an ACE or AMS.
+  const changer = state.setup.machine.multiMaterial && !state.manualSwap;
   const slots = multi ? state.slots : state.slots.slice(0, 1);
   const f = t.filamentPanel;
 
@@ -61,7 +64,7 @@ export function FilamentSection() {
       icon={Disc3}
       lesson="filaments"
       aside={
-        multi && (
+        changer && (
           <Button variant="secondary" size="xs" className="h-6 shrink-0 gap-1 rounded-full px-2 text-[11px]" onClick={() => setFlushing(true)}>
             <Droplets />
             {f.flushing}
@@ -71,7 +74,7 @@ export function FilamentSection() {
     >
       {multi && (
         <div className="mb-2 flex items-center gap-1">
-          <span className="mr-auto text-xs text-muted-foreground">{[f.count(state.slots.length), state.setup.machine.changer].filter(Boolean).join(" · ")}</span>
+          <span className="mr-auto text-xs text-muted-foreground">{[f.count(state.slots.length), changer && state.setup.machine.changer].filter(Boolean).join(" · ")}</span>
           <Hint label={f.add}>
             <Button variant="ghost" size="icon-sm" aria-label={f.add} disabled={state.slots.length >= MAX_SLOTS} onClick={() => dispatch({ type: "addSlot" })}>
               <Plus />
@@ -88,7 +91,7 @@ export function FilamentSection() {
               <Minus />
             </Button>
           </Hint>
-          {state.setup.machine.cloud && (
+          {changer && state.setup.machine.cloud && (
             <Hint label={f.sync}>
               <Button variant="ghost" size="icon-sm" aria-label={f.sync} disabled={sync.state.status === "working"} onClick={() => void sync.run()}>
                 <RefreshCw className={sync.state.status === "working" ? "animate-spin" : undefined} />
@@ -97,12 +100,13 @@ export function FilamentSection() {
           )}
         </div>
       )}
-      {multi && state.setup.machine.cloud && <SyncStatus state={sync.state} onRetry={() => void sync.run()} />}
+      {changer && state.setup.machine.cloud && <SyncStatus state={sync.state} onRetry={() => void sync.run()} />}
       <ul className="flex flex-col gap-1.5">
         {slots.map((slot, i) => (
           <SlotRow key={i} index={i} slot={slot} canRemove={multi && state.slots.length > 1} canCopy={multi && state.slots.length < MAX_SLOTS} />
         ))}
       </ul>
+      <ManualSwapToggle />
       <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => setCalibrating(true)}>
         <FlaskConical />
         {t.calibration.open}

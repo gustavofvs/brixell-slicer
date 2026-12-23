@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sparkles,
   Wrench,
+  Zap,
 } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { useState } from "react";
@@ -27,12 +28,14 @@ import { ActivePill, Tabs, TabsContent, TabsList, TabsTrigger } from "@/componen
 import { t } from "@/i18n/pt-BR";
 import { orcaGroupLabels, orcaPageLabels, orcaPageShort, settingTexts, strengthLabels } from "@/i18n/settings.pt-BR";
 import { formatNumber } from "@/lib/format";
+import { useHelpSwitches } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
-import { ADHESION_CHOICES, isHighQuality, isRecommended, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { ADHESION_CHOICES, isExtreme, isHighQuality, isRecommended, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
 import { currentStrength, effectiveValues } from "../../state";
 import type { SettingDef, SettingValue } from "../../types";
@@ -78,10 +81,13 @@ const CHOICE_ICONS: Record<string, typeof Shield> = {
 function SimpleProcess() {
   const { state, dispatch } = useSlicer();
   const setup = state.setup!;
+  const brixHelps = useHelpSwitches().all;
   const values = effectiveValues(state);
   const levels = qualityLevels(setup.processes);
   const current = levels.findIndex((l) => l.process.name === state.process);
   const strength = currentStrength(values, setup.strengths);
+  const strengthIds = Object.keys(setup.strengths[0]?.values ?? {});
+  const extremeAsIs = levels[current]?.level === "extreme" && !strengthIds.some((id) => id in state.overrides);
   const apply = (values: Record<string, SettingValue>) => dispatch({ type: "setOverrides", values });
 
   const layerMm = current >= 0 ? levels[current]!.process.layerHeight : Number(values.layer_height ?? 0.2);
@@ -90,6 +96,23 @@ function SimpleProcess() {
 
   return (
     <div className="flex flex-col gap-6 pt-1">
+      {brixHelps && (
+        <div className="flex flex-col gap-1.5">
+          <Button
+            variant="outline"
+            disabled={state.objects.length === 0 || state.slice.status === "slicing"}
+            onClick={() => {
+              dispatch({ type: "setView", view: "prepare" });
+              openGuide();
+            }}
+          >
+            <Sparkles />
+            {t.guide.open}
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">{t.guide.openHint}</p>
+        </div>
+      )}
+
       {/* Read-only Live Recipe Summary bar (zero textboxes) */}
       <dl className="grid grid-cols-3 rounded-2xl bg-foreground/[0.045] py-3 text-center">
         <div className="px-1.5">
@@ -119,11 +142,18 @@ function SimpleProcess() {
               <RadioCard
                 key={level}
                 value={process.name}
-                className="items-center gap-1 rounded-2xl bg-transparent px-1 py-2.5 hover:bg-foreground/[0.05] data-[state=checked]:bg-transparent"
+                className={cn(
+                  "items-center gap-1 rounded-2xl bg-transparent px-1 py-2.5 hover:bg-foreground/[0.05] data-[state=checked]:bg-transparent",
+                  level === "extreme" && "col-span-3",
+                )}
               >
                 {current === i && <ActivePill layoutId="quality-active-pill" variant="segment" className="rounded-2xl" />}
-                <span className="relative z-10 flex flex-col items-center gap-1">
-                  <LayerGlyph lines={i + 2} />
+                <span className={cn("relative z-10 flex items-center", level === "extreme" ? "gap-2" : "flex-col gap-1")}>
+                  {level === "extreme" ? (
+                    <Zap aria-hidden="true" className="size-3.5" />
+                  ) : (
+                    <LayerGlyph lines={i + (levels[0]?.level === "extreme" ? 1 : 2)} />
+                  )}
                   <span className="text-[13px] font-medium">{t.simple.qualityLevels[level]?.label}</span>
                   <span className="font-num text-[10px] text-muted-foreground">{formatNumber(process.layerHeight, 2)} mm</span>
                 </span>
@@ -184,7 +214,12 @@ function SimpleProcess() {
               );
             })}
           </RadioGroup>
-          {strength === null && <p className="text-xs text-warning">{t.simple.custom}</p>}
+          {strength === null &&
+            (extremeAsIs ? (
+              <p className="text-xs text-pretty text-muted-foreground">{t.simple.extremeStrength}</p>
+            ) : (
+              <p className="text-xs text-warning">{t.simple.custom}</p>
+            ))}
         </div>
       )}
 
@@ -301,7 +336,7 @@ function AdvancedProcess() {
           <SelectContent>
             {processes.map((p) => (
               <SelectItem key={p.name} value={p.name}>
-                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isRecommended(p) ? "Recomendado" : isHighQuality(p) ? "Alta qualidade" : "Padrão"}`}
+                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isExtreme(p) ? "Extremo" : isRecommended(p) ? "Recomendado" : isHighQuality(p) ? "Alta qualidade" : "Padrão"}`}
               </SelectItem>
             ))}
           </SelectContent>

@@ -1,6 +1,7 @@
 //! Desktop entry point. `main.rs` stays thin; all app wiring lives here.
 
 mod account_commands;
+mod bed_commands;
 mod catalog_commands;
 mod cloud_commands;
 mod commands;
@@ -60,6 +61,7 @@ pub fn run() {
             let catalog_state = catalog_commands::CatalogState::load(app.handle());
             app.manage(state);
             app.manage(catalog_state);
+            app.manage(bed_commands::BedState::load(app.handle()));
             app.manage(cloud_commands::CloudState::default());
             app.manage(account_commands::AccountState::default());
             app.manage(UnsavedChanges::default());
@@ -81,6 +83,7 @@ pub fn run() {
             commands::repair_model,
             commands::simplify_model,
             commands::adaptive_layers,
+            commands::thinnest_wall,
             commands::import_profiles,
             commands::reload_model,
             commands::replace_model,
@@ -99,6 +102,7 @@ pub fn run() {
             commands::cancel_slice,
             commands::get_toolpaths,
             commands::get_gcode_lines,
+            commands::slice_pictures,
             commands::release_preview_cache,
             commands::save_project,
             commands::open_project,
@@ -127,6 +131,13 @@ pub fn run() {
             cloud_commands::cloud_update_printer_firmware,
             cloud_commands::cloud_update_ace_firmware,
             cloud_commands::cloud_open_camera,
+            bed_commands::bed_calibration,
+            bed_commands::bed_forget_calibration,
+            bed_commands::bed_outlines,
+            bed_commands::bed_start,
+            bed_commands::bed_add_pictures,
+            bed_commands::bed_finish,
+            bed_commands::bed_save_calibration,
             catalog_commands::catalog_token_status,
             catalog_commands::catalog_test_token,
             catalog_commands::catalog_search,

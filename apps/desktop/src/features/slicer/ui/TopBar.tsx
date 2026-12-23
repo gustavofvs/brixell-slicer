@@ -1,7 +1,6 @@
 import { Download, ExternalLink, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { lazy, Suspense, useMemo } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useLens } from "@/components/glass/useLens";
 import { LanguageMenu } from "@/components/LanguageMenu";
@@ -18,11 +17,11 @@ import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
 import { PrinterQuickMenu } from "../../printer/PrinterQuickMenu";
 
 const SendToPrinterDialog = lazy(() => import("../../printer/SendToPrinterDialog").then((m) => ({ default: m.SendToPrinterDialog })));
-import { asAppError } from "../api";
-import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
+import { firstSlot } from "../swaps";
 import { useShell } from "./ShellContext";
+import { usePrintOut } from "./usePrintOut";
 import { CommunityTabIcon, HomeTabIcon, HubTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
 
 const TABS: { view: View; Icon: (props: TopBarIconProps) => React.ReactNode }[] = [
@@ -47,26 +46,13 @@ export function TopBar() {
   const shell = useShell();
   const sliced = state.slice.status === "done";
   const mod = modKeyLabel();
-  const [sendOpen, setSendOpen] = useState(false);
   const accounts = useAccounts();
   const lens = useLens({ bezel: 12, strength: 18 });
 
+  const out = usePrintOut();
   const machine = state.setup?.machine;
   const knownModels = useMemo(() => printers.map((p) => p.model), [printers]);
 
-  const exportGcode = () =>
-    void actions.saveGcode().then(
-      (ok) => {
-        if (ok) toast.success(t.slice.exported);
-      },
-      (e: unknown) => toast.error(errorMessage(asAppError(e))),
-    );
-  // The system says nothing when Bambu Connect is not installed, so the message covers that too.
-  const openBambuConnect = () =>
-    void actions.openInBambuConnect().then(
-      () => toast.success(t.printer.bambuOpened, { description: t.printer.bambuOpenedHint }),
-      (e: unknown) => toast.error(errorMessage(asAppError(e))),
-    );
 
   const mode =
     state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "printer"
@@ -163,31 +149,31 @@ export function TopBar() {
                 </Button>
               )}
               {/* Only what this printer can do: most have no way in from here but a file. */}
-              {machine?.cloud || machine?.gcode3mf ? (
-                <>
-                  <Hint label={machine.gcode3mf ? t.slice.export3mf : t.slice.export}>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="size-8.5 rounded-full"
-                      aria-label={machine.gcode3mf ? t.slice.export3mf : t.slice.export}
-                      onClick={exportGcode}
-                    >
-                      <Download />
-                    </Button>
-                  </Hint>
-                  <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={machine.cloud ? () => setSendOpen(true) : openBambuConnect}>
-                    {machine.cloud ? <Printer /> : <ExternalLink />}
-                    {machine.cloud ? t.printer.send : t.printer.bambuConnect}
-                  </Button>
-                </>
-              ) : (
+              {out.way === "file" ? (
                 <Hint label={t.printer.fileOnly}>
-                  <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={exportGcode}>
+                  <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={out.save}>
                     <Download />
                     {t.slice.export}
                   </Button>
                 </Hint>
+              ) : (
+                <>
+                  <Hint label={out.way === "bambu" ? t.slice.export3mf : t.slice.export}>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="size-8.5 rounded-full"
+                      aria-label={out.way === "bambu" ? t.slice.export3mf : t.slice.export}
+                      onClick={out.save}
+                    >
+                      <Download />
+                    </Button>
+                  </Hint>
+                  <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={() => out.print("manual")}>
+                    {out.way === "cloud" ? <Printer /> : <ExternalLink />}
+                    {out.way === "cloud" ? t.printer.send : t.printer.bambuConnect}
+                  </Button>
+                </>
               )}
             </motion.div>
           )}
@@ -227,17 +213,19 @@ export function TopBar() {
           </Button>
         </Hint>
       </div>
-      {state.slice.status === "done" && sendOpen && (
+      {state.slice.status === "done" && shell.printing !== null && (
         <Suspense fallback={null}>
           <SendToPrinterDialog
-            open={sendOpen}
-            onOpenChange={setSendOpen}
+            open
+            guided={shell.printing === "guided"}
+            onOpenChange={(open) => !open && shell.setPrinting(null)}
             gcode={state.slice.result.gcodePath}
             gramsPerFilament={state.slice.result.summary.gramsPerFilament}
             plateMaterials={state.slots.map((s) => s.filament)}
             objectNames={state.objects.map((o) => o.name)}
             stale={state.slice.stale}
             pauses={pausesOf(state.slice)}
+            byHand={state.manualSwap ? { swaps: state.slice.result.summary.swaps?.length ?? 0, start: firstSlot(state.slice.result.summary) } : undefined}
             machine={machine?.name}
             model={machine?.model}
             knownModels={knownModels}

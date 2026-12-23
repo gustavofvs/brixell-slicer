@@ -233,6 +233,11 @@ impl SlicerEngine for OrcaEngine {
     fn slice(&self, job: &SliceJob, cancel: &CancelToken) -> Result<SliceOutput, SliceError> {
         // Orca reads these from its own project file, which the bridge does
         // not write yet: refuse rather than print without them.
+        if job.plate.manual_changes {
+            return Err(SliceError::Engine(
+                "filament swaps by hand go through the Brixell engine only".into(),
+            ));
+        }
         if !job.plate.color_changes.is_empty() {
             return Err(SliceError::Engine(
                 "filament changes by layer go through the Brixell engine only".into(),

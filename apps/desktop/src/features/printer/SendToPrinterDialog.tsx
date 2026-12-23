@@ -1,5 +1,5 @@
-import { AlertTriangle, ExternalLink, Loader2, LogIn, Pause, Play, RefreshCw, Send, Square, Tag } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ExternalLink, Hand, Loader2, LogIn, Pause, Play, RefreshCw, Send, Square, Tag } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,7 +8,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n/pt-BR";
+import { setHelp, useHelpSwitches } from "@/lib/helpPrefs";
 import { asAppError } from "../slicer/api";
+import { swapLoad } from "../slicer/swaps";
+import { PrintChecks, type FilamentCheck } from "./PrintChecks";
 import { errorText, problemText, refusedText } from "./cloudErrorText";
 
 export { errorText, problemText, refusedText };
@@ -26,13 +29,19 @@ import {
   type PrintOptions,
 } from "./cloudApi";
 import { buildMapping, isOtherModel, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
+import { bedApi, type BedCalibration } from "./workbench/bedApi";
+import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { formatGrams, loadSpoolInventory } from "./workbench/filamentTracker";
+
+const BedCheckDialog = lazy(() => import("./workbench/BedCheckDialog").then((m) => ({ default: m.BedCheckDialog })));
 
 const JOB_POLL_MS = 10_000;
 
 export interface SendToPrinterProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Checks printer, filament and plate by itself, and starts when nothing is missing. */
+  guided?: boolean;
   /** G-code of the slice to send (the last slice when undefined). */
   gcode?: string;
   gramsPerFilament: number[];
@@ -42,6 +51,8 @@ export interface SendToPrinterProps {
   stale: boolean;
   /** Heights (mm) where the print pauses, set on the preview. */
   pauses: number[];
+  /** Colors swapped by hand (no ACE or AMS): how many times it stops and the slot (from 1) to start with. */
+  byHand?: { swaps: number; start: number };
   /** Printer profile, for its pause command. */
   machine?: string;
   /** Printer model the plate was sliced for, and every model the app knows. */
@@ -116,8 +127,8 @@ function Body(props: SendToPrinterProps) {
   return (
     <DialogContent className="max-w-xl" closeLabel={t.printer.close}>
       <DialogHeader>
-        <DialogTitle>{t.printer.title}</DialogTitle>
-        <DialogDescription>{t.printer.subtitle}</DialogDescription>
+        <DialogTitle>{props.guided ? t.printer.guided.title : t.printer.title}</DialogTitle>
+        <DialogDescription>{props.guided ? t.printer.guided.subtitle : t.printer.subtitle}</DialogDescription>
       </DialogHeader>
 
       {phase.kind === "checking" && (
@@ -157,17 +168,23 @@ function Busy({ label }: { label: string }) {
 }
 
 function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () => void; onExpired: () => void }) {
-  const { status, onSignOut, onExpired } = props;
+  const { status, onSignOut, onExpired, guided = false } = props;
   const [printers, setPrinters] = useState<CloudPrinter[] | null>(null);
   const [printerId, setPrinterId] = useState<number | null>(null);
   const [loaded, setDetail] = useState<PrinterDetail | null>(null);
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [job, setJob] = useState<CloudJob | null>(null);
+  const [prep, setPrep] = useState<PrepView | null>(null);
   const [sending, setSending] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [options, setOptions] = useState<PrintOptions>(loadPrintOptions);
   const [sentOnce, setSentOnce] = useState(false);
+  const [willStay, setWillStay] = useState(false);
+  const [bed, setBed] = useState<{ printerId: number; known: BedCalibration | null } | null>(null);
+  const { bed: checkBed, filament: checkFilament } = useHelpSwitches();
+  /** The plate dialog: before a print, or only to learn the empty plate. */
+  const [bedDialog, setBedDialog] = useState<"print" | "learn" | null>(null);
 
   const toggleOption = (key: keyof PrintOptions, value: boolean) => {
     setOptions((prev) => {
@@ -201,10 +218,12 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
 
   const loadDetail = useCallback(
     (id: number) =>
-      Promise.all([cloudApi.printerDetail(id), cloudApi.job(id)]).then(([d, j]) => {
+      Promise.all([cloudApi.printerDetail(id), cloudApi.job(id)]).then(([d, raw]) => {
+        const j = settleJob(raw, d);
         setError(null);
         setDetail(d);
         setJob(j);
+        setPrep(trackPrep(j, d, Date.now()));
         setChosen(suggestSlots(used, loadedSlots(d), plateMaterials));
       }, fail),
     [fail, used, plateMaterials],
@@ -215,6 +234,16 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     rememberPrinter(printerId);
     void loadDetail(printerId);
   }, [printerId, loadDetail]);
+
+  const loadBed = useCallback((id: number) => {
+    void bedApi.calibration(id).then(
+      (known) => setBed({ printerId: id, known }),
+      () => setBed({ printerId: id, known: null }),
+    );
+  }, []);
+  useEffect(() => {
+    if (printerId !== null) loadBed(printerId);
+  }, [printerId, loadBed]);
 
   // Detail of another printer, still on screen while the new one loads, is not shown.
   const detail = loaded && loaded.printer.id === printerId ? loaded : null;
@@ -234,7 +263,15 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   useEffect(() => {
     if (printerId === null || !running) return;
     const timer = setInterval(() => {
-      void cloudApi.job(printerId).then(setJob, () => undefined);
+      void Promise.all([cloudApi.printerDetail(printerId), cloudApi.job(printerId)]).then(
+        ([d, raw]) => {
+          const j = settleJob(raw, d);
+          setDetail(d);
+          setJob(j);
+          setPrep(trackPrep(j, d, Date.now()));
+        },
+        () => undefined,
+      );
     }, JOB_POLL_MS);
     return () => clearInterval(timer);
   }, [printerId, running]);
@@ -242,7 +279,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const slots = detail ? loadedSlots(detail) : [];
   const spools = useMemo(() => (printerId !== null && detail ? loadSpoolInventory(printerId) : {}), [printerId, detail]);
   const lowSlotWarnings = useMemo(() => {
-    if (!detail || used.length === 0) return [];
+    if (!detail || !checkFilament || used.length === 0) return [];
     const warnings: { slotIndex: number; remaining: number; needed: number }[] = [];
     for (const { filament, grams } of used) {
       const slotIndex = chosen[filament];
@@ -253,17 +290,44 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
       }
     }
     return warnings;
-  }, [detail, used, chosen, spools]);
+  }, [detail, used, chosen, spools, checkFilament]);
   const hasAce = (detail?.ace.length ?? 0) > 0;
+  const byHand = props.byHand;
+  const load = swapLoad(byHand?.swaps ?? 0);
+  // A connected ACE takes the filament from its own slots, so nothing would be left to swap by hand.
+  const handReady = !byHand || (!hasAce && (byHand.swaps === 0 || willStay));
   const mapping = hasAce ? buildMapping(used, slots, chosen) : [];
   const printer = printers?.find((p) => p.id === printerId) ?? null;
   // Busy when the cloud says so or a job is still running: Anycubic Slicer Next blocks the send then too.
   const busyNow = !!detail && (detail.printer.busy || running);
   // Another printer's G-code would drive this one off its bed.
   const wrongModel = !!printer && isOtherModel(printer.model, props.model, props.knownModels ?? []);
-  const canSend = !!detail && !wrongModel && detail.printer.online && !busyNow && mapping !== null && !props.stale && !sending;
+  const canSend = !!detail && !wrongModel && detail.printer.online && !busyNow && mapping !== null && handReady && !props.stale && !sending;
 
-  const send = async () => {
+  const cameraKnowsBed = bed?.printerId === printerId && bed.known !== null;
+  const byCamera = cameraKnowsBed && checkBed;
+  const filamentCheck: FilamentCheck = !checkFilament
+    ? "off"
+    : hasAce && (mapping === null || used.some(({ filament }) => chosen[filament] === undefined))
+      ? "slots"
+      : lowSlotWarnings.length > 0
+        ? "low"
+        : hasAce && used.every(({ filament }) => spools[String(chosen[filament])] !== undefined)
+          ? "ok"
+          : "unknown";
+  // The camera's word is enough to start only when nothing else needs the person's eyes. Once per window.
+  const ready = guided && canSend && byCamera && !sentOnce && (filamentCheck === "ok" || filamentCheck === "off");
+  const started = useRef(false);
+  useEffect(() => {
+    if (!ready || started.current) return;
+    started.current = true;
+    setBedDialog("print");
+  }, [ready]);
+
+  const canLearnBed = !!detail && detail.features.camera !== false && detail.features.axisMove !== false;
+
+  const send = async (approvedBy: "person" | "camera") => {
+    setBedDialog(null);
     if (!canSend || printerId === null || mapping === null) return;
     setSending(true);
     setError(null);
@@ -283,6 +347,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         pauses: props.pauses,
         machine: props.machine,
         options: effectiveOptions,
+        bed: approvedBy,
       });
       setSentOnce(true);
       toast.success(t.printer.sentToast);
@@ -299,7 +364,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     setConfirmStop(false);
     try {
       await cloudApi.control(printerId, shownJob.projectId, c);
-      setJob(await cloudApi.job(printerId));
+      setJob(settleJob(await cloudApi.job(printerId), detail));
     } catch (e) {
       fail(e);
     }
@@ -342,7 +407,9 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           <section className="flex flex-col gap-2 rounded-3xl bg-foreground/[0.04] p-4" aria-live="polite">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-medium">{t.printer.jobTitle}</p>
-              <span className="text-xs text-muted-foreground">{t.printer.jobState[active.state]}</span>
+              <span className="text-xs text-muted-foreground">
+                {active.state === "preparing" && prep?.stage ? t.printer.prep.now[prep.stage] : t.printer.jobState[active.state]}
+              </span>
             </div>
             <p className="truncate text-sm">{active.name}</p>
             <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={active.progress} aria-valuemin={0} aria-valuemax={100}>
@@ -384,7 +451,44 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
-        {detail && hasAce && !active && (
+        {detail && byHand && !active && hasAce && (
+          <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
+            {t.manualSwap.aceAttached}
+          </p>
+        )}
+        {detail && byHand && !active && !hasAce && (
+          <section className="flex flex-col gap-2 rounded-3xl bg-foreground/[0.04] p-4">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <Hand aria-hidden="true" className="size-4 text-muted-foreground" />
+              {t.manualSwap.title(byHand.swaps)}
+            </p>
+            {load !== "none" && <p className={`text-sm ${load === "tooMany" ? "text-destructive" : "text-muted-foreground"}`}>{t.manualSwap.verdict[load]}</p>}
+            <p className="text-sm">
+              {t.manualSwap.startWith}{" "}
+              <span className="font-medium">{t.manualSwap.slot(byHand.start, (props.plateMaterials[byHand.start - 1] ?? "").replace(/ @.*$/, ""))}</span>
+            </p>
+            {byHand.swaps > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="swap-stay" className="text-sm">
+                  {t.manualSwap.confirm(byHand.swaps)}
+                </label>
+                <Switch id="swap-stay" checked={willStay} onCheckedChange={setWillStay} />
+              </div>
+            )}
+          </section>
+        )}
+
+        {guided && printer && detail && !active && !sentOnce && (
+          <PrintChecks
+            printer={printer.name}
+            printerReady={detail.printer.online && !busyNow}
+            filament={filamentCheck}
+            needed={formatGrams(used.reduce((sum, u) => sum + u.grams, 0))}
+            byCamera={byCamera}
+          />
+        )}
+
+        {detail && hasAce && !byHand && !active && (
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium">{t.printer.chooseSlots}</p>
@@ -472,6 +576,35 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             {t.printer.wrongModel(props.model ?? "", printer.model)}
           </p>
         )}
+        {detail && !active && (
+          <section className="flex items-center justify-between gap-4 rounded-3xl bg-foreground/[0.04] p-4">
+            {cameraKnowsBed ? (
+              <>
+                <div className="min-w-0">
+                  <label htmlFor="print-check-bed" className="block text-sm font-medium">
+                    {t.printer.bed.send.label}
+                  </label>
+                  <p className="text-xs text-muted-foreground">{checkBed ? t.printer.bed.send.hint : t.printer.bed.send.unknown}</p>
+                </div>
+                <Switch
+                  id="print-check-bed"
+                  checked={checkBed}
+                  onCheckedChange={(on) => setHelp("bed", on)}
+                />
+              </>
+            ) : (
+              <>
+                <p className="text-sm">{t.printer.bed.send.unknown}</p>
+                {canLearnBed && (
+                  <Button variant="outline" size="sm" disabled={!detail.printer.online || busyNow} onClick={() => setBedDialog("learn")}>
+                    {t.printer.bed.send.learn}
+                  </Button>
+                )}
+              </>
+            )}
+          </section>
+        )}
+
         {detail && busyNow && (
           <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
             {t.printer.busyBlock(detail.printer.name)}
@@ -519,11 +652,32 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
               {t.printer.openWorkbench}
             </Button>
           )}
-          <Button disabled={!canSend} onClick={() => void send()}>
+          <Button disabled={!canSend} onClick={() => (byCamera ? setBedDialog("print") : void send("person"))}>
             {sending ? <Loader2 className="animate-spin" /> : <Send />}
-            {sending ? t.printer.sending : t.printer.sendNow}
+            {sending
+              ? t.printer.sending
+              : filamentCheck === "low"
+                ? t.printer.printAnyway
+                : byCamera
+                  ? t.printer.bed.send.check
+                  : guided
+                    ? t.printer.guided.bedEmpty
+                    : t.printer.sendNow}
           </Button>
         </DialogFooter>
+      )}
+
+      {detail && bedDialog && (
+        <Suspense fallback={null}>
+          <BedCheckDialog
+            printer={detail}
+            onApproved={bedDialog === "print" ? (by) => void send(by) : undefined}
+            onClose={() => {
+              setBedDialog(null);
+              loadBed(detail.printer.id);
+            }}
+          />
+        </Suspense>
       )}
     </>
   );

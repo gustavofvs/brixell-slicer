@@ -168,6 +168,11 @@ impl Workspace {
             .ok_or_else(|| AppError::new("modelNotFound", format!("model {id}")))
     }
 
+    /// A part's mesh, shared: slow measurements run without holding the workspace.
+    pub fn mesh_of(&self, id: u32) -> Result<Arc<Mesh>, AppError> {
+        Ok(Arc::clone(&self.model(id)?.mesh))
+    }
+
     /// What the printer runs for a pause (`machine_pause_gcode`); `M600` when the profile has none.
     pub fn pause_gcode(&self, machine: &str) -> String {
         self.library

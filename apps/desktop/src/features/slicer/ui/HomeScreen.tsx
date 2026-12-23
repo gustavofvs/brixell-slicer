@@ -5,7 +5,7 @@ import heroDark from "@/assets/banners/home-dark.webp";
 import heroLight from "@/assets/banners/home-light.webp";
 import { useTheme } from "@/lib/theme";
 import { tiltHandlers } from "@/lib/tilt";
-import { Box, Compass, FilePlus2, FolderOpen, Shapes, X } from "lucide-react";
+import { Box, Compass, Droplets, FilePlus2, FolderOpen, Shapes, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type * as React from "react";
 import { RevealWords } from "@/components/glass/Reveal";
@@ -26,8 +26,10 @@ import { useAccounts } from "../../accounts/AccountsContext";
 import { hubApi } from "../../hub/api";
 import { HomeCatalogStrip } from "../../hub/ui/HomeCatalogStrip";
 import { runningJob, usePrinterGlance } from "../../printer/usePrinterGlance";
+import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
 import { useSlicer } from "../SlicerContext";
 import { printerPhoto } from "./printerPhoto";
+import { severalFilaments } from "../state";
 import { ShapeMenu } from "./ShapeMenu";
 import { PrinterDialog } from "./sidebar/PrinterDialog";
 import { useShell } from "./ShellContext";
@@ -152,12 +154,13 @@ function PrinterPanel() {
   const lens = useLens({ bezel: 20, strength: 40, blur: 9 });
   const { glance } = usePrinterGlance(true, PRINTER_REFRESH_MS);
   const machine = state.setup?.machine;
-  const slots = machine?.multiMaterial ? state.slots : state.slots.slice(0, 1);
+  const slots = severalFilaments(state) ? state.slots : state.slots.slice(0, 1);
   const [picking, setPicking] = useState(false);
   // The live panel is the Anycubic cloud's: with another printer chosen here it would show the wrong one.
   const live = machine?.cloud !== false;
   const detail = live ? (glance?.detail ?? null) : null;
   const job = live ? runningJob(glance?.job) : null;
+  const prepStage = job?.state === "preparing" ? glance?.prep?.stage : null;
   const photo = printerPhoto(machine?.model);
   const online = detail?.printer.online ?? false;
 
@@ -201,7 +204,7 @@ function PrinterPanel() {
                   <div className={cn("h-full rounded-full", job.state === "paused" ? "bg-warning" : "bg-primary")} style={{ width: `${job.progress}%` }} />
                 </div>
                 <p className="mt-2 truncate text-xs text-muted-foreground">
-                  {t.printer.jobState[job.state].replace(/ \(.*/, "")}: {job.name}
+                  {prepStage ? t.printer.prep.now[prepStage] : t.printer.jobState[job.state]}: {job.name}
                 </p>
               </>
             ) : detail ? (
@@ -224,6 +227,19 @@ function PrinterPanel() {
                 <span className="h-3 w-24 animate-pulse rounded-md bg-foreground/10" />
               </div>
             ) : null}
+            {glance?.lubricationDue && (
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkbenchTab("device");
+                  dispatch({ type: "setView", view: "printer" });
+                }}
+                className="mt-2 flex items-center gap-1.5 rounded-md text-left text-xs font-medium text-amber-700 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-ring dark:text-amber-300"
+              >
+                <Droplets aria-hidden="true" className="size-3.5 shrink-0" />
+                {t.printer.workbench.lubrication.noticeTitle}
+              </button>
+            )}
           </div>
 
           <div className="mt-auto pt-3">

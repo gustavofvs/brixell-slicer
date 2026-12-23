@@ -142,10 +142,23 @@ impl PrintFile {
         })
     }
 
-    /// Slots, from 0, that print something.
-    fn used(&self, summary: &GcodeSummary) -> Vec<usize> {
+    /// Slots, from 0, the printer has to find: those that print something, with
+    /// their grams and millimetres. Swapped by hand it never changes filament by
+    /// itself, so it only knows the first one, which stands for all.
+    fn used(&self, summary: &GcodeSummary) -> Vec<(usize, f64, f64)> {
+        let mm = |i: usize| summary.mm_per_filament.get(i).copied().unwrap_or(0.0);
+        if let Some(swap) = summary.swaps.first() {
+            let first = usize::from(swap.from).saturating_sub(1);
+            if first < self.filaments.len() {
+                let all = summary.mm_per_filament.iter().sum();
+                return vec![(first, summary.total_grams(), all)];
+            }
+        }
         (0..self.filaments.len())
-            .filter(|&i| summary.grams_per_filament.get(i).is_some_and(|g| *g > 0.0))
+            .filter_map(|i| {
+                let grams = *summary.grams_per_filament.get(i)?;
+                (grams > 0.0).then(|| (i, grams, mm(i)))
+            })
             .collect()
     }
 
@@ -186,9 +199,9 @@ impl PrintFile {
                 escape(&o.name)
             );
         }
-        for i in self.used(s) {
+        for (i, grams, mm) in self.used(s) {
             let f = &self.filaments[i];
-            let metres = s.mm_per_filament.get(i).copied().unwrap_or(0.0) / 1000.0;
+            let metres = mm / 1000.0;
             let _ = writeln!(
                 out,
                 "    <filament id=\"{}\" tray_info_idx=\"{}\" type=\"{}\" color=\"{}\" \
@@ -198,7 +211,7 @@ impl PrintFile {
                 escape(&f.id),
                 escape(&f.kind),
                 escape(&f.colour),
-                s.grams_per_filament[i],
+                grams,
                 escape(&self.nozzle),
             );
         }
@@ -229,7 +242,7 @@ impl PrintFile {
     /// Where everything sits, which the printers with a lidar or a camera use
     /// to look at the first layer.
     fn plate(&self, s: &GcodeSummary) -> String {
-        let used = self.used(s);
+        let used: Vec<usize> = self.used(s).iter().map(|u| u.0).collect();
         let around = |boxes: &mut dyn Iterator<Item = [f32; 4]>| {
             boxes
                 .reduce(|a, b| {
@@ -438,6 +451,25 @@ mod tests {
         assert_eq!(set["filament_colour"], json!(["#FF0000", "#00FF00"]));
         assert_eq!(set["machine_start_gcode"], "G28\nM400");
         assert!(set.get(vendor::MODEL_ID_KEY).is_none());
+    }
+
+    #[test]
+    fn swapped_by_hand_asks_for_one_filament() {
+        let file = PrintFile::new(&job(Some("N2S")), |_| Vec::new()).expect("a Bambu Lab");
+        let summary = GcodeSummary {
+            grams_per_filament: vec![1.0, 2.5],
+            mm_per_filament: vec![300.0, 830.0],
+            swaps: vec![crate::gcode::FilamentSwap {
+                from: 2,
+                to: 1,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let info = file.slice_info(&summary, 1);
+        assert_eq!(info.matches("<filament ").count(), 1);
+        assert!(info.contains("<filament id=\"2\""));
+        assert!(info.contains("used_m=\"1.13\" used_g=\"3.50\""));
     }
 
     #[test]

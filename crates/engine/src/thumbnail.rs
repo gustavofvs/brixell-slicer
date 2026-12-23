@@ -29,7 +29,7 @@ pub fn sizes(spec: &str) -> Vec<(u32, u32)> {
 }
 
 /// `#RRGGBB` → linear-ish RGB in 0–1, grey when unreadable.
-fn colour(hex: &str) -> [f32; 3] {
+pub(crate) fn colour(hex: &str) -> [f32; 3] {
     let h = hex.trim().trim_start_matches('#');
     let byte = |i: usize| {
         h.get(i..i + 2)

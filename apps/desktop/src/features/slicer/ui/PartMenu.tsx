@@ -45,7 +45,7 @@ import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { bedOf } from "../geometry";
 import { useSlicer } from "../SlicerContext";
-import { allPlates, type VolumeKind } from "../state";
+import { allPlates, severalFilaments, type VolumeKind } from "../state";
 import type { BoolOp, PrimitiveKind } from "../types";
 import type { ExtrasTarget } from "./ObjectExtras";
 import { saveWithToast } from "./saveWithToast";
@@ -254,7 +254,7 @@ export function PartMenu({
               {t.partMenu.filament}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
-              {(state.setup?.machine.multiMaterial ? state.slots : state.slots.slice(0, 1)).map((slot, i) => (
+              {(severalFilaments(state) ? state.slots : state.slots.slice(0, 1)).map((slot, i) => (
                 <DropdownMenuItem key={i} onSelect={() => dispatch({ type: "setObjectFilament", id: object.id, filament: i + 1 })}>
                   <span aria-hidden="true" className="size-3 rounded-full ring-1 ring-border-strong" style={{ background: slot.color }} />
                   {t.partMenu.slot(i + 1, slot.filament.replace(/ @.*$/, ""))}

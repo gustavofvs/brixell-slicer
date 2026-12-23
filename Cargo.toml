@@ -17,6 +17,7 @@ brixell-engine = { path = "crates/engine" }
 brixell-catalog = { path = "crates/catalog" }
 brixell-anycubic-cloud = { path = "crates/anycubic-cloud" }
 brixell-account = { path = "crates/account" }
+brixell-bed-check = { path = "crates/bed-check" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
@@ -63,6 +64,7 @@ all = { level = "warn", priority = -1 }
 # tests open and slice big models many times faster, still with overflow
 # checks on.
 [profile.dev.package]
+brixell-bed-check = { opt-level = 2 }
 brixell-core = { opt-level = 2 }
 brixell-engine = { opt-level = 2 }
 brixell-mesh = { opt-level = 2 }

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "@/components/ui/confirm";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
+import { resetPrepTracking } from "./prepStages";
 import { PrinterWorkbench } from "./PrinterWorkbench";
 import { setWorkbenchTab } from "./workbench/workbenchNav";
 
@@ -121,6 +122,7 @@ const activeJob = {
   printerId: 42,
   name: "suporte-vaso",
   state: "printing",
+  statusCode: 1,
   progress: 64,
   remainingMinutes: 42,
   elapsedMinutes: 75,
@@ -179,6 +181,7 @@ describe("PrinterWorkbench", () => {
     setClientRoleMock.mockClear();
     setWorkbenchTab("overview");
     localStorage.clear();
+    resetPrepTracking();
   });
 
   it("prompts to connect account when signed out", async () => {
@@ -219,6 +222,52 @@ describe("PrinterWorkbench", () => {
     await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.axis }));
     expect(screen.getByText(t.printer.workbench.axis.lockedBusy)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "+X" })).toBeDisabled();
+  });
+
+  it("warns when it is time to lubricate, can be put off, and starts over once done", async () => {
+    const user = userEvent.setup();
+    const tx = t.printer.workbench.lubrication;
+    mockCloud(true, { ...detail, printer: { ...kobra, busy: false }, device: { ...detail.device, totalPrintTime: "312hour15min" } }, null);
+    const view = renderWorkbench();
+
+    expect(await screen.findByText(tx.noticeTitle)).toBeInTheDocument();
+    expect(screen.getByText(tx.dueNever("312"))).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: tx.later }));
+    expect(screen.queryByText(tx.noticeTitle)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.device }));
+    expect(screen.getByText(tx.dueNow)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: tx.done }));
+    expect(screen.getByText(tx.remaining("300"))).toBeInTheDocument();
+
+    // The answer is kept for the next time the panel opens.
+    view.unmount();
+    setWorkbenchTab("overview");
+    renderWorkbench();
+    await screen.findByText(t.printer.workbench.task.idleTitle);
+    expect(screen.queryByText(tx.noticeTitle)).not.toBeInTheDocument();
+  });
+
+  it("does not talk about lubrication on a printer that warns by itself", async () => {
+    mockCloud(true, { ...detail, printer: { ...kobra, model: "Bambu Lab A1" }, device: { ...detail.device, totalPrintTime: "900hour" } });
+    renderWorkbench();
+    await screen.findByText("suporte-vaso");
+    expect(screen.queryByText(t.printer.workbench.lubrication.noticeTitle)).not.toBeInTheDocument();
+  });
+
+  it("shows the step before the print when the cloud sends a code it never named", async () => {
+    const waiting = { ...detail, temperatures: { ...detail.temperatures, nozzle: 141, targetNozzle: 140, targetBed: 0 } };
+    const starting = { ...activeJob, name: "Cone", state: "unknown", statusCode: 27, progress: 0, currentLayer: 0, targetNozzleTemp: 220, targetBedTemp: 0 };
+    mockCloud(true, waiting, starting);
+    renderWorkbench();
+
+    expect(await screen.findByText(t.printer.prep.now.levelling)).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent(t.printer.prep.step.levelling);
+    expect(screen.getByText(t.printer.prep.inferred(27))).toBeInTheDocument();
+    expect(screen.getByText(t.printer.workbench.thermal.target(140))).toBeInTheDocument();
+    expect(screen.getByText(t.printer.workbench.thermal.noTarget)).toBeInTheDocument();
+    expect(screen.queryByText(t.printer.workbench.task.goPrepare)).not.toBeInTheDocument();
+    expect(screen.queryByText(t.printer.busy)).not.toBeInTheDocument();
   });
 
   it("sends pause, preheat combo, cool down, fan, smart drying, light, and remote settings orders", async () => {

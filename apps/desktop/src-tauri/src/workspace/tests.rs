@@ -65,6 +65,7 @@ fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
         objects,
         cost: CostInputs::default(),
         color_changes: Default::default(),
+        manual_changes: false,
         calibration: Default::default(),
         flush: None,
     }
@@ -95,7 +96,7 @@ fn flush_volumes_go_into_the_process() {
 fn setup_lists_kobra_presets_and_defaults() {
     let ws = Workspace::new(library());
     let setup = ws.printer_setup(DEFAULT_MACHINE).unwrap();
-    assert_eq!(setup.processes.len(), 15);
+    assert_eq!(setup.processes.len(), 16);
     assert_eq!(setup.default_process, DEFAULT_PROCESS);
     assert_eq!(setup.default_filament, DEFAULT_FILAMENT);
     let p = setup
@@ -409,6 +410,7 @@ fn saves_edits_and_deletes_user_profiles() {
         objects: vec![],
         cost: CostInputs::default(),
         color_changes: Default::default(),
+        manual_changes: false,
         calibration: Default::default(),
         flush: None,
     };

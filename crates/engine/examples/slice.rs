@@ -8,7 +8,8 @@
 //! `process` is a profile name such as "0.20mm Standard" (the default is
 //! "0.20mm Recommended").
 //! Settings after it, as `key=value`, override the process profile, e.g.
-//! `brim_type=outer_only skirt_loops=2`.
+//! `brim_type=outer_only skirt_loops=2`. `BRIXELL_FILAMENT` picks another
+//! filament profile ("Anycubic PLA High Speed").
 
 use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SlicerEngine};
 use brixell_engine::BrixellEngine;
@@ -36,6 +37,7 @@ fn main() {
         .get(3)
         .filter(|a| !a.contains('='))
         .map_or("0.20mm Recommended", String::as_str);
+    let filament = std::env::var("BRIXELL_FILAMENT").unwrap_or_else(|_| "Anycubic PLA".into());
     let overrides: Vec<(&str, &str)> = args[3..].iter().filter_map(|a| a.split_once('=')).collect();
     let t0 = Instant::now();
     let models: Vec<&str> = args[1].split('+').collect();
@@ -76,7 +78,10 @@ fn main() {
             &format!("{process} @Anycubic Kobra 4 0.4 nozzle"),
         ),
         filaments: vec![
-            profile("filament", "Anycubic PLA @Anycubic Kobra 4 0.4 nozzle");
+            profile(
+                "filament",
+                &format!("{filament} @Anycubic Kobra 4 0.4 nozzle")
+            );
             models.len()
         ],
         work_dir: out.parent().map(Path::to_owned).unwrap_or_default(),

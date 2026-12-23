@@ -147,6 +147,10 @@ pub struct MachineInfo {
     /// Limits of a variable layer height.
     pub min_layer_height: f64,
     pub max_layer_height: f64,
+    /// Free space the head needs around a part, and the height it clears,
+    /// to print whole parts one after the other.
+    pub head_radius: f64,
+    pub head_height: f64,
     /// Feeds several filaments through one nozzle (Anycubic ACE, Bambu AMS).
     pub multi_material: bool,
     /// Brand, as the printer picker groups them ("" for one we don't ship).
@@ -241,6 +245,10 @@ impl MachineInfo {
                 .ok_or_else(|| invalid("missing nozzle_diameter"))?,
             min_layer_height: p.get_f64("min_layer_height").unwrap_or(0.07),
             max_layer_height: p.get_f64("max_layer_height").unwrap_or(0.3),
+            head_radius: p.get_f64("extruder_clearance_radius").unwrap_or(40.0),
+            head_height: p
+                .get_f64("extruder_clearance_height_to_rod")
+                .unwrap_or(40.0),
             user: p.user,
         })
     }
@@ -590,7 +598,7 @@ pub(crate) mod tests {
             "Kobra 4 feeds the ACE through one nozzle"
         );
 
-        assert_eq!(lib.compatible(ProfileKind::Process, KOBRA4).count(), 15);
+        assert_eq!(lib.compatible(ProfileKind::Process, KOBRA4).count(), 16);
         let pla = lib
             .get(
                 ProfileKind::Filament,
@@ -662,9 +670,9 @@ pub(crate) mod tests {
             .unwrap();
         let recommended: Vec<_> = lib
             .of_kind(ProfileKind::Process)
-            .filter(|p| p.name.contains("Recommended"))
+            .filter(|p| p.name.contains("Recommended") || p.name.contains("Extreme"))
             .collect();
-        assert_eq!(recommended.len(), 6);
+        assert_eq!(recommended.len(), 7);
         for p in recommended {
             let n = |key: &str| p.get_f64(key).unwrap();
             let h = n("layer_height");

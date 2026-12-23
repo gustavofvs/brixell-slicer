@@ -26,7 +26,7 @@ import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
 import { preloadBrix } from "./BrixModel";
 import type { ProfileTarget } from "./ProfileEditor";
 import { HomeScreen } from "./HomeScreen";
-import { ShellContext, type SettingsSection, type Shell } from "./ShellContext";
+import { ShellContext, type PrintWindow, type SettingsSection, type Shell } from "./ShellContext";
 import { TopBar } from "./TopBar";
 import { Workspace } from "./Workspace";
 
@@ -70,6 +70,7 @@ export function AppShell() {
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const [profiles, setProfiles] = useState<ProfileTarget | null>(null);
   const [launcher, setLauncher] = useState(false);
+  const [printing, setPrinting] = useState<PrintWindow | null>(null);
   const [view, setView] = useState<ViewRequest>({ kind: "iso", n: 0 });
   const [dragging, setDragging] = useState(false);
   const isWorkspace = state.view === "prepare" || state.view === "preview";
@@ -89,10 +90,12 @@ export function AppShell() {
       openSettings: (section = "appearance") => setSettings(section),
       openProfiles: setProfiles,
       prefetchView: prefetchViewChunk,
+      printing,
+      setPrinting,
       view,
       requestView,
     }),
-    [view, requestView],
+    [printing, view, requestView],
   );
 
   // Closing the window or quitting (Cmd+Q, the Dock) asks first when work would be lost.

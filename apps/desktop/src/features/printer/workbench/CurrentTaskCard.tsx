@@ -7,10 +7,14 @@ import { t } from "@/i18n/pt-BR";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CloudJob, JobControl } from "../cloudApi";
+import type { PrepView } from "../prepStages";
 import { primaryBtn } from "./pillStyles";
+import { PrepSteps } from "./PrepSteps";
 
 interface CurrentTaskCardProps {
   job: CloudJob | null;
+  /** Steps before the first layer, while the job is preparing. */
+  prep: PrepView | null;
   online: boolean;
   busy: boolean;
   onControl: (control: JobControl) => Promise<void>;
@@ -28,7 +32,7 @@ function formatFilamentLength(mm: number): string {
   return `${formatNumber(meters, meters >= 10 ? 1 : 2)} m`;
 }
 
-export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onGoPrepare }: CurrentTaskCardProps) {
+export function CurrentTaskCard({ job, prep, online, busy, onControl, onSpeedMode, onGoPrepare }: CurrentTaskCardProps) {
   const [pending, setPending] = useState(false);
 
   const active = job && (job.state === "printing" || job.state === "paused" || job.state === "preparing");
@@ -65,11 +69,15 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
             <StatusDot tone={!online ? "off" : busy ? "warn" : "ok"} />
             {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.workbench.task.idleTitle}
           </h3>
-          <p className="mt-1.5 text-sm text-pretty text-muted-foreground">{t.printer.workbench.task.idleBody}</p>
+          <p className="mt-1.5 text-sm text-pretty text-muted-foreground">
+            {online && busy ? t.printer.workbench.task.busyBody : t.printer.workbench.task.idleBody}
+          </p>
         </div>
-        <Button className={primaryBtn} onClick={onGoPrepare}>
-          {t.printer.workbench.task.goPrepare}
-        </Button>
+        {!(online && busy) && (
+          <Button className={primaryBtn} onClick={onGoPrepare}>
+            {t.printer.workbench.task.goPrepare}
+          </Button>
+        )}
         {job && <p className="text-xs text-pretty text-muted-foreground">{t.printer.workbench.task.lastJob(job.name || "—", t.printer.jobState[job.state])}</p>}
       </section>
     );
@@ -92,44 +100,58 @@ export function CurrentTaskCard({ job, online, busy, onControl, onSpeedMode, onG
         </div>
       </div>
 
-      <div>
-        <div className="flex items-end justify-between gap-3">
-          <span className="font-num text-6xl leading-[0.9] font-medium tracking-[-0.06em]">
-            {job.progress}
-            <span className="text-3xl text-muted-foreground">%</span>
-          </span>
-          {job.remainingMinutes !== null && (
-            <p className="text-right text-sm leading-snug">
-              {t.printer.workbench.task.left(t.printer.workbench.task.minutesShort(job.remainingMinutes))}
-              <span className="block text-xs text-muted-foreground tabular-nums">{t.printer.workbench.task.endsAt(formatEta(job.remainingMinutes))}</span>
-            </p>
-          )}
-        </div>
-        <div
-          className="mt-4 h-2.5 overflow-hidden rounded-full bg-muted shadow-[inset_0_1px_2px_rgb(0_0_0/0.25)]"
-          role="progressbar"
-          aria-label={job.name || t.printer.workbench.task.title}
-          aria-valuenow={job.progress}
-          aria-valuemin={0}
-          aria-valuemax={100}
-        >
-          <motion.div
-            className={cn("h-full origin-left rounded-full", paused ? "bg-amber-500" : "bg-[linear-gradient(90deg,var(--primary),color-mix(in_oklab,var(--primary)_55%,white))] shadow-[0_0_14px_var(--primary)]")}
-            initial={false}
-            animate={{ scaleX: job.progress / 100 }}
-            transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
-          />
-        </div>
-      </div>
+      {job.state === "preparing" ? (
+        <PrepSteps prep={prep} printMinutes={job.remainingMinutes} />
+      ) : (
+        <>
+          <div>
+            <div className="flex items-end justify-between gap-3">
+              <span className="font-num text-6xl leading-[0.9] font-medium tracking-[-0.06em]">
+                {job.progress}
+                <span className="text-3xl text-muted-foreground">%</span>
+              </span>
+              {job.remainingMinutes !== null && (
+                <p className="text-right text-sm leading-snug">
+                  {t.printer.workbench.task.left(t.printer.workbench.task.minutesShort(job.remainingMinutes))}
+                  <span className="block text-xs text-muted-foreground tabular-nums">{t.printer.workbench.task.endsAt(formatEta(job.remainingMinutes))}</span>
+                </p>
+              )}
+            </div>
+            <div
+              className="mt-4 h-2.5 overflow-hidden rounded-full bg-muted shadow-[inset_0_1px_2px_rgb(0_0_0/0.25)]"
+              role="progressbar"
+              aria-label={job.name || t.printer.workbench.task.title}
+              aria-valuenow={job.progress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <motion.div
+                className={cn(
+                  "h-full origin-left rounded-full",
+                  paused
+                    ? "bg-amber-500"
+                    : "bg-[linear-gradient(90deg,var(--primary),color-mix(in_oklab,var(--primary)_55%,white))] shadow-[0_0_14px_var(--primary)]",
+                )}
+                initial={false}
+                animate={{ scaleX: job.progress / 100 }}
+                transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
+              />
+            </div>
+          </div>
 
-      <dl className="grid grid-cols-3 gap-3">
-        <Stat
-          label={t.printer.workbench.task.layers}
-          value={job.currentLayer !== null && job.totalLayers !== null ? t.printer.workbench.task.layerValue(job.currentLayer, job.totalLayers) : "—"}
-        />
-        <Stat label={t.printer.workbench.task.elapsed} value={job.elapsedMinutes !== null ? t.printer.workbench.task.minutesShort(job.elapsedMinutes) : "—"} />
-        <Stat label={t.printer.workbench.task.filament} value={job.filamentUsedMm !== null ? formatFilamentLength(job.filamentUsedMm) : "—"} />
-      </dl>
+          <dl className="grid grid-cols-3 gap-3">
+            <Stat
+              label={t.printer.workbench.task.layers}
+              value={job.currentLayer !== null && job.totalLayers !== null ? t.printer.workbench.task.layerValue(job.currentLayer, job.totalLayers) : "—"}
+            />
+            <Stat
+              label={t.printer.workbench.task.elapsed}
+              value={job.elapsedMinutes !== null ? t.printer.workbench.task.minutesShort(job.elapsedMinutes) : "—"}
+            />
+            <Stat label={t.printer.workbench.task.filament} value={job.filamentUsedMm !== null ? formatFilamentLength(job.filamentUsedMm) : "—"} />
+          </dl>
+        </>
+      )}
 
       {job.reason && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{t.printer.workbench.task.failureReason(job.reason)}</p>}
 

@@ -3,6 +3,7 @@ import type { ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
 import { DEFAULT_FLUSH, dropSlot, type FlushSettings } from "./flush";
 import type { Footprint, Placement } from "./geometry";
+import { GUIDED_SETTINGS } from "./guide/recipe";
 import type { AppError, CostInputs, ModelInfo, ModelOrigin, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
 
 export interface PlateObject extends ModelInfo {
@@ -108,6 +109,8 @@ export interface SlicerState {
   slots: AceSlot[];
   /** Purge between slots (Orca's "Flushing volumes"). */
   flush: FlushSettings;
+  /** No ACE or AMS: the print stops at every filament change and the person swaps the spool. A choice of the app, not of the project. */
+  manualSwap: boolean;
   cost: CostInputs;
   slice: SliceState;
   view: View;
@@ -168,6 +171,7 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
     level: "simple",
     slots: [],
     flush: DEFAULT_FLUSH,
+    manualSwap: false,
     cost,
     slice: { status: "idle" },
     view: "home",
@@ -205,6 +209,7 @@ export type Action =
   /** Slots read from the printer's ACE. */
   | { type: "syncSlots"; slots: AceSlot[] }
   | { type: "setFlush"; flush: FlushSettings }
+  | { type: "setManualSwap"; on: boolean }
   | { type: "setCost"; cost: CostInputs }
   | { type: "sliceStarted"; at: number }
   /** `at` is the start time of the slice that ended: its result goes to that plate, whichever is open now. */
@@ -222,6 +227,8 @@ export type Action =
       /** Settings that go with the new places, in the same undo step. */
       values?: Record<string, SettingValue>;
     }
+  /** One of Brix's options, whole: preset, settings and places, with its slice when it is ready. */
+  | ({ type: "useRecipe"; result?: SliceResult } & RecipeChoice)
   /** A part cut in two: its pieces take its place (one undo step). */
   /** Puts `parts` where `id` (and the `also` parts) were: cut, split, boolean. */
   | { type: "cutDone"; id: number; parts: PlateObject[]; also?: number[] }
@@ -241,6 +248,33 @@ export type Action =
   | { type: "undo" }
   | { type: "redo" }
   | { type: "restoreSession"; session: SlicerState };
+
+/** Whether the plate can use more than one filament: with an ACE or AMS, or swapping by hand. */
+export function severalFilaments(s: Pick<SlicerState, "setup" | "manualSwap">): boolean {
+  return s.manualSwap || (s.setup?.machine.multiMaterial ?? false);
+}
+
+export interface RecipeChoice {
+  process: string;
+  values: Record<string, SettingValue>;
+  places: { id: number; placement: Placement; footprint: Footprint }[];
+}
+
+/** The project as it would be with a recipe. Settings Brix does not decide stay as the person left them. */
+export function withRecipe(state: SlicerState, { process, values, places }: RecipeChoice): SlicerState {
+  const guided = new Set<string>(GUIDED_SETTINGS);
+  const kept = Object.entries(state.overrides).filter(([id]) => !guided.has(id));
+  const byId = new Map(places.map((p) => [p.id, p]));
+  return {
+    ...state,
+    process,
+    overrides: { ...Object.fromEntries(kept), ...values },
+    objects: state.objects.map((o) => {
+      const p = byId.get(o.id);
+      return p ? { ...o, placement: p.placement, footprint: p.footprint } : o;
+    }),
+  };
+}
 
 /** Pauses set on a plate's preview; they carry over when it is sliced again. */
 export function pausesOf(slice: SliceState): number[] {
@@ -391,6 +425,7 @@ function undoKey(action: Action): string | null {
     case "addSlot":
     case "removeSlot":
     case "syncSlots":
+    case "useRecipe":
       return `${action.type}:${Date.now()}`;
     default:
       return null;
@@ -411,7 +446,14 @@ export function idsInHistory(state: SlicerState): Set<number> {
 
 export function reducer(state: SlicerState, action: Action): SlicerState {
   if (action.type === "restoreSession") {
-    const session = { ...action.session, cost: state.cost, level: state.level };
+    const swapChanged = action.session.manualSwap !== state.manualSwap;
+    const session = {
+      ...action.session,
+      cost: state.cost,
+      level: state.level,
+      manualSwap: state.manualSwap,
+      ...(swapChanged ? staleAll(action.session) : {}),
+    };
     // A tab keeps the printer it was set up for; on the same printer, it gets the profiles as they are now.
     const own = session.setup !== null && session.setup.machine.name !== state.setup?.machine.name;
     if (own || !state.setup) return { ...session, setup: session.setup ?? state.setup };
@@ -487,6 +529,8 @@ function withSetup(state: SlicerState, setup: PrinterSetup): SlicerState {
 
 function apply(state: SlicerState, action: Action): SlicerState {
   switch (action.type) {
+    case "setManualSwap":
+      return action.on === state.manualSwap ? state : { ...state, manualSwap: action.on, ...staleAll(state) };
     case "setupLoaded":
       return withSetup(state, action.setup);
     case "objectsAdded":
@@ -665,6 +709,11 @@ function apply(state: SlicerState, action: Action): SlicerState {
         }),
         ...(action.values ? { overrides: { ...state.overrides, ...action.values }, ...staleAll(state) } : { slice: stale(state) }),
       };
+    }
+    case "useRecipe": {
+      const next = { ...withRecipe(state, action), ...staleAll(state) };
+      if (!action.result) return next;
+      return { ...next, slice: ended({ status: "idle", ...carry(pausesOf(state.slice), colorsOf(state.slice)) }, { type: "sliceDone", result: action.result }), view: "preview" };
     }
     case "cutDone": {
       if (!state.objects.some((o) => o.id === action.id) || action.parts.length === 0) return state;

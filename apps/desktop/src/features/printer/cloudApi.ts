@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { BedApproval } from "./workbench/bedApi";
 
 /** Types mirrored from crates/anycubic-cloud and apps/desktop/src-tauri/src/cloud_commands.rs. */
 export interface CloudUser {
@@ -135,6 +136,8 @@ export interface CloudJob {
   printerId: number;
   name: string;
   state: JobState;
+  /** Raw status of the cloud; some values have no public meaning (see prepStages.ts). */
+  statusCode: number | null;
   progress: number;
   remainingMinutes: number | null;
   elapsedMinutes: number | null;
@@ -241,11 +244,12 @@ export const cloudApi = {
     pauses: number[];
     machine?: string;
     options?: PrintOptions;
+    /** Who says the plate is empty; without it nothing prints. */
+    bed: BedApproval;
   }) => invoke<string>("cloud_send_print", { args }),
   job: (printerId: number) => invoke<CloudJob | null>("cloud_job", { printerId }),
   control: (printerId: number, projectId: number, control: JobControl) => invoke<void>("cloud_control", { printerId, projectId, control }),
-  setTemperature: (printerId: number, nozzle: number | null, bed: number | null) =>
-    invoke<void>("cloud_set_temperature", { printerId, nozzle, bed }),
+  setTemperature: (printerId: number, nozzle: number | null, bed: number | null) => invoke<void>("cloud_set_temperature", { printerId, nozzle, bed }),
   setFan: (printerId: number, speedPct: number, channel: FanChannel) => invoke<void>("cloud_set_fan", { printerId, speedPct, channel }),
   setSpeedMode: (printerId: number, projectId: number, mode: number) => invoke<void>("cloud_set_speed_mode", { printerId, projectId, mode }),
   moveAxis: (printerId: number, axis: MoveAxis, direction: MoveDirection, distanceMm: number) =>
@@ -261,11 +265,9 @@ export const cloudApi = {
   refreshAce: (printerId: number) => invoke<void>("cloud_refresh_ace", { printerId }),
   aceFeedFilament: (printerId: number, boxId: number, slotIndex: number, action: AceFeedAction) =>
     invoke<void>("cloud_ace_feed_filament", { printerId, boxId, slotIndex, action }),
-  setAiSettings: (printerId: number, settings: AiSettingsInput) =>
-    invoke<void>("cloud_set_ai_settings", { printerId, settings }),
+  setAiSettings: (printerId: number, settings: AiSettingsInput) => invoke<void>("cloud_set_ai_settings", { printerId, settings }),
   renamePrinter: (printerId: number, name: string) => invoke<string>("cloud_rename_printer", { printerId, name }),
-  updatePrinterFirmware: (printerId: number, currentVersion: string) =>
-    invoke<void>("cloud_update_printer_firmware", { printerId, currentVersion }),
+  updatePrinterFirmware: (printerId: number, currentVersion: string) => invoke<void>("cloud_update_printer_firmware", { printerId, currentVersion }),
   updateAceFirmware: (printerId: number, boxId: number) => invoke<void>("cloud_update_ace_firmware", { printerId, boxId }),
   openCamera: (printerId: number) => invoke<CameraSession>("cloud_open_camera", { printerId }),
 };

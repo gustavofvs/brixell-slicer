@@ -74,6 +74,8 @@ function renderHome(openProfiles = vi.fn()) {
               openSettings: vi.fn(),
               openProfiles,
               prefetchView: vi.fn(),
+              printing: null,
+              setPrinting: vi.fn(),
               view: { kind: "iso", n: 0 },
               requestView: vi.fn(),
             }}
