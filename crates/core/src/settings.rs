@@ -1240,6 +1240,37 @@ pub static SETTINGS: &[SettingDef] = &[
         "mm",
     )
     .sec("painting"),
+    toggle("interlocking_beam", MultiColor, Advanced).sec("painting"),
+    num(
+        "interlocking_beam_width",
+        MultiColor,
+        Advanced,
+        0.2,
+        5.0,
+        0.1,
+        "mm",
+    )
+    .sec("painting"),
+    num(
+        "interlocking_orientation",
+        MultiColor,
+        Advanced,
+        0.0,
+        360.0,
+        0.5,
+        "°",
+    )
+    .sec("painting"),
+    int("interlocking_beam_layer_count", MultiColor, Advanced, 1, 10).sec("painting"),
+    int("interlocking_depth", MultiColor, Advanced, 1, 10).sec("painting"),
+    int(
+        "interlocking_boundary_avoidance",
+        MultiColor,
+        Advanced,
+        0,
+        10,
+    )
+    .sec("painting"),
     toggle("flush_into_infill", MultiColor, Advanced).sec("flush"),
     toggle("spiral_mode", Special, Advanced).sec("specialModes"),
     toggle("spiral_mode_smooth", Special, Advanced).sec("specialModes"),
@@ -1691,6 +1722,12 @@ const MISSING_DEFAULTS: &[(&str, &str)] = &[
     ("spiral_mode_max_xy_smoothing", "200%"),
     ("timelapse_type", "0"),
     ("slowdown_for_curled_perimeters", "0"),
+    ("interlocking_beam", "0"),
+    ("interlocking_beam_width", "0.8"),
+    ("interlocking_orientation", "22.5"),
+    ("interlocking_beam_layer_count", "2"),
+    ("interlocking_depth", "2"),
+    ("interlocking_boundary_avoidance", "2"),
     ("max_volumetric_extrusion_rate_slope", "0"),
     ("max_volumetric_extrusion_rate_slope_segment_length", "5"),
 ];

@@ -249,6 +249,42 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Ligue se o bico bate ou arrasta na borda de saliências, ou se ali a parede sai feia.",
     effect: "Saliências mais limpas e menos batidas do bico; essas partes levam mais tempo.",
   },
+  interlocking_beam: {
+    label: "Encaixe em vigas entre filamentos",
+    what: "Onde duas peças de filamentos diferentes se encostam, corta a camada em vigas: uma é de cada filamento, alternando, como dedos entrelaçados. As vigas viram a cada poucas camadas e prendem as duas partes.",
+    when: "Ligue quando as partes de cores ou materiais diferentes se soltam, como PLA com TPU.",
+    effect: "Partes bem presas entre si; por fora as cores continuam limpas.",
+  },
+  interlocking_beam_width: {
+    label: "Largura da viga",
+    what: "Largura de cada viga do encaixe.",
+    when: "Aumente para vigas mais fortes; diminua para um encaixe mais fino.",
+    effect: "Nunca fica mais fina que o bico.",
+  },
+  interlocking_orientation: {
+    label: "Direção das vigas",
+    what: "Ângulo das vigas na mesa.",
+    when: "Raramente precisa mudar.",
+    effect: "Só muda o desenho do encaixe.",
+  },
+  interlocking_beam_layer_count: {
+    label: "Camadas por viga",
+    what: "Quantas camadas cada viga sobe antes de virar um quarto de volta.",
+    when: "Aumente em camadas finas, para a viga ter altura.",
+    effect: "Mais camadas: vigas mais altas e menos viradas.",
+  },
+  interlocking_depth: {
+    label: "Profundidade do encaixe",
+    what: "Até quantas vigas de distância da linha entre os filamentos o encaixe entra em cada parte.",
+    when: "Aumente se as partes ainda se soltam.",
+    effect: "Mais fundo: mais preso, e mais trocas de filamento por camada.",
+  },
+  interlocking_boundary_avoidance: {
+    label: "Distância da superfície",
+    what: "Quantas vigas de distância do lado de fora o encaixe fica, para não aparecer na peça.",
+    when: "Aumente se as vigas aparecem por fora.",
+    effect: "0 deixa as vigas chegarem na superfície.",
+  },
   infill_combination: {
     label: "Juntar o preenchimento de várias camadas",
     what: "Imprime o preenchimento de dentro só a cada poucas camadas, mais grosso, enquanto as paredes e as faces continuam em todas.",

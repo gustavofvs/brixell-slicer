@@ -841,6 +841,9 @@ pub struct Config {
     /// on the layer below, which curls up as it cools, slow down as over a
     /// half-hanging line.
     pub slow_curled: bool,
+    /// `interlocking_beam`: parts of different filaments that touch reach
+    /// into each other in beams (see `interlock.rs`).
+    pub interlock: Option<crate::interlock::Beams>,
     pub aux_fan: Option<AuxFan>,
     /// Chamber fan, percent: while printing and once done.
     pub exhaust_fan: Option<(f64, f64)>,
@@ -1044,7 +1047,7 @@ pub const ROLE_FILAMENT_KEYS: [&str; 3] = [
 /// Settings the engine does not follow yet, with the value that changes
 /// nothing. A job that sets one of them otherwise is refused, so the app
 /// slices it with Orca instead of quietly printing something else.
-const NOT_YET: &[(&str, &str)] = &[("interlocking_beam", "0")];
+const NOT_YET: &[(&str, &str)] = &[];
 
 /// The first setting of `job` the engine cannot follow yet, if any.
 pub fn not_followed(job: &SliceJob) -> Option<String> {
@@ -1709,6 +1712,17 @@ impl Config {
             timelapse_gcode: l.str("time_lapse_gcode").unwrap_or("").to_owned(),
             timelapse_smooth: l.str("timelapse_type") == Some("1"),
             slow_curled: l.flag("slowdown_for_curled_perimeters", false),
+            interlock: l.flag("interlocking_beam", false).then(|| {
+                let width = l.num("interlocking_beam_width", 0.8).max(nozzle);
+                crate::interlock::Beams {
+                    width,
+                    layers: l.count("interlocking_beam_layer_count", 2).max(1),
+                    // Counted in beams, like Orca.
+                    depth: l.num("interlocking_depth", 2.0).max(1.0) * width,
+                    avoid: l.num("interlocking_boundary_avoidance", 2.0).max(0.0) * width,
+                    angle: l.num("interlocking_orientation", 22.5),
+                }
+            }),
             flow_slope: {
                 let slope = l.num("max_volumetric_extrusion_rate_slope", 0.0);
                 (slope > 0.0).then(|| {

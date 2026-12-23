@@ -576,10 +576,11 @@ pub fn build_cached(
             r
         }
     } else {
+        let filament: Vec<u8> = job.objects.iter().map(|o| o.filament).collect();
         build_plain_disjoint(
             cfg,
             layers,
-            &cut.per_object,
+            (&cut.per_object, &filament),
             &plain,
             (cut_keys, origins),
             cache.map(|c| (c, layers_sig)),
@@ -823,7 +824,7 @@ fn clip(isl: &Island, zone: &Shapes, object: usize, region: u16) -> Island {
 fn build_plain_disjoint(
     cfg: &Config,
     layers: &[Layer],
-    per_object: &[Arc<Vec<Shapes>>],
+    (per_object, filament): (&[Arc<Vec<Shapes>>], &[u8]),
     plain: &[usize],
     (cut_keys, origins): (&[u64], &[(i32, i32)]),
     cache: Option<(&Mutex<crate::cache::SliceCache>, u64)>,
@@ -943,17 +944,41 @@ fn build_plain_disjoint(
     let built_groups: Vec<Vec<LayerRegions>> = groups
         .into_par_iter()
         .map(|ids| {
-            let mut slices: Vec<Shapes> = vec![Vec::new(); n];
+            // Touching parts of one filament print as one; parts of another
+            // filament keep walls of their own, where they meet too. Where
+            // two filaments overlap, the first one listed keeps the space.
+            let mut by_filament: Vec<(u8, Vec<usize>)> = Vec::new();
             for &id in &ids {
-                merge(&mut slices, &per_object[id], Op::Union);
+                let f = filament.get(id).copied().unwrap_or(1);
+                match by_filament.iter_mut().find(|(g, _)| *g == f) {
+                    Some((_, list)) => list.push(id),
+                    None => by_filament.push((f, vec![id])),
+                }
             }
-            let mut r = regions::build(cfg, layers, &slices);
-            let subset: Vec<Vec<Shapes>> = ids
-                .iter()
-                .map(|&id| per_object[id].as_ref().clone())
-                .collect();
-            assign_objects(&mut r, &subset, &ids);
-            r
+            let mut taken: Vec<Shapes> = vec![Vec::new(); n];
+            let mut out = vec![LayerRegions::default(); n];
+            for (k, (_, members)) in by_filament.iter().enumerate() {
+                let mut slices: Vec<Shapes> = vec![Vec::new(); n];
+                for &id in members {
+                    merge(&mut slices, &per_object[id], Op::Union);
+                }
+                if k > 0 {
+                    merge(&mut slices, &taken, Op::Difference);
+                }
+                if k + 1 < by_filament.len() {
+                    merge(&mut taken, &slices, Op::Union);
+                }
+                let mut r = regions::build(cfg, layers, &slices);
+                let subset: Vec<Vec<Shapes>> = members
+                    .iter()
+                    .map(|&id| per_object[id].as_ref().clone())
+                    .collect();
+                assign_objects(&mut r, &subset, members);
+                for (layer, add) in out.iter_mut().zip(r) {
+                    layer.islands.extend(add.islands);
+                }
+            }
+            out
         })
         .collect();
 
@@ -1068,8 +1093,14 @@ mod tests {
             &layers,
             tol,
         ));
-        let regions =
-            build_plain_disjoint(&cfg, &layers, &[c0, c1, c2], &[0, 1, 2], (&[], &[]), None);
+        let regions = build_plain_disjoint(
+            &cfg,
+            &layers,
+            (&[c0, c1, c2], &[1, 1, 1]),
+            &[0, 1, 2],
+            (&[], &[]),
+            None,
+        );
         let mid = &regions[25];
         assert_eq!(mid.islands.len(), 3);
         let mut objs: Vec<usize> = mid.islands.iter().map(|i| i.object).collect();

@@ -26,6 +26,7 @@ mod geom;
 mod guides;
 mod hook;
 mod infill;
+mod interlock;
 mod noise;
 mod objects;
 mod overhang;
@@ -303,6 +304,10 @@ impl BrixellEngine {
                 .iter()
                 .map(|o| Arc::new(adjust::adjust(&cfg, &layers, o)))
                 .collect();
+        }
+        if let Some(beams) = &cfg.interlock {
+            let filament: Vec<u8> = job.objects.iter().map(|o| o.filament).collect();
+            interlock::apply(beams, &layers, &mut cut.per_object, &filament);
         }
         let mut slices: Vec<geom::Shapes> = vec![Vec::new(); layers.len()];
         for shape in &cut.per_object {
@@ -1629,6 +1634,48 @@ mod tests {
             slowed.print_seconds,
             plain.print_seconds
         );
+    }
+
+    #[test]
+    fn parts_of_two_filaments_interlock_where_they_touch() {
+        let dir = tempfile::tempdir().unwrap();
+        let block = |name: &str, x0: f32, filament: u8| PlacedObject {
+            name: name.into(),
+            mesh: slab(x0, 100.0, 0.0, x0 + 12.0, 112.0, 3.0),
+            filament,
+            extras: Default::default(),
+        };
+        let mut j = job(
+            vec![block("a", 100.0, 1), block("b", 112.0, 2)],
+            dir.path().to_owned(),
+        );
+        let pla = j.filaments[0].clone();
+        j.filaments = vec![pla.clone(), pla];
+        let plain = run(&j).0;
+        // Touching, the two parts still print each in its filament.
+        assert!(brixell_core::gcode::summarize(&plain).filament_changes > 0);
+        j.process
+            .insert("interlocking_beam".into(), Value::String("1".into()));
+        let locked = run(&j).0;
+        assert_ne!(plain, locked);
+        // Every setting of the beams changes them.
+        for (key, value) in [
+            ("interlocking_beam_width", "1.2"),
+            ("interlocking_orientation", "60"),
+            ("interlocking_beam_layer_count", "4"),
+            ("interlocking_depth", "3"),
+            ("interlocking_boundary_avoidance", "1"),
+        ] {
+            let mut k = j.clone();
+            k.process.insert(key.into(), Value::String(value.into()));
+            assert_ne!(run(&k).0, locked, "{key} changes nothing");
+        }
+        // Same filament on both: nothing to lock.
+        j.objects[1].filament = 1;
+        let same = run(&j).0;
+        j.process
+            .insert("interlocking_beam".into(), Value::String("0".into()));
+        assert_eq!(same, run(&j).0);
     }
 
     #[test]
