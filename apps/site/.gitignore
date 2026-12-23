@@ -1,0 +1,6 @@
+# Copied from the app and the docs by scripts/prepare.mjs
+/public/app/
+/src/generated/
+next-env.d.ts
+.vercel
+engine/target/
