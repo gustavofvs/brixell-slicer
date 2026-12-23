@@ -28,6 +28,7 @@ import { signalBrix } from "../brixSignals";
 import { useGuideRequest } from "../guide/ask";
 import { meshCache } from "../meshCache";
 import { formatPreparePerfectSummary } from "../preparePerfect";
+import { usePlugins } from "../../plugins/usePlugins";
 import { answerSlicerQuestion, diagnosePlate, type SlicerBrixActionId, type SlicerBrixReply } from "../slicerBrixAdvisor";
 import { useSlicer } from "../SlicerContext";
 import { BrixFace } from "./Brix";
@@ -55,7 +56,10 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
   const [reply, setReply] = useState<SlicerBrixReply | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
-  const diagnosis = useMemo(() => diagnosePlate(state, meshCache.getLight), [state]);
+  // A print mode switched on or off changes the advice too.
+  const plugins = usePlugins().plugins;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const diagnosis = useMemo(() => diagnosePlate(state, meshCache.getLight), [state, plugins]);
   const busy = actionBusy || state.slice.status === "slicing";
   const mood: BrixMood = busy
     ? "busy"

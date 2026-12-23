@@ -59,6 +59,11 @@ function go(next: LessonPhase, saved: string | null) {
 export const startLesson = () => go("stage", null);
 export const startTour = () => go("tour", "tour");
 export const endLesson = () => go("closed", "done");
+/** Back into the tour at the step where it was left. */
+export function resumeTour(index: number) {
+  go("tour", "tour");
+  goToTourStep(index);
+}
 
 /** Tests: forget what was read from storage. */
 export const resetLesson = () => {

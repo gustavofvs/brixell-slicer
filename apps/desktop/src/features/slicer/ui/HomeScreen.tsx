@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { useAccounts } from "../../accounts/AccountsContext";
 import { hubApi } from "../../hub/api";
 import { HomeCatalogStrip } from "../../hub/ui/HomeCatalogStrip";
+import { hexOf } from "../../printer/aceSync";
 import { runningJob, usePrinterGlance } from "../../printer/usePrinterGlance";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
 import { useSlicer } from "../SlicerContext";
@@ -154,7 +155,7 @@ function PrinterPanel() {
   const lens = useLens({ bezel: 20, strength: 40, blur: 9 });
   const { glance } = usePrinterGlance(true, PRINTER_REFRESH_MS);
   const machine = state.setup?.machine;
-  const slots = severalFilaments(state) ? state.slots : state.slots.slice(0, 1);
+  const project = severalFilaments(state) ? state.slots : state.slots.slice(0, 1);
   const [picking, setPicking] = useState(false);
   // The live panel is the Anycubic cloud's: with another printer chosen here it would show the wrong one.
   const live = machine?.cloud !== false;
@@ -163,6 +164,8 @@ function PrinterPanel() {
   const prepStage = job?.state === "preparing" ? glance?.prep?.stage : null;
   const photo = printerPhoto(machine?.model);
   const online = detail?.printer.online ?? false;
+  // What is in the printer beats what the project is set for.
+  const ace = (online ? (detail?.ace ?? []) : []).flatMap((b) => b.slots).sort((a, b) => a.index - b.index);
 
   return (
     <aside
@@ -243,9 +246,33 @@ function PrinterPanel() {
           </div>
 
           <div className="mt-auto pt-3">
-            <p className="text-xs text-muted-foreground">{t.home.filaments}</p>
+            <p className="text-xs text-muted-foreground">{ace.length > 0 ? t.home.aceNow : t.home.projectFilaments}</p>
             <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-              {slots.map((slot, i) => {
+              {ace.map((slot) => {
+                const hint = t.home.aceSlotHint(slot.index + 1, slot.loaded ? slot.material : null);
+                return (
+                  <Hint key={slot.index} label={hint}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWorkbenchTab("ace");
+                        dispatch({ type: "setView", view: "printer" });
+                      }}
+                      aria-label={hint}
+                      className="flex min-w-0 flex-col items-center gap-1 rounded-xl p-0.5 outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <span
+                        className={cn("flex h-10 w-full items-center justify-center rounded-xl text-sm font-semibold tabular-nums", slot.loaded ? "keycap" : "bg-foreground/10 text-muted-foreground")}
+                        style={slot.loaded ? ({ "--key": hexOf(slot.color), color: readableOn(hexOf(slot.color)) } as React.CSSProperties) : undefined}
+                      >
+                        {slot.index + 1}
+                      </span>
+                      <span className="w-full truncate text-center text-2xs text-muted-foreground">{slot.loaded ? slot.material : t.home.aceEmpty}</span>
+                    </button>
+                  </Hint>
+                );
+              })}
+              {(ace.length > 0 ? [] : project).map((slot, i) => {
                 const name = slot.filament.replace(/ @.*$/, "");
                 const material = state.setup?.filaments.find((f) => f.name === slot.filament)?.material ?? name;
                 return (

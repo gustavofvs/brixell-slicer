@@ -55,6 +55,7 @@ import {
   type PrinterDetail,
 } from "./cloudApi";
 import { errorText } from "./cloudErrorText";
+import { modelKey } from "./mapping";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
@@ -312,6 +313,10 @@ export function PrinterWorkbench() {
     saveLube(snoozeLubrication(lubeRecord, lubrication.totalHours, Date.now()));
     toast.success(t.printer.workbench.lubrication.snoozed);
   };
+
+  const profile = state.setup?.machine;
+  const ownVolume: [number, number, number] | undefined =
+    profile && modelKey(profile.model) === modelKey(shownDetail?.printer.model ?? "") ? [...profile.bedSize, profile.maxHeight] : undefined;
 
   const syncAce = () => {
     if (!shownDetail || !state.setup) return;
@@ -1113,6 +1118,7 @@ export function PrinterWorkbench() {
                     <DeviceInfoCard
                       printer={shownDetail.printer}
                       device={shownDetail.device}
+                      volume={ownVolume}
                       figure={<PrinterFigure photo={activePhoto} colors={slotColors} className="max-h-56 w-auto" decorative />}
                       onOpenUpdate={() => setActiveTab("settings")}
                     >

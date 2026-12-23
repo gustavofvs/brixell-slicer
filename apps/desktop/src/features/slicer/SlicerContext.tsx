@@ -43,6 +43,7 @@ import {
   type ProjectTabSummary,
 } from "./projectTabs";
 import { askAboutNewParts } from "./guide/ask";
+import { adviceValues } from "./advice";
 import { planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
 import { allPrints, noteChoice, notePrint } from "../learn/prints";
@@ -1691,7 +1692,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const latest = stateRef.current;
     if (!latest.setup) return null;
     const material = (slot: number) => latest.setup!.filaments.find((f) => f.name === latest.slots[slot - 1]?.filament)?.material;
-    return planGuide(answers, latest.objects, meshCache.getLight, latest.setup, effectiveValues(latest), {
+    return planGuide(answers, latest.objects, meshCache.getLight, latest.setup, adviceValues(latest), {
       slotColors: latest.slots.map((x) => x.color),
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),

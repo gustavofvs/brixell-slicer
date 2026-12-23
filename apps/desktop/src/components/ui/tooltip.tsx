@@ -34,15 +34,18 @@ export function Hint({
   label,
   keys,
   side,
+  off = false,
   children,
 }: {
   label: React.ReactNode;
   keys?: string;
   side?: "top" | "bottom" | "left" | "right";
+  /** Stays closed: the label is already on screen. */
+  off?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip>
+    <Tooltip {...(off && { open: false })}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent side={side}>
         <span>{label}</span>
