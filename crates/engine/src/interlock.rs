@@ -29,20 +29,21 @@ pub struct Beams {
 }
 
 /// Interlocks every pair of touching parts printed with different
-/// filaments (`filament[k]` is part k's).
+/// filaments (`filament[k]` is part k's). Returns the parts it changed.
 pub fn apply(
     beams: &Beams,
     layers: &[Layer],
     per_object: &mut [Arc<Vec<Shapes>>],
     filament: &[u8],
-) {
+) -> std::collections::BTreeSet<usize> {
+    let mut touched = std::collections::BTreeSet::new();
     let n = per_object.len();
     let pairs: Vec<(usize, usize)> = (0..n)
         .flat_map(|a| (a + 1..n).map(move |b| (a, b)))
         .filter(|&(a, b)| filament.get(a) != filament.get(b))
         .collect();
     if pairs.is_empty() {
-        return;
+        return touched;
     }
     let count = layers
         .len()
@@ -69,8 +70,10 @@ pub fn apply(
     for (i, layer) in changed.into_iter().enumerate() {
         for (k, shapes) in layer {
             Arc::make_mut(&mut per_object[k])[i] = shapes;
+            touched.insert(k);
         }
     }
+    touched
 }
 
 /// Parts `a` and `b` of layer `index` with their beams swapped, or `None`

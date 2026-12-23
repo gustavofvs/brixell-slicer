@@ -660,6 +660,14 @@ pub fn regions_cfg_hash(cfg: &Config) -> u64 {
     h.finish()
 }
 
+/// Every part of the plate and where it stands.
+pub fn plate_cut_key(cut_keys: &[u64], origins: &[(i32, i32)]) -> u64 {
+    let mut h = FastHash::default();
+    cut_keys.hash(&mut h);
+    origins.hash(&mut h);
+    h.finish()
+}
+
 pub fn regions_obj_key(cut_key: u64, cfg: &Config, layers_sig: u64) -> u64 {
     let mut h = FastHash::default();
     h.add_word(cut_key);

@@ -294,7 +294,7 @@ impl BrixellEngine {
         // 1. Cut every object with its parts (Stage 1 cache + within-plate dedup), then merge.
         let objects::CutOutput {
             mut cut,
-            cut_keys,
+            mut cut_keys,
             origins,
         } = objects::cut_cached(job, &layers, tolerance, Some(&self.cache), layers_sig);
         if adjust::needed(&cfg) {
@@ -307,7 +307,13 @@ impl BrixellEngine {
         }
         if let Some(beams) = &cfg.interlock {
             let filament: Vec<u8> = job.objects.iter().map(|o| o.filament).collect();
-            interlock::apply(beams, &layers, &mut cut.per_object, &filament);
+            let locked = interlock::apply(beams, &layers, &mut cut.per_object, &filament);
+            // Beams depend on the neighbours too, so the cache must not take
+            // such a part for the same part standing alone or moved.
+            let plate = cache::plate_cut_key(&cut_keys, &origins);
+            for k in locked {
+                cut_keys[k] = cut_keys[k].rotate_left(17) ^ plate;
+            }
         }
         let mut slices: Vec<geom::Shapes> = vec![Vec::new(); layers.len()];
         for shape in &cut.per_object {
@@ -1676,6 +1682,40 @@ mod tests {
         j.process
             .insert("interlocking_beam".into(), Value::String("0".into()));
         assert_eq!(same, run(&j).0);
+    }
+
+    #[test]
+    fn a_part_loses_its_beams_when_the_neighbour_moves_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let block = |x0: f32, filament: u8| PlacedObject {
+            name: format!("{filament}"),
+            mesh: slab(x0, 100.0, 0.0, x0 + 12.0, 112.0, 3.0),
+            filament,
+            extras: Default::default(),
+        };
+        let mut j = job(
+            vec![block(100.0, 1), block(112.0, 2)],
+            dir.path().to_owned(),
+        );
+        let pla = j.filaments[0].clone();
+        j.filaments = vec![pla.clone(), pla];
+        j.process
+            .insert("interlocking_beam".into(), Value::String("1".into()));
+        // Settings of its own on one part leave the other alone in the cache.
+        j.objects[1]
+            .extras
+            .settings
+            .insert("wall_loops".into(), Value::String("4".into()));
+        let engine = BrixellEngine::new();
+        let slice = |j: &SliceJob| {
+            engine
+                .slice_to_string(j, &CancelToken::default())
+                .unwrap()
+                .0
+        };
+        slice(&j);
+        j.objects[1].mesh = block(150.0, 2).mesh;
+        assert!(slice(&j) == run(&j).0, "the cached part kept its beams");
     }
 
     #[test]
