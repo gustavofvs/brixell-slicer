@@ -759,6 +759,10 @@ export const ptBR = {
     failed: "O fatiamento não deu certo",
   },
   preview: {
+    floating: {
+      title: (n: number) => (n === 1 ? "Uma parte começa no ar" : `${n} partes começam no ar`),
+      body: "Sem suporte, o Brixell não tem de onde puxar os arcos nessas alturas e a peça falha ali. Gire a peça ou ligue o suporte. Clique numa altura para ver a camada.",
+    },
     layer: (n: number, total: number) => `${n} / ${total}`,
     height: (z: string) => `${z} mm`,
     colorBy: "Cores por",

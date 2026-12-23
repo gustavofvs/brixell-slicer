@@ -1,4 +1,4 @@
-import { ArrowRightLeft, ChevronDown, CirclePause, Eye, EyeOff, FileCode2, Pause, Play } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, TriangleAlert, CirclePause, Eye, EyeOff, FileCode2, Pause, Play } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Hint } from "@/components/ui/tooltip";
@@ -94,6 +94,12 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
   const slotColors = state.slots.map((s) => s.color);
   const { summary, cost, engine } = result;
   const swaps = summary.swaps ?? [];
+  // Without supports: parts that start in mid air cannot print.
+  const floating = summary.floatingStarts ?? [];
+  const layerAt = (z: number) => {
+    const i = layers.findIndex((l) => l.z >= z - 1e-3);
+    return i < 0 ? total - 1 : i;
+  };
   const grams = summary.gramsPerFilament.reduce((a, b) => a + b, 0);
   const times = useMemo(() => printTimes(layers, summary.printSeconds), [layers, summary.printSeconds]);
   const share = (seconds: number) =>
@@ -169,6 +175,27 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
               <Stat label={t.slice.layers} value={formatNumber(summary.layerCount)} />
               <Stat label={t.slice.costTotal} value={formatMoney(cost.total)} accent />
             </dl>
+            {floating.length > 0 && (
+              <div role="alert" className="flex gap-2 border-t border-border px-3 py-3 text-xs">
+                <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                <div className="flex flex-col gap-1.5">
+                  <p className="font-medium text-warning">{t.preview.floating.title(floating.length)}</p>
+                  <p className="text-pretty text-muted-foreground">{t.preview.floating.body}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {floating.slice(0, 6).map((z) => (
+                      <button
+                        key={z}
+                        type="button"
+                        onClick={() => userUpTo(layerAt(z))}
+                        className="rounded-md bg-warning/15 px-1.5 py-0.5 tabular-nums text-warning outline-none hover:bg-warning/25 focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        {t.preview.height(formatNumber(z))}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
             <Collapsible className="border-t border-border">
               <CollapsibleTrigger className="group flex h-9 w-full items-center justify-between px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                 {t.slice.cost}
