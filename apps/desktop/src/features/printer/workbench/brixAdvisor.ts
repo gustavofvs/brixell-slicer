@@ -307,6 +307,9 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
         actions: [{ id: "checkBed", label: "Verificar mesa" }],
       };
     }
+    if (active.state === "preparing") {
+      return { id, role: "brix", text: `${active.name} ainda não começou: a impressora está se preparando. A etapa de agora aparece na Visão geral.` };
+    }
     const layers = active.currentLayer !== null && active.totalLayers !== null ? ` Camada ${active.currentLayer}/${active.totalLayers}.` : "";
     const rem = active.remainingMinutes !== null ? ` Faltam ~${active.remainingMinutes} min.` : "";
     return {

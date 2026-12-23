@@ -30,6 +30,7 @@ import {
 } from "./cloudApi";
 import { buildMapping, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
 import { bedApi, type BedCalibration } from "./workbench/bedApi";
+import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { formatGrams, loadSpoolInventory } from "./workbench/filamentTracker";
 
 const BedCheckDialog = lazy(() => import("./workbench/BedCheckDialog").then((m) => ({ default: m.BedCheckDialog })));
@@ -170,6 +171,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const [loaded, setDetail] = useState<PrinterDetail | null>(null);
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [job, setJob] = useState<CloudJob | null>(null);
+  const [prep, setPrep] = useState<PrepView | null>(null);
   const [sending, setSending] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -212,10 +214,12 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
 
   const loadDetail = useCallback(
     (id: number) =>
-      Promise.all([cloudApi.printerDetail(id), cloudApi.job(id)]).then(([d, j]) => {
+      Promise.all([cloudApi.printerDetail(id), cloudApi.job(id)]).then(([d, raw]) => {
+        const j = settleJob(raw, d);
         setError(null);
         setDetail(d);
         setJob(j);
+        setPrep(trackPrep(j, d, Date.now()));
         setChosen(suggestSlots(used, loadedSlots(d), plateMaterials));
       }, fail),
     [fail, used, plateMaterials],
@@ -255,7 +259,15 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   useEffect(() => {
     if (printerId === null || !running) return;
     const timer = setInterval(() => {
-      void cloudApi.job(printerId).then(setJob, () => undefined);
+      void Promise.all([cloudApi.printerDetail(printerId), cloudApi.job(printerId)]).then(
+        ([d, raw]) => {
+          const j = settleJob(raw, d);
+          setDetail(d);
+          setJob(j);
+          setPrep(trackPrep(j, d, Date.now()));
+        },
+        () => undefined,
+      );
     }, JOB_POLL_MS);
     return () => clearInterval(timer);
   }, [printerId, running]);
@@ -346,7 +358,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     setConfirmStop(false);
     try {
       await cloudApi.control(printerId, shownJob.projectId, c);
-      setJob(await cloudApi.job(printerId));
+      setJob(settleJob(await cloudApi.job(printerId), detail));
     } catch (e) {
       fail(e);
     }
@@ -389,7 +401,9 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           <section className="flex flex-col gap-2 rounded-3xl bg-foreground/[0.04] p-4" aria-live="polite">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-medium">{t.printer.jobTitle}</p>
-              <span className="text-xs text-muted-foreground">{t.printer.jobState[active.state]}</span>
+              <span className="text-xs text-muted-foreground">
+                {active.state === "preparing" && prep?.stage ? t.printer.prep.now[prep.stage] : t.printer.jobState[active.state]}
+              </span>
             </div>
             <p className="truncate text-sm">{active.name}</p>
             <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={active.progress} aria-valuemin={0} aria-valuemax={100}>

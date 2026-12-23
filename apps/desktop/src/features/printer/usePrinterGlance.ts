@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { inDesktopApp } from "@/lib/tauri";
 import { cloudApi, pickPrinter, type CloudJob, type PrinterDetail } from "./cloudApi";
+import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { loadSpoolInventory, type SpoolInventory } from "./workbench/filamentTracker";
 import { loadLubrication, lubricationStatus } from "./workbench/lubrication";
 
@@ -8,12 +9,13 @@ export interface PrinterGlance {
   signedIn: boolean;
   detail: PrinterDetail | null;
   job: CloudJob | null;
+  prep: PrepView | null;
   spools: SpoolInventory;
   /** Time to lubricate, and not put off by the user. */
   lubricationDue: boolean;
 }
 
-const EMPTY: PrinterGlance = { signedIn: false, detail: null, job: null, spools: {}, lubricationDue: false };
+const EMPTY: PrinterGlance = { signedIn: false, detail: null, job: null, prep: null, spools: {}, lubricationDue: false };
 
 /** The account is connected but the cloud did not answer: not the same as "connect your account". */
 class SignedInReadError extends Error {}
@@ -24,9 +26,18 @@ async function readGlance(): Promise<PrinterGlance> {
   try {
     const pick = pickPrinter(await cloudApi.printers());
     if (!pick) return { ...EMPTY, signedIn: true };
-    const [detail, job] = await Promise.all([cloudApi.printerDetail(pick.id), cloudApi.job(pick.id)]);
-    const lubrication = lubricationStatus(detail.printer.model, detail.device, loadLubrication(pick.id), Date.now());
-    return { signedIn: true, detail, job, spools: loadSpoolInventory(pick.id), lubricationDue: lubrication?.notify ?? false };
+    const [detail, raw] = await Promise.all([cloudApi.printerDetail(pick.id), cloudApi.job(pick.id)]);
+    const now = Date.now();
+    const job = settleJob(raw, detail);
+    const lubrication = lubricationStatus(detail.printer.model, detail.device, loadLubrication(pick.id), now);
+    return {
+      signedIn: true,
+      detail,
+      job,
+      prep: trackPrep(job, detail, now),
+      spools: loadSpoolInventory(pick.id),
+      lubricationDue: lubrication?.notify ?? false,
+    };
   } catch (cause) {
     throw new SignedInReadError("printer reading failed", { cause });
   }

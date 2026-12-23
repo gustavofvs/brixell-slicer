@@ -55,6 +55,7 @@ import {
   type PrinterDetail,
 } from "./cloudApi";
 import { errorText } from "./cloudErrorText";
+import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
 import type { BedReport } from "./workbench/bedApi";
@@ -135,6 +136,7 @@ export function PrinterWorkbench() {
   const [printerId, setPrinterId] = useState<number | null>(null);
   const [detail, setDetail] = useState<PrinterDetail | null>(null);
   const [job, setJob] = useState<CloudJob | null>(null);
+  const [prep, setPrep] = useState<PrepView | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [lightOn, setLightOn] = useState(false);
@@ -219,10 +221,12 @@ export function PrinterWorkbench() {
   const loadSnapshot = useCallback(
     (id: number, showErrors = false) =>
       Promise.all([cloudApi.printerDetail(id), cloudApi.job(id)]).then(
-        ([d, j]) => {
+        ([d, raw]) => {
+          const j = settleJob(raw, d);
           setError(null);
           setDetail(d);
           setJob(j);
+          setPrep(trackPrep(j, d, Date.now()));
           setUpdatedAt(new Date());
           const currentInv = loadSpoolInventory(id);
           const { inventory, changed } = reconcileInventory(currentInv, d, j, Date.now());
@@ -646,8 +650,13 @@ export function PrinterWorkbench() {
   const online = shownDetail?.printer.online ?? false;
   const busy = !!shownDetail && (shownDetail.printer.busy || !!activeJob);
   const timeText = updatedAt?.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const jobBadge =
-    activeJob && activeJob.currentLayer !== null && activeJob.totalLayers !== null
+  const preparing = activeJob?.state === "preparing";
+  const stateText = !online ? t.printer.offline : preparing ? t.printer.jobState.preparing : busy ? t.printer.busy : t.printer.online;
+  const jobBadge = preparing
+    ? prep?.stage
+      ? t.printer.prep.now[prep.stage]
+      : t.printer.jobState.preparing
+    : activeJob && activeJob.currentLayer !== null && activeJob.totalLayers !== null
       ? `${activeJob.progress}% · ${activeJob.currentLayer}/${activeJob.totalLayers}`
       : activeJob
         ? `${activeJob.progress}%`
@@ -732,7 +741,7 @@ export function PrinterWorkbench() {
             {shownDetail && (
               <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
                 <StatusDot tone={!online ? "off" : activeJob?.state === "paused" ? "warn" : "ok"} />
-                {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.online}
+                {stateText}
               </p>
             )}
           </div>
@@ -980,6 +989,7 @@ export function PrinterWorkbench() {
                     <div className={cn(panel, "min-w-0 divide-y divide-border overflow-hidden", activeJob && "max-[1040px]:order-first")}>
                       <CurrentTaskCard
                         job={shownJob}
+                        prep={prep}
                         online={online}
                         busy={busy}
                         onControl={onControl}
@@ -995,12 +1005,18 @@ export function PrinterWorkbench() {
                         <Reading
                           label={t.printer.workbench.thermal.nozzle}
                           current={shownDetail.temperatures.nozzle}
-                          target={activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle}
+                          target={
+                            preparing
+                              ? shownDetail.temperatures.targetNozzle || activeJob.targetNozzleTemp
+                              : (activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle)
+                          }
+                          working={!!activeJob}
                         />
                         <Reading
                           label={t.printer.workbench.thermal.bed}
                           current={shownDetail.temperatures.bed}
-                          target={activeJob?.targetBedTemp ?? shownDetail.temperatures.targetBed}
+                          target={activeJob?.targetBedTemp || shownDetail.temperatures.targetBed}
+                          working={!!activeJob}
                         />
                       </button>
 
@@ -1169,13 +1185,21 @@ function EmptyStage({
   );
 }
 
-function Reading({ label, current, target }: { label: string; current: number | null; target: number | null | undefined }) {
+interface ReadingProps {
+  label: string;
+  current: number | null;
+  target: number | null | undefined;
+  /** During a job a missing target means the cloud left it out, not that the heater is off. */
+  working: boolean;
+}
+
+function Reading({ label, current, target, working }: ReadingProps) {
   return (
     <span className="block px-5 py-4">
       <span className="block text-xs text-muted-foreground">{label}</span>
       <span className="mt-1 block font-num text-3xl leading-none font-medium tracking-[-0.04em]">{current === null ? "—" : `${current}°`}</span>
       <span className="block text-xs text-muted-foreground tabular-nums">
-        {target ? t.printer.workbench.thermal.target(target) : t.printer.workbench.thermal.off}
+        {target ? t.printer.workbench.thermal.target(target) : working ? t.printer.workbench.thermal.noTarget : t.printer.workbench.thermal.off}
       </span>
     </span>
   );
