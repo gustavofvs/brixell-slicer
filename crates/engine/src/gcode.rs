@@ -312,6 +312,9 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
     }
     .min(cfg.max_accel);
     let mut moves = Vec::with_capacity(lp.paths.iter().map(|p| p.points.len() + 4).sum());
+    let walls = base
+        .avoid_walls
+        .then(|| crate::combing::Walls::new(&lp.paths));
     let (mut x, mut y) = (start.x, start.y);
     let mut retracted = start.retracted;
     let mut filament = 0.0;
@@ -435,16 +438,27 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 retracted = true;
             }
             let hop = retracted && cfg.z_hop > 0.0;
+            // Around the walls in the way, when asked; a travel that
+            // crosses none stays straight.
+            let way = match &walls {
+                Some(w) => {
+                    let (limit, share) = base.max_detour;
+                    w.route((x, y), (sx, sy), if share { limit * dist } else { limit })
+                }
+                _ => Vec::new(),
+            };
+            let (nx, ny) = way.first().copied().unwrap_or((sx, sy));
+            let first_leg = (nx - x).hypot(ny - y);
             if hop && cfg.travel_slope > 0.0 {
                 // Rise along the first part of the travel instead of
                 // straight up; a short travel rises over its whole length.
                 let rise = cfg.z_hop / cfg.travel_slope.to_radians().tan();
-                if rise < dist {
-                    let t = rise / dist;
+                if rise < first_leg {
+                    let t = rise / first_leg;
                     moves.push(Move {
                         kind: Kind::Travel,
-                        x: x + (sx - x) * t,
-                        y: y + (sy - y) * t,
+                        x: x + (nx - x) * t,
+                        y: y + (ny - y) * t,
                         z: z + cfg.z_hop,
                         e: 0.0,
                         speed: travel_speed,
@@ -453,6 +467,17 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 }
             } else if hop {
                 push_z(&mut moves, x, y, z + cfg.z_hop);
+            }
+            for &(wx, wy) in &way {
+                moves.push(Move {
+                    kind: Kind::Travel,
+                    x: wx,
+                    y: wy,
+                    z: if hop { z + cfg.z_hop } else { z },
+                    e: 0.0,
+                    speed: travel_speed,
+                    accel: travel_accel,
+                });
             }
             moves.push(Move {
                 kind: Kind::Travel,

@@ -19,6 +19,7 @@ mod repair;
 mod shading;
 mod simplify;
 mod split;
+mod step;
 mod stl;
 mod svg;
 mod text;
@@ -73,12 +74,14 @@ pub enum LoadError {
     Amf(String),
     #[error("invalid SVG: {0}")]
     Svg(String),
+    #[error("invalid STEP: {0}")]
+    Step(String),
     #[error("the file has no triangles")]
     Empty,
 }
 
 /// Supported file extensions, lower case, without the dot.
-pub const SUPPORTED_EXTENSIONS: &[&str] = &["stl", "3mf", "obj", "amf", "svg"];
+pub const SUPPORTED_EXTENSIONS: &[&str] = &["stl", "3mf", "obj", "amf", "svg", "step", "stp"];
 
 /// Reads a model file, choosing the format by its extension.
 pub fn load(path: &Path) -> Result<Vec<LoadedObject>, LoadError> {
@@ -112,6 +115,7 @@ pub fn load(path: &Path) -> Result<Vec<LoadedObject>, LoadError> {
         }
         "amf" => amf::parse(&std::fs::read(path)?, &fallback_name)?,
         "svg" => svg::parse(&std::fs::read(path)?, &fallback_name)?,
+        "step" | "stp" => step::parse(&std::fs::read(path)?, &fallback_name)?,
         other => return Err(LoadError::UnsupportedFormat(other.to_owned())),
     };
 

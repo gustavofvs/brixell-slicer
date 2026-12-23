@@ -18,7 +18,7 @@ export const ptBR = {
     question: "O que vamos imprimir hoje?",
     newProject: "Novo projeto",
     openFile: "Abrir arquivo",
-    dropHint: "Comece por aqui ou arraste um STL, 3MF, OBJ, AMF ou SVG para a janela.",
+    dropHint: "Comece por aqui ou arraste um STL, 3MF, OBJ, AMF, SVG ou STEP para a janela.",
     shapes: "Formas prontas",
     recent: "Recentes",
     recentEmpty: "Os arquivos que você abrir ficam aqui, com foto, tempo e peso da última impressão.",
@@ -65,7 +65,7 @@ export const ptBR = {
   } as Record<string, string>,
   toolbar: {
     add: "Adicionar",
-    addFile: "Arquivo STL, 3MF, OBJ, AMF ou SVG…",
+    addFile: "Arquivo STL, 3MF, OBJ, AMF, SVG ou STEP…",
     addShape: "Forma pronta",
     arrange: "Organizar",
     arrangeHint: "Espalha as peças na mesa sem encostar",
@@ -792,7 +792,7 @@ export const ptBR = {
     tips: {
       home: "Oi! Eu sou o Brix. Abra uma peça ou escolha uma forma pronta para começar.",
       noSetup: "Estou carregando os perfis da sua impressora…",
-      empty: "Arraste um arquivo STL, 3MF, OBJ, AMF ou SVG para a mesa. Também dá para usar Adicionar ▸ Forma pronta.",
+      empty: "Arraste um arquivo STL, 3MF, OBJ, AMF, SVG ou STEP para a mesa. Também dá para usar Adicionar ▸ Forma pronta.",
       selected: "Peça selecionada. M move, R gira, S muda o tamanho e F deita numa face. Delete tira da mesa.",
       problem: "Essa peça está fora da mesa ou alta demais. Arraste para dentro ou diminua o tamanho.",
       mesh: "A malha dessa peça tem furos. Normalmente sai bem, mas confira a visualização depois de fatiar.",
@@ -819,7 +819,7 @@ export const ptBR = {
       theme: "Tema",
       printer: "Impressora",
     },
-    openFile: "Abrir arquivo STL, 3MF, OBJ, AMF ou SVG",
+    openFile: "Abrir arquivo STL, 3MF, OBJ, AMF, SVG ou STEP",
     saveProject: "Salvar projeto",
     saveProjectAs: "Salvar projeto como…",
     projectSaved: "Projeto salvo",
@@ -861,6 +861,8 @@ export const ptBR = {
     auto: { label: "Automático", detail: "Escolhe conforme o computador." },
     full: { label: "Completo", detail: "Todos os efeitos ligados." },
     light: { label: "Leve", detail: "Mesmo visual, sem redesenhar a cada quadro." },
+    edges: "Bordas de vidro",
+    edgesHint: "Contornos brilhantes nos painéis e botões.",
   },
   brixMotion: {
     title: "Animações do Brix",
@@ -1198,7 +1200,7 @@ export const ptBR = {
     launcherHint: "Enter abre no Hub · Shift+Enter importa na mesa",
   },
   errors: {
-    unsupportedFormat: "Esse tipo de arquivo não é aceito. Use STL, 3MF, OBJ, AMF ou SVG.",
+    unsupportedFormat: "Esse tipo de arquivo não é aceito. Use STL, 3MF, OBJ, AMF, SVG ou STEP.",
     emptyModel: "O arquivo não tem nenhuma peça dentro.",
     sourceMissing: (path: string) => `O arquivo original não está mais em ${path}. Use "Substituir arquivo" para escolher outro.`,
     readFailed: "Não foi possível ler o arquivo.",

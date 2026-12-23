@@ -23,7 +23,14 @@ interface Props {
 /** The paint tool (P), as Orca splits it: support, seam and colour brushes on the part's triangles. */
 export function PaintPanel({ mode, onMode, radius, onRadius, slotColors, paint, onClear }: Props) {
   const key = typeof mode === "object" ? "color" : mode;
-  const painted = paint ? paint.supportEnforce.length + paint.supportBlock.length + paint.seamEnforce.length + paint.seamBlock.length + paint.colors.length : 0;
+  const painted = paint
+    ? paint.supportEnforce.length +
+      paint.supportBlock.length +
+      paint.seamEnforce.length +
+      paint.seamBlock.length +
+      paint.colors.length +
+      Object.values(paint.fine ?? {}).reduce((n, byTri) => n + Object.keys(byTri).length, 0)
+    : 0;
   return (
     <motion.aside
       initial={{ opacity: 0, x: 12 }}
@@ -48,7 +55,7 @@ export function PaintPanel({ mode, onMode, radius, onRadius, slotColors, paint, 
             onClick={() => onMode(m)}
             className={cn(
               "flex items-center gap-2 rounded-lg border border-transparent px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent/60",
-              mode === m && "border-foreground/20 bg-accent/90 font-medium text-foreground dark:border-white/[0.16] dark:bg-white/[0.08]",
+              mode === m && "border-foreground/20 bg-accent/90 font-medium text-foreground dark:border-edge dark:bg-white/[0.08]",
             )}
           >
             <span className="size-3 shrink-0 rounded-full" style={{ background: PAINT_COLORS[m] }} />

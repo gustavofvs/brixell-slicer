@@ -7,8 +7,8 @@ use super::{
 };
 use brixell_core::cost::{self, CostInputs};
 use brixell_core::engine::{
-    HeightRange, ObjectExtras, Paint, PlacedObject, PlateExtras, SliceJob, SliceOutput, Volume,
-    VolumeKind,
+    HeightRange, ObjectExtras, Paint, PaintPiece, PlacedObject, PlateExtras, SliceJob, SliceOutput,
+    Volume, VolumeKind,
 };
 use brixell_core::profiles::{MachineInfo, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides};
@@ -268,6 +268,17 @@ impl Workspace {
                 seam_enforce: req.paint.seam_enforce.clone(),
                 seam_block: req.paint.seam_block.clone(),
                 colors: req.paint.colors.clone(),
+                pieces: req
+                    .paint
+                    .pieces
+                    .iter()
+                    .map(|p| PaintPiece {
+                        tri: p[0],
+                        kind: u8::try_from(p[1]).unwrap_or(0),
+                        corners: [[p[2], p[3]], [p[4], p[5]], [p[6], p[7]]]
+                            .map(|c| c.map(|w| u16::try_from(w).unwrap_or(u16::MAX))),
+                    })
+                    .collect(),
             },
         })
     }

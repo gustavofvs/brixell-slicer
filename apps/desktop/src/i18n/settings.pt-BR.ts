@@ -349,6 +349,18 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Suba se a impressora engasga em curvas muito detalhadas.",
     effect: "Valor menor guarda mais detalhe e gera um G-code maior.",
   },
+  reduce_crossing_wall: {
+    label: "Evitar cruzar paredes",
+    what: "Nos deslocamentos sem plástico, o bico contorna as paredes por dentro da peça em vez de passar por cima delas.",
+    when: "Ligue se aparecem fios ou marcas na face de fora, sobretudo com PETG e TPU.",
+    effect: "Superfície mais limpa; os deslocamentos ficam um pouco mais longos.",
+  },
+  max_travel_detour_distance: {
+    label: "Desvio máximo",
+    what: "Quanto o contorno pode ficar mais longo que o caminho reto, em mm. Zero não tem limite.",
+    when: "Ponha um limite se os desvios ficam longos demais em peças grandes.",
+    effect: "Acima do limite o bico volta a ir reto.",
+  },
   extra_perimeters_on_overhangs: {
     label: "Paredes extras em saliência",
     what: "Onde a parte de baixo fica solta e só se apoia de um lado, imprime curvas que crescem a partir do apoio em vez de linhas retas no ar.",

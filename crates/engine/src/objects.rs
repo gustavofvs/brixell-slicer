@@ -61,7 +61,8 @@ fn cut_single(
         };
         merge(target, &cut, Op::Union);
     }
-    let paint = &object.extras.paint;
+    let (paint_mesh, paint) = paint::with_pieces(&object.mesh, &object.extras.paint);
+    let (paint_mesh, paint) = (paint_mesh.as_ref(), paint.as_ref());
     // Painted support: the faces seen from above, a little wider.
     for (tris, target) in [
         (&paint.support_enforce, &mut obj_enforce),
@@ -70,7 +71,7 @@ fn cut_single(
         if !tris.is_empty() {
             merge(
                 target,
-                &paint::support_mask(&object.mesh, tris, layers, 0.5),
+                &paint::support_mask(paint_mesh, tris, layers, 0.5),
                 Op::Union,
             );
         }
@@ -78,10 +79,10 @@ fn cut_single(
     let seams = if paint.seam_enforce.is_empty() && paint.seam_block.is_empty() {
         Vec::new()
     } else {
-        paint::seam_hints(&object.mesh, paint, layers)
+        paint::seam_hints(paint_mesh, paint, layers)
     };
     let colors = (!paint.colors.is_empty())
-        .then(|| paint::split_colors(&object.mesh, &paint.colors, object.filament, layers, &shape));
+        .then(|| paint::split_colors(paint_mesh, &paint.colors, object.filament, layers, &shape));
     let origin = object.mesh.bounds().map_or((0, 0), |b| {
         (
             geom::to_units(f64::from(b.min.x)),

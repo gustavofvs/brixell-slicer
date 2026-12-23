@@ -17,6 +17,7 @@ mod arachne;
 mod arcs;
 mod cache;
 mod colors;
+mod combing;
 mod config;
 mod curves;
 mod gapfill;
@@ -1488,6 +1489,73 @@ mod tests {
         let strands_off = count(&j, "Bridge");
         assert!(curves > curves_off + 10, "{curves} vs {curves_off}");
         assert!(strands < strands_off, "{strands} vs {strands_off}");
+    }
+
+    #[test]
+    fn travels_go_around_the_notch_of_a_u() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut mesh = cube(100.0, 100.0, 5.0, 2.0);
+        mesh.vertices
+            .iter_mut()
+            .for_each(|v| v.y = 100.0 + (v.y - 100.0) * 6.0);
+        let mut right = mesh.clone();
+        right.vertices.iter_mut().for_each(|v| v.x += 15.0);
+        let mut bottom = cube(105.0, 100.0, 10.0, 2.0);
+        bottom
+            .vertices
+            .iter_mut()
+            .for_each(|v| v.y = 100.0 + (v.y - 100.0) / 2.0);
+        for m in [right, bottom] {
+            let base = mesh.vertices.len() as u32;
+            mesh.vertices.extend(m.vertices);
+            mesh.triangles
+                .extend(m.triangles.iter().map(|t| t.map(|i| i + base)));
+        }
+        let mut j = job(
+            vec![PlacedObject {
+                name: "u".into(),
+                mesh,
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        // Travels that jump across the notch between the arms.
+        let jumps = |j: &SliceJob| {
+            let text = run(j).0;
+            let body = &text[text.find(";LAYER_CHANGE").unwrap()..];
+            let (mut x, mut y) = (0.0f64, 0.0f64);
+            let mut count = 0;
+            for l in body.lines().filter(|l| l.starts_with("G1 X")) {
+                let get = |a: char| {
+                    l.split_whitespace()
+                        .find_map(|w| w.strip_prefix(a))
+                        .and_then(|v| v.parse::<f64>().ok())
+                };
+                let (nx, ny) = (get('X').unwrap(), get('Y').unwrap());
+                let travel = get('E').is_none();
+                // Through the empty notch, well clear of its walls.
+                let through = (1..50).any(|k| {
+                    let t = f64::from(k) / 50.0;
+                    let (px, py) = (x + (nx - x) * t, y + (ny - y) * t);
+                    (105.6..114.4).contains(&px) && (105.6..129.4).contains(&py)
+                });
+                if travel && through {
+                    count += 1;
+                }
+                (x, y) = (nx, ny);
+            }
+            count
+        };
+        assert!(jumps(&j) > 0, "the model has no jump to avoid");
+        j.process
+            .insert("reduce_crossing_wall".into(), Value::String("1".into()));
+        assert_eq!(jumps(&j), 0);
+        j.process.insert(
+            "max_travel_detour_distance".into(),
+            Value::String("2".into()),
+        );
+        assert!(jumps(&j) > 0, "a short limit keeps the straight travels");
     }
 
     #[test]

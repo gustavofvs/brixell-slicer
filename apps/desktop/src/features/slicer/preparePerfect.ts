@@ -19,6 +19,7 @@ import {
   type Placement,
 } from "./geometry";
 import { keepsUpright, type ColorChange, type PlateObject } from "./state";
+import { paintedColors } from "./paint";
 import type { MachineInfo, SettingValue } from "./types";
 
 const FILAMENT_AREA_MM2 = Math.PI * 0.875 * 0.875;
@@ -149,7 +150,7 @@ function measurePlateMetrics(
         downLocalOf(placed.placement.rotation),
         scaleTuple(placed.placement),
         obj.filament,
-        obj.paint?.colors,
+        paintedColors(obj.paint),
         layerHeightMm,
       );
       objectBands.push({ obj, bands: band.layerMasks });
@@ -235,8 +236,9 @@ export function planPerfectPlate(
   for (const obj of objects) {
     usedSlots.add(obj.filament);
     if (obj.filament > maxSlot) maxSlot = obj.filament;
-    if (obj.paint?.colors) {
-      for (const [, slot] of obj.paint.colors) {
+    const colors = paintedColors(obj.paint);
+    if (colors) {
+      for (const [, slot] of colors) {
         usedSlots.add(slot);
         if (slot > maxSlot) maxSlot = slot;
       }
@@ -274,7 +276,7 @@ export function planPerfectPlate(
 
     const ctx: OrientationContext = {
       scale: scaleTuple(obj.placement),
-      paintedColors: obj.paint?.colors,
+      paintedColors: paintedColors(obj.paint),
       baseFilament: obj.filament,
       isMulticolorPlate,
       layerHeightMm,
