@@ -1,8 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { allPrints } from "../learn/prints";
+import type { GuidePlan } from "./guide/plan";
+import type { Recipe } from "./guide/recipe";
 import { meshCache } from "./meshCache";
 import { SlicerProvider, useSlicer } from "./SlicerContext";
-import type { ModelInfo, PrinterSetup } from "./types";
+import type { ModelInfo, PrinterSetup, SliceResult } from "./types";
 
 const invoke = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
@@ -102,6 +105,19 @@ describe("SlicerProvider", () => {
     expect(saves.map((c) => c.path)).toEqual(["/tmp/a.3mf", "/tmp/b.3mf", "/tmp/a.3mf"]);
     expect((saves[2]!.objects as unknown[]).length).toBe(2);
     expect(slicer.current.projectTabs.map((tab) => tab.path)).toEqual(["/tmp/b.3mf"]);
+  });
+
+  it("remembers a part Brix configured when its G-code is saved, and only then", async () => {
+    const { slicer, add } = await start();
+    await add();
+    const plan = { answers: { purpose: "use", taste: "balanced" }, facts: { lowAdhesion: true }, materials: ["PLA"], places: [] } as unknown as GuidePlan;
+    const recipe = { taste: "beautiful", process: "0.20", values: {}, reasons: [], learned: { grip: 1 } } as Recipe;
+    const result = { gcodePath: "/tmp/slice.gcode", summary: { printSeconds: 60, gramsPerFilament: [1] }, cost: { total: 1 } } as unknown as SliceResult;
+    act(() => slicer.current.actions.guideChoose(plan, recipe, result));
+    expect(allPrints()).toEqual([]);
+    saveDialog.mockResolvedValueOnce("/tmp/x.gcode");
+    await act(() => slicer.current.actions.saveGcode());
+    expect(allPrints()).toMatchObject([{ machine: "Kobra 4", purpose: "use", taste: "beautiful", lowAdhesion: true, learned: { grip: 1 }, printerId: null }]);
   });
 
   it("copies keep the part's own settings and never land on each other", async () => {

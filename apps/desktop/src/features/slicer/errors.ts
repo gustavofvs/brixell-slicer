@@ -27,6 +27,12 @@ export function errorMessage(error: AppError): string {
       return e.emptyPlate;
     case "invalidSetting":
       return e.invalidSetting;
+    case "saveFailed":
+      return e.writeFailed;
+    case "bambuConnectMissing":
+      return e.bambuConnectMissing;
+    case "notBambu":
+      return e.notBambu;
     case "noFilament":
       return e.noFilament;
     case "profileName":

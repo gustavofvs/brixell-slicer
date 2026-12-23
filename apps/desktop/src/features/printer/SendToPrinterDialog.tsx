@@ -28,7 +28,7 @@ import {
   type PrinterDetail,
   type PrintOptions,
 } from "./cloudApi";
-import { buildMapping, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
+import { buildMapping, isOtherModel, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
 import { notePrint } from "../learn/prints";
 import { bedApi, type BedCalibration } from "./workbench/bedApi";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
@@ -56,6 +56,9 @@ export interface SendToPrinterProps {
   byHand?: { swaps: number; start: number };
   /** Printer profile, for its pause command. */
   machine?: string;
+  /** Printer model the plate was sliced for, and every model the app knows. */
+  model?: string;
+  knownModels?: readonly string[];
   /** Jumps to the live printer workbench from the dialog. */
   onOpenWorkbench?: () => void;
 }
@@ -205,10 +208,11 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     void cloudApi.printers().then((list) => {
       setError(null);
       setPrinters(list);
-      const pick = pickPrinter(list);
+      const right = list.filter((p) => !isOtherModel(p.model, props.model, props.knownModels ?? []));
+      const pick = pickPrinter(right.length > 0 ? right : list);
       setPrinterId((cur) => cur ?? pick?.id ?? null);
     }, fail);
-  }, [fail]);
+  }, [fail, props.model, props.knownModels]);
 
   const used = useMemo(() => usedFilaments(props.gramsPerFilament), [props.gramsPerFilament]);
   const plateMaterials = useMemo(() => props.plateMaterials.map(materialOf), [props.plateMaterials]);
@@ -297,7 +301,9 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const printer = printers?.find((p) => p.id === printerId) ?? null;
   // Busy when the cloud says so or a job is still running: Anycubic Slicer Next blocks the send then too.
   const busyNow = !!detail && (detail.printer.busy || running);
-  const canSend = !!detail && detail.printer.online && !busyNow && mapping !== null && handReady && !props.stale && !sending;
+  // Another printer's G-code would drive this one off its bed.
+  const wrongModel = !!printer && isOtherModel(printer.model, props.model, props.knownModels ?? []);
+  const canSend = !!detail && !wrongModel && detail.printer.online && !busyNow && mapping !== null && handReady && !props.stale && !sending;
 
   const cameraKnowsBed = bed?.printerId === printerId && bed.known !== null;
   const byCamera = cameraKnowsBed && checkBed;
@@ -511,10 +517,12 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
                         const tracked = spools[String(s.index)];
                         return (
                           <SelectItem key={s.index} value={String(s.index)}>
-                            <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
-                            {t.printer.slotN(s.index + 1, s.material)}
-                            {tracked && <span className="font-num text-2xs text-muted-foreground">· {formatGrams(tracked.remainingGrams)}</span>}
-                            {s.rfid && <Tag className="size-3 text-muted-foreground" aria-label={t.printer.rfid} />}
+                            <span className="flex items-center gap-2 whitespace-nowrap">
+                              <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
+                              {t.printer.slotN(s.index + 1, s.material)}
+                              {tracked && <span className="font-num text-2xs text-muted-foreground">· {formatGrams(tracked.remainingGrams)}</span>}
+                              {s.rfid && <Tag className="size-3 text-muted-foreground" aria-label={t.printer.rfid} />}
+                            </span>
                           </SelectItem>
                         );
                       })}
@@ -567,6 +575,11 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
+        {printer && wrongModel && (
+          <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm">
+            {t.printer.wrongModel(props.model ?? "", printer.model)}
+          </p>
+        )}
         {detail && !active && (
           <section className="flex items-center justify-between gap-4 rounded-3xl bg-foreground/[0.04] p-4">
             {cameraKnowsBed ? (

@@ -1,7 +1,6 @@
-import { Download, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
+import { Download, ExternalLink, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense } from "react";
-import { toast } from "sonner";
+import { lazy, Suspense, useMemo } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useLens } from "@/components/glass/useLens";
 import { LanguageMenu } from "@/components/LanguageMenu";
@@ -22,6 +21,7 @@ import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
 import { firstSlot } from "../swaps";
 import { useShell } from "./ShellContext";
+import { usePrintOut } from "./usePrintOut";
 import { CommunityTabIcon, HomeTabIcon, HubTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
 
 const TABS: { view: View; Icon: (props: TopBarIconProps) => React.ReactNode }[] = [
@@ -42,19 +42,17 @@ const swap = {
 
 /** Window title bar: the app draws it so it matches the rest (macOS keeps its traffic lights). */
 export function TopBar() {
-  const { state, dispatch, actions } = useSlicer();
+  const { state, dispatch, actions, printers } = useSlicer();
   const shell = useShell();
   const sliced = state.slice.status === "done";
   const mod = modKeyLabel();
   const accounts = useAccounts();
   const lens = useLens({ bezel: 12, strength: 18 });
 
-  const exportGcode = () =>
-    void actions.saveGcode().then((ok) => {
-      if (!ok) return;
-      const stops = state.slice.status === "done" ? (state.slice.result.summary.swaps?.length ?? 0) : 0;
-      toast.success(t.slice.exported, stops > 0 ? { description: t.manualSwap.exported(stops) } : undefined);
-    });
+  const out = usePrintOut();
+  const machine = state.setup?.machine;
+  const knownModels = useMemo(() => printers.map((p) => p.model), [printers]);
+
 
   const mode =
     state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "printer"
@@ -150,15 +148,33 @@ export function TopBar() {
                   {t.slice.again}
                 </Button>
               )}
-              <Hint label={t.slice.export}>
-                <Button variant="ghost" size="icon-sm" className="size-8.5 rounded-full" aria-label={t.slice.export} onClick={exportGcode}>
-                  <Download />
-                </Button>
-              </Hint>
-              <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={() => shell.setPrinting("manual")}>
-                <Printer />
-                {t.printer.send}
-              </Button>
+              {/* Only what this printer can do: most have no way in from here but a file. */}
+              {out.way === "file" ? (
+                <Hint label={t.printer.fileOnly}>
+                  <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={out.save}>
+                    <Download />
+                    {t.slice.export}
+                  </Button>
+                </Hint>
+              ) : (
+                <>
+                  <Hint label={out.way === "bambu" ? t.slice.export3mf : t.slice.export}>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="size-8.5 rounded-full"
+                      aria-label={out.way === "bambu" ? t.slice.export3mf : t.slice.export}
+                      onClick={out.save}
+                    >
+                      <Download />
+                    </Button>
+                  </Hint>
+                  <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={() => out.print("manual")}>
+                    {out.way === "cloud" ? <Printer /> : <ExternalLink />}
+                    {out.way === "cloud" ? t.printer.send : t.printer.bambuConnect}
+                  </Button>
+                </>
+              )}
             </motion.div>
           )}
           {mode === "slice" && (
@@ -210,7 +226,9 @@ export function TopBar() {
             stale={state.slice.stale}
             pauses={pausesOf(state.slice)}
             byHand={state.manualSwap ? { swaps: state.slice.result.summary.swaps?.length ?? 0, start: firstSlot(state.slice.result.summary) } : undefined}
-            machine={state.setup?.machine.name}
+            machine={machine?.name}
+            model={machine?.model}
+            knownModels={knownModels}
             onOpenWorkbench={() => dispatch({ type: "setView", view: "printer" })}
           />
         </Suspense>

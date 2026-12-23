@@ -42,6 +42,7 @@ fn placed(id: u32, m: [f32; 16], extras: ExtrasRequest) -> PlacedRequest {
 
 fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
     SliceRequest {
+        colors: Vec::new(),
         machine: DEFAULT_MACHINE.into(),
         process: PROCESS.into(),
         overrides: Default::default(),
@@ -431,7 +432,7 @@ fn kobra4_combo_multicolor_with_pauses_and_cloud_prepare_is_print_ready() {
     let out = BrixellEngine::new()
         .slice(&job, &CancelToken::default())
         .unwrap();
-    let result = ws.finish_slice(out, &cost_inputs).unwrap();
+    let result = ws.finish_slice(out, None, &cost_inputs).unwrap();
 
     let raw = std::fs::read_to_string(&result.gcode_path).unwrap();
     let pause_cmd = ws.pause_gcode(DEFAULT_MACHINE);

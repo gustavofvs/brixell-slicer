@@ -162,7 +162,7 @@ export function GuidedTour() {
       ? L.slicing
       : failed
         ? { title: L.failed.title, text: state.slice.status === "error" ? errorMessage(state.slice.error) : "" }
-        : textOf(step.id, { advanced: state.level === "advanced", vendor, part: has.part, multi: state.setup?.machine.multiMaterial ?? false });
+        : textOf(step.id, { advanced: state.level === "advanced", vendor, part: has.part, sends: state.setup?.machine.cloud ? "cloud" : state.setup?.machine.gcode3mf ? "bambu" : "file", multi: state.setup?.machine.multiMaterial ?? false });
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[45]">
@@ -296,7 +296,7 @@ export function GuidedTour() {
   );
 }
 
-function textOf(id: (typeof TOUR)[number]["id"], on: { advanced: boolean; vendor: string; part: boolean; multi: boolean }): { title: string; text: string } {
+function textOf(id: (typeof TOUR)[number]["id"], on: { advanced: boolean; vendor: string; part: boolean; sends: "cloud" | "bambu" | "file"; multi: boolean }): { title: string; text: string } {
   switch (id) {
     case "name":
       return { title: L.name.title, text: on.part ? L.name.already : L.name.text };
@@ -305,7 +305,7 @@ function textOf(id: (typeof TOUR)[number]["id"], on: { advanced: boolean; vendor
     case "process":
       return { title: L.process.title, text: on.advanced ? L.process.advanced : L.process.simple };
     case "send":
-      return { title: L.send.title, text: on.vendor === "Anycubic" ? L.send.cloud : L.send.file };
+      return { title: L.send.title, text: L.send[on.sends] };
     case "printer":
       return { title: L.printer.title, text: on.vendor === "Anycubic" ? L.printer.live : L.printer.notYet(on.vendor) };
     case "search":

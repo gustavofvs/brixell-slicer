@@ -21,7 +21,6 @@ interface Preview3DCanvasProps {
   maxHeight: number;
   overflows: boolean;
   bedModel?: BedModel | null;
-  plateText?: string;
   className?: string;
 }
 
@@ -107,7 +106,6 @@ export function Preview3DCanvas({
   maxHeight,
   overflows,
   bedModel = null,
-  plateText = "",
   className,
 }: Preview3DCanvasProps) {
   const { resolved } = useTheme();
@@ -164,7 +162,7 @@ export function Preview3DCanvas({
           target-position={[w / 2, d / 2, 0]}
         />
         <directionalLight position={[-w, d * 1.4, 240]} intensity={0.48} />
-        <Bed size={bedSize} maxHeight={maxHeight} plateName="" plateNumber={0} showVolume={false} model={bedModel} plateText={plateText} scene={theme} />
+        <Bed size={bedSize} maxHeight={maxHeight} plateName="" plateNumber={0} showVolume={false} model={bedModel} scene={theme} />
         <PreviewMesh
           mesh={mesh}
           report={report}

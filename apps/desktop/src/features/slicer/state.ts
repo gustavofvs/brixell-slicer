@@ -372,13 +372,21 @@ function restore(state: SlicerState, snap: Snapshot): SlicerState {
   const selectedId = snap.selectedId !== null && ids.has(snap.selectedId) ? snap.selectedId : null;
   // Same plates: every slice is just out of date. Plates added or removed: start the slices over.
   const samePlates = snap.plates.length === state.plates.length && snap.plate === state.plate;
-  return {
+  const back = {
     ...state,
     ...snap,
     selectedId,
     selection: snap.selection.filter((id) => ids.has(id)),
     slice: samePlates ? stale(state) : IDLE,
     plateSlices: samePlates ? state.plateSlices.map(outdated) : snap.plates.map(() => IDLE),
+  };
+  // Undone past a change of printer, the quality and the filaments are still this one's.
+  const { setup } = state;
+  if (!setup) return back;
+  return {
+    ...back,
+    process: known(back.process, setup.processes) ?? setup.defaultProcess,
+    slots: setup.filaments.length === 0 ? back.slots : back.slots.map((s) => (known(s.filament, setup.filaments) ? s : { ...s, filament: setup.defaultFilament })),
   };
 }
 
@@ -494,19 +502,29 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
 }
 
 /** The state on another printer, or on this one after its profiles changed. */
+/** `name`, when the printer has it. */
+const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
+
 function withSetup(state: SlicerState, setup: PrinterSetup): SlicerState {
   // A filament or preset the user deleted, or one the new printer lacks, falls back to the default.
-  const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
   const slots = Array.from({ length: Math.min(MAX_SLOTS, Math.max(ACE_SLOTS, state.slots.length)) }, (_, i) => ({
     filament: known(state.slots[i]?.filament, setup.filaments) ?? setup.defaultFilament,
     color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
   }));
-  return {
+  const next = {
     ...state,
     setup,
     process: known(state.process, setup.processes) ?? setup.defaultProcess,
     slots,
   };
+  const before = state.setup?.machine;
+  if (!before || before.name === setup.machine.name) return next;
+  // Another printer: what was sliced is not for it, and the parts keep their place from the middle of the bed.
+  const dx = (setup.machine.bedSize[0] - before.bedSize[0]) / 2;
+  const dy = (setup.machine.bedSize[1] - before.bedSize[1]) / 2;
+  const move = (objects: PlateObject[]) =>
+    dx === 0 && dy === 0 ? objects : objects.map((o) => ({ ...o, placement: { ...o.placement, x: o.placement.x + dx, y: o.placement.y + dy } }));
+  return { ...next, objects: move(state.objects), plates: state.plates.map(move), slice: outdated(state.slice), plateSlices: state.plateSlices.map(outdated) };
 }
 
 function apply(state: SlicerState, action: Action): SlicerState {

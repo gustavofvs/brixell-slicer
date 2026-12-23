@@ -22,6 +22,11 @@ pub const MODEL_ID_KEY: &str = "brixell_model_id";
 pub const PLATE_KEY: &str = "brixell_plate";
 pub const ORDER_KEY: &str = "brixell_order";
 
+/// Whether a setting is one of the notes above, which no printer knows.
+pub fn is_ours(key: &str) -> bool {
+    key.starts_with("brixell_")
+}
+
 const KINDS: [ProfileKind; 3] = [
     ProfileKind::Machine,
     ProfileKind::Process,
@@ -584,9 +589,9 @@ mod tests {
         let mini = named("Bambu Lab A1 mini 0.4 nozzle");
         assert_eq!(mini.bed_size, [180.0, 180.0]);
         assert_eq!(mini.changer.as_deref(), Some("AMS lite"));
-        assert!(mini.gcode_3mf);
+        assert!(mini.gcode_3mf && !mini.cloud);
         let vyper = named("Anycubic Vyper 0.4 nozzle");
-        assert!(!vyper.multi_material && !vyper.gcode_3mf);
+        assert!(!vyper.multi_material && !vyper.gcode_3mf && !vyper.cloud);
     }
 
     #[test]

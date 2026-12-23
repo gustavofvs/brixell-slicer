@@ -647,6 +647,7 @@ pub fn config_block(job: &SliceJob) -> String {
             all.insert(k, each.join(if several { ";" } else { "," }));
         }
     }
+    all.retain(|k, _| !brixell_core::vendor::is_ours(k));
     let mut out = String::from("; CONFIG_BLOCK_START\n");
     for (k, v) in all {
         let ours = k.starts_with("brixell_");

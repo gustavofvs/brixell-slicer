@@ -70,7 +70,7 @@ export const ptBR = {
     arrange: "Organizar",
     arrangeHint: "Espalha as peças na mesa sem encostar",
     preparePerfect: "Preparar perfeito",
-    preparePerfectHint: "Repara malhas, orienta para menos suporte e trocas ACE, melhora adesão, organiza tudo na mesa e estima a economia",
+    preparePerfectHint: "Repara malhas, orienta para menos suporte e trocas de cor, melhora adesão, organiza tudo na mesa e estima a economia",
     preparingPerfect: "Otimizando…",
     perfectDone: (r: {
       totalParts: number;
@@ -99,7 +99,7 @@ export const ptBR = {
       if (r.overflowCount > 0) parts.push(`${r.overflowCount} fora da mesa`);
       if (r.savings) {
         if (r.savings.aceSwapsSaved > 0) {
-          parts.push(`-${r.savings.aceSwapsSaved} trocas ACE`);
+          parts.push(`-${r.savings.aceSwapsSaved} trocas de cor`);
         }
         if (r.savings.filamentSavedGrams >= 0.5) {
           parts.push(`-${r.savings.filamentSavedGrams.toFixed(1).replace(".", ",")} g`);
@@ -149,8 +149,7 @@ export const ptBR = {
   },
   sidebar: {
     printer: "Impressora",
-    filaments: "Filamentos (ACE)",
-    filamentsPlain: "Filamentos",
+    filaments: "Filamentos",
     filamentsHint: "Cor e material de cada slot. Cada peça usa um slot.",
     objects: "Peças",
     noObjects: "Nenhuma peça na mesa.",
@@ -169,7 +168,12 @@ export const ptBR = {
     color: "Cor",
     plateType: "Tipo de chapa",
     plateTypes: { texturedPei: "PEI texturizada" },
-    plateText: "CHAPA PEI DUPLA FACE",
+    changePrinter: "Trocar de impressora",
+    printers: "Impressoras",
+    printersHint: "A mesa, os limites, os filamentos e as qualidades mudam junto com ela.",
+    myPrinters: "Suas impressoras",
+    done: "Pronto",
+    mainNozzle: "Esta impressora tem mais de um bico. Por enquanto o Brixell imprime só com o principal, e a faixa que ele não alcança aparece riscada na mesa.",
     advancedSwitch: "Avançado",
     searchSettings: "Buscar ajuste (ex.: aceleração, costura)",
     noSettingFound: "Nenhum ajuste com esse nome.",
@@ -486,7 +490,7 @@ export const ptBR = {
       supportBlock: "Proíbe suporte onde pintar.",
       seamEnforce: "O começo de cada volta (a costura) fica nessa área.",
       seamBlock: "Evita a costura nessa área, por exemplo na frente da peça.",
-      color: "Imprime essa área com o filamento escolhido (precisa do ACE).",
+      color: "Imprime essa área com o filamento escolhido (precisa de ACE ou AMS).",
     },
     slot: (n: number) => `Filamento ${n}`,
     radius: "Tamanho do pincel",
@@ -623,7 +627,7 @@ export const ptBR = {
       machine_start_gcode: { label: "G-code inicial", help: "Comandos rodados antes de imprimir: aquecer, nivelar, limpar o bico." },
       machine_end_gcode: { label: "G-code final", help: "Comandos rodados no fim: desligar aquecimento, afastar o bico." },
       before_layer_change_gcode: { label: "G-code antes de cada camada", help: "Rodado toda vez que a impressão sobe uma camada." },
-      change_filament_gcode: { label: "G-code de troca de filamento", help: "Rodado quando o ACE troca de cor." },
+      change_filament_gcode: { label: "G-code de troca de filamento", help: "Rodado a cada troca de cor." },
       post_process: {
         label: "Scripts de pós-processamento",
         help: "Um comando por linha. Cada um roda depois de fatiar, recebendo o caminho do G-code no fim, como no Orca.",
@@ -734,7 +738,7 @@ export const ptBR = {
     filament: "Filamento",
     layers: "Camadas",
     changes: "Trocas de cor",
-    aceChanges: "Trocas ACE",
+    aceChanges: "Trocas de filamento",
     aceChangesValue: (count: number, purge?: string) => (purge ? `${count}× · ${purge} purga` : `${count}×`),
     cost: "Custo real",
     costFilament: "Filamento",
@@ -745,6 +749,7 @@ export const ptBR = {
     costHint: "O mínimo para não perder dinheiro, antes das taxas do marketplace.",
     engine: (name: string, version: string | null) => `Fatiado com ${name}${version ? ` ${version}` : ""}`,
     export: "Exportar G-code",
+    export3mf: "Exportar .gcode.3mf",
     exported: "G-code salvo.",
     details: "Detalhes técnicos",
     perSlot: (slot: number) => `Slot ${slot}`,
@@ -1343,7 +1348,8 @@ export const ptBR = {
       send: {
         title: "Hora de imprimir",
         cloud: "Enviar manda a peça pela internet, com a sua conta Anycubic. A seta ao lado salva o arquivo para levar no cartão ou pen drive.",
-        file: "Use a seta para salvar o arquivo e levar até a impressora. O envio direto do botão Enviar, por enquanto, é só para a Anycubic.",
+        bambu: "O botão entrega a peça ao Bambu Connect, o programa da Bambu Lab que envia para a impressora. A seta ao lado salva o arquivo para levar no cartão.",
+        file: "O botão salva o arquivo. Leve no cartão ou pen drive: esta impressora não recebe pela internet.",
       },
       printer: {
         title: "Acompanhe a impressão",
@@ -1625,7 +1631,9 @@ export const ptBR = {
     sliceFailed: "O fatiamento falhou. Veja os detalhes abaixo.",
     emptyPlate: "Coloque pelo menos uma peça dentro da mesa.",
     invalidSetting: "Uma configuração está fora do limite permitido.",
-    noFilament: "Escolha o filamento do ACE.",
+    noFilament: "Escolha um filamento para cada slot.",
+    bambuConnectMissing: "Não consegui abrir o Bambu Connect. Instale pelo site da Bambu Lab ou exporte o arquivo e leve no cartão.",
+    notBambu: "Esta placa foi fatiada para uma impressora que não é da Bambu Lab. Fatie de novo antes de salvar.",
     profileName: 'Escolha outro nome: ele não pode ficar vazio nem ter / \\ : * ? " < > |.',
     profileNameTaken: "Esse nome é de um perfil que vem com o app. Escolha outro nome.",
     profileSave: "Não foi possível salvar o perfil no disco.",
@@ -1686,6 +1694,12 @@ export const ptBR = {
   } as Record<string, string>,
   printer: {
     send: "Enviar para a impressora",
+    bambuConnect: "Abrir no Bambu Connect",
+    bambuOpened: "Abrindo no Bambu Connect…",
+    bambuOpenedHint: "É por ele que a Bambu Lab aceita arquivos de outros fatiadores. Se nada abriu, instale o Bambu Connect pelo site da Bambu Lab.",
+    fileOnly: "Esta impressora não recebe pela internet. Leve o arquivo no cartão ou pen drive.",
+    wrongModel: (sliced: string, printer: string) =>
+      `Esta placa foi fatiada para a ${sliced}, e esta é uma ${printer}. Troque a impressora na lateral e fatie de novo.`,
     title: "Enviar para a impressora",
     subtitle: "Pela nuvem da Anycubic, como no app do celular.",
     checking: "Conferindo sua conta Anycubic…",
