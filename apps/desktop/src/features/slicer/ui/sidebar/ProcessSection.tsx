@@ -47,6 +47,7 @@ export function ProcessSection() {
     <Section
       title={t.sidebar.process}
       icon={Layers3}
+      lesson="process"
       className="border-b-0"
       aside={
         <label className="flex items-center gap-2 text-xs text-muted-foreground">

@@ -960,6 +960,128 @@ export const ptBR = {
     published: "Publicada! Já aparece para todo mundo.",
     updates: "Se você já publicou uma com o mesmo nome, ela é atualizada.",
   },
+  lesson: {
+    label: "Aula com o Brix",
+    replay: "Fazer a aula do Brix de novo",
+    skip: "Pular a aula",
+    back: "Voltar",
+    next: "Continuar",
+    progress: (n: number, total: number) => `Passo ${n} de ${total}`,
+    plateLabel: "Sua mesa",
+    plateSize: (w: string, d: string) => `${w} × ${d} mm`,
+    hello: {
+      title: "Oi! Eu sou o Brix.",
+      text: "Vou mostrar o aplicativo enquanto você prepara sua primeira peça: um chaveiro com o seu nome. Leva uns três minutos.",
+      name: "Como posso chamar você?",
+      namePlaceholder: "Seu nome",
+      start: "Começar",
+    },
+    account: {
+      title: (name: string) => (name ? `${name}, quer entrar na sua conta?` : "Quer entrar na sua conta?"),
+      text: "Com a conta Brixell você publica suas configurações e curte as dos outros na Comunidade. Para fatiar, não precisa dela.",
+      off: "Esta versão ainda não tem a conta Brixell. Você pode usar o fatiador inteiro sem ela.",
+      inTitle: "Você entrou!",
+      inText: "Sua conta fica ligada neste computador. Dá para sair quando quiser, em Ajustes, Contas.",
+    },
+    printer: {
+      title: "Qual é a sua impressora?",
+      text: "A mesa, os limites e as configurações mudam conforme ela. Dá para trocar depois.",
+    },
+    picker: {
+      label: "Impressoras",
+      otherVendor: "Outras",
+      search: "Buscar modelo",
+      empty: "Não consegui carregar a lista de impressoras. Você pode escolher a sua depois, na lateral da mesa.",
+      notFound: (q: string) => `Nenhum modelo com “${q}”. Se a sua não estiver aqui, escolha uma com a mesa do mesmo tamanho.`,
+      bed: (w: string, d: string, h: string) => `${w} × ${d} × ${h} mm`,
+      nozzle: "Bico",
+      nozzleSize: (mm: string) => `${mm} mm`,
+      nozzleHint: "As impressoras vêm com o de 0,4 mm.",
+    },
+    level: {
+      title: "Você já usou um fatiador?",
+      text: "Assim eu mostro só o que ajuda. Uma chave na lateral troca de um modo para o outro.",
+      simple: {
+        label: "É a minha primeira vez",
+        detail: "Você escolhe qualidade e resistência com cartões. Eu cuido dos números.",
+      },
+      advanced: {
+        label: "Já uso Orca, Bambu Studio ou Anycubic",
+        detail: "Todos os ajustes abertos, nos lugares que você conhece.",
+      },
+      go: "Ir para a mesa",
+    },
+    tour: {
+      away: {
+        title: "Pode explorar!",
+        text: "Quando quiser, a gente continua de onde parou.",
+        back: "Voltar para a aula",
+      },
+      name: {
+        title: "Vamos fazer seu chaveiro",
+        text: "Escreva o nome e eu coloco a peça na mesa. Nos próximos projetos, é só arrastar um arquivo para a janela.",
+        already: "Você já tem uma peça na mesa. Vamos usar ela na aula.",
+        add: "Pôr na mesa",
+      },
+      plate: {
+        title: "Esta é a sua mesa",
+        text: "Arraste a peça para mudar de lugar. Arraste o fundo para girar a vista e use a roda do mouse para chegar perto.",
+      },
+      filaments: {
+        title: "Qual filamento está na impressora?",
+        one: "Clique na cor para trocar e escolha o material na lista. A temperatura vem junto com ele.",
+        many: "Cada linha é um rolo. Clique na cor para trocar e escolha o material na lista. A temperatura vem junto com ele.",
+      },
+      process: {
+        title: "Como a peça vai sair",
+        simple: "Escolha a qualidade e a resistência. Mais qualidade usa camadas mais finas e demora mais.",
+        advanced: "Os ajustes estão nas mesmas abas do Orca. Se procurar um pelo nome, a busca acha.",
+      },
+      slice: {
+        title: "Agora é comigo",
+        text: "Fatiar transforma a peça em camadas, que é o que a impressora entende. Clique em Fatiar.",
+      },
+      slicing: { title: "Fatiando…", text: "Olhe para a mesa: estou montando a sua peça lá." },
+      failed: { title: "Não deu para fatiar" },
+      layers: {
+        title: "Veja camada por camada",
+        text: "Arraste esta barra para baixo e olhe a peça por dentro. É a melhor hora de achar um problema.",
+      },
+      summary: {
+        title: "Tempo, peso e custo",
+        text: "O custo soma filamento, energia e desgaste da impressora. Os seus preços ficam em Ajustes, Custos.",
+      },
+      send: {
+        title: "Hora de imprimir",
+        cloud: "Enviar manda a peça pela internet, com a sua conta Anycubic. A seta ao lado salva o arquivo para levar no cartão ou pen drive.",
+        file: "Use a seta para salvar o arquivo e levar até a impressora. O envio direto do botão Enviar, por enquanto, é só para a Anycubic.",
+      },
+      printer: {
+        title: "Acompanhe a impressão",
+        live: "Câmera, temperatura e progresso aparecem aqui, ao vivo. Para isso, conecte a conta Anycubic.",
+        notYet: (vendor: string) => (vendor ? `O painel ao vivo ainda não fala com a ${vendor}. Por enquanto ele é só para a Anycubic.` : "O painel ao vivo, por enquanto, é só para a Anycubic."),
+        connect: "Conectar conta Anycubic",
+        waiting: "Termine na janela da Anycubic",
+      },
+      hub: {
+        title: "Sem ideia do que imprimir?",
+        text: "Procure modelos prontos aqui. O que você escolher vai direto para a mesa.",
+      },
+      community: {
+        title: "Configurações de outras pessoas",
+        text: "Quem tem a mesma impressora publica aqui o que deu certo. Você usa com um clique.",
+      },
+      search: {
+        title: "Perdeu alguma coisa?",
+        text: (keys: string) => `Aperte ${keys} e escreva o que quer fazer. Todas as funções do aplicativo estão nessa busca.`,
+      },
+      home: {
+        title: "Eu fico aqui no canto",
+        text: "Aviso quando algo na mesa pode dar errado. Clique em mim para tirar uma dúvida. Boa impressão!",
+        done: "Terminar a aula",
+      },
+    },
+  },
   accounts: {
     title: "Suas contas",
     subtitle: "Conecte as contas das suas impressoras uma vez. O Brixell mantém todas ligadas para a produção.",

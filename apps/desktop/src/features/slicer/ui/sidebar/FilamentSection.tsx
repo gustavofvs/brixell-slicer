@@ -59,6 +59,7 @@ export function FilamentSection() {
     <Section
       title={t.sidebar.filaments}
       icon={Disc3}
+      lesson="filaments"
       aside={
         multi && (
           <Button variant="secondary" size="xs" className="h-6 shrink-0 gap-1 rounded-full px-2 text-[11px]" onClick={() => setFlushing(true)}>

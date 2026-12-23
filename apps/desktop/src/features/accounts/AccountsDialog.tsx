@@ -7,8 +7,8 @@ import { AccountsList } from "./AccountsList";
 import { BrixellCard } from "./BrixellCard";
 
 /**
- * "Suas contas": opens by itself on the first launch and later from the title
- * bar or the launcher.
+ * "Suas contas", from the title bar or the launcher. On the first launch the
+ * welcome lesson asks for the account instead.
  */
 export function AccountsDialog() {
   const { open, setOpen, connectedCount } = useAccounts();

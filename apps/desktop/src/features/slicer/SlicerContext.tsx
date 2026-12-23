@@ -79,6 +79,7 @@ import { Mat4, type Vec3Like } from "./math3d";
 const COST_KEY = "brixell.cost";
 const SLICER_PATH_KEY = "brixell.slicerPath";
 const PRINTER_KEY = "brixell.printer";
+const LEVEL_KEY = "brixell.level";
 /** Dense parts come as a light copy first, so they show up at once; the plate then loads the whole mesh (see PlateMesh). */
 async function fetchDisplayMesh(model: ModelInfo) {
   if (model.report.triangleCount > DENSE_TRIANGLES && api.meshLod) {
@@ -327,6 +328,7 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
 export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
   const [state, setState] = useState(() => {
     let start = initialState(loadCost());
+    if (localStorage.getItem(LEVEL_KEY) === "advanced") start = { ...start, level: "advanced" };
     if (setup) start = reducer(start, { type: "setupLoaded", setup });
     return initialView ? { ...start, view: initialView } : start;
   });
@@ -338,6 +340,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     stateRef.current = reducer(stateRef.current, action);
     setState(stateRef.current);
   }, []);
+  useEffect(() => {
+    if (state.level === "advanced") localStorage.setItem(LEVEL_KEY, "advanced");
+    else localStorage.removeItem(LEVEL_KEY);
+  }, [state.level]);
   const [setupError, setSetupError] = useState<AppError | null>(null);
   const [openErrors, setOpenErrors] = useState<ContextValue["openErrors"]>([]);
   const [loadingModel, setLoadingModel] = useState<LoadingModelState | null>(null);

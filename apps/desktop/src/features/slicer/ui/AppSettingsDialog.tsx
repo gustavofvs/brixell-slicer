@@ -1,5 +1,5 @@
 import { useEffects, type EffectsPreference } from "@/lib/effects";
-import { Calculator, Compass, Info, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
+import { Calculator, Compass, GraduationCap, Info, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
@@ -27,6 +27,7 @@ import { useHub } from "../../hub/HubContext";
 import type { CacheStats } from "../../hub/types";
 import { FilamentSpool } from "../../printer/workbench/FilamentSpool";
 import { UpdatesCard } from "../../updates/UpdatesCard";
+import { startLesson } from "../../welcome/lesson";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
@@ -109,6 +110,17 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
                   <PageTitle title={t.appSettings.sections.about} />
                   <AboutCard />
                   <UpdatesCard />
+                  <Button
+                    variant="outline"
+                    className="self-start"
+                    onClick={() => {
+                      onSectionChange(null);
+                      startLesson();
+                    }}
+                  >
+                    <GraduationCap />
+                    {t.lesson.replay}
+                  </Button>
                 </motion.div>
               </TabsPrimitive.Content>
             </div>
