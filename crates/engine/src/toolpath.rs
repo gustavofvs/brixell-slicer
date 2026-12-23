@@ -976,6 +976,32 @@ fn island_paths(
             pitch * 1.9,
         );
     }
+    if !island.overhang_fill.is_empty() {
+        // Rings around the hold, one line apart, cut to the overhang: each
+        // one is printed against the one before.
+        let s = to_units(Config::spacing(w.inner, h));
+        let mut rings = Vec::new();
+        for k in 1..=400 {
+            let grown = geom::offset(&island.overhang_anchor, k * s - s / 2);
+            for c in grown.iter().flatten() {
+                if c.len() >= 3 {
+                    let mut l = c.clone();
+                    l.push(c[0]);
+                    rings.push(l);
+                }
+            }
+            if geom::difference(&island.overhang_fill, &grown).is_empty() {
+                break;
+            }
+        }
+        fill(
+            &island.overhang_fill,
+            Role::OverhangWall,
+            w.inner,
+            Source::Branches(&rings),
+            -1.0,
+        );
+    }
     // Second bridge layers: bridge settings, across the strands below.
     for (area, role, angle, density) in [
         (

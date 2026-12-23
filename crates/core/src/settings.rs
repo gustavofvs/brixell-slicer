@@ -1421,6 +1421,7 @@ pub static SETTINGS: &[SettingDef] = &[
     )
     .sec("walls"),
     toggle("staggered_inner_seams", Quality, Advanced).sec("seam"),
+    toggle("extra_perimeters_on_overhangs", Quality, Advanced).sec("overhangs"),
     toggle("overhang_reverse", Quality, Advanced).sec("overhangs"),
     toggle("overhang_reverse_internal_only", Quality, Advanced).sec("overhangs"),
     pct(

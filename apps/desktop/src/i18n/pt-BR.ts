@@ -1658,6 +1658,8 @@ export const ptBR = {
         connecting: "Conectando à câmera…",
         live: "Ao vivo",
         stop: "Fechar câmera",
+        nightOn: "Visão noturna",
+        nightOff: "Desligar visão noturna",
         expand: "Expandir vídeo",
         collapse: "Reduzir vídeo",
         expired: "A sessão da câmera expirou. Clique para reconectar.",

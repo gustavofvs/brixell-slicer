@@ -349,6 +349,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Suba se a impressora engasga em curvas muito detalhadas.",
     effect: "Valor menor guarda mais detalhe e gera um G-code maior.",
   },
+  extra_perimeters_on_overhangs: {
+    label: "Paredes extras em saliência",
+    what: "Onde a parte de baixo fica solta e só se apoia de um lado, imprime curvas que crescem a partir do apoio em vez de linhas retas no ar.",
+    when: "Deixe ligado para beirais e abas que saem da peça sem nada embaixo.",
+    effect: "Saliências mais limpas e sem fios caídos; leva um pouco mais de tempo.",
+  },
   enable_extra_bridge_layer: {
     label: "Segunda camada de ponte",
     what: "Imprime a camada logo acima de uma ponte também como ponte, com as linhas cruzando as de baixo.",

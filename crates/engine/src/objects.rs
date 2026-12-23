@@ -777,6 +777,7 @@ fn carve(isl: &mut Island, zone: &Shapes) {
         &mut isl.internal_bridge,
         &mut isl.extra_bridge,
         &mut isl.extra_internal_bridge,
+        &mut isl.overhang_fill,
     ] {
         if !s.is_empty() {
             *s = geom::difference(s, zone);
@@ -805,6 +806,8 @@ fn clip(isl: &Island, zone: &Shapes, object: usize, region: u16) -> Island {
         extra_bridge: cut(&isl.extra_bridge),
         extra_internal_bridge: cut(&isl.extra_internal_bridge),
         extra_angles: isl.extra_angles,
+        overhang_fill: cut(&isl.overhang_fill),
+        overhang_anchor: isl.overhang_anchor.clone(),
         object,
         region,
         ..Default::default()

@@ -198,7 +198,10 @@ pub fn judge(calibration: &Calibration, shots: &[Shot]) -> Report {
             continue;
         };
         let spread: Vec<f32> = pose.spread.iter().map(|v| f32::from(*v)).collect();
-        let seen = compare(&shot.frame, &pose.empty, &mask, Some(&spread));
+        let mut seen = compare(&shot.frame, &pose.empty, &mask, Some(&spread));
+        for (blind, covered) in seen.blind.iter_mut().zip(&pose.covered) {
+            *blind |= covered;
+        }
         if seen.mean_luma < DARK_LUMA {
             add(Reason::TooDark);
             continue;
