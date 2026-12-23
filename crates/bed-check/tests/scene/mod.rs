@@ -6,9 +6,7 @@ use brixell_bed_check::{Calibration, CalibrationError, Frame, PlateSetup, Shot};
 pub const W: usize = 640;
 pub const H: usize = 360;
 pub const PLATE: f64 = 260.0;
-pub const POSES: [f64; 4] = [70.0, 120.0, 170.0, 220.0];
-/// Bed position where the corners are marked.
-const MARKED: f64 = 120.0;
+const POSES: [f64; 4] = [70.0, 120.0, 170.0, 220.0];
 
 type V = [f64; 3];
 
@@ -112,6 +110,8 @@ pub struct Scene {
     /// A piece of the printer in front of the camera, covering the picture
     /// right of a line: its x at the top and at the bottom.
     pub housing: Option<[f64; 2]>,
+    /// Bed positions photographed. The corners are marked at the second.
+    pub poses: [f64; 4],
     /// What the camera shows for black.
     pub black: f64,
     /// The camera's own colour correction, added to blue.
@@ -135,6 +135,7 @@ impl Default for Scene {
             shake: 0.25,
             visitor: false,
             housing: None,
+            poses: POSES,
             black: 0.0,
             blue: 0.0,
         }
@@ -142,6 +143,21 @@ impl Default for Scene {
 }
 
 impl Scene {
+    /// The Kobra 4's camera, measured on real pictures: low, in front of the
+    /// plate's left side, with the printer's body over the front right.
+    pub fn kobra4() -> Self {
+        Self {
+            camera: [24.0, -257.0, 117.0],
+            look_at: [20.0, -157.0, 50.0],
+            focal: 290.0,
+            light: [40.0, -230.0, 330.0],
+            glare: 0.0,
+            housing: Some([656.0, 432.0]),
+            poses: [100.0, 150.0, 200.0, 250.0],
+            ..Self::default()
+        }
+    }
+
     pub fn with(&self, part: Part) -> Self {
         let mut s = self.clone();
         s.parts.push(part);
@@ -166,7 +182,7 @@ impl Scene {
 
     /// The plate as a careful person would mark it.
     pub fn setup(&self) -> PlateSetup {
-        let dy = 120.0 - MARKED;
+        let dy = 120.0 - self.poses[1];
         let corner = |x: f64, y: f64| {
             let [u, v] = self.project([x, y + dy, 0.0]);
             [u / W as f64, v / H as f64]
@@ -180,7 +196,7 @@ impl Scene {
                 corner(PLATE, PLATE),
                 corner(0.0, PLATE),
             ],
-            marked_at_mm: MARKED,
+            marked_at_mm: self.poses[1],
             reversed: false,
         }
     }
@@ -285,7 +301,7 @@ impl Scene {
 
     pub fn round(&self, seed: u64) -> Vec<Shot> {
         let mut rng = Rng::new(seed);
-        POSES
+        self.poses
             .iter()
             .map(|&y_mm| Shot {
                 y_mm,
