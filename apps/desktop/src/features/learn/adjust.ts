@@ -1,4 +1,4 @@
-import type { Purpose, Taste } from "../slicer/guide/recipe";
+import { TASTES, type Purpose, type Taste } from "../slicer/guide/recipe";
 import type { PrintRecord, Problem } from "./prints";
 
 /** What Brix changes after a complaint. `gap` goes both ways: supports closer to the part or farther from it. */
@@ -36,7 +36,8 @@ export interface Occasion {
 /** Whether what happened in one print says something about the other, for this kind of problem. */
 function applies(axis: Axis, r: PrintRecord, to: Occasion): boolean {
   if (r.machine !== to.machine) return false;
-  if (axis === "layer") return r.taste === to.taste;
+  // Whoever sees the layers in one quality wants the prettier ones finer too, or they would come out the same.
+  if (axis === "layer") return TASTES.indexOf(to.taste) >= TASTES.indexOf(r.taste);
   if (axis === "strength") return r.purpose === to.purpose;
   if (!r.materials.some((m) => to.materials.includes(m))) return false;
   // A part standing on a thin foot coming loose says nothing about a wide one.

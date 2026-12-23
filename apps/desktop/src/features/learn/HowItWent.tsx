@@ -5,6 +5,7 @@ import { t } from "@/i18n/pt-BR";
 import { useHelp } from "@/lib/helpPrefs";
 import { useGuideRequest } from "../slicer/guide/ask";
 import { BrixFace } from "../slicer/ui/Brix";
+import { useLessonPhase } from "../welcome/lesson";
 import { AnswerPrint } from "./AnswerPrint";
 import { printToAsk, putOff, usePrints } from "./prints";
 import { usePrintFollower } from "./usePrintFollower";
@@ -14,7 +15,9 @@ export function HowItWent() {
   const learn = useHelp("learn");
   const mascot = useHelp("mascot");
   const prints = usePrints();
-  const guiding = useGuideRequest() !== null;
+  // One conversation with Brix at a time.
+  const asking = useGuideRequest() !== null;
+  const teaching = useLessonPhase() !== "closed";
   const [now, setNow] = useState(Date.now);
   usePrintFollower(learn);
   useEffect(() => {
@@ -23,7 +26,7 @@ export function HowItWent() {
   }, []);
 
   // A print that ended after the last tick is due at once.
-  const record = learn && !guiding ? printToAsk(prints, Math.max(now, ...prints.map((r) => r.endedAt ?? 0))) : null;
+  const record = learn && !asking && !teaching ? printToAsk(prints, Math.max(now, ...prints.map((r) => r.endedAt ?? 0))) : null;
   return (
     <AnimatePresence>
       {record && (

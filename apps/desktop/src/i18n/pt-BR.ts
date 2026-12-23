@@ -1130,6 +1130,7 @@ export const ptBR = {
       top: (level: number) => (level > 1 ? "Mais 2 camadas no topo" : "Mais 1 camada no topo"),
       strength: (level: number) => (level > 1 ? "Mais 2 paredes e miolo 20% maior" : "Mais 1 parede e miolo 10% maior"),
     },
+    fromTaste: (label: string) => `De “${label}” para cima`,
     lowOnly: "só em peças de base pequena",
     forget: "Esquecer",
     forgetLesson: (what: string) => `Esquecer: ${what}`,

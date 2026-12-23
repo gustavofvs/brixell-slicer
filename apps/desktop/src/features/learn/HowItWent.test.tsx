@@ -18,6 +18,9 @@ const { allPrints, forgetAll, noteChoice, noteJob, notePrint } = await import(".
 const { HowItWent } = await import("./HowItWent");
 const { LearnedSection } = await import("./LearnedSection");
 
+// Nothing is asked over the welcome lesson.
+vi.mock("../welcome/lesson", () => ({ useLessonPhase: () => "closed" }));
+
 const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 const card = () => screen.queryByRole("region", { name: t.learn.region });
 const send = (printer: number | null = 7) => {

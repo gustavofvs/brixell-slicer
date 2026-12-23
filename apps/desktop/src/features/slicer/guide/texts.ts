@@ -8,7 +8,7 @@ function learnedText(r: Learned): string {
   const tx = t.guide.reasons.learned;
   switch (r.axis) {
     case "grip":
-      return tx.grip(mm(r.mm), r.slow);
+      return tx.grip(`${formatNumber(r.mm)}\u00a0mm`, r.slow);
     case "layer":
       return tx.layer(mm(r.mm));
     case "wall":

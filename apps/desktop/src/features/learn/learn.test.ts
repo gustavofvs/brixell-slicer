@@ -129,7 +129,8 @@ describe("what the answers teach", () => {
     printed(["loose", "layers", "weak"]);
     expect(levelsFor(allPrints(), { ...next, machine: "A1" })).toEqual({});
     expect(levelsFor(allPrints(), { ...next, materials: ["PETG"] })).toEqual({ layer: 1, strength: 1 });
-    expect(levelsFor(allPrints(), { ...next, taste: "extreme" })).toEqual({ grip: 1, strength: 1 });
+    expect(levelsFor(allPrints(), { ...next, taste: "fast" })).toEqual({ grip: 1, strength: 1 });
+    expect(levelsFor(allPrints(), { ...next, taste: "extreme" })).toEqual({ grip: 1, layer: 1, strength: 1 });
     expect(levelsFor(allPrints(), { ...next, purpose: "display" })).toEqual({ grip: 1, layer: 1 });
   });
 

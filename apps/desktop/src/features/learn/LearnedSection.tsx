@@ -82,7 +82,7 @@ export function LearnedSection() {
 }
 
 function scopeOf(l: Lesson): string {
-  const what = l.material ?? (l.taste ? t.guide.tastes[l.taste].label : l.purpose ? t.guide.purposes[l.purpose].label : null);
+  const what = l.material ?? (l.taste ? t.learn.fromTaste(t.guide.tastes[l.taste].label) : l.purpose ? t.guide.purposes[l.purpose].label : null);
   return [what, l.machine, l.lowOnly ? t.learn.lowOnly : null].filter(Boolean).join(" · ");
 }
 
