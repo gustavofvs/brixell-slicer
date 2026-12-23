@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { t } from "@/i18n/pt-BR";
 import type { MoveAxis, MoveDirection } from "../cloudApi";
-import { areaLabel } from "./bedApi";
+import { areaLabel, isPartlyClear, unseenPlaces, type BedReport } from "./bedApi";
 import { changedBlocks, defaultPositions, FRAME_HEIGHT, FRAME_WIDTH, photographPlate, type MotionDeps } from "./bedMotion";
+import { bedReportText } from "./bedText";
 
 interface Order {
   axis: MoveAxis;
@@ -154,11 +155,44 @@ describe("helpers", () => {
   });
 
   it("spreads the positions, each one order away from the last", () => {
-    for (const depth of [180, 220, 256, 260, 350]) {
+    for (const depth of [180, 220, 256, 260, 350, 420]) {
       const all = defaultPositions(depth);
       expect(all).toHaveLength(4);
       expect(all.every((p, i) => p - (all[i - 1] ?? 0) <= 100 && p < depth)).toBe(true);
     }
+  });
+
+  it("shows the Kobra 4's plate where its camera was measured", () => {
+    expect(defaultPositions(260)).toEqual([100, 150, 200, 250]);
+  });
+
+  it("says which places the camera doesn't see", () => {
+    const report: BedReport = {
+      status: "uncertain",
+      reasons: ["blindSpot"],
+      area: null,
+      bestPoseMm: null,
+      outline: null,
+      score: 0,
+      coverage: 0.9,
+      unseen: [[0, 2]],
+    };
+    expect(isPartlyClear(report)).toBe(true);
+    expect(bedReportText(report)).toContain(t.printer.bed.area.places[0]![2]!);
+    expect(
+      unseenPlaces({
+        ...report,
+        unseen: [
+          [0, 0],
+          [0, 1],
+          [0, 2],
+          [1, 2],
+        ],
+      }),
+    ).toBeNull();
+    // Anything else in doubt still means the whole plate has to be looked at.
+    expect(isPartlyClear({ ...report, reasons: ["blindSpot", "lightChanged"] })).toBe(false);
+    expect(isPartlyClear({ ...report, status: "occupied", reasons: ["partFound"] })).toBe(false);
   });
 
   it("says where the part is", () => {

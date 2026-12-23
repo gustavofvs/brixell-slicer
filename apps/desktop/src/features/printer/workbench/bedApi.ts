@@ -23,6 +23,8 @@ export interface BedReport {
   outline: Corners | null;
   score: number;
   coverage: number;
+  /** Ninths of the plate the camera doesn't see well: row from the front, column from the left. */
+  unseen: [number, number][];
 }
 
 export type Corner = [number, number];
@@ -85,6 +87,18 @@ export const bedApi = {
   finish: (session: string, expectPart: boolean) => invoke<BedReport>("bed_finish", { session, expectPart }),
   saveCalibration: (session: string, setup: PlateSetup) => invoke<CalibrationResult>("bed_save_calibration", { session, setup }),
 };
+
+/** The camera saw nothing on the plate, but doesn't see all of it. */
+export function isPartlyClear(report: BedReport): boolean {
+  return report.status === "uncertain" && report.reasons.length === 1 && report.reasons[0] === "blindSpot";
+}
+
+/** "na frente, à direita" for each place to look at, or null when there are too many to list. */
+export function unseenPlaces(report: BedReport): string | null {
+  const words = t.printer.bed.area;
+  if (report.unseen.length === 0 || report.unseen.length > 3) return null;
+  return new Intl.ListFormat("pt-BR").format(report.unseen.map(([row, side]) => words.places[row]?.[side] ?? words.anywhere));
+}
 
 /** "na frente, à esquerda", as seen by someone standing in front of the printer. */
 export function areaLabel(area: PlateArea | null, setup: Pick<PlateSetup, "widthMm" | "depthMm">): string {
