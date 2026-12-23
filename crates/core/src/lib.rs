@@ -11,3 +11,5 @@ pub mod product;
 pub mod profiles;
 pub mod settings;
 pub mod user_profiles;
+pub mod vendor;
+mod vendor_defaults;
