@@ -11,6 +11,7 @@ import { t } from "@/i18n/pt-BR";
 import { setHelp, useHelpSwitches } from "@/lib/helpPrefs";
 import { asAppError } from "../slicer/api";
 import { swapLoad } from "../slicer/swaps";
+import { FloatingNotice } from "../slicer/ui/FloatingNotice";
 import { PrintChecks, type FilamentCheck } from "./PrintChecks";
 import { errorText, problemText, refusedText } from "./cloudErrorText";
 
@@ -54,6 +55,8 @@ export interface SendToPrinterProps {
   pauses: number[];
   /** Colors swapped by hand (no ACE or AMS): how many times it stops and the slot (from 1) to start with. */
   byHand?: { swaps: number; start: number };
+  /** Heights (mm) where a part starts in mid air, printing without supports. */
+  floatingStarts?: number[];
   /** Printer profile, for its pause command. */
   machine?: string;
   /** Printer model the plate was sliced for, and every model the app knows. */
@@ -453,6 +456,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
+        {!active && <FloatingNotice starts={props.floatingStarts} />}
         {detail && byHand && !active && hasAce && (
           <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
             {t.manualSwap.aceAttached}

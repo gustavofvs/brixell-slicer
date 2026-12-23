@@ -44,7 +44,12 @@ export function planGuide(
   const { inside, outside } = partsOnPlate(placed, bedOf(setup.machine), setup.machine.maxHeight);
   const angle = Number(values.support_threshold_angle ?? 45);
   const facts = readParts(inside, meshLookup, angle >= 15 && angle <= 75 ? angle : 45, options.thinWalls);
-  const advice = { overrides: plate.overrides, turned: plate.report.oriented, overhangLess: plate.report.savings.overhangReductionPct };
+  const advice = {
+    overrides: plate.overrides,
+    turned: plate.report.oriented,
+    overhangLess: plate.report.savings.overhangReductionPct,
+    supportless: current.brixell_supportless === true,
+  };
   const { prints = [], materials } = options;
   const learned = (a: Answers) => levelsFor(prints, { ...a, machine: setup.machine.name, materials, lowAdhesion: facts.lowAdhesion });
   return {

@@ -126,6 +126,13 @@ describe("slicerBrixAdvisor", () => {
     const costReply = answerSlicerQuestion("custo e tempo", sliced);
     expect(costReply.text).toContain("15,5 g");
     expect(costReply.action?.id).toBe("openPrinter");
+    expect(diagnosePlate(sliced).tone).toBe("ok");
+
+    // Without supports, what starts in mid air falls: that comes before the time and the cost.
+    if (sliced.slice.status !== "done") throw new Error("not sliced");
+    const { result } = sliced.slice;
+    const falls = { ...sliced, slice: { ...sliced.slice, result: { ...result, summary: { ...result.summary, floatingStarts: [7.2] } } } };
+    expect(diagnosePlate(falls)).toMatchObject({ tone: "warn", headline: t.supportless.floating(1, "7,2") });
   });
 
   it("inspects mesh overhangs and recommends optimizing orientation or enabling supports", () => {

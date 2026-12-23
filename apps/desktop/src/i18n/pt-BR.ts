@@ -966,10 +966,6 @@ export const ptBR = {
     failed: "O fatiamento não deu certo",
   },
   preview: {
-    floating: {
-      title: (n: number) => (n === 1 ? "Uma parte começa no ar" : `${n} partes começam no ar`),
-      body: "Sem suporte, o Brixell não tem de onde puxar os arcos nessas alturas e a peça falha ali. Gire a peça ou ligue o suporte. Clique numa altura para ver a camada.",
-    },
     layer: (n: number, total: number) => `${n} / ${total}`,
     height: (z: string) => `${z} mm`,
     colorBy: "Cores por",
@@ -1103,6 +1099,13 @@ export const ptBR = {
       error: "O fatiamento falhou. Abri os detalhes no painel; se não entender, me mande o texto.",
     },
   },
+  supportless: {
+    floating: (count: number, mm: string) =>
+      count === 1
+        ? `A peça tem algo que começa no ar, a ${mm} mm de altura, e vai cair sem suporte. Gire a peça ou desligue “Imprimir sem suporte”.`
+        : `A peça tem partes que começam no ar em ${count} alturas, a primeira a ${mm} mm, e elas vão cair sem suporte. Gire a peça ou desligue “Imprimir sem suporte”.`,
+    show: "Ver onde",
+  },
   launcher: {
     open: "Buscar ações ou modelos…",
     placeholder: "O que você quer fazer?",
@@ -1227,6 +1230,7 @@ export const ptBR = {
         sell: (walls: number, infill: string) => `${walls} paredes e miolo de ${infill}: aguenta o transporte sem ficar cara.`,
       },
       supportsOn: "Suportes em árvore: há partes no ar, e eles soltam com menos marca.",
+      supportless: "Sem suportes, como você ligou: as partes soltas saem em arcos, devagar.",
       supportsOff: "Sem suportes: nada fica pendurado o bastante para precisar.",
       brim: "Aba em volta da base: a peça encosta pouco na mesa e poderia soltar.",
       turned: (count: number, less: number) =>

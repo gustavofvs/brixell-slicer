@@ -37,6 +37,8 @@ export function reasonText(r: Reason): string {
     }
     case "supports":
       return r.on ? tx.supportsOn : tx.supportsOff;
+    case "supportless":
+      return tx.supportless;
     case "brim":
       return tx.brim;
     case "turned":

@@ -1,5 +1,5 @@
 import { t } from "@/i18n/pt-BR";
-import { formatDuration, formatGrams, formatMoney } from "@/lib/format";
+import { formatDuration, formatGrams, formatMoney, formatNumber } from "@/lib/format";
 import { analyzeMeshPrintability, bedOf, bestBaseNormal, checkFit, layOnFace, type MeshPrintability } from "./geometry";
 import { allPlates, effectiveValues, type PlateObject, type SlicerState } from "./state";
 
@@ -89,6 +89,8 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
   const summary = a.diagnostics.plateSummary(partsCount, platesCount);
   const values = effectiveValues(state);
   const supportsEnabled = Boolean(values.enable_support);
+  // The arcs of this mode hold what hangs, so asking for supports would contradict the choice.
+  const supportless = values.brixell_supportless === true;
   const rawAngle = Number(values.support_threshold_angle ?? 45);
   const overhangDeg = Number.isFinite(rawAngle) && rawAngle >= 15 && rawAngle <= 75 ? rawAngle : 45;
 
@@ -139,7 +141,7 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
       const curPct = Math.round(current.overhangRatio * 100);
       const optPct = Math.round(optimal.overhangRatio * 100);
 
-      if (current.needsSupports) {
+      if (current.needsSupports && !supportless) {
         needsSupportIds.push(obj.id);
         if (curPct > maxOverhangPct) {
           maxOverhangPct = curPct;
@@ -205,6 +207,16 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
   }
   if (stale) {
     return { ...base, tone: "warn", badge: a.status.stale, headline: a.diagnostics.staleSlice, stale: true };
+  }
+  const floating = state.slice.status === "done" ? (state.slice.result.summary.floatingStarts ?? []) : [];
+  if (floating[0] !== undefined) {
+    return {
+      ...base,
+      tone: "warn",
+      badge: a.status.warning,
+      headline: t.supportless.floating(floating.length, formatNumber(floating[0], 1)),
+      stale: false,
+    };
   }
   if (state.slice.status === "done") {
     return {
