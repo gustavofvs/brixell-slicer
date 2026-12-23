@@ -767,6 +767,26 @@ pub static SETTINGS: &[SettingDef] = &[
     toggle("accel_to_decel_enable", Speed, Advanced).sec("acceleration"),
     pct("accel_to_decel_factor", Speed, Advanced, 10.0, 100.0, 1.0).sec("acceleration"),
     num("default_jerk", Speed, Advanced, 0.0, 50.0, 0.5, "mm/s").sec("acceleration"),
+    num(
+        "max_volumetric_extrusion_rate_slope",
+        Speed,
+        Advanced,
+        0.0,
+        1000.0,
+        10.0,
+        "mm³/s²",
+    )
+    .sec("acceleration"),
+    num(
+        "max_volumetric_extrusion_rate_slope_segment_length",
+        Speed,
+        Advanced,
+        0.5,
+        20.0,
+        0.5,
+        "mm",
+    )
+    .sec("acceleration"),
     int("slow_down_layers", Speed, Advanced, 0, 20).sec("firstLayer"),
     toggle("enable_support", Support, Simple).sec("supportType"),
     toggle("brixell_supportless", Support, Simple).sec("supportType"),
@@ -1222,6 +1242,7 @@ pub static SETTINGS: &[SettingDef] = &[
     toggle("flush_into_infill", MultiColor, Advanced).sec("flush"),
     toggle("spiral_mode", Special, Advanced).sec("specialModes"),
     toggle("spiral_mode_smooth", Special, Advanced).sec("specialModes"),
+    choice("timelapse_type", Special, Advanced, &["0", "1"]).sec("specialModes"),
     pct(
         "spiral_mode_max_xy_smoothing",
         Special,
@@ -1667,6 +1688,9 @@ const MISSING_DEFAULTS: &[(&str, &str)] = &[
     ("infill_combination_max_layer_height", "100%"),
     ("spiral_mode_smooth", "0"),
     ("spiral_mode_max_xy_smoothing", "200%"),
+    ("timelapse_type", "0"),
+    ("max_volumetric_extrusion_rate_slope", "0"),
+    ("max_volumetric_extrusion_rate_slope_segment_length", "5"),
 ];
 
 fn trim(v: f64) -> String {

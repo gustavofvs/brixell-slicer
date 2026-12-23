@@ -1564,6 +1564,48 @@ mod tests {
     }
 
     #[test]
+    fn a_smooth_timelapse_moves_off_the_part_for_each_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.machine
+            .insert("time_lapse_gcode".into(), Value::String("M240".into()));
+        let parks = |j: &SliceJob| run(j).0.matches("park for the timelapse picture").count();
+        assert_eq!(parks(&j), 0);
+        j.process
+            .insert("timelapse_type".into(), Value::String("1".into()));
+        let (text, _) = run(&j);
+        let pictures = text.lines().filter(|l| l.trim() == "M240").count();
+        assert!(pictures > 5);
+        // Every picture but none of the plain layer changes.
+        assert_eq!(parks(&j), pictures);
+    }
+
+    #[test]
+    fn the_flow_ramps_between_slow_and_fast_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        // A slow outer wall next to fast inner lines.
+        j.process
+            .insert("outer_wall_speed".into(), Value::String("30".into()));
+        let feeds = |j: &SliceJob| {
+            let (text, stats) = run(j);
+            let lines = text
+                .lines()
+                .filter(|l| l.starts_with("G1 X") && l.contains(" E"))
+                .count();
+            (lines, stats.print_seconds)
+        };
+        let (lines, seconds) = feeds(&j);
+        j.process.insert(
+            "max_volumetric_extrusion_rate_slope".into(),
+            Value::String("20".into()),
+        );
+        let (ramped, ramped_seconds) = feeds(&j);
+        assert!(ramped > lines, "{ramped} vs {lines} lines");
+        assert!(ramped_seconds > seconds, "{ramped_seconds} vs {seconds}");
+    }
+
+    #[test]
     fn vase_flow_ramps_in_and_out() {
         let dir = tempfile::tempdir().unwrap();
         let mut j = one_cube(dir.path());

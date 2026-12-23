@@ -783,8 +783,99 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
     };
     layer.seconds = estimate(base, &layer.moves, start.x, start.y);
     cool((base, &tools.cfgs), &mut layer, start);
+    if let Some((slope, seg)) = base.flow_slope {
+        let area = std::f64::consts::PI * (base.filament_diameter / 2.0).powi(2);
+        equalize_flow(&mut layer.moves, (start.x, start.y), (slope, seg), area);
+        layer.seconds = estimate(base, &layer.moves, start.x, start.y);
+    }
     layer.seconds += change_seconds;
     layer
+}
+
+/// Pressure in the nozzle cannot follow a sudden change of flow
+/// (`max_volumetric_extrusion_rate_slope`): from one line to the next, also
+/// across travels, the flow may change by at most `slope` mm³/s every second. Lines where the flow
+/// changes are cut into pieces of at most `seg` mm so the speed ramps
+/// smoothly; a line only ever gets slower.
+fn equalize_flow(moves: &mut Vec<Move>, from: (f64, f64), (slope, seg): (f64, f64), area: f64) {
+    // Cut where the flow jumps.
+    let rate = |m: &Move, len: f64| m.e * area * m.speed / len;
+    let mut out = Vec::with_capacity(moves.len());
+    let (mut x, mut y) = from;
+    let mut prev_rate: Option<f64> = None;
+    for (i, m) in moves.iter().enumerate() {
+        let len = (m.x - x).hypot(m.y - y);
+        if matches!(m.kind, Kind::Extrude(_)) && m.e > 0.0 && len > 1e-6 {
+            let q = rate(m, len);
+            let next = moves[i + 1..]
+                .iter()
+                .find(|n| matches!(n.kind, Kind::Extrude(_)) && n.e > 0.0)
+                .map(|n| rate(n, (n.x - m.x).hypot(n.y - m.y).max(1e-6)));
+            let jumps = |o: Option<f64>| o.is_some_and(|o| (o - q).abs() > 0.05 * q.max(o));
+            let pieces = if jumps(prev_rate) || jumps(next) {
+                (len / seg).ceil().max(1.0) as usize
+            } else {
+                1
+            };
+            for k in 1..=pieces {
+                let t = k as f64 / pieces as f64;
+                out.push(Move {
+                    x: x + (m.x - x) * t,
+                    y: y + (m.y - y) * t,
+                    z: m.z,
+                    e: m.e / pieces as f64,
+                    ..*m
+                });
+            }
+            prev_rate = Some(q);
+        } else {
+            out.push(*m);
+        }
+        (x, y) = (m.x, m.y);
+    }
+    // Flow and volume of each printing piece. The pressure carries over
+    // travels: the next line starts from the flow of the last one.
+    let (mut x, mut y) = from;
+    let mut parts: Vec<Option<(f64, f64)>> = Vec::with_capacity(out.len());
+    for m in &out {
+        let len = (m.x - x).hypot(m.y - y);
+        parts.push(
+            (matches!(m.kind, Kind::Extrude(_)) && m.e > 0.0 && len > 1e-6)
+                .then(|| (rate(m, len), m.e * area)),
+        );
+        (x, y) = (m.x, m.y);
+    }
+    // The fastest flow reachable from the flow before, over a piece of
+    // volume `v`: q = prev + slope * v / q.
+    let reach = |prev: f64, v: f64| (prev + (prev * prev + 4.0 * slope * v).sqrt()) / 2.0;
+    let mut caps: Vec<f64> = parts
+        .iter()
+        .map(|p| p.map_or(f64::INFINITY, |p| p.0))
+        .collect();
+    for order in [false, true] {
+        let mut prev: Option<f64> = None;
+        let idx: Vec<usize> = if order {
+            (0..out.len()).rev().collect()
+        } else {
+            (0..out.len()).collect()
+        };
+        for k in idx {
+            if let Some((_, v)) = parts[k] {
+                if let Some(p) = prev {
+                    caps[k] = caps[k].min(reach(p, v));
+                }
+                prev = Some(caps[k]);
+            }
+        }
+    }
+    for (m, (part, cap)) in out.iter_mut().zip(parts.iter().zip(&caps)) {
+        if let Some((q, _)) = part
+            && *cap < *q
+        {
+            m.speed *= cap / q;
+        }
+    }
+    *moves = out;
 }
 
 /// A point `d` mm along the start of a closed loop, bent a little inward.
@@ -1093,6 +1184,44 @@ fn trapezoid(len: f64, vi: f64, vf: f64, vmax: f64, a: f64) -> f64 {
 }
 
 /// Last point of a layer's paths, where the next layer starts.
+/// Smooth timelapse: the head moves off the part for the picture, to the
+/// prime tower (where the purge hides any ooze) or the back right corner.
+/// Without a retraction at layer changes it retracts here, and primes
+/// again on the way back.
+fn park_for_picture(cfg: &Config, (ox, oy): (f64, f64), out: &mut String) {
+    let (x, y) = cfg
+        .prime_tower
+        .as_ref()
+        .map_or((cfg.bed_max.0 - 5.0, cfg.bed_max.1 - 5.0), |t| {
+            (t.x + t.width / 2.0, t.y + t.width / 2.0)
+        });
+    let retract = !cfg.retract_on_layer_change && cfg.retract_length > 0.0;
+    if retract {
+        let _ = writeln!(
+            out,
+            "G1 E-{} F{}",
+            trim(cfg.retract_length, 5),
+            (cfg.retract_speed * 60.0).round()
+        );
+    }
+    let _ = writeln!(
+        out,
+        "G1 X{:.3} Y{:.3} F{} ; park for the timelapse picture",
+        x + ox,
+        y + oy,
+        (cfg.travel_speed * 60.0).round()
+    );
+    if retract {
+        // Primed again before the move back, where the tower takes the ooze.
+        let _ = writeln!(
+            out,
+            "G1 E{} F{}",
+            trim(cfg.retract_length, 5),
+            (cfg.deretract_speed * 60.0).round()
+        );
+    }
+}
+
 /// Whether layer `index` climbs as part of the vase spiral.
 pub fn spirals(cfg: &Config, index: usize) -> bool {
     cfg.spiral && index >= cfg.bottom_layers.max(1)
@@ -1260,6 +1389,9 @@ pub fn write_layer(
                     z_written = true;
                     push_block(out, &scripts.after);
                     if !scripts.picture.trim().is_empty() {
+                        if cfg.timelapse_smooth {
+                            park_for_picture(cfg, (ox, oy), out);
+                        }
                         push_block(out, &scripts.picture);
                         // Back over the part first, then down to it.
                         let travel = (cfg.travel_speed * 60.0).round();

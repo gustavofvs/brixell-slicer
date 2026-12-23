@@ -221,6 +221,28 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Abaixe se a peça sair diferente do modelo; aumente se ainda aparecer degrau.",
     effect: "Mais alto: espiral mais lisa, menos fiel ao modelo.",
   },
+  timelapse_type: {
+    label: "Timelapse",
+    what: "Como a câmera da impressora tira a foto de cada camada para o vídeo acelerado.",
+    when: "Use Suave quando gravar timelapse e quiser a peça inteira à mostra em cada foto.",
+    effect: "Suave tira a cabeça de cima da peça a cada camada: vídeo mais bonito, impressão um pouco mais longa. Só vale em impressoras com câmera.",
+    options: {
+      "0": "Tradicional",
+      "1": "Suave (cabeça sai da frente)",
+    },
+  },
+  max_volumetric_extrusion_rate_slope: {
+    label: "Rampa do fluxo",
+    what: "Limita quão rápido a quantidade de plástico por segundo pode subir ou descer, para a pressão no bico acompanhar a troca de velocidade.",
+    when: "Use se aparecem falhas ou bolinhas onde a impressão passa de parede lenta para preenchimento rápido. 0 desliga.",
+    effect: "Transições mais limpas; a impressão fica um pouco mais lenta e o arquivo, maior.",
+  },
+  max_volumetric_extrusion_rate_slope_segment_length: {
+    label: "Pedaço da rampa do fluxo",
+    what: "Tamanho máximo de cada pedaço em que uma linha é cortada para a velocidade subir ou descer aos poucos.",
+    when: "Diminua para uma rampa mais suave; aumente se o arquivo ficar grande demais.",
+    effect: "Menor: rampa mais lisa e mais linhas no G-code.",
+  },
   infill_combination: {
     label: "Juntar o preenchimento de várias camadas",
     what: "Imprime o preenchimento de dentro só a cada poucas camadas, mais grosso, enquanto as paredes e as faces continuam em todas.",

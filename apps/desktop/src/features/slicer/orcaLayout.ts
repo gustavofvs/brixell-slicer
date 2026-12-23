@@ -210,7 +210,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
         id: "jerk",
         settings: ["default_jerk", "outer_wall_jerk", "inner_wall_jerk", "infill_jerk", "top_surface_jerk", "initial_layer_jerk", "travel_jerk"],
       },
-      { id: "advanced", settings: ["max_volumetric_extrusion_rate_slope"] },
+      { id: "advanced", settings: ["max_volumetric_extrusion_rate_slope", "max_volumetric_extrusion_rate_slope_segment_length"] },
     ],
   },
   {
@@ -329,6 +329,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "spiral_mode",
           "spiral_mode_smooth",
           "spiral_mode_max_xy_smoothing",
+          "timelapse_type",
           "spiral_starting_flow_ratio",
           "spiral_finishing_flow_ratio",
         ],

@@ -831,6 +831,12 @@ pub struct Config {
     pub main_extruder: usize,
     /// Run after each layer change for the printer's timelapse camera.
     pub timelapse_gcode: String,
+    /// `timelapse_type` smooth: the head leaves the part for each picture,
+    /// to the prime tower or the back right corner, so the part shows whole.
+    pub timelapse_smooth: bool,
+    /// `max_volumetric_extrusion_rate_slope`: how fast the flow may change,
+    /// mm³/s², and the longest piece a ramp is drawn with, mm.
+    pub flow_slope: Option<(f64, f64)>,
     pub aux_fan: Option<AuxFan>,
     /// Chamber fan, percent: while printing and once done.
     pub exhaust_fan: Option<(f64, f64)>,
@@ -1036,9 +1042,7 @@ pub const ROLE_FILAMENT_KEYS: [&str; 3] = [
 /// slices it with Orca instead of quietly printing something else.
 const NOT_YET: &[(&str, &str)] = &[
     ("interlocking_beam", "0"),
-    ("timelapse_type", "0"),
     ("slowdown_for_curled_perimeters", "0"),
-    ("max_volumetric_extrusion_rate_slope", "0"),
 ];
 
 /// The first setting of `job` the engine cannot follow yet, if any.
@@ -1702,6 +1706,14 @@ impl Config {
                 .max(1),
             main_extruder: brixell_core::vendor::main_extruder(&job.machine),
             timelapse_gcode: l.str("time_lapse_gcode").unwrap_or("").to_owned(),
+            timelapse_smooth: l.str("timelapse_type") == Some("1"),
+            flow_slope: {
+                let slope = l.num("max_volumetric_extrusion_rate_slope", 0.0);
+                (slope > 0.0).then(|| {
+                    let seg = l.num("max_volumetric_extrusion_rate_slope_segment_length", 5.0);
+                    (slope, seg.max(0.5))
+                })
+            },
             aux_fan: l.flag("auxiliary_fan", false).then(|| AuxFan {
                 speed: l.num("additional_cooling_fan_speed", 0.0),
                 first_speed: l.num("first_x_layer_fan_speed", 0.0),
