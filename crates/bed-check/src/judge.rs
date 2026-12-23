@@ -10,7 +10,7 @@ const CELL_MM: f64 = 10.0;
 /// Positions that have to see each square well.
 const MIN_VIEWS: u8 = 2;
 /// Above this many times the limit it is a part, not a doubt.
-const PART_SCORE: f32 = 1.6;
+pub(crate) const PART_SCORE: f32 = 1.6;
 /// A plate darker than this, on average, can't be checked.
 const DARK_LUMA: f32 = 16.0;
 /// Share of the difference between two positions that a picture has to keep.
@@ -75,6 +75,9 @@ pub struct Report {
     pub score: f32,
     /// Share of the plate seen well from enough positions, 0 to 1.
     pub coverage: f32,
+    /// Ninths of the plate with some spot not seen well, as [row from the
+    /// front, column from the left].
+    pub unseen: Vec<[usize; 2]>,
 }
 
 struct Grid {
@@ -131,6 +134,19 @@ impl Grid {
     fn coverage(&self) -> f32 {
         let seen = self.views.iter().filter(|v| **v >= MIN_VIEWS).count();
         seen as f32 / self.views.len() as f32
+    }
+
+    fn unseen(&self) -> Vec<[usize; 2]> {
+        let mut ninths: Vec<[usize; 2]> = self
+            .views
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| **v < MIN_VIEWS)
+            .map(|(i, _)| [i / self.cols * 3 / self.rows, i % self.cols * 3 / self.cols])
+            .collect();
+        ninths.sort_unstable();
+        ninths.dedup();
+        ninths
     }
 
     fn area_above(&self, limit: f32) -> Option<PlateArea> {
@@ -280,5 +296,6 @@ pub fn judge(calibration: &Calibration, shots: &[Shot]) -> Report {
         outline,
         score,
         coverage,
+        unseen: grid.unseen(),
     }
 }

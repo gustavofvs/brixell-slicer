@@ -1498,6 +1498,12 @@ export const ptBR = {
       occupied: "Tem algo na mesa. Retire antes de imprimir.",
       occupiedAt: (place: string) => `Tem algo ${place}. Retire antes de imprimir.`,
       uncertain: "Não deu para ter certeza de que a mesa está livre.",
+      partlyClear: "O que a câmera vê está livre.",
+      lookAt: (places: string | null) =>
+        places
+          ? `Ela não enxerga bem ${places}. Olhe ali antes de imprimir.`
+          : "Ela não enxerga bem boa parte da mesa. Acenda mais luz ou olhe a mesa antes de imprimir.",
+      sendPartly: "Olhei o resto, imprimir",
       notSent: "Nada foi enviado para a impressora.",
       reasons: {
         partFound: "Tem algo na mesa. Retire antes de imprimir.",
@@ -1544,7 +1550,9 @@ export const ptBR = {
       cancel: "Parar",
       cornersTitle: "Marque os cantos da mesa",
       cornersBody:
-        "Arraste cada ponto até o canto da placa onde se imprime. Frente é o lado mais perto de quem usa a impressora. Um canto pode ficar fora da imagem.",
+        "Arraste cada ponto até o canto da placa onde se imprime. Frente é o lado mais perto de quem usa a impressora. Um canto pode ficar fora da imagem ou atrás da impressora: siga a linha da borda.",
+      cornersKnown:
+        "Confira se o contorno acompanha a borda da placa e arraste o ponto que estiver fora. Um canto pode ficar atrás da impressora: siga a linha da borda.",
       corners: ["Frente esquerda", "Frente direita", "Fundo direita", "Fundo esquerda"],
       othersHint: "O contorno tem que acompanhar a placa nas outras posições.",
       reversed: "Inverter o sentido da mesa",

@@ -10,7 +10,18 @@ import { cn } from "@/lib/utils";
 import { asAppError } from "../../slicer/api";
 import { cloudApi, type PrinterDetail } from "../cloudApi";
 import { errorText } from "../cloudErrorText";
-import { areaLabel, bedApi, type BedCalibration, type BedReport, type Burst, type CalibrationResult, type Corners, type PlateSetup } from "./bedApi";
+import {
+  areaLabel,
+  bedApi,
+  isPartlyClear,
+  unseenPlaces,
+  type BedCalibration,
+  type BedReport,
+  type Burst,
+  type CalibrationResult,
+  type Corners,
+  type PlateSetup,
+} from "./bedApi";
 import { defaultPositions, FRAME_HEIGHT, FRAME_WIDTH, photographPlate, type BedStage } from "./bedMotion";
 import { bedReportText } from "./bedText";
 import { useCameraStream } from "./useCameraStream";
@@ -49,7 +60,7 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
   }));
   const [calibration, setCalibration] = useState<BedCalibration | null>(null);
   const [pictures, setPictures] = useState<Record<number, string>>({});
-  const [setup, setSetup] = useState<PlateSetup>(() => firstGuess(width, depth));
+  const [setup, setSetup] = useState<PlateSetup>(() => firstGuess(printer.printer.model, width, depth));
   const [askLift, setAskLift] = useState<((up: boolean) => void) | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const beganRef = useRef(false);
@@ -100,7 +111,7 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
         if (result.kind === "failed") return problem(errorText(asAppError(result.error)));
         if (result.kind !== "done") return problem(tx.problems[result.kind]);
         if (learning) {
-          setSetup((s) => ({ ...s, markedAtMm: positions[1] ?? positions[0] ?? 0 }));
+          setSetup((s) => ({ ...s, markedAtMm: positions.at(-1) ?? 0 }));
           setStep({ kind: "corners", session, positions, refused: null, saving: false });
           return;
         }
@@ -171,17 +182,19 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
     if (choice !== "clear") return;
     await bedApi.forget(printerId).catch(() => undefined);
     setCalibration(null);
-    setSetup(firstGuess(width, depth));
+    setSetup(firstGuess(printer.printer.model, width, depth));
     learn();
   };
 
   const running = step.kind === "running";
   // Corners left where they started would make the check watch the wrong area.
-  const marked = setup.corners.every(([x, y], i) => x !== FIRST_CORNERS[i]![0] || y !== FIRST_CORNERS[i]![1]);
+  const marked = setup.corners.every((corner, i) => corner !== UNKNOWN_CORNERS[i]);
   const learning = step.kind === "intro" || step.kind === "corners" || step.kind === "prove" || (running && step.purpose !== "check");
+  // Only the hidden part is left for the person to look at.
+  const partly = step.kind === "result" && isPartlyClear(step.report);
   const personSends = onApproved && (
-    <Button variant="outline" onClick={() => onApproved("person")}>
-      {tx.sendNow}
+    <Button variant={partly ? "default" : "outline"} onClick={() => onApproved("person")}>
+      {partly ? tx.sendPartly : tx.sendNow}
     </Button>
   );
 
@@ -195,7 +208,7 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
       >
         <DialogHeader>
           <DialogTitle>{step.kind === "corners" ? tx.cornersTitle : step.kind === "prove" ? tx.proveTitle : learning ? tx.learnTitle : tx.title}</DialogTitle>
-          <DialogDescription>{step.kind === "corners" ? tx.cornersBody : printer.printer.name}</DialogDescription>
+          <DialogDescription>{step.kind === "corners" ? (marked ? tx.cornersKnown : tx.cornersBody) : printer.printer.name}</DialogDescription>
         </DialogHeader>
 
         <DialogBody className="flex flex-col gap-4 pb-4">
@@ -329,8 +342,11 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
               <Button variant="ghost" onClick={learn}>
                 {tx.learnAgain}
               </Button>
-              {personSends}
-              <Button onClick={check}>{tx.again}</Button>
+              {!partly && personSends}
+              <Button variant={partly && personSends ? "outline" : "default"} onClick={check}>
+                {tx.again}
+              </Button>
+              {partly && personSends}
             </>
           )}
           {step.kind === "result" && step.purpose === "prove" && step.report.status !== "occupied" && <Button onClick={learn}>{tx.learnAgain}</Button>}
@@ -366,9 +382,11 @@ function Result({
     : report.status === "occupied"
       ? tx.occupiedAt(areaLabel(report.area, setup))
       : report.status === "uncertain"
-        ? tx.uncertain
+        ? isPartlyClear(report)
+          ? tx.partlyClear
+          : tx.uncertain
         : bedReportText(report);
-  const details = report.status === "uncertain" ? report.reasons.map((r) => tx.reasons[r]) : [];
+  const details = isPartlyClear(report) ? [tx.lookAt(unseenPlaces(report))] : report.status === "uncertain" ? report.reasons.map((r) => tx.reasons[r]) : [];
   return (
     <>
       {pictures[shown] && (
@@ -402,7 +420,7 @@ function Outline({ corners, className }: { corners: Corners; className?: string 
 }
 
 /** Room around the picture to drag a corner that is out of it. */
-const MARGIN = 0.12;
+const MARGIN = 0.22;
 
 function CornerEditor({
   setup,
@@ -497,21 +515,33 @@ function CornerEditor({
   );
 }
 
-const FIRST_CORNERS: Corners = [
+/** Only a start: each corner has to be dragged to its place. */
+const UNKNOWN_CORNERS: Corners = [
   [0.2, 0.85],
   [0.8, 0.85],
   [0.66, 0.3],
   [0.34, 0.3],
 ];
 
-function firstGuess(widthMm: number, depthMm: number): PlateSetup {
-  return {
-    widthMm,
-    depthMm,
-    corners: FIRST_CORNERS,
-    markedAtMm: 0,
-    reversed: false,
-  };
+/**
+ * Plates seen by cameras built into the printer, with the bed all the way forward,
+ * measured on real pictures. The front right corner of the Kobra 4 is behind its own body.
+ */
+const KNOWN_CORNERS: { match: RegExp; corners: Corners }[] = [
+  {
+    match: /kobra 4(?! ?(max|plus|pro))/i,
+    corners: [
+      [0.45, 0.625],
+      [1.114, 0.624],
+      [0.791, 0.255],
+      [0.487, 0.254],
+    ],
+  },
+];
+
+function firstGuess(model: string | null, widthMm: number, depthMm: number): PlateSetup {
+  const known = KNOWN_CORNERS.find((k) => k.match.test(model ?? ""));
+  return { widthMm, depthMm, corners: known?.corners ?? UNKNOWN_CORNERS, markedAtMm: 0, reversed: false };
 }
 
 /** The first picture of a burst, to show on screen. */

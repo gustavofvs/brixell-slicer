@@ -117,34 +117,55 @@ fn black_level(luma: &[f32]) -> f32 {
     black.min(HIGHEST_BLACK)
 }
 
-/// Pixels that stay the same wherever the bed is and don't look like the
-/// plate: a piece of the printer in front of it, or glare. A part behind them
-/// can't be seen.
-pub(crate) fn covered(lumas: &[Vec<f32>], plate: &[bool], pose: usize, width: usize) -> Vec<bool> {
+/// For each position, the plate's pixels that stay the same wherever the bed
+/// is and don't look like the plate: a piece of the printer in front of it, or
+/// glare. A part behind them can't be seen.
+pub(crate) fn covered(lumas: &[Vec<f32>], plates: &[Vec<bool>], width: usize) -> Vec<Vec<bool>> {
     const RADIUS: usize = 2;
     const STILL: f32 = 5.0;
     const UNLIKE: f32 = 60.0;
-    let height = plate.len() / width;
-    let sums: Vec<Integral> = lumas.iter().map(|l| Integral::new(l, width)).collect();
-    let mean = |n: usize, i: usize| {
-        let (x, y) = (i % width, i / width);
-        sums[n].sum(x, y, RADIUS, height) / window(x, y, RADIUS, width, height)
-    };
-    let mut inside: Vec<f32> = plate
+    /// Fewer pixels than this don't say what the plate looks like.
+    const SAMPLES: usize = 200;
+    let pixels = lumas[0].len();
+    let height = pixels / width;
+    let means: Vec<Vec<f32>> = lumas
         .iter()
-        .zip(&lumas[pose])
-        .filter(|(p, _)| **p)
-        .map(|(_, l)| *l)
+        .map(|luma| {
+            let sums = Integral::new(luma, width);
+            (0..pixels)
+                .map(|i| {
+                    let (x, y) = (i % width, i / width);
+                    sums.sum(x, y, RADIUS, height) / window(x, y, RADIUS, width, height)
+                })
+                .collect()
+        })
         .collect();
-    let Some(usual) = median(&mut inside) else {
-        return vec![false; plate.len()];
-    };
-    (0..plate.len())
-        .map(|i| {
-            let here = mean(pose, i);
-            plate[i]
-                && (here - usual).abs() > UNLIKE
-                && (0..lumas.len()).all(|n| (mean(n, i) - here).abs() < STILL)
+    // Where the picture changes as the plate comes in, what came is the plate.
+    let mut seen = vec![];
+    for (here, plate) in means.iter().zip(plates) {
+        for (there, other) in means.iter().zip(plates) {
+            seen.extend(
+                (0..pixels)
+                    .filter(|&i| plate[i] && !other[i] && (here[i] - there[i]).abs() > STILL)
+                    .map(|i| here[i]),
+            );
+        }
+    }
+    if seen.len() < SAMPLES {
+        return plates.to_vec();
+    }
+    let usual = median(&mut seen).unwrap_or_default();
+    means
+        .iter()
+        .zip(plates)
+        .map(|(here, plate)| {
+            (0..pixels)
+                .map(|i| {
+                    plate[i]
+                        && (here[i] - usual).abs() > UNLIKE
+                        && means.iter().all(|m| (m[i] - here[i]).abs() < STILL)
+                })
+                .collect()
         })
         .collect()
 }
@@ -164,7 +185,9 @@ fn tint(current: &Frame, empty: &Frame, outside: &[bool], gain: f32) -> ([(f32, 
     let mut even = true;
     let maps = std::array::from_fn(|channel| {
         let mut bands: Vec<Vec<f32>> = vec![vec![]; 256 / BAND + 1];
-        let pairs = empty.rgb.chunks_exact(3).zip(current.rgb.chunks_exact(3));
+        let (empty, _) = empty.rgb.as_chunks::<3>();
+        let (current, _) = current.rgb.as_chunks::<3>();
+        let pairs = empty.iter().zip(current);
         for ((before, now), _) in pairs.zip(outside).filter(|(_, o)| **o) {
             let (before, now) = (before[channel], now[channel]);
             if before <= 215 && now <= 246 {
@@ -405,7 +428,11 @@ pub(crate) fn compare(
         relit(at(x, y)).map(|v| (v * local).min(255.0))
     });
     let want = Signals::new(expected, width, height);
-    let have = Signals::new(current.rgb.chunks_exact(3).map(rgb_of), width, height);
+    let have = Signals::new(
+        current.rgb.as_chunks::<3>().0.iter().map(|p| rgb_of(p)),
+        width,
+        height,
+    );
 
     let inside: Vec<f32> = mask.iter().map(|m| if *m { 1.0 } else { 0.0 }).collect();
     let counts = Integral::new(&inside, width);

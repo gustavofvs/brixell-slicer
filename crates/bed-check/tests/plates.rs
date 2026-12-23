@@ -155,17 +155,44 @@ fn darkness_is_never_clear() {
     assert!(report.reasons.contains(&Reason::TooDark), "{report:?}");
 }
 
-/// The Kobra 4's camera sits low beside a piece of its own printer.
+/// The printer's own body hides part of the plate: never "clear", but parts in
+/// sight are found and the answer says where to look.
 #[test]
-fn a_plate_behind_the_printers_body_is_a_blind_spot() {
-    let scene = Scene {
-        housing: Some([560.0, 330.0]),
-        ..Scene::default()
-    };
-    save("housing", &scene);
-    assert!(
-        matches!(scene.calibrate().err(), Some(CalibrationError::NotRepeatable(r)) if r == [Reason::BlindSpot])
-    );
+fn a_plate_partly_behind_the_printer() {
+    let scene = Scene::kobra4();
+    save("kobra4", &scene);
+    let calibration = scene.calibrate().unwrap();
+    let empty = judge(&calibration, &scene.round(47));
+    println!("kobra 4: {:.2} {:?}", empty.coverage, empty.unseen);
+    assert_eq!(empty.status, Status::Uncertain);
+    assert_eq!(empty.reasons, [Reason::BlindSpot]);
+    assert!(empty.unseen.contains(&[0, 2]), "{empty:?}");
+    assert!(!empty.unseen.contains(&[1, 0]), "{empty:?}");
+    for (x, y) in [(20.0, 20.0), (110.0, 120.0), (40.0, 220.0)] {
+        let with = scene.with(part(x, y, [25.0, 25.0, 15.0], [30.0; 3]));
+        let report = judge(&calibration, &with.round(48));
+        assert_eq!(report.status, Status::Occupied, "{x} {y}: {report:?}");
+    }
+    // The more it hides, the less the camera answers for.
+    let mut last = empty.coverage;
+    for x in [500.0, 450.0, 420.0, 400.0, 370.0, 340.0, 300.0] {
+        let covered = Scene {
+            housing: Some([x, x - 100.0]),
+            ..scene.clone()
+        };
+        let coverage = match covered.calibrate() {
+            Ok(calibration) => {
+                let report = judge(&calibration, &covered.round(3));
+                assert_eq!(report.status, Status::Uncertain, "{x}: {report:?}");
+                report.coverage
+            }
+            Err(_) => 0.0,
+        };
+        println!("housing at {x}: {coverage:.2}");
+        assert!(coverage <= last, "{x}: {coverage} after {last}");
+        last = coverage;
+    }
+    assert_eq!(last, 0.0);
 }
 
 /// A black part looks just like a black plate where the picture has no light.
@@ -242,7 +269,7 @@ fn calibration_refuses_what_it_cant_trust() {
     ));
     // Zoomed in so far that the plate never fits the picture.
     let close = Scene {
-        focal: 900.0,
+        focal: 1600.0,
         ..scene
     };
     assert!(

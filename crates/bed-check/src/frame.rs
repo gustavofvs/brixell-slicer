@@ -68,7 +68,8 @@ impl Frame {
     }
 
     pub(crate) fn luma(&self) -> Vec<f32> {
-        self.rgb.chunks_exact(3).map(|p| luma(rgb_of(p))).collect()
+        let (pixels, _) = self.rgb.as_chunks::<3>();
+        pixels.iter().map(|p| luma(rgb_of(p))).collect()
     }
 }
 

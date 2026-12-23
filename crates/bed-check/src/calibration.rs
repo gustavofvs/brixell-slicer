@@ -3,7 +3,7 @@
 use crate::detect::{compare, covered, distance, resize};
 use crate::frame::Frame;
 use crate::geometry::{Homography, fill};
-use crate::judge::{Reason, Shot, Status, judge};
+use crate::judge::{PART_SCORE, Reason, Shot, Status, judge};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -11,6 +11,8 @@ const MAGIC: &[u8; 8] = b"BRXBED01";
 /// Fewer positions can't tell a glare from a part.
 const MIN_POSES: usize = 3;
 const MAX_POSES: usize = 8;
+/// Share of the plate the camera has to see.
+const MIN_COVERAGE: f32 = 0.5;
 /// Two positions have to look at least this different, in grey levels.
 const MIN_POSE_DISTANCE: f32 = 1.2;
 
@@ -149,7 +151,11 @@ impl Calibration {
         let mut poses = Vec::with_capacity(count);
         for (shot, again) in first.into_iter().zip(second) {
             let mask = plate_mask(&setup, shot.y_mm, size).ok_or(CalibrationError::Corners)?;
-            let spread = compare(&again.frame, &shot.frame, &mask, None)
+            let change = compare(&again.frame, &shot.frame, &mask, None);
+            if change.score.iter().any(|s| *s >= PART_SCORE) {
+                return Err(CalibrationError::NotRepeatable(vec![Reason::PartFound]));
+            }
+            let spread = change
                 .residual
                 .iter()
                 .map(|r| r.round().clamp(0.0, 255.0) as u8)
@@ -163,7 +169,10 @@ impl Calibration {
         }
         let calibration = Self::assemble(setup, poses)?;
         let report = judge(&calibration, second);
-        if report.status != Status::Clear {
+        // A plate the camera only partly sees is still worth checking: every
+        // answer says which part to look at, and none of them is "clear".
+        let partly = report.reasons == [Reason::BlindSpot] && report.coverage >= MIN_COVERAGE;
+        if report.status != Status::Clear && !partly {
             return Err(CalibrationError::NotRepeatable(report.reasons));
         }
         Ok(calibration)
@@ -185,10 +194,14 @@ impl Calibration {
                 }
             }
         }
-        for (i, pose) in poses.iter_mut().enumerate() {
-            let size = pose.empty.size();
-            let plate = plate_mask(&setup, pose.y_mm, size).ok_or(CalibrationError::Corners)?;
-            pose.covered = covered(&lumas, &plate, i, size.0);
+        let plates = poses
+            .iter()
+            .map(|p| plate_mask(&setup, p.y_mm, p.empty.size()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(CalibrationError::Corners)?;
+        let width = poses.first().map_or(1, |p| p.empty.size().0);
+        for (pose, hidden) in poses.iter_mut().zip(covered(&lumas, &plates, width)) {
+            pose.covered = hidden;
         }
         Ok(Self {
             setup,

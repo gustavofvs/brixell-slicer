@@ -66,7 +66,10 @@ export interface MotionDeps {
 
 /** Positions that show the whole plate from several angles, for a bed this deep. */
 export function defaultPositions(depthMm: number): number[] {
-  return [0.27, 0.46, 0.65, 0.84].map((f) => Math.round((depthMm * f) / 5) * 5);
+  // The printer takes at most 100 mm in one order.
+  const first = Math.min(depthMm * 0.38, 100);
+  const step = Math.min((depthMm * 0.96 - first) / 3, 100);
+  return [0, 1, 2, 3].map((i) => Math.round((first + step * i) / 5) * 5);
 }
 
 const BLOCK = 20;
