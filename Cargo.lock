@@ -514,6 +514,7 @@ dependencies = [
  "brixell-engine",
  "brixell-mesh",
  "brixell-orca-bridge",
+ "brixell-plugins",
  "keyring",
  "rayon",
  "serde",

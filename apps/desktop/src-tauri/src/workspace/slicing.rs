@@ -191,6 +191,7 @@ impl Workspace {
             plate: PlateExtras {
                 color_changes: req.color_changes.clone(),
                 manual_changes: req.manual_changes,
+                hooks: Vec::new(),
             },
         };
         job.validate().map_err(|e| AppError::new("invalidJob", e))?;

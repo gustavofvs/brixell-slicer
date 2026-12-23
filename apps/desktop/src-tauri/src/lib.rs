@@ -8,6 +8,8 @@ mod commands;
 mod community_commands;
 #[cfg(test)]
 mod flow_tests;
+mod plugin_commands;
+mod plugin_hooks;
 mod workspace;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,6 +58,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol(plugin_commands::SCHEME, plugin_commands::sandbox)
         .setup(|app| {
             let state = commands::AppState::load(app.handle());
             let catalog_state = catalog_commands::CatalogState::load(app.handle());
@@ -64,6 +67,7 @@ pub fn run() {
             app.manage(bed_commands::BedState::load(app.handle()));
             app.manage(cloud_commands::CloudState::default());
             app.manage(account_commands::AccountState::default());
+            app.manage(plugin_commands::PluginState::load(app.handle()));
             app.manage(UnsavedChanges::default());
             Ok(())
         })
@@ -179,6 +183,34 @@ pub fn run() {
             community_commands::community_install,
             community_commands::community_read_file,
             community_commands::community_save_file,
+            plugin_commands::plugins_list,
+            plugin_commands::plugins_catalog,
+            plugin_commands::plugin_inspect,
+            plugin_commands::plugin_install,
+            plugin_commands::plugin_remove,
+            plugin_commands::plugin_set_enabled,
+            plugin_commands::plugin_accept,
+            plugin_commands::plugin_stop,
+            plugin_commands::plugin_set_mode,
+            plugin_commands::plugin_set_settings,
+            plugin_commands::plugin_secrets,
+            plugin_commands::plugin_set_secret,
+            plugin_commands::plugin_forget_certificates,
+            plugin_commands::plugin_code,
+            plugin_commands::plugin_file,
+            plugin_commands::plugin_storage,
+            plugin_commands::plugin_set_storage,
+            plugin_commands::plugin_take,
+            plugin_commands::plugin_answer,
+            plugin_commands::plugin_add_mesh,
+            plugin_commands::plugin_read_file,
+            plugin_commands::plugin_write_file,
+            plugin_commands::plugin_http,
+            plugin_commands::plugin_mqtt_open,
+            plugin_commands::plugin_mqtt_publish,
+            plugin_commands::plugin_hang_up,
+            plugin_commands::plugin_upload,
+            plugin_commands::plugin_prepare_job,
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"))

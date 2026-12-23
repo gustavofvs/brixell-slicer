@@ -5,6 +5,8 @@
 //! window's own thread, and waiting there for the workspace (busy cutting or
 //! preparing a big part) freezes the app.
 
+use crate::plugin_commands::PluginState;
+use crate::plugin_hooks;
 use crate::workspace::{
     AppError, ModelInfo, OpenedProject, PrinterSetup, ProfileDetail, ProjectObject, SliceRequest,
     SliceResult, Workspace,
@@ -734,6 +736,15 @@ fn orca_engine(slicer_path: Option<&str>) -> Option<Box<dyn SlicerEngine>> {
         .map(|install| Box::new(OrcaEngine::new(install)) as Box<dyn SlicerEngine>)
 }
 
+/// Keeps a slice on the list "Cancel" stops until it is over, however it ends.
+struct Running<'a>(&'a AppState, &'a CancelToken);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.cancel).retain(|c| !c.is(self.1));
+    }
+}
+
 #[tauri::command]
 pub async fn slice(
     app: AppHandle,
@@ -764,11 +775,20 @@ pub async fn slice(
 
     let bands_for_key = bands.clone();
     let cancel_run = cancel.clone();
+    // What the active plugins do to this slice.
+    let plugins = app.state::<PluginState>();
+    let window: Arc<dyn plugin_hooks::Window> = Arc::new(app.clone());
+    let mut steps = plugin_hooks::steps(&lock(&plugins.store), &window, &plugins.asks);
     let prep_and_run = tauri::async_runtime::spawn_blocking(move || {
         let mut job = lock(&ws).build_job(&request, work)?;
         let scripts = crate::workspace::take_post_process(&mut job);
         let (flavor, base_retraction) = crate::workspace::calibration_inputs(&job);
-        let key = slice_key(&job, &engine_id, &(&bands_for_key, &scripts));
+        job.plate.hooks = std::mem::take(&mut steps.layers);
+        let key = slice_key(&job, &engine_id, &(&bands_for_key, &scripts, steps.key()));
+        if engine_id != ENGINE_ID && !job.plate.hooks.is_empty() {
+            return Err(AppError::new("pluginEngine", &engine_id));
+        }
+        let after = (steps.gcode, plugin_hooks::limits(&job));
         let hit = {
             let mut cache = lock(&cache);
             let at = cache
@@ -784,7 +804,7 @@ pub async fn slice(
         };
         if let Some(out) = hit {
             let _ = std::fs::remove_dir(&job.work_dir);
-            return Ok::<_, AppError>((out, key, flavor, base_retraction, scripts, true));
+            return Ok::<_, AppError>((out, key, flavor, base_retraction, scripts, after, true));
         }
 
         let res = match engine.slice(&job, &cancel_run) {
@@ -793,6 +813,7 @@ pub async fn slice(
             Err(SliceError::Engine(_))
                 if fallback.is_some()
                     && !job.plate.manual_changes
+                    && job.plate.hooks.is_empty()
                     && !cancel_run.is_cancelled() =>
             {
                 fallback.expect("checked").slice(&job, &cancel_run)
@@ -802,14 +823,16 @@ pub async fn slice(
         let output = match res {
             Ok(out) => out,
             Err(SliceError::Cancelled) => return Err(AppError::new("cancelled", "cancelled")),
+            Err(SliceError::Hook(e)) => return Err(AppError::new("pluginHook", e)),
             Err(e) => return Err(AppError::new("sliceFailed", e)),
         };
-        Ok((output, key, flavor, base_retraction, scripts, false))
+        Ok((output, key, flavor, base_retraction, scripts, after, false))
     })
     .await;
-    lock(&state.cancel).retain(|c| !c.is(&cancel));
+    let _running = Running(&state, &cancel);
 
-    let (output, key, flavor, base_retraction, scripts, from_cache) = match prep_and_run {
+    let (mut output, key, flavor, base_retraction, scripts, after, from_cache) = match prep_and_run
+    {
         Ok(Ok(val)) => val,
         Ok(Err(e)) => return Err(e),
         Err(e) => return Err(AppError::new("sliceFailed", e)),
@@ -838,6 +861,18 @@ pub async fn slice(
         })
         .await
         .map_err(|e| AppError::new("postProcessFailed", e))??;
+    }
+    let (gcode_steps, limits) = after;
+    if !gcode_steps.is_empty() {
+        let (path, cancel) = (output.gcode_path.clone(), cancel.clone());
+        output.summary = tauri::async_runtime::spawn_blocking(move || {
+            plugin_hooks::change_gcode(&gcode_steps, &path, &limits, &cancel)?;
+            std::fs::read_to_string(&path)
+                .map(|text| brixell_core::gcode::summarize(&text))
+                .map_err(|e| AppError::new("sliceFailed", e))
+        })
+        .await
+        .map_err(|e| AppError::new("sliceFailed", e))??;
     }
     {
         let mut cache = lock(&state.slice_cache);

@@ -24,6 +24,7 @@ brixell-catalog = { workspace = true }
 brixell-anycubic-cloud = { workspace = true }
 brixell-account = { workspace = true }
 brixell-bed-check = { workspace = true }
+brixell-plugins = { workspace = true }
 rayon = { workspace = true }
 serde = { workspace = true }
 # Needed by `tauri::generate_context!` to embed plugin config.
