@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { HubProvider } from "../../hub/HubContext";
 import { resetHomeTrendingCache } from "../../hub/ui/HomeCatalogStrip";
+import { cloudApi } from "../../printer/cloudApi";
 import { SlicerProvider, useSlicer } from "../SlicerContext";
 import type { PrinterSetup } from "../types";
 import { HomeScreen } from "./HomeScreen";
@@ -63,10 +64,10 @@ function ViewProbe() {
   return <span data-testid="active-view">{state.view}</span>;
 }
 
-function renderHome(openProfiles = vi.fn()) {
+function renderHome(openProfiles = vi.fn(), printers: PrinterSetup = setup) {
   return render(
     <TooltipProvider>
-      <SlicerProvider setup={setup} initialView="home">
+      <SlicerProvider setup={printers} initialView="home">
         <HubProvider>
           <ShellContext.Provider
             value={{
@@ -212,5 +213,33 @@ describe("HomeScreen", () => {
 
     await user.click(screen.getByRole("button", { name: new RegExp(t.home.exploreModels) }));
     expect(screen.getByTestId("active-view")).toHaveTextContent("hub");
+  });
+
+  it("does not tell the owner of a Bambu Lab printer to lubricate the Kobra of the account", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "catalog_token_status") return { configured: false, source: "none" };
+      if (cmd === "catalog_library_get") return { version: 1, savedThings: [], collections: [], journal: [], variants: [] };
+      if (cmd === "list_printers") return [setup.machine];
+      if (cmd === "catalog_popular") return { items: [], total: 0, page: 1, perPage: 6, hasMore: false, fromCache: false };
+      return null;
+    });
+    const printer = { id: 7, name: "Kobra", model: "Anycubic Kobra 4", online: false, busy: false };
+    const read = vi.spyOn(cloudApi, "status").mockResolvedValue({ signedIn: true } as Awaited<ReturnType<typeof cloudApi.status>>);
+    vi.spyOn(cloudApi, "printers").mockResolvedValue([printer]);
+    vi.spyOn(cloudApi, "job").mockResolvedValue(null);
+    const detail = { printer, device: { totalPrintTime: "400hour" }, slots: [] };
+    vi.spyOn(cloudApi, "printerDetail").mockResolvedValue(detail as unknown as Awaited<ReturnType<typeof cloudApi.printerDetail>>);
+    const notice = t.printer.workbench.lubrication.noticeTitle;
+
+    const kobra = renderHome();
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+    kobra.unmount();
+
+    read.mockClear();
+    renderHome(vi.fn(), { ...setup, machine: { ...setup.machine, name: "Bambu Lab A1 mini 0.4 nozzle", model: "A1 mini", cloud: false } });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 });

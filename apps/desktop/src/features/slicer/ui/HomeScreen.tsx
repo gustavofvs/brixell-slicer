@@ -227,7 +227,7 @@ function PrinterPanel() {
                 <span className="h-3 w-24 animate-pulse rounded-md bg-foreground/10" />
               </div>
             ) : null}
-            {glance?.lubricationDue && (
+            {live && glance?.lubricationDue && (
               <button
                 type="button"
                 onClick={() => {
