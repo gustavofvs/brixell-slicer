@@ -17,19 +17,25 @@ pub enum Primitive {
     Torus,
     /// The app's mascot, drawn to print in one colour without support.
     Brix,
+    /// The same for several filaments: the screen is a loose plate, printed
+    /// lying down in front of him, which saves a hundred filament changes.
+    BrixColors,
 }
 
 /// Built by scripts/build-brix-print.py.
 const BRIX: &[u8] = include_bytes!("../data/brix.3mf");
+/// Its triangles come sorted by colour; the app has how many there are of each.
+const BRIX_COLORS: &[u8] = include_bytes!("../data/brix-colors.3mf");
 
 impl Primitive {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Cube,
         Self::Cylinder,
         Self::Sphere,
         Self::Cone,
         Self::Torus,
         Self::Brix,
+        Self::BrixColors,
     ];
 
     /// The shape at `size` mm across (its largest width).
@@ -62,7 +68,8 @@ impl Primitive {
                     .collect();
                 lathe_closed(&profile, 96)
             }
-            Self::Brix => brix(size),
+            Self::Brix => brix(BRIX, size),
+            Self::BrixColors => brix(BRIX_COLORS, size),
         }
     }
 
@@ -74,7 +81,7 @@ impl Primitive {
             Self::Sphere => "Esfera",
             Self::Cone => "Cone",
             Self::Torus => "Rosca",
-            Self::Brix => "Brix",
+            Self::Brix | Self::BrixColors => "Brix",
         }
     }
 }
@@ -184,8 +191,8 @@ fn band(lower: &[u32], upper: &[u32], out: &mut Vec<[u32; 3]>) {
 }
 
 /// `size` goes from hand to hand; he is about 0.8 times as tall.
-fn brix(size: f32) -> Mesh {
-    let mut mesh = crate::threemf::parse(std::io::Cursor::new(BRIX), "Brix")
+fn brix(file: &[u8], size: f32) -> Mesh {
+    let mut mesh = crate::threemf::parse(std::io::Cursor::new(file), "Brix")
         .expect("the built-in Brix is a valid 3MF")
         .remove(0)
         .mesh;
@@ -230,6 +237,25 @@ mod tests {
             .map(|[a, b, c]| (b - a).cross(c - a).length() / 2.0)
             .sum();
         assert!(floor > 1000.0, "{floor} mm² on the plate");
+    }
+
+    #[test]
+    fn colourful_brix_comes_with_a_loose_face() {
+        let mesh = Primitive::BrixColors.mesh(62.8);
+        let parts = crate::split_parts(&mesh);
+        assert_eq!(parts.len(), 2);
+        let face = parts[1].bounds().unwrap();
+        assert!(
+            face.max.z < 2.5 && face.min.z < 1e-3,
+            "it lies on the plate"
+        );
+        // Colours are counts of triangles, so none may be lost on the way.
+        let counts = include_str!("../../../apps/desktop/src/features/slicer/brixColors.json");
+        let total: usize = counts
+            .split(|c: char| !c.is_ascii_digit())
+            .filter_map(|n| n.parse::<usize>().ok())
+            .sum();
+        assert_eq!(mesh.triangles.len(), total);
     }
 
     #[test]

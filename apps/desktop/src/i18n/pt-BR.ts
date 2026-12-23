@@ -67,6 +67,7 @@ export const ptBR = {
     cone: "Cone",
     torus: "Rosca",
     brix: "Brix, o mascote",
+    brixColors: "Brix em 3 cores",
   } as Record<string, string>,
   toolbar: {
     add: "Adicionar",
