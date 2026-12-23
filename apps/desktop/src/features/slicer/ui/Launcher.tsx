@@ -122,7 +122,7 @@ function useActions(): LauncherAction[] {
         label: t.launcher.openFile,
         icon: FolderOpen,
         keys: `${mod}O`,
-        keywords: ["stl", "3mf", "obj", "amf", "svg", "importar"],
+        keywords: ["stl", "3mf", "obj", "amf", "svg", "step", "stp", "importar"],
         disabled: !ready,
         run: () => void actions.openFiles().then(toPrepare),
       },
