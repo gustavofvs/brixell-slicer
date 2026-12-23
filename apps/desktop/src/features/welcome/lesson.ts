@@ -3,7 +3,7 @@ import { inDesktopApp } from "@/lib/tauri";
 
 /**
  * Where the person is in the welcome lesson. "stage" is the opening (name, account,
- * printer, level); "tour" walks through the real app with Brix; "closed" is everything else.
+ * printer, level, looks); "tour" walks through the real app with Brix; "closed" is everything else.
  */
 export type LessonPhase = "closed" | "stage" | "tour";
 
@@ -12,7 +12,7 @@ const NAME_KEY = "brixell.lesson.name";
 /** Fits on a name tag on the smallest plate. */
 export const NAME_MAX = 14;
 
-export const STAGE_STEPS = ["hello", "account", "printer", "level"] as const;
+export const STAGE_STEPS = ["hello", "account", "printer", "level", "look"] as const;
 export type StageStep = (typeof STAGE_STEPS)[number];
 
 function read(key: string): string | null {

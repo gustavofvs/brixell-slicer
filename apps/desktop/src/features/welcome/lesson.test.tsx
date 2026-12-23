@@ -62,6 +62,8 @@ const show = () =>
 
 beforeEach(() => {
   localStorage.clear();
+  // Not what this computer would get by itself.
+  localStorage.setItem("brixell.effects", "full");
   resetLesson();
   invokeMock.mockReset();
   invokeMock.mockImplementation(async (cmd: string, args?: { name?: string; printer?: string }) => {
@@ -89,7 +91,12 @@ describe("the welcome lesson", () => {
     await user.click(screen.getByRole("button", { name: t.lesson.next }));
 
     await user.click(await screen.findByRole("radio", { name: new RegExp(t.lesson.level.advanced.label) }));
-    await user.click(screen.getByRole("button", { name: t.lesson.level.go }));
+    await user.click(screen.getByRole("button", { name: t.lesson.next }));
+
+    // Looks change at once, under the opening itself.
+    await user.click(await screen.findByRole("switch", { name: t.lesson.look.calm }));
+    expect(document.documentElement.dataset.fx).toBe("light");
+    await user.click(screen.getByRole("button", { name: t.lesson.look.go }));
 
     expect(await screen.findByRole("heading", { name: t.lesson.tour.name.title })).toBeInTheDocument();
     expect(screen.getByTestId("probe")).toHaveTextContent("prepare advanced");

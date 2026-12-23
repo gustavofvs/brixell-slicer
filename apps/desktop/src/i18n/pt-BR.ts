@@ -1009,6 +1009,12 @@ export const ptBR = {
         label: "Já uso Orca, Bambu Studio ou Anycubic",
         detail: "Todos os ajustes abertos, nos lugares que você conhece.",
       },
+    },
+    look: {
+      title: "Deixe do seu jeito",
+      text: "O que você mudar aparece na hora. Tudo isso também fica em Ajustes, Aparência.",
+      calm: "Menos movimento",
+      calmHint: "Desliga o vidro líquido e a luz em movimento. Deixa o app mais leve.",
       go: "Ir para a mesa",
     },
     tour: {

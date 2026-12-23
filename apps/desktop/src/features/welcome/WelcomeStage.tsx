@@ -15,6 +15,7 @@ import { errorMessage } from "../slicer/errors";
 import { useSlicer } from "../slicer/SlicerContext";
 import type { Level } from "../slicer/state";
 import { LayerProgress } from "./LayerProgress";
+import { LookOptions } from "./LookOptions";
 import { cleanName, endLesson, lessonName, saveLessonName, STAGE_STEPS, startTour, type StageStep } from "./lesson";
 import { PlateStage } from "./PlateStage";
 import { PrinterPicker } from "./PrinterPicker";
@@ -22,9 +23,9 @@ import { LESSON_LAYERS } from "./tourSteps";
 
 const L = t.lesson;
 const DEFAULT_BED: [number, number] = [250, 250];
-const GESTURE: Record<StageStep, BrixGesture> = { hello: "wave", account: "smile", printer: "look", level: "smile" };
+const GESTURE: Record<StageStep, BrixGesture> = { hello: "wave", account: "smile", printer: "look", level: "smile", look: "look" };
 
-/** The opening of the lesson, over the whole window: who you are, your account, your printer, how much you know. */
+/** The opening of the lesson, over the whole window: who you are, your account, your printer, how much you know, how the app looks. */
 export function WelcomeStage() {
   const { state, dispatch, actions, printers, setupError } = useSlicer();
   const { account, signIn, cancelSignIn, refresh } = useBrixellAccount();
@@ -154,7 +155,7 @@ export function WelcomeStage() {
         />
       </>
     );
-  } else {
+  } else if (step === "level") {
     heading = L.level.title;
     body = (
       <>
@@ -179,9 +180,17 @@ export function WelcomeStage() {
         </RadioGroup>
       </>
     );
+  } else {
+    heading = L.look.title;
+    body = (
+      <>
+        <Lead>{L.look.text}</Lead>
+        <LookOptions />
+      </>
+    );
     next = (
       <Button size="lg" className="h-12 px-6" onClick={forward}>
-        {L.level.go}
+        {L.look.go}
         <ArrowRight />
       </Button>
     );

@@ -240,7 +240,7 @@ function Appearance() {
 }
 
 /** A tiny window drawn with the theme's own tokens. */
-function ThemePreview({ kind }: { kind: ThemePreference }) {
+export function ThemePreview({ kind }: { kind: ThemePreference }) {
   const pane = (dark: boolean) => (
     <div className={cn("flex h-full flex-1 gap-1 p-1.5", dark ? "dark bg-background" : "light bg-background")}>
       <div className="w-1/3 rounded-sm bg-sidebar ring-1 ring-border" />
