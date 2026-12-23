@@ -162,6 +162,8 @@ pub struct MachineInfo {
     /// Prints what the Anycubic cloud sends. The older ones have no network,
     /// and Bambu Lab's take files only from Bambu Lab's own programs.
     pub cloud: bool,
+    /// Nozzles on its head. The app prints with the main one only.
+    pub nozzles: usize,
     /// File name of its build plate among the app's bed models.
     pub plate: Option<String>,
     /// Place among the vendor's printers, newest line first.
@@ -215,6 +217,11 @@ impl MachineInfo {
             vendor: brand,
             changer,
             gcode_3mf: p.values.contains_key(vendor::MODEL_ID_KEY),
+            nozzles: p
+                .values
+                .get("extruder_printable_area")
+                .and_then(Value::as_array)
+                .map_or(1, |a| a.len().max(1)),
             plate: known(vendor::PLATE_KEY),
             order: known(vendor::ORDER_KEY)
                 .and_then(|s| s.parse().ok())
