@@ -33,7 +33,7 @@ import { CutPanel } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
 import { PaintPanel } from "./PaintPanel";
 import { TextDialog, type TextTarget } from "./TextDialog";
-import { applyStroke, EMPTY_PAINT, type ObjectPaint, type PaintMode } from "../paint";
+import { applyBrush, applyStroke, EMPTY_PAINT, type BrushDab, type ObjectPaint, type PaintMode } from "../paint";
 import { ObjectExtrasDialog, type ExtrasTarget } from "./ObjectExtras";
 import { PartMenu, type PartMenuAt } from "./PartMenu";
 import { TransformPanel } from "./TransformPanel";
@@ -74,9 +74,9 @@ export function Workspace() {
   const brush = useMemo(
     () => ({
       radius: paintRadius,
-      onStroke: (id: number, tris: number[], erase: boolean, done: boolean) => {
+      onStroke: (id: number, tris: number[], erase: boolean, done: boolean, dab?: BrushDab) => {
         const cur = draftRef.current?.id === id ? draftRef.current.paint : (objectsRef.current.find((o) => o.id === id)?.paint ?? EMPTY_PAINT);
-        const next = applyStroke(cur, paintMode, tris, erase);
+        const next = dab ? applyBrush(cur, paintMode, dab.mesh, tris, dab.at, dab.radius, erase) : applyStroke(cur, paintMode, tris, erase);
         if (done) {
           if (draftRef.current?.id === id) dispatch({ type: "setObjectExtras", id, extras: { paint: next } });
           draftRef.current = null;

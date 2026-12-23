@@ -27,7 +27,7 @@ import {
 } from "./geometry";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
-import { isEmptyPaint } from "./paint";
+import { finePieces, isEmptyPaint, type ObjectPaint } from "./paint";
 import { flushRequest } from "./flush";
 import {
   activeTabModelIds,
@@ -279,7 +279,19 @@ function extrasRequest(o: PlateObject) {
     ranges: (o.ranges ?? []).map((r) => ({ fromZ: r.from, toZ: r.to, settings: r.settings })),
     volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings })),
     layerHeights: o.layerHeights ?? [],
-    ...(isEmptyPaint(o.paint) ? {} : { paint: o.paint }),
+    ...(isEmptyPaint(o.paint) || !o.paint ? {} : { paint: paintRequest(o.paint) }),
+  };
+}
+
+/** Paint as the slicer takes it: partial paint flattened into pieces. */
+function paintRequest(p: ObjectPaint) {
+  return {
+    supportEnforce: p.supportEnforce,
+    supportBlock: p.supportBlock,
+    seamEnforce: p.seamEnforce,
+    seamBlock: p.seamBlock,
+    colors: p.colors,
+    pieces: finePieces(p),
   };
 }
 

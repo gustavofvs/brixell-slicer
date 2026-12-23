@@ -109,6 +109,10 @@ pub struct PaintRequest {
     /// (triangle, filament slot from 1).
     #[serde(default)]
     pub colors: Vec<(u32, u8)>,
+    /// Triangles painted in part: [triangle, kind, u₁, v₁, u₂, v₂, u₃, v₃]
+    /// (see `brixell_core::engine::PaintPiece`).
+    #[serde(default)]
+    pub pieces: Vec<[u32; 8]>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
