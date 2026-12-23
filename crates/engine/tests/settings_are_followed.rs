@@ -138,6 +138,8 @@ const SEEN_ELSEWHERE: &[&str] = &[
     "mmu_segmented_region_interlocking_depth",
     "spiral_starting_flow_ratio",
     "spiral_finishing_flow_ratio",
+    "spiral_mode_smooth",
+    "spiral_mode_max_xy_smoothing",
     "print_order",
     "reduce_crossing_wall",
     "max_travel_detour_distance",

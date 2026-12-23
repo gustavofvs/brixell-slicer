@@ -327,6 +327,8 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "print_sequence",
           "print_order",
           "spiral_mode",
+          "spiral_mode_smooth",
+          "spiral_mode_max_xy_smoothing",
           "spiral_starting_flow_ratio",
           "spiral_finishing_flow_ratio",
         ],

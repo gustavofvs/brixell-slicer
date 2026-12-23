@@ -858,6 +858,7 @@ fn hash_ironing(h: &mut FastHash, iron: Option<&Ironing>) {
 
 fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
     format!("{:?}", cfg.overhang_reverse).hash(h);
+    hash_f64(h, cfg.spiral_smooth.unwrap_or(-1.0));
     h.add_word(u64::from(cfg.supportless));
     h.add_word(u64::from(cfg.staggered_seams));
     h.add_word(u64::from(cfg.thick_bridges));

@@ -1221,6 +1221,16 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("painting"),
     toggle("flush_into_infill", MultiColor, Advanced).sec("flush"),
     toggle("spiral_mode", Special, Advanced).sec("specialModes"),
+    toggle("spiral_mode_smooth", Special, Advanced).sec("specialModes"),
+    pct(
+        "spiral_mode_max_xy_smoothing",
+        Special,
+        Advanced,
+        0.0,
+        1000.0,
+        10.0,
+    )
+    .sec("specialModes"),
     num(
         "spiral_starting_flow_ratio",
         Special,
@@ -1653,7 +1663,11 @@ impl SettingDef {
 }
 
 /// Values Orca uses when a profile predates the key.
-const MISSING_DEFAULTS: &[(&str, &str)] = &[("infill_combination_max_layer_height", "100%")];
+const MISSING_DEFAULTS: &[(&str, &str)] = &[
+    ("infill_combination_max_layer_height", "100%"),
+    ("spiral_mode_smooth", "0"),
+    ("spiral_mode_max_xy_smoothing", "200%"),
+];
 
 fn trim(v: f64) -> String {
     let s = format!("{v:.4}");

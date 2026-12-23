@@ -209,6 +209,18 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Ligue quando a peça tem partes salientes, pontes longas ou ângulos muito deitados.",
     effect: "Evita que a peça caia ou deforme; gasta material e precisa ser retirado depois.",
   },
+  spiral_mode_smooth: {
+    label: "Vaso suavizado",
+    what: "No modo vaso, cada volta desliza aos poucos da volta de baixo até o contorno dela, sem degrau onde as camadas se encontram.",
+    when: "Ligue em vasos de formas curvas ou torcidas, onde aparece uma linha na emenda.",
+    effect: "Parede lisa e sem marca de emenda; a forma pode se afastar um pouco do modelo nas curvas fortes.",
+  },
+  spiral_mode_max_xy_smoothing: {
+    label: "Suavização máxima do vaso",
+    what: "Quanto um ponto pode se mover para suavizar a espiral, em porcentagem do bico. 200% num bico de 0,4 mm é 0,8 mm.",
+    when: "Abaixe se a peça sair diferente do modelo; aumente se ainda aparecer degrau.",
+    effect: "Mais alto: espiral mais lisa, menos fiel ao modelo.",
+  },
   infill_combination: {
     label: "Juntar o preenchimento de várias camadas",
     what: "Imprime o preenchimento de dentro só a cada poucas camadas, mais grosso, enquanto as paredes e as faces continuam em todas.",

@@ -747,6 +747,9 @@ pub struct Config {
     pub small_area_flow: Vec<(f64, f64)>,
     /// Vase mode: flow at the start of the spiral and at its end (0–1).
     pub spiral_start_flow: f64,
+    /// `spiral_mode_smooth`: each spiral loop slides from the loop below to
+    /// its own outline, moving points at most this far (mm).
+    pub spiral_smooth: Option<f64>,
     pub spiral_end_flow: f64,
     pub brim: Brim,
     pub brim_width: f64,
@@ -1032,7 +1035,6 @@ pub const ROLE_FILAMENT_KEYS: [&str; 3] = [
 /// nothing. A job that sets one of them otherwise is refused, so the app
 /// slices it with Orca instead of quietly printing something else.
 const NOT_YET: &[(&str, &str)] = &[
-    ("spiral_mode_smooth", "0"),
     ("interlocking_beam", "0"),
     ("timelapse_type", "0"),
     ("slowdown_for_curled_perimeters", "0"),
@@ -1560,6 +1562,17 @@ impl Config {
                 Vec::new()
             },
             spiral_start_flow: l.num("spiral_starting_flow_ratio", 0.0).clamp(0.0, 1.0),
+            spiral_smooth: l.flag("spiral_mode_smooth", false).then(|| {
+                let key = "spiral_mode_max_xy_smoothing";
+                let v = l.num(key, 200.0);
+                // Older profiles lack it: Orca's 200% of the nozzle.
+                if l.is_percent(key) || l.str(key).is_none() {
+                    nozzle * v / 100.0
+                } else {
+                    v
+                }
+                .max(0.0)
+            }),
             spiral_end_flow: l.num("spiral_finishing_flow_ratio", 0.0).clamp(0.0, 1.0),
             brim: match l.str("brim_type").unwrap_or("auto_brim") {
                 "no_brim" => Brim::None,
