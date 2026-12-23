@@ -18,6 +18,8 @@ import { usePreview } from "../usePreview";
 import type { ViewKind } from "../viewport/CameraRig";
 import type { PlateButton } from "../viewport/PlateControls";
 import { bedModelFor } from "../viewport/bedModels";
+import { useLessonPhase, useTourIndex } from "../../welcome/lesson";
+import { TOUR } from "../../welcome/tourSteps";
 import { Assistant } from "./Assistant";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { PlateBar } from "./PlateBar";
@@ -35,7 +37,7 @@ import { CutPanel } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
 import { PaintPanel } from "./PaintPanel";
 import { TextDialog, type TextTarget } from "./TextDialog";
-import { applyStroke, EMPTY_PAINT, type ObjectPaint, type PaintMode } from "../paint";
+import { applyBrush, applyStroke, EMPTY_PAINT, type BrushDab, type ObjectPaint, type PaintMode } from "../paint";
 import { ObjectExtrasDialog, type ExtrasTarget } from "./ObjectExtras";
 import { PartMenu, type PartMenuAt } from "./PartMenu";
 import { TransformPanel } from "./TransformPanel";
@@ -48,6 +50,8 @@ export function Workspace() {
   const { state, dispatch, actions, setupError } = useSlicer();
   const { view, requestView } = useShell();
   const { resolved } = useTheme();
+  const lesson = useLessonPhase();
+  const teaching = useTourIndex() < TOUR.length - 1 && lesson === "tour";
   const setup = state.setup;
   const result = state.slice.status === "done" ? state.slice.result : null;
   const preview = usePreview(state.view === "preview" ? result : null);
@@ -76,9 +80,9 @@ export function Workspace() {
   const brush = useMemo(
     () => ({
       radius: paintRadius,
-      onStroke: (id: number, tris: number[], erase: boolean, done: boolean) => {
+      onStroke: (id: number, tris: number[], erase: boolean, done: boolean, dab?: BrushDab) => {
         const cur = draftRef.current?.id === id ? draftRef.current.paint : (objectsRef.current.find((o) => o.id === id)?.paint ?? EMPTY_PAINT);
-        const next = applyStroke(cur, paintMode, tris, erase);
+        const next = dab ? applyBrush(cur, paintMode, dab.mesh, tris, dab.at, dab.radius, erase) : applyStroke(cur, paintMode, tris, erase);
         if (done) {
           if (draftRef.current?.id === id) dispatch({ type: "setObjectExtras", id, extras: { paint: next } });
           draftRef.current = null;
@@ -284,8 +288,9 @@ export function Workspace() {
 
             <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
 
-            {setup && <BrixGuide />}
-            <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />
+            {setup && !teaching && <BrixGuide />}
+            {/* There is one Brix: while he teaches, he is not in his corner. */}
+            {!teaching && <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
           </div>
         </main>
       </div>

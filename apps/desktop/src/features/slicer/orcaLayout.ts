@@ -89,6 +89,8 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "wall_sequence",
           "is_infill_first",
           "wall_direction",
+          "reduce_crossing_wall",
+          "max_travel_detour_distance",
           "print_flow_ratio",
           "top_solid_infill_flow_ratio",
           "bottom_solid_infill_flow_ratio",

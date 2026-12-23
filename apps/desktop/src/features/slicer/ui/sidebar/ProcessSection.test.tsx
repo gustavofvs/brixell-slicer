@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
 
@@ -22,6 +22,8 @@ function renderPanel() {
 }
 
 describe("ProcessSection", () => {
+  beforeEach(() => localStorage.clear());
+
   it("simple mode has choices only, no number boxes", () => {
     renderPanel();
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
@@ -30,6 +32,23 @@ describe("ProcessSection", () => {
       "true",
     );
     expect(screen.getByRole("radio", { name: new RegExp(strengthLabels.standard.label) })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("the extreme preset explains its strength until one is chosen by hand", async () => {
+    const user = userEvent.setup();
+    const extreme = { ...testSetup.processes[0]!, name: "0.20mm Extreme", values: { ...testSetup.processes[0]!.values, wall_loops: 3, sparse_infill_density: 10 } };
+    render(
+      <SlicerProvider setup={{ ...testSetup, processes: [...testSetup.processes, extreme] }} initialView="prepare">
+        <TooltipProvider>
+          <ProcessSection />
+        </TooltipProvider>
+      </SlicerProvider>,
+    );
+    await user.click(screen.getByRole("radio", { name: new RegExp(t.simple.qualityLevels.extreme!.label) }));
+    expect(screen.getByText(t.simple.extremeStrength)).toBeInTheDocument();
+    expect(screen.queryByText(t.simple.custom)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: new RegExp(strengthLabels.strong.label) }));
+    expect(screen.queryByText(t.simple.extremeStrength)).not.toBeInTheDocument();
   });
 
   it("search finds a setting in any tab, ignoring accents", async () => {

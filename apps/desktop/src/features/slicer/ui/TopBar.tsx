@@ -20,6 +20,7 @@ import { PrinterQuickMenu } from "../../printer/PrinterQuickMenu";
 const SendToPrinterDialog = lazy(() => import("../../printer/SendToPrinterDialog").then((m) => ({ default: m.SendToPrinterDialog })));
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
+import { firstSlot } from "../swaps";
 import { useShell } from "./ShellContext";
 import { CommunityTabIcon, HomeTabIcon, HubTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
 
@@ -50,7 +51,9 @@ export function TopBar() {
 
   const exportGcode = () =>
     void actions.saveGcode().then((ok) => {
-      if (ok) toast.success(t.slice.exported);
+      if (!ok) return;
+      const stops = state.slice.status === "done" ? (state.slice.result.summary.swaps?.length ?? 0) : 0;
+      toast.success(t.slice.exported, stops > 0 ? { description: t.manualSwap.exported(stops) } : undefined);
     });
 
   const mode =
@@ -83,6 +86,7 @@ export function TopBar() {
               const trigger = (
                 <TabsTrigger aria-controls={undefined}
                   key={view}
+                  data-lesson={`tab-${view}`}
                   value={view}
                   disabled={disabled}
                   onPointerEnter={() => shell.prefetchView(view)}
@@ -120,6 +124,7 @@ export function TopBar() {
       <div data-tauri-drag-region className="flex min-w-max flex-1 items-center justify-end gap-1.5">
         <button
           type="button"
+          data-lesson="search"
           onClick={shell.openLauncher}
           aria-label={t.launcher.open}
           className="inline-flex h-8.5 shrink-0 items-center gap-1.5 rounded-full bg-transparent px-2.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring xl:px-3"
@@ -138,7 +143,7 @@ export function TopBar() {
             </motion.div>
           )}
           {mode === "export" && (
-            <motion.div key="export" {...swap} className="flex items-center gap-1.5">
+            <motion.div key="export" data-lesson="send" {...swap} className="flex items-center gap-1.5">
               {state.slice.status === "done" && state.slice.stale && (
                 <Button variant="outline" size="sm" className="h-8.5 rounded-full px-3" onClick={() => void actions.slice()}>
                   <RefreshCw />
@@ -157,7 +162,7 @@ export function TopBar() {
             </motion.div>
           )}
           {mode === "slice" && (
-            <motion.div key="slice" {...swap}>
+            <motion.div key="slice" data-lesson="slice" {...swap}>
               <Hint label={t.slice.button} keys={`${mod}R`}>
                 <Button size="sm" className="h-8.5 rounded-full px-3.5" disabled={!state.setup || state.objects.length === 0} onClick={() => void actions.slice()}>
                   <Layers2 />
@@ -204,6 +209,7 @@ export function TopBar() {
             objectNames={state.objects.map((o) => o.name)}
             stale={state.slice.stale}
             pauses={pausesOf(state.slice)}
+            byHand={state.manualSwap ? { swaps: state.slice.result.summary.swaps?.length ?? 0, start: firstSlot(state.slice.result.summary) } : undefined}
             machine={state.setup?.machine.name}
             onOpenWorkbench={() => dispatch({ type: "setView", view: "printer" })}
           />

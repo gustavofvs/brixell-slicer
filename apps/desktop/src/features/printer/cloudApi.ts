@@ -136,6 +136,8 @@ export interface CloudJob {
   printerId: number;
   name: string;
   state: JobState;
+  /** Raw status of the cloud; some values have no public meaning (see prepStages.ts). */
+  statusCode: number | null;
   progress: number;
   remainingMinutes: number | null;
   elapsedMinutes: number | null;

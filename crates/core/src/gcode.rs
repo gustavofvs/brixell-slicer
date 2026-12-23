@@ -23,6 +23,38 @@ pub struct GcodeSummary {
     /// Net purge filament used across all tool changes, in grams.
     pub purge_grams: f64,
     pub max_z: f64,
+    /// Filament swaps the person makes by hand, in print order.
+    pub swaps: Vec<FilamentSwap>,
+}
+
+/// One stop of the print for a filament swap by hand.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilamentSwap {
+    /// Layer where it happens, from 0 in the order of the file.
+    pub layer: u32,
+    pub z: f64,
+    /// Filament slots, from 1.
+    pub from: u8,
+    pub to: u8,
+    /// Print time until the start of that layer, without the stops.
+    pub seconds: u64,
+}
+
+const SWAP_MARK: &str = "BRIXELL_SWAP ";
+
+/// The comment that marks a swap by hand; slots from 0. There is no `T`
+/// command to read then, so the summary and the preview go by it.
+pub fn swap_marker(from: u8, to: u8, seconds: impl std::fmt::Display) -> String {
+    format!("; {SWAP_MARK}T{from} T{to} {seconds}")
+}
+
+/// (from, to, seconds) of a [`swap_marker`] comment, without its `;`.
+fn swap_mark(comment: &str) -> Option<(u8, u8, u64)> {
+    let mut words = comment.strip_prefix(SWAP_MARK)?.split_ascii_whitespace();
+    let mut slot = || words.next()?.strip_prefix('T')?.parse().ok();
+    let (from, to) = (slot()?, slot()?);
+    Some((from, to, words.next()?.parse().ok()?))
 }
 
 impl GcodeSummary {
@@ -62,6 +94,7 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
     let mut s = GcodeSummary::default();
     let mut layers = 0u32;
     let mut current_tool: Option<u32> = None;
+    let mut layer_z = 0.0;
 
     for line in gcode.lines() {
         let line = line.trim();
@@ -72,7 +105,17 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
             } else if let Some(z) = comment.strip_prefix("Z:") {
                 if let Ok(z) = z.trim().parse::<f64>() {
                     s.max_z = s.max_z.max(z);
+                    layer_z = z;
                 }
+            } else if let Some((from, to, seconds)) = swap_mark(comment) {
+                s.filament_changes += 1;
+                s.swaps.push(FilamentSwap {
+                    layer: layers.saturating_sub(1),
+                    z: layer_z,
+                    from: from.saturating_add(1),
+                    to: to.saturating_add(1),
+                    seconds,
+                });
             } else if let Some((key, value)) = comment.split_once('=') {
                 let (key, value) = (key.trim(), value.trim());
                 match key {
@@ -111,11 +154,25 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
     s
 }
 
-/// `T1` → Some(1). Ignores `T` in other commands and comments.
+/// `T1` → Some(1). Ignores `T` in other commands and comments, and the high
+/// numbers Bambu Lab uses for other things (`T255` unloads, `T1000` picks the
+/// nozzle).
 fn tool_change(line: &str) -> Option<u32> {
-    let code = line.split(';').next()?.trim();
-    let n = code.strip_prefix('T')?;
-    n.parse().ok()
+    let word = line.split([';', ' ']).next()?;
+    let n = word.strip_prefix('T')?.parse().ok()?;
+    (n < MAX_TOOLS).then_some(n)
+}
+
+/// More filaments than any changer holds.
+const MAX_TOOLS: u32 = 64;
+
+/// `; BRIXELL_ORIGIN -185 -185` → where the G-code puts the front left of the
+/// bed, on printers with their zero elsewhere.
+fn origin(comment: &str) -> Option<(f32, f32)> {
+    let mut words = comment
+        .strip_prefix("BRIXELL_ORIGIN ")?
+        .split_ascii_whitespace();
+    Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
 }
 
 /// What a piece of path is, for coloring the preview.
@@ -264,6 +321,9 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
     let mut feature = Feature::Other;
     let mut tool = 0u8;
     let mut pending_layer = false;
+    // The start code's purge line is not a layer of the print.
+    let mut started = false;
+    let (mut ox, mut oy) = (0f32, 0f32);
     // Feed rate in mm/s (G-code F is mm/min).
     let mut feed = 25f32;
     let mut width: Option<f32> = None;
@@ -282,6 +342,10 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 pending_layer = true;
             } else if let Some(v) = comment.strip_prefix("Z:") {
                 if pending_layer {
+                    if !started {
+                        started = true;
+                        layers.clear();
+                    }
                     let lz: f32 = v.trim().parse().unwrap_or(z);
                     if lz > last_layer_z {
                         layer_step = lz - last_layer_z;
@@ -300,6 +364,11 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 width = v.trim().parse().ok();
             } else if let Some(v) = comment.strip_prefix("HEIGHT:") {
                 height = v.trim().parse().ok();
+            } else if let Some(at) = origin(comment) {
+                (ox, oy) = at;
+                (x, y) = (-ox, -oy);
+            } else if let Some((_, to, _)) = swap_mark(comment) {
+                tool = to;
             }
             continue;
         }
@@ -354,8 +423,8 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 let (mut ci, mut cj) = (0f32, 0f32);
                 for (axis, v) in Words(rest.as_bytes()) {
                     match axis {
-                        b'X' => nx = if absolute { v } else { x + v },
-                        b'Y' => ny = if absolute { v } else { y + v },
+                        b'X' => nx = if absolute { v - ox } else { x + v },
+                        b'Y' => ny = if absolute { v - oy } else { y + v },
                         b'Z' => nz = if absolute { v } else { z + v },
                         b'E' => {
                             if absolute_e {
@@ -451,7 +520,7 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 (x, y, z) = (nx, ny, nz);
             }
             t if t.starts_with('T') => {
-                if let Ok(n) = t[1..].parse::<u8>() {
+                if let Some(n) = tool_change(t).and_then(|n| u8::try_from(n).ok()) {
                     tool = n;
                 }
             }
@@ -773,5 +842,27 @@ G1 X20 Y10 E0.5
         // Second pause goes after G1 Z0.6 and before the XY travel + unretract.
         assert_eq!(lines[pause_positions[1] - 2], "G1 Z0.6 F600");
         assert_eq!(lines[pause_positions[1] + 1], "G1 X10 Y10 F12000");
+    }
+
+    #[test]
+    fn swaps_by_hand_are_read_from_their_marker() {
+        let g = format!(
+            ";LAYER_CHANGE\n;Z:0.2\nG1 X1 Y1 E1\n;LAYER_CHANGE\n;Z:0.4\n{}\nM600\nG1 X5 Y5 E9\n; total layers count = 2\n",
+            swap_marker(0, 2, 90)
+        );
+        let s = summarize(&g);
+        assert_eq!(s.filament_changes, 1);
+        assert_eq!(
+            s.swaps,
+            vec![FilamentSwap {
+                layer: 1,
+                z: 0.4,
+                from: 1,
+                to: 3,
+                seconds: 90
+            }]
+        );
+        let layers = toolpaths(&g);
+        assert_eq!((layers[0].tools[0], layers[1].tools[0]), (0, 2));
     }
 }

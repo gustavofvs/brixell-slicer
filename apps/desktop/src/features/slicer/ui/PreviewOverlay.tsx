@@ -9,15 +9,20 @@ import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n/pt-BR";
 import { formatDuration, formatGrams, formatMoney, formatNumber, formatSpan } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { GRADIENT_MODES, GRADIENT_UNITS, isGradient, RAMP_CSS, valueRange, type ColorBy } from "../colorModes";
 import { useSlicer } from "../SlicerContext";
 import { hasPause, pauseLayer, togglePause } from "../pauses";
-import { colorsOf, setColorChange } from "../state";
+import { colorsOf, setColorChange, severalFilaments } from "../state";
 import { printTimes } from "../timing";
 import { usedKinds } from "../viewport/beads";
 import { FEATURES, type LayerPaths, type SliceResult } from "../types";
 import { FEATURE_COLORS } from "../viewport/colors";
+import { SwapPanel } from "./SwapPanel";
+
+/** More stops than this would only paint the layer slider over. */
+const MAX_MARKS = 40;
 
 interface Props {
   layers: LayerPaths[];
@@ -88,6 +93,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
   const { present, tools } = useMemo(() => usedKinds(layers), [layers]);
   const slotColors = state.slots.map((s) => s.color);
   const { summary, cost, engine } = result;
+  const swaps = summary.swaps ?? [];
   const grams = summary.gramsPerFilament.reduce((a, b) => a + b, 0);
   const times = useMemo(() => printTimes(layers, summary.printSeconds), [layers, summary.printSeconds]);
   const share = (seconds: number) =>
@@ -102,7 +108,11 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
           aria-label={t.preview.summary}
-          className="glass pointer-events-auto flex max-h-[60%] min-h-40 shrink-0 flex-col overflow-hidden rounded-2xl"
+          data-lesson="summary"
+          className={cn(
+            "glass pointer-events-auto flex min-h-40 shrink-0 flex-col overflow-hidden rounded-2xl",
+            state.manualSwap ? "max-h-[45%]" : "max-h-[60%]",
+          )}
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
             <span className="text-xs text-muted-foreground">{t.preview.colorBy}</span>
@@ -153,7 +163,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
                 </li>
               )}
             </ul>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border px-3 py-3">
+            <dl data-lesson="totals" className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border px-3 py-3">
               <Stat label={t.slice.time} value={formatDuration(summary.printSeconds)} />
               <Stat label={t.slice.filament} value={formatGrams(grams)} />
               <Stat label={t.slice.layers} value={formatNumber(summary.layerCount)} />
@@ -172,7 +182,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
                   <Line label={t.slice.costFailures} value={formatMoney(cost.failures)} />
                   {summary.filamentChanges > 0 && (
                     <Line
-                      label={t.slice.aceChanges}
+                      label={swaps.length > 0 ? t.manualSwap.costLine : t.slice.aceChanges}
                       value={t.slice.aceChangesValue(
                         summary.filamentChanges,
                         summary.purgeGrams && summary.purgeGrams > 0 ? formatGrams(summary.purgeGrams) : undefined,
@@ -189,6 +199,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
             </Collapsible>
           </ScrollArea>
         </motion.section>
+        {state.manualSwap && <SwapPanel result={result} onLayer={userUpTo} />}
         {gcodeLine > 0 && <GcodePanel line={gcodeLine} gcode={result.gcodePath} />}
       </div>
 
@@ -230,7 +241,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
         </Hint>
       </div>
 
-      <div className="pointer-events-auto absolute top-3 right-3 bottom-3 z-10 flex w-14 flex-col items-center gap-2">
+      <div data-lesson="layers" className="pointer-events-auto absolute top-3 right-3 bottom-3 z-10 flex w-14 flex-col items-center gap-2">
         <span className="glass min-w-12 rounded-lg px-1.5 py-1 text-center text-2xs font-medium whitespace-nowrap tabular-nums">{formatNumber(layers[current]?.z ?? 0, 2)}</span>
         <div className="glass relative flex min-h-0 flex-1 justify-center rounded-full py-3">
           {/* A mark on the track for each pause, like Orca's. */}
@@ -262,6 +273,18 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
               />
             );
           })}
+          {/* Stops for a swap by hand that no height change above already marks. */}
+          {swaps.length <= MAX_MARKS &&
+            swaps
+              .filter((s) => !colors.some((c) => pauseLayer(layerZ, c.z) === s.layer))
+              .map((s, n) => (
+                <span
+                  key={`s${n}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-0.5 z-10 h-1.5 w-2.5 -translate-y-1/2 rounded-full ring-1 ring-border-strong"
+                  style={{ top: `calc(0.75rem + (100% - 1.5rem) * ${1 - s.layer / Math.max(1, total - 1)})`, background: state.slots[s.to - 1]?.color }}
+                />
+              ))}
           <Slider
             orientation="vertical"
             min={0}
@@ -284,7 +307,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
             <CirclePause className="size-4" />
           </button>
         </Hint>
-        {state.setup?.machine.multiMaterial && layers[current] && (
+        {severalFilaments(state) && layers[current] && (
           <ColorChangeButton
             here={colors.find((c) => Math.abs(c.z - layers[current]!.z) < 0.005)?.slot ?? null}
             slots={state.slots}

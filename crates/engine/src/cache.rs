@@ -483,6 +483,7 @@ pub fn object_cut_key(obj: &PlacedObject, layers_sig: u64, tolerance: i32) -> (u
     obj.extras.paint.seam_enforce.hash(&mut h);
     obj.extras.paint.seam_block.hash(&mut h);
     obj.extras.paint.colors.hash(&mut h);
+    obj.extras.paint.pieces.hash(&mut h);
 
     (h.finish(), origin)
 }

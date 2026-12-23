@@ -21,6 +21,8 @@ export interface SettingDef {
 
 export interface MachineInfo {
   name: string;
+  /** Maker, as people call it ("Anycubic", "Bambu Lab"). */
+  vendor?: string;
   model: string;
   bedPolygon: [number, number][];
   bedSize: [number, number];
@@ -29,6 +31,9 @@ export interface MachineInfo {
   /** Limits of a variable layer height (missing in old fixtures). */
   minLayerHeight?: number;
   maxLayerHeight?: number;
+  /** Space around a part and height under the gantry when printing one part at a time (missing in old fixtures). */
+  headRadius?: number;
+  headHeight?: number;
   multiMaterial: boolean;
   user: boolean;
 }
@@ -155,6 +160,20 @@ export interface GcodeSummary {
   filamentChanges: number;
   purgeGrams?: number;
   maxZ: number;
+  /** Filament swaps the person makes by hand, in print order (missing in old fixtures). */
+  swaps?: FilamentSwap[];
+}
+
+/** One stop of the print for a filament swap by hand. */
+export interface FilamentSwap {
+  /** Layer where it happens, from 0. */
+  layer: number;
+  z: number;
+  /** Filament slots, from 1. */
+  from: number;
+  to: number;
+  /** Print time until that layer, without the stops. */
+  seconds: number;
 }
 
 export interface CostBreakdown {
@@ -181,7 +200,7 @@ export interface PlacedRequest {
     ranges: { fromZ: number; toZ: number; settings: Record<string, SettingValue> }[];
     volumes: { id: number; kind: string; matrix: number[]; settings: Record<string, SettingValue> }[];
     layerHeights: [number, number][];
-    paint?: { supportEnforce: number[]; supportBlock: number[]; seamEnforce: number[]; seamBlock: number[]; colors: [number, number][] };
+    paint?: { supportEnforce: number[]; supportBlock: number[]; seamEnforce: number[]; seamBlock: number[]; colors: [number, number][]; pieces: number[][] };
   };
 }
 
@@ -194,6 +213,8 @@ export interface SliceRequest {
   cost: CostInputs;
   /** Filament changes by layer: (height mm, ACE slot from 1). */
   colorChanges?: [number, number][];
+  /** The printer stops at every filament change and the person swaps the spool. */
+  manualChanges?: boolean;
   /** A calibration print on the plate: what changes along its height. */
   calibration?: import("./calibration").CalibrationExtras;
   /** Purge between filaments: row = from, column = to, one row per filament sent. */
@@ -289,7 +310,7 @@ export interface ProjectFile {
     settings?: Record<string, SettingValue>;
     ranges?: { from: number; to: number; settings: Record<string, SettingValue> }[];
     layerHeights?: [number, number][];
-    paint?: { supportEnforce: number[]; supportBlock: number[]; seamEnforce: number[]; seamBlock: number[]; colors: [number, number][] };
+    paint?: import("./paint").ObjectPaint;
     calibration?: import("./calibration").CalibrationExtras;
     /** Attached volumes; `item` is their place among the file's meshes, after every part. */
     volumes?: {
@@ -335,6 +356,8 @@ export interface TextOptions {
   depth: number;
   bold: boolean;
   italic: boolean;
+  /** Thickness (mm) of a name tag under the letters, with a key ring hole. */
+  tag?: number;
 }
 
 export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus"] as const;

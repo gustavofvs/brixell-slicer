@@ -1,8 +1,9 @@
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n/pt-BR";
-import { formatNumber } from "@/lib/format";
+import { formatDuration, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CloudPrinter, DeviceInfo } from "../cloudApi";
+import { parsePrintHours } from "./lubrication";
 import { panel, primaryBtn } from "./pillStyles";
 
 interface DeviceInfoCardProps {
@@ -11,10 +12,13 @@ interface DeviceInfoCardProps {
   /** The printer picture, on the stage beside the facts. */
   figure: React.ReactNode;
   onOpenUpdate: () => void;
+  /** Care of the printer, under its lifetime numbers. */
+  children?: React.ReactNode;
 }
 
-export function DeviceInfoCard({ printer, device, figure, onOpenUpdate }: DeviceInfoCardProps) {
+export function DeviceInfoCard({ printer, device, figure, onOpenUpdate, children }: DeviceInfoCardProps) {
   const tx = t.printer.workbench.device;
+  const printedHours = parsePrintHours(device.totalPrintTime);
   const updatable = device.firmwareUpdateAvailable && device.latestFirmware;
 
   return (
@@ -56,9 +60,11 @@ export function DeviceInfoCard({ printer, device, figure, onOpenUpdate }: Device
 
       <dl className="grid grid-cols-3 gap-4 px-1 pt-1">
         <Total label={tx.prints} value={device.printCount !== null ? formatNumber(device.printCount) : tx.none} />
-        <Total label={tx.totalTime} value={device.totalPrintTime ?? tx.none} />
+        <Total label={tx.totalTime} value={printedHours !== null ? formatDuration(printedHours * 3600) : (device.totalPrintTime ?? tx.none)} />
         <Total label={tx.totalFilament} value={device.materialUsed ?? tx.none} />
       </dl>
+
+      {children}
     </div>
   );
 }

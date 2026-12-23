@@ -1,0 +1,162 @@
+{
+  "type": "vendor",
+  "vendor": "Anycubic",
+  "source": "OrcaSlicer",
+  "version": "02.04.00.14",
+  "models": [
+    {
+      "model": "Anycubic Kobra X",
+      "slug": "anycubic-kobra-x",
+      "changer": "ACE",
+      "order": 16,
+      "plate": "anycubic-kobra-x"
+    },
+    {
+      "model": "Anycubic Kobra S1 Max",
+      "slug": "anycubic-kobra-s1-max",
+      "changer": "ACE 2 Pro",
+      "order": 17,
+      "plate": "anycubic-kobra-s1-max"
+    },
+    {
+      "model": "Anycubic Kobra S1",
+      "slug": "anycubic-kobra-s1",
+      "changer": "ACE Pro",
+      "order": 18,
+      "plate": "anycubic-kobra-s1"
+    },
+    {
+      "model": "Anycubic Kobra 3 Max V2",
+      "slug": "anycubic-kobra-3-max-v2",
+      "changer": "ACE 2 Pro",
+      "order": 19,
+      "plate": "anycubic-kobra-3-max"
+    },
+    {
+      "model": "Anycubic Kobra 3 V2",
+      "slug": "anycubic-kobra-3-v2",
+      "changer": "ACE Pro",
+      "order": 20,
+      "plate": "anycubic-kobra-3-v2"
+    },
+    {
+      "model": "Anycubic Kobra 3 Max",
+      "slug": "anycubic-kobra-3-max",
+      "changer": "ACE Pro",
+      "order": 21,
+      "plate": "anycubic-kobra-3-max"
+    },
+    {
+      "model": "Anycubic Kobra 3",
+      "slug": "anycubic-kobra-3",
+      "changer": "ACE Pro",
+      "order": 22,
+      "plate": "anycubic-kobra-3"
+    },
+    {
+      "model": "Anycubic Kobra 2 Max",
+      "slug": "anycubic-kobra-2-max",
+      "changer": null,
+      "order": 23,
+      "plate": "anycubic-kobra-2-max"
+    },
+    {
+      "model": "Anycubic Kobra 2 Plus",
+      "slug": "anycubic-kobra-2-plus",
+      "changer": null,
+      "order": 24,
+      "plate": "anycubic-kobra-2-plus"
+    },
+    {
+      "model": "Anycubic Kobra 2 Pro",
+      "slug": "anycubic-kobra-2-pro",
+      "changer": null,
+      "order": 25,
+      "plate": "anycubic-kobra-2-pro"
+    },
+    {
+      "model": "Anycubic Kobra 2",
+      "slug": "anycubic-kobra-2",
+      "changer": null,
+      "order": 26,
+      "plate": "anycubic-kobra2"
+    },
+    {
+      "model": "Anycubic Kobra 2 Neo",
+      "slug": "anycubic-kobra-2-neo",
+      "changer": null,
+      "order": 27,
+      "plate": "anycubic-kobra-2-neo"
+    },
+    {
+      "model": "Anycubic Kobra Max",
+      "slug": "anycubic-kobra-max",
+      "changer": null,
+      "order": 28,
+      "plate": "anycubic-kobramax"
+    },
+    {
+      "model": "Anycubic Kobra Plus",
+      "slug": "anycubic-kobra-plus",
+      "changer": null,
+      "order": 29,
+      "plate": "anycubic-kobraplus"
+    },
+    {
+      "model": "Anycubic Kobra",
+      "slug": "anycubic-kobra",
+      "changer": null,
+      "order": 30,
+      "plate": "anycubic-kobra"
+    },
+    {
+      "model": "Anycubic Kobra Neo",
+      "slug": "anycubic-kobra-neo",
+      "changer": null,
+      "order": 31,
+      "plate": "anycubic-kobra-neo"
+    },
+    {
+      "model": "Anycubic Vyper",
+      "slug": "anycubic-vyper",
+      "changer": null,
+      "order": 32,
+      "plate": "anycubic-vyper"
+    },
+    {
+      "model": "Anycubic Chiron",
+      "slug": "anycubic-chiron",
+      "changer": null,
+      "order": 33,
+      "plate": "anycubic-chiron"
+    },
+    {
+      "model": "Anycubic Predator",
+      "slug": "anycubic-predator",
+      "changer": null,
+      "order": 34,
+      "plate": "anycubic-predator"
+    },
+    {
+      "model": "Anycubic 4Max Pro 2",
+      "slug": "anycubic-4max-pro-2",
+      "changer": null,
+      "order": 35,
+      "plate": "anycubic-4maxpro2"
+    },
+    {
+      "model": "Anycubic 4Max Pro",
+      "slug": "anycubic-4max-pro",
+      "changer": null,
+      "order": 36,
+      "plate": "anycubic-4maxpro"
+    },
+    {
+      "model": "Anycubic i3 Mega S",
+      "slug": "anycubic-i3-mega-s",
+      "changer": null,
+      "order": 37,
+      "plate": "anycubic-i3megas"
+    }
+  ]
+}

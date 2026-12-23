@@ -1,5 +1,5 @@
 import { useEffects, type EffectsPreference } from "@/lib/effects";
-import { Calculator, Compass, Info, Monitor, Moon, Palette, Sparkles, Sun, UserRound } from "lucide-react";
+import { Calculator, Compass, GraduationCap, Info, Monitor, Moon, Palette, Sparkles, Sun, UserRound } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
@@ -29,6 +29,7 @@ import type { CacheStats } from "../../hub/types";
 import { LearnedSection } from "../../learn/LearnedSection";
 import { FilamentSpool } from "../../printer/workbench/FilamentSpool";
 import { UpdatesCard } from "../../updates/UpdatesCard";
+import { startLesson } from "../../welcome/lesson";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
@@ -116,6 +117,17 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
                   <PageTitle title={t.appSettings.sections.about} />
                   <AboutCard />
                   <UpdatesCard />
+                  <Button
+                    variant="outline"
+                    className="self-start"
+                    onClick={() => {
+                      onSectionChange(null);
+                      startLesson();
+                    }}
+                  >
+                    <GraduationCap />
+                    {t.lesson.replay}
+                  </Button>
                 </motion.div>
               </TabsPrimitive.Content>
             </div>
@@ -277,7 +289,7 @@ function HelpSection() {
 }
 
 /** A tiny window drawn with the theme's own tokens. */
-function ThemePreview({ kind }: { kind: ThemePreference }) {
+export function ThemePreview({ kind }: { kind: ThemePreference }) {
   const pane = (dark: boolean) => (
     <div className={cn("flex h-full flex-1 gap-1 p-1.5", dark ? "dark bg-background" : "light bg-background")}>
       <div className="w-1/3 rounded-sm bg-sidebar ring-1 ring-border" />

@@ -27,12 +27,15 @@ pub struct Plan {
 /// Gives every path its filament, puts each layer in colour order and adds
 /// the prime tower. `object_tool[o]` is the filament of object `o`;
 /// `changes` are (height, filament) pairs going up: from the layer at that
-/// height on, every object prints with that filament.
+/// height on, every object prints with that filament. `by_hand`: the person
+/// swaps the spools, so each layer ends, when it can, with a colour the next
+/// one needs, which saves stops.
 pub fn assign(
     cfg: &Config,
     paths: &mut [LayerPaths],
     object_tool: &[u8],
     changes: &[(f64, u8)],
+    by_hand: bool,
 ) -> Plan {
     paths.par_iter_mut().for_each(|lp| {
         let z = lp.layer.print_z;
@@ -76,15 +79,35 @@ pub fn assign(
     let mut current: Option<u8> = None;
     let mut orders: Vec<Vec<u8>> = Vec::with_capacity(paths.len());
     let mut starts: Vec<Option<u8>> = Vec::with_capacity(paths.len());
-    for lp in paths.iter_mut() {
+    let tools_of = |lp: &LayerPaths| {
         let mut used: Vec<u8> = lp.paths.iter().filter_map(|p| p.tool).collect();
         used.sort_unstable();
         used.dedup();
+        used
+    };
+    for i in 0..paths.len() {
+        let mut used = tools_of(&paths[i]);
+        let next = if by_hand && used.len() > 1 {
+            paths[i + 1..]
+                .iter()
+                .map(tools_of)
+                .find(|t| !t.is_empty())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let lp = &mut paths[i];
         if let Some(c) = current
             && let Some(i) = used.iter().position(|&t| t == c)
         {
             used.remove(i);
             used.insert(0, c);
+        }
+        // The loaded colour, if this layer uses it, has to stay first.
+        let free = usize::from(current.is_some() && used.first() == current.as_ref());
+        if let Some(i) = (free..used.len()).rev().find(|&i| next.contains(&used[i])) {
+            let t = used.remove(i);
+            used.push(t);
         }
         let rank = |t: Option<u8>| {
             t.and_then(|t| used.iter().position(|&u| u == t))
@@ -439,9 +462,19 @@ fn add_tower(cfg: &Config, shape: &TowerShape, lp: &mut LayerPaths, changes: &[u
     lp.paths = out;
 }
 
+/// Whether a filament change macro asks for the new filament itself.
+pub fn changes_tool(text: &str) -> bool {
+    text.lines().any(|l| {
+        l.trim()
+            .strip_prefix('T')
+            .is_some_and(|t| t.starts_with(|c: char| c.is_ascii_digit()))
+    })
+}
+
 /// Net filament (mm) pushed during a filament change macro, counting `;;;`
 /// printer-side moves and subtracting retractions so the estimate matches
-/// what Anycubic Slicer Next reports. Returns `None` if no `E` move appears.
+/// what Anycubic Slicer Next reports. Returns `None` when the macro leaves the
+/// purge to the printer: no `E` move, or no more pushed than pulled back.
 pub fn change_filament_mm(text: &str) -> Option<f64> {
     let mut net = 0.0f64;
     let mut seen = false;
@@ -464,7 +497,7 @@ pub fn change_filament_mm(text: &str) -> Option<f64> {
             seen = true;
         }
     }
-    seen.then(|| net.max(0.0))
+    (seen && net > 0.0).then_some(net)
 }
 
 /// Time a filament change takes and the filament it pushes out, from the
@@ -569,7 +602,7 @@ mod tests {
         let mut cfg = config();
         cfg.prime_tower = None;
         let mut paths = layers(3);
-        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[], false);
         assert_eq!(plan.first_tool, 0);
         let tools = |lp: &LayerPaths| lp.paths.iter().map(|p| p.tool.unwrap()).collect::<Vec<_>>();
         assert_eq!(tools(&paths[0]), vec![0, 0, 1]);
@@ -579,12 +612,25 @@ mod tests {
     }
 
     #[test]
+    fn by_hand_a_layer_ends_with_a_colour_the_next_one_needs() {
+        let mut cfg = config();
+        cfg.prime_tower = None;
+        let mut paths = layers(2);
+        // The second layer only has the object of filament 0.
+        paths[1].paths.retain(|p| p.object == 0);
+        let mut same = paths.clone();
+        assert_eq!(assign(&cfg, &mut same, &[0, 1], &[], false).changes, 2);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[], true);
+        assert_eq!((plan.first_tool, plan.changes), (1, 1));
+    }
+
+    #[test]
     fn a_change_on_the_preview_switches_every_object_from_that_layer() {
         let mut cfg = config();
         cfg.prime_tower = None;
         let mut paths = layers(4);
         // Both objects use filament 0; from 0.6 mm (third layer) on, filament 2.
-        let plan = assign(&cfg, &mut paths, &[0, 0], &[(0.6, 2)]);
+        let plan = assign(&cfg, &mut paths, &[0, 0], &[(0.6, 2)], false);
         let tools = |lp: &LayerPaths| lp.paths.iter().map(|p| p.tool.unwrap()).collect::<Vec<_>>();
         assert_eq!(tools(&paths[1]), vec![0, 0, 0]);
         assert_eq!(tools(&paths[2]), vec![2, 2, 2]);
@@ -609,7 +655,7 @@ mod tests {
             rib: None,
         });
         let mut paths = layers(2);
-        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[], false);
         let ((x0, y0), (x1, y1)) = plan.tower.unwrap();
         assert!((x1 - x0 - 30.0).abs() < 1e-9 && y1 - y0 >= MIN_DEPTH);
         for lp in &paths {

@@ -1,14 +1,26 @@
 import kobra4 from "@/assets/printers/kobra-4.webp";
 
 /**
- * Product photos of known printers, picked by the printer model (a printer the user saved keeps the model of the one it copies).
- * The Kobra 4 photo is the cover image that ships with the printer profiles in
- * Anycubic Slicer Next 2.0.0.7 (profiles/Anycubic, AGPL-3.0 package); see resources/profiles/README.md.
+ * Product photos of the printers, by model (a printer the user saved keeps the model of the one it copies).
+ * They are the covers that ship with the printer profiles; see resources/profiles/README.md.
  */
-const PHOTOS: { match: RegExp; src: string; alt: string }[] = [{ match: /kobra 4/i, src: kobra4, alt: "Foto da Anycubic Kobra 4" }];
+const covers = import.meta.glob<string>("@/assets/printers/models/*.webp", { eager: true, query: "?url", import: "default" });
+const PHOTOS = new Map<string, string>([["anycubic-kobra-4", kobra4], ...Object.entries(covers).map(([path, src]) => [path.replace(/^.*\/|\.webp$/g, ""), src] as const)]);
+const VENDORS = ["", "anycubic-", "bambu-lab-"];
+
+/** The model as the photo files spell it, without the nozzle or the "Combo" of the box. */
+const slug = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/\s+\d+([.,]\d+)?\s*(mm\s*)?nozzle.*$/, "")
+    .replace(/\s+combo$/, "")
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-");
 
 export function printerPhoto(name: string | undefined): { src: string; alt: string } | null {
   if (!name) return null;
-  const hit = PHOTOS.find((p) => p.match.test(name));
-  return hit ? { src: hit.src, alt: hit.alt } : null;
+  const model = slug(name);
+  // The cloud leaves the maker out: "Kobra 4".
+  const src = VENDORS.map((v) => PHOTOS.get(v + model)).find(Boolean) ?? (/kobra 4(?! max)/i.test(name) ? kobra4 : undefined);
+  return src ? { src, alt: `Foto da ${name}` } : null;
 }

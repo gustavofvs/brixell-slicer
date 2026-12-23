@@ -64,6 +64,7 @@ function makeJob(projectId: number, filamentUsedMm: number): CloudJob {
     printerId: 42,
     name: "peca",
     state: "printing",
+    statusCode: 1,
     progress: 50,
     remainingMinutes: 20,
     elapsedMinutes: 20,

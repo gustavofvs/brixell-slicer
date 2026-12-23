@@ -83,6 +83,33 @@ pub enum FuzzyWhere {
     All,
 }
 
+/// The fan beside the part (`M106 P2`), percent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AuxFan {
+    pub speed: f64,
+    /// Speed of the first `first_layers` layers.
+    pub first_speed: f64,
+    pub first_layers: usize,
+    /// It climbs from one to the other until this layer.
+    pub full_at: usize,
+}
+
+impl AuxFan {
+    /// Its speed on layer `index`, 0 to 255.
+    pub fn at(&self, index: usize) -> u8 {
+        let percent = if index < self.first_layers {
+            self.first_speed
+        } else if index + 1 < self.full_at && self.full_at > self.first_layers {
+            let share =
+                (index + 1 - self.first_layers) as f64 / (self.full_at - self.first_layers) as f64;
+            self.first_speed + (self.speed - self.first_speed) * share
+        } else {
+            self.speed
+        };
+        (percent.clamp(0.0, 100.0) * 2.55).floor() as u8
+    }
+}
+
 /// Fuzzy skin: wall points jittered sideways at random.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fuzzy {
@@ -614,6 +641,11 @@ pub struct Config {
     /// `extra_perimeters_on_overhangs`: overhang skin held on one side only
     /// is printed as curves growing out from what holds it.
     pub overhang_perimeters: bool,
+    /// `reduce_crossing_wall`: travels go around outer walls.
+    pub avoid_walls: bool,
+    /// `max_travel_detour_distance`: how much longer such a travel may be,
+    /// mm, or a share of the straight travel when the bool is set; 0 is any.
+    pub max_detour: (f64, bool),
     pub nozzle: f64,
     /// Gap fill lines shorter than this are left out, mm.
     pub filter_gap_fill: f64,
@@ -775,8 +807,27 @@ pub struct Config {
     pub slow_down_layer_time: f64,
     pub slow_down_min_speed: f64,
     // Machine
+    /// The bed, its front left at zero.
     pub bed_min: (f64, f64),
     pub bed_max: (f64, f64),
+    /// Where the printer's own zero puts that front left (a delta has its
+    /// zero in the middle). Added to every X and Y of the G-code.
+    pub origin: (f64, f64),
+    /// Bambu Lab's firmware: its start code heats and loads the filament by
+    /// itself, and its screen reads marks of its own.
+    pub bambu: bool,
+    /// Nozzles on the head, and the one everything prints with (from 0).
+    pub extruders: usize,
+    pub main_extruder: usize,
+    /// Run after each layer change for the printer's timelapse camera.
+    pub timelapse_gcode: String,
+    pub aux_fan: Option<AuxFan>,
+    /// Chamber fan, percent: while printing and once done.
+    pub exhaust_fan: Option<(f64, f64)>,
+    /// Chamber temperature to ask for, when nothing in the start code does.
+    pub chamber_temp: f64,
+    /// Filament the printer pushes while it feels for a new one, mm.
+    pub grab_length: f64,
     pub start_gcode: String,
     pub end_gcode: String,
     pub before_layer_gcode: String,
@@ -1054,10 +1105,37 @@ impl Config {
             n.max(by_thickness)
         };
 
-        let (bed_min, bed_max) = bed_box(job.machine.get("printable_area"));
-        let bed_key = bed_temp_key(l.str("curr_bed_type").unwrap_or("Textured PEI Plate"));
-        let bed_temp = l.num(bed_key, 60.0);
+        let (origin, far) = bed_box(job.machine.get("printable_area"));
+        let (bed_min, bed_max) = ((0.0, 0.0), (far.0 - origin.0, far.1 - origin.1));
+        // The app shows and edits one bed temperature, `hot_plate_temp`.
+        let bed_key = l
+            .str("curr_bed_type")
+            .map_or("hot_plate_temp", bed_temp_key);
+        let bed_temp = l.num(bed_key, l.num("textured_plate_temp", 60.0));
         let first_layer_bed_temp = l.num(&format!("{bed_key}_initial_layer"), bed_temp);
+
+        let vendor = l.str(brixell_core::vendor::VENDOR_KEY).unwrap_or("");
+        let bambu = vendor == "Bambu Lab"
+            || l.str("printer_model")
+                .is_some_and(|m| m.starts_with("Bambu Lab"));
+        // Some filaments bring slower overhangs than the process.
+        let own_overhangs = filament
+            .and_then(|f| number(f, "override_process_overhang_speed"))
+            .is_some_and(|v| v > 0.5);
+        let overhang = |key: &str, default: f64| {
+            let own = format!("filament_{key}");
+            filament
+                .filter(|_| own_overhangs)
+                .and_then(|f| number(f, &own))
+                .unwrap_or_else(|| l.num(key, default))
+        };
+        let slow_overhangs = if own_overhangs {
+            filament
+                .and_then(|f| number(f, "filament_enable_overhang_speed"))
+                .is_none_or(|v| v > 0.5)
+        } else {
+            l.flag("enable_overhang_speed", true)
+        };
 
         let default_accel = l.num("default_acceleration", 4000.0);
         let accel = |key: &str| {
@@ -1260,6 +1338,13 @@ impl Config {
             thick_bridges: l.flag("thick_bridges", false),
             thick_internal_bridges: l.flag("thick_internal_bridges", false),
             overhang_perimeters: l.flag("extra_perimeters_on_overhangs", false),
+            avoid_walls: l.flag("reduce_crossing_wall", false),
+            max_detour: {
+                let text = l.str("max_travel_detour_distance").unwrap_or("0");
+                let share = text.trim().ends_with('%');
+                let v: f64 = text.trim().trim_end_matches('%').parse().unwrap_or(0.0);
+                (v.max(0.0) / if share { 100.0 } else { 1.0 }, share)
+            },
             extra_bridge: match l.str("enable_extra_bridge_layer").unwrap_or("disabled") {
                 "external_bridge_only" => (true, false),
                 "internal_bridge_only" => (false, true),
@@ -1439,7 +1524,7 @@ impl Config {
             skirt_start_angle: l.num("skirt_start_angle", -135.0),
             draft_shield: l.str("draft_shield") == Some("enabled"),
             draft_single_loop: l.flag("single_loop_draft_shield", false),
-            overhang_totally_speed: l.num("overhang_totally_speed", 0.0).max(0.0),
+            overhang_totally_speed: overhang("overhang_totally_speed", 0.0).max(0.0),
             overhang_classic: l.flag("overhang_speed_classic", false),
             rotate_solid: l.flag("rotate_solid_infill_direction", true),
             solid_overlap: l.num_or_percent(
@@ -1470,17 +1555,17 @@ impl Config {
                 _ => GapFill::Everywhere,
             },
             gap_speed: l.num("gap_infill_speed", 30.0),
-            overhang_speeds: if l.flag("enable_overhang_speed", true) {
+            overhang_speeds: if slow_overhangs {
                 [
-                    l.num("overhang_1_4_speed", 0.0),
-                    l.num("overhang_2_4_speed", 0.0),
-                    l.num("overhang_3_4_speed", 0.0),
-                    l.num("overhang_4_4_speed", 0.0),
+                    overhang("overhang_1_4_speed", 0.0),
+                    overhang("overhang_2_4_speed", 0.0),
+                    overhang("overhang_3_4_speed", 0.0),
+                    overhang("overhang_4_4_speed", 0.0),
                 ]
             } else {
                 [0.0; 4]
             },
-            bridge_speed: l.num("bridge_speed", 25.0),
+            bridge_speed: overhang("bridge_speed", 25.0),
             bridge_flow: l.num("bridge_flow", 1.0),
             bridge_accel: accel("bridge_acceleration"),
             internal_bridge_speed: l.num_or_percent(
@@ -1573,6 +1658,36 @@ impl Config {
             slow_down_min_speed: l.num("slow_down_min_speed", 10.0).max(1.0),
             bed_min,
             bed_max,
+            origin,
+            bambu,
+            extruders: job
+                .machine
+                .get("physical_extruder_map")
+                .and_then(Value::as_array)
+                .map_or(1, Vec::len)
+                .max(1),
+            main_extruder: brixell_core::vendor::main_extruder(&job.machine),
+            timelapse_gcode: l.str("time_lapse_gcode").unwrap_or("").to_owned(),
+            aux_fan: l.flag("auxiliary_fan", false).then(|| AuxFan {
+                speed: l.num("additional_cooling_fan_speed", 0.0),
+                first_speed: l.num("first_x_layer_fan_speed", 0.0),
+                first_layers: l.count("close_additional_fan_first_x_layers", 1),
+                full_at: l.count("additional_fan_full_speed_layer", 0),
+            }),
+            exhaust_fan: (l.flag("support_air_filtration", false)
+                && l.flag("activate_air_filtration", false))
+            .then(|| {
+                (
+                    l.num("during_print_exhaust_fan_speed", 60.0),
+                    l.num("complete_print_exhaust_fan_speed", 80.0),
+                )
+            }),
+            chamber_temp: if l.flag("support_chamber_temp_control", false) {
+                l.num("chamber_temperatures", l.num("chamber_temperature", 0.0))
+            } else {
+                0.0
+            },
+            grab_length: l.num("grab_length", 0.0).max(0.0),
             start_gcode: l.str("machine_start_gcode").unwrap_or("").to_owned(),
             end_gcode: l.str("machine_end_gcode").unwrap_or("").to_owned(),
             before_layer_gcode: l.str("before_layer_change_gcode").unwrap_or("").to_owned(),

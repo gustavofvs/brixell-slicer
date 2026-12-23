@@ -39,6 +39,32 @@ is the app's default; Anycubic's own nine stay in the list, untouched.
 These come from the profile's own limits, the OrcaSlicer documentation and slicing tests. They have not been
 compared in real prints yet.
 
+### Extreme preset (ours)
+
+`0.20mm Extreme` prints what you see slowly and everything else as fast as the filament melts. It is
+`0.20mm Recommended` with these changes:
+
+| Setting | From | To | Why |
+|---|---|---|---|
+| Outer wall | 120 mm/s | 80 mm/s | Cleaner surface; costs about 3% of the time of a large part |
+| Top surface | 120 mm/s | 100 mm/s | Same |
+| Walls | 2 | 3 | Keeps the infill from showing and gives back some strength |
+| Sparse infill | 15% cubic | 10% lightning | Most of the time saved: it only holds up the top |
+| Infill acceleration | 5000 to 6000 mm/s² | 10000 mm/s² | The value Anycubic recommends; walls keep theirs |
+| Travel | 300 mm/s | 500 mm/s | Under the machine's 600 mm/s |
+
+What it gives up: parts are light inside, so they suit decoration better than parts under load. Estimated
+time against `0.20mm Recommended`, both sliced with our engine:
+
+| Part | Anycubic PLA | Anycubic PLA High Speed |
+|---|---|---|
+| 140 × 90 × 40 mm block | 2 h 40 → 1 h 51 (31% less) | 2 h 16 → 1 h 42 (25% less) |
+| Benchy | 43 → 43 min | 38 → 37 min |
+| 20 mm cube | 15 → 15 min | 9 → 9 min |
+
+Small parts gain almost nothing because each layer waits to cool, whatever the preset. PLA High Speed waits
+less and melts faster (18 against 12 mm³/s). Not compared in real prints yet.
+
 ### Values per nozzle material
 
 Anycubic keeps copies of some filament keys per nozzle (`_HS` for hardened steel, `_BRASS`) and leaves the

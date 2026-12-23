@@ -38,6 +38,7 @@ export const WORKBENCH_FEATURES: readonly WorkbenchFeature[] = [
   { id: "firmwareUpdate", tab: "settings", keywords: "firmware atualizacao update versao kobra ace" },
   // Device
   { id: "deviceInfo", tab: "device", keywords: "dispositivo info modelo serie serial mac rede ip horas impressoes volume bico" },
+  { id: "lubrication", tab: "device", keywords: "lubrificar graxa oleo manutencao fuso trilho eixo horas impressas limpeza" },
 ];
 
 export function normalizeSearchText(input: string): string {

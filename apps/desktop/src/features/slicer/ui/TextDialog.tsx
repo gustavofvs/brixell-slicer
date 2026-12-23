@@ -7,8 +7,9 @@ import { inputClass } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n/pt-BR";
-import { api, asAppError } from "../api";
+import { asAppError } from "../api";
 import { errorMessage } from "../errors";
+import { defaultFont, loadFonts } from "../fonts";
 import { useSlicer } from "../SlicerContext";
 import type { TextOptions } from "../types";
 import { NumberField } from "./NumberField";
@@ -19,12 +20,6 @@ export interface TextTarget {
 }
 
 type Mode = "new" | "emboss" | "engrave";
-
-/** Fonts most computers have, tried in order before the first one listed. */
-const PREFERRED = ["Helvetica Neue", "Helvetica", "Arial", "Segoe UI", "Inter", "DejaVu Sans"];
-
-let fontsOnce: Promise<string[]> | null = null;
-const loadFonts = () => (fontsOnce ??= api.fontFamilies().catch(() => []));
 
 /** Orca's text tool (T): type, pick a font and size, and add it as a part or onto a part. */
 export function TextDialog({ target, onClose }: { target: TextTarget | null; onClose: () => void }) {
@@ -40,7 +35,7 @@ export function TextDialog({ target, onClose }: { target: TextTarget | null; onC
     if (!target) return;
     void loadFonts().then((list) => {
       setFonts(list);
-      setOpts((o) => (o.font ? o : { ...o, font: PREFERRED.find((f) => list.includes(f)) ?? list[0] ?? "sans-serif" }));
+      setOpts((o) => (o.font ? o : { ...o, font: defaultFont(list) }));
     });
   }, [target]);
 

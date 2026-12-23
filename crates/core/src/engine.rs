@@ -79,6 +79,20 @@ pub struct Paint {
     pub seam_block: Vec<u32>,
     /// (triangle, filament slot from 1) for multi-color painting.
     pub colors: Vec<(u32, u8)>,
+    /// Triangles painted in part: the brush split them, so a small spot on
+    /// a big face stays small.
+    pub pieces: Vec<PaintPiece>,
+}
+
+/// A painted piece of one triangle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PaintPiece {
+    pub tri: u32,
+    /// 1 support on, 2 support off, 3 seam on, 4 seam off, 10 + slot colour.
+    pub kind: u8,
+    /// Each corner as barycentric weights of the triangle's second and third
+    /// vertex, in 1/65535.
+    pub corners: [[u16; 2]; 3],
 }
 
 impl ObjectExtras {
@@ -97,6 +111,9 @@ pub struct PlateExtras {
     /// From the layer at this height (mm) on, everything prints with this
     /// filament slot (from 1): Orca's "change filament" on the layer slider.
     pub color_changes: Vec<(f64, u8)>,
+    /// The person swaps the spools: every filament change becomes the
+    /// printer's pause, with no tool command, purge or prime tower.
+    pub manual_changes: bool,
 }
 
 /// Everything needed to slice one plate.

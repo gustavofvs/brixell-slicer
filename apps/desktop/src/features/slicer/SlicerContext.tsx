@@ -11,6 +11,7 @@ import { api, asAppError } from "./api";
 import {
   arrangeAcrossPlates,
   arrangeSmart,
+  bestTurns,
   bestBaseNormal,
   findFreeSpot,
   fitScale,
@@ -27,7 +28,8 @@ import {
 } from "./geometry";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
-import { isEmptyPaint } from "./paint";
+import { finePieces, isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
+import type { OneByOnePlan } from "./swaps";
 import { flushRequest } from "./flush";
 import {
   activeTabModelIds,
@@ -87,6 +89,10 @@ import { Mat4, type Vec3Like } from "./math3d";
 const COST_KEY = "brixell.cost";
 const SLICER_PATH_KEY = "brixell.slicerPath";
 const PRINTER_KEY = "brixell.printer";
+const LEVEL_KEY = "brixell.level";
+const MANUAL_SWAP_KEY = "brixell.manualSwap";
+/** Setting that prints layer by layer or part by part. */
+const SEQUENCE = "print_sequence";
 /** Dense parts come as a light copy first, so they show up at once; the plate then loads the whole mesh (see PlateMesh). */
 async function fetchDisplayMesh(model: ModelInfo) {
   if (model.report.triangleCount > DENSE_TRIANGLES && api.meshLod) {
@@ -117,7 +123,7 @@ function getSlicerPath(): string | null {
 /** Where a part sits on the plate, as the Rust side takes it. */
 const placedMatrix = (o: PlateObject) => placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray();
 
-const MODEL_FILTER = [{ name: "STL, 3MF, OBJ, AMF, SVG", extensions: ["stl", "3mf", "obj", "amf", "svg", "STL", "3MF", "OBJ", "AMF", "SVG"] }];
+const MODEL_FILTER = [{ name: "STL, 3MF, OBJ, AMF, SVG, STEP", extensions: ["stl", "3mf", "obj", "amf", "svg", "step", "stp", "STL", "3MF", "OBJ", "AMF", "SVG", "STEP", "STP"] }];
 
 export interface CatalogImportItem {
   path: string;
@@ -175,6 +181,13 @@ export interface Actions {
    */
   confirmDiscard: () => Promise<boolean>;
   slice: () => Promise<void>;
+  /**
+   * Prints whole parts one after the other, which takes a swap per color instead of one per layer,
+   * after moving them to `places` so the head clears them. False (and all back as it was) when the engine refuses.
+   */
+  printOneByOne: (places: OneByOnePlan["places"]) => Promise<boolean>;
+  /** The person swaps the spools (no ACE or AMS); remembered by the app. */
+  setManualSwap: (on: boolean) => void;
   /** Slices every plate with parts, one after the other. */
   sliceAll: () => Promise<void>;
   /** Saves the G-code of every sliced plate in a folder the user picks. */
@@ -286,6 +299,12 @@ function hasExtras(o: PlateObject): boolean {
   );
 }
 
+/** Turns about Z that pack a part tighter, when its mesh is at hand (none for parts kept upright). */
+function turnsOf(o: PlateObject) {
+  const mesh = meshCache.getAny(o.id);
+  return mesh && !keepsUpright(o) ? bestTurns(mesh.positions, o.report, o.placement) : [];
+}
+
 /** A part's own settings, height ranges and volumes as the slicer takes them. */
 function extrasRequest(o: PlateObject) {
   return {
@@ -293,7 +312,19 @@ function extrasRequest(o: PlateObject) {
     ranges: (o.ranges ?? []).map((r) => ({ fromZ: r.from, toZ: r.to, settings: r.settings })),
     volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings })),
     layerHeights: o.layerHeights ?? [],
-    ...(isEmptyPaint(o.paint) ? {} : { paint: o.paint }),
+    ...(isEmptyPaint(o.paint) || !o.paint ? {} : { paint: paintRequest(o.paint) }),
+  };
+}
+
+/** Paint as the slicer takes it: partial paint flattened into pieces. */
+function paintRequest(p: ObjectPaint) {
+  return {
+    supportEnforce: p.supportEnforce,
+    supportBlock: p.supportBlock,
+    seamEnforce: p.seamEnforce,
+    seamBlock: p.seamBlock,
+    colors: p.colors,
+    pieces: finePieces(p),
   };
 }
 
@@ -331,6 +362,7 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
       })),
       cost: { ...s.cost, pricePerKg: Array.from({ length: slots }, (_, i) => s.cost.pricePerKg[i] ?? s.cost.pricePerKg[0] ?? 100) },
       colorChanges: colors.map((c) => [c.z, c.slot] as [number, number]),
+      ...(s.manualSwap ? { manualChanges: true } : {}),
       ...(plateCalibration(objects) ? { calibration: plateCalibration(objects) } : {}),
       ...(flushFor(s, slots) ? { flush: flushFor(s, slots) } : {}),
     },
@@ -340,7 +372,8 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
 
 export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
   const [state, setState] = useState(() => {
-    let start = initialState(loadCost());
+    let start: SlicerState = { ...initialState(loadCost()), manualSwap: localStorage.getItem(MANUAL_SWAP_KEY) === "1" };
+    if (localStorage.getItem(LEVEL_KEY) === "advanced") start = { ...start, level: "advanced" };
     if (setup) start = reducer(start, { type: "setupLoaded", setup });
     return initialView ? { ...start, view: initialView } : start;
   });
@@ -352,6 +385,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     stateRef.current = reducer(stateRef.current, action);
     setState(stateRef.current);
   }, []);
+  useEffect(() => {
+    if (state.level === "advanced") localStorage.setItem(LEVEL_KEY, "advanced");
+    else localStorage.removeItem(LEVEL_KEY);
+  }, [state.level]);
   const [setupError, setSetupError] = useState<AppError | null>(null);
   const [openErrors, setOpenErrors] = useState<ContextValue["openErrors"]>([]);
   const [loadingModel, setLoadingModel] = useState<LoadingModelState | null>(null);
@@ -821,7 +858,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (!s.setup || every.length === 0) return false;
       let path = as ? null : projectPathRef.current;
       if (!path) {
-        const first = every[0]?.o.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "projeto";
+        const first = every[0]?.o.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "projeto";
         path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: "Projeto Brixell (3MF)", extensions: ["3mf"] }] });
         if (!path) return false;
       }
@@ -930,7 +967,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const s = stateRef.current;
     const parts = ids ? s.objects.filter((o) => ids.includes(o.id)) : s.objects;
     if (parts.length === 0) return false;
-    const first = parts[0]?.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "placa";
+    const first = parts[0]?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "placa";
     const path = await save({
       defaultPath: ids ? `${first}.stl` : `${first}-placa.stl`,
       filters: [
@@ -1082,7 +1119,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         const object = stateRef.current.objects.find((o) => o.id === id);
         const mesh = meshCache.getAny(id);
         if (!object || !mesh || keepsUpright(object)) continue;
-        const normal = bestBaseNormal(mesh.positions, mesh.indices);
+        // The process's own overhang angle, the part's scale and its paint weigh in.
+        const angle = Number(effectiveValues(s).support_threshold_angle ?? 45);
+        const sc = object.placement.scale;
+        const ax = object.placement.axes ?? [1, 1, 1];
+        const normal = bestBaseNormal(mesh.positions, mesh.indices, Number.isFinite(angle) && angle >= 15 && angle <= 75 ? angle : 45, {
+          scale: [sc * ax[0], sc * ax[1], sc * ax[2]],
+          paintedColors: paintedColors(object.paint),
+          baseFilament: object.filament,
+        });
         if (!normal) continue;
         const nextRot = layOnFace([0, 0, 0], normal);
         const sameRot = nextRot.every((deg, idx) => Math.abs(deg - object.placement.rotation[idx]!) < 0.5);
@@ -1113,7 +1158,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!s.setup) return;
     const withAlt = s.objects.map((o) => {
       const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
-      return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
+      return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
     });
     const packed = arrangeSmart(withAlt, s.setup.machine.bedSize, 5);
     const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
@@ -1449,6 +1494,27 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
   }, [dispatch, noteRecentSlice]);
 
+  const printOneByOne = useCallback(async (places: OneByOnePlan["places"]) => {
+    const before = stateRef.current.overrides[SEQUENCE];
+    const moved = new Set(places.map((p) => p.id));
+    const home = stateRef.current.objects.filter((o) => moved.has(o.id)).map(({ id, placement, footprint }) => ({ id, placement, footprint }));
+    dispatch({ type: "placeMany", places, values: { [SEQUENCE]: "by object" } });
+    await slice();
+    if (stateRef.current.slice.status !== "error") return true;
+    dispatch({ type: "placeMany", places: home });
+    dispatch(before === undefined ? { type: "clearOverride", id: SEQUENCE } : { type: "setOverride", id: SEQUENCE, value: before });
+    await slice();
+    return false;
+  }, [dispatch, slice]);
+
+  const setManualSwap = useCallback(
+    (on: boolean) => {
+      localStorage.setItem(MANUAL_SWAP_KEY, on ? "1" : "0");
+      dispatch({ type: "setManualSwap", on });
+    },
+    [dispatch],
+  );
+
   const saveAllGcode = useCallback(async () => {
     const s = stateRef.current;
     const ready = allSlices(s).flatMap((sl, i) => (sl.status === "done" && !sl.stale ? [{ plate: i, path: sl.result.gcodePath, pauses: pausesOf(sl) }] : []));
@@ -1459,7 +1525,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const first =
       allPlates(s)
         .flat()[0]
-        ?.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "projeto";
+        ?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "projeto";
     for (const { plate, path, pauses } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.gcode`, path, pauses, s.setup?.machine.name);
     if (s.slice.status === "done" && !s.slice.stale) notePrint(s.slice.result.gcodePath, null);
     return true;
@@ -1502,7 +1568,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const saveGcode = useCallback(async () => {
     const s = stateRef.current;
-    const first = s.objects[0]?.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "placa";
+    const first = s.objects[0]?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "placa";
     const dest = await save({
       defaultPath: s.plates.length > 1 ? `${first}-placa-${s.plate + 1}.gcode` : `${first}.gcode`,
       filters: [{ name: "G-code", extensions: ["gcode"] }],
@@ -1830,7 +1896,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             const combined = [...stateRef.current.objects, ...prepared];
             const withAlt = combined.map((o) => {
               const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
-              return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
+              return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
             });
             const arranged = arrangeSmart(withAlt, setup.machine.bedSize, 5);
             const byId = new Map(arranged.map((a) => [a.id, a]));
@@ -1877,6 +1943,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       newProject,
       confirmDiscard,
       slice,
+      printOneByOne,
+      setManualSwap,
       sliceAll,
       saveAllGcode,
       cancelSlice,
@@ -1932,6 +2000,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       newProject,
       confirmDiscard,
       slice,
+      printOneByOne,
+      setManualSwap,
       sliceAll,
       saveAllGcode,
       cancelSlice,

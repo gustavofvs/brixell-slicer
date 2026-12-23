@@ -109,6 +109,10 @@ pub struct PaintRequest {
     /// (triangle, filament slot from 1).
     #[serde(default)]
     pub colors: Vec<(u32, u8)>,
+    /// Triangles painted in part: [triangle, kind, u₁, v₁, u₂, v₂, u₃, v₃]
+    /// (see `brixell_core::engine::PaintPiece`).
+    #[serde(default)]
+    pub pieces: Vec<[u32; 8]>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -172,6 +176,9 @@ pub struct SliceRequest {
     /// Filament changes set on the preview: (height mm, ACE slot from 1).
     #[serde(default)]
     pub color_changes: Vec<(f64, u8)>,
+    /// The person swaps the spools at every filament change.
+    #[serde(default)]
+    pub manual_changes: bool,
     /// A calibration print: what changes along its height.
     #[serde(default)]
     pub calibration: Option<CalibrationRequest>,

@@ -5,9 +5,11 @@
 //! app itself needs (bed size, layer height, filament density...) and finds
 //! which profiles belong together.
 
+use crate::vendor::{self, Vendor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,16 +136,37 @@ impl Profile {
 pub struct MachineInfo {
     pub name: String,
     pub model: String,
-    /// Bed corners in mm, as listed in `printable_area`.
+    /// Bed corners in mm, from the front left of its bounding box.
     pub bed_polygon: Vec<[f64; 2]>,
+    /// Where the printer's own zero puts that front left (a delta has its
+    /// zero in the middle). Only G-code uses it.
+    pub bed_origin: [f64; 2],
     pub bed_size: [f64; 2],
     pub max_height: f64,
     pub nozzle_diameter: f64,
     /// Limits of a variable layer height.
     pub min_layer_height: f64,
     pub max_layer_height: f64,
+    /// Free space the head needs around a part, and the height it clears,
+    /// to print whole parts one after the other.
+    pub head_radius: f64,
+    pub head_height: f64,
     /// Feeds several filaments through one nozzle (Anycubic ACE, Bambu AMS).
     pub multi_material: bool,
+    /// Brand, as the printer picker groups them ("" for one we don't ship).
+    pub vendor: String,
+    /// Name of the filament changer made for it, when there is one.
+    pub changer: Option<String>,
+    /// Boxes of the bed where nothing can print, as `[x0, y0, x1, y1]`: the
+    /// corner of the filament cutter, the strip the main nozzle does not
+    /// reach, the corners around a round bed.
+    pub blocked: Vec<[f64; 4]>,
+    /// Prints a `.gcode.3mf` project (Bambu Lab) instead of plain G-code.
+    pub gcode_3mf: bool,
+    /// File name of its build plate among the app's bed models.
+    pub plate: Option<String>,
+    /// Place among the vendor's printers, newest line first.
+    pub order: u32,
     /// One the user saved.
     pub user: bool,
 }
@@ -160,10 +183,7 @@ impl MachineInfo {
             .and_then(Value::as_array)
             .ok_or_else(|| invalid("missing printable_area"))?
             .iter()
-            .map(|v| {
-                let (x, y) = v.as_str()?.split_once('x')?;
-                Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
-            })
+            .map(|v| corner(v.as_str()?))
             .collect::<Option<_>>()
             .ok_or_else(|| invalid("bad printable_area"))?;
         if bed_polygon.len() < 3 {
@@ -176,11 +196,35 @@ impl MachineInfo {
                 hi[i] = hi[i].max(c[i]);
             }
         }
+        let model = p.get_str("printer_model").unwrap_or(&p.name).to_owned();
+        let known = |key: &str| p.get_str(key).filter(|s| !s.is_empty()).map(str::to_owned);
+        // The Kobra 4's files are Anycubic's own, without our keys.
+        let ours = p.values.contains_key(vendor::VENDOR_KEY);
+        let anycubic = !ours && model.starts_with("Anycubic ");
+        let feeds_many = p.get_str("single_extruder_multi_material") == Some("1");
+        let changer = known(vendor::CHANGER_KEY)
+            .or_else(|| (anycubic && feeds_many).then(|| "ACE 2 Pro".to_owned()));
+        let bed_size = [hi[0] - lo[0], hi[1] - lo[1]];
         Ok(Self {
             name: p.name.clone(),
-            model: p.get_str("printer_model").unwrap_or(&p.name).to_owned(),
-            bed_size: [hi[0] - lo[0], hi[1] - lo[1]],
-            bed_polygon,
+            blocked: blocked_boxes(p, &bed_polygon, lo, hi),
+            multi_material: changer.is_some() || (!ours && feeds_many),
+            vendor: known(vendor::VENDOR_KEY)
+                .or_else(|| anycubic.then(|| "Anycubic".to_owned()))
+                .unwrap_or_default(),
+            changer,
+            gcode_3mf: p.values.contains_key(vendor::MODEL_ID_KEY),
+            plate: known(vendor::PLATE_KEY),
+            order: known(vendor::ORDER_KEY)
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
+            model,
+            bed_size,
+            bed_polygon: bed_polygon
+                .iter()
+                .map(|c| [c[0] - lo[0], c[1] - lo[1]])
+                .collect(),
+            bed_origin: lo,
             max_height: p
                 .get_f64("printable_height")
                 .ok_or_else(|| invalid("missing printable_height"))?,
@@ -189,10 +233,106 @@ impl MachineInfo {
                 .ok_or_else(|| invalid("missing nozzle_diameter"))?,
             min_layer_height: p.get_f64("min_layer_height").unwrap_or(0.07),
             max_layer_height: p.get_f64("max_layer_height").unwrap_or(0.3),
-            multi_material: p.get_str("single_extruder_multi_material") == Some("1"),
+            head_radius: p.get_f64("extruder_clearance_radius").unwrap_or(40.0),
+            head_height: p
+                .get_f64("extruder_clearance_height_to_rod")
+                .unwrap_or(40.0),
             user: p.user,
         })
     }
+}
+
+/// A corner written "250x0". Some files have a space around it.
+fn corner(text: &str) -> Option<[f64; 2]> {
+    let (x, y) = text.split_once('x')?;
+    Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
+}
+
+fn corners(list: &[Value]) -> Vec<[f64; 2]> {
+    list.iter().filter_map(|v| corner(v.as_str()?)).collect()
+}
+
+/// The strips of the bed `lo..hi` outside the box `x0, y0, x1, y1`.
+fn strips_around(lo: [f64; 2], hi: [f64; 2], keep: [f64; 4]) -> Vec<[f64; 4]> {
+    [
+        [lo[0], lo[1], keep[0], hi[1]],
+        [keep[2], lo[1], hi[0], hi[1]],
+        [lo[0], lo[1], hi[0], keep[1]],
+        [lo[0], keep[3], hi[0], hi[1]],
+    ]
+    .into_iter()
+    .filter(|b| b[2] - b[0] > 1e-6 && b[3] - b[1] > 1e-6)
+    .collect()
+}
+
+fn blocked_boxes(p: &Profile, bed: &[[f64; 2]], lo: [f64; 2], hi: [f64; 2]) -> Vec<[f64; 4]> {
+    let list = |key: &str| p.values.get(key).and_then(Value::as_array);
+    let mut out = Vec::new();
+
+    let excluded = corners(list("bed_exclude_area").map_or(&[][..], Vec::as_slice));
+    let range = |values: &mut dyn Iterator<Item = f64>| {
+        values.fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)))
+    };
+    match excluded.len() {
+        0..=3 => {}
+        4 => {
+            let (x0, x1) = range(&mut excluded.iter().map(|c| c[0]));
+            let (y0, y1) = range(&mut excluded.iter().map(|c| c[1]));
+            out.push([x0, y0, x1, y1]);
+        }
+        // A frame along the edges: what is inside its inner corners prints.
+        _ => {
+            let inner = |i: usize| {
+                let (a, b) = range(
+                    &mut excluded
+                        .iter()
+                        .map(|c| c[i])
+                        .filter(|v| *v > lo[i] && *v < hi[i]),
+                );
+                if a < b { (a, b) } else { (lo[i], hi[i]) }
+            };
+            let ((x0, x1), (y0, y1)) = (inner(0), inner(1));
+            out.extend(strips_around(lo, hi, [x0, y0, x1, y1]));
+        }
+    }
+
+    // On a printer with two nozzles, what the main one does not reach.
+    if let Some(areas) = list("extruder_printable_area").filter(|a| a.len() > 1)
+        && let Some(area) = areas
+            .get(vendor::main_extruder(&p.values))
+            .and_then(Value::as_str)
+    {
+        let reach: Vec<_> = area.split(',').filter_map(corner).collect();
+        if reach.len() > 2 {
+            let (x0, x1) = range(&mut reach.iter().map(|c| c[0]));
+            let (y0, y1) = range(&mut reach.iter().map(|c| c[1]));
+            out.extend(strips_around(lo, hi, [x0, y0, x1, y1]));
+        }
+    }
+
+    // A round bed: steps that follow the circle in each corner.
+    if bed.len() > 8 {
+        const STEPS: usize = 16;
+        let (cx, cy, r) = (
+            (lo[0] + hi[0]) / 2.0,
+            (lo[1] + hi[1]) / 2.0,
+            (hi[0] - lo[0]) / 2.0,
+        );
+        for i in 0..STEPS {
+            let from = r * (i as f64) / STEPS as f64;
+            let to = r * (i + 1) as f64 / STEPS as f64;
+            let y = (r * r - from * from).sqrt();
+            for (x0, x1) in [(cx - to, cx - from), (cx + from, cx + to)] {
+                if hi[1] - (cy + y) > 1e-6 {
+                    out.push([x0, cy + y, x1, hi[1]]);
+                    out.push([x0, lo[1], x1, cy - y]);
+                }
+            }
+        }
+    }
+    out.iter()
+        .map(|b| [b[0] - lo[0], b[1] - lo[1], b[2] - lo[0], b[3] - lo[1]])
+        .collect()
 }
 
 /// A filament as the cost and the ACE map see it.
@@ -260,15 +400,19 @@ pub fn use_nozzle_values(filament: &mut Map<String, Value>, machine: &Map<String
 /// All profiles found in a folder tree.
 #[derive(Debug, Default, Clone)]
 pub struct ProfileLibrary {
+    /// The Kobra 4's and the user's, sorted by name.
     profiles: Vec<Profile>,
+    vendors: Vec<Arc<Vendor>>,
 }
 
 impl ProfileLibrary {
-    /// Loads every `*.json` under `dir`, recursively.
+    /// Loads every `*.json` under `dir`, recursively. A folder with a
+    /// `printers.json` is a vendor's, read as it is needed.
     pub fn load_dir(dir: &Path) -> Result<Self, ProfileError> {
         let mut lib = Self::default();
         lib.load_into(dir)?;
         lib.profiles.sort_by(|a, b| a.name.cmp(&b.name));
+        lib.vendors.sort_by_key(|a| a.name().to_lowercase());
         Ok(lib)
     }
 
@@ -277,6 +421,10 @@ impl ProfileLibrary {
             path: dir.to_owned(),
             source,
         };
+        if let Some(vendor) = Vendor::open(dir)? {
+            self.vendors.push(Arc::new(vendor));
+            return Ok(());
+        }
         for entry in std::fs::read_dir(dir).map_err(io)? {
             let path = entry.map_err(io)?.path();
             if path.is_dir() {
@@ -297,17 +445,25 @@ impl ProfileLibrary {
         Ok(())
     }
 
-    pub fn all(&self) -> &[Profile] {
-        &self.profiles
+    /// The user's own profiles, of every kind.
+    pub fn of_user(&self) -> impl Iterator<Item = &Profile> {
+        self.profiles.iter().filter(|p| p.user)
     }
 
+    /// Every profile of a kind. For processes and filaments prefer
+    /// `compatible`: this one puts together thousands.
     pub fn of_kind(&self, kind: ProfileKind) -> impl Iterator<Item = &Profile> {
-        self.profiles.iter().filter(move |p| p.kind == kind)
+        self.profiles
+            .iter()
+            .filter(move |p| p.kind == kind)
+            .chain(self.vendors.iter().flat_map(move |v| v.of_kind(kind)))
     }
 
     pub fn get(&self, kind: ProfileKind, name: &str) -> Result<&Profile, ProfileError> {
-        self.of_kind(kind)
-            .find(|p| p.name == name)
+        self.profiles
+            .iter()
+            .find(|p| p.kind == kind && p.name == name)
+            .or_else(|| self.vendors.iter().find_map(|v| v.get(kind, name)))
             .ok_or_else(|| ProfileError::NotFound(name.to_owned()))
     }
 
@@ -320,10 +476,19 @@ impl ProfileLibrary {
             .and_then(Profile::base)
             .map(str::to_owned);
         let machine = machine.to_owned();
-        self.of_kind(kind).filter(move |p| {
-            p.is_compatible_with(&machine)
-                || base.as_deref().is_some_and(|b| p.is_compatible_with(b))
-        })
+        let shipped = base.clone().unwrap_or_else(|| machine.clone());
+        self.profiles
+            .iter()
+            .filter(move |p| {
+                p.kind == kind
+                    && (p.is_compatible_with(&machine)
+                        || base.as_deref().is_some_and(|b| p.is_compatible_with(b)))
+            })
+            .chain(
+                self.vendors
+                    .iter()
+                    .flat_map(move |v| v.compatible(kind, &shipped)),
+            )
     }
 
     /// Adds the user's profiles from `dir` (made by `user_profiles::save`).
@@ -421,7 +586,7 @@ pub(crate) mod tests {
             "Kobra 4 feeds the ACE through one nozzle"
         );
 
-        assert_eq!(lib.compatible(ProfileKind::Process, KOBRA4).count(), 15);
+        assert_eq!(lib.compatible(ProfileKind::Process, KOBRA4).count(), 16);
         let pla = lib
             .get(
                 ProfileKind::Filament,
@@ -493,9 +658,9 @@ pub(crate) mod tests {
             .unwrap();
         let recommended: Vec<_> = lib
             .of_kind(ProfileKind::Process)
-            .filter(|p| p.name.contains("Recommended"))
+            .filter(|p| p.name.contains("Recommended") || p.name.contains("Extreme"))
             .collect();
-        assert_eq!(recommended.len(), 6);
+        assert_eq!(recommended.len(), 7);
         for p in recommended {
             let n = |key: &str| p.get_f64(key).unwrap();
             let h = n("layer_height");

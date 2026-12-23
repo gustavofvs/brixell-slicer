@@ -308,22 +308,26 @@ impl Workspace {
             .compatible(ProfileKind::Filament, machine)
             .map(FilamentInfo::from_profile)
             .collect();
-        let pick = |list: Vec<&str>, preferred: &str| {
-            if list.contains(&preferred) {
-                preferred.to_owned()
-            } else {
-                list.first().map(|s| (*s).to_owned()).unwrap_or_default()
-            }
+        // Ours for the Kobra 4, else the one the printer's maker starts with.
+        let pick = |list: Vec<&str>, ours: &str, makers: &str| {
+            [ours, machine_profile.get_str(makers).unwrap_or("")]
+                .into_iter()
+                .find(|name| list.contains(name))
+                .or_else(|| list.first().copied())
+                .unwrap_or_default()
+                .to_owned()
         };
         Ok(PrinterSetup {
             machine: MachineInfo::from_profile(machine_profile)?,
             default_process: pick(
                 processes.iter().map(|p| p.name.as_str()).collect(),
                 DEFAULT_PROCESS,
+                "default_print_profile",
             ),
             default_filament: pick(
                 filaments.iter().map(|f| f.name.as_str()).collect(),
                 DEFAULT_FILAMENT,
+                "default_filament_profile",
             ),
             processes,
             filaments,

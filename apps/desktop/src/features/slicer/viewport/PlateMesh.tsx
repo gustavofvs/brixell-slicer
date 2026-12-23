@@ -6,7 +6,7 @@ import { api } from "../api";
 import { checkFit, type Placement } from "../geometry";
 import type { MeshData } from "../api";
 import { DENSE_TRIANGLES, meshCache } from "../meshCache";
-import { centroids, isEmptyPaint, underBrush, type ObjectPaint } from "../paint";
+import { bigTrianglesNear, centroids, isEmptyPaint, underBrush, type BrushDab, type ObjectPaint } from "../paint";
 import type { PlateObject, Tool } from "../state";
 import type { SceneTheme } from "./sceneTheme";
 import { PaintOverlay } from "./PaintOverlay";
@@ -17,7 +17,8 @@ import { GHOST_MATERIAL, printedMaterial } from "./printing";
 /** Paint tool: brush size in plate mm and where each dab goes. `done` ends the stroke. */
 export interface Brush {
   radius: number;
-  onStroke: (id: number, tris: number[], erase: boolean, done: boolean) => void;
+  /** `dab` is where the brush touched, so big faces can be painted in part. */
+  onStroke: (id: number, tris: number[], erase: boolean, done: boolean, dab?: BrushDab) => void;
 }
 
 interface Props {
@@ -111,6 +112,7 @@ export function PlateMesh({
 }: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
+  const landed = useRef(false);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const gizmoBusy = useRef(false);
   const rightDown = useRef<{ x: number; y: number } | null>(null);
@@ -180,11 +182,13 @@ export function PlateMesh({
   const printed = useMemo(() => (printing ? printedMaterial(base) : null), [printing, base]);
   useEffect(() => () => printed?.dispose(), [printed]);
 
-  // Drop-in when the part arrives: falls from above, squashes and settles.
+  // Drop-in when the part arrives: falls from above, squashes and settles. The end is
+  // always drawn: a slow frame could skip it and leave the part sunk in the plate.
   useFrame(({ invalidate }) => {
     const age = performance.now() - object.addedAt;
     const g = group.current;
-    if (!g || age > DROP_MS + 400) return;
+    if (!g || landed.current) return;
+    landed.current = age > DROP_MS + 400;
     const t = Math.min(1, age / DROP_MS);
     g.position.z = fp.lift + (1 - easeOutBack(t)) * 45;
     g.scale.setScalar(p.scale * (0.82 + 0.18 * Math.min(1, t * 1.4)));
@@ -203,15 +207,16 @@ export function PlateMesh({
   };
   const hit = (e: ThreeEvent<PointerEvent>) => e.ray.intersectPlane(BED_PLANE, new Vector3());
 
-  // One dab of the brush: every triangle whose center is inside the sphere around the hit point.
+  // One dab of the brush: every triangle the sphere around the hit point reaches; big faces it only touches are painted in part.
   const dab = (e: ThreeEvent<PointerEvent>, done: boolean) => {
     const data = meshCache.get(object.id);
     if (!brush || !painting.current || !data) return;
     const local = e.object.worldToLocal(e.point.clone());
     const at: [number, number, number] = [local.x, local.y, local.z];
     const near = trianglesWithin(pickGeometry, centroids(data), at, brush.radius / p.scale);
-    const tris = underBrush(centroids(data), at, brush.radius / p.scale, e.faceIndex ?? undefined, near);
-    brush.onStroke(object.id, tris, painting.current.erase, done);
+    const radius = brush.radius / p.scale;
+    const tris = [...underBrush(centroids(data), at, radius, e.faceIndex ?? undefined, near), ...bigTrianglesNear(data, at, radius)];
+    brush.onStroke(object.id, tris, painting.current.erase, done, { mesh: data, at, radius });
   };
   const endStroke = () => {
     if (!painting.current || !brush) return;

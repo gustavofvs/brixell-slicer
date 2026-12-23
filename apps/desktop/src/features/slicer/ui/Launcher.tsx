@@ -9,6 +9,7 @@ import {
   FileOutput,
   FilePlus2,
   FolderOpen,
+  GraduationCap,
   House,
   Layers,
   Layers2,
@@ -52,6 +53,7 @@ import { modKeyLabel } from "@/lib/platform";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme } from "@/lib/theme";
 import { useAccounts } from "../../accounts/AccountsContext";
+import { startLesson } from "../../welcome/lesson";
 import { hubApi } from "../../hub/api";
 import { DEFAULT_FILTERS, useHub } from "../../hub/HubContext";
 import type { CatalogSummary } from "../../hub/types";
@@ -123,7 +125,7 @@ function useActions(): LauncherAction[] {
         label: t.launcher.openFile,
         icon: FolderOpen,
         keys: `${mod}O`,
-        keywords: ["stl", "3mf", "obj", "amf", "svg", "importar"],
+        keywords: ["stl", "3mf", "obj", "amf", "svg", "step", "stp", "importar"],
         disabled: !ready,
         run: () => void actions.openFiles().then(toPrepare),
       },
@@ -418,6 +420,14 @@ function useActions(): LauncherAction[] {
         keys: `${mod},`,
         keywords: ["preferências", "custos"],
         run: () => shell.openSettings(),
+      },
+      {
+        id: "lesson",
+        group: "go",
+        label: t.lesson.replay,
+        icon: GraduationCap,
+        keywords: ["tutorial", "ajuda", "aprender", "introdução", "boas-vindas"],
+        run: startLesson,
       },
       {
         id: "accounts",

@@ -49,6 +49,7 @@ fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
         objects,
         cost: Default::default(),
         color_changes: Default::default(),
+        manual_changes: false,
         calibration: Default::default(),
         flush: None,
     }
@@ -252,6 +253,7 @@ fn text_becomes_a_printable_part() {
             depth: 3.0,
             bold: false,
             italic: false,
+            tag: None,
         })
         .unwrap();
     assert_eq!(text.name, "Brixell");
