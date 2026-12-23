@@ -29,6 +29,7 @@ import {
   type PrintOptions,
 } from "./cloudApi";
 import { buildMapping, isOtherModel, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
+import { notePrint } from "../learn/prints";
 import { bedApi, type BedCalibration } from "./workbench/bedApi";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { formatGrams, loadSpoolInventory } from "./workbench/filamentTracker";
@@ -350,6 +351,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         bed: approvedBy,
       });
       setSentOnce(true);
+      notePrint(props.gcode, printerId, job?.printerId === printerId ? job.projectId : null);
       toast.success(t.printer.sentToast);
       await loadDetail(printerId);
     } catch (e) {

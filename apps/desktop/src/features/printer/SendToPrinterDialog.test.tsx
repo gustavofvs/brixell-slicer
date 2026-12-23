@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "@/i18n/pt-BR";
 import { DEFAULT_PRINT_OPTIONS, PRINT_OPTIONS_KEY } from "./cloudApi";
+import { allPrints, noteChoice } from "../learn/prints";
 import { SendToPrinterDialog } from "./SendToPrinterDialog";
 
 const invokeMock = vi.fn();
@@ -185,6 +186,17 @@ describe("send to printer", () => {
         },
       }),
     );
+  });
+
+  it("remembers what Brix configured once it is on its way to the printer", async () => {
+    cloud(true);
+    noteChoice("/cache/plate.gcode", { name: "vaso", machine: "Kobra 4", materials: ["PLA"], purpose: "use", taste: "balanced", lowAdhesion: false, learned: {}, printSeconds: 60 });
+    open();
+    const send = await screen.findByRole("button", { name: t.printer.sendNow });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    expect(allPrints()).toEqual([]);
+    await userEvent.click(send);
+    await waitFor(() => expect(allPrints()).toMatchObject([{ name: "vaso", printerId: kobra.id, state: "printing" }]));
   });
 
   it("only sends a print with swaps by hand once the person says they will stay", async () => {

@@ -20,6 +20,7 @@ import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import { allSlices, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
+import { HowItWent } from "../../learn/HowItWent";
 import { HubProvider } from "../../hub/HubContext";
 import { LessonHost } from "../../welcome/LessonHost";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
@@ -345,6 +346,8 @@ export function AppShell() {
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              <HowItWent />
 
               <BrixCelebrateOverlay />
 

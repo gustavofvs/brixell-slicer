@@ -9,7 +9,7 @@ import { formatDuration, formatGrams, formatMoney } from "@/lib/format";
 import { useHelp } from "@/lib/helpPrefs";
 import { errorMessage } from "../../errors";
 import type { Answers, Recipe, Taste } from "../../guide/recipe";
-import { cautionText, reasonText } from "../../guide/texts";
+import { cautionText, reasonKey, reasonText } from "../../guide/texts";
 import { useSlicer } from "../../SlicerContext";
 import { usePrintOut } from "../usePrintOut";
 import { GuideTrouble, Looking } from "./GuideTrouble";
@@ -93,7 +93,9 @@ export function GuideOptions({ answers, onChange, onClose }: { answers: Answers;
                   <ul className="mt-2 grid grid-cols-2 gap-x-8 gap-y-2 text-sm text-pretty text-muted-foreground max-[760px]:grid-cols-1">
                     {plan.repaired > 0 && <li>{t.guide.reasons.repaired(plan.repaired)}</li>}
                     {recipe.reasons.map((reason) => (
-                      <li key={reason.id}>{reasonText(reason)}</li>
+                      <li key={reasonKey(reason)} className={reason.id === "learned" ? "text-foreground" : undefined}>
+                        {reasonText(reason)}
+                      </li>
                     ))}
                   </ul>
                 </section>
