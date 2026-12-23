@@ -14,6 +14,7 @@
 mod adjust;
 mod anchor;
 mod arachne;
+mod arcs;
 mod cache;
 mod colors;
 mod config;
@@ -23,6 +24,7 @@ mod gcode;
 mod geom;
 mod guides;
 mod infill;
+mod noise;
 mod objects;
 mod overhang;
 mod paint;
@@ -460,18 +462,13 @@ impl BrixellEngine {
                 tool = t;
             }
         }
-        let moves: Vec<gcode::LayerMoves> = paths
-            .par_iter()
-            .zip(starts.par_iter())
-            .map(|(lp, &s)| gcode::layer_moves(&cfg, &tools, lp, s))
-            .collect();
-        let text = write_gcode(&cfg, job, &slices, &moves, &tools, &plan)?;
+        let (text, layers) = write_gcode(&cfg, job, &slices, &paths, &starts, &tools, &plan)?;
         lap(&mut stats, "gcode");
 
-        stats.layers = moves.len();
-        stats.print_seconds = moves.iter().map(|m| m.seconds).sum();
-        stats.filament_mm = moves.iter().map(|m| m.filament_mm).sum();
-        stats.grams = per_tool_mm(&tools, &moves)
+        stats.layers = layers.len();
+        stats.print_seconds = layers.iter().map(|m| m.seconds).sum();
+        stats.filament_mm = layers.iter().map(|m| m.filament_mm).sum();
+        stats.grams = per_tool_mm(&tools, &layers)
             .iter()
             .zip(&tools.cfgs)
             .map(|(&mm, c)| grams(c, mm))
@@ -695,23 +692,11 @@ fn write_gcode(
     cfg: &Config,
     job: &SliceJob,
     slices: &[geom::Shapes],
-    layers: &[gcode::LayerMoves],
+    paths: &[toolpath::LayerPaths],
+    starts: &[gcode::Start],
     tools: &gcode::Tools,
     plan: &colors::Plan,
-) -> Result<String, SliceError> {
-    let total: f64 = layers.iter().map(|l| l.seconds).sum();
-    let per_tool = per_tool_mm(tools, layers);
-    let per_tool_g: Vec<f64> = per_tool
-        .iter()
-        .zip(&tools.cfgs)
-        .map(|(&mm, c)| grams(c, mm))
-        .collect();
-    let grams_total: f64 = per_tool_g.iter().sum();
-    let purge_grams: f64 = purge_per_tool_mm(tools, layers)
-        .iter()
-        .zip(&tools.cfgs)
-        .map(|(&mm, c)| grams(c, mm))
-        .sum();
+) -> Result<(String, Vec<gcode::LayerMoves>), SliceError> {
     let first_box = slices
         .first()
         .and_then(|s| geom::bounds(s))
@@ -730,9 +715,9 @@ fn write_gcode(
             None => b,
         })
         .unwrap_or(((0.0, 0.0), (0.0, 0.0)));
-    let max_z = layers.last().map_or(0.0, |l| l.print_z);
+    let max_z = paths.last().map_or(0.0, |l| l.layer.print_z);
 
-    let computed = |name: &str, index: Option<usize>, layer: Option<&gcode::LayerMoves>| {
+    let computed = |name: &str, index: Option<usize>, layer: Option<&toolpath::LayerPaths>| {
         let pair = |a: (f64, f64)| match index {
             Some(1) => gcode::trim(a.1, 3),
             _ => gcode::trim(a.0, 3),
@@ -761,15 +746,15 @@ fn write_gcode(
                 gcode::trim(cfg.first_layer_height, 3)
             }
             "max_layer_z" => gcode::trim(max_z, 3),
-            "total_layer_count" => layers.len().to_string(),
+            "total_layer_count" => paths.len().to_string(),
             "layer_num" => layer.map(|l| l.index.to_string())?,
-            "layer_z" => layer.map(|l| gcode::trim(l.print_z, 3))?,
+            "layer_z" => layer.map(|l| gcode::trim(l.layer.print_z, 3))?,
             "filament_type" => cfg.filament_type.clone(),
             _ => return None,
         };
         Some(v)
     };
-    let fill = |text: &str, layer: Option<&gcode::LayerMoves>| {
+    let fill = |text: &str, layer: Option<&toolpath::LayerPaths>| {
         template::expand(text, &|name: &str, index: Option<usize>| {
             computed(name, index, layer).or_else(|| profile_value(job, name, index))
         })
@@ -786,28 +771,10 @@ fn write_gcode(
     let filament_start = fill(&cfg.filament_start_gcode, None)?;
     let filament_end = fill(&cfg.filament_end_gcode, None)?;
     // Check the layer templates once before writing in parallel.
-    if let Some(l) = layers.first() {
+    if let Some(l) = paths.first() {
         fill(&cfg.before_layer_gcode, Some(l))?;
         fill(&cfg.layer_gcode, Some(l))?;
     }
-
-    // Progress for the printer's screen: time left at the start of each layer.
-    let mut elapsed = 0.0;
-    let progress: Vec<Option<(u32, u32)>> = layers
-        .iter()
-        .map(|l| {
-            let p = cfg.emit_m73.then(|| {
-                let pct = if total > 0.0 {
-                    elapsed / total * 100.0
-                } else {
-                    0.0
-                };
-                (pct.floor() as u32, ((total - elapsed) / 60.0).ceil() as u32)
-            });
-            elapsed += l.seconds;
-            p
-        })
-        .collect();
 
     let change = |(from, to): (u8, u8), layer: usize, m: &gcode::Move| -> String {
         let (old, new) = (&tools.cfgs[usize::from(from)], &tools.cfgs[usize::from(to)]);
@@ -837,19 +804,37 @@ fn write_gcode(
         push_block(&mut s, &block);
         s
     };
-    let bodies: Vec<String> = layers
+    // The moves of a layer only live until its text is written: all of them at
+    // once take more memory than the rest of a slice.
+    let (layers, bodies): (Vec<gcode::LayerMoves>, Vec<(String, Option<usize>)>) = paths
         .par_iter()
-        .zip(progress.par_iter())
-        .map(|(l, p)| {
-            let before = fill(&cfg.before_layer_gcode, Some(l)).unwrap_or_default();
-            let after = fill(&cfg.layer_gcode, Some(l)).unwrap_or_default();
-            let mut s = String::with_capacity(l.moves.len() * 32 + 256);
-            gcode::write_layer(cfg, l, &before, &after, *p, &labels, &change, &mut s);
-            s
+        .zip(starts)
+        .map(|(lp, &start)| {
+            let mut l = gcode::layer_moves(cfg, tools, lp, start);
+            let before = fill(&cfg.before_layer_gcode, Some(lp)).unwrap_or_default();
+            let after = fill(&cfg.layer_gcode, Some(lp)).unwrap_or_default();
+            let mut s = String::with_capacity(l.moves.len() * 40 + 256);
+            let progress = gcode::write_layer(cfg, &l, &before, &after, &labels, &change, &mut s);
+            s.shrink_to_fit();
+            l.moves = Vec::new();
+            (l, (s, progress))
         })
+        .unzip();
+    let total: f64 = layers.iter().map(|l| l.seconds).sum();
+    let per_tool = per_tool_mm(tools, &layers);
+    let per_tool_g: Vec<f64> = per_tool
+        .iter()
+        .zip(&tools.cfgs)
+        .map(|(&mm, c)| grams(c, mm))
         .collect();
+    let grams_total: f64 = per_tool_g.iter().sum();
+    let purge_grams: f64 = purge_per_tool_mm(tools, &layers)
+        .iter()
+        .zip(&tools.cfgs)
+        .map(|(&mm, c)| grams(c, mm))
+        .sum();
 
-    let mut out = String::with_capacity(bodies.iter().map(String::len).sum::<usize>() + 4096);
+    let mut out = String::with_capacity(bodies.iter().map(|(s, _)| s.len()).sum::<usize>() + 4096);
     let time = gcode::duration(total);
     let _ = write!(
         out,
@@ -896,8 +881,22 @@ fn write_gcode(
         );
     }
     out.push_str("M106 S0\n");
-    for b in &bodies {
-        out.push_str(b);
+    let mut elapsed = 0.0;
+    for (l, (body, progress)) in layers.iter().zip(bodies) {
+        let (before, after) = body.split_at(progress.filter(|_| cfg.emit_m73).unwrap_or(0));
+        out.push_str(before);
+        if cfg.emit_m73 && progress.is_some() {
+            // For the printer's screen: time left at the start of each layer.
+            let done = if total > 0.0 {
+                elapsed / total * 100.0
+            } else {
+                0.0
+            };
+            let left = ((total - elapsed) / 60.0).ceil() as u32;
+            let _ = writeln!(out, "M73 P{} R{left}", done.floor() as u32);
+        }
+        out.push_str(after);
+        elapsed += l.seconds;
     }
     // Lift away from the print before the printer's end code.
     let lift = (max_z + 2.0).min(cfg.max_height);
@@ -982,7 +981,7 @@ fn write_gcode(
     if cfg.line_numbers {
         out = numbered(&out);
     }
-    Ok(out)
+    Ok((out, layers))
 }
 
 /// `N1 ` before every command, the way Orca numbers lines.
@@ -1350,6 +1349,145 @@ mod tests {
         let (first_full, last_full) = ends(&j);
         assert!(first < first_full * 0.5, "{first} vs {first_full}");
         assert!(last < last_full * 0.5, "{last} vs {last_full}");
+    }
+
+    #[test]
+    fn arc_fitting_writes_curves_as_arcs_with_the_same_plastic() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut mesh = brixell_mesh::Primitive::Cylinder.mesh(30.0);
+        for v in &mut mesh.vertices {
+            v.x += 120.0;
+            v.y += 120.0;
+        }
+        mesh.vertices.iter_mut().for_each(|v| v.z = v.z.min(3.0));
+        let mut j = job(
+            vec![PlacedObject {
+                name: "cilindro".into(),
+                mesh,
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        let plastic = |text: &str| -> f64 {
+            text.lines()
+                .filter(|l| l.starts_with("G1 X") || l.starts_with("G2 ") || l.starts_with("G3 "))
+                .filter_map(|l| {
+                    l.split_whitespace()
+                        .find_map(|w| w.strip_prefix('E'))
+                        .and_then(|v| v.parse::<f64>().ok())
+                })
+                .sum()
+        };
+        let lines = run(&j).0;
+        j.process
+            .insert("enable_arc_fitting".into(), Value::String("1".into()));
+        let arcs = run(&j).0;
+        let count = arcs
+            .lines()
+            .filter(|l| l.starts_with("G2 ") || l.starts_with("G3 "))
+            .count();
+        assert!(count > 10, "{count}");
+        assert!(arcs.lines().count() < lines.lines().count());
+        let (a, b) = (plastic(&lines), plastic(&arcs));
+        assert!((a - b).abs() < a * 0.001, "{a} vs {b}");
+        // The preview reads them back as round paths.
+        let back = brixell_core::gcode::toolpaths(&arcs);
+        assert!(back.iter().any(|l| !l.segments.is_empty()));
+    }
+
+    #[test]
+    fn an_extra_bridge_layer_crosses_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        // Two pillars and a slab across them: a 20 mm bridge.
+        let mut mesh = cube(100.0, 120.0, 5.0, 6.0);
+        let other = cube(125.0, 120.0, 5.0, 6.0);
+        let mut slab = cube(100.0, 120.0, 30.0, 3.0);
+        slab.vertices.iter_mut().for_each(|v| {
+            v.y = 120.0 + (v.y - 120.0) / 6.0;
+            v.z += 6.0;
+        });
+        for m in [other, slab] {
+            let base = mesh.vertices.len() as u32;
+            mesh.vertices.extend(m.vertices);
+            mesh.triangles
+                .extend(m.triangles.iter().map(|t| t.map(|i| i + base)));
+        }
+        let mut j = job(
+            vec![PlacedObject {
+                name: "ponte".into(),
+                mesh,
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        let bridge_layers = |j: &SliceJob| {
+            run(j)
+                .0
+                .split(";LAYER_CHANGE")
+                .filter(|l| l.contains(";TYPE:Bridge"))
+                .count()
+        };
+        let one = bridge_layers(&j);
+        j.process.insert(
+            "enable_extra_bridge_layer".into(),
+            Value::String("external_bridge_only".into()),
+        );
+        let two = bridge_layers(&j);
+        assert!(one >= 1, "{one}");
+        assert_eq!(two, one + 1);
+    }
+
+    #[test]
+    fn a_shelf_held_on_one_side_grows_from_its_wall() {
+        let dir = tempfile::tempdir().unwrap();
+        // A post and a shelf sticking 10 mm out of one side of it.
+        let mut mesh = cube(120.0, 120.0, 10.0, 8.0);
+        let mut shelf = cube(120.0, 120.0, 20.0, 2.0);
+        shelf.vertices.iter_mut().for_each(|v| {
+            v.y = 120.0 + (v.y - 120.0) / 2.0;
+            v.z += 6.0;
+        });
+        let base = mesh.vertices.len() as u32;
+        mesh.vertices.extend(shelf.vertices);
+        mesh.triangles
+            .extend(shelf.triangles.iter().map(|t| t.map(|i| i + base)));
+        let mut j = job(
+            vec![PlacedObject {
+                name: "prateleira".into(),
+                mesh,
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        let count = |j: &SliceJob, kind: &str| {
+            run(j)
+                .0
+                .split(";TYPE:")
+                .filter(|b| b.starts_with(kind))
+                .map(|b| {
+                    b.lines()
+                        .filter(|l| l.starts_with("G1 X") && l.contains(" E"))
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        j.process.insert(
+            "extra_perimeters_on_overhangs".into(),
+            Value::String("1".into()),
+        );
+        let curves = count(&j, "Overhang wall");
+        let strands = count(&j, "Bridge");
+        j.process.insert(
+            "extra_perimeters_on_overhangs".into(),
+            Value::String("0".into()),
+        );
+        let curves_off = count(&j, "Overhang wall");
+        let strands_off = count(&j, "Bridge");
+        assert!(curves > curves_off + 10, "{curves} vs {curves_off}");
+        assert!(strands < strands_off, "{strands} vs {strands_off}");
     }
 
     #[test]

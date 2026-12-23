@@ -244,7 +244,7 @@ fn object_centers(regions: &[LayerRegions], objects: usize) -> Vec<Point> {
 /// `point_distance` along it, each pushed sideways at random within
 /// ±thickness/2. The same seed gives the same skin, so slicing again
 /// changes nothing. The loop stays closed at its seam.
-fn fuzz(points: &[Point], f: Fuzzy, seed: u64) -> Vec<Point> {
+fn fuzz(points: &[Point], f: Fuzzy, seed: u64, z: f64) -> Vec<Point> {
     let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let mut rand = move || {
         // xorshift64*: plenty for a surface texture.
@@ -268,7 +268,17 @@ fn fuzz(points: &[Point], f: Fuzzy, seed: u64) -> Vec<Point> {
         let (nx, ny) = (-dy / len, dx / len);
         while next < walked + len {
             let t = (next - walked) / len;
-            let off = half * (2.0 * rand() - 1.0);
+            let off = if f.noise == crate::config::FuzzyNoise::Classic {
+                half * (2.0 * rand() - 1.0)
+            } else {
+                // A texture fixed in space: the same bump on every layer.
+                let at = [
+                    (f64::from(a.x) + dx * t) / geom::SCALE,
+                    (f64::from(a.y) + dy * t) / geom::SCALE,
+                    z,
+                ];
+                half * crate::noise::sample(f.noise, at, f.scale, f.octaves, f.persistence)
+            };
             out.push(Point::new(
                 (f64::from(a.x) + dx * t + nx * off).round() as i32,
                 (f64::from(a.y) + dy * t + ny * off).round() as i32,
@@ -520,7 +530,7 @@ fn island_paths(
                 };
                 if rough {
                     let seed = (index as u64) << 20 ^ (k as u64) << 10 ^ points.len() as u64;
-                    points = fuzz(&points, f, seed);
+                    points = fuzz(&points, f, seed, layer.print_z);
                 }
             }
             let scarf_data = if index > 0 && !cfg.spiral {
@@ -725,12 +735,7 @@ fn island_paths(
     }
 
     let h = layer.height;
-    let solid_angle = cfg.solid_angle
-        + if cfg.rotate_solid && index % 2 == 1 {
-            90.0
-        } else {
-            0.0
-        };
+    let solid_angle = crate::regions::solid_angle(cfg, index);
     let mut pos = out
         .last()
         .and_then(|p| p.points.last().copied())
@@ -967,6 +972,59 @@ fn island_paths(
             &island.internal_bridge,
             Role::InternalBridge,
             width,
+            Source::Sets(&[(angle, pitch, 0.0)]),
+            pitch * 1.9,
+        );
+    }
+    if !island.overhang_fill.is_empty() {
+        // Rings around the hold, one line apart, cut to the overhang: each
+        // one is printed against the one before.
+        let s = to_units(Config::spacing(w.inner, h));
+        let mut rings = Vec::new();
+        for k in 1..=400 {
+            let grown = geom::offset(&island.overhang_anchor, k * s - s / 2);
+            for c in grown.iter().flatten() {
+                if c.len() >= 3 {
+                    let mut l = c.clone();
+                    l.push(c[0]);
+                    rings.push(l);
+                }
+            }
+            if geom::difference(&island.overhang_fill, &grown).is_empty() {
+                break;
+            }
+        }
+        fill(
+            &island.overhang_fill,
+            Role::OverhangWall,
+            w.inner,
+            Source::Branches(&rings),
+            -1.0,
+        );
+    }
+    // Second bridge layers: bridge settings, across the strands below.
+    for (area, role, angle, density) in [
+        (
+            &island.extra_bridge,
+            Role::Bridge,
+            island.extra_angles.0,
+            cfg.bridge_density,
+        ),
+        (
+            &island.extra_internal_bridge,
+            Role::InternalBridge,
+            island.extra_angles.1,
+            cfg.internal_bridge_density,
+        ),
+    ] {
+        if area.is_empty() {
+            continue;
+        }
+        let pitch = Config::spacing(w.solid, h) / density.max(0.1);
+        fill(
+            area,
+            role,
+            w.solid,
             Source::Sets(&[(angle, pitch, 0.0)]),
             pitch * 1.9,
         );

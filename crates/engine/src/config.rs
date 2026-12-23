@@ -92,6 +92,21 @@ pub struct Fuzzy {
     /// Mean distance between jittered points, mm.
     pub point_distance: f64,
     pub first_layer: bool,
+    pub noise: FuzzyNoise,
+    /// Feature size of the noise, mm.
+    pub scale: f64,
+    pub octaves: usize,
+    pub persistence: f64,
+}
+
+/// `fuzzy_skin_noise_type`: random jitter or a coherent texture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FuzzyNoise {
+    Classic,
+    Perlin,
+    Billow,
+    Ridged,
+    Voronoi,
 }
 
 /// Where thin gaps get a filling line.
@@ -593,6 +608,12 @@ pub struct Config {
     /// Bridges as round strands one nozzle wide.
     pub thick_bridges: bool,
     pub thick_internal_bridges: bool,
+    /// `enable_extra_bridge_layer`: a second bridge layer, across the first,
+    /// over external bridges and over internal ones.
+    pub extra_bridge: (bool, bool),
+    /// `extra_perimeters_on_overhangs`: overhang skin held on one side only
+    /// is printed as curves growing out from what holds it.
+    pub overhang_perimeters: bool,
     pub nozzle: f64,
     /// Gap fill lines shorter than this are left out, mm.
     pub filter_gap_fill: f64,
@@ -613,6 +634,8 @@ pub struct Config {
     /// Vase mode: the single wall spirals up above the bottom layers.
     pub spiral: bool,
     pub resolution: f64,
+    /// `enable_arc_fitting`: curves written as G2/G3.
+    pub arc_fitting: bool,
     pub outer_wall_first: bool,
     pub seam: Seam,
     /// Progressive scarf seam ramp, when enabled (`seam_slope_type != "none"`).
@@ -952,13 +975,11 @@ pub const ROLE_FILAMENT_KEYS: [&str; 3] = [
 /// slices it with Orca instead of quietly printing something else.
 const NOT_YET: &[(&str, &str)] = &[
     ("spiral_mode_smooth", "0"),
-    ("fuzzy_skin_noise_type", "classic"),
     ("interlocking_beam", "0"),
     ("timelapse_type", "0"),
     ("slowdown_for_curled_perimeters", "0"),
     ("max_volumetric_extrusion_rate_slope", "0"),
     ("infill_combination", "0"),
-    ("enable_extra_bridge_layer", "disabled"),
 ];
 
 /// The first setting of `job` the engine cannot follow yet, if any.
@@ -1238,6 +1259,13 @@ impl Config {
             staggered_seams: l.flag("staggered_inner_seams", false),
             thick_bridges: l.flag("thick_bridges", false),
             thick_internal_bridges: l.flag("thick_internal_bridges", false),
+            overhang_perimeters: l.flag("extra_perimeters_on_overhangs", false),
+            extra_bridge: match l.str("enable_extra_bridge_layer").unwrap_or("disabled") {
+                "external_bridge_only" => (true, false),
+                "internal_bridge_only" => (false, true),
+                "apply_to_all" => (true, true),
+                _ => (false, false),
+            },
             nozzle,
             filter_gap_fill: l.num("filter_out_gap_fill", 0.0).max(0.0),
             narrow_solid_loops: l.flag("detect_narrow_internal_solid_infill", true),
@@ -1270,9 +1298,20 @@ impl Config {
                     thickness: l.num("fuzzy_skin_thickness", 0.3).max(0.0),
                     point_distance: l.num("fuzzy_skin_point_distance", 0.8).max(0.05),
                     first_layer: l.flag("fuzzy_skin_first_layer", false),
+                    noise: match l.str("fuzzy_skin_noise_type").unwrap_or("classic") {
+                        "perlin" => FuzzyNoise::Perlin,
+                        "billow" => FuzzyNoise::Billow,
+                        "ridgedmulti" => FuzzyNoise::Ridged,
+                        "voronoi" => FuzzyNoise::Voronoi,
+                        _ => FuzzyNoise::Classic,
+                    },
+                    scale: l.num("fuzzy_skin_scale", 1.0).clamp(0.05, 100.0),
+                    octaves: l.count("fuzzy_skin_octaves", 4).clamp(1, 10),
+                    persistence: l.num("fuzzy_skin_persistence", 0.5).clamp(0.0, 1.0),
                 })
             },
             resolution: l.num("resolution", 0.012).max(0.001),
+            arc_fitting: l.flag("enable_arc_fitting", false),
             seam: match l.str("seam_position").unwrap_or("aligned") {
                 "back" => Seam::Back,
                 "random" => Seam::Random,

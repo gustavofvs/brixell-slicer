@@ -8,6 +8,10 @@ A fast, lightweight 3D slicer with live printer control, a built-in 3D model hub
 > [Releases](https://github.com/gustavofvs/brixell-slicer/releases/latest) and see
 > [how to install it](docs/install.md). Installed apps check for and install signed updates automatically.
 
+![Opening a project with four models, slicing it while Brix prints them on the plate, and the finished layer preview](docs/assets/demo-slicing.webp)
+
+*Four models with 2.7 million triangles in total, sliced in under 5 seconds. Recorded frame by frame on a 4-core Linux machine and played at real speed. The interface is in Brazilian Portuguese for now.*
+
 ## Printer support
 
 This version works with **Anycubic printers only** (Kobra 4 and its ACE Pro multi-color unit, through the Anycubic Cloud). Bambu Lab, Creality, Prusa, Elegoo, and Flashforge are planned for future releases.
@@ -20,6 +24,9 @@ yet: see [Integration plugins](docs/plugins/README.md).
 ### Fast native Rust slicer & 3D workspace
 - **Multi-core Rust slicing engine** (`brixell-engine`, with OrcaSlicer / Anycubic Slicer Next as an optional fallback) featuring parallel Z-band slicing, disjoint multi-object fast-paths, and fast binary slice caching.
 - **Zero-copy GPU-instanced preview**: inspect layer-by-layer toolpaths, line types, speed, flow, fan, temperature, travel moves, and G-code lines with adaptive outer-wall-preserving LOD for huge prints.
+
+  ![Scrubbing through the layers of a sliced plate and colouring the lines by print speed](docs/assets/demo-preview.webp)
+
 - **One-click Prepare Perfect**: repairs non-manifold/inverted meshes, picks the best overhang-minimizing print orientation, auto-scales oversized parts, smart-packs the build plate with overflow staged cleanly outside the bed, and suggests tree supports and brim — all with 1-click undo.
 - **Full editing toolkit**: move, rotate, scale, lay on face, cut with connectors, boolean operations, split to objects/parts, modifiers/negative volumes, embossed/engraved 3D text, variable layer heights, support/seam/color painting, and built-in calibration tests (temperature, flow, pressure advance, retraction, max volumetric speed).
 - **ACE multi-color printing**: configure filament slots, flush/purge matrix, layer pauses, and color changes directly on the preview.
@@ -32,13 +39,17 @@ yet: see [Integration plugins](docs/plugins/README.md).
 
 ### Live Printer Workbench (Anycubic Cloud)
 - **Real-time monitoring**: current print progress, layers, elapsed/remaining time, ETA, filament used, speed modes, and pause/resume/cancel controls with confirmation.
-- **Encrypted live camera & bed vision**: on-demand Agora RTC camera stream with glare-resistant clean-bed detection, collision-safe bed centering, and light control.
+- **Encrypted live camera**: on-demand Agora RTC stream from the printer, with light control.
 - **Interactive 3D ACE Pro spools**: live remaining-gram tracking with real spool colors, perforated and classic spool styles (hold `Shift` and hover to rotate in true 3D), auto-feed controls, and a smart drying advisor with material presets.
 - **Full remote control**: nozzle and bed temperatures, fan channels, axis jogs/home/disengage motors, AI spaghetti-detection settings, printer rename, and firmware update actions.
 - **Brix copilot**: contextual printing advice in both the Slicer and the Printer Workbench with 1-click actions, plus an Astro-Bot-style import celebration with toggleable window shake.
 
 ### Desktop experience
 - Minimalist Liquid Glass interface with light, dark, and system themes.
+- Brix, the 3D mascot, prints your model while the slicer works and celebrates when it is done.
+
+  ![Brix wrapping itself in filament, doing a flip, dancing and showing its spool](docs/assets/brix-moves.webp)
+
 - Global command launcher (`Ctrl+K` / `Cmd+K`) spanning actions, settings, and hybrid local + remote model search.
 - Signed automatic updates via GitHub Releases.
 

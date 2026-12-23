@@ -351,6 +351,7 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
             "G0" | "G1" | "G2" | "G3" => {
                 let (mut nx, mut ny, mut nz) = (x, y, z);
                 let mut de = 0f32;
+                let (mut ci, mut cj) = (0f32, 0f32);
                 for (axis, v) in Words(rest.as_bytes()) {
                     match axis {
                         b'X' => nx = if absolute { v } else { x + v },
@@ -365,8 +366,53 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                             }
                         }
                         b'F' if v > 0.0 => feed = v / 60.0,
+                        b'I' => ci = v,
+                        b'J' => cj = v,
                         _ => {}
                     }
+                }
+                if (cmd == "G2" || cmd == "G3") && (ci != 0.0 || cj != 0.0) {
+                    // Arcs are drawn as short chords so the preview stays round.
+                    let pts = arc_points((x, y), (nx, ny), (x + ci, y + cj), cmd == "G3");
+                    let steps = pts.len() as f32;
+                    for (k, (px, py)) in pts.into_iter().enumerate() {
+                        let pz = z + (nz - z) * (k as f32 + 1.0) / steps;
+                        let xy = (px - x).hypot(py - y);
+                        let part = de / steps;
+                        let secs = xy.max(part.abs()) / feed;
+                        if part > 0.0 && xy > 0.0 {
+                            if layers.is_empty() {
+                                layers.push(LayerPaths {
+                                    z: pz,
+                                    ..Default::default()
+                                });
+                            }
+                            let layer = layers.last_mut().expect("layer exists");
+                            layer.segments.extend_from_slice(&[x, y, px, py]);
+                            layer.features.push(feature as u8);
+                            layer.tools.push(tool);
+                            layer
+                                .lines
+                                .push(u32::try_from(index + 1).unwrap_or(u32::MAX));
+                            layer.seconds.push(secs);
+                            let volume = part * FILAMENT_AREA;
+                            let h = height.unwrap_or(layer_step);
+                            layer.speeds.push(feed);
+                            layer.heights.push(h);
+                            layer
+                                .widths
+                                .push(width.unwrap_or_else(|| volume / (xy * h).max(1e-6)));
+                            layer.fans.push(fan);
+                            layer.temps.push(temp);
+                            layer
+                                .flows
+                                .push(if secs > 0.0 { volume / secs } else { 0.0 });
+                        } else if let Some(layer) = layers.last_mut() {
+                            layer.travel_seconds += secs;
+                        }
+                        (x, y, z) = (px, py, pz);
+                    }
+                    continue;
                 }
                 let moved = nx != x || ny != y;
                 let xy = (nx - x).hypot(ny - y);
@@ -415,6 +461,33 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
     layers
 }
 
+/// Points along an arc from `a` to `b` around `c`, ending exactly at `b`,
+/// about one every 0.5 mm (at least 2, at most 720).
+fn arc_points(a: (f32, f32), b: (f32, f32), c: (f32, f32), ccw: bool) -> Vec<(f32, f32)> {
+    let r = (a.0 - c.0).hypot(a.1 - c.1);
+    let start = (a.1 - c.1).atan2(a.0 - c.0);
+    let end = (b.1 - c.1).atan2(b.0 - c.0);
+    let tau = std::f32::consts::TAU;
+    let mut sweep = end - start;
+    if ccw {
+        if sweep <= 0.0 {
+            sweep += tau;
+        }
+    } else if sweep >= 0.0 {
+        sweep -= tau;
+    }
+    let steps = ((sweep.abs() * r / 0.5).ceil() as usize).clamp(2, 720);
+    (1..=steps)
+        .map(|k| {
+            if k == steps {
+                return b;
+            }
+            let t = start + sweep * k as f32 / steps as f32;
+            (c.0 + r * t.cos(), c.1 + r * t.sin())
+        })
+        .collect()
+}
+
 /// Adds a pause before the layers at the given heights (mm): the printer runs
 /// `pause_gcode` (Orca's `machine_pause_gcode`, `M600` on the Kobra 4) once the
 /// nozzle is at that layer and before it prints anything there, so the user
@@ -459,7 +532,9 @@ pub fn insert_pauses(gcode: &str, heights: &[f64], pause_gcode: &str) -> String 
             Some(c) if c.starts_with("TYPE:") => emit_pause(&mut out, &mut armed),
             None if armed.is_some() => {
                 let code = trimmed.split(';').next().unwrap_or("").trim();
-                let is_xy_move = (code.starts_with("G0 ") || code.starts_with("G1 "))
+                let is_xy_move = ["G0 ", "G1 ", "G2 ", "G3 "]
+                    .iter()
+                    .any(|g| code.starts_with(g))
                     && code
                         .split_ascii_whitespace()
                         .skip(1)
@@ -531,6 +606,23 @@ T0
         }
         let words: Vec<_> = Words(b" X1.5  Ybad E-0.8 F;Z9").collect();
         assert_eq!(words, [(b'X', 1.5), (b'E', -0.8)]);
+    }
+
+    #[test]
+    fn arcs_are_drawn_round_in_the_preview() {
+        let g = ";LAYER_CHANGE\n;Z:0.2\nG1 X10 Y0 F3000\nG3 X-10 Y0 I-10 J0 E2\n";
+        let layers = toolpaths(g);
+        let l = &layers[0];
+        let n = l.segments.len() / 4;
+        assert!(n > 20, "{n}");
+        for s in l.segments.chunks(4) {
+            let r = s[2].hypot(s[3]);
+            assert!((r - 10.0).abs() < 0.01, "{r}");
+            // Counter-clockwise from (10, 0) goes through positive Y.
+            assert!(s[3] >= -1e-3);
+        }
+        let e: f32 = l.widths.len() as f32;
+        assert_eq!(e as usize, n);
     }
 
     #[test]

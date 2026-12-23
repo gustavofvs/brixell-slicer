@@ -248,6 +248,7 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("seam"),
     pct("seam_gap", Quality, Advanced, 0.0, 50.0, 1.0).sec("seam"),
     num("resolution", Quality, Advanced, 0.001, 0.1, 0.001, "mm").sec("precision"),
+    toggle("enable_arc_fitting", Quality, Advanced).sec("precision"),
     toggle("precise_outer_wall", Quality, Advanced).sec("precision"),
     num(
         "xy_hole_compensation",
@@ -1260,6 +1261,25 @@ pub static SETTINGS: &[SettingDef] = &[
     )
     .sec("fuzzySkin"),
     toggle("fuzzy_skin_first_layer", Special, Advanced).sec("fuzzySkin"),
+    choice(
+        "fuzzy_skin_noise_type",
+        Special,
+        Advanced,
+        &["classic", "perlin", "billow", "ridgedmulti", "voronoi"],
+    )
+    .sec("fuzzySkin"),
+    num("fuzzy_skin_scale", Special, Advanced, 0.1, 50.0, 0.1, "mm").sec("fuzzySkin"),
+    int("fuzzy_skin_octaves", Special, Advanced, 1, 10).sec("fuzzySkin"),
+    num(
+        "fuzzy_skin_persistence",
+        Special,
+        Advanced,
+        0.0,
+        1.0,
+        0.05,
+        "",
+    )
+    .sec("fuzzySkin"),
     toggle("exclude_object", Special, Advanced).sec("gcodeOutput"),
     // Seam ramp (scarf joint).
     choice(
@@ -1401,6 +1421,7 @@ pub static SETTINGS: &[SettingDef] = &[
     )
     .sec("walls"),
     toggle("staggered_inner_seams", Quality, Advanced).sec("seam"),
+    toggle("extra_perimeters_on_overhangs", Quality, Advanced).sec("overhangs"),
     toggle("overhang_reverse", Quality, Advanced).sec("overhangs"),
     toggle("overhang_reverse_internal_only", Quality, Advanced).sec("overhangs"),
     pct(
@@ -1435,6 +1456,18 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("overhangs"),
     toggle("thick_bridges", Quality, Advanced).sec("bridges"),
     toggle("thick_internal_bridges", Quality, Advanced).sec("bridges"),
+    choice(
+        "enable_extra_bridge_layer",
+        Quality,
+        Advanced,
+        &[
+            "disabled",
+            "external_bridge_only",
+            "internal_bridge_only",
+            "apply_to_all",
+        ],
+    )
+    .sec("bridges"),
     toggle("hole_to_polyhole", Quality, Advanced).sec("precision"),
     num(
         "hole_to_polyhole_threshold",

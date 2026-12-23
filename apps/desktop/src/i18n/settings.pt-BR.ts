@@ -349,6 +349,30 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Suba se a impressora engasga em curvas muito detalhadas.",
     effect: "Valor menor guarda mais detalhe e gera um G-code maior.",
   },
+  extra_perimeters_on_overhangs: {
+    label: "Paredes extras em saliência",
+    what: "Onde a parte de baixo fica solta e só se apoia de um lado, imprime curvas que crescem a partir do apoio em vez de linhas retas no ar.",
+    when: "Deixe ligado para beirais e abas que saem da peça sem nada embaixo.",
+    effect: "Saliências mais limpas e sem fios caídos; leva um pouco mais de tempo.",
+  },
+  enable_extra_bridge_layer: {
+    label: "Segunda camada de ponte",
+    what: "Imprime a camada logo acima de uma ponte também como ponte, com as linhas cruzando as de baixo.",
+    when: "Use quando o preenchimento sólido sobre pontes sai falhado ou caído.",
+    effect: "Piso mais firme sobre o vão; gasta uma camada a mais com velocidade de ponte.",
+    options: {
+      disabled: "Desligada",
+      external_bridge_only: "Só em pontes sobre o ar",
+      internal_bridge_only: "Só em pontes sobre o preenchimento",
+      apply_to_all: "Em todas as pontes",
+    },
+  },
+  enable_arc_fitting: {
+    label: "Arcos (G2/G3)",
+    what: "Troca sequências de retinhas que formam uma curva por um único comando de arco.",
+    when: "Ligue se a impressora engasga em curvas ou o arquivo fica grande. A Kobra 4 aceita arcos.",
+    effect: "Curvas mais lisas e G-code menor; o desenho não muda além da precisão do contorno.",
+  },
   xy_hole_compensation: {
     label: "Compensar furos",
     what: "Aumenta (positivo) ou diminui (negativo) os furos da peça.",
@@ -1309,6 +1333,37 @@ export const settingTexts: Record<string, SettingText> = {
     what: "Aplica a textura áspera também na camada que encosta na mesa.",
     when: "Deixe desligado para a base grudar melhor.",
     effect: "Ligado deixa a base texturizada.",
+  },
+  fuzzy_skin_noise_type: {
+    label: "Tipo de textura",
+    what: "Clássica treme cada ponto ao acaso; as outras usam um ruído contínuo que se repete igual de camada em camada.",
+    when: "Troque para ter um desenho, como pedra, couro ou células.",
+    effect: "Muda o desenho da superfície, sem mudar o tempo.",
+    options: {
+      classic: "Clássica (aleatória)",
+      perlin: "Perlin (ondulada)",
+      billow: "Nuvem (bolhas suaves)",
+      ridgedmulti: "Cristas (vincos marcados)",
+      voronoi: "Células (Voronoi)",
+    },
+  },
+  fuzzy_skin_scale: {
+    label: "Tamanho do desenho",
+    what: "O tamanho de cada mancha do ruído, em mm. Vale para os tipos que não são clássicos.",
+    when: "Aumente para manchas grandes; baixe para um grão fino.",
+    effect: "Maior dá desenho largo; menor parece lixa.",
+  },
+  fuzzy_skin_octaves: {
+    label: "Camadas de detalhe",
+    what: "Quantas camadas de ruído, cada uma mais fina, se somam ao desenho.",
+    when: "Suba para um desenho mais rico; baixe para formas lisas.",
+    effect: "Mais detalhe custa um pouco mais de cálculo.",
+  },
+  fuzzy_skin_persistence: {
+    label: "Força do detalhe",
+    what: "Quanto cada camada de detalhe pesa em relação à anterior.",
+    when: "Suba para um desenho áspero; baixe para suave.",
+    effect: "Perto de 1 fica granulado; perto de 0 fica liso.",
   },
   seam_slope_type: {
     label: "Costura em rampa",

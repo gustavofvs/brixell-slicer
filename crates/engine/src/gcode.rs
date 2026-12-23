@@ -1031,18 +1031,19 @@ pub fn end_point(cfg: &Config, lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f
 pub type ChangeText<'a> = dyn Fn((u8, u8), usize, &Move) -> String + Sync + 'a;
 
 /// Writes the moves of one layer. `before` and `after` are the printer's
-/// custom layer-change G-code, already filled in.
+/// custom layer-change G-code, already filled in. Returns where the print's
+/// progress goes in `out`: it is only known once every layer is written.
 #[allow(clippy::too_many_arguments)]
 pub fn write_layer(
     cfg: &Config,
     layer: &LayerMoves,
     before: &str,
     after: &str,
-    progress: Option<(u32, u32)>,
     labels: &[String],
     change: &ChangeText,
     out: &mut String,
-) {
+) -> Option<usize> {
+    let mut progress = None;
     let mut label: Option<&str> = None;
     let _ = write!(
         out,
@@ -1086,7 +1087,16 @@ pub fn write_layer(
             let _ = writeln!(out, "; stop printing object {name}");
         }
     };
-    for m in &layer.moves {
+    let arcs = if cfg.arc_fitting {
+        crate::arcs::fit(&layer.moves, cfg.resolution)
+    } else {
+        Vec::new()
+    };
+    let mut skip_to = 0;
+    for (index, m) in layer.moves.iter().enumerate() {
+        if index < skip_to {
+            continue;
+        }
         if let Some(j) = jerk_for(cfg, m.kind, layer.index == 0)
             && (j - jerk).abs() > 0.01
         {
@@ -1137,9 +1147,7 @@ pub fn write_layer(
                 if !z_written {
                     z_written = true;
                     push_block(out, after);
-                    if let Some((p, r)) = progress {
-                        let _ = writeln!(out, "M73 P{p} R{r}");
-                    }
+                    progress = Some(out.len());
                     let _ = writeln!(out, "M106 S{fan}");
                     if layer.index == 1 {
                         let _ = writeln!(out, "M104 S{}", layer.nozzle_temp.round());
@@ -1216,6 +1224,25 @@ pub fn write_layer(
                     let _ = writeln!(out, ";TYPE:{}", r.type_name());
                     let _ = writeln!(out, ";WIDTH:{}", trim(width_of(cfg, r, layer.index), 3));
                 }
+                if let Some(arc) = arcs.get(index).copied().flatten() {
+                    // The run shares speed, height and flow: one line for all.
+                    let end = &layer.moves[arc.last];
+                    let e: f64 = layer.moves[index..=arc.last].iter().map(|m| m.e).sum();
+                    let _ = write!(
+                        out,
+                        "{} X{:.3} Y{:.3} I{:.3} J{:.3} E{:.5}",
+                        if arc.ccw { "G3" } else { "G2" },
+                        end.x,
+                        end.y,
+                        arc.i,
+                        arc.j,
+                        e
+                    );
+                    feed_part(out, &mut feed);
+                    out.push('\n');
+                    skip_to = arc.last + 1;
+                    continue;
+                }
                 let _ = write!(out, "G1 X{:.3} Y{:.3}", m.x, m.y);
                 if (m.z - z_now).abs() > 1e-6 {
                     // Vase mode climbs while it prints.
@@ -1234,6 +1261,7 @@ pub fn write_layer(
     if let Some(prev) = label {
         close(out, prev);
     }
+    progress
 }
 
 fn width_of(cfg: &Config, role: Role, index: usize) -> f64 {
