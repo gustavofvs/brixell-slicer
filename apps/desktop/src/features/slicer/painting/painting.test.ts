@@ -154,6 +154,10 @@ describe("filament changes", () => {
     const tower = boxes([[0, 0, 0], [10, 10, 10]], [[0, 0, 10], [10, 10, 20]]);
     expect(countSwaps(tower, row, 0.2, 1, (t) => (t < 12 ? 0 : 2))).toBe(1);
     expect(countSwaps(tower, row, 0.2, 1, () => 0)).toBe(0);
+    // Only the lid painted, then everything but the lid and the side on the plate.
+    const box = boxes([[0, 0, 0], [10, 10, 10]]);
+    expect(countSwaps(box, row, 0.2, 1, (t) => (t === 2 || t === 3 ? 2 : 0))).toBe(3);
+    expect(countSwaps(box, row, 0.2, 1, (t) => (t < 4 ? 0 : 2))).toBe(3);
     const pair = boxes([[0, 0, 0], [10, 10, 10]], [[20, 0, 0], [30, 10, 10]]);
     expect(countSwaps(pair, row, 0.2, 1, (t) => (t < 12 ? 0 : 2))).toBe(50);
   });
