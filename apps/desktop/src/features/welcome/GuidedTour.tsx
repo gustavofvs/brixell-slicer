@@ -167,7 +167,7 @@ export function GuidedTour() {
   return (
     <div className="pointer-events-none fixed inset-0 z-[45]">
       <AnimatePresence>
-        {box && (
+        {box && !failed && (
           <motion.div
             key="ring"
             aria-hidden="true"
@@ -275,7 +275,7 @@ export function GuidedTour() {
                       <ArrowLeft />
                     </Button>
                   )}
-                  {step.id === "slice" ? (
+                  {step.id === "slice" && !failed ? (
                     <Button onClick={() => void actions.slice()}>
                       <Layers2 />
                       {t.slice.button}

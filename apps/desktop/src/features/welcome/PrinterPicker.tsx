@@ -97,7 +97,7 @@ export function PrinterPicker({ printers, value, onChange, className }: Props) {
           </span>
           <RadioGroup aria-labelledby="picker-nozzle" value={value ?? ""} onValueChange={onChange} className="flex gap-1.5">
             {chosen.nozzles.map((n) => (
-              <RadioCard key={n.name} value={n.name} className="rounded-full px-3.5 py-1.5 text-sm tabular-nums data-[state=checked]:border-foreground/60 dark:data-[state=checked]:border-white/50">
+              <RadioCard key={n.name} value={n.name} className="rounded-full px-3.5 py-1.5 text-sm tabular-nums">
                 {L.nozzleSize(formatNumber(n.nozzleDiameter, 1))}
               </RadioCard>
             ))}
@@ -115,7 +115,7 @@ function ModelCard({ printer }: { printer: PrinterModel }) {
   return (
     <RadioCard
       value={`${printer.vendor}/${printer.model}`}
-      className="gap-0 rounded-2xl p-2 data-[state=checked]:border-foreground/70 dark:data-[state=checked]:border-white/60"
+      className="gap-0 rounded-2xl p-2"
     >
       <span className="flex aspect-[5/4] w-full items-center justify-center overflow-hidden rounded-xl">
         {photo ? (

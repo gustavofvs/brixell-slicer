@@ -19,6 +19,7 @@ import { LookOptions } from "./LookOptions";
 import { cleanName, endLesson, lessonName, saveLessonName, STAGE_STEPS, startTour, type StageStep } from "./lesson";
 import { PlateStage } from "./PlateStage";
 import { PrinterPicker } from "./PrinterPicker";
+import { shortModel } from "./printerModels";
 import { LESSON_LAYERS } from "./tourSteps";
 
 const L = t.lesson;
@@ -167,7 +168,7 @@ export function WelcomeStage() {
           className="mt-6 max-w-lg gap-3"
         >
           {(["simple", "advanced"] as const).map((level) => (
-            <RadioCard key={level} value={level} className="flex-row items-start gap-4 rounded-2xl px-5 py-4 data-[state=checked]:border-foreground/60 dark:data-[state=checked]:border-white/50">
+            <RadioCard key={level} value={level} className="flex-row items-start gap-4 rounded-2xl px-5 py-4">
               <span className="flex-1">
                 <span className="block text-base font-semibold">{L.level[level].label}</span>
                 <span className="mt-0.5 block text-sm text-pretty text-muted-foreground">{L.level[level].detail}</span>
@@ -213,7 +214,7 @@ export function WelcomeStage() {
           </Button>
 
           <div className="flex min-w-0 items-center justify-center overflow-hidden pl-6">
-            <PlateStage bed={machine?.bedSize ?? DEFAULT_BED} label={index >= 2 && machine ? machine.model : L.plateLabel} name={who} gesture="wave" />
+            <PlateStage bed={machine?.bedSize ?? DEFAULT_BED} label={index >= 2 && machine ? shortModel(machine) : L.plateLabel} name={who} gesture="wave" />
           </div>
 
           <main className="flex min-h-0 flex-col justify-center py-16 pr-16 pl-8">

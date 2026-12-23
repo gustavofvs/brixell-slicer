@@ -19,6 +19,12 @@ export function vendorOf(m: Pick<MachineInfo, "vendor" | "name" | "model">): str
   return VENDORS.find((v) => m.model.startsWith(v) || m.name.startsWith(v)) ?? "";
 }
 
+/** The model without the maker's name in front. */
+export function shortModel(m: Pick<MachineInfo, "vendor" | "name" | "model">): string {
+  const vendor = vendorOf(m);
+  return vendor && m.model.startsWith(vendor) ? m.model.slice(vendor.length).trim() || m.model : m.model;
+}
+
 /** The maker's printers, one entry per model, in the order the app lists them. Profiles the user saved are copies, so they stay out. */
 export function groupPrinters(machines: readonly MachineInfo[]): PrinterModel[] {
   const byModel = new Map<string, PrinterModel>();
@@ -31,7 +37,7 @@ export function groupPrinters(machines: readonly MachineInfo[]): PrinterModel[] 
     else {
       byModel.set(key, {
         model: m.model,
-        label: vendor && m.model.startsWith(vendor) ? m.model.slice(vendor.length).trim() || m.model : m.model,
+        label: shortModel(m),
         vendor,
         bedSize: m.bedSize,
         maxHeight: m.maxHeight,

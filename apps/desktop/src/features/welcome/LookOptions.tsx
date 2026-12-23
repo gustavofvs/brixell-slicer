@@ -18,13 +18,16 @@ export function LookOptions() {
     <div className="-mx-1 mt-5 flex min-h-0 max-w-lg flex-col gap-3 overflow-y-auto p-1">
       <RadioGroup aria-label={t.theme.title} value={theme.preference} onValueChange={(v) => theme.setPreference(v as ThemePreference)} className="grid-cols-3 gap-3">
         {THEMES.map((id) => (
-          <RadioCard key={id} value={id} className="gap-2 rounded-2xl p-2 data-[state=checked]:border-foreground/60 dark:data-[state=checked]:border-white/50">
+          <RadioCard key={id} value={id} className="gap-2 rounded-2xl p-2">
             <ThemePreview kind={id} />
             <span className="px-1 pb-0.5 text-sm font-medium">{t.theme[id]}</span>
           </RadioCard>
         ))}
       </RadioGroup>
       <div className="divide-y divide-border rounded-2xl bg-foreground/[0.04]">
+        <Option label={t.effects.edges} hint={t.effects.edgesHint}>
+          <Switch aria-label={t.effects.edges} checked={effects.glassEdges} onCheckedChange={effects.setGlassEdges} />
+        </Option>
         <Option label={t.lesson.look.calm} hint={t.lesson.look.calmHint}>
           <Switch aria-label={t.lesson.look.calm} checked={effects.level === "light"} onCheckedChange={(on) => effects.setPreference(on ? "light" : "full")} />
         </Option>
