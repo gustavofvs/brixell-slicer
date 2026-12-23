@@ -1,1 +1,29 @@
 <!doctype html>
+<meta charset="utf-8" />
+<title>Plugins</title>
+<script>
+  // The page plugins run under. It shows nothing and may reach nothing (see
+  // SANDBOX_CSP in plugin_commands.rs): it only starts a worker for each
+  // plugin and hands it the line to the app.
+  const workers = new Map();
+  addEventListener("message", (e) => {
+    if (e.source !== parent) return;
+    const { start, stop, runtime, boot } = e.data;
+    if (stop) {
+      workers.get(stop)?.terminate();
+      workers.delete(stop);
+      return;
+    }
+    if (!start) return;
+    const url = URL.createObjectURL(new Blob([runtime], { type: "text/javascript" }));
+    try {
+      const worker = new Worker(url, { name: boot.id });
+      workers.set(start, worker);
+      worker.onerror = (err) => parent.postMessage({ failed: start, message: err.message || "the worker did not start" }, "*");
+      worker.postMessage(boot, e.ports);
+    } catch (err) {
+      parent.postMessage({ failed: start, message: String(err) }, "*");
+    }
+  });
+  parent.postMessage({ ready: true }, "*");
+</script>

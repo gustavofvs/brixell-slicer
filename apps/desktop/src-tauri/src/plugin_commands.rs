@@ -538,6 +538,19 @@ fn read_mesh(bytes: &[u8]) -> Result<brixell_mesh::Mesh, String> {
     Ok(mesh)
 }
 
+/// The G-code of a slice, for a plugin that may read it.
+#[tauri::command]
+pub async fn plugin_gcode(
+    app: State<'_, AppState>,
+    state: State<'_, PluginState>,
+    id: String,
+    gcode: String,
+) -> Result<Response, AppError> {
+    lock(&state.store).allowed(&id, "gcode")?;
+    let path = lock(&app.workspace).gcode(Some(&gcode))?;
+    plugin_read_file(path).await
+}
+
 /// A file the person picked in a dialog or dropped on the window.
 #[tauri::command]
 pub async fn plugin_read_file(path: PathBuf) -> Result<Response, AppError> {

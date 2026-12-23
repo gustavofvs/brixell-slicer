@@ -204,6 +204,7 @@ pub fn run() {
             plugin_commands::plugin_take,
             plugin_commands::plugin_answer,
             plugin_commands::plugin_add_mesh,
+            plugin_commands::plugin_gcode,
             plugin_commands::plugin_read_file,
             plugin_commands::plugin_write_file,
             plugin_commands::plugin_http,
