@@ -29,6 +29,10 @@ pub struct GcodeSummary {
     /// air, which that mode cannot print.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub floating_starts: Vec<f64>,
+    /// The Brix that stands in for the prime tower, when asked: "printed", or
+    /// why there is none ("no room", "too tall").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prime_figure: Option<String>,
 }
 
 /// One stop of the print for a filament swap by hand.
@@ -133,6 +137,7 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
                     }
                     "filament used [g]" => s.grams_per_filament = list(value),
                     "supportless floating starts" => s.floating_starts = list(value),
+                    "prime figure" => s.prime_figure = Some(value.to_owned()),
                     "filament used [mm]" => s.mm_per_filament = list(value),
                     "total purge used [g]" => {
                         if let Ok(g) = value.parse::<f64>()

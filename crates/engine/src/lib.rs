@@ -33,6 +33,7 @@ mod order;
 mod overhang;
 mod paint;
 pub mod picture;
+mod prime;
 mod regions;
 mod sequence;
 mod skeleton;
@@ -127,6 +128,37 @@ impl BrixellEngine {
         job: &SliceJob,
         cancel: &CancelToken,
     ) -> Result<(String, Stats), SliceError> {
+        let with = |brix| {
+            let mut job = job.clone();
+            job.objects.push(brix);
+            job
+        };
+        let figure = match prime::figure(job, false) {
+            Ok(brix) => with(brix),
+            Err(why) => {
+                let done = self.slice_plate(job, cancel, Err(why), false)?;
+                return done.ok_or_else(|| SliceError::Engine("no G-code".into()));
+            }
+        };
+        let last = Ok(job.objects.len());
+        let taller = prime::figure(job, true).ok();
+        if let Some(done) = self.slice_plate(&figure, cancel, last, taller.is_some())? {
+            return Ok(done);
+        }
+        let figure = taller.map_or(figure, with);
+        let done = self.slice_plate(&figure, cancel, last, false)?;
+        done.ok_or_else(|| SliceError::Engine("no G-code".into()))
+    }
+
+    /// `figure`: the object that stands in for the prime tower. With
+    /// `picky`, `None` when he is too thin for too many changes.
+    fn slice_plate(
+        &self,
+        job: &SliceJob,
+        cancel: &CancelToken,
+        figure: Result<usize, prime::NoFigure>,
+        picky: bool,
+    ) -> Result<Option<(String, Stats)>, SliceError> {
         job.validate()?;
         // Each object's filament, as an ACE slot from 0.
         let object_tool: Vec<u8> = job
@@ -442,7 +474,7 @@ impl BrixellEngine {
                 }
             }
             let plan = if several {
-                colors::assign(&cfg, &mut paths, &object_tool, &color_changes)
+                colors::assign(&cfg, &mut paths, &object_tool, &color_changes, figure.ok())
             } else {
                 colors::Plan {
                     first_tool: object_tool[0],
@@ -456,6 +488,9 @@ impl BrixellEngine {
                 .insert_toolpaths(tp_key, Arc::clone(&paths), plan.clone());
             (paths, plan)
         };
+        if picky && prime::too_thin(&plan) {
+            return Ok(None);
+        }
         let support = cfg.support.clone();
         cfg = cfgs[usize::from(plan.first_tool)].clone();
         cfg.support = support.clone();
@@ -540,10 +575,14 @@ impl BrixellEngine {
         } else {
             Vec::new()
         };
+        let note = match figure {
+            Ok(_) => Some("printed"),
+            Err(why) => why.note(),
+        };
         let (text, layers) = write_gcode(
             &cfg,
             job,
-            (&slices, &floating),
+            (&slices, &floating, note),
             &paths,
             &starts,
             &tools,
@@ -559,7 +598,7 @@ impl BrixellEngine {
             .zip(&tools.cfgs)
             .map(|(&mm, c)| grams(c, mm))
             .sum();
-        Ok((text, stats))
+        Ok(Some((text, stats)))
     }
 }
 
@@ -760,7 +799,7 @@ fn grams(cfg: &Config, filament_mm: f64) -> f64 {
 fn write_gcode(
     cfg: &Config,
     job: &SliceJob,
-    (slices, floating): (&[geom::Shapes], &[f64]),
+    (slices, floating, figure): (&[geom::Shapes], &[f64], Option<&str>),
     paths: &[toolpath::LayerPaths],
     starts: &[gcode::Start],
     tools: &gcode::Tools,
@@ -982,8 +1021,10 @@ fn write_gcode(
          ; estimated printing time (normal mode) = {time}\n\
          {bambu}\
          {floating}\
+         {figure}\
          ; HEADER_BLOCK_END\n\n",
         version = env!("CARGO_PKG_VERSION"),
+        figure = figure.map_or_else(String::new, |f| format!("; prime figure = {f}\n")),
         floating = if floating.is_empty() {
             String::new()
         } else {
@@ -2500,6 +2541,81 @@ mod tests {
             Value::String("G1 X5 Y200 F9000\nM84".into()),
         );
         assert!(!run(&j).0.contains(away));
+    }
+
+    /// Two cubes in two colours, primed in `place`.
+    fn primed(dir: &std::path::Path, place: &str, height: f32) -> SliceJob {
+        let cubes = [1u8, 2].map(|f| PlacedObject {
+            name: format!("cubo {f}"),
+            mesh: cube(60.0 + f32::from(f) * 40.0, 120.0, 20.0, height),
+            filament: f,
+            extras: Default::default(),
+        });
+        let mut j = job(cubes.to_vec(), dir.to_owned());
+        j.filaments.push(j.filaments[0].clone());
+        j.process
+            .insert("brixell_prime_in".into(), Value::String(place.into()));
+        j
+    }
+
+    #[test]
+    fn a_brix_primes_every_colour_for_less_than_the_tower() {
+        let dir = tempfile::tempdir().unwrap();
+        let tower = run(&primed(dir.path(), "tower", 20.0));
+        let (text, stats) = run(&primed(dir.path(), "brix", 20.0));
+        assert!(text.contains("; prime figure = printed"));
+        assert!(!text.contains(";TYPE:Prime tower"));
+        assert!(stats.grams < tower.1.grams - 1.5);
+        let (changes, near, any) = nozzle_check(&text);
+        assert_eq!(changes, nozzle_check(&tower.0).0, "he adds no change");
+        assert!(near < 0.01 && any < 0.01);
+        // After every change he is what prints first.
+        let mut after_change = false;
+        for l in text.split_once(";LAYER_CHANGE").unwrap().1.lines() {
+            if l == "T0" || l == "T1" {
+                after_change = true;
+            } else if let Some(name) = l.strip_prefix("EXCLUDE_OBJECT_START NAME=")
+                && std::mem::take(&mut after_change)
+            {
+                assert!(name.starts_with("Brix"), "{name}");
+            }
+        }
+        // No support, even when the plate asks for it.
+        let mut held = primed(dir.path(), "brix", 20.0);
+        held.process
+            .insert("enable_support".into(), Value::String("1".into()));
+        assert!(!run(&held).0.contains(";TYPE:Support"));
+    }
+
+    #[test]
+    fn no_brix_where_he_does_not_fit_or_pay_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let tall = run(&primed(dir.path(), "brix", 90.0)).0;
+        assert!(tall.contains("; prime figure = too tall"));
+        let mut full = primed(dir.path(), "brix", 20.0);
+        full.objects[0].mesh = cube(8.0, 8.0, 240.0, 20.0);
+        full.objects.truncate(1);
+        full.objects[0].extras.paint.colors = vec![(4, 2), (5, 2)];
+        assert!(run(&full).0.contains("; prime figure = no room"));
+        // One colour needs no priming at all.
+        let mut one = primed(dir.path(), "brix", 20.0);
+        one.objects.truncate(1);
+        assert!(!run(&one).0.contains("prime figure"));
+    }
+
+    #[test]
+    fn hidden_lines_prime_and_the_tower_shrinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let grams = |place| run(&primed(dir.path(), place, 20.0)).1.grams;
+        assert!(grams("inside") < grams("tower") - 1.0);
+        // Nothing gets lost: without a tower the parts weigh the same.
+        let bare = |place| {
+            let mut j = primed(dir.path(), place, 20.0);
+            j.process
+                .insert("enable_prime_tower".into(), Value::String("0".into()));
+            run(&j).1.grams
+        };
+        assert!((bare("inside") - bare("tower")).abs() < 0.01);
     }
 
     #[test]

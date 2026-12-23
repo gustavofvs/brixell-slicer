@@ -402,6 +402,14 @@ pub struct Raft {
     pub support: Support,
 }
 
+/// `brixell_prime_in`: what a new colour prints first (see `prime.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrimeIn {
+    Tower,
+    Inside,
+    Brix,
+}
+
 /// The tower beside the print where a new colour primes after a change.
 #[derive(Debug, Clone)]
 pub struct PrimeTower {
@@ -891,6 +899,7 @@ pub struct Config {
     // Several colours
     pub change_filament_gcode: String,
     pub prime_tower: Option<PrimeTower>,
+    pub prime_in: PrimeIn,
     pub ironing: Option<Ironing>,
     /// Pictures for the printer's screen, such as `230x110/PNG`.
     pub thumbnails: String,
@@ -1811,6 +1820,11 @@ impl Config {
             filament_start_gcode: l.str("filament_start_gcode").unwrap_or("").to_owned(),
             filament_end_gcode: l.str("filament_end_gcode").unwrap_or("").to_owned(),
             change_filament_gcode: l.str("change_filament_gcode").unwrap_or("").to_owned(),
+            prime_in: match l.str("brixell_prime_in") {
+                Some("inside") => PrimeIn::Inside,
+                Some("brix") => PrimeIn::Brix,
+                _ => PrimeIn::Tower,
+            },
             prime_tower: l.flag("enable_prime_tower", false).then(|| PrimeTower {
                 x: l.num("wipe_tower_x", 15.0),
                 y: l.num("wipe_tower_y", 220.0),

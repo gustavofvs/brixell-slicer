@@ -1144,6 +1144,13 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("raft"),
     toggle("brixell_color_blocks", MultiColor, Advanced).sec("flush"),
     toggle("enable_prime_tower", MultiColor, Advanced).sec("primeTower"),
+    choice(
+        "brixell_prime_in",
+        MultiColor,
+        Advanced,
+        &["tower", "inside", "brix"],
+    )
+    .sec("primeTower"),
     num(
         "prime_tower_width",
         MultiColor,
@@ -1718,6 +1725,7 @@ impl SettingDef {
 
 /// Values Orca uses when a profile predates the key.
 const MISSING_DEFAULTS: &[(&str, &str)] = &[
+    ("brixell_prime_in", "tower"),
     ("infill_combination_max_layer_height", "100%"),
     ("spiral_mode_smooth", "0"),
     ("spiral_mode_max_xy_smoothing", "200%"),
