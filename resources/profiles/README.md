@@ -71,8 +71,24 @@ Anycubic keeps copies of some filament keys per nozzle (`_HS` for hardened steel
 plain key at a value it does not print with (ABS: 205 °C plain, 270 °C in `_HS`). `use_nozzle_values` in
 `crates/core/src/profiles.rs` picks the copy for the machine's `nozzle_type` before slicing.
 
+## bambu-lab and anycubic
+
+Every other printer of the two makers. Unlike the Kobra 4's, these keep `inherits` and `include`: each vendor
+is three lists (`machine.json`, `process.json`, `filament.json`), one profile per line, and
+`crates/core/src/vendor.rs` joins them when the app opens. `printers.json` holds what the app adds: the filament
+changer, the build plate and the order in the list.
+
+- **Source:** `bambu-lab` from [BambuStudio](https://github.com/bambulab/BambuStudio) (commit `9d78c04`),
+  `anycubic` from [OrcaSlicer](https://github.com/SoftFever/OrcaSlicer) (commit `dfc6044`), December 2026.
+- **License:** AGPL-3.0, the same as both projects and as this one.
+- **To update:** `node scripts/import-printers.mjs --bambu <BambuStudio> --orca <OrcaSlicer>`, then
+  `cargo test --release -p brixell-engine --test printers`, which slices for every printer with every quality and
+  filament of its own.
+
 ## Printer photos
 
+- `apps/desktop/src/assets/printers/models/*.webp`: the `*_cover.png` of the same two projects, reduced to WebP.
+
 - `apps/desktop/src/assets/printers/kobra-4.webp`: the cover `Anycubic Kobra 4_cover.png` from the same
-  Anycubic Slicer Next 2.0.0.7 folder, reduced to 640 px in WebP. Image and brand belong to Anycubic; used only
-  to show which printer is selected, as slicers do.
+  Anycubic Slicer Next 2.0.0.7 folder, reduced to 640 px in WebP. Images and brands belong to
+  Anycubic and Bambu Lab; used only to show which printer is selected, as slicers do.

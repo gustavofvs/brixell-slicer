@@ -1,7 +1,10 @@
-# Mesas 3D (build plates)
+# Build plates
 
-`kobra4-plate.stl` e `kobra4-plate.svg` são o modelo e a textura da mesa da
-Anycubic Kobra 4 que vêm nos perfis do Anycubic Slicer Next / OrcaSlicer
-(`resources/profiles/Anycubic/Anycubic Kobra 4_buildplate_*`). Esses projetos
-são AGPL-3.0, a mesma licença do Brixell Slicer, e os arquivos são usados sem
-alteração. Créditos: Anycubic e os autores do OrcaSlicer.
+The 3D models of the printers' build plates, used unchanged under AGPL-3.0, the same license as Brixell Slicer:
+
+- `kobra4-plate.stl` and `kobra4-plate.svg`: Anycubic Kobra 4, from the profiles of Anycubic Slicer Next.
+- `bbl-*.stl`: Bambu Lab, from [BambuStudio](https://github.com/bambulab/BambuStudio).
+- `anycubic-*.stl`: the other Anycubic printers, from [OrcaSlicer](https://github.com/SoftFever/OrcaSlicer).
+
+Credits to Anycubic, Bambu Lab and the authors of OrcaSlicer. The grid, the hatching and the names on the plates are
+drawn by Brixell Slicer (`src/features/slicer/viewport/Bed.tsx`).

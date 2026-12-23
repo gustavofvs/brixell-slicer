@@ -1,6 +1,6 @@
 import { t } from "@/i18n/pt-BR";
 import { formatDuration, formatGrams, formatMoney } from "@/lib/format";
-import { analyzeMeshPrintability, bestBaseNormal, checkFit, layOnFace, type MeshPrintability } from "./geometry";
+import { analyzeMeshPrintability, bedOf, bestBaseNormal, checkFit, layOnFace, type MeshPrintability } from "./geometry";
 import { allPlates, effectiveValues, type PlateObject, type SlicerState } from "./state";
 
 export type SlicerBrixActionId =
@@ -110,7 +110,8 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
     };
   }
 
-  const { bedSize, maxHeight } = state.setup.machine;
+  const { maxHeight } = state.setup.machine;
+  const bedSize = bedOf(state.setup.machine);
   const outOfBoundsIds = state.objects
     .filter((o) => Boolean(checkFit(o.placement, o.footprint, bedSize, maxHeight)))
     .map((o) => o.id);

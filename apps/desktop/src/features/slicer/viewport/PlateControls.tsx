@@ -143,8 +143,10 @@ export function PlateControls({ bed: [w, d], buttons, scene }: Props) {
     },
     [body, shadow],
   );
+  // The camera stands further back for a big bed; the tiles grow so they stay as easy to hit.
+  const k = Math.max(1, Math.max(w, d) / 250);
   return (
-    <group position={[w + 24, d - 16, 0]}>
+    <group position={[w + 24 * k, d - 16 * k, 0]} scale={k}>
       {buttons.map((b, i) => (
         <Tile key={b.id} button={b} index={i} y={-i * GAP} body={body} shadow={shadow} scene={scene} />
       ))}

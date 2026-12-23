@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-account"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "brixell-core",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-anycubic-cloud"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "md-5",
  "reqwest",
@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-bed-check"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-catalog"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "brixell-core",
  "futures-util",
@@ -442,10 +442,11 @@ dependencies = [
 
 [[package]]
 name = "brixell-core"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "approx 0.7.0",
  "brixell-mesh",
+ "md-5",
  "serde",
  "serde_json",
  "tempfile",
@@ -455,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-desktop"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "brixell-account",
  "brixell-anycubic-cloud",
@@ -466,6 +467,7 @@ dependencies = [
  "brixell-mesh",
  "brixell-orca-bridge",
  "keyring",
+ "percent-encoding",
  "rayon",
  "serde",
  "serde_json",
@@ -483,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-engine"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "brixell-core",
  "brixell-mesh",
@@ -498,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-mesh"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "approx 0.7.0",
  "boolmesh",
@@ -519,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "brixell-orca-bridge"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "brixell-core",
  "brixell-mesh",

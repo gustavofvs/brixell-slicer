@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "@/i18n/pt-BR";
 import { DEFAULT_PRINT_OPTIONS, PRINT_OPTIONS_KEY } from "./cloudApi";
+import { allPrints, noteChoice } from "../learn/prints";
 import { SendToPrinterDialog } from "./SendToPrinterDialog";
 
 const invokeMock = vi.fn();
@@ -84,7 +85,7 @@ function cloud(signedIn: boolean) {
   });
 }
 
-function open(stale = false, guided = false, byHand?: { swaps: number; start: number }) {
+function open(stale = false, guided = false, byHand?: { swaps: number; start: number }, model?: string) {
   render(
     <SendToPrinterDialog
       open
@@ -98,6 +99,8 @@ function open(stale = false, guided = false, byHand?: { swaps: number; start: nu
       pauses={[2.4]}
       byHand={byHand}
       machine="Anycubic Kobra 4 0.4 nozzle"
+      model={model}
+      knownModels={["Anycubic Kobra 4", "Anycubic Kobra 3"]}
     />,
   );
 }
@@ -125,6 +128,14 @@ describe("send to printer", () => {
     );
     open();
     expect(await screen.findByText(t.printer.busyBlock("Kobra da oficina"))).toBeTruthy();
+    expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("never sends what was sliced for another printer", async () => {
+    cloud(true);
+    open(false, false, undefined, "Anycubic Kobra 3");
+    expect(await screen.findByText(t.printer.wrongModel("Anycubic Kobra 3", "Anycubic Kobra 4"))).toBeTruthy();
+    await screen.findByText(t.printer.filamentN(2, "7,5 g"));
     expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -175,6 +186,17 @@ describe("send to printer", () => {
         },
       }),
     );
+  });
+
+  it("remembers what Brix configured once it is on its way to the printer", async () => {
+    cloud(true);
+    noteChoice("/cache/plate.gcode", { name: "vaso", machine: "Kobra 4", materials: ["PLA"], purpose: "use", taste: "balanced", lowAdhesion: false, learned: {}, printSeconds: 60 });
+    open();
+    const send = await screen.findByRole("button", { name: t.printer.sendNow });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    expect(allPrints()).toEqual([]);
+    await userEvent.click(send);
+    await waitFor(() => expect(allPrints()).toMatchObject([{ name: "vaso", printerId: kobra.id, state: "printing" }]));
   });
 
   it("only sends a print with swaps by hand once the person says they will stay", async () => {

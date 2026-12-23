@@ -12,7 +12,7 @@ export function Toaster(props: ToasterProps) {
       gap={8}
       toastOptions={{
         classNames: {
-          toast: "glass !rounded-2xl !text-sm !text-foreground !bg-[var(--glass-bg)] !border-[var(--glass-border)]",
+          toast: "glass-dense !rounded-2xl !text-sm !text-foreground !bg-popover !border-[var(--glass-border)]",
           description: "!text-muted-foreground",
           actionButton: "!bg-primary !text-primary-foreground !rounded-lg",
           cancelButton: "!bg-muted !text-foreground !rounded-lg",

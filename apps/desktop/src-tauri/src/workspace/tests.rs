@@ -57,6 +57,7 @@ fn translate(x: f32, y: f32, z: f32) -> [f32; 16] {
 
 fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
     SliceRequest {
+        colors: Vec::new(),
         machine: DEFAULT_MACHINE.into(),
         process: DEFAULT_PROCESS.into(),
         overrides: Overrides::from([("wall_loops".into(), SettingValue::Number(3.0))]),
@@ -401,6 +402,7 @@ fn saves_edits_and_deletes_user_profiles() {
 
     // Orca must accept the bundled process for the user's printer.
     let req = SliceRequest {
+        colors: Vec::new(),
         machine: "Minha Kobra".into(),
         process: DEFAULT_PROCESS.into(),
         overrides: Overrides::new(),
@@ -670,9 +672,9 @@ fn reads_only_gcode_it_sliced() {
             version: None,
         },
     };
-    ws.finish_slice(out("/slices/1/plate_1.gcode"), &CostInputs::default())
+    ws.finish_slice(out("/slices/1/plate_1.gcode"), None, &CostInputs::default())
         .unwrap();
-    ws.finish_slice(out("/slices/2/plate_1.gcode"), &CostInputs::default())
+    ws.finish_slice(out("/slices/2/plate_1.gcode"), None, &CostInputs::default())
         .unwrap();
     assert_eq!(
         ws.gcode(None).unwrap(),
@@ -763,6 +765,7 @@ fn lists_printers_by_brand_newest_first() {
     let list = ws.printers();
     assert_eq!(list.len(), 101);
     assert_eq!(list[0].name, DEFAULT_MACHINE);
+    assert!(list[0].cloud);
     let first_bambu = list.iter().position(|p| p.vendor == "Bambu Lab").unwrap();
     assert!(list[..first_bambu].iter().all(|p| p.vendor == "Anycubic"));
     assert_eq!(first_bambu, 37);

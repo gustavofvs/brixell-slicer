@@ -171,6 +171,10 @@ pub struct SliceRequest {
     pub overrides: Overrides,
     /// Filament profile per ACE slot, slot 1 first.
     pub filaments: Vec<String>,
+    /// Colour of the filament in each slot, `#RRGGBB`, for the pictures of the
+    /// plate and for printers that match slots by colour.
+    #[serde(default)]
+    pub colors: Vec<String>,
     pub objects: Vec<PlacedRequest>,
     pub cost: CostInputs,
     /// Filament changes set on the preview: (height mm, ACE slot from 1).

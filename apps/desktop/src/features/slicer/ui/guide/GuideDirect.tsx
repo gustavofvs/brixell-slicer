@@ -6,7 +6,7 @@ import { useHelp } from "@/lib/helpPrefs";
 import type { Answers } from "../../guide/recipe";
 import { cautionText, reasonText } from "../../guide/texts";
 import { useSlicer } from "../../SlicerContext";
-import { useShell } from "../ShellContext";
+import { usePrintOut } from "../usePrintOut";
 import { GUIDE_TOAST } from "./toast";
 import { GuideTrouble, Looking } from "./GuideTrouble";
 import { runOf, useGuideRuns } from "./useGuideRuns";
@@ -14,7 +14,7 @@ import { runOf, useGuideRuns } from "./useGuideRuns";
 /** Without the comparison: slices what was asked for and shows it. */
 export function GuideDirect({ answers, onClose }: { answers: Answers; onClose: () => void }) {
   const { actions } = useSlicer();
-  const { setPrinting } = useShell();
+  const out = usePrintOut();
   const explain = useHelp("explain");
   const { plan, runs, error, again } = useGuideRuns(answers, false);
   const recipe = plan?.recipes.find((r) => r.taste === answers.taste);
@@ -31,10 +31,10 @@ export function GuideDirect({ answers, onClose }: { answers: Answers; onClose: (
       description: explain ? recipe.reasons.slice(0, 2).map(reasonText).join(" ") : undefined,
       id: GUIDE_TOAST,
       duration: 10_000,
-      action: { label: t.guide.print, onClick: () => setPrinting("guided") },
+      action: { label: out.label, onClick: () => out.print("guided") },
     });
     onClose();
-  }, [plan, recipe, run, actions, answers.taste, explain, setPrinting, onClose]);
+  }, [plan, recipe, run, actions, answers.taste, explain, out, onClose]);
 
   const failed = error ?? (run?.status === "failed" ? run.error : null);
   if (failed || (plan && !recipe)) return <GuideTrouble plan={plan} error={failed} again={again} />;

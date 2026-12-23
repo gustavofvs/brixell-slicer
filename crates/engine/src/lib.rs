@@ -39,6 +39,7 @@ mod support;
 mod supportless;
 mod template;
 mod thumbnail;
+pub use thumbnail::picture;
 mod toolpath;
 mod tree;
 mod vars;

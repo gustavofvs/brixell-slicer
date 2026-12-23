@@ -15,7 +15,7 @@ vi.mock("../../api", async (original) => ({ ...(await original<typeof import("..
 const success = vi.fn();
 vi.mock("sonner", () => ({ toast: { success, warning: vi.fn(), dismiss: vi.fn() } }));
 
-const recipe = (taste: Taste): Recipe => ({ taste, process: taste, values: {}, reasons: [{ id: "supports", on: false }] });
+const recipe = (taste: Taste): Recipe => ({ taste, process: taste, values: {}, learned: {}, reasons: [{ id: "supports", on: false }] });
 const planFor = (answers: Answers): GuidePlan =>
   ({ answers, recipes: (["balanced", "beautiful", "extreme"] as const).map(recipe), places: [], cautions: [], misfits: [], repaired: 0 }) as unknown as GuidePlan;
 const resultOf = (r: Recipe) =>
@@ -26,6 +26,7 @@ const actions = {
   guideSlice: vi.fn(async (_: GuidePlan, r: Recipe) => resultOf(r)),
   guideChoose: vi.fn(),
   scaleObjectToFit: vi.fn(),
+  openInBambuConnect: vi.fn(async () => undefined),
 };
 const setPrinting = vi.fn();
 const part = { id: 1, name: "vaso", filament: 1 } as PlateObject;
@@ -82,6 +83,17 @@ describe("Brix's questions", () => {
     expect(actions.guideChoose).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ taste: "balanced" }), resultOf(recipe("balanced")));
     expect(setPrinting).toHaveBeenCalledWith("guided");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("hands the file to Bambu Connect when the printer has no cloud here", async () => {
+    const machine = { name: "Bambu Lab A1 0.4 nozzle", cloud: false, gcode3mf: true };
+    shared.state = { ...shared.state, setup: { machine } as unknown as SlicerState["setup"] };
+    render(<BrixGuide />);
+    await answerAll();
+    await waitFor(() => expect(screen.getByRole("button", { name: t.printer.bambuConnect })).toBeEnabled());
+    await click(t.printer.bambuConnect);
+    expect(actions.openInBambuConnect).toHaveBeenCalled();
+    expect(setPrinting).not.toHaveBeenCalled();
   });
 
   it("stops the slice under way when closed", async () => {

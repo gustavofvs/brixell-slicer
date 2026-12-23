@@ -56,6 +56,27 @@ export function buildMapping(used: UsedFilament[], slots: CloudAceSlot[], chosen
   return out;
 }
 
+/** A printer model as the profiles and the cloud both spell it: "Anycubic Kobra 4 Combo" and "Kobra 4" are one. */
+export function modelKey(model: string): string {
+  return model
+    .toLowerCase()
+    .replace(/^\s*anycubic\s+/, "")
+    .replace(/\s+\d+([.,]\d+)?\s*(mm\s*)?nozzle.*$/, "")
+    .replace(/\s+combo\s*$/, "")
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * Whether a printer is surely not the one the plate was sliced for: both are
+ * models the app knows, and they differ. A name the cloud spells in a way of
+ * its own passes, so a good print is never held back.
+ */
+export function isOtherModel(printer: string, sliced: string | undefined, known: readonly string[]): boolean {
+  if (!sliced) return false;
+  const key = modelKey(printer);
+  return key !== modelKey(sliced) && known.some((m) => modelKey(m) === key);
+}
+
 export function rgbCss([r, g, b]: [number, number, number]): string {
   return `rgb(${r} ${g} ${b})`;
 }

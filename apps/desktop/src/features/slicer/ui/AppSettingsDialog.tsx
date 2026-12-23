@@ -26,6 +26,7 @@ import { AccountsList } from "../../accounts/AccountsList";
 import { hubApi } from "../../hub/api";
 import { useHub } from "../../hub/HubContext";
 import type { CacheStats } from "../../hub/types";
+import { LearnedSection } from "../../learn/LearnedSection";
 import { FilamentSpool } from "../../printer/workbench/FilamentSpool";
 import { UpdatesCard } from "../../updates/UpdatesCard";
 import { startLesson } from "../../welcome/lesson";
@@ -278,6 +279,10 @@ function HelpSection() {
           {row("filament")}
           {row("bed")}
         </div>
+      </div>
+      <div className="mt-6">
+        <PageTitle title={t.learn.learnedTitle} hint={t.learn.learnedHint} />
+        <LearnedSection />
       </div>
     </>
   );

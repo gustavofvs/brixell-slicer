@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
  * What Brix does on his own. Everything starts on; each one turns off by itself,
  * and `all` turns every one off at once without forgetting the choices.
  */
-export const HELPS = ["ask", "compare", "explain", "tips", "mascot"] as const;
+export const HELPS = ["ask", "compare", "explain", "learn", "tips", "mascot"] as const;
 export type Help = (typeof HELPS)[number];
 
 /** Checks before a print. They keep the printer safe, so `all` leaves them alone. */
