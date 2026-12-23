@@ -38,9 +38,12 @@ is the app's default; Anycubic's own nine stay in the list, untouched.
 
 - **Prime tower:** 20 mm³ per change instead of 30. The Kobra purges by itself, off the plate, so the tower
   only gets the plastic flowing again. Two cubes of different colours use 1.4 g less in 100 changes.
+- **Top surface:** 80 mm/s, and its lines reach 25% into the walls instead of 15% (OrcaSlicer's default). The
+  first real print, a one-colour Brix on 23 December 2026, showed small gaps along the edge of its flat top.
+  At 120 mm/s these lines need 10 of the 12 mm³/s the PLA melts. The Brix takes 6 seconds longer.
 
-These come from the profile's own limits, the OrcaSlicer documentation and slicing tests. They have not been
-compared in real prints yet.
+These come from the profile's own limits, the OrcaSlicer documentation, slicing tests and that first print.
+They have not been compared with the stock profiles in real prints yet.
 
 ### Extreme preset (ours)
 
@@ -50,7 +53,6 @@ compared in real prints yet.
 | Setting | From | To | Why |
 |---|---|---|---|
 | Outer wall | 120 mm/s | 80 mm/s | Cleaner surface; costs about 3% of the time of a large part |
-| Top surface | 120 mm/s | 100 mm/s | Same |
 | Walls | 2 | 3 | Keeps the infill from showing and gives back some strength |
 | Sparse infill | 15% cubic | 10% lightning | Most of the time saved: it only holds up the top |
 | Infill acceleration | 5000 to 6000 mm/s² | 10000 mm/s² | The value Anycubic recommends; walls keep theirs |
