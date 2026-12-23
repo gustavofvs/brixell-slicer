@@ -1,0 +1,30 @@
+[package]
+name = "brixell-plugins"
+description = "Plugins: manifest, packages, permissions, the network they may use and the G-code guard."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+futures-util = { workspace = true }
+md-5 = { workspace = true }
+reqwest = { workspace = true, features = ["multipart"] }
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-rustls = { workspace = true }
+url = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

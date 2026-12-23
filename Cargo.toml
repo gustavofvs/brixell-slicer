@@ -17,6 +17,7 @@ brixell-engine = { path = "crates/engine" }
 brixell-catalog = { path = "crates/catalog" }
 brixell-anycubic-cloud = { path = "crates/anycubic-cloud" }
 brixell-account = { path = "crates/account" }
+brixell-plugins = { path = "crates/plugins" }
 brixell-bed-check = { path = "crates/bed-check" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -37,6 +38,8 @@ truck-meshalgo = "0.4"
 truck-stepio = "0.3"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros", "io-util", "fs", "net"] }
 futures-util = "0.3"
 sha2 = "0.11"
