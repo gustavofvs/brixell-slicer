@@ -64,6 +64,7 @@ fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
         objects,
         cost: CostInputs::default(),
         color_changes: Default::default(),
+        manual_changes: false,
         calibration: Default::default(),
         flush: None,
     }
@@ -407,6 +408,7 @@ fn saves_edits_and_deletes_user_profiles() {
         objects: vec![],
         cost: CostInputs::default(),
         color_changes: Default::default(),
+        manual_changes: false,
         calibration: Default::default(),
         flush: None,
     };

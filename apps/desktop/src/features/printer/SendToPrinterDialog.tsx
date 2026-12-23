@@ -1,4 +1,4 @@
-import { AlertTriangle, ExternalLink, Loader2, LogIn, Pause, Play, RefreshCw, Send, Square, Tag } from "lucide-react";
+import { AlertTriangle, ExternalLink, Hand, Loader2, LogIn, Pause, Play, RefreshCw, Send, Square, Tag } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n/pt-BR";
 import { asAppError } from "../slicer/api";
+import { swapLoad } from "../slicer/swaps";
 import { errorText, problemText, refusedText } from "./cloudErrorText";
 
 export { errorText, problemText, refusedText };
@@ -42,6 +43,8 @@ export interface SendToPrinterProps {
   stale: boolean;
   /** Heights (mm) where the print pauses, set on the preview. */
   pauses: number[];
+  /** Colors swapped by hand (no ACE or AMS): how many times it stops and the slot (from 1) to start with. */
+  byHand?: { swaps: number; start: number };
   /** Printer profile, for its pause command. */
   machine?: string;
   /** Jumps to the live printer workbench from the dialog. */
@@ -165,6 +168,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const [error, setError] = useState<string | null>(null);
   const [options, setOptions] = useState<PrintOptions>(loadPrintOptions);
   const [sentOnce, setSentOnce] = useState(false);
+  const [willStay, setWillStay] = useState(false);
 
   const toggleOption = (key: keyof PrintOptions, value: boolean) => {
     setOptions((prev) => {
@@ -251,11 +255,15 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     return warnings;
   }, [detail, used, chosen, spools]);
   const hasAce = (detail?.ace.length ?? 0) > 0;
+  const byHand = props.byHand;
+  const load = swapLoad(byHand?.swaps ?? 0);
+  // A connected ACE takes the filament from its own slots, so nothing would be left to swap by hand.
+  const handReady = !byHand || (!hasAce && (byHand.swaps === 0 || willStay));
   const mapping = hasAce ? buildMapping(used, slots, chosen) : [];
   const printer = printers?.find((p) => p.id === printerId) ?? null;
   // Busy when the cloud says so or a job is still running: Anycubic Slicer Next blocks the send then too.
   const busyNow = !!detail && (detail.printer.busy || running);
-  const canSend = !!detail && detail.printer.online && !busyNow && mapping !== null && !props.stale && !sending;
+  const canSend = !!detail && detail.printer.online && !busyNow && mapping !== null && handReady && !props.stale && !sending;
 
   const send = async () => {
     if (!canSend || printerId === null || mapping === null) return;
@@ -378,7 +386,34 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
-        {detail && hasAce && !active && (
+        {detail && byHand && !active && hasAce && (
+          <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
+            {t.manualSwap.aceAttached}
+          </p>
+        )}
+        {detail && byHand && !active && !hasAce && (
+          <section className="flex flex-col gap-2 rounded-3xl bg-foreground/[0.04] p-4">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <Hand aria-hidden="true" className="size-4 text-muted-foreground" />
+              {t.manualSwap.title(byHand.swaps)}
+            </p>
+            {load !== "none" && <p className={`text-sm ${load === "tooMany" ? "text-destructive" : "text-muted-foreground"}`}>{t.manualSwap.verdict[load]}</p>}
+            <p className="text-sm">
+              {t.manualSwap.startWith}{" "}
+              <span className="font-medium">{t.manualSwap.slot(byHand.start, (props.plateMaterials[byHand.start - 1] ?? "").replace(/ @.*$/, ""))}</span>
+            </p>
+            {byHand.swaps > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="swap-stay" className="text-sm">
+                  {t.manualSwap.confirm(byHand.swaps)}
+                </label>
+                <Switch id="swap-stay" checked={willStay} onCheckedChange={setWillStay} />
+              </div>
+            )}
+          </section>
+        )}
+
+        {detail && hasAce && !byHand && !active && (
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium">{t.printer.chooseSlots}</p>

@@ -190,6 +190,7 @@ impl Workspace {
             work_dir,
             plate: PlateExtras {
                 color_changes: req.color_changes.clone(),
+                manual_changes: req.manual_changes,
             },
         };
         job.validate().map_err(|e| AppError::new("invalidJob", e))?;

@@ -29,6 +29,7 @@ import { HomeCatalogStrip } from "../../hub/ui/HomeCatalogStrip";
 import { runningJob, usePrinterGlance } from "../../printer/usePrinterGlance";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
 import { useSlicer } from "../SlicerContext";
+import { severalFilaments } from "../state";
 import { ShapeMenu } from "./ShapeMenu";
 import { useShell } from "./ShellContext";
 
@@ -152,7 +153,7 @@ function PrinterPanel() {
   const lens = useLens({ bezel: 20, strength: 40, blur: 9 });
   const { glance } = usePrinterGlance(true, PRINTER_REFRESH_MS);
   const machine = state.setup?.machine;
-  const slots = machine?.multiMaterial ? state.slots : state.slots.slice(0, 1);
+  const slots = severalFilaments(state) ? state.slots : state.slots.slice(0, 1);
   const detail = glance?.detail ?? null;
   const job = runningJob(glance?.job);
   const online = detail?.printer.online ?? false;

@@ -82,7 +82,7 @@ function cloud(signedIn: boolean) {
   });
 }
 
-function open(stale = false) {
+function open(stale = false, byHand?: { swaps: number; start: number }) {
   render(
     <SendToPrinterDialog
       open
@@ -93,6 +93,7 @@ function open(stale = false) {
       objectNames={["vaso.stl"]}
       stale={stale}
       pauses={[2.4]}
+      byHand={byHand}
       machine="Anycubic Kobra 4 0.4 nozzle"
     />,
   );
@@ -170,6 +171,27 @@ describe("send to printer", () => {
         },
       }),
     );
+  });
+
+  it("only sends a print with swaps by hand once the person says they will stay", async () => {
+    cloud(true);
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, ...rest: unknown[]) => (cmd === "cloud_printer_detail" ? { ...detail, ace: [] } : base(cmd, ...rest)));
+    open(false, { swaps: 3, start: 1 });
+    expect(await screen.findByText(t.manualSwap.title(3))).toBeTruthy();
+    const send = screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    await userEvent.click(screen.getByRole("switch", { name: t.manualSwap.confirm(3) }));
+    expect(send.disabled).toBe(false);
+    await userEvent.click(send);
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("cloud_send_print", { args: expect.objectContaining({ filaments: 0, mapping: [] }) }));
+  });
+
+  it("does not send swaps by hand to a printer with its ACE connected", async () => {
+    cloud(true);
+    open(false, { swaps: 3, start: 1 });
+    expect(await screen.findByText(t.manualSwap.aceAttached)).toBeTruthy();
+    expect((screen.getByRole("button", { name: t.printer.sendNow }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("does not send an outdated slice", async () => {

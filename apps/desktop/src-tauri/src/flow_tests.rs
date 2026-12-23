@@ -49,6 +49,7 @@ fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
         objects,
         cost: Default::default(),
         color_changes: Default::default(),
+        manual_changes: false,
         calibration: Default::default(),
         flush: None,
     }

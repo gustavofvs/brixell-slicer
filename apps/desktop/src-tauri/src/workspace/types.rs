@@ -176,6 +176,9 @@ pub struct SliceRequest {
     /// Filament changes set on the preview: (height mm, ACE slot from 1).
     #[serde(default)]
     pub color_changes: Vec<(f64, u8)>,
+    /// The person swaps the spools at every filament change.
+    #[serde(default)]
+    pub manual_changes: bool,
     /// A calibration print: what changes along its height.
     #[serde(default)]
     pub calibration: Option<CalibrationRequest>,

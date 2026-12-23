@@ -73,6 +73,7 @@ use brixell_core::engine::{
 use config::Config;
 use rayon::prelude::*;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -153,6 +154,14 @@ impl BrixellEngine {
                 Config::from_job(&one)
             })
             .collect();
+        let manual = job.plate.manual_changes;
+        let mut cfgs = cfgs;
+        if manual {
+            // The person purges while swapping the spool, off the plate.
+            for c in &mut cfgs {
+                c.prime_tower = None;
+            }
+        }
         let mut cfg = cfgs[usize::from(object_tool[0])].clone();
         // A filament number past the loaded ones means the last one.
         let last_tool = u8::try_from(job.filaments.len().saturating_sub(1)).unwrap_or(u8::MAX);
@@ -371,6 +380,8 @@ impl BrixellEngine {
             &color_changes,
             layers_sig,
         );
+        // The colour order differs when the spools are swapped by hand.
+        let tp_key = if manual { !tp_key } else { tp_key };
         let cached_tp = self
             .cache
             .lock()
@@ -388,9 +399,9 @@ impl BrixellEngine {
                 &supports,
             );
             if cfg.by_object && job.objects.len() > 1 {
-                // Supports, rafts and colour changes belong to every object at
+                // Supports, rafts and a prime tower belong to every object at
                 // once; Orca handles those.
-                if several || cfg.support.is_some() || cfg.raft.is_some() {
+                if (several && !manual) || cfg.support.is_some() || cfg.raft.is_some() {
                     return Err(SliceError::Engine(
                         "printing one object at a time with supports, a raft or several colours is not done by this engine yet"
                             .into(),
@@ -400,7 +411,7 @@ impl BrixellEngine {
                     .map_err(SliceError::Engine)?;
             }
             let plan = if several {
-                colors::assign(&cfg, &mut paths, &object_tool, &color_changes)
+                colors::assign(&cfg, &mut paths, &object_tool, &color_changes, manual)
             } else {
                 colors::Plan {
                     first_tool: object_tool[0],
@@ -417,7 +428,7 @@ impl BrixellEngine {
         let support = cfg.support.clone();
         cfg = cfgs[usize::from(plan.first_tool)].clone();
         cfg.support = support.clone();
-        let costs = if several {
+        let costs = if several && !manual {
             let mut used = object_tool.clone();
             used.extend(color_changes.iter().map(|&(_, t)| t));
             used.extend(painted_tools.iter().map(|s| s.saturating_sub(1)));
@@ -427,7 +438,6 @@ impl BrixellEngine {
         } else {
             Vec::new()
         };
-        let mut cfgs = cfgs;
         for c in &mut cfgs {
             c.support = support.clone();
         }
@@ -772,12 +782,37 @@ fn write_gcode(
         }
     }
 
+    let manual = job.plate.manual_changes;
+    let pause = pause_gcode(job);
     let change = |(from, to): (u8, u8), i: usize, nth: usize, m: &gcode::Move| -> String {
         let (old, new) = (&tools.cfgs[usize::from(from)], &tools.cfgs[usize::from(to)]);
         let now = |tool: u8| vars::Moment::new(tool, moment(i).layer);
+        let temp = |c: &Config| {
+            if paths[i].index == 0 {
+                c.first_layer_nozzle_temp
+            } else {
+                c.nozzle_temp
+            }
+        };
         let mut s = String::new();
         let block = fill(&old.filament_end_gcode, &now(from)).unwrap_or_default();
         push_block(&mut s, &block);
+        if manual {
+            let (cold, hot) = (temp(old), temp(new));
+            s.push_str(&brixell_core::gcode::swap_marker(from, to, SWAP_TIME));
+            s.push('\n');
+            // The new filament has to melt while it is loaded, and the print
+            // goes on only at its own temperature.
+            if hot > cold + 0.5 {
+                let _ = writeln!(s, "M104 S{}", hot.round());
+            }
+            push_block(&mut s, pause);
+            // Always: some printers let the nozzle cool while they wait.
+            let _ = writeln!(s, "M109 S{}", hot.round());
+            let block = fill(&new.filament_start_gcode, &now(to)).unwrap_or_default();
+            push_block(&mut s, &block);
+            return s;
+        }
         // Checked when the costs were worked out, so it fills in.
         // Pass nominal flush_mm (not net consumed_mm) so the ACE macro purges the requested volume.
         let what = vars::Change {
@@ -801,13 +836,6 @@ fn write_gcode(
             s.push_str(line);
             s.push('\n');
         }
-        let temp = |c: &Config| {
-            if paths[i].index == 0 {
-                c.first_layer_nozzle_temp
-            } else {
-                c.nozzle_temp
-            }
-        };
         // Bambu Lab's script flushes hotter than it prints.
         if cfg.bambu || (temp(new) - temp(old)).abs() > 0.5 {
             let _ = writeln!(s, "M104 S{}", temp(new).round());
@@ -949,7 +977,7 @@ fn write_gcode(
     push_block(&mut out, &filament_start);
     if cfg.bambu {
         let _ = writeln!(out, ";VT{} H-1", plan.first_tool);
-    } else if plan.changes > 0 || plan.first_tool > 0 {
+    } else if (plan.changes > 0 || plan.first_tool > 0) && !manual {
         let _ = writeln!(out, "T{}", plan.first_tool);
     }
     if let Some((during, _)) = cfg.exhaust_fan {
@@ -967,10 +995,17 @@ fn write_gcode(
         );
     }
     out.push_str("M106 S0\n");
-    let mut elapsed = 0.0;
+    let mut elapsed = 0.0_f64;
     for (l, (body, progress)) in layers.iter().zip(bodies) {
         let (before, after) = body.split_at(progress.filter(|_| cfg.emit_m73).unwrap_or(0));
-        out.push_str(before);
+        // Only now is it known when each layer starts.
+        let timed = |text: &str| text.replace(SWAP_TIME, &elapsed.round().to_string());
+        let (before, after) = if manual {
+            (Cow::Owned(timed(before)), Cow::Owned(timed(after)))
+        } else {
+            (Cow::Borrowed(before), Cow::Borrowed(after))
+        };
+        out.push_str(&before);
         if cfg.emit_m73 && progress.is_some() {
             // For the printer's screen: time left at the start of each layer.
             let done = if total > 0.0 {
@@ -981,7 +1016,7 @@ fn write_gcode(
             let left = ((total - elapsed) / 60.0).ceil() as u32;
             let _ = writeln!(out, "M73 P{} R{left}", done.floor() as u32);
         }
-        out.push_str(after);
+        out.push_str(&after);
         elapsed += l.seconds;
     }
     // Lift away from the print before the printer's end code.
@@ -1085,6 +1120,21 @@ fn write_gcode(
         out = numbered(&out);
     }
     Ok((out, layers))
+}
+
+/// Stands for the time of a swap by hand until every layer before it is timed.
+const SWAP_TIME: &str = "@SWAP_TIME@";
+
+/// What the printer runs to stop for a swap by hand (`machine_pause_gcode`).
+fn pause_gcode(job: &SliceJob) -> &str {
+    let text = match job.machine.get("machine_pause_gcode") {
+        Some(Value::Array(items)) => items.first().and_then(Value::as_str),
+        Some(v) => v.as_str(),
+        None => None,
+    };
+    text.map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("M600")
 }
 
 /// `N1 ` before every command, the way Orca numbers lines.
@@ -1718,6 +1768,63 @@ mod tests {
             text[at..next].lines().any(|l| l.trim() == "T1"),
             "changes on the 10 mm layer"
         );
+    }
+
+    #[test]
+    fn swaps_by_hand_pause_instead_of_calling_the_filament_changer() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        let mut hotter = j.filaments[0].clone();
+        for key in ["nozzle_temperature", "nozzle_temperature_initial_layer"] {
+            hotter.insert(key.into(), Value::Array(vec![Value::String("251".into())]));
+        }
+        j.filaments.push(hotter);
+        j.plate.color_changes = vec![(10.0, 2)];
+        j.plate.manual_changes = true;
+        let (text, _) = BrixellEngine::new()
+            .slice_to_string(&j, &CancelToken::default())
+            .unwrap();
+        let tool = |l: &str| l.strip_prefix('T').is_some_and(|n| n.parse::<u8>().is_ok());
+        assert!(!text.lines().any(tool), "no tool command at all");
+        assert!(!text.contains(";TYPE:Prime tower"));
+        assert!(!text.contains("FLUSH_START"));
+        let lines: Vec<&str> = text.lines().collect();
+        let stop = lines.iter().position(|l| *l == "M600").expect("a stop");
+        assert_eq!(lines.iter().filter(|l| **l == "M600").count(), 1);
+        assert_eq!(lines[stop - 1], "M104 S251", "hot enough to load");
+        assert_eq!(lines[stop + 1], "M109 S251", "waits before going on");
+        let summary = brixell_core::gcode::summarize(&text);
+        assert_eq!(summary.filament_changes, 1);
+        let swap = &summary.swaps[0];
+        assert_eq!((swap.from, swap.to, swap.z), (1, 2, 10.0));
+        assert!(swap.seconds > 0 && swap.seconds < summary.print_seconds);
+        assert!(summary.grams_per_filament.iter().all(|&g| g > 0.0));
+        assert_eq!(summary.purge_grams, 0.0);
+    }
+
+    #[test]
+    fn one_object_at_a_time_by_hand_needs_one_swap_per_colour() {
+        let dir = tempfile::tempdir().unwrap();
+        let cubes = [1u8, 2].map(|f| PlacedObject {
+            name: format!("cubo {f}"),
+            mesh: cube(f64::from(f) as f32 * 100.0 - 50.0, 100.0, 10.0, 10.0),
+            filament: f,
+            extras: Default::default(),
+        });
+        let mut j = job(cubes.to_vec(), dir.path().to_owned());
+        j.filaments.push(j.filaments[0].clone());
+        j.plate.manual_changes = true;
+        let swaps = |j: &SliceJob| {
+            let (text, _) = BrixellEngine::new()
+                .slice_to_string(j, &CancelToken::default())
+                .unwrap();
+            brixell_core::gcode::summarize(&text).swaps
+        };
+        let layers = swaps(&j);
+        assert!(layers.len() > 40, "one per layer: {}", layers.len());
+        j.process
+            .insert("print_sequence".into(), Value::String("by object".into()));
+        assert_eq!(swaps(&j).len(), 1);
     }
 
     fn lifted(mut m: brixell_mesh::Mesh, dz: f32) -> brixell_mesh::Mesh {
