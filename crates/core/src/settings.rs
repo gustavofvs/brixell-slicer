@@ -407,6 +407,16 @@ pub static SETTINGS: &[SettingDef] = &[
     )
     .sec("topBottom"),
     pct("sparse_infill_density", Strength, Simple, 0.0, 100.0, 1.0).sec("infill"),
+    toggle("infill_combination", Strength, Advanced).sec("infill"),
+    pct(
+        "infill_combination_max_layer_height",
+        Strength,
+        Advanced,
+        0.0,
+        100.0,
+        1.0,
+    )
+    .sec("infill"),
     choice(
         "sparse_infill_pattern",
         Strength,
@@ -1211,6 +1221,16 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("painting"),
     toggle("flush_into_infill", MultiColor, Advanced).sec("flush"),
     toggle("spiral_mode", Special, Advanced).sec("specialModes"),
+    toggle("spiral_mode_smooth", Special, Advanced).sec("specialModes"),
+    pct(
+        "spiral_mode_max_xy_smoothing",
+        Special,
+        Advanced,
+        0.0,
+        1000.0,
+        10.0,
+    )
+    .sec("specialModes"),
     num(
         "spiral_starting_flow_ratio",
         Special,
@@ -1608,6 +1628,20 @@ impl SettingDef {
 
     /// Reads this setting from a profile.
     pub fn read(&self, profile: &Profile) -> Option<SettingValue> {
+        self.read_own(profile).or_else(|| {
+            // Keys newer than some vendors' profiles: Orca's own default.
+            let (_, value) = MISSING_DEFAULTS.iter().find(|(id, _)| *id == self.id)?;
+            Some(match self.kind {
+                Kind::Number { .. } | Kind::Integer { .. } => {
+                    SettingValue::Number(value.trim_end_matches('%').parse().ok()?)
+                }
+                Kind::Toggle => SettingValue::Bool(*value == "1"),
+                Kind::Choice { .. } => SettingValue::Text((*value).to_owned()),
+            })
+        })
+    }
+
+    fn read_own(&self, profile: &Profile) -> Option<SettingValue> {
         match self.kind {
             Kind::Number { .. } | Kind::Integer { .. } => {
                 profile.get_f64(self.id).map(SettingValue::Number)
@@ -1627,6 +1661,13 @@ impl SettingDef {
         }
     }
 }
+
+/// Values Orca uses when a profile predates the key.
+const MISSING_DEFAULTS: &[(&str, &str)] = &[
+    ("infill_combination_max_layer_height", "100%"),
+    ("spiral_mode_smooth", "0"),
+    ("spiral_mode_max_xy_smoothing", "200%"),
+];
 
 fn trim(v: f64) -> String {
     let s = format!("{v:.4}");

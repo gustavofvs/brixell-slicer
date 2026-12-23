@@ -741,6 +741,9 @@ fn island_paths(
         .last()
         .and_then(|p| p.points.last().copied())
         .unwrap_or(seam_target);
+    // Width that carries the plastic of a thicker layer, for sparse lines
+    // printed for several layers at once.
+    let thick_width: std::cell::Cell<Option<f64>> = std::cell::Cell::new(None);
     // `join` < 0: join sparse lines along the outline with anchors.
     let mut fill = |shapes: &Shapes, role: Role, width: f64, src: Source, join: f64| {
         if shapes.is_empty() {
@@ -798,7 +801,7 @@ fn island_paths(
             pos = *points.last().expect("paths have points");
             out.push(Path {
                 role,
-                width,
+                width: thick_width.get().unwrap_or(width),
                 points,
                 overhang: 0,
                 widths: Vec::new(),
@@ -856,7 +859,15 @@ fn island_paths(
         let src = loops.unwrap_or(Source::Sets(&sets));
         fill(shapes, role, w.solid, src, sb * 1.9);
     }
-    if cfg.density > 0.0 && !island.sparse.is_empty() {
+    // Sparse infill, then the part printed for the layers below too
+    // (`infill_combination`): same lines, as much plastic as that depth.
+    for (area, depth) in [
+        (&island.sparse, 0.0),
+        (&island.sparse_thick, island.sparse_depth),
+    ] {
+        if cfg.density <= 0.0 || area.is_empty() {
+            continue;
+        }
         let ws = w.sparse;
         let angle = cfg.infill_angle;
         let s = Config::spacing(ws, h);
@@ -900,7 +911,7 @@ fn island_paths(
         let extra = s / 2.0
             + cfg.infill_overlap * (1.0 - si / w.inner)
             + (cfg.solid_overlap.min(si / 2.0) - cfg.infill_overlap.min(si / 2.0));
-        let sparse = geom::offset(&island.sparse, -to_units(extra));
+        let sparse = geom::offset(area, -to_units(extra));
         let src = match cfg.sparse_pattern {
             // Orca turns these 45° less than the straight patterns.
             Pattern::Gyroid => {
@@ -929,7 +940,9 @@ fn island_paths(
             )),
             _ => Source::Sets(&sets),
         };
+        thick_width.set((depth > h).then(|| Config::width_for(ws, depth, h)));
         fill(&sparse, Role::SparseInfill, ws, src, -1.0);
+        thick_width.set(None);
     }
     if !island.bridge.is_empty() {
         let s = Config::spacing(w.solid, h);
@@ -1574,6 +1587,75 @@ fn contains(area: &[Shape], p: Point) -> bool {
         }
     }
     inside
+}
+
+/// Smooth vase spiral (`spiral_mode_smooth`): along each loop the nozzle
+/// slides from the loop below to the loop's own outline, so the spiral has
+/// no step where the layers meet. Points never move more than the setting.
+pub fn smooth_spiral(cfg: &Config, layers: &mut [LayerPaths]) {
+    let Some(max) = cfg.spiral_smooth.filter(|_| cfg.spiral) else {
+        return;
+    };
+    let max2 = (max * geom::SCALE).powi(2);
+    let climbs = |p: &Path| matches!(p.role, Role::OuterWall | Role::OverhangWall);
+    let mut below: Vec<Point> = Vec::new();
+    for lp in layers.iter_mut() {
+        let own: Vec<Point> = lp
+            .paths
+            .iter()
+            .filter(|p| climbs(p))
+            .flat_map(|p| p.points.iter().copied())
+            .collect();
+        if crate::gcode::spirals(cfg, lp.index) && below.len() > 1 {
+            for path in lp.paths.iter_mut().filter(|p| climbs(p)) {
+                let total: f64 = path
+                    .points
+                    .windows(2)
+                    .map(|w| (geom::dist2(w[0], w[1]) as f64).sqrt())
+                    .sum();
+                if total <= 0.0 {
+                    continue;
+                }
+                let mut walked = 0.0;
+                let mut prev = path.points[0];
+                for p in &mut path.points {
+                    walked += (geom::dist2(prev, *p) as f64).sqrt();
+                    prev = *p;
+                    let q = nearest_on(&below, *p);
+                    if geom::dist2(q, *p) as f64 > max2 {
+                        continue;
+                    }
+                    let t = walked / total;
+                    *p = Point::new(
+                        q.x + ((f64::from(p.x - q.x)) * t).round() as i32,
+                        q.y + ((f64::from(p.y - q.y)) * t).round() as i32,
+                    );
+                }
+            }
+        }
+        below = own;
+    }
+}
+
+/// The point of the polyline `line` nearest to `p`.
+fn nearest_on(line: &[Point], p: Point) -> Point {
+    let mut best = (i64::MAX, line[0]);
+    for w in line.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (dx, dy) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 {
+            ((f64::from(p.x - a.x) * dx + f64::from(p.y - a.y) * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let q = Point::new(a.x + (dx * t).round() as i32, a.y + (dy * t).round() as i32);
+        let d = geom::dist2(p, q);
+        if d < best.0 {
+            best = (d, q);
+        }
+    }
+    best.1
 }
 
 #[cfg(test)]

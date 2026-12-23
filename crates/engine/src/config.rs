@@ -645,6 +645,9 @@ pub struct Config {
     /// and skin over air is printed as arcs grown from what holds it (see
     /// `supportless.rs`).
     pub supportless: bool,
+    /// `infill_combination`: sparse infill is printed once every few layers,
+    /// as thick as those layers together, up to this height (mm).
+    pub infill_combination: Option<f64>,
     /// `reduce_crossing_wall`: travels go around outer walls.
     pub avoid_walls: bool,
     /// `max_travel_detour_distance`: how much longer such a travel may be,
@@ -744,6 +747,9 @@ pub struct Config {
     pub small_area_flow: Vec<(f64, f64)>,
     /// Vase mode: flow at the start of the spiral and at its end (0–1).
     pub spiral_start_flow: f64,
+    /// `spiral_mode_smooth`: each spiral loop slides from the loop below to
+    /// its own outline, moving points at most this far (mm).
+    pub spiral_smooth: Option<f64>,
     pub spiral_end_flow: f64,
     pub brim: Brim,
     pub brim_width: f64,
@@ -1029,12 +1035,10 @@ pub const ROLE_FILAMENT_KEYS: [&str; 3] = [
 /// nothing. A job that sets one of them otherwise is refused, so the app
 /// slices it with Orca instead of quietly printing something else.
 const NOT_YET: &[(&str, &str)] = &[
-    ("spiral_mode_smooth", "0"),
     ("interlocking_beam", "0"),
     ("timelapse_type", "0"),
     ("slowdown_for_curled_perimeters", "0"),
     ("max_volumetric_extrusion_rate_slope", "0"),
-    ("infill_combination", "0"),
 ];
 
 /// The first setting of `job` the engine cannot follow yet, if any.
@@ -1343,6 +1347,18 @@ impl Config {
             thick_internal_bridges: l.flag("thick_internal_bridges", false),
             overhang_perimeters: l.flag("extra_perimeters_on_overhangs", false),
             supportless: l.flag("brixell_supportless", false),
+            infill_combination: l.flag("infill_combination", false).then(|| {
+                let key = "infill_combination_max_layer_height";
+                // Older profiles lack it: Orca reads that as 100% of the nozzle.
+                let v = l.num(key, 100.0);
+                let max = if l.is_percent(key) || l.str(key).is_none() {
+                    nozzle * v / 100.0
+                } else {
+                    v
+                };
+                // 0: as thick as the nozzle allows.
+                if max <= 0.0 { nozzle * 0.75 } else { max }
+            }),
             avoid_walls: l.flag("reduce_crossing_wall", false),
             max_detour: {
                 let text = l.str("max_travel_detour_distance").unwrap_or("0");
@@ -1546,6 +1562,17 @@ impl Config {
                 Vec::new()
             },
             spiral_start_flow: l.num("spiral_starting_flow_ratio", 0.0).clamp(0.0, 1.0),
+            spiral_smooth: l.flag("spiral_mode_smooth", false).then(|| {
+                let key = "spiral_mode_max_xy_smoothing";
+                let v = l.num(key, 200.0);
+                // Older profiles lack it: Orca's 200% of the nozzle.
+                if l.is_percent(key) || l.str(key).is_none() {
+                    nozzle * v / 100.0
+                } else {
+                    v
+                }
+                .max(0.0)
+            }),
             spiral_end_flow: l.num("spiral_finishing_flow_ratio", 0.0).clamp(0.0, 1.0),
             brim: match l.str("brim_type").unwrap_or("auto_brim") {
                 "no_brim" => Brim::None,
@@ -1824,6 +1851,14 @@ impl Config {
     pub fn line_area(width: f64, height: f64) -> f64 {
         let h = height.min(width);
         (width - h) * h + std::f64::consts::PI * (h / 2.0).powi(2)
+    }
+
+    /// The width of a line `height` thick that holds as much plastic as
+    /// lines `width` wide on every layer of `depth`: the infill keeps its
+    /// weight when several layers print at once.
+    pub fn width_for(width: f64, depth: f64, height: f64) -> f64 {
+        let area = Self::line_area(width, height) * depth / height;
+        (area - std::f64::consts::PI * (height / 2.0).powi(2)) / height + height
     }
 
     /// Filament (mm) to push per mm of line.

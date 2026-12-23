@@ -402,6 +402,7 @@ impl BrixellEngine {
                 &slices,
                 &supports,
             );
+            toolpath::smooth_spiral(&cfg, &mut paths);
             if cfg.by_object && job.objects.len() > 1 {
                 // Supports, rafts and a prime tower belong to every object at
                 // once; Orca handles those.
@@ -1519,6 +1520,50 @@ mod tests {
     }
 
     #[test]
+    fn a_smooth_vase_starts_each_loop_on_the_one_below() {
+        let dir = tempfile::tempdir().unwrap();
+        // A wide, low cone: each loop is well inside the one below.
+        let mut cone = brixell_mesh::Primitive::Cone.mesh(30.0);
+        cone.vertices.iter_mut().for_each(|v| {
+            v.x += 110.0;
+            v.y += 110.0;
+            v.z *= 0.4;
+        });
+        let mut j = one_part(cone, dir.path(), false);
+        j.process
+            .insert("enable_support".into(), Value::String("0".into()));
+        j.process
+            .insert("spiral_mode".into(), Value::String("1".into()));
+        // How far out or in the nozzle jumps where a loop in the middle
+        // meets the one below.
+        let step = |j: &SliceJob| {
+            let (text, _) = run(j);
+            let loops: Vec<Vec<(f64, f64, f64)>> = text
+                .split(";LAYER_CHANGE")
+                .map(|l| blocks(l, "Outer wall").concat())
+                .filter(|l| l.len() > 3)
+                .collect();
+            let k = loops.len() / 2;
+            let n = loops[k].len() as f64;
+            let c = loops[k]
+                .iter()
+                .fold((0.0, 0.0), |a, p| (a.0 + p.0 / n, a.1 + p.1 / n));
+            let r = |p: &(f64, f64, f64)| (p.0 - c.0).hypot(p.1 - c.1);
+            let end = loops[k - 1].last().unwrap();
+            (text, (r(&loops[k][0]) - r(end)).abs())
+        };
+        let (plain, plain_step) = step(&j);
+        j.process
+            .insert("spiral_mode_smooth".into(), Value::String("1".into()));
+        let (smooth, smooth_step) = step(&j);
+        assert_ne!(plain, smooth);
+        assert!(
+            smooth_step < plain_step / 2.0,
+            "{smooth_step} vs {plain_step}"
+        );
+    }
+
+    #[test]
     fn vase_flow_ramps_in_and_out() {
         let dir = tempfile::tempdir().unwrap();
         let mut j = one_cube(dir.path());
@@ -1840,6 +1885,49 @@ mod tests {
                 .floating_starts
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn combined_infill_prints_every_few_layers_with_more_plastic() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_part(
+            slab(100.0, 100.0, 0.0, 120.0, 120.0, 6.0),
+            dir.path(),
+            false,
+        );
+        j.process
+            .insert("enable_support".into(), Value::String("0".into()));
+        j.process
+            .insert("layer_height".into(), Value::String("0.1".into()));
+        let infill = |j: &SliceJob| {
+            let (text, _) = run(j);
+            let layers = text
+                .split(";LAYER_CHANGE")
+                .filter(|l| l.contains(";TYPE:Sparse infill"))
+                .count();
+            let e: f64 = text
+                .split(";TYPE:")
+                .filter(|b| b.starts_with("Sparse infill"))
+                .flat_map(|b| b.lines())
+                .filter_map(|l| {
+                    l.strip_prefix("G1 ")?
+                        .split_whitespace()
+                        .find_map(|w| w.strip_prefix('E')?.parse::<f64>().ok())
+                })
+                .filter(|e| *e > 0.0)
+                .sum();
+            (layers, e)
+        };
+        let (plain_layers, plain_e) = infill(&j);
+        j.process
+            .insert("infill_combination".into(), Value::String("1".into()));
+        let (layers, e) = infill(&j);
+        assert!(
+            layers * 3 < plain_layers,
+            "{layers} of {plain_layers} layers"
+        );
+        // About the same plastic, in fewer passes.
+        assert!((e / plain_e - 1.0).abs() < 0.25, "{e} vs {plain_e}");
     }
 
     #[test]
