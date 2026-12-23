@@ -28,6 +28,7 @@ mod noise;
 mod objects;
 mod overhang;
 mod paint;
+pub mod picture;
 mod regions;
 mod sequence;
 mod skeleton;
