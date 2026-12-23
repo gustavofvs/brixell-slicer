@@ -12,6 +12,12 @@ describe("brixPaint", () => {
     expect(new Set([body, base, screen]).size).toBe(3);
   });
 
+  it("does not mix materials when three of one kind are loaded", () => {
+    const colors = ["#2563eb", "#111111", "#cc2222", "#ffffff"];
+    expect(brixSlots(colors)).toEqual({ body: 4, base: 1, screen: 2 });
+    expect(brixSlots(colors, ["PLA", "PETG", "PETG", "PETG"])).toEqual({ body: 4, base: 3, screen: 2 });
+  });
+
   it("paints everything but the body, and nothing with one filament", () => {
     expect(brixPaint(["#ffffff", "#2563eb", "#000000"]).paint.colors).toHaveLength(counts.base + counts.screen);
     expect(brixPaint(["#ff0000"])).toMatchObject({ filament: 1, paint: { colors: [] } });

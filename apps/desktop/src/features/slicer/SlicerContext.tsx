@@ -1071,7 +1071,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const addPrimitive = useCallback(
     async (kind: PrimitiveKind) => {
       try {
-        const colors = kind === "brixColors" ? brixPaint(stateRef.current.slots.map((s) => s.color)) : undefined;
+        const { slots, setup } = stateRef.current;
+        const material = (name: string) => setup?.filaments.find((f) => f.name === name)?.material;
+        const colors = kind === "brixColors" ? brixPaint(slots.map((s) => s.color), slots.map((s) => material(s.filament))) : undefined;
         await addModels([await api.addPrimitive(kind, SHAPE_SIZE[kind] ?? 20)], colors?.filament, colors?.paint);
       } catch (err) {
         setOpenErrors([{ path: kind, error: asAppError(err) }]);
