@@ -212,6 +212,11 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
+/// The plate as a square PNG, `size` pixels wide.
+pub fn picture(job: &SliceJob, size: u32) -> Vec<u8> {
+    png(&render(job, size, size), size, size)
+}
+
 /// RGBA pixels → PNG file bytes.
 pub fn png(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     let mut raw = Vec::with_capacity(rgba.len() + h as usize);

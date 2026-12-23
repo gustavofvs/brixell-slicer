@@ -140,7 +140,7 @@ impl Walls {
             // From inside, each pair leaves the part and comes back; from
             // outside, the first crossing goes in and pairs start after it.
             let skip = usize::from(!a_inside && !stepped_on);
-            for pair in hits[skip.min(hits.len())..].chunks_exact(2) {
+            for pair in hits[skip.min(hits.len())..].as_chunks::<2>().0 {
                 let ((t, k0, u0), (_, k1, u1)) = (pair[0], pair[1]);
                 detours.push((t, ring.walk((k0, u0), (k1, u1))));
             }

@@ -37,6 +37,7 @@ mod slicer;
 mod support;
 mod template;
 mod thumbnail;
+pub use thumbnail::picture;
 mod toolpath;
 mod tree;
 mod vars;

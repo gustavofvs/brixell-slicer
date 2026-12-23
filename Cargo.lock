@@ -397,6 +397,7 @@ version = "0.1.6"
 dependencies = [
  "approx",
  "brixell-mesh",
+ "md-5",
  "serde",
  "serde_json",
  "tempfile",
@@ -416,6 +417,7 @@ dependencies = [
  "brixell-mesh",
  "brixell-orca-bridge",
  "keyring",
+ "percent-encoding",
  "rayon",
  "serde",
  "serde_json",

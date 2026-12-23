@@ -7,6 +7,7 @@ pub mod engine;
 pub mod gcode;
 pub mod import;
 pub mod preview;
+pub mod print_file;
 pub mod product;
 pub mod profiles;
 pub mod settings;
