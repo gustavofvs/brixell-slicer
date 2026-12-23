@@ -1527,9 +1527,12 @@ export const ptBR = {
     },
     look: {
       title: "Deixe do seu jeito",
-      text: "O que você mudar aparece na hora. Tudo isso também fica em Ajustes, Aparência.",
-      calm: "Menos movimento",
-      calmHint: "Desliga o vidro líquido e a luz em movimento. Deixa o app mais leve.",
+      text: "Clique nas figuras e veja o app mudar ao lado. Na dúvida, deixe como está: dá para trocar depois em Ajustes.",
+      preview: "Seu app vai ficar assim",
+      theme: { title: "Claro ou escuro?", hint: "A cor de fundo do app.", light: "Claro", dark: "Escuro", system: "Automático" },
+      glass: { title: "Vidro ou liso?", hint: "No vidro, dá para ver o que está atrás. O liso é melhor para computador mais lento.", on: "Vidro", off: "Liso" },
+      edges: { title: "Contorno brilhante?", hint: "Um fio de luz em volta dos painéis.", off: "Sem brilho", on: "Com brilho" },
+      party: { title: "Brix comemorando?", hint: "Ele aparece na tela quando você põe uma peça na mesa.", on: "Sim", off: "Não" },
       go: "Ir para a mesa",
     },
     tour: {

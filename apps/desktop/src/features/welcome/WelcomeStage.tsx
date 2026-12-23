@@ -16,6 +16,7 @@ import { useSlicer } from "../slicer/SlicerContext";
 import type { Level } from "../slicer/state";
 import { LayerProgress } from "./LayerProgress";
 import { LookOptions } from "./LookOptions";
+import { LookPreview } from "./LookPreview";
 import { cleanName, endLesson, lessonName, saveLessonName, STAGE_STEPS, startTour, type StageStep } from "./lesson";
 import { PlateStage } from "./PlateStage";
 import { PrinterPicker } from "./PrinterPicker";
@@ -214,10 +215,10 @@ export function WelcomeStage() {
           </Button>
 
           <div className="flex min-w-0 items-center justify-center overflow-hidden pl-6">
-            <PlateStage bed={machine?.bedSize ?? DEFAULT_BED} label={index >= 2 && machine ? shortModel(machine) : L.plateLabel} name={who} gesture="wave" />
+            {step === "look" ? <LookPreview /> : <PlateStage bed={machine?.bedSize ?? DEFAULT_BED} label={index >= 2 && machine ? shortModel(machine) : L.plateLabel} name={who} gesture="wave" />}
           </div>
 
-          <main className="flex min-h-0 flex-col justify-center py-16 pr-16 pl-8">
+          <main className="flex min-h-0 flex-col justify-center py-16 pr-16 pl-8 [@media(max-height:760px)]:py-10">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={step}
@@ -242,7 +243,7 @@ export function WelcomeStage() {
               </motion.div>
             </AnimatePresence>
 
-            <div className="mt-9 flex shrink-0 items-center gap-2">
+            <div className="mt-9 flex shrink-0 items-center gap-2 [@media(max-height:760px)]:mt-5">
               <LayerProgress done={index + 1} total={LESSON_LAYERS} className="mr-4" />
               <span className="sr-only">{L.progress(index + 1, STAGE_STEPS.length)}</span>
               {index > 0 && (

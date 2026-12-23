@@ -108,14 +108,17 @@
  * The plain finish, which is the default: surfaces part by their fill and a hairline,
  * with no lit rim. Settings › Personalization turns the glass rims back on.
  */
-:root:not([data-edges="glass"]) {
+:root:not([data-edges="glass"]),
+/* A picture of the app in the plain finish, whatever the app itself wears. */
+.plain-edges {
   --glass-border: rgb(0 0 0 / 0.06);
   --glass-highlight: transparent;
   --border-strong: rgb(0 0 0 / 0.09);
   --edge: rgb(0 0 0 / 0.06);
 }
 
-:root.dark:not([data-edges="glass"]) {
+:root.dark:not([data-edges="glass"]),
+.dark.plain-edges {
   --glass-border: rgb(255 255 255 / 0.045);
   --border-strong: rgb(255 255 255 / 0.065);
   --edge: rgb(255 255 255 / 0.045);
