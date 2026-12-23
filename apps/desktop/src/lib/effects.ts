@@ -9,6 +9,7 @@ export type EffectsPreference = "auto" | "full" | "light";
 export type EffectsLevel = "full" | "light";
 
 const KEY = "brixell.effects";
+const EDGES_KEY = "brixell.glassEdges";
 const listeners = new Set<() => void>();
 
 export function getEffectsPreference(): EffectsPreference {
@@ -37,8 +38,29 @@ export function canRefract(): boolean {
   return typeof navigator !== "undefined" && /Chrome\/\d+/.test(navigator.userAgent);
 }
 
+/** The lit glass rims around panels and buttons. Off unless asked for: the plain finish is the default. */
+export function getGlassEdges(): boolean {
+  try {
+    return localStorage.getItem(EDGES_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setGlassEdges(on: boolean) {
+  try {
+    if (on) localStorage.setItem(EDGES_KEY, "on");
+    else localStorage.removeItem(EDGES_KEY);
+  } catch {
+    // Storage full or blocked: nothing to keep the choice in.
+  }
+  applyEffects();
+}
+
 export function applyEffects() {
   document.documentElement.dataset.fx = resolveEffects();
+  if (getGlassEdges()) document.documentElement.dataset.edges = "glass";
+  else delete document.documentElement.dataset.edges;
   for (const l of listeners) l();
 }
 
@@ -60,5 +82,6 @@ function subscribe(cb: () => void) {
 export function useEffects() {
   const preference = useSyncExternalStore(subscribe, getEffectsPreference, () => "auto" as const);
   const level = useSyncExternalStore(subscribe, () => resolveEffects(), () => "light" as const);
-  return { preference, level, setPreference: setEffectsPreference };
+  const glassEdges = useSyncExternalStore(subscribe, getGlassEdges, () => false);
+  return { preference, level, glassEdges, setPreference: setEffectsPreference, setGlassEdges };
 }

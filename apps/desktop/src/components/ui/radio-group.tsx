@@ -13,9 +13,9 @@ export function RadioCard({ className, children, ...props }: React.ComponentProp
     <RadioPrimitive.Item
       data-slot="radio-card"
       className={cn(
-        "group/radio relative flex flex-col gap-0.5 rounded-lg border border-border/80 bg-transparent px-2.5 py-2 text-left outline-none dark:bg-white/[0.015]",
-        "transition-[border-color,background-color,color,transform] duration-150 ease-out-soft hover:border-border-strong hover:bg-accent/55 dark:hover:bg-white/[0.04] active:scale-[0.99]",
-        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[state=checked]:border-foreground/22 data-[state=checked]:bg-accent/85 dark:data-[state=checked]:border-white/[0.16] dark:data-[state=checked]:bg-white/[0.07]",
+        "group/radio relative flex flex-col gap-0.5 rounded-xl border border-transparent bg-foreground/[0.045] px-2.5 py-2 text-left outline-none",
+        "transition-[background-color,color,transform] duration-150 ease-out-soft hover:bg-foreground/[0.07] active:scale-[0.99]",
+        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring data-[state=checked]:bg-foreground/[0.11]",
         className,
       )}
       {...props}

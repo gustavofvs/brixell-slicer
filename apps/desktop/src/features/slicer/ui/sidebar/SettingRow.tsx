@@ -26,7 +26,7 @@ export function SettingRow({ def, value, modified, onChange, onReset }: Props) {
   const text = settingTexts[def.id];
   const label = text?.label ?? def.id;
   return (
-    <div className="flex min-h-8.5 items-center justify-between gap-2">
+    <div className="flex min-h-10 items-center justify-between gap-2">
       {text ? (
         <Popover>
           <PopoverTrigger asChild>
@@ -35,7 +35,7 @@ export function SettingRow({ def, value, modified, onChange, onReset }: Props) {
               title={text.what}
               aria-label={t.sidebar.whatIs(label)}
               className={cn(
-                "min-w-0 flex-1 rounded-md py-1 text-left text-xs leading-snug text-pretty transition-colors duration-150 hover:text-foreground",
+                "min-w-0 flex-1 rounded-md py-1 text-left text-[13px] leading-snug text-pretty transition-colors duration-150 hover:text-foreground",
                 modified ? "font-medium text-primary dark:text-ring" : "text-foreground/80",
               )}
             >
@@ -58,7 +58,7 @@ export function SettingRow({ def, value, modified, onChange, onReset }: Props) {
           </PopoverContent>
         </Popover>
       ) : (
-        <span className="min-w-0 flex-1 text-xs">{label}</span>
+        <span className="min-w-0 flex-1 text-[13px]">{label}</span>
       )}
       <div className="flex shrink-0 items-center gap-1">
         {modified && (
