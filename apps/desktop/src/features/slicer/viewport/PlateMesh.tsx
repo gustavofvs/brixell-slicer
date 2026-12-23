@@ -3,7 +3,7 @@ import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, Vector3 } from "three";
 import { api } from "../api";
-import { checkFit, type Placement } from "../geometry";
+import { checkFit, type BedArea, type Placement } from "../geometry";
 import type { MeshData } from "../api";
 import { DENSE_TRIANGLES, meshCache } from "../meshCache";
 import { centroids, isEmptyPaint, underBrush, type ObjectPaint } from "../paint";
@@ -27,7 +27,7 @@ interface Props {
   /** Only the part the transform panel shows gets the move/rotate/scale handles. */
   primary: boolean;
   tool: Tool;
-  bed: [number, number];
+  bed: BedArea;
   maxHeight: number;
   /** Set while slicing: the part is shown being printed. */
   printing: boolean;
