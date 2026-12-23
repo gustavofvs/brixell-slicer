@@ -92,13 +92,52 @@ export function placementMatrix(orient: Mat4, placement: Placement, fp: Footprin
   return Mat4.translation(placement.x, placement.y, fp.lift).multiply(orient);
 }
 
+/** A rectangle on the bed, in mm. */
+export interface Box {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+/** Width, depth and the boxes inside them where the printer cannot print. */
+export type BedArea = [width: number, depth: number, blocked?: Box[]];
+
+/** The bed of a printer, with the places it cannot reach. */
+export function bedOf(machine: { bedSize: [number, number]; blocked?: [number, number, number, number][] }): BedArea {
+  const [w, d] = machine.bedSize;
+  if (!machine.blocked?.length) return [w, d];
+  return [w, d, machine.blocked.map(([minX, minY, maxX, maxY]) => ({ minX, minY, maxX, maxY }))];
+}
+
+/** Whether a part stays off the places the printer cannot reach; `slack` mm over the line is fine. */
+function clearOfBlocked(x: number, y: number, fp: Footprint, bed: BedArea, slack = 0): boolean {
+  return !bed[2] || !boxOverlaps(x, y, fp, bed[2], -slack);
+}
+
+/** The biggest scale up to `k` that keeps a part at the bed's center off the places the printer cannot reach. */
+function scaleOffBlocked(w: number, d: number, k: number, bed: BedArea): number {
+  const fits = (s: number) =>
+    clearOfBlocked(bed[0] / 2, bed[1] / 2, { minX: (-w * s) / 2, maxX: (w * s) / 2, minY: (-d * s) / 2, maxY: (d * s) / 2, lift: 0, height: 0 }, bed);
+  if (fits(k)) return k;
+  let lo = 0;
+  let hi = k;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
 export type FitProblem = "outsideBed" | "tooTall" | null;
 
-export function checkFit(placement: Placement, fp: Footprint, bed: [number, number], maxHeight: number): FitProblem {
+export function checkFit(placement: Placement, fp: Footprint, bed: BedArea, maxHeight: number): FitProblem {
   const tol = 0.5;
   if (placement.x + fp.minX < -tol || placement.y + fp.minY < -tol || placement.x + fp.maxX > bed[0] + tol || placement.y + fp.maxY > bed[1] + tol) {
     return "outsideBed";
   }
+  if (!clearOfBlocked(placement.x, placement.y, fp, bed, tol)) return "outsideBed";
   if (fp.height > maxHeight + tol) return "tooTall";
   return null;
 }
@@ -110,7 +149,7 @@ export function checkFit(placement: Placement, fp: Footprint, bed: [number, numb
  */
 export function partsOnPlate<T extends { placement: Placement; footprint: Footprint }>(
   parts: T[],
-  bed: [number, number],
+  bed: BedArea,
   maxHeight: number,
 ): { inside: T[]; outside: T[] } {
   const inside: T[] = [];
@@ -163,13 +202,6 @@ export interface MaxCopyPackResult {
   copies: PackedSpot[];
 }
 
-interface Box {
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
-}
-
 function boxOverlaps(x: number, y: number, fp: Footprint, taken: Box[], gap: number): boolean {
   const minX = x + fp.minX;
   const maxX = x + fp.maxX;
@@ -179,8 +211,8 @@ function boxOverlaps(x: number, y: number, fp: Footprint, taken: Box[], gap: num
   return taken.some((b) => minX < b.maxX + gap - eps && maxX > b.minX - gap + eps && minY < b.maxY + gap - eps && maxY > b.minY - gap + eps);
 }
 
-function boxFitsBed(x: number, y: number, fp: Footprint, bed: [number, number], margin = 0): boolean {
-  return x + fp.minX >= margin && y + fp.minY >= margin && x + fp.maxX <= bed[0] - margin && y + fp.maxY <= bed[1] - margin;
+function boxFitsBed(x: number, y: number, fp: Footprint, bed: BedArea, margin = 0): boolean {
+  return x + fp.minX >= margin && y + fp.minY >= margin && x + fp.maxX <= bed[0] - margin && y + fp.maxY <= bed[1] - margin && clearOfBlocked(x, y, fp, bed);
 }
 
 /**
@@ -189,7 +221,7 @@ function boxFitsBed(x: number, y: number, fp: Footprint, bed: [number, number], 
  * a gap to the other objects, with an edge-candidate fallback for tight plates.
  * Returns null if no spot fits inside the bed.
  */
-export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 5): { x: number; y: number } | null {
+export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: BedArea, gap = 5): { x: number; y: number } | null {
   const cx = bed[0] / 2;
   const cy = bed[1] / 2;
   const step = 5;
@@ -217,6 +249,10 @@ export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: [number, numbe
     ys.add(b.minY - gap - fp.maxY);
     ys.add(b.minY - fp.minY);
   }
+  for (const b of bed[2] ?? []) {
+    xs.add(b.maxX - fp.minX).add(b.minX - fp.maxX);
+    ys.add(b.maxY - fp.minY).add(b.minY - fp.maxY);
+  }
   let bestSpot: { x: number; y: number } | null = null;
   let bestDist = Infinity;
   for (const x of xs) {
@@ -234,7 +270,7 @@ export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: [number, numbe
   // Fine 2mm scan as a last resort.
   for (let y = -fp.minY; y + fp.maxY <= bed[1]; y += 2) {
     for (let x = -fp.minX; x + fp.maxX <= bed[0]; x += 2) {
-      if (!boxOverlaps(x, y, fp, taken, gap)) return { x, y };
+      if (!boxOverlaps(x, y, fp, taken, gap) && clearOfBlocked(x, y, fp, bed)) return { x, y };
     }
   }
   return null;
@@ -244,7 +280,7 @@ export function tryFindFreeSpot(fp: Footprint, taken: Box[], bed: [number, numbe
  * Stages an object cleanly outside the right edge of the bed without overlapping
  * the bed, any in-bed object, or any other staged overflow object.
  */
-export function findOutsideSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 6): { x: number; y: number } {
+export function findOutsideSpot(fp: Footprint, taken: Box[], bed: BedArea, gap = 6): { x: number; y: number } {
   const startX = bed[0] + 16;
   const w = Math.max(1, fp.maxX - fp.minX);
   const stepX = w + gap;
@@ -267,26 +303,26 @@ export function findOutsideSpot(fp: Footprint, taken: Box[], bed: [number, numbe
   return { x: maxTakenX + gap - fp.minX, y: -fp.minY };
 }
 
-export function findFreeSpot(fp: Footprint, taken: Box[], bed: [number, number], gap = 5): { x: number; y: number } {
+export function findFreeSpot(fp: Footprint, taken: Box[], bed: BedArea, gap = 5): { x: number; y: number } {
   return tryFindFreeSpot(fp, taken, bed, gap) ?? findOutsideSpot(fp, taken, bed, gap);
 }
 
 /** Uniform scale factor to fit an object inside `bed` × `maxHeight` with `marginMm` clearance. */
-export function scaleToFit(fp: Footprint, bed: [number, number], maxHeight: number, marginMm = 2): number {
+export function scaleToFit(fp: Footprint, bed: BedArea, maxHeight: number, marginMm = 2): number {
   const width = Math.max(fp.maxX - fp.minX, 1e-4);
   const depth = Math.max(fp.maxY - fp.minY, 1e-4);
   const height = Math.max(fp.height, 1e-4);
   const maxW = Math.max(bed[0] - marginMm * 2, 1);
   const maxD = Math.max(bed[1] - marginMm * 2, 1);
   const maxH = Math.max(maxHeight - marginMm, 1);
-  const ratio = Math.min(maxW / width, maxD / depth, maxH / height);
+  const ratio = scaleOffBlocked(width, depth, Math.min(maxW / width, maxD / depth, maxH / height, 1), bed);
   return ratio >= 1 ? 1 : Math.max(0.01, Math.floor(ratio * 1000) / 1000);
 }
 
 /** Packs parts across as many plates as needed so none overlap or leave the bed. */
 export function arrangeAcrossPlates<T extends { id: number; placement: Placement; footprint: Footprint }>(
   objects: T[],
-  bed: [number, number],
+  bed: BedArea,
   gap = 6,
 ): { plate: number; id: number; placement: Placement }[] {
   const area = (o: T) => (o.footprint.maxX - o.footprint.minX) * (o.footprint.maxY - o.footprint.minY);
@@ -325,14 +361,14 @@ export function arrangeAcrossPlates<T extends { id: number; placement: Placement
  * already there: scans the bed in 1 mm steps from the front-left corner and
  * keeps every spot that fits, so copies pack in tight rows.
  */
-export function packSpots(fp: Footprint, taken: Box[], bed: [number, number], gap = 5, max = 200): { x: number; y: number }[] {
+export function packSpots(fp: Footprint, taken: Box[], bed: BedArea, gap = 5, max = 200): { x: number; y: number }[] {
   const boxes = [...taken];
   const out: { x: number; y: number }[] = [];
   const free = (x: number, y: number) =>
     !boxes.some((b) => x + fp.minX < b.maxX + gap && x + fp.maxX > b.minX - gap && y + fp.minY < b.maxY + gap && y + fp.maxY > b.minY - gap);
   for (let y = -fp.minY; y + fp.maxY <= bed[1] && out.length < max; y += 1) {
     for (let x = -fp.minX; x + fp.maxX <= bed[0] && out.length < max; x += 1) {
-      if (!free(x, y)) continue;
+      if (!free(x, y) || !clearOfBlocked(x, y, fp, bed)) continue;
       out.push({ x, y });
       boxes.push({ minX: x + fp.minX, maxX: x + fp.maxX, minY: y + fp.minY, maxY: y + fp.maxY });
     }
@@ -341,11 +377,11 @@ export function packSpots(fp: Footprint, taken: Box[], bed: [number, number], ga
 }
 
 /** The biggest scale that keeps the part on the bed (with `margin` mm around) and under the height limit. */
-export function fitScale(placement: Placement, fp: Footprint, bed: [number, number], maxHeight: number, margin = 5): number {
+export function fitScale(placement: Placement, fp: Footprint, bed: BedArea, maxHeight: number, margin = 5): number {
   const w = fp.maxX - fp.minX;
   const d = fp.maxY - fp.minY;
   if (!(w > 0) || !(d > 0) || !(fp.height > 0)) return placement.scale;
-  const k = Math.min((bed[0] - 2 * margin) / w, (bed[1] - 2 * margin) / d, maxHeight / fp.height);
+  const k = scaleOffBlocked(w, d, Math.min((bed[0] - 2 * margin) / w, (bed[1] - 2 * margin) / d, maxHeight / fp.height), bed);
   // A hair under, so rounding never pushes it over the edge.
   return placement.scale * k * 0.999;
 }
@@ -366,7 +402,7 @@ export function layOnFace(rotation: Placement["rotation"], localNormal: Vec3Like
   return [deg(ex), deg(ey), deg(ez)];
 }
 
-function centerPackedGroup(spots: PackedSpot[], fp0: Footprint, fp90: Footprint, bed: [number, number]): PackedSpot[] {
+function centerPackedGroup(spots: PackedSpot[], fp0: Footprint, fp90: Footprint, bed: BedArea): PackedSpot[] {
   if (spots.length === 0) return spots;
   let minX = Infinity;
   let maxX = -Infinity;
@@ -379,9 +415,24 @@ function centerPackedGroup(spots: PackedSpot[], fp0: Footprint, fp90: Footprint,
     if (s.y + fp.minY < minY) minY = s.y + fp.minY;
     if (s.y + fp.maxY > maxY) maxY = s.y + fp.maxY;
   }
-  const dx = bed[0] / 2 - (minX + maxX) / 2;
-  const dy = bed[1] / 2 - (minY + maxY) / 2;
+  const [dx, dy] = shiftClear(
+    spots.map((s) => ({ x: s.x, y: s.y, fp: s.deltaRz === 90 ? fp90 : fp0 })),
+    bed[0] / 2 - (minX + maxX) / 2,
+    bed[1] / 2 - (minY + maxY) / 2,
+    bed,
+  );
   return spots.map((s) => ({ ...s, x: s.x + dx, y: s.y + dy }));
+}
+
+/** As much of the shift `dx`, `dy` as keeps every part where the printer reaches. */
+function shiftClear(parts: { x: number; y: number; fp: Footprint }[], dx: number, dy: number, bed: BedArea): [number, number] {
+  const ok = (kx: number, ky: number) => parts.every((p) => clearOfBlocked(p.x + dx * kx, p.y + dy * ky, p.fp, bed));
+  for (const k of [1, 0.75, 0.5, 0.25]) {
+    if (ok(k, k)) return [dx * k, dy * k];
+    if (ok(k, 0)) return [dx * k, 0];
+    if (ok(0, k)) return [0, dy * k];
+  }
+  return [0, 0];
 }
 
 function packGridWithRemainder(
@@ -390,7 +441,7 @@ function packGridWithRemainder(
   secondaryFp: Footprint,
   secondaryRz: 0 | 90,
   fixed: Box[],
-  bed: [number, number],
+  bed: BedArea,
   gap: number,
   margin: number,
   maxTotal: number,
@@ -406,6 +457,12 @@ function packGridWithRemainder(
   // 1) Tight row-column grid using exact footprint + gap stride.
   for (let y = margin - primaryFp.minY; y + primaryFp.maxY <= bed[1] - margin + 1e-4 && out.length < maxTotal; y += stepY) {
     for (let x = margin - primaryFp.minX; x + primaryFp.maxX <= bed[0] - margin + 1e-4 && out.length < maxTotal; x += stepX) {
+      const blocked = bed[2]?.find((b) => boxOverlaps(x, y, primaryFp, [b], 0));
+      if (blocked) {
+        // The row goes on right after it.
+        x = blocked.maxX - primaryFp.minX - stepX;
+        continue;
+      }
       if (boxOverlaps(x, y, primaryFp, boxes, gap)) continue;
       out.push({ x, y, deltaRz: primaryRz });
       boxes.push({ minX: x + primaryFp.minX, maxX: x + primaryFp.maxX, minY: y + primaryFp.minY, maxY: y + primaryFp.maxY });
@@ -430,11 +487,15 @@ function packGridWithRemainder(
         if (b.minX >= margin && b.minX - v.fp.minX + v.fp.maxX <= bed[0] - margin + 1e-4) xs.add(b.minX - v.fp.minX);
         if (b.minY >= margin && b.minY - v.fp.minY + v.fp.maxY <= bed[1] - margin + 1e-4) ys.add(b.minY - v.fp.minY);
       }
+      for (const b of bed[2] ?? []) {
+        xs.add(b.maxX - v.fp.minX);
+        ys.add(b.maxY - v.fp.minY);
+      }
       for (const y of ys) {
         if (y + v.fp.minY < margin - 1e-4 || y + v.fp.maxY > bed[1] - margin + 1e-4) continue;
         for (const x of xs) {
           if (x + v.fp.minX < margin - 1e-4 || x + v.fp.maxX > bed[0] - margin + 1e-4) continue;
-          if (boxOverlaps(x, y, v.fp, boxes, gap)) continue;
+          if (boxOverlaps(x, y, v.fp, boxes, gap) || !clearOfBlocked(x, y, v.fp, bed)) continue;
           const score = y * 10000 + x;
           if (!best || score < best.score) best = { x, y, fp: v.fp, rz: v.rz, score };
         }
@@ -465,7 +526,7 @@ export function packMaxCopies(
   fp0: Footprint,
   fp90: Footprint,
   otherTaken: Box[],
-  bed: [number, number],
+  bed: BedArea,
   gap = 4,
   maxCopies = 200,
 ): MaxCopyPackResult {
@@ -898,7 +959,7 @@ export function bestBaseNormal(
  */
 export function arrange<T extends { id: number; placement: Placement; footprint: Footprint }>(
   objects: T[],
-  bed: [number, number],
+  bed: BedArea,
   gap = 6,
 ): { id: number; placement: Placement }[] {
   const area = (o: T) => (o.footprint.maxX - o.footprint.minX) * (o.footprint.maxY - o.footprint.minY);
@@ -925,7 +986,7 @@ export function arrange<T extends { id: number; placement: Placement; footprint:
  */
 export function arrangeSmart<T extends { id: number; placement: Placement; footprint: Footprint; footprint90?: Footprint }>(
   objects: T[],
-  bed: [number, number],
+  bed: BedArea,
   gap = 5,
 ): { id: number; placement: Placement; footprint: Footprint }[] {
   if (objects.length === 0) return [];
@@ -972,11 +1033,15 @@ export function arrangeSmart<T extends { id: number; placement: Placement; footp
         ys.add(b.maxY + gap - fp.minY);
         ys.add(b.minY - fp.minY);
       }
+      for (const b of bed[2] ?? []) {
+        xs.add(b.maxX - fp.minX);
+        ys.add(b.maxY - fp.minY);
+      }
       for (const x of xs) {
         if (x + fp.minX < margin - 1e-4 || x + fp.maxX > bed[0] - margin + 1e-4) continue;
         for (const y of ys) {
           if (y + fp.minY < margin - 1e-4 || y + fp.maxY > bed[1] - margin + 1e-4) continue;
-          if (boxOverlaps(x, y, fp, inBedTaken, gap)) continue;
+          if (boxOverlaps(x, y, fp, inBedTaken, gap) || !clearOfBlocked(x, y, fp, bed)) continue;
           const newMaxX = Math.max(groupMaxX, x + fp.maxX);
           const newMaxY = Math.max(groupMaxY, y + fp.maxY);
           const score = Math.max(newMaxX, newMaxY) * 100 + newMaxY * 10 + newMaxX;
@@ -1042,8 +1107,12 @@ export function arrangeSmart<T extends { id: number; placement: Placement; footp
     const dx = Math.min(bed[0] - maxX, Math.max(-minX, rawDx));
     const dy = Math.min(bed[1] - maxY, Math.max(-minY, rawDy));
     const fitsMargin = minX + rawDx >= defaultMargin && maxX + rawDx <= bed[0] - defaultMargin && minY + rawDy >= defaultMargin && maxY + rawDy <= bed[1] - defaultMargin;
-    const finalDx = fitsMargin ? rawDx : dx;
-    const finalDy = fitsMargin ? rawDy : dy;
+    const [finalDx, finalDy] = shiftClear(
+      inBedPlaced.map((p) => ({ x: p.placement.x, y: p.placement.y, fp: p.footprint })),
+      fitsMargin ? rawDx : dx,
+      fitsMargin ? rawDy : dy,
+      bed,
+    );
     for (const p of inBedPlaced) {
       p.placement = { ...p.placement, x: p.placement.x + finalDx, y: p.placement.y + finalDy };
     }

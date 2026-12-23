@@ -294,7 +294,7 @@ describe("planPerfectPlate", () => {
         aceSwapsSaved: 100,
       },
     });
-    expect(withSavings).toContain("-100 trocas ACE");
+    expect(withSavings).toContain("-100 trocas de cor");
     expect(withSavings).toContain("-12,4 g");
     expect(withSavings).toContain("-42 min");
     expect(withSavings).toContain("+250% adesão");
@@ -318,6 +318,6 @@ describe("planPerfectPlate", () => {
       },
     });
     expect(plain).toContain("sem suporte");
-    expect(plain).not.toContain("trocas ACE");
+    expect(plain).not.toContain("trocas de cor");
   });
 });

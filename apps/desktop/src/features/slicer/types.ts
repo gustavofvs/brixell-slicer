@@ -26,12 +26,24 @@ export interface MachineInfo {
   model: string;
   bedPolygon: [number, number][];
   bedSize: [number, number];
+  /** Boxes of the bed where nothing can print: x0, y0, x1, y1. */
+  blocked?: [number, number, number, number][];
   maxHeight: number;
   nozzleDiameter: number;
   /** Limits of a variable layer height (missing in old fixtures). */
   minLayerHeight?: number;
   maxLayerHeight?: number;
   multiMaterial: boolean;
+  /** Its filament changer ("AMS", "ACE Pro"). */
+  changer?: string | null;
+  /** Takes a `.gcode.3mf` package (Bambu Lab) instead of plain G-code. */
+  gcode3mf?: boolean;
+  /** Can print from the Anycubic cloud. */
+  cloud?: boolean;
+  /** Nozzles on its head; the app prints with the main one. */
+  nozzles?: number;
+  /** Name of its build plate in assets/beds. */
+  plate?: string | null;
   user: boolean;
 }
 
@@ -192,6 +204,8 @@ export interface SliceRequest {
   process: string;
   overrides: Record<string, SettingValue>;
   filaments: string[];
+  /** Color of each filament sent, `#RRGGBB`. */
+  colors?: string[];
   objects: PlacedRequest[];
   cost: CostInputs;
   /** Filament changes by layer: (height mm, ACE slot from 1). */

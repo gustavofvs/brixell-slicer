@@ -31,7 +31,7 @@ import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 import { panel, pillBtn, primaryBtn } from "../../printer/workbench/pillStyles";
 import type { MeshData } from "../../slicer/api";
-import { checkFit, footprint, orientMatrix, scaleToFit } from "../../slicer/geometry";
+import { bedOf, checkFit, footprint, orientMatrix, scaleToFit } from "../../slicer/geometry";
 import { effectiveValues } from "../../slicer/state";
 import { useSlicer } from "../../slicer/SlicerContext";
 import { bedModelFor } from "../../slicer/viewport/bedModels";
@@ -203,10 +203,10 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
     if (!previewMesh || !printability || !activeMachine) return null;
     const placement = { x: activeMachine.bedSize[0] / 2, y: activeMachine.bedSize[1] / 2, rotation: previewRotation, scale: previewScale };
     const fp = footprint(previewMesh.positions, orientMatrix(printability.mesh, placement));
-    const problem = checkFit(placement, fp, activeMachine.bedSize, activeMachine.maxHeight);
+    const problem = checkFit(placement, fp, bedOf(activeMachine), activeMachine.maxHeight);
     const fitScale = scaleToFit(
       footprint(previewMesh.positions, orientMatrix(printability.mesh, { ...placement, scale: 1 })),
-      activeMachine.bedSize,
+      bedOf(activeMachine),
       activeMachine.maxHeight,
     );
     return {
@@ -446,8 +446,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                       bedSize={activeMachine.bedSize}
                       maxHeight={activeMachine.maxHeight}
                       overflows={previewFit?.overflows ?? false}
-                      bedModel={bedModelFor(activeMachine.name)}
-                      plateText={activeMachine.model}
+                      bedModel={bedModelFor(activeMachine)}
                       className="h-full rounded-none border-0"
                     />
                   </Suspense>

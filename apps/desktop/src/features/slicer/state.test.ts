@@ -69,6 +69,19 @@ describe("slicer state", () => {
     expect(s.objects[0]?.placement.x).toBe(0);
   });
 
+  it("moves the parts to the same place on another printer's bed and asks to slice again", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup });
+    s = reducer(s, { type: "objectsAdded", objects: [{ ...obj(1), placement: { x: 130, y: 100, rotation: [0, 0, 0], scale: 1 } }] });
+    s = reducer(s, { type: "sliceStarted", at: 1 });
+    s = reducer(s, { type: "sliceDone", result, at: 1 });
+    const mini = { ...setup, machine: { ...setup.machine, name: "mini", bedSize: [180, 180] as [number, number] } };
+    s = reducer(s, { type: "setupLoaded", setup: mini });
+    expect(s.objects[0]?.placement).toMatchObject({ x: 90, y: 60 });
+    expect(s.slice).toMatchObject({ status: "done", stale: true });
+    // Its own setup read again moves nothing.
+    expect(reducer(s, { type: "setupLoaded", setup: mini }).objects[0]?.placement).toMatchObject({ x: 90, y: 60 });
+  });
+
   it("fills four ACE slots and the default preset on setup", () => {
     const s = reducer(initialState(), { type: "setupLoaded", setup });
     expect(s.process).toBe("0.20");

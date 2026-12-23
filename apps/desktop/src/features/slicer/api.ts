@@ -78,6 +78,8 @@ export const api = {
   splitModel: (id: number, matrix: number[]) => invoke<ModelInfo[]>("split_model", { id, matrix }),
   /** Writes a sliced G-code, adding the printer's pause command before the layers at `pauses` (mm). */
   saveGcode: (dest: string, gcode?: string, pauses?: number[], machine?: string) => invoke<void>("save_gcode", { dest, gcode, pauses, machine }),
+  openInBambuConnect: (name: string, gcode: string, pauses: number[], machine: string) =>
+    invoke<void>("open_in_bambu_connect", { name, gcode, pauses, machine }),
   saveProject: (path: string, objects: { id: number; matrix: number[] }[], app: ProjectFile) => invoke<void>("save_project", { path, objects, app }),
   exportPlate: (path: string, objects: { id: number; matrix: number[] }[]) => invoke<void>("export_plate", { path, objects }),
   /** null when the 3MF has no Brixell settings (open it as models instead). */

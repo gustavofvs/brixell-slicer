@@ -17,6 +17,7 @@ import { allPlates, pausesOf } from "../state";
 import { usePreview } from "../usePreview";
 import type { ViewKind } from "../viewport/CameraRig";
 import type { PlateButton } from "../viewport/PlateControls";
+import { bedOf, type BedArea } from "../geometry";
 import { bedModelFor } from "../viewport/bedModels";
 import { useLessonPhase, useTourIndex } from "../../welcome/lesson";
 import { TOUR } from "../../welcome/tourSteps";
@@ -96,6 +97,9 @@ export function Workspace() {
   const previewing = state.view === "preview";
   const has = state.objects.length > 0;
   const slotColors = useMemo(() => state.slots.map((s) => s.color), [state.slots]);
+  const machine = state.setup?.machine;
+  const area = useMemo((): BedArea => (machine ? bedOf(machine) : [0, 0]), [machine]);
+  const bedModel = useMemo(() => (machine ? bedModelFor(machine) : null), [machine]);
 
   // Shortcuts on the floor beside the plate, like Anycubic Slicer Next's plate icons.
   const plateButtons = useMemo<PlateButton[]>(
@@ -170,9 +174,9 @@ export function Workspace() {
               <Viewport
                 theme={resolved}
                 bed={setup.machine.bedSize}
+                area={area}
                 maxHeight={setup.machine.maxHeight}
                 plateName={t.plate.name(state.plate + 1)}
-                plateText={t.sidebar.plateText}
                 objects={state.objects}
                 slotColors={slotColors}
                 selection={state.selection}
@@ -204,7 +208,7 @@ export function Workspace() {
                 view={view}
                 cubeLabels={t.view.cube}
                 plateButtons={state.view === "prepare" ? plateButtons : null}
-                bedModel={bedModelFor(setup.machine.name)}
+                bedModel={bedModel}
                 plates={
                   state.view === "prepare"
                     ? {

@@ -69,6 +69,8 @@ import { useShell } from "./ShellContext";
 interface LauncherAction {
   id: string;
   group: keyof typeof t.launcher.groups;
+  /** One of many: listed only once something is typed. */
+  onSearch?: boolean;
   label: string;
   icon: LucideIcon;
   keys?: string;
@@ -443,6 +445,7 @@ function useActions(): LauncherAction[] {
         .filter((p) => p.name !== state.setup?.machine.name)
         .map<LauncherAction>((p) => ({
           id: `printer:${p.name}`,
+          onSearch: true,
           group: "printer",
           label: t.launcher.printer(p.name),
           icon: Printer,
@@ -683,7 +686,7 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
           </CommandGroup>
         )}
         {groups.map((g) => {
-          const items = all.filter((a) => a.group === g);
+          const items = all.filter((a) => a.group === g && (!a.onSearch || trimmed !== ""));
           if (items.length === 0) return null;
           return (
             <CommandGroup key={g} heading={t.launcher.groups[g]}>

@@ -24,7 +24,9 @@ import {
   scaleToFit,
   volumeMatrix,
   type Placement,
+  bedOf,
 } from "./geometry";
+import { jobName } from "../printer/mapping";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
 import { isEmptyPaint } from "./paint";
@@ -174,6 +176,8 @@ export interface Actions {
   saveAllGcode: () => Promise<boolean>;
   cancelSlice: () => void;
   saveGcode: () => Promise<boolean>;
+  /** Hands the sliced plate to Bambu Connect, which sends it to the printer. */
+  openInBambuConnect: () => Promise<void>;
   setCost: (cost: CostInputs) => void;
   choosePrinter: (name: string) => Promise<void>;
   /** Reloads printers, filaments and presets after the user saved or deleted a profile. */
@@ -293,13 +297,16 @@ function flushFor(s: SlicerState, count: number) {
   );
 }
 
+/** Bambu Lab printers take the G-code inside a package; the others take it as it is. */
+const printExtension = (s: SlicerState) => (s.setup?.machine.gcode3mf ? "gcode.3mf" : "gcode");
+
 function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[]) {
   if (!s.setup) return Promise.reject(new Error("no printer"));
   // Parts marked not printable stay on the plate but out of the G-code, and so
   // do parts off the plate or too tall: only what fits gets sliced.
   const { inside: objects } = partsOnPlate(
     all.filter((o) => o.printable !== false),
-    s.setup.machine.bedSize,
+    bedOf(s.setup.machine),
     s.setup.machine.maxHeight,
   );
   if (objects.length === 0) return Promise.reject({ code: "emptyPlate", detail: "" });
@@ -310,6 +317,7 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
       process: s.process,
       overrides: changedOverrides(s),
       filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
+      colors: s.slots.slice(0, slots).map((slot) => slot.color),
       objects: objects.map((o) => ({
         id: o.id,
         filament: o.filament,
@@ -390,7 +398,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const mesh = await fetchDisplayMesh(model);
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
-      const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
+      const spot = findFreeSpot(fp, taken, bedOf(setup.machine));
       taken.push({
         minX: spot.x + fp.minX,
         maxX: spot.x + fp.maxX,
@@ -429,7 +437,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
       const { min, max } = model.report.bounds;
-      const spot = i < stay ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, s.setup.machine.bedSize);
+      const spot = i < stay ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, bedOf(s.setup.machine));
       taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
       parts.push({ ...model, filament, placement: { ...base, ...spot }, footprint: fp, addedAt: performance.now() });
     }
@@ -1106,7 +1114,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
       return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
     });
-    const packed = arrangeSmart(withAlt, s.setup.machine.bedSize, 5);
+    const packed = arrangeSmart(withAlt, bedOf(s.setup.machine), 5);
     const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
     dispatch({ type: "placeMany", places });
   }, [dispatch]);
@@ -1124,7 +1132,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       minY: o.placement.y + o.footprint.minY,
       maxY: o.placement.y + o.footprint.maxY,
     }));
-    const spot = findFreeSpot(object.footprint, taken, s.setup.machine.bedSize);
+    const spot = findFreeSpot(object.footprint, taken, bedOf(s.setup.machine));
     dispatch({
       type: "objectsAdded",
       objects: [
@@ -1144,7 +1152,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const s = stateRef.current;
       const object = s.objects.find((o) => o.id === id);
       if (!object || !s.setup) return;
-      const { bedSize, maxHeight } = s.setup.machine;
+      const { maxHeight } = s.setup.machine;
+      const bedSize = bedOf(s.setup.machine);
       const scale = fitScale(object.placement, object.footprint, bedSize, maxHeight);
       place(id, { ...object.placement, scale, x: bedSize[0] / 2, y: bedSize[1] / 2 });
     },
@@ -1177,7 +1186,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         maxY: o.placement.y + o.footprint.maxY,
       }));
 
-    const packed = packMaxCopies(fp0, fp90, otherTaken, s.setup.machine.bedSize, 4);
+    const packed = packMaxCopies(fp0, fp90, otherTaken, bedOf(s.setup.machine), 4);
     if (packed.copies.length === 0) return 0;
 
     if (packed.original) {
@@ -1418,7 +1427,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const slice = useCallback(async () => {
     const s = stateRef.current;
     if (!s.setup || s.objects.length === 0 || allSlices(s).some((sl) => sl.status === "slicing")) return;
-    const left = partsOnPlate(s.objects, s.setup.machine.bedSize, s.setup.machine.maxHeight).outside;
+    const left = partsOnPlate(s.objects, bedOf(s.setup.machine), s.setup.machine.maxHeight).outside;
     if (left.length > 0) toast(t.slice.leftOut(left.length), { description: t.slice.leftOutHint });
     const at = performance.now();
     dispatch({ type: "sliceStarted", at });
@@ -1446,7 +1455,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       allPlates(s)
         .flat()[0]
         ?.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "projeto";
-    for (const { plate, path, pauses } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.gcode`, path, pauses, s.setup?.machine.name);
+    for (const { plate, path, pauses } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.${printExtension(s)}`, path, pauses, s.setup?.machine.name);
     return true;
   }, []);
 
@@ -1488,13 +1497,21 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const saveGcode = useCallback(async () => {
     const s = stateRef.current;
     const first = s.objects[0]?.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "placa";
+    const ext = printExtension(s);
     const dest = await save({
-      defaultPath: s.plates.length > 1 ? `${first}-placa-${s.plate + 1}.gcode` : `${first}.gcode`,
-      filters: [{ name: "G-code", extensions: ["gcode"] }],
+      defaultPath: s.plates.length > 1 ? `${first}-placa-${s.plate + 1}.${ext}` : `${first}.${ext}`,
+      filters: [s.setup?.machine.gcode3mf ? { name: "Bambu Lab", extensions: ["3mf"] } : { name: "G-code", extensions: ["gcode"] }],
     });
     if (!dest) return false;
     await api.saveGcode(dest, s.slice.status === "done" ? s.slice.result.gcodePath : undefined, pausesOf(s.slice), s.setup?.machine.name);
     return true;
+  }, []);
+
+  const openInBambuConnect = useCallback(async () => {
+    const s = stateRef.current;
+    if (!s.setup || s.slice.status !== "done") return;
+    const name = jobName(s.objects.map((o) => o.name));
+    await api.openInBambuConnect(s.plates.length > 1 ? `${name}-placa-${s.plate + 1}` : name, s.slice.result.gcodePath, pausesOf(s.slice), s.setup.machine.name);
   }, []);
 
   const setCost = useCallback((cost: CostInputs) => {
@@ -1635,7 +1652,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!obj || !mesh || !s.setup) return;
     const basePlacement: Placement = { ...obj.placement, scale: 1 };
     const unscaledFp = footprint(mesh.positions, orientMatrix(obj.report, basePlacement));
-    const factor = scaleToFit(unscaledFp, s.setup.machine.bedSize, s.setup.machine.maxHeight);
+    const factor = scaleToFit(unscaledFp, bedOf(s.setup.machine), s.setup.machine.maxHeight);
     const nextPlacement: Placement = {
       ...obj.placement,
       scale: factor,
@@ -1722,13 +1739,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
               const probeFp = footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale }));
               if (options.autoFit) {
                 const unscaledFp = scale === 1 ? probeFp : footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale: 1 }));
-                const fit = scaleToFit(unscaledFp, setup.machine.bedSize, setup.machine.maxHeight);
+                const fit = scaleToFit(unscaledFp, bedOf(setup.machine), setup.machine.maxHeight);
                 if (fit < scale) scale = fit;
               }
 
               const base: Placement = { x: 0, y: 0, rotation, scale };
               const fp = scale === initialScale ? probeFp : footprint(mesh.positions, orientMatrix(model.report, base));
-              const spot = findFreeSpot(fp, taken, setup.machine.bedSize);
+              const spot = findFreeSpot(fp, taken, bedOf(setup.machine));
               taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
 
               prepared.push({
@@ -1751,7 +1768,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             const existing = allPlates(stateRef.current);
             const basePlates = existing.slice(0, -1);
             const activeCombined = [...(existing.at(-1) ?? []), ...prepared];
-            const packed = arrangeAcrossPlates(activeCombined, setup.machine.bedSize);
+            const packed = arrangeAcrossPlates(activeCombined, bedOf(setup.machine));
             const byId = new Map(activeCombined.map((o) => [o.id, o]));
             const nextNewPlates: PlateObject[][] = [];
             for (const entry of packed) {
@@ -1769,7 +1786,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
               const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
               return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
             });
-            const arranged = arrangeSmart(withAlt, setup.machine.bedSize, 5);
+            const arranged = arrangeSmart(withAlt, bedOf(setup.machine), 5);
             const byId = new Map(arranged.map((a) => [a.id, a]));
             const placed = combined.map((o) => {
               const hit = byId.get(o.id);
@@ -1817,6 +1834,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       saveAllGcode,
       cancelSlice,
       saveGcode,
+      openInBambuConnect,
       setCost,
       choosePrinter,
       profilesChanged,
@@ -1869,6 +1887,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       saveAllGcode,
       cancelSlice,
       saveGcode,
+      openInBambuConnect,
       setCost,
       choosePrinter,
       profilesChanged,

@@ -17,6 +17,7 @@ import {
   type Footprint,
   type OrientationContext,
   type Placement,
+  bedOf,
 } from "./geometry";
 import { keepsUpright, type ColorChange, type PlateObject } from "./state";
 import type { MachineInfo, SettingValue } from "./types";
@@ -220,7 +221,7 @@ function estimateOverhead(m: PlateMetrics, purgeGramsPerSwap: number): { grams: 
 export function planPerfectPlate(
   objects: readonly PlateObject[],
   meshLookup: (id: number) => MeshBuffers | undefined,
-  machine: Pick<MachineInfo, "bedSize" | "maxHeight">,
+  machine: Pick<MachineInfo, "bedSize" | "blocked" | "maxHeight">,
   currentValues: Record<string, SettingValue>,
   options?: PreparePerfectOptions,
 ): PreparePerfectPlan {
@@ -298,8 +299,8 @@ export function planPerfectPlate(
     let nextFootprint = footprint(mesh.positions, orientMatrix(obj.report, nextPlacement));
 
     // Scale down uniformly if the oriented part still exceeds the printer build volume.
-    if (checkFit(nextPlacement, nextFootprint, machine.bedSize, machine.maxHeight)) {
-      const dimsScale = scaleToFit(nextFootprint, machine.bedSize, machine.maxHeight, 2);
+    if (checkFit(nextPlacement, nextFootprint, bedOf(machine), machine.maxHeight)) {
+      const dimsScale = scaleToFit(nextFootprint, bedOf(machine), machine.maxHeight, 2);
       if (Number.isFinite(dimsScale) && dimsScale > 0 && dimsScale < 0.999) {
         nextPlacement = { ...nextPlacement, scale: nextPlacement.scale * dimsScale };
         nextFootprint = footprint(mesh.positions, orientMatrix(obj.report, nextPlacement));
@@ -320,14 +321,14 @@ export function planPerfectPlate(
   });
 
   // Pack strictly using the freshly oriented & scaled footprints (never stale pre-orient state).
-  const packed = arrangeSmart(prepared, machine.bedSize, 5);
+  const packed = arrangeSmart(prepared, bedOf(machine), 5);
   const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
 
   const afterMap = new Map<number, { placement: Placement; footprint: Footprint }>();
   let overflowCount = 0;
   for (const placed of places) {
     afterMap.set(placed.id, { placement: placed.placement, footprint: placed.footprint });
-    if (checkFit(placed.placement, placed.footprint, machine.bedSize, machine.maxHeight)) {
+    if (checkFit(placed.placement, placed.footprint, bedOf(machine), machine.maxHeight)) {
       overflowCount += 1;
     }
   }

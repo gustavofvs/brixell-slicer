@@ -6,6 +6,7 @@ import {
   arrangeAcrossPlates,
   arrangeSmart,
   partsOnPlate,
+  bedOf,
   bestBaseNormal,
   checkFit,
   findFreeSpot,
@@ -318,5 +319,41 @@ describe("overhang-aware auto orient and max copy packing", () => {
     for (const p of outside) {
       expect(p.placement.x + p.footprint.minX).toBeGreaterThanOrEqual(bed[0]);
     }
+  });
+});
+
+describe("places the printer cannot reach", () => {
+  // The X1 Carbon's cutter corner, and the strip the main nozzle of an H2D does not reach.
+  const cutter = bedOf({ bedSize: [256, 256], blocked: [[0, 0, 18, 28]] });
+  const strip = bedOf({ bedSize: [350, 320], blocked: [[0, 0, 25, 320]] });
+  const box = (w: number, d: number) => ({ minX: -w / 2, maxX: w / 2, minY: -d / 2, maxY: d / 2, lift: 0, height: 10 });
+  const clear = (x: number, y: number, fp: ReturnType<typeof box>, bed: typeof cutter) => checkFit(place({ x, y }), fp, bed, 250) === null;
+
+  it("counts a part over them as off the plate", () => {
+    expect(checkFit(place({ x: 15, y: 15 }), box(20, 20), cutter, 250)).toBe("outsideBed");
+    expect(checkFit(place({ x: 30, y: 15 }), box(20, 20), cutter, 250)).toBeNull();
+  });
+
+  it("packs copies around them", () => {
+    for (const bed of [cutter, strip]) {
+      const fp = box(40, 30);
+      const { original, copies } = packMaxCopies(fp, rotateFootprint90(fp), [], bed, 4);
+      const all = [original!, ...copies];
+      expect(all.length).toBeGreaterThan(25);
+      for (const s of all) expect(clear(s.x, s.y, s.deltaRz === 90 ? (rotateFootprint90(fp) as typeof fp) : fp, bed)).toBe(true);
+    }
+  });
+
+  it("arranges and fills without touching them", () => {
+    const fp = box(60, 60);
+    const parts = Array.from({ length: 12 }, (_, id) => ({ id, placement: place(), footprint: fp }));
+    for (const p of arrangeSmart(parts, strip)) expect(clear(p.placement.x, p.placement.y, fp, strip)).toBe(true);
+    for (const s of packSpots(box(30, 30), [], cutter)) expect(clear(s.x, s.y, box(30, 30), cutter)).toBe(true);
+  });
+
+  it("scales a part to what is left of the bed", () => {
+    const k = scaleToFit(box(400, 400), strip, 325);
+    expect(clear(175, 160, box(400 * k, 400 * k), strip)).toBe(true);
+    expect(k).toBeGreaterThan(0.7);
   });
 });

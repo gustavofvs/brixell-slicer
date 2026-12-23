@@ -43,6 +43,7 @@ import { t } from "@/i18n/pt-BR";
 import { modKeyLabel } from "@/lib/platform";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";
+import { bedOf } from "../geometry";
 import { useSlicer } from "../SlicerContext";
 import { allPlates, type VolumeKind } from "../state";
 import type { BoolOp, PrimitiveKind } from "../types";
@@ -154,7 +155,7 @@ export function PartMenu({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={() => {
-              const bed = state.setup?.machine.bedSize ?? [0, 0];
+              const bed = state.setup ? bedOf(state.setup.machine) : ([0, 0] as [number, number]);
               actions.place(object.id, { ...object.placement, x: bed[0] / 2, y: bed[1] / 2 });
             }}
           >

@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
@@ -28,7 +27,9 @@ import { hubApi } from "../../hub/api";
 import { HomeCatalogStrip } from "../../hub/ui/HomeCatalogStrip";
 import { runningJob, usePrinterGlance } from "../../printer/usePrinterGlance";
 import { useSlicer } from "../SlicerContext";
+import { printerPhoto } from "./printerPhoto";
 import { ShapeMenu } from "./ShapeMenu";
+import { PrinterDialog } from "./sidebar/PrinterDialog";
 import { useShell } from "./ShellContext";
 
 const PRINTER_REFRESH_MS = 20_000;
@@ -152,8 +153,12 @@ function PrinterPanel() {
   const { glance } = usePrinterGlance(true, PRINTER_REFRESH_MS);
   const machine = state.setup?.machine;
   const slots = machine?.multiMaterial ? state.slots : state.slots.slice(0, 1);
-  const detail = glance?.detail ?? null;
-  const job = runningJob(glance?.job);
+  const [picking, setPicking] = useState(false);
+  // The live panel is the Anycubic cloud's: with another printer chosen here it would show the wrong one.
+  const live = machine?.cloud !== false;
+  const detail = live ? (glance?.detail ?? null) : null;
+  const job = live ? runningJob(glance?.job) : null;
+  const photo = printerPhoto(machine?.model);
   const online = detail?.printer.online ?? false;
 
   return (
@@ -182,7 +187,9 @@ function PrinterPanel() {
           </p>
 
           <div className="mt-4 flex min-h-[86px] flex-col justify-center" aria-live="polite">
-            {job ? (
+            {!live && photo ? (
+              <img src={photo.src} alt={photo.alt} draggable={false} className="mx-auto h-28 object-contain" />
+            ) : !live ? null : job ? (
               <>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="font-num text-3xl leading-none">{job.progress}%</span>
@@ -248,21 +255,15 @@ function PrinterPanel() {
           </div>
 
           {printers.length > 1 && (
-            <Select value={machine.name} onValueChange={(v) => void actions.choosePrinter(v)}>
-              <SelectTrigger aria-label={t.home.changePrinter} className="mt-3">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {printers.map((p) => (
-                  <SelectItem key={p.name} value={p.name}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <>
+              <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => setPicking(true)}>
+                {t.home.changePrinter}
+              </Button>
+              <PrinterDialog open={picking} onOpenChange={setPicking} printers={printers} machine={machine} onChange={(name) => void actions.choosePrinter(name)} />
+            </>
           )}
 
-          {glance && !glance.signedIn ? (
+          {!live ? null : glance && !glance.signedIn ? (
             <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => accounts.setOpen(true)}>
               {t.home.connect}
             </Button>
