@@ -1115,6 +1115,31 @@ fn write_gcode(
         gcode::trim(lift, 3),
         (cfg.z_speed * 60.0).round()
     );
+    let travels = |l: &str| {
+        let code = l.split(';').next().unwrap_or("");
+        code.starts_with('G') && (code.contains(" X") || code.contains(" Y"))
+    };
+    if !end.lines().any(travels) {
+        // Nothing else takes the hot nozzle away: left there, it oozes a
+        // string onto the top of the part.
+        let far = |lo: f64, hi: f64, (from, to): (f64, f64)| {
+            if lo - from > to - hi { from } else { to }
+        };
+        let ((x0, y0), (x1, y1)) = parts;
+        let inset = |v: f64, max: f64| v.clamp(5.0, (max - 5.0).max(5.0));
+        let x = inset(far(x0, x1, (cfg.bed_min.0, cfg.bed_max.0)), cfg.bed_max.0);
+        let y = inset(far(y0, y1, (cfg.bed_min.1, cfg.bed_max.1)), cfg.bed_max.1);
+        if cfg.retract_length > 0.0 {
+            let _ = writeln!(out, "G1 E-2 F{}", (cfg.retract_speed * 60.0).round());
+        }
+        let _ = writeln!(
+            out,
+            "G1 X{:.3} Y{:.3} F{} ; away from the print",
+            x + cfg.origin.0,
+            y + cfg.origin.1,
+            (cfg.travel_speed * 60.0).round()
+        );
+    }
     out.push_str("M106 S0\n");
     if cfg.aux_fan.is_some() {
         out.push_str("M106 P2 S0\n");
@@ -2411,6 +2436,70 @@ mod tests {
         let held = run(&j).0;
         assert!(held.contains(";TYPE:Support"));
         assert!(nozzle_check(&held).0 > 90);
+    }
+
+    #[test]
+    fn a_finished_top_is_not_scratched() {
+        let dir = tempfile::tempdir().unwrap();
+        // A cap with a post on it, so the top's lines come in several groups.
+        let mut post = cube(130.0, 130.0, 8.0, 14.0);
+        let mut base = cube(130.0, 130.0, 30.0, 10.0);
+        base.triangles.append(&mut post.triangles);
+        let part = PlacedObject {
+            name: "tampa".into(),
+            mesh: base,
+            filament: 1,
+            extras: Default::default(),
+        };
+        let text = run(&job(vec![part], dir.path().to_owned())).0;
+        let (mut role, mut retracted, mut at) = ("", false, (0.0_f64, 0.0_f64));
+        let mut lines = 0;
+        for l in text.lines() {
+            if let Some(r) = l.strip_prefix(";TYPE:") {
+                role = r;
+            }
+            let Some(l) = l.strip_prefix("G1 ") else {
+                continue;
+            };
+            let get = |k: char| {
+                l.split(' ')
+                    .find_map(|w| w.strip_prefix(k)?.parse::<f64>().ok())
+            };
+            let to = (get('X').unwrap_or(at.0), get('Y').unwrap_or(at.1));
+            let far = (to.0 - at.0).hypot(to.1 - at.1) > 2.0;
+            match get('E') {
+                Some(e) => retracted = e < 0.0,
+                None if role == "Top surface" && far => assert!(retracted, "{l}"),
+                None => {}
+            }
+            lines += usize::from(role == "Top surface");
+            at = to;
+        }
+        assert!(lines > 50);
+    }
+
+    #[test]
+    fn the_nozzle_ends_away_from_the_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = job(
+            vec![PlacedObject {
+                name: "cubo".into(),
+                mesh: cube(100.0, 120.0, 20.0, 10.0),
+                filament: 1,
+                extras: Default::default(),
+            }],
+            dir.path().to_owned(),
+        );
+        let away = "; away from the print";
+        let text = run(&j).0;
+        let end = text.lines().find(|l| l.ends_with(away)).unwrap();
+        assert!(end.starts_with("G1 X255.000 Y"), "{end}");
+        // The printer's own end code already goes somewhere.
+        j.machine.insert(
+            "machine_end_gcode".into(),
+            Value::String("G1 X5 Y200 F9000\nM84".into()),
+        );
+        assert!(!run(&j).0.contains(away));
     }
 
     #[test]

@@ -811,7 +811,9 @@ fn island_paths(
         };
         for points in paths {
             let points = drop_tiny_steps(points);
-            let inside = point_inside_travel(&island.fill_area, pos, points[0]);
+            // Over a finished top the nozzle would scratch it.
+            let inside = !matches!(role, Role::TopSurface | Role::Ironing)
+                && point_inside_travel(&island.fill_area, pos, points[0]);
             pos = *points.last().expect("paths have points");
             out.push(Path {
                 role,
