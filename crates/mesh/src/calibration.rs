@@ -65,6 +65,7 @@ fn label(text: &str, size: f64, depth: f64) -> Option<Mesh> {
         depth,
         bold: true,
         italic: false,
+        tag: None,
     })
     .ok()?;
     // Centered on X = Y = 0.
