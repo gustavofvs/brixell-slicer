@@ -40,6 +40,8 @@ export interface PreparePerfectOptions {
   slotColors?: readonly string[];
   flush?: FlushSettings;
   colorChanges?: readonly ColorChange[];
+  /** Leaves parts too big for the printer at their size (off the plate) instead of shrinking them. */
+  keepSize?: boolean;
 }
 
 export interface PreparePerfectSavings {
@@ -300,7 +302,7 @@ export function planPerfectPlate(
     let nextFootprint = footprint(mesh.positions, orientMatrix(obj.report, nextPlacement));
 
     // Scale down uniformly if the oriented part still exceeds the printer build volume.
-    if (checkFit(nextPlacement, nextFootprint, machine.bedSize, machine.maxHeight)) {
+    if (!options?.keepSize && checkFit(nextPlacement, nextFootprint, machine.bedSize, machine.maxHeight)) {
       const dimsScale = scaleToFit(nextFootprint, machine.bedSize, machine.maxHeight, 2);
       if (Number.isFinite(dimsScale) && dimsScale > 0 && dimsScale < 0.999) {
         nextPlacement = { ...nextPlacement, scale: nextPlacement.scale * dimsScale };

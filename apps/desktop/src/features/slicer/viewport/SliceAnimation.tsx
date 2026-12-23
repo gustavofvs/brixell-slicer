@@ -2,6 +2,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { BufferAttribute, BufferGeometry, Color, Group, Vector3, type Mesh, type PointLight } from "three";
 import { useEffects } from "@/lib/effects";
+import { useHelp } from "@/lib/helpPrefs";
 import { meshCache } from "../meshCache";
 import type { PlateObject } from "../state";
 import { PrintingBrix } from "./PrintingBrix";
@@ -51,6 +52,7 @@ function plateMeshes(objects: PlateObject[], find: (name: string) => unknown) {
 export function SliceAnimation({ startedAt, objects, accent, dark, slotColors }: Props) {
   const scene = useThree((s) => s.scene);
   const full = useEffects().level === "full";
+  const mascot = useHelp("mascot");
   const still = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false, []);
   const head = useRef<Group>(null);
   const target = useRef<Vector3 | null>(null);
@@ -161,14 +163,16 @@ export function SliceAnimation({ startedAt, objects, accent, dark, slotColors }:
         </mesh>
         {full && <pointLight ref={glow} position={[0, 0, 2]} color={accent} intensity={180} distance={40} decay={2} />}
       </group>
-      <PrintingBrix
-        target={target}
-        center={[(minX + maxX) / 2, (minY + maxY) / 2]}
-        radius={Math.max(maxX - minX, maxY - minY) / 2}
-        color={filament}
-        startedAt={startedAt}
-        still={still}
-      />
+      {mascot && (
+        <PrintingBrix
+          target={target}
+          center={[(minX + maxX) / 2, (minY + maxY) / 2]}
+          radius={Math.max(maxX - minX, maxY - minY) / 2}
+          color={filament}
+          startedAt={startedAt}
+          still={still}
+        />
+      )}
     </>
   );
 }

@@ -28,12 +28,14 @@ import { ActivePill, Tabs, TabsContent, TabsList, TabsTrigger } from "@/componen
 import { t } from "@/i18n/pt-BR";
 import { orcaGroupLabels, orcaPageLabels, orcaPageShort, settingTexts, strengthLabels } from "@/i18n/settings.pt-BR";
 import { formatNumber } from "@/lib/format";
+import { useHelpSwitches } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
 import { ADHESION_CHOICES, isExtreme, isHighQuality, isRecommended, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
 import { currentStrength, effectiveValues } from "../../state";
 import type { SettingDef, SettingValue } from "../../types";
@@ -79,6 +81,7 @@ const CHOICE_ICONS: Record<string, typeof Shield> = {
 function SimpleProcess() {
   const { state, dispatch } = useSlicer();
   const setup = state.setup!;
+  const brixHelps = useHelpSwitches().all;
   const values = effectiveValues(state);
   const levels = qualityLevels(setup.processes);
   const current = levels.findIndex((l) => l.process.name === state.process);
@@ -93,6 +96,23 @@ function SimpleProcess() {
 
   return (
     <div className="flex flex-col gap-6 pt-1">
+      {brixHelps && (
+        <div className="flex flex-col gap-1.5">
+          <Button
+            variant="outline"
+            disabled={state.objects.length === 0 || state.slice.status === "slicing"}
+            onClick={() => {
+              dispatch({ type: "setView", view: "prepare" });
+              openGuide();
+            }}
+          >
+            <Sparkles />
+            {t.guide.open}
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">{t.guide.openHint}</p>
+        </div>
+      )}
+
       {/* Read-only Live Recipe Summary bar (zero textboxes) */}
       <dl className="grid grid-cols-3 rounded-2xl bg-foreground/[0.045] py-3 text-center">
         <div className="px-1.5">

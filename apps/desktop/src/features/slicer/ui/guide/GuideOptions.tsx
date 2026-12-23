@@ -1,0 +1,163 @@
+import { Layers, Printer, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { InlineLoader } from "@/components/ui/LoadingIndicator";
+import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
+import { t } from "@/i18n/pt-BR";
+import { formatDuration, formatGrams, formatMoney } from "@/lib/format";
+import { useHelp } from "@/lib/helpPrefs";
+import { errorMessage } from "../../errors";
+import type { Answers, Recipe, Taste } from "../../guide/recipe";
+import { cautionText, reasonText } from "../../guide/texts";
+import { useSlicer } from "../../SlicerContext";
+import { useShell } from "../ShellContext";
+import { GuideTrouble, Looking } from "./GuideTrouble";
+import { runOf, useGuideRuns, type Run } from "./useGuideRuns";
+
+/** What was asked for beside its quicker and prettier neighbours: pictures, time and cost instead of settings. */
+export function GuideOptions({ answers, onChange, onClose }: { answers: Answers; onChange: () => void; onClose: () => void }) {
+  const { actions } = useSlicer();
+  const { setPrinting } = useShell();
+  const explain = useHelp("explain");
+  const { plan, runs, error, again } = useGuideRuns(answers, true);
+  const [taste, setTaste] = useState<Taste>(answers.taste);
+
+  const recipes = plan?.recipes ?? [];
+  const recipe = recipes.find((r) => r.taste === taste);
+  const run = recipe && runOf(runs, recipe);
+  const failures = recipes.map((r) => runOf(runs, r)).filter((r) => r.status === "failed");
+  const failed = error ?? (recipes.length > 0 && failures.length === recipes.length ? failures[0]!.error : null);
+  const trouble = failed !== null || (plan !== null && recipes.length === 0);
+  const notes = plan ? [...plan.cautions.map(cautionText), ...(plan.misfits.length > 0 ? [t.guide.cautions.misfits(plan.misfits.length)] : [])] : [];
+
+  const choose = (print: boolean) => {
+    if (!plan || !recipe || run?.status !== "done") return;
+    actions.guideChoose(plan, recipe, run.result);
+    onClose();
+    if (print) setPrinting("guided");
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-5xl" closeLabel={t.guide.close}>
+        <DialogHeader>
+          <DialogTitle>{t.guide.title}</DialogTitle>
+          <DialogDescription>{t.guide.subtitle}</DialogDescription>
+        </DialogHeader>
+
+        <DialogBody className="flex flex-col gap-5">
+          {trouble ? (
+            <GuideTrouble plan={plan} error={failed} again={again} />
+          ) : !plan ? (
+            <div className="flex h-80 items-center justify-center" role="status">
+              <Looking />
+            </div>
+          ) : (
+            <>
+              <RadioGroup
+                aria-label={t.guide.options}
+                value={taste}
+                onValueChange={(v) => setTaste(v as Taste)}
+                className="gap-3"
+                style={{ gridTemplateColumns: `repeat(${recipes.length}, minmax(0, ${recipes.length === 1 ? "26rem" : "1fr"}))` }}
+              >
+                {recipes.map((r) => (
+                  <Option key={r.taste} recipe={r} run={runOf(runs, r)} asked={r.taste === answers.taste} />
+                ))}
+              </RadioGroup>
+
+              {notes.map((note) => (
+                <p key={note} className="flex items-start gap-2 text-sm text-pretty">
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+                  {note}
+                </p>
+              ))}
+              {plan.misfits.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="-mt-3 ml-6 self-start"
+                  onClick={() => {
+                    for (const id of plan.misfits) actions.scaleObjectToFit(id);
+                    again();
+                  }}
+                >
+                  {t.guide.shrink}
+                </Button>
+              )}
+
+              {explain && recipe && (
+                <section aria-live="polite">
+                  <h3 className="text-sm font-semibold">{t.guide.why}</h3>
+                  <ul className="mt-2 grid grid-cols-2 gap-x-8 gap-y-2 text-sm text-pretty text-muted-foreground max-[760px]:grid-cols-1">
+                    {plan.repaired > 0 && <li>{t.guide.reasons.repaired(plan.repaired)}</li>}
+                    {recipe.reasons.map((reason) => (
+                      <li key={reason.id}>{reasonText(reason)}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </>
+          )}
+        </DialogBody>
+
+        <DialogFooter>
+          <Button variant="ghost" className="mr-auto" onClick={onChange}>
+            {t.guide.change}
+          </Button>
+          {!trouble && (
+            <>
+              <Button variant="outline" disabled={run?.status !== "done"} onClick={() => choose(false)}>
+                <Layers />
+                {t.guide.layers}
+              </Button>
+              <Button disabled={run?.status !== "done"} onClick={() => choose(true)}>
+                <Printer />
+                {t.guide.print}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Option({ recipe, run, asked }: { recipe: Recipe; run: Run; asked: boolean }) {
+  const { label } = t.guide.tastes[recipe.taste];
+  const done = run.status === "done" ? run : null;
+  return (
+    <RadioCard value={recipe.taste} className="gap-3 rounded-3xl p-2">
+      <span className="stage relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl">
+        {done?.whole ? (
+          <img src={done.whole} alt={t.guide.pictureOf(label)} className="size-full animate-in object-contain p-2 duration-300 fade-in" />
+        ) : run.status === "failed" ? (
+          <span className="px-4 text-center text-xs text-muted-foreground">
+            {t.guide.failed}. {errorMessage(run.error)}
+          </span>
+        ) : (
+          <InlineLoader size="sm" label={t.guide.slicing} />
+        )}
+        {done?.closeup && (
+          <img
+            src={done.closeup}
+            alt={t.guide.closeup}
+            className="stage absolute right-2.5 bottom-2.5 aspect-square h-[44%] animate-in rounded-full object-cover shadow-pop duration-300 fade-in"
+          />
+        )}
+      </span>
+      <span className="flex w-full flex-col gap-2 px-2 pb-2">
+        <span className="flex items-center gap-2">
+          <RadioDot />
+          <span className="text-sm font-semibold">{label}</span>
+          {asked && <span className="ml-auto text-xs text-muted-foreground">{t.guide.asked}</span>}
+        </span>
+        <span className="font-num text-xl leading-none font-semibold">{done ? formatDuration(done.result.summary.printSeconds) : "–"}</span>
+        <span className="font-num text-sm text-muted-foreground">
+          {done ? `${formatMoney(done.result.cost.total)} · ${formatGrams(done.result.summary.gramsPerFilament.reduce((a, b) => a + b, 0))}` : "–"}
+        </span>
+      </span>
+    </RadioCard>
+  );
+}

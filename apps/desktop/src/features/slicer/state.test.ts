@@ -273,6 +273,26 @@ describe("opening a project", () => {
   });
 });
 
+describe("a recipe of Brix", () => {
+  const places = [{ id: 1, placement: { ...obj(1).placement, x: 9 }, footprint: obj(1).footprint }];
+
+  it("goes in as one step with its slice, over what he decides and nothing else", () => {
+    let s = reducer({ ...initialState(), objects: [obj(1)] }, { type: "setupLoaded", setup });
+    s = reducer(s, { type: "setOverrides", values: { wall_loops: 6, travel_speed: 300 } });
+    const next = reducer(s, { type: "useRecipe", process: "0.12", values: { ironing_type: "top" }, places, result });
+    expect(next.process).toBe("0.12");
+    expect(next.overrides).toEqual({ travel_speed: 300, ironing_type: "top" });
+    expect(next.objects[0]!.placement.x).toBe(9);
+    expect(next.slice).toMatchObject({ status: "done", stale: false });
+    expect(next.view).toBe("preview");
+
+    const undone = reducer(next, { type: "undo" });
+    expect(undone.process).toBe("0.20");
+    expect(undone.overrides).toEqual({ wall_loops: 6, travel_speed: 300 });
+    expect(undone.objects[0]!.placement.x).toBe(0);
+  });
+});
+
 describe("cutting", () => {
   it("puts the pieces in place of the part, in one undo step", () => {
     let s = reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1), obj(2)] });

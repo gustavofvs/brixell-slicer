@@ -1,5 +1,6 @@
 use crate::geometry::Vec3;
 use crate::mesh::{Mesh, MeshReport};
+use rayon::prelude::*;
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -26,12 +27,129 @@ pub struct PrintabilityReport {
     pub needs_repair: bool,
 }
 
+#[derive(Clone)]
 struct TriSample {
     center: Vec3,
     normal: Vec3,
     min: Vec3,
     max: Vec3,
     area: f64,
+}
+
+fn tri_sample([a, b, c]: [Vec3; 3]) -> Option<TriSample> {
+    let cross = (b - a).cross(c - a);
+    let len = cross.length();
+    if len < 1e-6 {
+        return None;
+    }
+    Some(TriSample {
+        center: (a + b + c) * (1.0 / 3.0),
+        normal: cross * (1.0 / len),
+        min: a.min(b).min(c),
+        max: a.max(b).max(c),
+        area: f64::from(len) * 0.5,
+    })
+}
+
+fn tri_samples(mesh: &Mesh) -> Vec<TriSample> {
+    (0..mesh.triangles.len())
+        .filter_map(|i| tri_sample(mesh.triangle(i)))
+        .collect()
+}
+
+/// Spots looked at on the surface, each standing for the same area.
+const SPOTS: usize = 800;
+/// Share of the surface that has to be that thin: less is the tip of an edge or
+/// a letter, not a wall.
+const WALL_SHARE: f64 = 0.01;
+
+/// The thinnest wall of the part when it is under `limit` mm, or None.
+pub fn thinnest_wall(mesh: &Mesh, limit: f32) -> Option<f32> {
+    let count = mesh.triangles.len();
+    let area = |i: usize| tri_sample(mesh.triangle(i)).map_or(0.0, |s| s.area);
+    let step = (0..count).map(area).sum::<f64>() / SPOTS as f64;
+    let mut spots = Vec::with_capacity(SPOTS);
+    let mut passed = 0.0;
+    for sample in (0..count).filter_map(|i| tri_sample(mesh.triangle(i))) {
+        passed += sample.area;
+        while spots.len() < SPOTS && passed > (spots.len() as f64 + 0.5) * step {
+            spots.push(sample.clone());
+        }
+    }
+
+    // Which spots reach into each cube of space, so a dense part is read only once.
+    let side = (limit * 2.0).max(1.0);
+    let cell = |v: Vec3| [v.x, v.y, v.z].map(|c| (c / side).floor() as i32);
+    let mut near: HashMap<[i32; 3], Vec<usize>> = HashMap::new();
+    for (n, spot) in spots.iter().enumerate() {
+        let end = spot.center - spot.normal * limit;
+        for_cells(
+            cell(spot.center.min(end)),
+            cell(spot.center.max(end)),
+            |c| near.entry(c).or_default().push(n),
+        );
+    }
+
+    let none = || vec![f32::INFINITY; spots.len()];
+    let walls = (0..count)
+        .into_par_iter()
+        .fold(none, |mut walls, i| {
+            let corners = mesh.triangle(i);
+            let Some(b) = tri_sample(corners) else {
+                return walls;
+            };
+            let mut test = |n: usize| {
+                if let Some(w) = wall_between(&spots[n], &b, &corners, limit) {
+                    walls[n] = walls[n].min(w);
+                }
+            };
+            let (low, high) = (cell(b.min), cell(b.max));
+            let cells: i64 = (0..3).map(|k| i64::from(high[k] - low[k]) + 1).product();
+            if cells > 64 {
+                (0..spots.len()).for_each(test);
+            } else {
+                for_cells(low, high, |c| {
+                    near.get(&c).into_iter().flatten().for_each(|&n| test(n));
+                });
+            }
+            walls
+        })
+        .reduce(none, |a, b| {
+            a.iter().zip(&b).map(|(x, y)| x.min(*y)).collect()
+        });
+
+    let mut thin: Vec<f32> = walls.into_iter().filter(|w| w.is_finite()).collect();
+    thin.sort_by(f32::total_cmp);
+    thin.get((SPOTS as f64 * WALL_SHARE) as usize).copied()
+}
+
+fn for_cells(low: [i32; 3], high: [i32; 3], mut each: impl FnMut([i32; 3])) {
+    for x in low[0]..=high[0] {
+        for y in low[1]..=high[1] {
+            for z in low[2]..=high[2] {
+                each([x, y, z]);
+            }
+        }
+    }
+}
+
+/// Thickness from the middle of `a` straight through to `b`, when `b` faces the
+/// other way within `limit` and the line does meet it.
+fn wall_between(a: &TriSample, b: &TriSample, corners: &[Vec3; 3], limit: f32) -> Option<f32> {
+    let facing = a.normal.dot(b.normal);
+    if facing > -0.85 {
+        return None;
+    }
+    let depth = (a.center - corners[0]).dot(b.normal) / facing;
+    if depth <= 1e-3 || depth > limit {
+        return None;
+    }
+    let p = a.center - a.normal * depth;
+    let inside = (0..3).all(|i| {
+        let (from, to) = (corners[i], corners[(i + 1) % 3]);
+        (to - from).cross(p - from).dot(b.normal) >= -1e-4
+    });
+    inside.then_some(depth)
 }
 
 /// Evaluates overhangs, thin walls relative to `nozzle_diameter`, mesh health,
@@ -59,23 +177,7 @@ pub fn analyze_printability(
         };
     }
 
-    let samples: Vec<TriSample> = (0..mesh.triangles.len())
-        .filter_map(|i| {
-            let [a, b, c] = mesh.triangle(i);
-            let cross = (b - a).cross(c - a);
-            let len = cross.length();
-            if len < 1e-6 {
-                return None;
-            }
-            Some(TriSample {
-                center: (a + b + c) * (1.0 / 3.0),
-                normal: cross * (1.0 / len),
-                min: a.min(b).min(c),
-                max: a.max(b).max(c),
-                area: f64::from(len) * 0.5,
-            })
-        })
-        .collect();
+    let samples = tri_samples(mesh);
 
     let threshold_sin = overhang_angle_deg.clamp(5.0, 85.0).to_radians().sin();
     let total_area = report.surface_area_mm2.max(1e-6);
@@ -361,6 +463,36 @@ mod tests {
         assert_ne!(report.overhang_level, Severity::Ok);
         assert!(report.overhang_reduction_percent > 50.0);
         assert_ne!(report.suggested_rotation_deg, [0.0, 0.0, 0.0]);
+    }
+
+    fn slab(thick: f32) -> Mesh {
+        let mut m = cube(20.0);
+        for v in &mut m.vertices {
+            v.x *= thick / 20.0;
+        }
+        m
+    }
+
+    #[test]
+    fn measures_a_thin_wall_but_not_the_tip_of_an_edge() {
+        let wall = thinnest_wall(&slab(0.6), 0.84).unwrap();
+        assert!((wall - 0.6).abs() < 0.01, "{wall}");
+        assert_eq!(thinnest_wall(&slab(2.0), 0.84), None);
+        assert_eq!(thinnest_wall(&cube(20.0), 0.84), None);
+
+        // A sliver on a big part is an edge or a letter, not a wall.
+        let mut part = cube(60.0);
+        let sliver = slab(0.1);
+        let base = part.vertices.len() as u32;
+        part.vertices.extend(
+            sliver
+                .vertices
+                .iter()
+                .map(|v| *v * 0.1 + Vec3::new(80.0, 0.0, 0.0)),
+        );
+        part.triangles
+            .extend(sliver.triangles.iter().map(|t| t.map(|i| i + base)));
+        assert_eq!(thinnest_wall(&part, 0.84), None);
     }
 
     #[test]

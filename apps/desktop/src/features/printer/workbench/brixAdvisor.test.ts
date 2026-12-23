@@ -70,25 +70,25 @@ const job: CloudJob = {
 
 describe("brixAdvisor", () => {
   it("builds proactive tips for empty bed and high humidity", () => {
-    const tips = buildProactiveTips({ detail, job: null, lightOn: false });
-    expect(tips.some((t) => t.actions?.some((a) => a.id === "openCamera"))).toBe(true);
+    const tips = buildProactiveTips({ detail, job: null, bedCheck: null, lightOn: false });
+    expect(tips.some((t) => t.actions?.some((a) => a.id === "checkBed"))).toBe(true);
     expect(tips.some((t) => t.text.includes("45°C"))).toBe(true);
   });
 
   it("answers drying questions with safe mixed-material cap and action", () => {
-    const ans = answerUserQuestion("qual secagem voce recomenda?", { detail, job: null, lightOn: false });
+    const ans = answerUserQuestion("qual secagem voce recomenda?", { detail, job: null, bedCheck: null, lightOn: false });
     expect(ans.text).toContain("PLA");
     expect(ans.text).toContain("45°C");
     expect(ans.actions?.some((a) => a.id === "startRecommendedDry")).toBe(true);
   });
 
   it("answers bed check questions and offers camera verification", () => {
-    const ans = answerUserQuestion("a mesa está livre?", { detail, job: null, lightOn: false });
-    expect(ans.actions?.some((a) => a.id === "openCamera")).toBe(true);
+    const ans = answerUserQuestion("a mesa está livre?", { detail, job: null, bedCheck: null, lightOn: false });
+    expect(ans.actions?.some((a) => a.id === "checkBed")).toBe(true);
   });
 
   it("reports active job progress and remaining time", () => {
-    const ans = answerUserQuestion("como ta a impressao?", { detail, job, lightOn: true });
+    const ans = answerUserQuestion("como ta a impressao?", { detail, job, bedCheck: null, lightOn: true });
     expect(ans.text).toContain("50%");
     expect(ans.text).toContain("30 min");
   });
@@ -98,10 +98,10 @@ describe("brixAdvisor", () => {
       "0": { capacityGrams: 1000, remainingGrams: 85, material: "PLA", colorHex: "#ff0000", lastJobId: null, lastJobMm: 0, updatedAt: 1 },
       "1": { capacityGrams: 1000, remainingGrams: 640, material: "PETG", colorHex: "#0000ff", lastJobId: null, lastJobMm: 0, updatedAt: 1 },
     };
-    const tips = buildProactiveTips({ detail, job: null, lightOn: false, spools });
+    const tips = buildProactiveTips({ detail, job: null, bedCheck: null, lightOn: false, spools });
     expect(tips.some((tip) => tip.text.includes("85 g"))).toBe(true);
 
-    const ans = answerUserQuestion("Quanto filamento resta?", { detail, job: null, lightOn: false, spools });
+    const ans = answerUserQuestion("Quanto filamento resta?", { detail, job: null, bedCheck: null, lightOn: false, spools });
     expect(ans.text).toContain("85 g");
     expect(ans.text).toContain("640 g");
   });
@@ -111,7 +111,7 @@ describe("lubrication", () => {
   const due = { totalHours: 320, sinceHours: 320, remainingHours: 0, everyHours: 300, doneAt: null, due: "hours", notify: true } as const;
 
   it("gives the tip only while it is due, and answers when asked", () => {
-    const ctx = { detail, job: null, lightOn: false };
+    const ctx = { detail, job: null, bedCheck: null, lightOn: false };
     expect(buildProactiveTips({ ...ctx, lubrication: due }).map((tip) => tip.id)).toContain("tip-lubrication");
     expect(buildProactiveTips({ ...ctx, lubrication: { ...due, notify: false } }).map((tip) => tip.id)).not.toContain("tip-lubrication");
     expect(answerUserQuestion("precisa de graxa?", { ...ctx, lubrication: { ...due, due: null, remainingHours: 41.2 } }).text).toContain("42 h");

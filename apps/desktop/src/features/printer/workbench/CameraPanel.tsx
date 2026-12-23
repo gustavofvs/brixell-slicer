@@ -1,11 +1,14 @@
-import { Lightbulb, Maximize2, Minimize2, Video, VideoOff } from "lucide-react";
+import { Lightbulb, Maximize2, Minimize2, Moon, ScanLine, Video, VideoOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n/pt-BR";
-import { primaryBtn } from "./pillStyles";
+import { pillBtn, primaryBtn } from "./pillStyles";
 import { useCameraStream } from "./useCameraStream";
+
+/** Lifts the shadows until a black part stands out from a black plate. */
+const NIGHT_VISION = "[filter:brightness(3.5)_contrast(1.9)_grayscale(0.7)]";
 
 interface CameraPanelProps {
   printerId: number;
@@ -13,6 +16,9 @@ interface CameraPanelProps {
   supported: boolean | null;
   lightOn: boolean;
   onToggleLight: () => Promise<void>;
+  onCheckBed: () => void;
+  /** The plate check has the camera. */
+  paused: boolean;
   /** Incremented by Brix to open the live stream. */
   openSignal: number;
   jobBadge?: string;
@@ -20,10 +26,16 @@ interface CameraPanelProps {
   poster?: React.ReactNode;
 }
 
-export function CameraPanel({ printerId, online, supported, lightOn, onToggleLight, openSignal, jobBadge, poster }: CameraPanelProps) {
+export function CameraPanel({ printerId, online, supported, lightOn, onToggleLight, onCheckBed, paused, openSignal, jobBadge, poster }: CameraPanelProps) {
   const { state, error, containerRef, start, stop } = useCameraStream(printerId);
   const [expanded, setExpanded] = useState(false);
+  const [night, setNight] = useState(false);
   const lastOpenSignalRef = useRef(openSignal);
+
+  // The camera answers to one viewer at a time.
+  useEffect(() => {
+    if (paused) void stop();
+  }, [paused, stop]);
 
   useEffect(() => {
     if (openSignal === lastOpenSignalRef.current) return;
@@ -59,7 +71,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
           expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : "aspect-video min-h-[340px]"
         }`}
       >
-        <div ref={containerRef} className="h-full w-full" />
+        <div ref={containerRef} className={`h-full w-full ${night && state === "live" ? NIGHT_VISION : ""}`} />
 
         {/* Top floating liquid glass HUD */}
         <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
@@ -75,6 +87,27 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
 
           {state === "live" && (
             <div className="pointer-events-auto invisible flex items-center gap-1 opacity-0 transition-[opacity,visibility] duration-200 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100">
+              {online && !unavailable && (
+                <Button size="xs" variant="secondary" className="glass rounded-full text-foreground" onClick={onCheckBed}>
+                  <ScanLine />
+                  {t.printer.workbench.camera.checkBed}
+                </Button>
+              )}
+              <Hint label={night ? t.printer.workbench.camera.nightOff : t.printer.workbench.camera.nightOn}>
+                <Button
+                  size="icon-xs"
+                  variant="secondary"
+                  className={`glass rounded-full ${night ? "text-primary" : "text-foreground"}`}
+                  aria-label={t.printer.workbench.camera.nightOn}
+                  aria-pressed={night}
+                  onClick={() => {
+                    setNight(!night);
+                    if (!night && !lightOn) void onToggleLight();
+                  }}
+                >
+                  <Moon />
+                </Button>
+              </Hint>
               {expanded && (
                 <Hint label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}>
                   <Button
@@ -129,10 +162,16 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
                   <p role={error ? "alert" : undefined} className="min-w-[14rem] flex-1 text-sm text-pretty">
                     {error ?? (unavailable ? t.printer.workbench.camera.unavailable : t.printer.workbench.camera.idleHint)}
                   </p>
-                  <Button size="sm" className={primaryBtn} disabled={!online || unavailable} onClick={() => void start()}>
-                    <Video />
-                    {t.printer.workbench.camera.start}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="ghost" className={pillBtn()} disabled={!online || unavailable} onClick={onCheckBed}>
+                      <ScanLine />
+                      {t.printer.workbench.camera.checkBed}
+                    </Button>
+                    <Button size="sm" className={primaryBtn} disabled={!online || unavailable} onClick={() => void start()}>
+                      <Video />
+                      {t.printer.workbench.camera.start}
+                    </Button>
+                  </div>
                 </div>
               </>
             )}

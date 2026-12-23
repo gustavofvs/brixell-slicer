@@ -356,6 +356,19 @@ pub async fn adaptive_layers(
     .map_err(|e| AppError::new("readFailed", e))?
 }
 
+/// The part's thinnest wall in mm as it was drawn, when under `limit`.
+#[tauri::command]
+pub async fn thinnest_wall(
+    state: State<'_, AppState>,
+    id: u32,
+    limit: f32,
+) -> Result<Option<f32>, AppError> {
+    let mesh = lock(&state.workspace).mesh_of(id)?;
+    tauri::async_runtime::spawn_blocking(move || brixell_mesh::thinnest_wall(&mesh, limit))
+        .await
+        .map_err(|e| AppError::new("readFailed", e))
+}
+
 // Simplify, reload and replace work outside the workspace lock (a big mesh
 // takes a while) and return a new model, so the old shape is there for undo.
 
@@ -887,6 +900,35 @@ pub async fn get_toolpaths(
         ready
             .map_or_else(|| read_toolpaths(&path), Ok)
             .map(Response::new)
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
+}
+
+/// Two PNGs of a sliced G-code, the whole print and a close-up of its surface,
+/// as the first one's length (u32) and then both files. `colors` are the slots'.
+#[tauri::command]
+pub async fn slice_pictures(
+    state: State<'_, AppState>,
+    gcode: String,
+    colors: Vec<String>,
+    width: u32,
+    height: u32,
+    closeup: u32,
+) -> Result<Response, AppError> {
+    let path = lock(&state.workspace).gcode(Some(&gcode))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let text = std::fs::read_to_string(&path).map_err(|e| AppError::new("readFailed", e))?;
+        let p = brixell_engine::picture::pictures(
+            &brixell_core::gcode::toolpaths(&text),
+            &colors,
+            (width.clamp(16, 1600), height.clamp(16, 1600)),
+            closeup.clamp(16, 800),
+        );
+        let mut out = (p.whole.len() as u32).to_le_bytes().to_vec();
+        out.extend(p.whole);
+        out.extend(p.closeup);
+        Ok(Response::new(out))
     })
     .await
     .map_err(|e| AppError::new("readFailed", e))?

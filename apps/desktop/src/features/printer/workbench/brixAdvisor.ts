@@ -1,9 +1,12 @@
 import type { CloudJob, PrinterDetail } from "../cloudApi";
+import type { BedReport } from "./bedApi";
+import { bedReportText } from "./bedText";
 import { recommendDrying } from "./dryingAdvisor";
 import { formatGrams, spoolFillLevel, type SpoolInventory } from "./filamentTracker";
 import type { LubricationStatus } from "./lubrication";
 
 export type BrixActionId =
+  | "checkBed"
   | "startRecommendedDry"
   | "preheatPla"
   | "preheatPetg"
@@ -30,6 +33,7 @@ export interface BrixMessage {
 export interface BrixContext {
   detail: PrinterDetail | null;
   job: CloudJob | null;
+  bedCheck: BedReport | null;
   lightOn: boolean;
   spools?: SpoolInventory;
   /** Null when the printer did not send its hours, or gives this notice itself. */
@@ -96,12 +100,19 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
     });
   }
 
-  if (!active && d.printer.online) {
+  if (ctx.bedCheck && ctx.bedCheck.status !== "clear") {
+    tips.push({
+      id: `tip-bed-${ctx.bedCheck.status}`,
+      role: "brix",
+      text: bedReportText(ctx.bedCheck),
+      actions: [{ id: "checkBed", label: "Verificar de novo" }],
+    });
+  } else if (!active && d.printer.online) {
     tips.push({
       id: "tip-check-bed",
       role: "brix",
-      text: "Antes de enviar uma nova placa, abra a câmera e veja se a mesa está livre.",
-      actions: [{ id: "openCamera", label: "Abrir câmera" }],
+      text: "Antes de enviar uma nova placa, posso olhar a câmera para ver se a mesa está livre.",
+      actions: [{ id: "checkBed", label: "Verificar mesa" }],
     });
   }
 
@@ -111,9 +122,7 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
     tips.push({
       id: "tip-dry",
       role: "brix",
-      text: highHumidity
-        ? `Umidade subiu no ACE. Recomendo secar agora a ${rec.temp}°C por ${rec.hours} h.`
-        : `${rec.reason}`,
+      text: highHumidity ? `Umidade subiu no ACE. Recomendo secar agora a ${rec.temp}°C por ${rec.hours} h.` : `${rec.reason}`,
       actions: [{ id: "startRecommendedDry", label: `Secar ${rec.temp}°C · ${rec.hours}h` }],
     });
   }
@@ -186,15 +195,29 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
   }
 
   if (q.includes("mesa") || q.includes("livre") || q.includes("peca") || q.includes("limp") || q.includes("camera") || q.includes("cam")) {
+    if (ctx.bedCheck) {
+      return {
+        id,
+        role: "brix",
+        text: `Na última verificação: ${bedReportText(ctx.bedCheck)}`,
+        actions: [
+          { id: "checkBed", label: "Verificar de novo" },
+          { id: "openCamera", label: "Abrir câmera" },
+        ],
+      };
+    }
     return {
       id,
       role: "brix",
-      text: "Abra a câmera e veja se sobrou alguma peça ou resto de impressão na mesa.",
-      actions: [{ id: "openCamera", label: "Abrir câmera" }],
+      text: "Posso abrir a câmera e analisar a mesa agora para procurar peças ou restos de impressão.",
+      actions: [
+        { id: "checkBed", label: "Verificar mesa agora" },
+        { id: "openCamera", label: "Abrir câmera" },
+      ],
     };
   }
 
-  if (q.includes("esfri") || q.includes("resfri") || q.includes("deslig") && (q.includes("bico") || q.includes("temp"))) {
+  if (q.includes("esfri") || q.includes("resfri") || (q.includes("deslig") && (q.includes("bico") || q.includes("temp")))) {
     return {
       id,
       role: "brix",
@@ -281,7 +304,7 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
         id,
         role: "brix",
         text: `${d.printer.name} está livre agora. Bico em ${d.temperatures.nozzle ?? "—"}°C, mesa em ${d.temperatures.bed ?? "—"}°C.`,
-        actions: [{ id: "openCamera", label: "Abrir câmera" }],
+        actions: [{ id: "checkBed", label: "Verificar mesa" }],
       };
     }
     const layers = active.currentLayer !== null && active.totalLayers !== null ? ` Camada ${active.currentLayer}/${active.totalLayers}.` : "";
@@ -302,9 +325,12 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
       ? `Estou acompanhando ${active.name} (${active.progress}%). Você pode perguntar sobre secagem, temperatura, luz, velocidade ou câmera.`
       : `${d.printer.name} está pronta. Checklist rápido: conferir a mesa pela câmera, sincronizar o ACE e secar (${rec.temp}°C · ${rec.hours}h) se necessário.`,
     actions: active
-      ? [{ id: "toggleLight", label: ctx.lightOn ? "Desligar luz" : "Ligar luz" }, { id: "openCamera", label: "Abrir câmera" }]
-      : [
+      ? [
+          { id: "toggleLight", label: ctx.lightOn ? "Desligar luz" : "Ligar luz" },
           { id: "openCamera", label: "Abrir câmera" },
+        ]
+      : [
+          { id: "checkBed", label: "Verificar mesa" },
           { id: "startRecommendedDry", label: `Secar ${rec.temp}°C · ${rec.hours}h` },
           { id: "syncAce", label: "Sincronizar ACE" },
         ],

@@ -1,0 +1,16 @@
+[package]
+name = "brixell-bed-check"
+description = "Tells from camera pictures whether anything was left on the build plate."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

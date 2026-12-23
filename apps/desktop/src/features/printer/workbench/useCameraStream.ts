@@ -24,6 +24,7 @@ export function useCameraStream(printerId: number) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<IAgoraRTCClient | null>(null);
   const remoteRef = useRef<IAgoraRTCRemoteUser | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<StreamState>(state);
   /** Grows on every stop: a connection still opening then gives up. */
   const attemptRef = useRef(0);
@@ -115,5 +116,20 @@ export function useCameraStream(printerId: number) {
     }
   }, [printerId, stop]);
 
-  return { state, error, containerRef, start, stop };
+  /** The picture on screen now, as RGBA of the given size. */
+  const capture = useCallback((width: number, height: number): Uint8ClampedArray | null => {
+    const video = containerRef.current?.querySelector("video");
+    if (!video || video.readyState < 2 || video.videoWidth === 0) return null;
+    const canvas = (canvasRef.current ??= document.createElement("canvas"));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, width, height);
+    return ctx.getImageData(0, 0, width, height).data;
+  }, []);
+
+  return { state, error, containerRef, start, stop, capture };
 }

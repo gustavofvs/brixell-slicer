@@ -414,6 +414,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "brixell-bed-check"
+version = "0.1.6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "brixell-catalog"
 version = "0.1.6"
 dependencies = [
@@ -450,6 +459,7 @@ version = "0.1.6"
 dependencies = [
  "brixell-account",
  "brixell-anycubic-cloud",
+ "brixell-bed-check",
  "brixell-catalog",
  "brixell-core",
  "brixell-engine",

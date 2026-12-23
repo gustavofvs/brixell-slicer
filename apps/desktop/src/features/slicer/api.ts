@@ -47,6 +47,8 @@ export const api = {
   /** Keeps `share` (0.01–1) of the part's triangles. */
   adaptiveLayers: (id: number, matrix: number[], machine: string, quality: number) =>
     invoke<[number, number][]>("adaptive_layers", { id, matrix, machine, quality }),
+  /** The part's thinnest wall in mm as drawn, when under `limit`. */
+  thinnestWall: (id: number, limit: number) => invoke<number | null>("thinnest_wall", { id, limit }),
   simplifyModel: (id: number, share: number) => invoke<ModelInfo>("simplify_model", { id, share }),
   /** Reads the part's file again. */
   reloadModel: (id: number) => invoke<ModelInfo>("reload_model", { id }),
@@ -86,6 +88,13 @@ export const api = {
   slice: (request: SliceRequest, slicerPath?: string | null) => invoke<SliceResult>("slice", { args: { request, slicerPath } }),
   cancelSlice: () => invoke<void>("cancel_slice"),
   toolpaths: async (gcode?: string) => decodeToolpaths(await invoke<ArrayBuffer>("get_toolpaths", { gcode })),
+  /** PNGs of a slice drawn from its own lines: the whole print and a close-up of the surface. */
+  slicePictures: async (gcode: string, colors: string[], width: number, height: number, closeup: number) => {
+    const bytes = await invoke<ArrayBuffer>("slice_pictures", { gcode, colors, width, height, closeup });
+    const end = 4 + new DataView(bytes).getUint32(0, true);
+    const file = (from: number, to: number) => (to > from ? new Blob([bytes.slice(from, to)], { type: "image/png" }) : null);
+    return { whole: file(4, end), closeup: file(end, bytes.byteLength) };
+  },
   /** Drops cached toolpaths, G-code text, and idle engine stage caches in Rust. */
   releasePreviewCache: () => invoke<void>("release_preview_cache"),
   /** G-code lines `from..from+count` (from 1) of the last slice. */

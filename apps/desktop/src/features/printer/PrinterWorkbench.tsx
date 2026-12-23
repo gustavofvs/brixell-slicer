@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Button } from "@/components/ui/button";
@@ -57,6 +57,8 @@ import {
 import { errorText } from "./cloudErrorText";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
+import type { BedReport } from "./workbench/bedApi";
+import { bedReportText } from "./workbench/bedText";
 import type { BrixActionId } from "./workbench/brixAdvisor";
 import { BrixCopilot } from "./workbench/BrixCopilot";
 import { CameraPanel } from "./workbench/CameraPanel";
@@ -92,6 +94,8 @@ import { useWorkbenchTab, type WorkbenchSideTab } from "./workbench/workbenchNav
 
 type Phase = { kind: "checking" } | { kind: "signedOut" } | { kind: "ready"; status: CloudStatus };
 type SideTab = WorkbenchSideTab;
+
+const BedCheckDialog = lazy(() => import("./workbench/BedCheckDialog").then((m) => ({ default: m.BedCheckDialog })));
 
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 10_000;
@@ -139,6 +143,8 @@ export function PrinterWorkbench() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useWorkbenchTab();
   const [navQuery, setNavQuery] = useState("");
+  const [bedCheck, setBedCheck] = useState<BedReport | null>(null);
+  const [bedOpen, setBedOpen] = useState(false);
   const [openSignal, setOpenSignal] = useState(0);
   const [spoolsState, setSpoolsState] = useState<{ printerId: number | null; inventory: SpoolInventory }>({
     printerId: null,
@@ -546,6 +552,10 @@ export function PrinterWorkbench() {
 
   const handleBrixAction = async (action: BrixActionId) => {
     switch (action) {
+      case "checkBed":
+        setActiveTab("overview");
+        setBedOpen(true);
+        return;
       case "openCamera":
         setActiveTab("overview");
         setOpenSignal((n) => n + 1);
@@ -681,7 +691,9 @@ export function PrinterWorkbench() {
 
   const handleSelectSubFeature = (feat: WorkbenchFeature) => {
     setActiveTab(feat.tab);
-    if (feat.id === "camera" && online) {
+    if (feat.id === "bedCheck" && online) {
+      setBedOpen(true);
+    } else if (feat.id === "camera" && online) {
       setOpenSignal((n) => n + 1);
     }
   };
@@ -894,10 +906,18 @@ export function PrinterWorkbench() {
                         supported={shownDetail.features.camera}
                         lightOn={lightOn}
                         onToggleLight={toggleLight}
+                        onCheckBed={() => setBedOpen(true)}
+                        paused={bedOpen}
                         openSignal={openSignal}
                         jobBadge={jobBadge}
                         poster={<PrinterFigure photo={activePhoto} colors={slotColors} className="max-h-full w-auto max-w-[70%]" />}
                       />
+
+                      {bedOpen && (
+                        <Suspense fallback={null}>
+                          <BedCheckDialog printer={shownDetail} onClose={() => setBedOpen(false)} onReport={setBedCheck} />
+                        </Suspense>
+                      )}
 
                       {allSlots.length > 0 && (
                         <section>
@@ -993,7 +1013,7 @@ export function PrinterWorkbench() {
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium">{t.printer.workbench.copilot.ask}</span>
                           <span className="block text-xs text-pretty text-muted-foreground">
-                            {t.printer.workbench.copilot.subtitle}
+                            {(bedCheck && bedReportText(bedCheck)) ?? t.printer.workbench.copilot.subtitle}
                           </span>
                         </span>
                         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
@@ -1023,7 +1043,7 @@ export function PrinterWorkbench() {
                 <TabsPrimitive.Content value="brix" className="outline-none">
                   <motion.div {...tabPanelTransition}>
                     <BrixCopilot
-                      context={{ detail: shownDetail, job: shownJob, lightOn, spools: activeSpools, lubrication }}
+                      context={{ detail: shownDetail, job: shownJob, bedCheck, lightOn, spools: activeSpools, lubrication }}
                       busy={busy}
                       onAction={handleBrixAction}
                     />
