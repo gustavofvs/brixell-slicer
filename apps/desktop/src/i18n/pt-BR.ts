@@ -292,8 +292,14 @@ export const ptBR = {
     autoOn: "Calculado pelas cores dos slots.",
     manual: "Valores seus.",
     hint: "Sair de uma cor escura para uma clara pede mais purga, porque a cor velha mancha a nova. Menos purga gasta menos filamento, mas pode deixar a troca manchada.",
+    printerDecides:
+      "Aqui os valores servem para calcular gasto e tempo e para escolher a melhor ordem das cores. Quem decide a purga de verdade é a impressora, com o multiplicador das configurações do ACE na tela dela.",
     cancel: "Cancelar",
     save: "Salvar",
+  },
+  colorBlocks: {
+    toggle: "Trocar menos de cor",
+    hint: "Peças de cores diferentes crescem em blocos de 3 mm. Gasta bem menos filamento e tempo. Deixe 5 mm entre elas.",
   },
   simple: {
     quality: "Acabamento",
