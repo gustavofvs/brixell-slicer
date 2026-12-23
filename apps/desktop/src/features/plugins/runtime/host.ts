@@ -9,6 +9,7 @@ import { orientMatrix, placementMatrix, type Placement } from "../../slicer/geom
 import type { Action, PlateObject, SlicerState } from "../../slicer/state";
 import { effectiveValues } from "../../slicer/state";
 import type { AppError, ModelInfo, SettingValue, SliceResult } from "../../slicer/types";
+import { notePrint } from "../../learn/prints";
 import { pluginApi } from "../api";
 import type { Broken, Installed, PanelNode, Permission, PluginJob, PluginMesh, PrinterStatus, Question } from "../types";
 import { changesPrints, fieldValue, isLoose, mesh as readMesh, panelNodes, printerStatus, printSettings, question, text } from "./clean";
@@ -132,8 +133,14 @@ export class PluginHost {
   connect(): () => void {
     if (!inDesktopApp()) return () => {};
     const stops = [
-      listen<{ call: number; plugin: string; kind: "layers" | "gcode"; mode: string | null }>("brixell://plugin-ask", ({ payload }) => void this.answerSlice(payload)),
-      listen<{ plugin: string; connection: string; topic: string | null; payload: string | null }>("brixell://plugin-mqtt", ({ payload }) => void this.heard(payload)),
+      listen<{ call: number; plugin: string; kind: "layers" | "gcode"; mode: string | null }>(
+        "brixell://plugin-ask",
+        ({ payload }) => void this.answerSlice(payload),
+      ),
+      listen<{ plugin: string; connection: string; topic: string | null; payload: string | null }>(
+        "brixell://plugin-mqtt",
+        ({ payload }) => void this.heard(payload),
+      ),
       listen<{ plugin: string; progress: number }>("brixell://plugin-upload", ({ payload }) => this.seePrinter(payload.plugin, { upload: payload.progress })),
     ];
     void this.load();
@@ -220,16 +227,19 @@ export class PluginHost {
     this.set({ logs: { ...this.snap.logs, [id]: [] } });
   }
 
-  private halt(id: string, why = appErrorOf("stopped")) {
+  private halt(id: string, why: Error = appErrorOf("stopped")) {
     const r = this.running.get(id);
     this.running.delete(id);
     this.closePrinter(id);
     if (this.snap.panel?.plugin === id) this.set({ panel: null, nodes: null });
     if (this.snap.asking?.plugin.manifest.id === id) this.reply(null);
-    void r?.then((x) => {
-      x.rpc.close(why);
-      x.stop();
-    }, () => {});
+    void r?.then(
+      (x) => {
+        x.rpc.close(why);
+        x.stop();
+      },
+      () => {},
+    );
   }
 
   private run(id: string): Promise<Running> {
@@ -237,7 +247,7 @@ export class PluginHost {
     if (known) return known;
     const plugin = this.get(id);
     if (!plugin?.enabled) return Promise.reject(appError("pluginOff", plugin?.manifest.name ?? id));
-    const start = (async () => {
+    const begin = async (): Promise<Running> => {
       const code = await pluginApi.code(id);
       let rpc: Rpc | null = null;
       const { port, stop } = await startWorker({ id, code, settings: plugin.settings }, (message) => {
@@ -259,7 +269,8 @@ export class PluginHost {
         throw e;
       }
       return running;
-    })();
+    };
+    const start = begin();
     this.running.set(id, start);
     start.catch((e: unknown) => {
       // The next try starts it again.
@@ -644,6 +655,7 @@ export class PluginHost {
       const { printSeconds, gramsPerFilament, layerCount } = result.summary;
       const about = { ...job, name: what.name, options: what.options, printSeconds, gramsPerFilament, layerCount };
       this.sawStatus(id, await this.ask(id, "printerPrint", [about]));
+      notePrint(result.gcodePath, null);
     } finally {
       this.seePrinter(id, { upload: null });
     }
@@ -659,10 +671,7 @@ export function reason(e: unknown): string {
   return said.slice(0, 400);
 }
 
-
-
-const fileName = (path: string) =>
-  (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, "");
+const fileName = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, "");
 
 const sorted = (list: Installed[]) =>
   [...list].sort((a, b) => Number(b.official) - Number(a.official) || a.manifest.name.localeCompare(b.manifest.name, "pt-BR"));
@@ -860,7 +869,11 @@ const HOST: Record<string, [Permission[] | null, (this: PluginHost, ...args: Par
     async (p, [options]) => {
       const o = isLoose(options) ? options : {};
       const extensions = extensionsOf(o.extensions);
-      const path = await open({ multiple: false, title: p.manifest.name, ...(extensions.length > 0 ? { filters: [{ name: text(o.name, 60) || p.manifest.name, extensions }] } : {}) });
+      const path = await open({
+        multiple: false,
+        title: p.manifest.name,
+        ...(extensions.length > 0 ? { filters: [{ name: text(o.name, 60) || p.manifest.name, extensions }] } : {}),
+      });
       if (typeof path !== "string") return null;
       const bytes = await pluginApi.readFile(path);
       return new Moved({ name: path.split(/[\\/]/).pop() ?? path, bytes }, [bytes]);
@@ -881,7 +894,10 @@ const HOST: Record<string, [Permission[] | null, (this: PluginHost, ...args: Par
   // Rust checks these against the connections the person accepted.
   http: [null, (p, [connection, request, job]) => pluginApi.http(p.manifest.id, text(connection), isLoose(request) ? request : {}, jobId(job))],
   "mqtt.open": [null, (p, [connection]) => pluginApi.mqttOpen(p.manifest.id, text(connection))],
-  "mqtt.publish": [null, (p, [connection, topic, payload]) => pluginApi.mqttPublish(p.manifest.id, text(connection), text(topic, 1000), typeof payload === "string" ? payload : "")],
+  "mqtt.publish": [
+    null,
+    (p, [connection, topic, payload]) => pluginApi.mqttPublish(p.manifest.id, text(connection), text(topic, 1000), typeof payload === "string" ? payload : ""),
+  ],
   upload: [null, (p, [connection, path, job]) => pluginApi.upload(p.manifest.id, text(connection), text(path, 1000), jobId(job) ?? "")],
 };
 

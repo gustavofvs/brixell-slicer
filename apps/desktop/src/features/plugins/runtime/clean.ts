@@ -40,7 +40,10 @@ export function printSettings(values: unknown, defs: SettingDef[]): Record<strin
         ? typeof value === "boolean"
         : kind.type === "choice"
           ? typeof value === "string" && kind.options.includes(value)
-          : finite(value) !== undefined && (value as number) >= kind.min && (value as number) <= kind.max && (kind.type === "number" || Number.isInteger(value));
+          : finite(value) !== undefined &&
+            (value as number) >= kind.min &&
+            (value as number) <= kind.max &&
+            (kind.type === "number" || Number.isInteger(value));
     if (!fits) throw new Error(`"${id}" cannot be ${JSON.stringify(value)}`);
     out[id] = value as SettingValue;
   }

@@ -1,0 +1,78 @@
+import { ChevronRight, Waypoints } from "lucide-react";
+import { useId } from "react";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
+import { Switch } from "@/components/ui/switch";
+import { t } from "@/i18n/pt-BR";
+import { useSlicer } from "../../slicer/SlicerContext";
+import { Section } from "../../slicer/ui/sidebar/Section";
+import { pluginHost } from "../runtime/host";
+import type { Installed, PrintMode } from "../types";
+import { usePlugins } from "../usePlugins";
+import { attempt } from "./attempt";
+import { PluginSettings } from "./Fields";
+
+/** One way of printing with its switch; its own settings open under it when it is on. */
+export function PrintModeRow({ plugin, mode }: { plugin: Installed; mode: PrintMode }) {
+  const id = useId();
+  const on = plugin.modes.includes(mode.id);
+  return (
+    <Collapsible open={on && plugin.enabled}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <label htmlFor={id} className="text-sm font-medium">
+            {mode.name}
+          </label>
+          <p id={`${id}-help`} className="text-xs text-pretty text-muted-foreground">
+            {mode.description}
+          </p>
+        </div>
+        <Switch
+          id={id}
+          aria-describedby={`${id}-help`}
+          className="mt-0.5"
+          checked={on}
+          disabled={!plugin.enabled}
+          onCheckedChange={(v) => void attempt(() => pluginHost.setMode(plugin.manifest.id, mode.id, v))}
+        />
+      </div>
+      <CollapsibleContent>
+        <div className="pt-3 pl-3">
+          <PluginSettings plugin={plugin} mode={mode.id} />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** Ways of printing that plugins bring, in the sidebar: official ones apart from the community's. */
+export function PrintModesSection() {
+  const { dispatch } = useSlicer();
+  const plugins = (usePlugins().plugins ?? []).filter((p) => p.enabled && p.manifest.contributes.printModes.length > 0);
+  if (plugins.length === 0) return null;
+  const on = plugins.reduce((n, p) => n + p.modes.length, 0);
+  const groups = [
+    { name: t.plugins.official, list: plugins.filter((p) => p.official) },
+    { name: t.plugins.community, list: plugins.filter((p) => !p.official) },
+  ].filter((g) => g.list.length > 0);
+  return (
+    <Section
+      title={t.plugins.modes}
+      icon={Waypoints}
+      aside={on > 0 && <span className="rounded-full bg-primary/12 px-2 text-xs text-primary tabular-nums dark:text-ring">{t.plugins.modesOn(on)}</span>}
+    >
+      <div className="flex flex-col gap-5">
+        {groups.map((g) => (
+          <div key={g.name} className="flex flex-col gap-3">
+            <h3 className="text-xs text-muted-foreground">{g.name}</h3>
+            {g.list.flatMap((p) => p.manifest.contributes.printModes.map((m) => <PrintModeRow key={`${p.manifest.id}:${m.id}`} plugin={p} mode={m} />))}
+          </div>
+        ))}
+        <Button variant="ghost" size="sm" className="-ml-2 self-start" onClick={() => dispatch({ type: "setView", view: "plugins" })}>
+          {t.plugins.moreModes}
+          <ChevronRight />
+        </Button>
+      </div>
+    </Section>
+  );
+}

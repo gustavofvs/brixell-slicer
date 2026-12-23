@@ -22,6 +22,8 @@ import { allSlices, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { HowItWent } from "../../learn/HowItWent";
 import { HubProvider } from "../../hub/HubContext";
+import { pluginHost } from "../../plugins/runtime/host";
+import { PluginWindows } from "../../plugins/ui/PluginWindows";
 import { LessonHost } from "../../welcome/LessonHost";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
 import { preloadBrix } from "./BrixModel";
@@ -33,11 +35,13 @@ import { Workspace } from "./Workspace";
 
 const loadHubScreen = () => import("../../hub/ui/HubScreen").then((m) => ({ default: m.HubScreen }));
 const loadCommunityScreen = () => import("../../community/CommunityScreen").then((m) => ({ default: m.CommunityScreen }));
-const loadPrinterWorkbench = () => import("../../printer/PrinterWorkbench").then((m) => ({ default: m.PrinterWorkbench }));
+const loadPluginsScreen = () => import("../../plugins/ui/PluginsScreen").then((m) => ({ default: m.PluginsScreen }));
+const loadPrinterScreens = () => import("../../plugins/ui/PrinterScreens").then((m) => ({ default: m.PrinterScreens }));
 const loadViewport = () => import("../viewport/Viewport");
 const HubScreen = lazy(loadHubScreen);
 const CommunityScreen = lazy(loadCommunityScreen);
-const PrinterWorkbench = lazy(loadPrinterWorkbench);
+const PluginsScreen = lazy(loadPluginsScreen);
+const PrinterScreens = lazy(loadPrinterScreens);
 const ProfileEditor = lazy(() => import("./ProfileEditor").then((m) => ({ default: m.ProfileEditor })));
 const AppSettingsDialog = lazy(() => import("./AppSettingsDialog").then((m) => ({ default: m.AppSettingsDialog })));
 const Launcher = lazy(() => import("./Launcher").then((m) => ({ default: m.Launcher })));
@@ -48,7 +52,8 @@ function prefetchViewChunk(view: View): void {
   prefetchedViews.add(view);
   if (view === "hub") void loadHubScreen();
   else if (view === "community") void loadCommunityScreen();
-  else if (view === "printer") void loadPrinterWorkbench();
+  else if (view === "plugins") void loadPluginsScreen();
+  else if (view === "printer") void loadPrinterScreens();
   else if (view === "prepare" || view === "preview") void loadViewport();
   // Both can end in the celebration, which starts too fast to load the model then.
   if (view === "hub" || view === "prepare") void preloadBrix();
@@ -160,7 +165,7 @@ export function AppShell() {
       else if (payload.type === "leave") setDragging(false);
       else if (payload.type === "drop") {
         setDragging(false);
-        const files = payload.paths.filter((p) => MODEL_EXT.test(p));
+        const files = payload.paths.filter((p) => MODEL_EXT.test(p) || pluginHost.opens(p));
         if (files.length > 0) {
           void actions.openFiles(files);
           if (state.view === "home") dispatch({ type: "setView", view: "prepare" });
@@ -317,7 +322,15 @@ export function AppShell() {
                           </div>
                         }
                       >
-                        {state.view === "hub" ? <HubScreen /> : state.view === "community" ? <CommunityScreen /> : <PrinterWorkbench />}
+                        {state.view === "hub" ? (
+                          <HubScreen />
+                        ) : state.view === "community" ? (
+                          <CommunityScreen />
+                        ) : state.view === "plugins" ? (
+                          <PluginsScreen />
+                        ) : (
+                          <PrinterScreens />
+                        )}
                       </Suspense>
                     )}
                   </motion.div>
@@ -389,6 +402,7 @@ export function AppShell() {
             </Suspense>
           )}
           <LessonHost />
+          <PluginWindows />
           <Toaster />
           <ConfirmHost />
         </TooltipProvider>

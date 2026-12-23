@@ -55,6 +55,29 @@ export function CommunityTabIcon({ active = false, className }: TopBarIconProps)
   );
 }
 
+/** A piece that fits into others, for the Plugins tab. */
+export function PluginsTabIcon({ active = false, className }: TopBarIconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+      stroke="currentColor"
+      strokeWidth={active ? 1.9 : 1.65}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path
+        d="M4 9.2a1.7 1.7 0 0 1 1.7-1.7h2.6c.5 0 .8-.5.7-1a2.4 2.4 0 1 1 4.6 0c-.1.5.2 1 .7 1h2.5a1.7 1.7 0 0 1 1.7 1.7v2.3c0 .5.4.8.9.7a2.4 2.4 0 1 1 0 4.6c-.5-.1-.9.2-.9.7v1.8a1.7 1.7 0 0 1-1.7 1.7H5.7A1.7 1.7 0 0 1 4 19.3Z"
+        fill="currentColor"
+        fillOpacity={active ? 0.16 : 0}
+        className="transition-[fill-opacity] duration-200"
+      />
+    </svg>
+  );
+}
+
 /** Cohesive 3D models gallery mark for the Hub tab. */
 export function HubTabIcon({ active = false, className }: TopBarIconProps) {
   return (

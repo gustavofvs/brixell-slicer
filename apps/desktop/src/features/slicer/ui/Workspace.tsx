@@ -31,6 +31,7 @@ import { FilamentSection } from "./sidebar/FilamentSection";
 import { ObjectsSection } from "./sidebar/ObjectsSection";
 import { PrinterSection } from "./sidebar/PrinterSection";
 import { ProcessSection } from "./sidebar/ProcessSection";
+import { PrintModesSection } from "../../plugins/ui/PrintModes";
 import { useGuideRequest } from "../guide/ask";
 import { addPoint, type MeasurePoint } from "../measure";
 import { BrixGuide } from "./guide/BrixGuide";
@@ -151,6 +152,7 @@ export function Workspace() {
             <PrinterSection />
             <FilamentSection />
             <ObjectsSection onExtras={setExtras} />
+            <PrintModesSection />
             <ProcessSection />
           </ScrollArea>
         </aside>

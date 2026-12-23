@@ -4,6 +4,7 @@
  * on purpose: it is sent to the worker as text. The types plugin authors see
  * are in docs/plugins/brixell.d.ts; the app's side is host.ts.
  */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- boot.js calls it
 function brixellWorker(self, load) {
   "use strict";
 
@@ -198,7 +199,7 @@ function brixellWorker(self, load) {
         try {
           paths = await change.call(m, layer, context);
         } catch (e) {
-          throw new Error(`layer ${layer.index + 1}: ${text(e)}`);
+          throw new Error(`layer ${layer.index + 1}: ${text(e)}`, { cause: e });
         }
         if (paths !== undefined && paths !== null) changed.push({ index: layer.index, paths });
       }
@@ -254,7 +255,6 @@ function brixellWorker(self, load) {
     self.console = Object.fromEntries(
       ["log", "info", "debug", "warn", "error"].map((name) => [name, (...values) => log(name === "warn" || name === "error" ? name : "info", values)]),
     );
-    let ready;
     port.onmessage = (e) => {
       const m = e.data;
       if (m.call) {
@@ -269,7 +269,7 @@ function brixellWorker(self, load) {
       if (m.error === undefined) w.resolve(m.value);
       else w.reject(Object.assign(new Error(m.error), { code: m.code }));
     };
-    ready = (async () => {
+    const ready = (async () => {
       load(`${boot.code}\n//# sourceURL=${boot.id}.js`);
       if (!registered) throw new Error("the plugin never called brixell.register");
       await plugin.start?.();

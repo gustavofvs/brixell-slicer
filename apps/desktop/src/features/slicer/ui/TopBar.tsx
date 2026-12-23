@@ -1,10 +1,11 @@
-import { Download, ExternalLink, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
+import { Check, ChevronDown, Download, ExternalLink, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useMemo } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useLens } from "@/components/glass/useLens";
 import { LanguageMenu } from "@/components/LanguageMenu";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -16,18 +17,22 @@ import { useAccounts } from "../../accounts/AccountsContext";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
 import { PrinterQuickMenu } from "../../printer/PrinterQuickMenu";
 
+const PluginPrintDialog = lazy(() => import("../../plugins/ui/PluginPrintDialog").then((m) => ({ default: m.PluginPrintDialog })));
 const SendToPrinterDialog = lazy(() => import("../../printer/SendToPrinterDialog").then((m) => ({ default: m.SendToPrinterDialog })));
+import { jobName } from "../../printer/mapping";
+import { setSendTo } from "../../plugins/sendTo";
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
 import { firstSlot } from "../swaps";
 import { useShell } from "./ShellContext";
 import { usePrintOut } from "./usePrintOut";
-import { CommunityTabIcon, HomeTabIcon, HubTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
+import { CommunityTabIcon, HomeTabIcon, HubTabIcon, PluginsTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
 
 const TABS: { view: View; Icon: (props: TopBarIconProps) => React.ReactNode }[] = [
   { view: "home", Icon: HomeTabIcon },
   { view: "hub", Icon: HubTabIcon },
   { view: "community", Icon: CommunityTabIcon },
+  { view: "plugins", Icon: PluginsTabIcon },
   { view: "prepare", Icon: PrepareTabIcon },
   { view: "preview", Icon: PreviewTabIcon },
   { view: "printer", Icon: PrinterTabIcon },
@@ -53,9 +58,8 @@ export function TopBar() {
   const machine = state.setup?.machine;
   const knownModels = useMemo(() => printers.map((p) => p.model), [printers]);
 
-
   const mode =
-    state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "printer"
+    state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "plugins" || state.view === "printer"
       ? null
       : state.slice.status === "slicing"
         ? "slicing"
@@ -158,22 +162,44 @@ export function TopBar() {
                 </Hint>
               ) : (
                 <>
-                  <Hint label={out.way === "bambu" ? t.slice.export3mf : t.slice.export}>
+                  <Hint label={machine?.gcode3mf ? t.slice.export3mf : t.slice.export}>
                     <Button
                       variant="ghost"
                       size="icon-sm"
                       className="size-8.5 rounded-full"
-                      aria-label={out.way === "bambu" ? t.slice.export3mf : t.slice.export}
+                      aria-label={machine?.gcode3mf ? t.slice.export3mf : t.slice.export}
                       onClick={out.save}
                     >
                       <Download />
                     </Button>
                   </Hint>
                   <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={() => out.print("manual")}>
-                    {out.way === "cloud" ? <Printer /> : <ExternalLink />}
-                    {out.way === "cloud" ? t.printer.send : t.printer.bambuConnect}
+                    {out.way === "bambu" ? <ExternalLink /> : <Printer />}
+                    {out.way === "bambu" ? t.printer.bambuConnect : t.printer.send}
                   </Button>
                 </>
+              )}
+              {out.choices.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" className="size-8.5 rounded-full" aria-label={t.plugins.printer.sendTo}>
+                      <ChevronDown />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuLabel>{t.plugins.printer.sendTo}</DropdownMenuLabel>
+                    <DropdownMenuItem onSelect={() => setSendTo(null)}>
+                      <Check className={out.plugin ? "invisible" : undefined} />
+                      {t.plugins.printer.ways[out.own]}
+                    </DropdownMenuItem>
+                    {out.choices.map(({ manifest: m }) => (
+                      <DropdownMenuItem key={m.id} onSelect={() => setSendTo(m.id)}>
+                        <Check className={out.plugin?.manifest.id === m.id ? undefined : "invisible"} />
+                        <span className="truncate">{m.contributes.printer!.name}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </motion.div>
           )}
@@ -213,7 +239,24 @@ export function TopBar() {
           </Button>
         </Hint>
       </div>
-      {state.slice.status === "done" && shell.printing !== null && (
+      {state.slice.status === "done" && machine && shell.printing !== null && out.plugin && (
+        <Suspense fallback={null}>
+          <PluginPrintDialog
+            plugin={out.plugin}
+            result={state.slice.result}
+            name={jobName(state.objects.map((o) => o.name))}
+            pauses={pausesOf(state.slice)}
+            machine={machine.name}
+            stale={state.slice.stale}
+            onClose={() => shell.setPrinting(null)}
+            onSent={() => {
+              shell.setPrinting(null);
+              dispatch({ type: "setView", view: "printer" });
+            }}
+          />
+        </Suspense>
+      )}
+      {state.slice.status === "done" && shell.printing !== null && !out.plugin && (
         <Suspense fallback={null}>
           <SendToPrinterDialog
             open

@@ -1,5 +1,6 @@
 import {
   ArrowDownToLine,
+  Blocks,
   Combine,
   Merge,
   Type,
@@ -44,6 +45,8 @@ import { modKeyLabel } from "@/lib/platform";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { bedOf } from "../geometry";
+import { pluginHost } from "../../plugins/runtime/host";
+import { usePlugins } from "../../plugins/usePlugins";
 import { useSlicer } from "../SlicerContext";
 import { allPlates, severalFilaments, type VolumeKind } from "../state";
 import type { BoolOp, PrimitiveKind } from "../types";
@@ -372,9 +375,28 @@ export function PartMenu({
             <SlidersHorizontal />
             {t.partMenu.process}
           </DropdownMenuItem>
-
+          <PluginEntries part={object.id} />
         </DropdownMenuContent>
       )}
     </DropdownMenu>
+  );
+}
+
+/** What plugins do with one part. */
+function PluginEntries({ part }: { part: number }) {
+  const entries = (usePlugins().plugins ?? []).flatMap((p) =>
+    p.enabled ? p.manifest.contributes.commands.filter((c) => c.where.includes("part")).map((command) => ({ plugin: p.manifest, command })) : [],
+  );
+  if (entries.length === 0) return null;
+  return (
+    <>
+      <DropdownMenuSeparator />
+      {entries.map(({ plugin, command }) => (
+        <DropdownMenuItem key={`${plugin.id}:${command.id}`} onSelect={() => void pluginHost.runCommand(plugin.id, command.id, part)}>
+          <Blocks />
+          {command.title}
+        </DropdownMenuItem>
+      ))}
+    </>
   );
 }

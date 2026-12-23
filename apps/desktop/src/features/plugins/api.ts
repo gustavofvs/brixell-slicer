@@ -56,11 +56,9 @@ export const pluginApi = {
   readFile: (path: string) => invoke<ArrayBuffer>("plugin_read_file", { path }),
   writeFile: (path: string, data: Uint8Array) => invoke<void>("plugin_write_file", data, head({ "x-path": path })),
 
-  http: (id: string, connection: string, request: Record<string, unknown>, job?: string) =>
-    invoke<HttpAnswer>("plugin_http", { id, connection, request, job }),
+  http: (id: string, connection: string, request: Record<string, unknown>, job?: string) => invoke<HttpAnswer>("plugin_http", { id, connection, request, job }),
   mqttOpen: (id: string, connection: string) => invoke<void>("plugin_mqtt_open", { id, connection }),
-  mqttPublish: (id: string, connection: string, topic: string, payload: string) =>
-    invoke<void>("plugin_mqtt_publish", { id, connection, topic, payload }),
+  mqttPublish: (id: string, connection: string, topic: string, payload: string) => invoke<void>("plugin_mqtt_publish", { id, connection, topic, payload }),
   hangUp: (id: string) => invoke<void>("plugin_hang_up", { id }),
   upload: (id: string, connection: string, path: string, job: string) => invoke<void>("plugin_upload", { id, connection, path, job }),
   prepareJob: (id: string, gcode: string, name: string, pauses: number[], machine: string) =>

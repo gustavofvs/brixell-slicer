@@ -20,7 +20,9 @@ import {
   Moon,
   MousePointer2,
   Move,
+  PanelRight,
   Printer,
+  Puzzle,
   Redo2,
   Rotate3d,
   Save,
@@ -57,6 +59,11 @@ import { startLesson } from "../../welcome/lesson";
 import { hubApi } from "../../hub/api";
 import { DEFAULT_FILTERS, useHub } from "../../hub/HubContext";
 import type { CatalogSummary } from "../../hub/types";
+import { pluginHost } from "../../plugins/runtime/host";
+import type { Installed } from "../../plugins/types";
+import { usePlugins } from "../../plugins/usePlugins";
+import { asAppError } from "../api";
+import { errorMessage } from "../errors";
 import { toast } from "sonner";
 import { allSlices } from "../state";
 import { formatPreparePerfectSummary } from "../preparePerfect";
@@ -81,6 +88,7 @@ interface LauncherAction {
   run: () => void;
 }
 
+const NONE: Installed[] = [];
 const RECENT_KEY = "brixell.launcher.recent";
 const MAX_RECENT = 5;
 
@@ -108,6 +116,7 @@ function useActions(): LauncherAction[] {
   const shell = useShell();
   const theme = useTheme();
   const accounts = useAccounts();
+  const plugins = usePlugins().plugins ?? NONE;
   const mod = modKeyLabel();
   const ready = state.setup !== null;
   const has = state.objects.length > 0;
@@ -365,7 +374,7 @@ function useActions(): LauncherAction[] {
         icon,
         keys,
         keywords: ["câmera", "camera"],
-        disabled: state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "printer",
+        disabled: state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "plugins" || state.view === "printer",
         run: () => shell.requestView(kind),
       })),
       {
@@ -391,6 +400,47 @@ function useActions(): LauncherAction[] {
         keywords: ["comunidade", "configuracoes", "perfis", "compartilhar", "publicar"],
         run: () => dispatch({ type: "setView", view: "community" }),
       },
+      {
+        id: "go:plugins",
+        group: "go",
+        label: t.nav.plugins,
+        icon: Puzzle,
+        keywords: ["plugin", "extensao", "extensões", "integração", "jeito de imprimir", "instalar"],
+        run: () => dispatch({ type: "setView", view: "plugins" }),
+      },
+      ...plugins.flatMap((p) =>
+        p.enabled
+          ? [
+              ...p.manifest.contributes.commands.map<LauncherAction>((c) => ({
+                id: `plugin:${p.manifest.id}:${c.id}`,
+                group: "plugins",
+                label: c.title,
+                icon: Puzzle,
+                keywords: [p.manifest.name, "plugin"],
+                run: () => void pluginHost.runCommand(p.manifest.id, c.id, state.selectedId ?? undefined),
+              })),
+              ...p.manifest.contributes.panels.map<LauncherAction>((c) => ({
+                id: `plugin:${p.manifest.id}:panel:${c.id}`,
+                group: "plugins",
+                label: c.title,
+                icon: PanelRight,
+                keywords: [p.manifest.name, "plugin", "painel"],
+                run: () => void pluginHost.openPanel(p.manifest.id, c.id),
+              })),
+              ...p.manifest.contributes.printModes.map<LauncherAction>((m) => {
+                const on = p.modes.includes(m.id);
+                return {
+                  id: `plugin:${p.manifest.id}:mode:${m.id}`,
+                  group: "plugins",
+                  label: t.plugins.launcherMode(m.name, on),
+                  icon: Layers,
+                  keywords: [p.manifest.name, "plugin", "modo", "jeito", "imprimir"],
+                  run: () => void pluginHost.setMode(p.manifest.id, m.id, !on).catch((e: unknown) => toast.error(errorMessage(asAppError(e)))),
+                };
+              }),
+            ]
+          : [],
+      ),
       {
         id: "go:prepare",
         group: "go",
@@ -542,6 +592,8 @@ function useActions(): LauncherAction[] {
     printers,
     mod,
     accounts,
+    plugins,
+    state.selectedId,
   ]);
 }
 

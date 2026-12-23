@@ -4,6 +4,8 @@ import type { AppError } from "./types";
 /** Turns an error from Rust into a sentence for the user. */
 export function errorMessage(error: AppError): string {
   const e = t.errors;
+  const plugin = Object.hasOwn(t.plugins.errors, error.code) ? t.plugins.errors[error.code as keyof typeof t.plugins.errors] : undefined;
+  if (plugin) return typeof plugin === "function" ? plugin(error.detail) : plugin;
   switch (error.code) {
     case "unsupportedFormat":
       return e.unsupportedFormat;
@@ -155,4 +157,16 @@ export const SELF_EXPLAINING = new Set([
   "communityPrinter",
   "communityBase",
   "communityNothing",
+  "pluginNewer",
+  "pluginOff",
+  "pluginTaken",
+  "pluginOfficial",
+  "pluginStorage",
+  "pluginNotSet",
+  "pluginNotFound",
+  "pluginLink",
+  "pluginBusy",
+  "pluginStop",
+  "pluginHook",
+  "pluginEngine",
 ]);

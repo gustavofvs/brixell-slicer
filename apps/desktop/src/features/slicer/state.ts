@@ -82,7 +82,7 @@ export type SliceState =
   | { status: "error"; error: AppError; pauses?: number[]; colors?: ColorChange[] };
 
 export type Level = "simple" | "advanced";
-export type View = "home" | "hub" | "community" | "prepare" | "preview" | "printer";
+export type View = "home" | "hub" | "community" | "plugins" | "prepare" | "preview" | "printer";
 /** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
 export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure" | "paint";
 
@@ -210,6 +210,8 @@ export type Action =
   | { type: "syncSlots"; slots: AceSlot[] }
   | { type: "setFlush"; flush: FlushSettings }
   | { type: "setManualSwap"; on: boolean }
+  /** A plugin that takes part in the slice changed: every plate has to be sliced again. */
+  | { type: "pluginsChanged" }
   | { type: "setCost"; cost: CostInputs }
   | { type: "sliceStarted"; at: number }
   /** `at` is the start time of the slice that ended: its result goes to that plate, whichever is open now. */
@@ -673,6 +675,8 @@ function apply(state: SlicerState, action: Action): SlicerState {
     }
     case "setFlush":
       return { ...state, flush: action.flush, ...staleAll(state) };
+    case "pluginsChanged":
+      return { ...state, ...staleAll(state) };
     case "setCost":
       return { ...state, cost: action.cost };
     case "sliceStarted":

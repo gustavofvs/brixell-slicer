@@ -47,6 +47,7 @@ import { planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
 import { allPrints, noteChoice, notePrint } from "../learn/prints";
 import { helps } from "../../lib/helpPrefs";
+import { pluginHost } from "../plugins/runtime/host";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
 import {
   allPlates,
@@ -343,8 +344,8 @@ function flushFor(s: SlicerState, count: number) {
 /** Bambu Lab printers take the G-code inside a package; the others take it as it is. */
 const printExtension = (s: SlicerState) => (s.setup?.machine.gcode3mf ? "gcode.3mf" : "gcode");
 
-function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[]) {
-  if (!s.setup) return Promise.reject(new Error("no printer"));
+async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[]) {
+  if (!s.setup) throw new Error("no printer");
   // Parts marked not printable stay on the plate but out of the G-code, and so
   // do parts off the plate or too tall: only what fits gets sliced.
   const { inside: objects } = partsOnPlate(
@@ -352,13 +353,14 @@ function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[])
     bedOf(s.setup.machine),
     s.setup.machine.maxHeight,
   );
-  if (objects.length === 0) return Promise.reject({ code: "emptyPlate", detail: "" });
+  if (objects.length === 0) throw { code: "emptyPlate", detail: "" } satisfies AppError;
+  const plugins = await pluginHost.beforeSlice(s, objects);
   const slots = usedSlotCount(objects, colors);
   return api.slice(
     {
       machine: s.setup.machine.name,
       process: s.process,
-      overrides: changedOverrides(s),
+      overrides: { ...changedOverrides(s), ...plugins },
       filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
       colors: s.slots.slice(0, slots).map((slot) => slot.color),
       objects: objects.map((o) => ({
@@ -992,13 +994,20 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     async (paths?: string[]) => {
       let files = paths;
       if (!files) {
-        const picked = await open({ multiple: true, filters: MODEL_FILTER });
+        const theirs = pluginHost.importExtensions();
+        const [builtIn] = MODEL_FILTER;
+        const filters = theirs.length > 0 ? [{ ...builtIn!, extensions: [...builtIn!.extensions, ...theirs] }] : MODEL_FILTER;
+        const picked = await open({ multiple: true, filters });
         if (!picked) return;
         files = Array.isArray(picked) ? picked : [picked];
       }
       // Brixell projects open with their plate and settings; other 3MFs as plain parts.
       const rest: string[] = [];
       for (const path of files) {
+        if (pluginHost.opens(path)) {
+          await withModelLoading({ label: t.plate.loadingModel, detail: fileBasename(path) }, () => pluginHost.importFile(path));
+          continue;
+        }
         if (!/\.3mf$/i.test(path)) {
           rest.push(path);
           continue;
@@ -1495,6 +1504,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const result = await sliceObjects(s, s.objects, colorsOf(s.slice));
       dispatch({ type: "sliceDone", result, at });
       noteRecentSlice(s, result);
+      pluginHost.afterSlice(result);
     } catch (err) {
       const error = asAppError(err);
       if (error.code === "cancelled") dispatch({ type: "sliceCancelled", at });
@@ -1572,7 +1582,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
   }, [dispatch, saveAllGcode]);
 
-  const cancelSlice = useCallback(() => void api.cancelSlice(), []);
+  const cancelSlice = useCallback(() => {
+    pluginHost.cancel();
+    void api.cancelSlice();
+  }, []);
 
   const saveGcode = useCallback(async () => {
     const s = stateRef.current;
@@ -2057,6 +2070,22 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   );
 
   const dismissOpenErrors = useCallback(() => setOpenErrors([]), []);
+
+  // Plugins work on the same plate, with the same actions.
+  useEffect(
+    () =>
+      pluginHost.attach({
+        state: () => stateRef.current,
+        dispatch,
+        actions: { place, duplicate, remove, arrangeAll, slice },
+        addMeshes: async (models, replace) => {
+          const old = replace === undefined ? undefined : stateRef.current.objects.find((o) => o.id === replace);
+          if (old) await replaceWithParts(old, models, 1);
+          else await addModels(models);
+        },
+      }),
+    [dispatch, place, duplicate, remove, arrangeAll, slice, replaceWithParts, addModels],
+  );
 
   const value = useMemo<ContextValue>(
     () => ({
