@@ -10,10 +10,12 @@ use crate::workspace::{
     SliceResult, Workspace,
 };
 use brixell_core::engine::{CancelToken, SliceError, SliceJob, SliceOutput, SlicerEngine};
+use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{MachineInfo, ProfileKind, ProfileLibrary};
 use brixell_engine::{BrixellEngine, ENGINE_ID};
 use brixell_mesh::Primitive;
 use brixell_orca_bridge::{OrcaEngine, find_installations};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Read as _, Seek as _, SeekFrom};
@@ -22,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 
 /// The packed preview of the last G-code read; empty once the window has it.
 type ToolpathsCache = Arc<Mutex<Option<(PathBuf, Option<Vec<u8>>)>>>;
@@ -532,8 +535,85 @@ pub fn sliced_gcode(
     ))
 }
 
+/// Writes `src` to `dest` with the pauses set on the preview, as a
+/// `.gcode.3mf` package when `file` says what goes around the G-code.
+fn write_print(
+    src: &Path,
+    dest: &Path,
+    file: Option<&PrintFile>,
+    pauses: &[f64],
+    pause: &str,
+) -> std::io::Result<()> {
+    if file.is_none() && pauses.is_empty() {
+        return std::fs::copy(src, dest).map(|_| ());
+    }
+    let text = std::fs::read_to_string(src)?;
+    let text = if pauses.is_empty() {
+        text
+    } else {
+        brixell_core::gcode::insert_pauses(&text, pauses, pause)
+    };
+    let Some(file) = file else {
+        return std::fs::write(dest, text);
+    };
+    let summary = brixell_core::gcode::summarize(&text);
+    let out = std::io::BufWriter::new(std::fs::File::create(dest)?);
+    file.write(out, &text, &summary, pauses.len())
+}
+
+/// Opens the sliced plate in Bambu Connect, Bambu Lab's own program that sends
+/// files to its printers: they take files from no other program.
+#[tauri::command]
+pub async fn open_in_bambu_connect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    gcode: Option<String>,
+    pauses: Vec<f64>,
+    machine: String,
+) -> Result<(), AppError> {
+    let (src, file, pause) = {
+        let ws = lock(&state.workspace);
+        let src = ws.gcode(gcode.as_deref())?;
+        let file = ws.print_files.get(&src).cloned();
+        (src, file, ws.pause_gcode(&machine))
+    };
+    let Some(file) = file else {
+        return Err(AppError::new("notBambu", machine));
+    };
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(80)
+        .collect();
+    let dest = src.with_file_name(format!("{}.gcode.3mf", name.trim()));
+    let path = dest.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        write_print(&src, &dest, Some(&file), &pauses, &pause)
+    })
+    .await
+    .map_err(|e| AppError::new("saveFailed", e))?
+    .map_err(|e| AppError::new("saveFailed", e))?;
+    let encode = |s: &str| utf8_percent_encode(s, NON_ALPHANUMERIC).to_string();
+    let url = format!(
+        "bambu-connect://import-file?path={}&name={}&version=1.0.0",
+        encode(&path.to_string_lossy()),
+        encode(name.trim()),
+    );
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| AppError::new("bambuConnectMissing", e))
+}
+
 /// Writes the last sliced G-code where the user chose, with the pauses set on
-/// the preview (heights in mm) added for the given printer.
+/// the preview (heights in mm) added for the given printer. A name ending in
+/// `.3mf` gets the package Bambu Lab's printers take.
 #[tauri::command]
 pub async fn save_gcode(
     state: State<'_, AppState>,
@@ -542,21 +622,23 @@ pub async fn save_gcode(
     pauses: Option<Vec<f64>>,
     machine: Option<String>,
 ) -> Result<(), AppError> {
-    let (src, pause) = {
+    let dest = PathBuf::from(dest);
+    let package = dest
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("3mf"));
+    let (src, file, pause) = {
         let ws = lock(&state.workspace);
         let src = ws.gcode(gcode.as_deref())?;
-        (src, ws.pause_gcode(machine.as_deref().unwrap_or_default()))
+        let file = ws.print_files.get(&src).filter(|_| package).cloned();
+        let pause = ws.pause_gcode(machine.as_deref().unwrap_or_default());
+        (src, file, pause)
     };
+    if package && file.is_none() {
+        return Err(AppError::new("notBambu", dest.display()));
+    }
     let pauses = pauses.unwrap_or_default();
-    tauri::async_runtime::spawn_blocking(move || -> std::io::Result<()> {
-        if pauses.is_empty() {
-            return std::fs::copy(&src, &dest).map(|_| ());
-        }
-        let text = std::fs::read_to_string(&src)?;
-        std::fs::write(
-            &dest,
-            brixell_core::gcode::insert_pauses(&text, &pauses, &pause),
-        )
+    tauri::async_runtime::spawn_blocking(move || {
+        write_print(&src, &dest, file.as_ref(), &pauses, &pause)
     })
     .await
     .map_err(|e| AppError::new("saveFailed", e))?
@@ -756,6 +838,7 @@ pub async fn slice(
         let scripts = crate::workspace::take_post_process(&mut job);
         let (flavor, base_retraction) = crate::workspace::calibration_inputs(&job);
         let key = slice_key(&job, &engine_id, &(&bands_for_key, &scripts));
+        let file = PrintFile::new(&job, |size| brixell_engine::picture(&job, size));
         let hit = {
             let mut cache = lock(&cache);
             let at = cache
@@ -771,7 +854,7 @@ pub async fn slice(
         };
         if let Some(out) = hit {
             let _ = std::fs::remove_dir(&job.work_dir);
-            return Ok::<_, AppError>((out, key, flavor, base_retraction, scripts, true));
+            return Ok::<_, AppError>((out, file, key, flavor, base_retraction, scripts, true));
         }
 
         let res = match engine.slice(&job, &cancel_run) {
@@ -786,19 +869,19 @@ pub async fn slice(
             Err(SliceError::Cancelled) => return Err(AppError::new("cancelled", "cancelled")),
             Err(e) => return Err(AppError::new("sliceFailed", e)),
         };
-        Ok((output, key, flavor, base_retraction, scripts, false))
+        Ok((output, file, key, flavor, base_retraction, scripts, false))
     })
     .await;
     lock(&state.cancel).retain(|c| !c.is(&cancel));
 
-    let (output, key, flavor, base_retraction, scripts, from_cache) = match prep_and_run {
+    let (output, file, key, flavor, base_retraction, scripts, from_cache) = match prep_and_run {
         Ok(Ok(val)) => val,
         Ok(Err(e)) => return Err(e),
         Err(e) => return Err(AppError::new("sliceFailed", e)),
     };
     if from_cache {
         read_ahead(&state, &output.gcode_path);
-        return lock(&state.workspace).finish_slice(output, &args.request.cost);
+        return lock(&state.workspace).finish_slice(output, file, &args.request.cost);
     }
     if !bands.is_empty() {
         // The calibration's changes along the height go into the finished G-code.
@@ -830,7 +913,7 @@ pub async fn slice(
         }
     }
     read_ahead(&state, &output.gcode_path);
-    lock(&state.workspace).finish_slice(output, &args.request.cost)
+    lock(&state.workspace).finish_slice(output, file, &args.request.cost)
 }
 
 #[tauri::command]

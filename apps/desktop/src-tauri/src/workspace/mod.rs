@@ -13,6 +13,7 @@ pub use meshes::display_lod_target;
 pub use slicing::{calibration_inputs, run_post_process, take_post_process};
 pub use types::*;
 
+use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{MachineInfo, ProfileError, ProfileKind, ProfileLibrary};
 use brixell_mesh::{Mesh, MeshReport};
 use serde::Serialize;
@@ -109,6 +110,8 @@ pub struct Workspace {
     /// Every G-code sliced this session (one per plate), the only files the
     /// preview and export may read.
     pub(crate) sliced: HashSet<PathBuf>,
+    /// What a Bambu Lab printer needs besides the G-code, by its path.
+    pub(crate) print_files: HashMap<PathBuf, PrintFile>,
 }
 
 impl Workspace {
@@ -155,6 +158,7 @@ impl Workspace {
             self.last_gcode = None;
             self.sliced.clear();
             self.sliced.shrink_to_fit();
+            self.print_files.clear();
         }
     }
 
