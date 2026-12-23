@@ -1,16 +1,11 @@
-# Build an integration
+# Build a printer integration
 
-This guide builds a plugin for the **Bambu Lab A1 mini** on the local network. The same steps work for another printer.
-The finished code is in [example-bambu-a1-mini](example-bambu-a1-mini).
+This guide explains a plugin for the **Bambu Lab A1 mini** on the local network. The same steps work for another printer. The
+finished code is in [examples/bambu-a1-mini](examples/bambu-a1-mini). New to plugins? Start with
+[Build a plugin](build-a-plugin.md).
 
-> The app cannot install plugins yet ([status](README.md#status)). Steps 1 to 5 work today. Steps 6 and 7 describe what is
-> planned.
-
-You need [Rust](https://rustup.rs) and its WebAssembly target:
-
-```sh
-rustup target add wasm32-unknown-unknown
-```
+> The example was tested against a simulated printer, not a real A1 mini. If you try it on yours,
+> [tell us](https://github.com/gustavofvs/brixell-slicer/issues) how it went.
 
 ## 1. Find out how the printer talks
 
@@ -22,113 +17,128 @@ Before any code, answer these questions, and note the source of each answer:
 | How do I read the status and send commands? | MQTT over TLS, port 8883 ([OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md)). |
 | How do I send the file? | FTP over implicit TLS, port 990 ([OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI/blob/main/ftp.md)). |
 | How do I sign in? | User `bblp`, and the access code on the printer's screen as the password. |
-| How do I know it is really the printer? | Its certificate is signed by Bambu Lab's authority and names the serial number ([OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI/blob/main/tls.md)). |
+| How do I know it is really the printer? | It has its own certificate ([OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI/blob/main/tls.md)). With `selfSigned`, the app remembers the first one and refuses another. |
 | What are the values of `gcode_state`? | `IDLE`, `PREPARE`, `SLICING`, `RUNNING`, `PAUSE`, `FINISH` and `FAILED`. **Not confirmed:** the sources above do not list them. |
 | Which file does it print? | A `.gcode.3mf` with `Metadata/plate_1.gcode` inside. |
 
-Bambu Lab does not document these messages. The community does, and its sources sometimes disagree: one writes
-`bed_leveling`, another `bed_levelling`. When that happens, watch what the official app sends to **your** printer.
+Bambu Lab does not document these messages. The community does, and its sources sometimes disagree: one writes `bed_leveling`,
+another `bed_levelling`. When that happens, watch what the official app sends to **your** printer.
 
-Use only what the maker gives the owner. A plugin with secret keys taken out of someone's app or firmware will
-not be accepted. Bambu Lab's authority certificate is public, so it may go in the package.
+Use only what the maker gives the owner. A plugin with keys taken out of someone's app or firmware will not be accepted.
 
-## 2. Create the project
+## 2. Check that the app can reach it
 
-```text
-bambu-a1-mini/
-├─ plugin.json          what it is, what it asks, where it connects
-├─ Cargo.toml
-├─ src/lib.rs           the translator
-├─ tests/events.rs      tests without a printer
-├─ certs/bambu-ca.pem   the maker's public certificate authority
-├─ profiles/a1-mini/    machine, process and filament profiles
-├─ icon.svg             your own icon, not the maker's logo
-├─ README.md
-└─ LICENSE
-```
+A plugin can use HTTP, HTTPS, MQTT, MQTT over TLS, and FTP over implicit TLS. Klipper (Moonraker), OctoPrint, PrusaLink and others
+fit, because they have an HTTP interface. WebSocket, raw TCP, USB, Bluetooth, sign-in pages and cameras are not available yet. If
+your printer needs one of them, open an issue.
 
-Copy [`Cargo.toml`](example-bambu-a1-mini/Cargo.toml) from the example.
-
-The profiles are the slicing settings for this printer, as OrcaSlicer JSON files with every value written out (no
-`inherits`). See [the Kobra 4 ones](../../resources/profiles/anycubic-kobra-4). If you start from another slicer's
-profiles, keep its license and credits.
+The app also needs a slicing profile for the printer. Pick the closest one it already has, or import your own.
 
 ## 3. Describe it in `plugin.json`
 
-Start from [the example's file](example-bambu-a1-mini/plugin.json). The two important parts:
+See [the whole file](examples/bambu-a1-mini/plugin.json).
 
-**Settings** are what the app asks the user. A `secret` goes to the system keychain, and your code never sees it.
+**Settings** are what the app asks the person. `host` is an address on their network. A `secret` goes to the system's keychain, and
+your code never sees it.
 
 ```json
-{ "key": "accessCode", "type": "secret", "label": "LAN access code", "required": true }
+{ "key": "host", "type": "host", "label": "Printer address", "help": "The IP shown on the printer: Settings > WLAN.", "required": true },
+{ "key": "code", "type": "secret", "label": "Access code", "required": true }
 ```
 
-**Connections** are the only places the plugin can reach. `{host}`, `{serial}` and `{accessCode}` are filled in by the app:
+**Connections** are the only places the plugin can reach. `{host}` and `{code}` are filled in by the app:
 
 ```json
 {
-  "id": "printer",
-  "protocol": "mqtts",
-  "host": "{host}",
-  "port": 8883,
-  "username": "bblp",
-  "password": "{accessCode}",
-  "tls": { "ca": "certs/bambu-ca.pem", "serverName": "{serial}" },
+  "id": "printer", "protocol": "mqtts", "host": "{host}", "port": 8883,
+  "username": "bblp", "password": "{code}", "selfSigned": true,
   "subscribe": ["device/{serial}/report"],
   "publish": ["device/{serial}/request"]
 }
 ```
 
-Check the file against the [schema](plugin.schema.json). Editors such as VS Code do it as you type when `$schema` points
-to it.
+A printer with an HTTP key uses `headers`:
 
-## 4. Write `handle`
+```json
+{ "id": "api", "protocol": "http", "host": "{host}", "port": 7125, "headers": { "X-Api-Key": "{key}" } }
+```
 
-The app calls `handle` with one event and expects one answer. This is the whole contract:
+**The printer** is the name on the menu, the file it takes, the buttons it has, and questions asked before each print:
 
-```rust
-#[plugin_fn]
-pub fn handle(Json(input): Json<Value>) -> FnResult<Json<Value>> {
-    Ok(Json(answer(&input)))
+```json
+"printer": {
+  "name": "A1 mini",
+  "jobFormat": "gcode.3mf",
+  "features": ["pause", "resume", "stop", "setTemperature", "setLight"],
+  "printOptions": [{ "id": "leveling", "label": "Level the bed first", "default": true }]
 }
 ```
 
-Keep the work in a plain function (`answer`), so tests can call it. In
-[the example](example-bambu-a1-mini/src/lib.rs) it does four things:
+Use `gcode` unless the printer takes Bambu's `.gcode.3mf`, which the app can only write for Bambu Lab profiles.
 
-- **`start`**: the connection is up. Ask the printer for a full report.
-- **`message`**: the printer reported something. The A1 mini sends only what changed, so the example merges it into
-  `state`, which the app keeps and hands back in the next event. Then it translates `RUNNING` into `printing`, and so on.
-- **`command`**: the user pressed a button. Answer with the message that does it.
-- **`print`**: upload the file, then order the print. Actions run in order and stop at the first failure, so a failed
-  upload never starts a print.
+## 4. Write the code
 
-Leave unknown values as `null`, and never guess one: the app shows "unknown" instead of a wrong temperature. Ignore event
-types you do not know, because newer app versions may add some.
-
-## 5. Test without a printer
-
-```sh
-cargo test
-cargo build --release --target wasm32-unknown-unknown
+```js
+brixell.register({
+  printer: {
+    async connect() {},          // open what you need, check that it answers
+    async status() {},           // how it is now; asked every few seconds
+    async print(job) {},         // send the file, then start it
+    async command(name, value) {}, // the buttons in `features`
+    message({ connection, topic, payload }) {}, // something arrived by MQTT
+  },
+});
 ```
 
-Save real messages from your printer (with the serial number and access code removed) and use them in the tests. At least
-cover: a full report, a partial report, a paused print, a failed print, and the order to print with two filaments.
+**Over HTTP**, `status` asks and answers:
 
-## 6. Test with the printer (planned)
+```js
+async status() {
+  const answer = await brixell.http("api", { path: "/printer/objects/query?print_stats&extruder&heater_bed" });
+  if (!answer.ok) throw new Error(`the printer answered ${answer.status}`);
+  const s = answer.json().result.status;
+  return {
+    state: { standby: "idle", printing: "printing", paused: "paused", complete: "finished", error: "error" }[s.print_stats.state] ?? "idle",
+    nozzle: { now: s.extruder.temperature, target: s.extruder.target },
+    bed: { now: s.heater_bed.temperature, target: s.heater_bed.target },
+  };
+}
+```
 
-The app will load a plugin straight from its folder, and show every event and action with the secrets hidden. Go in this
-order, next to the printer:
+**Over MQTT**, `connect` opens the line and `message` hears it. Keep what you heard and answer `status` from it. Many printers send
+everything once and then only the changes, so merge them, and forget everything in `connect`.
 
-1. Status only: compare every number with the printer's screen.
-2. Light and temperature, with low values.
-3. A small one-color print, then pause, resume and stop.
-4. A print with two filaments.
-5. Turn the printer off and on, and change the access code. The app must say what is wrong.
+**To print**, send first and start after. Wait for each step, so that a failed upload never starts an old file:
 
-## 7. Package and share (planned)
+```js
+async print(job) {
+  await brixell.upload("files", `/${job.fileName}`, job);        // ftps
+  await brixell.mqtt.publish("printer", topic, { /* start it */ });
+}
+```
 
-The package is a zip named `bambu-a1-mini-0.1.0.brixell-plugin`, with `plugin.json` at the top and the compiled
-`plugin.wasm` next to it. Anyone will be able to install it from a file. A plugin directory inside the app, with a review
-before each version is listed, is planned too.
+With HTTP the file goes in a form. Check the answer:
+
+```js
+const sent = await brixell.http("api", {
+  method: "POST",
+  path: "/server/files/upload",
+  multipart: [{ name: "file", file: "job", fileName: job.fileName }, { name: "print", value: "true" }],
+  job,
+});
+if (!sent.ok) throw new Error(`the printer refused the file (${sent.status})`);
+```
+
+Refuse to print while the printer is busy. Throw an `Error` with a sentence the person can understand: the app shows it.
+
+## 5. Test it
+
+1. Without the printer: a small script that plays the printer finds most mistakes.
+2. With the printer and no filament at risk: connect, compare every number with its screen, turn the light on and off.
+3. A small print, with you next to it. Then pause, resume and stop.
+4. Turn the printer off in the middle and see what the app says.
+
+If the printer gets a new certificate after a reset, its page in **Plugins** has a button to trust it again (**Esquecer a impressora conhecida**).
+
+Write in the README which model and firmware you tested, and what you did not test. Then
+[publish it](../../CONTRIBUTING.md#publish-a-plugin).

@@ -10,19 +10,48 @@ serial numbers and account details from logs and screenshots.
 
 Found a security problem? Do not post the details in a public issue. Open one that only asks for a private contact.
 
-## Integrations
+## Plugins
 
-Want the app to work with another printer? Integrations will be **plugins**, which you can write without changing the app's
-code. The format is a draft and the app cannot install plugins yet, so what helps most now is:
+Want a new way of printing, a tool, a file format or another printer? Most of it can be a **plugin**, which you write in JavaScript
+without touching the app's code. Start with [Build a plugin](docs/plugins/build-a-plugin.md), or
+[have an AI do it](docs/plugins/README.md#have-an-ai-write-it).
 
-- **Try the format on your printer.** Follow [Build an integration](docs/plugins/build-an-integration.md), or
-  [have an AI do it](docs/plugins/README.md#have-an-ai-write-it), up to the tests.
-- **Tell us what does not fit.** Open an issue titled `Integration: <printer>` with the protocol it uses, links to its
-  documentation, and what the format is missing.
-- **Offer to test on a real printer.** Say the model and firmware in the same kind of issue.
+If the format is missing something you need, open an issue titled `Plugins: <what is missing>` and say what you want to build. To help with a
+printer you own, open one titled `Integration: <printer>` with the model, the firmware and links to its documentation.
 
-Keep your plugin in your own repository, with the license you choose. How to publish it for others will be explained here
-when the app supports it.
+### Publish a plugin
+
+Anyone can install your plugin with its GitHub address. To also be in the community list inside the app:
+
+1. Put it in a public GitHub repository, with a license and a README that says what it does, what you tested and what you did not. For a
+   printer, include the model and firmware.
+2. Add an entry to the end of `plugins` in [`docs/plugins/community.json`](docs/plugins/community.json):
+
+   ```json
+   {
+     "id": "gentle-start",
+     "name": "Gentle start",
+     "description": "Prints the first layers slower, so that they hold on to the bed.",
+     "author": "Your name",
+     "version": "1.0.0",
+     "repository": "you/brixell-gentle-start",
+     "path": null,
+     "commit": "0123456789abcdef0123456789abcdef01234567",
+     "adds": ["printMode"]
+   }
+   ```
+
+   `id`, `name`, `description` and `version` are the same as in `plugin.json`. `path` is the folder of the plugin, or `null` when it is at the top.
+   `commit` is the full 40-character commit: that exact version is what people get. `adds` has one or more of `printMode`, `command`, `panel`,
+   `importer`, `hook` and `printer`.
+3. Open a pull request to `dev` with only that change. For a new version, change `version` and `commit` in the same way.
+
+We read the code before accepting. It has to do what it says, ask only for the permissions it uses, be readable (no minified or hidden code; if you
+bundle it, say how), and not use keys taken from someone's app or firmware. A plugin that sends parts or G-code to a site has to say so in its
+description.
+
+A listed plugin found to do harm goes into `blocked`, and the app turns it off for everyone. If you find one, open an issue; if telling the details
+in public would put people at risk, ask only for a private contact.
 
 ## Change the app
 
@@ -41,6 +70,8 @@ pnpm dev
 | `crates/core`, `crates/mesh` | Profiles, settings and G-code; reading and repairing models |
 | `crates/anycubic-cloud` | Printing through the Anycubic Cloud |
 | `crates/catalog` | The model hub |
+| `crates/plugins` | Plugins: packages, permissions, their network and the G-code check |
+| `resources/plugins` | The official plugins |
 | `resources/profiles` | Printer profiles |
 
 For anything bigger than a fix, open an issue first, so that nobody writes something that will not be merged.

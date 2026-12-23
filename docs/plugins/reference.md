@@ -1,187 +1,277 @@
 # Plugin reference
 
-Draft of manifest version 1 and API 1. [No released version of the app runs plugins yet](README.md#status).
+Everything a plugin can declare and call. The exact shape of each object is in [brixell.d.ts](brixell.d.ts), and the exact rules of
+`plugin.json` are in [plugin.schema.json](plugin.schema.json). For a guide, see [Build a plugin](build-a-plugin.md).
+
+- [The package](#the-package)
+- [`plugin.json`](#pluginjson): [permissions](#permissions), [contributes](#contributes), [settings](#settings), [connections](#connections)
+- [What the plugin defines](#what-the-plugin-defines): [print modes](#print-modes), [hooks](#hooks), [panels](#panels), [importers](#importers), [printer](#printer)
+- [What the plugin can call](#what-the-plugin-can-call)
+- [Limits](#limits)
 
 ## The package
 
-A zip with the extension `.brixell-plugin`.
+A folder, or the same folder zipped as `<name>.brixell-plugin`, with `plugin.json` at the top:
 
-| File | |
-|---|---|
-| `plugin.json` | Required, at the top of the zip. |
-| `plugin.wasm` | Required. The compiled plugin (`entry`). |
-| `profiles/<model>/` | Required for each model. |
-| `README.md`, `LICENSE` | Required. |
-| `icon.svg` | Optional. Without it the app shows the first letter of the name. |
-| `certs/*.pem` | Optional. Public certificate authorities only, never private keys. |
+```text
+my-plugin/
+├─ plugin.json
+├─ main.js
+├─ icon.svg       optional: .svg, .png or .webp, square
+└─ README.md      optional
+```
+
+File names use letters, digits, `.`, `-` and `_`. Files that start with a dot are left out.
+
+`main.js` is one plain JavaScript file, run as a script: no `import`, no `require`, no Node. Bundle it first if you use modules or
+TypeScript. It runs in a web worker without `fetch`, `WebSocket`, `importScripts`, `indexedDB` or a page. The language itself, timers,
+`TextDecoder`, `crypto` and `WebAssembly` from bytes are there.
+
+The plugin starts when it is first needed and may be stopped and started again at any time. Keep what matters in `brixell.storage`.
 
 ## `plugin.json`
 
-The [schema](plugin.schema.json) is the full list of fields and rules. The ones that need explaining:
-
-| Field | Meaning |
+| Field | |
 |---|---|
-| `id` | Lowercase letters, numbers and hyphens. It names the plugin forever, so an update must keep it. |
-| `kind` | Only `printer` for now. |
-| `printer.jobFormat` | The file `print` receives: `gcode`, or `gcode.3mf` (G-code inside a 3MF, as Bambu Lab printers expect). |
-| `printer.features` | What the user can do. The app only shows buttons for what is listed. `print` is required. |
-| `printer.slots` | How many filament slots feed the nozzle. Leave it out for a single spool. |
-| `printer.speedModes` | The choices for `setSpeedMode`, as `{ "mode": 1, "label": "Quiet" }`. |
-| `pollSeconds` | Sends a `tick` event this often, for printers that have to be asked. |
+| `manifestVersion` | `1` |
+| `id` | Lowercase words joined by hyphens. Never changes |
+| `name`, `description` | What the person reads |
+| `version` | `1.2.3` |
+| `author` | `{ "name", "url"? }` |
+| `license` | SPDX name, such as `MIT` |
+| `repository`? | Its https address |
+| `minAppVersion`? | First app version it works with. Use `0.3.0` or later |
+| `main`? | The code, `main.js` if left out |
+| `icon`? | A file of the package |
+| `permissions`? | [Below](#permissions) |
+| `contributes`? | [Below](#contributes) |
+| `settings`? | [Below](#settings) |
+| `connections`? | [Below](#connections) |
+
+A field that does not exist is an error, so a typo never goes unnoticed.
+
+### Permissions
+
+| Permission | Lets it |
+|---|---|
+| `plate.read` | See the parts, their shapes, the printer and the print settings |
+| `plate.edit` | Add, move, change and remove parts, and start a slice |
+| `settings.edit` | Change print settings, in print modes, `beforeSlice` and `brixell.process` |
+| `toolpaths` | Change the lines of each layer, in print modes with `layers` |
+| `gcode` | Read and change the finished G-code |
+| `files` | Open and save files the person picks |
+
+Connections and printers need no permission of their own: the app shows them to the person in the same list.
+
+### `contributes`
+
+| Field | Entries |
+|---|---|
+| `printModes` | `id`, `name`, `description`, `layers`? |
+| `commands` | `id`, `title`, `where`? (`["part"]` also puts it in the right-click menu of a part) |
+| `panels` | `id`, `title` |
+| `importers` | `id`, `name`, `extensions` (without the dot). Formats the app already opens stay with the app |
+| `hooks` | Any of `"beforeSlice"`, `"gcode"`, `"afterSlice"` |
+| `printer` | One object: `name`, `jobFormat` (`gcode` or `gcode.3mf`), `features`?, `printOptions`? (`id`, `label`, `default`?), `pollSeconds`? (2 to 300, normally 5) |
+
+`features` are the buttons the printer has: `pause`, `resume`, `stop`, `setTemperature`, `setLight`.
 
 ### Settings
 
-| `type` | The app shows | Your code gets |
+The app draws them on the plugin's page. With `mode`, they also show under that print mode's switch. Read them in `brixell.settings`.
+
+| `type` | Value | Also takes |
 |---|---|---|
-| `host` | IP address or host name | text |
-| `text`, `number`, `boolean`, `select` | the matching field | the value |
-| `secret` | password field, saved in the system keychain | nothing |
+| `text` | text | |
+| `number` | number | `min`, `max`, `step`, `unit` |
+| `toggle` | `true` or `false` | |
+| `choice` | the `value` of one option | `options`: list of `{ "value", "label" }` |
+| `host` | an address on the person's network, maybe with a port | |
+| `secret` | never given to the plugin | |
+
+Every type takes `key`, `label`, `help`?, `required`?, `mode`? and, except `secret`, `default`?.
 
 ### Connections
 
-| `protocol` | Default port | Notes |
-|---|---|---|
-| `http`, `https` | 80, 443 | `headers` are added to every request. |
-| `mqtt`, `mqtts` | 1883, 8883 | `subscribe` and `publish` list the allowed topics. |
-| `ftps` | 990 | FTP over implicit TLS. |
-
-`{key}` puts a setting's value in `host`, `username`, `password`, `headers`, `tls.serverName`, `subscribe` and `publish`.
-`host` must be a fixed name or a single `host` setting: no wildcards. Secrets are allowed only in `password` and `headers`.
-
-`tls` says how to recognize the printer when its certificate does not come from a public authority:
-
-- `ca`: a certificate authority file in the package. `serverName` is the name the certificate must have.
-- `"pin": "firstUse"`: accept the certificate of the first connection and refuse a different one later. Use it for printers
-  that make their own certificate.
-
-There is no option to skip the check.
-
-## `handle`
-
-The plugin exports one function, `handle`, using the [Extism](https://extism.org/docs/concepts/pdk) plug-in kit of your
-language. It receives and returns JSON.
-
-```json
-{
-  "api": 1,
-  "now": 1798000000000,
-  "settings": { "host": "192.168.0.20", "serial": "0309XXXXXXXXXXX" },
-  "state": {},
-  "event": { "type": "start" }
-}
-```
-
-- `now`: milliseconds since 1970. The plugin has no clock of its own.
-- `settings`: every setting except the secrets.
-- `state`: whatever the plugin returned last time, `null` at first. The app empties it when it closes.
-
-### Events
-
-| `type` | When | Fields |
-|---|---|---|
-| `start` | The connections are up, also after a reconnection. | |
-| `message` | An MQTT message arrived. | `connection`, `topic`, `payload` (JSON, or text if it is not JSON) |
-| `response` | An HTTP request finished, whatever its status. | `connection`, `id`, `status`, `body` (JSON or text) |
-| `tick` | Every `pollSeconds`. | |
-| `command` | The user pressed a button. | `command` and its values, below |
-| `print` | The user sent a print. | `job`, `options` |
-| `failed` | An action could not be carried out. The app has already told the user. | `action` (its `type`), `connection`, `id`, `message` |
-
-Ignore any other type: new ones can be added without a new API version.
-
-**Commands:** `pause`, `resume`, `stop`, `setTemperature` (`target`: `nozzle` or `bed`, `value` in °C), `setLight`
-(`on`), `setSpeedMode` (`mode`). The app asks for confirmation before stopping, and keeps temperatures within the
-machine profile's limits.
-
-**Print:**
-
-```json
-{
-  "type": "print",
-  "job": {
-    "name": "Boat",
-    "fileName": "boat.gcode.3mf",
-    "sizeBytes": 1840233,
-    "md5": "9e107d9d372bb6826bd81d3542a419d6",
-    "estimatedMinutes": 42,
-    "filaments": [
-      { "index": 0, "slot": 2, "material": "PLA", "color": "#FF8800", "grams": 11.4 }
-    ]
-  },
-  "options": { "bedLeveling": true, "flowCalibration": false, "vibrationCalibration": false, "timelapse": false }
-}
-```
-
-`fileName` has only letters, numbers, `.`, `-` and `_`. `index` is the filament's number in the G-code (T0, T1...).
-`slot` starts at 0, and is `null` for the external spool.
-
-### The answer
-
-```json
-{ "state": {}, "status": { "state": "idle" }, "actions": [] }
-```
-
-Every field is optional. No `state` keeps the previous one, and no `status` leaves the screen as it is.
-
-**`status`** is always the full picture, not only what changed:
-
-| Field | Value |
+| Field | |
 |---|---|
-| `state` | `idle`, `preparing`, `printing`, `paused`, `finished`, `cancelled`, `failed` or `unknown` |
-| `job` | `name`, `progress` (0 to 100), `remainingMinutes`, `currentLayer`, `totalLayers` |
-| `temperatures` | `nozzle`, `targetNozzle`, `bed`, `targetBed`, in °C |
-| `slots` | list of `index`, `loaded`, `material`, `color` (`#RRGGBB`), `remainingPercent` |
-| `light` | `true` or `false` |
-| `speedMode` | one of `printer.speedModes` |
-| `message` | a short text from the printer, such as an error code |
+| `id` | The name used in `brixell.http`, `mqtt` and `upload` |
+| `protocol` | `http`, `https`, `mqtt`, `mqtts` or `ftps` (implicit TLS) |
+| `host` | A site such as `api.example.com`, or `{key}` of a `host` setting |
+| `port`? | The protocol's own if left out. A port typed by the person wins |
+| `headers`? | For HTTP. Sent with every request |
+| `username`?, `password`? | |
+| `selfSigned`? | The device makes its own certificate. The app remembers the first one and refuses another |
+| `subscribe`?, `publish`? | For MQTT: the topics it may use, `+` and `#` allowed |
 
-Use `null` for what the printer did not say. Offline is not a state: the app knows when a connection is down.
+`{key}` in `headers`, `username`, `password` and topics is replaced by that setting. This is the only way to use a secret; topics cannot
+hold one. A site on the internet needs `https`, `mqtts` or `ftps`, with a certificate the system trusts.
 
-**`error`** refuses an event: `{ "code": "busy", "message": "optional detail" }`. The codes are `unsupported`, `busy`,
-`notReady`, `badFile`, `badMapping` and `other`. The app explains them in the user's language.
+## What the plugin defines
 
-### Actions
+`main.js` calls `brixell.register({ … })` once, right away, with the parts it has. Any function may be `async`. To say that something
+failed, throw an `Error` with a sentence the person can understand.
 
-They run in order. If one fails, the rest are dropped and a `failed` event follows. For HTTP, no answer counts as a
-failure, but a status such as 404 does not: check it in `response`.
-
-| `type` | Fields |
+| Part | Runs |
 |---|---|
-| `mqtt.publish` | `connection`, `topic`, `payload` (JSON or text), `qos` (0 or 1) |
-| `http.request` | `connection`, `id`, `method`, `path`, and `body` (JSON or text) or `multipart` |
-| `ftp.upload` | `connection`, `file` (always `"job"`), `path` |
+| `start()` | Once, before anything else |
+| `settingsChanged(settings)` | After the person changes a setting |
+| `commands[id]({ part? })` | When the person picks the command |
+| `printModes[id]` | [Below](#print-modes) |
+| `beforeSlice`, `gcode`, `afterSlice` | [Below](#hooks) |
+| `panels[id]` | [Below](#panels) |
+| `importers[id]({ name, bytes })` | [Below](#importers) |
+| `printer` | [Below](#printer) |
+| `message({ connection, topic, payload })` | When MQTT brings something, for a plugin that is not a printer |
 
-`multipart` is a list of `{ "name", "value" }` and `{ "name", "file": "job", "fileName" }`. For example, sending a file to
-a printer with Moonraker:
+### Print modes
 
-```json
-{
-  "type": "http.request",
-  "connection": "printer",
-  "id": "upload",
-  "method": "POST",
-  "path": "/server/files/upload",
-  "multipart": [
-    { "name": "file", "file": "job", "fileName": "boat.gcode" },
-    { "name": "print", "value": "true" }
-  ]
-}
-```
+A print mode is a switch in the slicer's sidebar. It can do either of these, or both.
+
+**`settings(settings, { process, printer, parts })`** returns print settings to use while the mode is on, such as
+`{ enable_support: false }`. What the person saved does not change. Needs `settings.edit`.
+
+Settings use OrcaSlicer's names. See them all with `console.log(await brixell.process.get())`, or in
+[settings.rs](../../crates/core/src/settings.rs). An unknown name, or a value out of range, is an error.
+
+**`layer(layer, { print, settings })`** returns the lines to print in place of `layer.paths`, or nothing to leave the layer as it is. Needs
+`"layers": true` and `toolpaths`.
+
+`layer` has `index`, `z`, `height`, `outline` (the parts at this height), `below` (the parts one layer down) and `paths`. Each path has:
+
+| Field | |
+|---|---|
+| `feature` | `outerWall`, `innerWall`, `overhangWall`, `sparseInfill`, `solidInfill`, `topSurface`, `bottomSurface`, `bridge`, `internalBridge`, `gapFill`, `ironing`, `skirt`, `brim`, `support`, `supportInterface` or `primeTower` |
+| `points` | `[x0, y0, x1, y1, …]` in mm on the bed. A closed loop repeats its first point |
+| `width` | Of the line, from 0.05 mm to 4 nozzles |
+| `flow` | 0 to 3. `1` is what the engine would push |
+| `speed` | 1 to 2000 mm/s. Never above what the filament can melt |
+| `fan` | 0 to 100% |
+| `z` | One height per point, relative to the layer: from one layer down to 5 mm up |
+| `object` | Index in `print.objects` |
+| `from` | Which of the received lines it was. Keep it on changed lines; leave it out on new ones |
+
+The order of the list is the order of printing. The app adds the travel moves, retractions and G-code. All points must stay on the bed, with at
+most 2 million per layer.
+
+The app may ask for layers in any order, skip some, or reuse old answers. **The same layer and settings must always give the same lines.**
+
+This only works with the Brixell engine, which is the normal one.
+
+### Hooks
+
+| Hook | Gets | May return |
+|---|---|---|
+| `beforeSlice(context)` | `process`, `printer` and `parts`, with `plate.read` or `settings.edit`; otherwise an empty object | `{ settings }` to change print settings for this slice (needs `settings.edit`), or `{ stop: "why" }` to not slice |
+| `gcode(text, { settings })` | The whole G-code | The whole changed text |
+| `afterSlice(result)` | `printSeconds`, `layerCount`, `gramsPerFilament`, `mmPerFilament`, `filamentChanges`, `height` | |
+
+The app compares the changed G-code with the original. Lines that were there may move or go, but not the homing (`G28`). A new line:
+
+- must be one of the usual printing commands: moves (`G0` to `G3`), `G4`, `G10`, `G11`, `G90` to `G92`, temperatures, fans, acceleration, speed and flow
+  (10 to 300%), pressure advance, pauses, color changes, `M117`, `M118`, `M73`, `M300`, `M400` and a few more
+  ([the full list](../../crates/plugins/src/guard.rs));
+- stays inside the printer, and under the highest temperature of the plate's filaments;
+- has one command, with each letter and its number together and used once: `G1 X10 Y5`, not `G1 X 10`;
+- does not move the origin (`G92` only with `E`).
+
+If a line breaks a rule, the slice stops and the app shows the line.
+
+### Panels
+
+`render()` returns what the panel shows, as a list of nodes. The app draws them, so they match the rest of it.
+
+| Node | Fields |
+|---|---|
+| `text` (or just a string) | `text`, `tone`?: `normal`, `muted`, `good`, `warning`, `bad` |
+| `heading` | `text` |
+| `value` | `label`, `value` |
+| `progress` | `value` (0 to 100), `label`? |
+| `row` | `children` |
+| `separator` | |
+| `button` | `id`, `label`, `primary`?, `disabled`? |
+| `field` | `id`, `value`, `field`: a setting of type `text`, `number`, `toggle` or `choice`, without its `key` |
+
+`on({ id, value })` runs when a button is pressed or a field changes. After it, the panel is drawn again. Call `brixell.panel.update(id)` when
+something else changed.
+
+### Importers
+
+Gets the file's `name` (without the extension) and `bytes`, and returns one shape or a list: `{ name?, positions, triangles? }`.
+`positions` is `x, y, z` of each point in mm, and `triangles` has three indexes per triangle, counter-clockwise seen from outside. Without
+`triangles`, every three points are a triangle. The app closes small gaps by itself.
+
+### Printer
+
+| Function | |
+|---|---|
+| `connect()` | The person opened the printer or sent a print. Open lines and check that it answers |
+| `status()` | How the printer is now. Asked every `pollSeconds` while connected |
+| `print(job)` | Send the file and start it. `job` has `fileName`, `name`, `sizeBytes`, `md5`, `options`, `printSeconds`, `layerCount`, `gramsPerFilament` |
+| `command(name, value)` | One of `features`. `setTemperature` gets `{ part, celsius }` and `setLight` gets `true` or `false` |
+| `message({ connection, topic, payload })` | MQTT brought something. `payload` is text |
+| `disconnect()` | The person left. The app closes the lines after it |
+
+`print`, `command` and `message` may return a status too, to show it right away.
+
+A status has `state` (`offline`, `idle`, `preparing`, `printing`, `paused`, `finished` or `error`) and whatever else is known: `progress` (0 to 100),
+`remainingSeconds`, `layer`, `layers`, `nozzle`, `bed` and `chamber` (`{ now, target? }` in °C), `light`, `job` and `message`. Leave out what the
+printer did not say.
+
+## What the plugin can call
+
+Everything here returns a promise, except `settings`, `log` and `geo`.
+
+| Call | Needs | |
+|---|---|---|
+| `brixell.settings` | | The person's settings, without the secrets |
+| `log(…)`, `console.log(…)` | | Writes to the log on the plugin's page |
+| `notify(text, kind?)` | | A short message. `kind`: `info`, `success`, `warning`, `error` |
+| `ask({ title, text?, button?, fields })` | | Asks for values. Gives an object by `key`, or `null` if closed |
+| `confirm(question)` | | `true` or `false` |
+| `storage.get(key)`, `.set(key, value)`, `.remove(key)` | | Kept between sessions |
+| `asset.text(path)`, `.bytes(path)` | | A file of the package |
+| `panel.open(id)`, `.update(id)` | | |
+| `plate.printer()` | `plate.read`, `plate.edit` or `settings.edit` | Name, nozzle, bed size and height |
+| `plate.parts()` | `plate.read` | The parts of the current plate |
+| `plate.mesh(id)` | `plate.read` | A part's shape, where it is on the plate |
+| `plate.add(shape, { name?, replace? })` | `plate.edit` | Gives the new part's id |
+| `plate.move(id, { x?, y?, rotation?, scale? })` | `plate.edit` | |
+| `plate.duplicate(id)`, `.remove(id)`, `.arrange()` | `plate.edit` | |
+| `process.get()` | `plate.read` or `settings.edit` | The print settings in use |
+| `process.set(values)` | `settings.edit` | Changes them on the plate, as the person would |
+| `slice()` | `plate.edit` | Slices and gives what `afterSlice` gets |
+| `gcode()` | `gcode` | The G-code of the last slice |
+| `files.open({ name?, extensions? })` | `files` | `{ name, bytes }`, or `null` |
+| `files.save(name, data)` | `files` | `false` if the person gave up |
+| `http(connection, request)` | a connection | [Below](#http) |
+| `mqtt.open(connection)`, `.publish(connection, topic, payload)` | a connection | An object becomes JSON |
+| `upload(connection, path, job)` | an `ftps` connection | Sends the print |
+| `geo.length(points)` | | Length of a line |
+| `geo.split(points, step)` | | The same line with points at most `step` mm apart |
+| `geo.inside(loops, x, y)` | | Whether a point is inside `outline` or `below` |
+
+### `http`
+
+`request` takes `method` (`GET` if left out), `path` (starts with `/`), `headers`, and one of `body` (text), `json` or `multipart`. The answer has
+`status`, `ok`, `contentType`, `text`, `base64` (when it is not text) and `json()`. A status such as 404 is an answer, not an error: check `ok`.
+Redirects are not followed.
+
+`multipart` is a list of `{ name, value }` and `{ name, file: "job", fileName }`. The second one is the print, and needs `job` in the request.
 
 ## Limits
 
 | | |
 |---|---|
-| Time per call | 2 seconds |
-| Memory | 64 MB |
-| `state` | 1 MB |
-| Actions per answer | 20 |
-| Package | 20 MB |
-
-A plugin that fails several times in a row is turned off, and the app says why. The final numbers come with the first
-version that runs plugins.
+| Package | 20 MB, 400 files |
+| `main.js` | 4 MB |
+| `brixell.storage` | 1 MB |
+| No answer while busy | Stopped after about 45 seconds |
+| Slicing step | 60 seconds per question |
+| HTTP | 30 seconds, 15 minutes with a print; answers up to 16 MB |
+| Failed slices in a row | 3, then it is turned off |
 
 ## Versions
 
-`manifestVersion` and `api` change only when something existing breaks. Additions, such as a new event or status field,
-keep the number, so ignore what you do not know. While this is a draft, version 1 itself can still change.
+`manifestVersion` changes only when something that works would break. New fields, calls and features come with a new app version: use
+`minAppVersion` when you need one.

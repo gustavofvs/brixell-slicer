@@ -1,0 +1,167 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { t } from "@/i18n/pt-BR";
+import { SlicerProvider } from "../../slicer/SlicerContext";
+import { testSetup } from "../../slicer/ui/fixtures";
+import { pluginHost } from "../runtime/host";
+import type { Installed, Manifest, Offer } from "../types";
+import { PluginsScreen } from "./PluginsScreen";
+
+type Answer = (args: Record<string, unknown>) => unknown;
+const calls = vi.fn();
+let answers: Record<string, Answer> = {};
+
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => true,
+  convertFileSrc: (path: string) => path,
+  invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
+    calls(cmd, args);
+    return answers[cmd]?.(args);
+  },
+}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+
+const manifest = (id: string, name: string, more: Partial<Manifest> = {}): Manifest => ({
+  id,
+  name,
+  version: "1.0.0",
+  description: `O que ${name} faz.`,
+  author: { name: "ana" },
+  license: "MIT",
+  permissions: [],
+  contributes: { printModes: [], commands: [], panels: [], importers: [], hooks: [] },
+  settings: [],
+  ...more,
+});
+const installed = (m: Manifest, more: Partial<Installed> = {}): Installed => ({
+  manifest: m,
+  official: false,
+  enabled: true,
+  source: { type: "file" },
+  grants: [],
+  missing: [],
+  modes: [],
+  settings: {},
+  problem: null,
+  compatible: true,
+  ...more,
+});
+
+const arcs = installed(
+  manifest("arcs", "Arcos", {
+    contributes: {
+      printModes: [{ id: "arcs", name: "Arcos", description: "Imprime arcos.", layers: false }],
+      commands: [],
+      panels: [],
+      importers: [],
+      hooks: [],
+    },
+  }),
+  { official: true, source: { type: "official" } },
+);
+const spy = manifest("spy", "Espião", { permissions: ["plate.read"] });
+const commit = "0123456789abcdef0123456789abcdef01234567";
+const listed = {
+  id: "spy",
+  name: "Espião",
+  description: "Conta peças.",
+  author: "ana",
+  version: "1.0.0",
+  repository: "ana/spy",
+  path: null,
+  commit,
+  adds: ["command"],
+};
+const offer: Offer = {
+  manifest: spy,
+  source: { type: "github", repository: "ana/spy", path: null, commit },
+  grants: ["net:example.com", "plate.read"],
+  added: [],
+  installed: null,
+};
+
+async function show() {
+  await act(() => pluginHost.load());
+  return render(
+    <TooltipProvider>
+      <SlicerProvider setup={testSetup} initialView="plugins">
+        <PluginsScreen />
+      </SlicerProvider>
+    </TooltipProvider>,
+  );
+}
+
+beforeEach(() => {
+  calls.mockReset();
+  answers = {
+    plugins_list: () => ({ plugins: [arcs], broken: [] }),
+    plugins_catalog: () => ({ plugins: [listed], blocked: {} }),
+    plugin_inspect: () => offer,
+    plugin_install: () => installed(spy, { grants: offer.grants }),
+    plugin_secrets: () => [],
+    get_printer_setup: () => testSetup,
+    list_printers: () => [testSetup.machine],
+  };
+});
+
+describe("PluginsScreen", () => {
+  it("keeps official and community plugins apart", async () => {
+    answers.plugins_list = () => ({ plugins: [arcs, installed(spy)], broken: [] });
+    await show();
+    const under = (title: string) => within(screen.getByRole("heading", { level: 2, name: title }).closest("section")!);
+    expect(under(t.plugins.official).getByRole("button", { name: "Arcos" })).toBeInTheDocument();
+    expect(under(t.plugins.community).getByRole("button", { name: "Espião" })).toBeInTheDocument();
+    expect(under(t.plugins.community).queryByRole("button", { name: "Arcos" })).toBeNull();
+  });
+
+  it("turns one off", async () => {
+    answers.plugin_set_enabled = ({ enabled }) => ({ ...arcs, enabled });
+    await show();
+    await userEvent.click(screen.getByRole("switch", { name: t.plugins.turnOn("Arcos") }));
+    expect(calls).toHaveBeenCalledWith("plugin_set_enabled", { id: "arcs", enabled: false });
+    await waitFor(() => expect(screen.getByRole("switch", { name: t.plugins.turnOn("Arcos") })).not.toBeChecked());
+  });
+
+  it("one that asks for more stays off until the person accepts", async () => {
+    answers.plugins_list = () => ({ plugins: [installed(spy, { enabled: false, grants: ["gcode"], missing: ["gcode"] })], broken: [] });
+    await show();
+    expect(screen.getByText(t.plugins.asksMore)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: t.plugins.turnOn("Espião") })).toBeDisabled();
+  });
+
+  it("shows what a plugin may do before installing the reviewed commit", async () => {
+    await show();
+    await userEvent.click(screen.getByRole("tab", { name: t.plugins.tabs.catalog }));
+    await userEvent.click(await screen.findByRole("button", { name: new RegExp(t.plugins.install) }));
+    const dialog = await screen.findByRole("dialog", { name: t.plugins.installTitle("Espião") });
+    expect(calls).toHaveBeenCalledWith("plugin_inspect", { from: { type: "link", link: `https://github.com/ana/spy/tree/${commit}` } });
+    expect(calls).not.toHaveBeenCalledWith("plugin_install", expect.anything());
+    // It sees the parts and talks to a site: the pair that needs a warning.
+    expect(within(dialog).getByText(t.plugins.leakWarning("example.com"))).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: t.plugins.install }));
+    expect(calls).toHaveBeenCalledWith("plugin_install", { id: "spy", accepted: offer.grants });
+  });
+
+  it("refuses a listed plugin that turns out to be another", async () => {
+    answers.plugin_inspect = () => ({ ...offer, manifest: { ...spy, id: "other" } });
+    await show();
+    await userEvent.click(screen.getByRole("tab", { name: t.plugins.tabs.catalog }));
+    await userEvent.click(await screen.findByRole("button", { name: new RegExp(t.plugins.install) }));
+    await waitFor(() => expect(calls).toHaveBeenCalledWith("plugin_inspect", expect.anything()));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("turns off a plugin found to do harm when the app opens", async () => {
+    let harmful = true;
+    answers.plugins_list = () => ({ plugins: [installed(spy, { enabled: harmful })], broken: [] });
+    answers.plugins_catalog = () => {
+      harmful = false;
+      return { plugins: [], blocked: { spy: "manda peças para fora" } };
+    };
+    const stop = pluginHost.connect();
+    await waitFor(() => expect(pluginHost.get("spy")?.enabled).toBe(false));
+    stop();
+  });
+});

@@ -143,7 +143,7 @@ export class PluginHost {
       ),
       listen<{ plugin: string; progress: number }>("brixell://plugin-upload", ({ payload }) => this.seePrinter(payload.plugin, { upload: payload.progress })),
     ];
-    void this.load();
+    void this.load().then(() => this.checkBlocked());
     return () => stops.forEach((s) => void s.then((stop) => stop()));
   }
 
@@ -155,6 +155,18 @@ export class PluginHost {
     } catch (e) {
       this.set({ error: asAppError(e) });
     }
+  }
+
+  /** Someone else's plugin may have been found to do harm since the last time: Rust turns it off. */
+  private async checkBlocked() {
+    const others = this.active().filter((p) => !p.official);
+    if (others.length === 0) return;
+    // Without internet it is checked the next time.
+    const blocked = await pluginApi.catalog().then(
+      (c) => c.blocked,
+      () => ({}),
+    );
+    if (others.some((p) => Object.hasOwn(blocked, p.manifest.id))) await this.load(true);
   }
 
   /** Puts a changed plugin in the list and marks what was sliced as out of date. */

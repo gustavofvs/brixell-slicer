@@ -22,8 +22,7 @@ Slices for **every Bambu Lab and Anycubic FDM printer** (39 models, with their p
 
 The full list and the current limits are in [Supported printers](docs/printers.md). Creality, Prusa, Elegoo, and Flashforge are planned for future releases.
 
-You will also be able to add a printer yourself, with a plugin. The format is a draft and the app cannot install plugins
-yet: see [Integration plugins](docs/plugins/README.md).
+You can also connect a printer yourself, with a [plugin](docs/plugins/README.md).
 
 ## What it does
 
@@ -37,6 +36,12 @@ yet: see [Integration plugins](docs/plugins/README.md).
 - **Full editing toolkit**: move, rotate, scale, lay on face, cut with connectors, boolean operations, split to objects/parts, modifiers/negative volumes, embossed/engraved 3D text, variable layer heights, support/seam/color painting, and built-in calibration tests (temperature, flow, pressure advance, retraction, max volumetric speed).
 - **ACE multi-color printing**: configure filament slots, flush/purge matrix, layer pauses, and color changes directly on the preview.
 - **Multi-project & multi-plate workflow**: browser-style pill project tabs with instant switching, side-by-side plates with smooth camera glide, a target-project picker when importing models, and confirmation modals protecting destructive and hardware-critical actions.
+
+### Plugins
+- **Add anything to the slicer**: new ways of printing, tools, panels, file formats, steps in the slice, and printers.
+- **Official and community plugins, each with its own switch**. Official ones include printing without supports, with overhangs drawn as arcs that hold each other, and wavy walls.
+- **Safe by design**: plugins run in a sandbox, show what they may do before installing, and have their G-code checked for temperature and position.
+- **Make your own** in plain JavaScript with two files, or have an AI write it: see the [plugin docs](docs/plugins/README.md).
 
 ### Built-in 3D Model Hub (Thingiverse)
 - **MakerWorld-style detail modal**: photo gallery, community stats, rich formatted descriptions, structured author print settings, printability pre-analysis, and live 3D preview directly on the slicer's PEI build plate.
@@ -63,7 +68,6 @@ yet: see [Integration plugins](docs/plugins/README.md).
 
 - Control and monitor printers on your local network (LAN) and from the browser.
 - Live control of Bambu Lab printers, and Creality, Prusa, Elegoo, and Flashforge support.
-- Integration plugins, so anyone can connect another printer.
 - Turn Shopee, Mercado Livre, and TikTok Shop orders into a production queue.
 - Track stock, filament, costs, and real profit per order.
 - Connect your own AI (Claude Code, Codex, Gemini CLI) through MCP to slice and create products and listings.

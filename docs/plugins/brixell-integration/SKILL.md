@@ -1,40 +1,78 @@
 ---
 name: brixell-integration
-description: Writes a Brixell Slicer integration plugin that connects a 3D printer (Bambu Lab, Creality, Prusa, Elegoo, Klipper/Moonraker, OctoPrint...) to the app. Use when someone asks for a Brixell Slicer plugin, integration or printer driver, or wants to fix or review one.
+description: Writes a plugin for Brixell Slicer - a new print mode, a tool, a panel, a file importer, a step in the slice, or an integration with a 3D printer (Bambu Lab, Creality, Prusa, Elegoo, Klipper/Moonraker, OctoPrint...). Use when someone asks for a Brixell Slicer plugin, extension, integration or printer driver, or wants to fix or review one.
 license: AGPL-3.0-only
 ---
 
-# Write a Brixell Slicer integration
+# Write a Brixell Slicer plugin
 
-The result is a project folder with `plugin.json`, code that compiles to WebAssembly, tests that run without a printer, and
-a README. The plugin is a translator: the app opens the connections and holds the passwords, and the plugin turns events
-into a status and a list of actions.
-
-**The format is a draft, and no released app version installs plugins yet.** Say so to the user before starting and in the
-plugin's README, unless `docs/plugins/README.md` now says otherwise.
+The result is a folder with `plugin.json`, `main.js` and a README. The code is one plain JavaScript file: no modules, no build, no
+Node. It runs in a sandbox and does everything through the `brixell` object. Plugins need app version 0.3.0 or later.
 
 ## Read first
 
-In the app's repository these are next to this skill. Elsewhere, open them at
+In the app's repository these are next to this skill, one folder up. Elsewhere, open them at
 `https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/`:
 
-1. `reference.md`: every event, action, status field and limit.
-2. `plugin.schema.json`: the rules for `plugin.json`.
-3. `example-bambu-a1-mini/`: `plugin.json`, `Cargo.toml`, `src/lib.rs` and `tests/events.rs`. Copy its structure.
+1. `reference.md`: every field, call and limit.
+2. `brixell.d.ts`: the exact shape of each object.
+3. `plugin.schema.json`: the rules for `plugin.json`.
+4. The closest example, and copy its structure:
 
-If you cannot open them, stop and ask the user to attach them. Do not write the format from memory.
+| The person wants | Example |
+|---|---|
+| A new way of printing | `../../resources/plugins/wavy-walls` (changes lines), `../../resources/plugins/supportless` (changes settings) |
+| A command that makes or changes parts | `examples/box-with-lid` |
+| Numbers or buttons on screen | `examples/print-price` |
+| A change to the G-code | `examples/layer-on-screen` |
+| To open a file type | `examples/open-off-files` |
+| A printer | `examples/bambu-a1-mini`, and read `build-an-integration.md` |
+
+If you cannot open them, stop and ask the person to attach them. Do not write the format from memory.
 
 ## Steps
 
-### 1. Pin down the printer
+### 1. Choose the smallest door
 
-You need the exact model and how it is reached (local network, or the maker's cloud with an API key). Ask only for what the
-request does not say.
+- Settings while a switch is on: a print mode with `settings`.
+- Where, how fast or how much it prints: a print mode with `layer`. Prefer it to the `gcode` hook, because the preview, the time and the
+  grams stay right.
+- Text the printer needs that is not a line: the `gcode` hook.
+- Something the person starts: a command. Something they watch: a panel.
 
-### 2. Research the protocol
+If the format cannot do it (cameras, USB, Bluetooth, WebSocket, raw TCP, sign-in pages, custom screens), say so and stop. Do not pretend.
 
-Look for the maker's own documentation first, then for maintained open-source projects. Fill this table and show it to the
-user, with a link for each answer:
+### 2. Write `plugin.json`
+
+- `"minAppVersion": "0.3.0"`, and a `description` that says what the person gets, not how it works.
+- Only the permissions and connections the code uses. Each one is shown to the person before installing.
+- Passwords, tokens and access codes are `secret` settings, used as `{key}` in `password`, `username` or `headers`.
+- Give numbers a `min` and a `max`, and every setting a good `default`.
+- Write what people read in their language.
+
+### 3. Write `main.js`
+
+- Call `brixell.register({ … })` once, at the top level, not after an `await`.
+- The ids in the code are the ids in `plugin.json`.
+- When something fails, throw an `Error` with a sentence a person can understand.
+- `brixell.ask` gives `null` when the person closes it: stop there, without an error.
+- No `fetch`, `import`, `document` or `localStorage`. Use `brixell.http` with a connection, and `brixell.storage`.
+
+**In `layer`:**
+
+- The same layer and settings must always give the same lines. No randomness without a fixed seed, no counters between layers, no clock. For
+  something that looks random, compute it from `index`, `x` and `y`.
+- Copy lines with `{ ...path, … }` so that `from` stays. Leave `from` out only in new lines.
+- Return nothing for layers you do not change.
+- Keep points on the bed (`print.bed`) and leave the first layer alone unless that is the point.
+- When you move points, use `brixell.geo.split` first, or long straight lines will not bend.
+
+**In shapes:** millimetres, triangles counter-clockwise seen from outside, and closed, with no holes.
+
+### 4. For a printer, research before code
+
+Look for the maker's own documentation first, then for maintained open-source projects. Fill this table and show it to the person, with a link for
+each answer:
 
 | | Answer | Source |
 |---|---|---|
@@ -42,66 +80,38 @@ user, with a link for each answer:
 | Protocol and port for status and commands | | |
 | How the file is sent, and in which format | | |
 | Sign-in | | |
-| How to verify the certificate | | |
+| Its own certificate (`selfSigned`) or a public one? | | |
 | Full reports or only changes? | | |
 | Values of the printer's state field | | |
-| How filament slots are numbered | | |
 
 - Mark an answer "not confirmed" when you have no source or the sources disagree. Never fill a gap with a guess.
 - Do not copy code from a project unless its license fits the plugin's. Facts about a protocol are fine.
+- In `print`, refuse when the printer is busy, send the file, check that it arrived, and only then start it.
+- If the printer sends only changes, merge them, and forget everything in `connect`.
+- Leave out of the status what the printer did not say.
 
-### 3. Check that the format can do it
+### 5. Test
 
-The first version has HTTP, HTTPS, MQTT, MQTTS and FTPS (implicit TLS). If the printer needs something else (WebSocket only,
-raw TCP, Bluetooth, USB, a sign-in page), stop and tell the user what is missing. They can propose it, as explained in the
-app's `CONTRIBUTING.md`. A camera is not supported: leave it out and say so.
+Check `plugin.json` against the schema. If you can run commands, run `node --check main.js`, and try the functions with a small fake `brixell`: normal
+values, the smallest and the largest settings, an empty plate, a cancelled question, a wrong answer from the printer.
 
-### 4. Write `plugin.json`
+Then have the person install it: **Plugins › Adicionar › De uma pasta** (Add › From a folder). After each change, **Recarregar da pasta** (Reload).
+Errors are in the log on the plugin's page; ask them to paste it.
 
-- Declare only the connections and topics the code uses.
-- Passwords, tokens and access codes are `secret` settings, used only in `password` or `headers`.
-- List in `features` only what the code handles.
-- Validate the file against the schema.
+If you could not run anything, say so.
 
-### 5. Write the code
+### 6. Hand over
 
-Use Rust, unless the user prefers another language with an Extism plug-in kit.
+Tell the person, in this order: what it does and where to find it in the app, what was tested and how, every "not confirmed" answer, and what they
+have to do on the printer, if there is one. For a print mode, tell them to look at the preview and print something small first. For a printer, remind
+them to stay next to it the first time.
 
-- One exported function, `handle`, that calls a plain function the tests can use.
-- Handle `start`, `command` and `print`, plus `message` for MQTT, or `tick` and `response` for HTTP. Ignore other events.
-- If the printer sends only changes, merge them into `state`. Clear it on `start`.
-- Return the full `status` every time. Use `null` for what is unknown, and `unknown` for a state you cannot translate.
-- In `print`, upload first and start after, as separate actions in that order. With HTTP, if starting needs the upload's
-  answer, start from the `response` event, and only after checking its `status`.
-- Return an `error` for a command you do not support. Never panic on strange data from the printer.
-
-### 6. Write the profiles
-
-Machine, process and filament profiles in OrcaSlicer's JSON format, with all values written out (no `inherits`). Take them
-from the maker's or OrcaSlicer's published profiles and keep their license and credits. **Never invent start G-code,
-temperatures or bed size**: wrong values can damage the printer. If you cannot get them, leave them out and tell the user
-that the plugin is not complete without them.
-
-### 7. Test
-
-Cover at least: a full report, a partial report (if the printer sends them), paused, failed, each command, `print` with two
-filaments, an unknown event, and a message that is not what you expected. Then run:
-
-```sh
-cargo test
-cargo build --release --target wasm32-unknown-unknown
-```
-
-If you cannot run commands, say that the code was not compiled and give the user these two lines.
-
-### 8. Hand over
-
-Tell the user, in this order: what works, what was tested and how, every "not confirmed" answer, and what they have to do
-on the printer (turn on a mode, find the access code). Remind them to stay next to the printer for the first print.
+To publish it, follow "Publish a plugin" in the app's `CONTRIBUTING.md`.
 
 ## Never
 
-- Use keys, tokens or private certificates taken from a maker's app or firmware.
-- Work around a block the maker put in place, or hide the plugin as an official app.
-- Turn off certificate checks, or put a secret in the code, the tests or the README.
+- Use keys, tokens or private certificates taken from a maker's app or firmware, or work around a block the maker put in place.
+- Put a secret in the code or in the README, or ask for one in `brixell.ask`.
+- Send the person's parts, files or G-code anywhere without saying so in the `description`.
+- Present the plugin as made by the printer's maker, or use its logo.
 - Say it was tested on a printer when it was not.

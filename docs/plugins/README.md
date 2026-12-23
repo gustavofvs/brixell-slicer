@@ -1,72 +1,98 @@
-# Integration plugins
+# Plugins
 
-A plugin teaches Brixell Slicer to talk to a printer it does not know. Anyone can write one for their own printer,
-in any language that compiles to WebAssembly, without touching the app's code.
+A plugin adds something to Brixell Slicer: a new way of printing, a tool, a panel, a file format, a step in the slice, or a
+whole printer. Anyone can write one, in plain JavaScript, with two files and nothing to compile.
 
-## Status
+Plugins work from version **0.3.0** of the app, on macOS, Windows and Linux.
 
-**This is a design draft. No released version of the app can install plugins yet.**
+## What a plugin can add
 
-What you can do today: write a plugin, compile it and test its logic without a printer, like the
-[A1 mini example](example-bambu-a1-mini). What you cannot do yet: install it, connect it to a printer or publish it.
-The format can still change until the app supports it. When that happens, this section and the
-[release notes](https://github.com/gustavofvs/brixell-slicer/releases) will say so.
+| It adds | For example | Where it shows up |
+|---|---|---|
+| **Print modes** | Printing without supports, wavy walls | Switches in the slicer's sidebar |
+| **Commands** | A box of the size you ask for | The app's search, the plugin's page and, if you want, the right-click menu of a part |
+| **Panels** | The price of the plate | A window over the plate |
+| **Importers** | Opening OFF models | Open, and dropping a file on the plate |
+| **Slicing steps** | A message on the printer's screen at each layer | They run by themselves when you slice |
+| **A printer** | A Bambu Lab A1 mini on your own network | The printer menu of the plate, and its own screen |
 
-## Pick your way
+One plugin can add several of these.
+
+## Use plugins
+
+Open the **Plugins** tab. **Official** plugins come with the app: turn on the ones you want. **Community** plugins are made by
+other people. Install one from:
+
+- the community list, where every plugin was reviewed and is locked to the version that was reviewed;
+- a GitHub address, such as `https://github.com/someone/their-plugin`;
+- a `.brixell-plugin` file.
+
+Before installing, the app shows what the plugin may do. If a new version asks for more, it stays off until you accept.
+Plugins from an address or a file were not reviewed by anyone, so install only the ones whose author you trust.
+
+## Make one
 
 | You want to | Read |
 |---|---|
-| Write a plugin yourself, step by step | [Build an integration](build-an-integration.md) |
+| Write your first plugin in ten minutes | [Build a plugin](build-a-plugin.md) |
+| Connect a printer | [Build a printer integration](build-an-integration.md) |
+| Look something up | [Reference](reference.md), [types for your editor](brixell.d.ts), [`plugin.json` schema](plugin.schema.json) |
+| Start from something that works | [Examples](#examples) |
 | Have an AI write it | [Below](#have-an-ai-write-it) |
-| Look up a field, an event or an action | [Reference](reference.md) |
-| Check a `plugin.json` | [plugin.schema.json](plugin.schema.json) |
-| Say the format does not fit your printer | [Contributing](../../CONTRIBUTING.md#integrations) |
+| Put it in the community list | [Contributing](../../CONTRIBUTING.md#publish-a-plugin) |
 
-## How it works
+### Examples
 
-A plugin is a translator. It never opens a network connection itself:
+| Example | Shows |
+|---|---|
+| [box-with-lid](examples/box-with-lid) | A command that asks for sizes and adds parts to the plate |
+| [print-price](examples/print-price) | A panel with settings, updated after each slice |
+| [layer-on-screen](examples/layer-on-screen) | A change to the finished G-code |
+| [open-off-files](examples/open-off-files) | An importer for a new file format |
+| [bambu-a1-mini](examples/bambu-a1-mini) | A printer over MQTT and FTPS. Tested against a simulated printer only |
+| [supportless](../../resources/plugins/supportless) (official) | A print mode that only changes settings |
+| [wavy-walls](../../resources/plugins/wavy-walls) (official) | A print mode that redraws the lines of each layer |
 
-1. `plugin.json` lists the addresses and protocols the printer uses, and what to ask the user (IP address, access code).
-2. The app connects, and keeps the passwords.
-3. When something happens, the app calls the plugin's only function, `handle`, with an **event**: a message arrived, the
-   user pressed Pause, there is a file to print.
-4. The plugin answers with the printer's **status** and a list of **actions**: publish this message, upload the file.
-5. The app checks each action against `plugin.json` and carries it out.
+## What keeps you safe
 
-So a plugin can only reach what its `plugin.json` declares, which the app will show to the user before installing. It
-cannot read files, see passwords or run other programs. It can still control the printer, so install only plugins you trust.
+- A plugin runs in a sandbox. It has no access to your files, your accounts, the internet or the rest of the app. It can only
+  ask the app, and the app checks each request against what you accepted.
+- The app makes the network connections, only to the addresses in the plugin's `plugin.json`. Passwords stay in the system's
+  keychain, and the plugin never reads them.
+- G-code changed by a plugin is checked before it is used. It cannot heat past the limits of your filaments, leave the
+  printer's area, write to the printer's memory or skip homing. Lines drawn by a print mode are checked too.
+- A plugin that gets stuck is stopped. One that breaks three slices in a row is turned off, and the app says why.
 
-## What the first version covers
-
-Printers reached over HTTP, MQTT or FTPS, with status, sending prints, pause, resume, stop, temperatures, light, speed
-modes and filament slots.
-
-Not covered: cameras, sign-in pages (OAuth), Bluetooth, USB, other raw network protocols, and plugins that are not for
-printers.
+These rules limit the damage; they do not make every plugin good. A plugin can still draw lines that print badly, and a printer
+plugin can give its printer any order. Look at the preview, and stay near the printer the first time.
 
 ## Have an AI write it
 
-Everything an AI needs is in one skill, [brixell-integration](brixell-integration/SKILL.md).
+Everything an AI needs is in one skill, [brixell-integration](brixell-integration/SKILL.md). It covers every kind of plugin.
 
-**ChatGPT, Claude, Gemini or another chat that can open links.** Paste this, with your printer in the first line:
+**ChatGPT, Claude, Gemini or another chat that can open links.** Paste this, with your idea in the first line:
 
 ```text
-Write a Brixell Slicer integration for: Bambu Lab A1 mini, over the local network.
+Write a Brixell Slicer plugin that: adds a command to make a drawer organizer with the number of slots I choose.
 
 First read these and follow them exactly:
 https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/brixell-integration/SKILL.md
 https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/reference.md
+https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/brixell.d.ts
 https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/plugin.schema.json
-https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/example-bambu-a1-mini/plugin.json
-https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/example-bambu-a1-mini/src/lib.rs
 
 If you cannot open one of them, stop and tell me which, so I can attach the file.
 ```
 
-If the chat cannot open links, download those five files and attach them.
+For a printer, write "connects the app to my Bambu Lab A1 mini over the local network" and add these two:
+
+```text
+https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/examples/bambu-a1-mini/plugin.json
+https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/examples/bambu-a1-mini/main.js
+```
+
+If the chat cannot open links, download the files and attach them. Save what it gives you as `plugin.json` and `main.js` in a new
+folder, then in the app choose **Plugins › Add › From a folder**. If something fails, copy the plugin's log back to the chat.
 
 **Claude Code, Codex and other coding agents.** Copy the `brixell-integration` folder into the agent's skills folder
-(`.claude/skills/` or `.agents/skills/` in your project) and ask for the integration.
-
-An AI can get a printer's protocol wrong with full confidence. Ask it for the source of each command, run the tests, and
-stay next to the printer for the first print.
+(`.claude/skills/` or `.agents/skills/` in your project) and ask for the plugin.

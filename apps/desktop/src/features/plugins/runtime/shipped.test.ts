@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mesh, panelNodes, printerStatus } from "./clean";
-import { runFolder } from "./testing";
+import { runFolder, runPlugin } from "./testing";
 
 const EXAMPLES = "docs/plugins/examples";
 const OFFICIAL = "resources/plugins";
@@ -152,4 +154,14 @@ describe("examples of the docs", () => {
     await rpc.call("printerCommand", ["setTemperature", { part: "bed", celsius: 60 }]);
     expect(JSON.parse(calls.at(-1)![3] as string)).toMatchObject({ print: { command: "gcode_line", param: "M140 S60\n" } });
   });
+});
+
+it("the plugin of the guide does what the guide says", async () => {
+  const guide = readFileSync(resolve(import.meta.dirname, "../../../../../../docs/plugins/build-a-plugin.md"), "utf8");
+  const code = /```js\n([^]*?)```/.exec(guide)![1]!;
+  const { rpc } = await runPlugin(code, { settings: { layers: 1, speed: 25 } });
+  const paths = [{ feature: "outerWall", points: [0, 0, 9, 0], width: 0.4 }];
+  const layers = [0, 1].map((index) => ({ index, z: 0.2, paths }));
+  const changed = JSON.parse(decode(await rpc.call<ArrayBuffer>("layers", ["gentle", encode({ print: {}, layers })]))) as unknown;
+  expect(changed).toEqual([{ index: 0, paths: [{ ...paths[0], from: 0, speed: 25 }] }]);
 });

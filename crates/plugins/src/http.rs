@@ -66,11 +66,16 @@ pub async fn send(
     };
     let address = to.addresses().await?;
     let base = url::Url::parse(&format!("{scheme}://{}/", to.address())).map_err(bad)?;
-    let url = base.join(&request.path).map_err(bad)?;
-    if !request.path.starts_with('/') || url.origin() != base.origin() {
+    let path = Some(request.path.as_str()).filter(|p| !p.is_empty());
+    let path = path.unwrap_or("/");
+    let url = base.join(path).map_err(bad)?;
+    if !path.starts_with('/') || url.origin() != base.origin() {
         return Err(bad("the path must start with a single /"));
     }
-    let method: reqwest::Method = request.method.to_ascii_uppercase().parse().map_err(bad)?;
+    let method = match request.method.as_str() {
+        "" => reqwest::Method::GET,
+        m => m.to_ascii_uppercase().parse().map_err(bad)?,
+    };
     let mut client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
@@ -228,6 +233,14 @@ mod tests {
         let sent = got.recv().await.unwrap();
         assert!(sent.starts_with("GET /api?x=1 HTTP/1.1"), "{sent}");
         assert!(sent.to_lowercase().contains("x-key: hidden"));
+    }
+
+    #[tokio::test]
+    async fn asks_for_the_front_page_by_default() {
+        let (port, mut got) = server("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
+        let r = Request::default();
+        send(&endpoint(port), r, None, None).await.unwrap();
+        assert!(got.recv().await.unwrap().starts_with("GET / HTTP/1.1"));
     }
 
     #[tokio::test]
