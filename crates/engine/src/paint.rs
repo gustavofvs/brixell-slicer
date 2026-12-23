@@ -225,6 +225,17 @@ pub fn split_colors(
             // Hairlines between two painted cuts are no surface: they would
             // grow into stripes of a colour nobody asked for.
             let own = geom::open(&geom::difference(&rim, &painted), to_units(0.1));
+            // Neither is what the bands miss behind a sharp corner: only a
+            // piece that reaches the outline is unpainted surface.
+            let skin = geom::difference(area, &geom::offset(area, -to_units(0.05)));
+            let bare = geom::difference(&skin, &painted);
+            let own: Shapes = own
+                .into_iter()
+                .filter(|s| {
+                    let shown = geom::intersect(std::slice::from_ref(s), &bare);
+                    geom::area_mm2(&shown) > 0.005
+                })
+                .collect();
             match grown.iter_mut().find(|(s, _)| *s == default) {
                 Some((_, s)) => *s = geom::union(s, &own),
                 None => grown.push((default, own)),
@@ -370,6 +381,24 @@ mod tests {
         // Below and above the spot the face keeps the part's colour.
         assert_eq!(at(2.0, 2), 0.0);
         assert_eq!(at(8.0, 2), 0.0);
+    }
+
+    #[test]
+    fn a_part_painted_all_over_keeps_none_of_its_own_colour() {
+        let mesh = brixell_mesh::Primitive::Brix.mesh(62.8);
+        let cfg = config();
+        let layers = crate::slicer::plan_layers(&cfg, 50.0);
+        let shape = crate::slicer::slice_mesh(&mesh, &layers, 10);
+        let all: Vec<(u32, u8)> = (0..mesh.triangles.len() as u32).map(|t| (t, 2)).collect();
+        let parts = split_colors(&mesh, &all, 1, &layers, &shape);
+        let left: Vec<String> = parts
+            .iter()
+            .zip(&layers)
+            .flat_map(|(p, l)| p.iter().map(move |p| (p, l)))
+            .filter(|((s, _), _)| *s == 1)
+            .map(|((_, a), l)| format!("{:.1}:{:.3}/{}", l.slice_z, geom::area_mm2(a), a.len()))
+            .collect();
+        assert!(left.is_empty(), "{} layers: {left:?}", left.len());
     }
 
     #[test]
