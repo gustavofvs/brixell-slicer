@@ -127,13 +127,25 @@ impl Workspace {
         (self, errors)
     }
 
-    /// Printers the user can pick: machine profiles meant to be used directly.
+    /// Printers the user can pick: machine profiles meant to be used directly,
+    /// by brand, newest line first, the common 0.4 mm nozzle ahead of the others.
     pub fn printers(&self) -> Vec<MachineInfo> {
-        self.library
+        let mut list: Vec<MachineInfo> = self
+            .library
             .of_kind(ProfileKind::Machine)
             .filter(|p| p.get_str("instantiation") != Some("false"))
             .filter_map(|p| MachineInfo::from_profile(p).ok())
-            .collect()
+            .collect();
+        let nozzle = |m: &MachineInfo| (m.nozzle_diameter * 100.0).round() as i64;
+        list.sort_by(|a, b| {
+            let key = |m: &MachineInfo| (m.user, m.vendor.to_lowercase(), m.order);
+            key(a)
+                .cmp(&key(b))
+                .then_with(|| a.model.cmp(&b.model))
+                .then_with(|| (nozzle(a) != 40, nozzle(a)).cmp(&(nozzle(b) != 40, nozzle(b))))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        list
     }
 
     pub fn remove(&mut self, id: u32) {
