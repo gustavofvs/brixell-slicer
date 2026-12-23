@@ -23,23 +23,28 @@ export function matchChoice(values: Record<string, SettingValue>, choices: Choic
   return choices.find((c) => Object.entries(c.values).every(([k, v]) => values[k] === v))?.id ?? null;
 }
 
-export type QualityLevel = "draft" | "fast" | "standard" | "fine" | "detailed" | "ultra";
+export type QualityLevel = "extreme" | "draft" | "fast" | "standard" | "fine" | "detailed" | "ultra";
 
-/** One preset per finish level, from fastest to most detailed. */
+/** The extreme preset first, then one preset per layer height, from fastest to most detailed. */
 export function qualityLevels(processes: ProcessInfo[]): { level: QualityLevel; process: ProcessInfo }[] {
   const levelOf = (h: number): QualityLevel =>
     h >= 0.27 ? "draft" : h >= 0.23 ? "fast" : h >= 0.19 ? "standard" : h >= 0.15 ? "fine" : h >= 0.11 ? "detailed" : "ultra";
-  const order: QualityLevel[] = ["draft", "fast", "standard", "fine", "detailed", "ultra"];
+  const order: QualityLevel[] = ["extreme", "draft", "fast", "standard", "fine", "detailed", "ultra"];
   const best = new Map<QualityLevel, ProcessInfo>();
   // The tuned presets first, then the vendor's "Standard" and "High Quality".
   // The user's own presets last: simple mode shows the bundled levels.
   const rank = (p: ProcessInfo) => Number(p.user) * 4 + (isRecommended(p) ? 0 : isHighQuality(p) ? 2 : 1);
   const sorted = [...processes].sort((a, b) => rank(a) - rank(b));
   for (const p of sorted) {
-    const level = levelOf(p.layerHeight);
+    const level = isExtreme(p) ? "extreme" : levelOf(p.layerHeight);
     if (!best.has(level)) best.set(level, p);
   }
   return order.filter((l) => best.has(l)).map((level) => ({ level, process: best.get(level)! }));
+}
+
+/** Ours: hidden lines as fast as they go, visible ones slow, light inside. */
+export function isExtreme(p: ProcessInfo): boolean {
+  return !p.user && /extreme/i.test(p.name);
 }
 
 export function isHighQuality(p: ProcessInfo): boolean {

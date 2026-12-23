@@ -31,6 +31,14 @@ describe("simple mode", () => {
     expect(levels.map((l) => l.process.name)).toEqual(["0.20mm Recommended"]);
   });
 
+  it("gives the extreme preset its own level, without taking the standard one", () => {
+    const levels = qualityLevels([p("0.20mm Extreme", 0.2), p("Extreme meu", 0.2, true), p("0.20mm Standard", 0.2)]);
+    expect(levels.map((l) => [l.level, l.process.name])).toEqual([
+      ["extreme", "0.20mm Extreme"],
+      ["standard", "0.20mm Standard"],
+    ]);
+  });
+
   it("recognizes a choice only when all its values match", () => {
     expect(matchChoice({ enable_support: false, support_type: "tree(auto)" }, SUPPORT_CHOICES)).toBe("none");
     expect(matchChoice({ enable_support: true, support_type: "normal(auto)", support_on_build_plate_only: true }, SUPPORT_CHOICES)).toBeNull();
