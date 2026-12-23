@@ -18,6 +18,8 @@ import { usePreview } from "../usePreview";
 import type { ViewKind } from "../viewport/CameraRig";
 import type { PlateButton } from "../viewport/PlateControls";
 import { bedModelFor } from "../viewport/bedModels";
+import { useLessonPhase, useTourIndex } from "../../welcome/lesson";
+import { TOUR } from "../../welcome/tourSteps";
 import { Assistant } from "./Assistant";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { PlateBar } from "./PlateBar";
@@ -46,6 +48,8 @@ export function Workspace() {
   const { state, dispatch, actions, setupError } = useSlicer();
   const { view, requestView } = useShell();
   const { resolved } = useTheme();
+  const lesson = useLessonPhase();
+  const teaching = useTourIndex() < TOUR.length - 1 && lesson === "tour";
   const setup = state.setup;
   const result = state.slice.status === "done" ? state.slice.result : null;
   const preview = usePreview(state.view === "preview" ? result : null);
@@ -280,7 +284,8 @@ export function Workspace() {
 
             <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
 
-            <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />
+            {/* There is one Brix: while he teaches, he is not in his corner. */}
+            {!teaching && <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
           </div>
         </main>
       </div>

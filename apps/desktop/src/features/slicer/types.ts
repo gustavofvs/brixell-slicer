@@ -21,6 +21,8 @@ export interface SettingDef {
 
 export interface MachineInfo {
   name: string;
+  /** Maker, as people call it ("Anycubic", "Bambu Lab"). */
+  vendor?: string;
   model: string;
   bedPolygon: [number, number][];
   bedSize: [number, number];
@@ -335,6 +337,8 @@ export interface TextOptions {
   depth: number;
   bold: boolean;
   italic: boolean;
+  /** Thickness (mm) of a name tag under the letters, with a key ring hole. */
+  tag?: number;
 }
 
 export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus"] as const;

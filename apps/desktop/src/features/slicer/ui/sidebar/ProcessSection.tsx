@@ -47,6 +47,7 @@ export function ProcessSection() {
     <Section
       title={t.sidebar.process}
       icon={Layers3}
+      lesson="process"
       className="border-b-0"
       aside={
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -63,7 +64,7 @@ export function ProcessSection() {
 }
 
 function Heading({ children }: { children: React.ReactNode }) {
-  return <h3 className="text-xs font-medium text-muted-foreground">{children}</h3>;
+  return <h3 className="px-0.5 text-[13px] font-semibold tracking-[-0.01em] text-foreground">{children}</h3>;
 }
 
 const CHOICE_ICONS: Record<string, typeof Shield> = {
@@ -88,20 +89,20 @@ function SimpleProcess() {
   const infillPct = values.sparse_infill_density ?? 15;
 
   return (
-    <div className="flex flex-col gap-5 pt-1">
+    <div className="flex flex-col gap-6 pt-1">
       {/* Read-only Live Recipe Summary bar (zero textboxes) */}
-      <dl className="grid grid-cols-3 divide-x divide-border/80 rounded-lg border border-border/80 bg-muted/25 py-1.5 text-center dark:bg-white/[0.02]">
+      <dl className="grid grid-cols-3 rounded-2xl bg-foreground/[0.045] py-3 text-center">
         <div className="px-1.5">
           <dt className="text-[10px] text-muted-foreground">Camada</dt>
-          <dd className="font-num text-xs text-foreground">{formatNumber(Number.isFinite(layerMm) ? layerMm : 0.2, 2)} mm</dd>
+          <dd className="font-num text-[17px] font-semibold tracking-[-0.02em] text-foreground">{formatNumber(Number.isFinite(layerMm) ? layerMm : 0.2, 2)} mm</dd>
         </div>
         <div className="px-1.5">
           <dt className="text-[10px] text-muted-foreground">Paredes</dt>
-          <dd className="font-num text-xs text-foreground">{String(wallLoops)}×</dd>
+          <dd className="font-num text-[17px] font-semibold tracking-[-0.02em] text-foreground">{String(wallLoops)}×</dd>
         </div>
         <div className="px-1.5">
           <dt className="text-[10px] text-muted-foreground">Miolo</dt>
-          <dd className="font-num text-xs text-foreground">{String(infillPct)}%</dd>
+          <dd className="font-num text-[17px] font-semibold tracking-[-0.02em] text-foreground">{String(infillPct)}%</dd>
         </div>
       </dl>
 
@@ -112,18 +113,18 @@ function SimpleProcess() {
             aria-label={t.simple.quality}
             value={current >= 0 ? levels[current]!.process.name : ""}
             onValueChange={(process) => dispatch({ type: "setProcess", process })}
-            className="grid-cols-3 gap-0.5 rounded-lg border border-border/70 bg-muted/45 p-0.5 dark:bg-white/[0.025]"
+            className="grid-cols-3 gap-1 rounded-[20px] bg-foreground/[0.045] p-1"
           >
             {levels.map(({ level, process }, i) => (
               <RadioCard
                 key={level}
                 value={process.name}
-                className="items-center gap-1 rounded-[6px] border-transparent bg-transparent px-1 py-1.5 dark:bg-transparent hover:border-transparent hover:bg-accent/50 dark:hover:bg-white/[0.04] data-[state=checked]:border-transparent data-[state=checked]:bg-transparent dark:data-[state=checked]:border-transparent dark:data-[state=checked]:bg-transparent"
+                className="items-center gap-1 rounded-2xl bg-transparent px-1 py-2.5 hover:bg-foreground/[0.05] data-[state=checked]:bg-transparent"
               >
-                {current === i && <ActivePill layoutId="quality-active-pill" variant="segment" className="rounded-[6px]" />}
+                {current === i && <ActivePill layoutId="quality-active-pill" variant="segment" className="rounded-2xl" />}
                 <span className="relative z-10 flex flex-col items-center gap-1">
                   <LayerGlyph lines={i + 2} />
-                  <span className="text-xs font-medium">{t.simple.qualityLevels[level]?.label}</span>
+                  <span className="text-[13px] font-medium">{t.simple.qualityLevels[level]?.label}</span>
                   <span className="font-num text-[10px] text-muted-foreground">{formatNumber(process.layerHeight, 2)} mm</span>
                 </span>
               </RadioCard>
@@ -153,9 +154,9 @@ function SimpleProcess() {
               const walls = s.values.wall_loops;
               const infill = s.values.sparse_infill_density;
               return (
-                <RadioCard key={s.id} value={s.id} className="gap-1">
+                <RadioCard key={s.id} value={s.id} className="gap-1 rounded-2xl p-3">
                   <span className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-foreground/90 group-data-[state=checked]/radio:text-foreground">
+                    <span className="text-[13px] font-semibold text-foreground/90 group-data-[state=checked]/radio:text-foreground">
                       {strengthLabels[s.id].label}
                     </span>
                     <RadioDot />
@@ -178,7 +179,7 @@ function SimpleProcess() {
                       {infill !== undefined ? `${String(infill)}%` : ""}
                     </span>
                   )}
-                  <span className="text-[11px] leading-snug text-muted-foreground/85">{strengthLabels[s.id].detail}</span>
+                  <span className="text-xs leading-snug text-muted-foreground">{strengthLabels[s.id].detail}</span>
                 </RadioCard>
               );
             })}
@@ -217,21 +218,21 @@ function ChoiceGroup({
           const c = choices.find((x) => x.id === id);
           if (c) onPick(c.values);
         }}
-        className="gap-1"
+        className="gap-0.5 rounded-[20px] bg-foreground/[0.045] p-1"
       >
         {choices.map((c) => {
           const Icon = CHOICE_ICONS[c.id] ?? ShieldCheck;
           return (
-            <RadioCard key={c.id} value={c.id} className="flex-row items-center gap-2.5 px-2.5 py-2">
+            <RadioCard key={c.id} value={c.id} className="flex-row items-center gap-3 rounded-2xl bg-transparent px-3 py-2.5">
               <Icon
                 aria-hidden="true"
-                className="size-3.5 shrink-0 text-muted-foreground/75 transition-colors group-data-[state=checked]/radio:text-foreground"
+                className="size-4 shrink-0 text-muted-foreground transition-colors group-data-[state=checked]/radio:text-foreground"
               />
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-xs font-medium text-foreground/90 group-data-[state=checked]/radio:text-foreground">
+                <span className="text-[13px] font-medium text-foreground/90 group-data-[state=checked]/radio:text-foreground">
                   {texts[c.id]?.label ?? c.id}
                 </span>
-                <span className="text-[11px] leading-snug text-muted-foreground/85">{texts[c.id]?.detail ?? ""}</span>
+                <span className="text-xs leading-snug text-muted-foreground">{texts[c.id]?.detail ?? ""}</span>
               </span>
               <RadioDot />
             </RadioCard>
@@ -321,7 +322,7 @@ function AdvancedProcess() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t.sidebar.searchSettings}
           aria-label={t.sidebar.searchSettings}
-          className="h-8 rounded-full pl-8 text-xs"
+          className="h-9 rounded-full pl-9 text-[13px]"
         />
       </div>
 
@@ -331,7 +332,7 @@ function AdvancedProcess() {
           {found.map((def) => {
             const home = orcaHome(def.id);
             return (
-              <div key={def.id} className="border-b border-border py-1.5 last:border-0">
+              <div key={def.id} className="mb-2 rounded-2xl bg-foreground/[0.045] px-3 py-2">
                 <p className="text-2xs text-muted-foreground">
                   {orcaPageLabels[home.page]}, {orcaGroupLabels[home.group]}
                 </p>
@@ -358,15 +359,15 @@ function AdvancedProcess() {
             })}
           </TabsList>
           {pages.map(({ page: id, groups }) => (
-            <TabsContent key={id} value={id} className="flex flex-col pt-2 outline-none">
+            <TabsContent key={id} value={id} className="flex flex-col gap-2 pt-3 outline-none">
               {groups.map((g) => (
-                <Collapsible key={g.id} defaultOpen className="border-b border-border last:border-0">
-                  <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 rounded-lg text-left">
-                    <span className="min-w-0 flex-1 truncate text-xs font-semibold">{orcaGroupLabels[g.id]}</span>
+                <Collapsible key={g.id} defaultOpen className="rounded-2xl bg-foreground/[0.045] px-3">
+                  <CollapsibleTrigger className="group flex h-11 w-full items-center gap-2 rounded-lg text-left">
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{orcaGroupLabels[g.id]}</span>
                     <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-90" />
                   </CollapsibleTrigger>
                   <CollapsibleContent>
-                    <div className="flex flex-col pb-2.5">{g.defs.map(row)}</div>
+                    <div className="flex flex-col gap-0.5 pb-3">{g.defs.map(row)}</div>
                   </CollapsibleContent>
                 </Collapsible>
               ))}

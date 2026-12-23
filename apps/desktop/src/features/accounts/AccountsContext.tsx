@@ -22,28 +22,9 @@ interface Accounts {
   connectedCount: number;
   connect: (id: ProviderId) => Promise<void>;
   disconnect: (id: ProviderId) => Promise<void>;
-  /** Whether the accounts window is open (first launch, title bar, launcher). */
+  /** Whether the accounts window is open (title bar, launcher). */
   open: boolean;
   setOpen: (open: boolean) => void;
-}
-
-/** Set once the person has seen the accounts window on first launch. */
-export const WELCOME_KEY = "brixell.accounts.welcomed";
-
-function welcomed(): boolean {
-  try {
-    return localStorage.getItem(WELCOME_KEY) === "1";
-  } catch {
-    return true;
-  }
-}
-
-function markWelcomed() {
-  try {
-    localStorage.setItem(WELCOME_KEY, "1");
-  } catch {
-    // Storage blocked: the window simply shows again next launch.
-  }
 }
 
 /** Used outside the provider (isolated screen tests): nothing connected, nothing opens. */
@@ -63,15 +44,10 @@ const AccountsContext = createContext<Accounts>(NONE);
  * driver in this version; the others are listed as coming soon so people see
  * where their accounts will live.
  */
-export function AccountsProvider({ children, welcome = true }: { children: ReactNode; welcome?: boolean }) {
+export function AccountsProvider({ children }: { children: ReactNode }) {
   const desktop = inDesktopApp();
   const [anycubic, setAnycubic] = useState<Connection>(desktop ? { kind: "checking" } : { kind: "signedOut", waiting: false, error: null });
-  const [open, setOpenState] = useState(() => desktop && welcome && !welcomed());
-
-  const setOpen = useCallback((o: boolean) => {
-    if (!o) markWelcomed();
-    setOpenState(o);
-  }, []);
+  const [open, setOpen] = useState(false);
 
   const check = useCallback(() => {
     if (!desktop) return;
@@ -140,7 +116,7 @@ export function AccountsProvider({ children, welcome = true }: { children: React
       open,
       setOpen,
     };
-  }, [anycubic, connect, disconnect, open, setOpen]);
+  }, [anycubic, connect, disconnect, open]);
 
   return (
     <AccountsContext.Provider value={value}>
