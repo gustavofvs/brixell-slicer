@@ -186,6 +186,9 @@ pub struct CloudJob {
     pub printer_id: i64,
     pub name: String,
     pub state: JobState,
+    /// Raw `print_status`: the cloud uses values without a public meaning for
+    /// some steps before the print, and the app tells them apart by temperature.
+    pub status_code: Option<i64>,
     /// 0 to 100.
     pub progress: u8,
     pub remaining_minutes: Option<u32>,
@@ -637,14 +640,14 @@ pub(crate) fn apply_ace_names(boxes: &mut [AceBox], firmware: &[AceFirmwareInfo]
 
 pub(crate) fn parse_job(data: &Value) -> Option<CloudJob> {
     let project_id = int(&data["id"])?;
-    let print_status = int(&data["print_status"]).unwrap_or(-1);
+    let status_code = int(&data["print_status"]);
     let paused = int(&data["pause"]).is_some_and(|p| p != 0);
-    let state = match print_status {
-        1 if paused => JobState::Paused,
-        1 => JobState::Printing,
-        2 => JobState::Finished,
-        3 => JobState::Cancelled,
-        4..=9 => JobState::Preparing,
+    let state = match status_code {
+        Some(1) if paused => JobState::Paused,
+        Some(1) => JobState::Printing,
+        Some(2) => JobState::Finished,
+        Some(3) => JobState::Cancelled,
+        Some(4..=9) => JobState::Preparing,
         _ => JobState::Unknown,
     };
     let minutes = |k: &str| int(&data[k]).filter(|n| *n >= 0).map(|n| n as u32);
@@ -686,6 +689,7 @@ pub(crate) fn parse_job(data: &Value) -> Option<CloudJob> {
         printer_id: int(&data["printer_id"]).unwrap_or_default(),
         name,
         state,
+        status_code,
         progress: int(&data["progress"]).map_or(0, |p| p.clamp(0, 100) as u8),
         remaining_minutes: minutes("remain_time"),
         elapsed_minutes: minutes("print_time"),
@@ -1289,6 +1293,8 @@ mod tests {
         assert_eq!(job(3, 0).state, JobState::Cancelled);
         assert_eq!(job(6, 0).state, JobState::Preparing);
         assert_eq!(job(0, 0).state, JobState::Unknown);
+        assert_eq!(job(27, 0).state, JobState::Unknown);
+        assert_eq!(job(27, 0).status_code, Some(27));
         let mut j = job(1, 0);
         assert_eq!(j.progress, 100);
         assert_eq!(j.name, "vaso");

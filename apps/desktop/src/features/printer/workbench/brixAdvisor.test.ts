@@ -51,6 +51,7 @@ const job: CloudJob = {
   printerId: 1,
   name: "caixa",
   state: "printing",
+  statusCode: 1,
   progress: 50,
   remainingMinutes: 30,
   elapsedMinutes: 30,

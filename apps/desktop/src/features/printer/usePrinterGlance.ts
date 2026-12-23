@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import { inDesktopApp } from "@/lib/tauri";
 import { cloudApi, pickPrinter, type CloudJob, type PrinterDetail } from "./cloudApi";
+import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { loadSpoolInventory, type SpoolInventory } from "./workbench/filamentTracker";
 
 export interface PrinterGlance {
   signedIn: boolean;
   detail: PrinterDetail | null;
   job: CloudJob | null;
+  prep: PrepView | null;
   spools: SpoolInventory;
 }
 
-const EMPTY: PrinterGlance = { signedIn: false, detail: null, job: null, spools: {} };
+const EMPTY: PrinterGlance = { signedIn: false, detail: null, job: null, prep: null, spools: {} };
 
 /** The account is connected but the cloud did not answer: not the same as "connect your account". */
 class SignedInReadError extends Error {}
@@ -21,8 +23,9 @@ async function readGlance(): Promise<PrinterGlance> {
   try {
     const pick = pickPrinter(await cloudApi.printers());
     if (!pick) return { ...EMPTY, signedIn: true };
-    const [detail, job] = await Promise.all([cloudApi.printerDetail(pick.id), cloudApi.job(pick.id)]);
-    return { signedIn: true, detail, job, spools: loadSpoolInventory(pick.id) };
+    const [detail, raw] = await Promise.all([cloudApi.printerDetail(pick.id), cloudApi.job(pick.id)]);
+    const job = settleJob(raw, detail);
+    return { signedIn: true, detail, job, prep: trackPrep(job, detail, Date.now()), spools: loadSpoolInventory(pick.id) };
   } catch (cause) {
     throw new SignedInReadError("printer reading failed", { cause });
   }

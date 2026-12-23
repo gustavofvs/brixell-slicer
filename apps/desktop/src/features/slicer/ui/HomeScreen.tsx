@@ -154,6 +154,7 @@ function PrinterPanel() {
   const slots = machine?.multiMaterial ? state.slots : state.slots.slice(0, 1);
   const detail = glance?.detail ?? null;
   const job = runningJob(glance?.job);
+  const prepStage = job?.state === "preparing" ? glance?.prep?.stage : null;
   const online = detail?.printer.online ?? false;
 
   return (
@@ -194,7 +195,7 @@ function PrinterPanel() {
                   <div className={cn("h-full rounded-full", job.state === "paused" ? "bg-warning" : "bg-primary")} style={{ width: `${job.progress}%` }} />
                 </div>
                 <p className="mt-2 truncate text-xs text-muted-foreground">
-                  {t.printer.jobState[job.state].replace(/ \(.*/, "")}: {job.name}
+                  {prepStage ? t.printer.prep.now[prepStage] : t.printer.jobState[job.state]}: {job.name}
                 </p>
               </>
             ) : detail ? (
