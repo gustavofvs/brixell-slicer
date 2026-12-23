@@ -14,6 +14,7 @@ use brixell_core::engine::Paint;
 use brixell_mesh::{Mesh, Vec3};
 use rayon::prelude::*;
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 /// A part split by painted colour: per layer, (slot from 1, area) pairs.
 pub type ColorLayers = Vec<Vec<(u8, Shapes)>>;
@@ -79,6 +80,71 @@ fn cut(a: Vec3, b: Vec3, c: Vec3, z: f32) -> Option<(Point, Point)> {
 fn corners(mesh: &Mesh, t: u32) -> Option<[Vec3; 3]> {
     let tri = mesh.triangles.get(t as usize)?;
     Some(tri.map(|i| mesh.vertices[i as usize]))
+}
+
+/// Joins cuts that go on straight from one another. The brush splits a
+/// triangle in thousands of pieces, and a band around each of their cuts
+/// takes minutes to unite.
+fn joined(cuts: &[(Point, Point)]) -> Vec<(Point, Point)> {
+    // Ends closer than this are one point, µm.
+    const SAME: i32 = 8;
+    let key = |p: Point| (p.x.div_euclid(SAME), p.y.div_euclid(SAME));
+    let mut at: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    for (i, &(p, q)) in cuts.iter().enumerate() {
+        at.entry(key(p)).or_default().push(i);
+        at.entry(key(q)).or_default().push(i);
+    }
+    let mut used = vec![false; cuts.len()];
+    let mut out = Vec::new();
+    for i in 0..cuts.len() {
+        if std::mem::replace(&mut used[i], true) {
+            continue;
+        }
+        let (mut p, mut q) = cuts[i];
+        for _ in 0..2 {
+            while let Some((next, end)) = at[&key(q)].iter().find_map(|&k| {
+                let (a, b) = cuts[k];
+                let end = if key(a) == key(q) { b } else { a };
+                (!used[k] && goes_on(p, q, end)).then_some((k, end))
+            }) {
+                used[next] = true;
+                q = end;
+            }
+            // The other way.
+            (p, q) = (q, p);
+        }
+        out.push((p, q));
+    }
+    out
+}
+
+/// Unites thousands of bands lying over one another a few at a time: all at
+/// once, every crossing between them counts and it takes seconds.
+fn union_bands(mut bands: Shapes) -> Shapes {
+    const FEW: usize = 32;
+    // Neighbours first, so that each bunch melts into few points.
+    bands.sort_unstable_by_key(|s| {
+        let p = s[0][0];
+        (p.x.div_euclid(to_units(4.0)), p.y)
+    });
+    let mut bunches: Vec<Shapes> = bands.chunks(FEW).map(geom::union_all).collect();
+    while bunches.len() > 1 {
+        bunches = bunches
+            .chunks(4)
+            .map(|c| geom::union_all(&c.concat()))
+            .collect();
+    }
+    bunches.pop().unwrap_or_default()
+}
+
+/// Whether `end` lies ahead on the line from `p` to `q`, give or take the
+/// rounding of a few µm.
+fn goes_on(p: Point, q: Point, end: Point) -> bool {
+    let (dx, dy) = (f64::from(end.x - p.x), f64::from(end.y - p.y));
+    let (ex, ey) = (f64::from(q.x - p.x), f64::from(q.y - p.y));
+    let len = dx.hypot(dy);
+    let along = (ex * dx + ey * dy) / len.max(1.0);
+    len > 0.0 && along >= 0.0 && along <= len && (ex * dy - ey * dx).abs() <= 6.0 * len
 }
 
 /// Thin band around a segment, `half` µm each side, as a shape.
@@ -213,9 +279,11 @@ pub fn split_colors(
             let mut grown: Vec<(u8, Shapes)> = cuts
                 .iter()
                 .map(|(slot, segs)| {
-                    let bands: Shapes =
-                        segs.iter().filter_map(|&(p, q)| band(p, q, seed)).collect();
-                    (*slot, geom::intersect(&geom::union_all(&bands), area))
+                    let bands: Shapes = joined(segs)
+                        .iter()
+                        .filter_map(|&(p, q)| band(p, q, seed))
+                        .collect();
+                    (*slot, geom::intersect(&union_bands(bands), area))
                 })
                 .collect();
             let painted: Shapes = grown.iter().flat_map(|(_, s)| s.clone()).collect();
@@ -239,6 +307,11 @@ pub fn split_colors(
             match grown.iter_mut().find(|(s, _)| *s == default) {
                 Some((_, s)) => *s = geom::union(s, &own),
                 None => grown.push((default, own)),
+            }
+            // One colour all around: nothing to share out.
+            grown.retain(|(_, s)| !s.is_empty());
+            if let [(slot, _)] = grown[..] {
+                return vec![(slot, area.clone())];
             }
             // Wavefront: every colour grows a step at a time into what is left.
             let taken: Shapes = grown.iter().flat_map(|(_, s)| s.clone()).collect();
@@ -381,6 +454,35 @@ mod tests {
         // Below and above the spot the face keeps the part's colour.
         assert_eq!(at(2.0, 2), 0.0);
         assert_eq!(at(8.0, 2), 0.0);
+    }
+
+    #[test]
+    fn cuts_that_go_on_become_one() {
+        let at = |x: i32, y: i32| Point::new(x, y);
+        // A straight cut in three pieces, one of them backwards, and a corner.
+        let cuts = [
+            (at(0, 0), at(1000, 0)),
+            (at(2000, 1), at(1000, 0)),
+            (at(2000, 1), at(3000, 0)),
+            (at(3000, 0), at(3000, 1000)),
+        ];
+        let mut out = joined(&cuts);
+        out.sort_by_key(|&(p, q)| (p.y + q.y).abs());
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert_eq!((out[0].0.x - out[0].1.x).abs(), 3000);
+    }
+
+    #[test]
+    fn bands_united_in_bunches_cover_the_same() {
+        let bands: Shapes = (0..500)
+            .filter_map(|i| {
+                let a = f64::from(i) / 500.0 * std::f64::consts::TAU;
+                let at = |a: f64| Point::new(to_units(9.0 * a.cos()), to_units(9.0 * a.sin()));
+                band(at(a), at(a + 0.02), to_units(0.6))
+            })
+            .collect();
+        let all = geom::area_mm2(&geom::union_all(&bands));
+        assert!((geom::area_mm2(&union_bands(bands)) - all).abs() < 0.01);
     }
 
     #[test]
