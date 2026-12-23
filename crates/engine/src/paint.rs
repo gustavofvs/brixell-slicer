@@ -399,8 +399,7 @@ fn color_flats(
         } else {
             (next, 1)
         };
-        // Nobody sees the side that lies on the plate, unless it is painted.
-        if l >= n || (side == 1 && l == 0 && slot.is_none()) {
+        if l >= n {
             continue;
         }
         let mut ring: Vec<Point> = [a, b, c]
@@ -477,10 +476,15 @@ fn color_flats(
                 .map_while(move |i| i.filter(|&i| i < n && deep(i)))
         };
         // The nearest face wins, so it goes last.
-        let mut marks: Vec<(usize, u8, &Shapes)> = Vec::new();
+        let mut marks: Vec<(usize, bool, u8, &Shapes)> = Vec::new();
         for side in [0, 1] {
             for i in near(side == 0) {
-                marks.extend(shown[i][side].iter().map(|(s, a)| (i.abs_diff(l), *s, a)));
+                let plate = side == 1 && i == 0;
+                marks.extend(
+                    shown[i][side]
+                        .iter()
+                        .map(|(s, a)| (i.abs_diff(l), plate, *s, a)),
+                );
             }
         }
         marks.sort_by_key(|m| std::cmp::Reverse(m.0));
@@ -489,7 +493,12 @@ fn color_flats(
         } else {
             Vec::new()
         };
-        for (away, slot, area) in marks {
+        for (away, plate, slot, area) in marks {
+            // The side on the plate is hardly seen: when it is not painted, it
+            // is not worth a filament change that the layer does without.
+            if plate && slot == default && parts.iter().all(|(s, _)| *s != default) {
+                continue;
+            }
             if let [(only, _)] = parts[..]
                 && only == slot
             {
@@ -639,6 +648,19 @@ mod tests {
         assert!((area(&side, last, 1) - 400.0).abs() < 1.0);
         assert!((5.0..40.0).contains(&area(&side, last - 1, 2)));
         assert!(area(&side, last - 5, 2) > 50.0);
+        assert_eq!(area(&side, 0, 2), 0.0);
+        // Painted all around: the plate side is not worth a filament change.
+        let walls: Vec<(u32, u8)> = (0..12)
+            .filter(|&t| {
+                let c = corners(&mesh, t).unwrap();
+                c.iter().any(|v| v.z > 9.9) && c.iter().any(|v| v.z < 0.1)
+            })
+            .map(|t| (t, 2))
+            .collect();
+        assert_eq!(walls.len(), 8);
+        let around = split_colors(&mesh, &walls, 1, &layers, &shape);
+        assert_eq!(around[0].len(), 1);
+        assert_eq!(area(&around, last, 2), 0.0);
         // A painted top is its colour, and only there.
         let paint: Vec<(u32, u8)> = top.iter().map(|&t| (t, 2)).collect();
         let lid = split_colors(&mesh, &paint, 1, &layers, &shape);
