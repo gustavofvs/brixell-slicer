@@ -264,8 +264,8 @@ export function Workspace() {
                 <BrixGuide />
               </div>
             )}
-            {/* There is one Brix: while he teaches, he is not in his corner. */}
-            {!teaching && <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
+            {/* There is one Brix: while he teaches, or suggests colours in the paint panel, he is not in his corner. */}
+            {!teaching && !painting.painter && <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
           </div>
         </main>
       </div>
