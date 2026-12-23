@@ -169,6 +169,103 @@ pub fn connect(mut lines: Vec<Line>, max_join: i32, start: Point) -> Vec<Vec<Poi
     paths
 }
 
+/// Orders lines for a skin that shows: always row after row in the same
+/// direction, so every line leans on its neighbour from the same side and the
+/// whole face catches the light alike. Around a hole it finishes one side,
+/// comes back for the other and only then goes on past it. Rows closer than
+/// `max_join` are joined into one zig-zag path; with 0 every line stays loose.
+pub fn sweep(mut lines: Vec<Line>, spacing: i32, max_join: i32, start: Point) -> Vec<Vec<Point>> {
+    lines.sort_by_key(|l| (l.set, l.row));
+    let Some(longest) = lines
+        .iter()
+        .max_by_key(|l| crate::geom::dist2(l.a, l.b))
+        .copied()
+    else {
+        return Vec::new();
+    };
+    let (dx, dy) = (
+        f64::from(longest.b.x - longest.a.x),
+        f64::from(longest.b.y - longest.a.y),
+    );
+    let len = dx.hypot(dy).max(1.0);
+    let along = |p: Point| (f64::from(p.x) * dx + f64::from(p.y) * dy) / len;
+    // A slanted edge moves on by about one spacing per row.
+    let slack = f64::from(spacing);
+    let spans: Vec<(f64, f64)> = lines
+        .iter()
+        .map(|l| (along(l.a) - slack, along(l.b) + slack))
+        .collect();
+    // Which lines of the next row lie against each line.
+    let mut after: Vec<Vec<u32>> = vec![Vec::new(); lines.len()];
+    let mut waits = vec![0_u32; lines.len()];
+    let mut row = 0;
+    while row < lines.len() {
+        let key = |l: &Line| (l.set, l.row);
+        let end = row + lines[row..].partition_point(|l| key(l) == key(&lines[row]));
+        let next = (lines[row].set, lines[row].row + 1);
+        let stop = end + lines[end..].partition_point(|l| key(l) == next);
+        // Both rows run left to right.
+        let mut first = end;
+        for i in row..end {
+            while first < stop && spans[first].1 < spans[i].0 {
+                first += 1;
+            }
+            for j in first..stop {
+                if spans[j].0 > spans[i].1 {
+                    break;
+                }
+                after[i].push(j as u32);
+                waits[j] += 1;
+            }
+        }
+        row = end;
+    }
+
+    let mut ready: Vec<usize> = (0..lines.len()).filter(|&i| waits[i] == 0).collect();
+    let max_join2 = i64::from(max_join) * i64::from(max_join);
+    let nearest = |pos: Point, of: &[usize]| {
+        of.iter()
+            .enumerate()
+            .flat_map(|(k, &i)| [(k, false, lines[i].a), (k, true, lines[i].b)])
+            .map(|(k, rev, end)| (crate::geom::dist2(pos, end), k, rev))
+            .min()
+    };
+    let mut paths: Vec<Vec<Point>> = Vec::new();
+    let (mut pos, mut last) = (start, None::<usize>);
+    while !ready.is_empty() {
+        // On to the row above when it is free, else to the nearest free line.
+        let above: Vec<usize> = last.map_or_else(Vec::new, |l: usize| {
+            after[l]
+                .iter()
+                .map(|&j| j as usize)
+                .filter(|&j| waits[j] == 0)
+                .collect()
+        });
+        let (i, rev, joins) = match nearest(pos, &above) {
+            Some((d, k, rev)) => (above[k], rev, d <= max_join2),
+            None => {
+                let (_, k, rev) = nearest(pos, &ready).expect("a line is ready");
+                (ready[k], rev, false)
+            }
+        };
+        ready.retain(|&r| r != i);
+        for &j in &after[i] {
+            waits[j as usize] -= 1;
+            if waits[j as usize] == 0 {
+                ready.push(j as usize);
+            }
+        }
+        let (a, b) = oriented(&lines[i], rev);
+        match paths.last_mut().filter(|_| joins) {
+            Some(path) => path.extend([a, b]),
+            None => paths.push(vec![a, b]),
+        }
+        pos = b;
+        last = Some(i);
+    }
+    paths
+}
+
 fn oriented(l: &Line, reversed: bool) -> (Point, Point) {
     if reversed { (l.b, l.a) } else { (l.a, l.b) }
 }
@@ -317,6 +414,39 @@ mod tests {
         let l = lines(&[shape], 0.0, to_units(1.0), 0, 0);
         // Rows 3–6 cross the hole and split in two.
         assert_eq!(l.len(), 14);
+    }
+
+    #[test]
+    fn a_skin_grows_one_way_even_around_a_hole() {
+        let mut shape = rect(0.0, 0.0, 10.0, 10.0);
+        let mut hole = rect(3.0, 3.0, 7.0, 7.0).remove(0);
+        hole.reverse();
+        shape.push(hole);
+        let s = to_units(0.5);
+        for (angle, start) in [(0.0, 5.0), (45.0, 10.0), (30.0, 0.0)] {
+            let all = lines(std::slice::from_ref(&shape), angle, s, 0, 0);
+            let count = all.len();
+            let loose = sweep(all.clone(), s, 0, point_mm(start, 5.0));
+            assert_eq!(loose.len(), count);
+            // Every line comes after those of the row below it touches.
+            let place = |l: &Line| {
+                loose
+                    .iter()
+                    .position(|p| (p[0], p[1]) == (l.a, l.b) || (p[0], p[1]) == (l.b, l.a))
+                    .unwrap()
+            };
+            let (sin, cos) = f64::to_radians(angle).sin_cos();
+            let x = |p: Point| f64::from(p.x) * cos + f64::from(p.y) * sin;
+            for l in &all {
+                for m in all.iter().filter(|m| m.row == l.row + 1) {
+                    if x(m.a) < x(l.b) && x(l.a) < x(m.b) {
+                        assert!(place(l) < place(m), "{angle}: {l:?} {m:?}");
+                    }
+                }
+            }
+            // Joined, only the way back round the hole breaks the path.
+            assert!(sweep(all, s, 2 * s, point_mm(0.0, 0.0)).len() <= 4);
+        }
     }
 
     #[test]

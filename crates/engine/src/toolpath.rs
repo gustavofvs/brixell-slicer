@@ -305,6 +305,9 @@ fn fuzz(points: &[Point], f: Fuzzy, seed: u64, z: f64) -> Vec<Point> {
 enum Source<'a> {
     /// Straight sets: (angle, pitch, shift of the rows), mm and degrees.
     Sets(&'a [(f64, f64, f64)]),
+    /// One straight set drawn row after row in one direction: (angle, pitch,
+    /// whether the rows are joined).
+    Sweep(f64, f64, bool),
     /// Curves to cut to the area and join with anchors.
     Curves(Vec<Vec<Point>>),
     /// Lines like curves, that may stop inside the area.
@@ -799,6 +802,13 @@ fn island_paths(
                     infill::connect(lines, to_units(join), pos)
                 }
             }
+            Source::Sweep(angle, spacing, joined) => {
+                let s = to_units(spacing);
+                let lines =
+                    infill::lines_from(shapes, angle, s, to_units(width), 0, Point::new(0, 0));
+                let reach = if joined { to_units(join) } else { 0 };
+                infill::sweep(lines, s, reach, pos)
+            }
             Source::Curves(curves) => {
                 let cut = curves::clip(&curves, shapes, f64::from(to_units(width)), 0, false);
                 anchors(cut.lines, &cut.inner, pos)
@@ -811,8 +821,11 @@ fn island_paths(
         };
         for points in paths {
             let points = drop_tiny_steps(points);
-            // Over a finished top the nozzle would scratch it.
-            let inside = !matches!(role, Role::TopSurface | Role::Ironing)
+            // Over a finished top the nozzle would scratch it; on to the next
+            // line it only runs along the edge.
+            let shows = matches!(role, Role::TopSurface | Role::Ironing);
+            let near = f64::from(to_units(NEXT_LINE)).powi(2) as i64;
+            let inside = (!shows || geom::dist2(pos, points[0]) <= near)
                 && point_inside_travel(&island.fill_area, pos, points[0]);
             pos = *points.last().expect("paths have points");
             out.push(Path {
@@ -851,6 +864,8 @@ fn island_paths(
                 )
             }
             Pattern::Aligned => (None, vec![(cfg.solid_angle, s, 0.0)]),
+            Pattern::Monotonic => (Some(Source::Sweep(solid_angle, s, true)), Vec::new()),
+            Pattern::MonotonicLine => (Some(Source::Sweep(solid_angle, s, false)), Vec::new()),
             _ => (None, vec![(solid_angle, s, 0.0)]),
         }
     };
@@ -914,7 +929,7 @@ fn island_paths(
                 ]
             }
             Pattern::Aligned => vec![(angle, s / d, 0.0)],
-            Pattern::Lines | Pattern::Monotonic => {
+            Pattern::Lines | Pattern::Monotonic | Pattern::MonotonicLine => {
                 let a = angle + if index % 2 == 1 { 90.0 } else { 0.0 };
                 vec![(a, s / d, 0.0)]
             }
@@ -1082,6 +1097,9 @@ fn island_paths(
         } else {
             w.top / 2.0
         };
+        // The narrow steps of a slope stay as they are: they cannot come out
+        // flat, and the nozzle would only rub their edges.
+        let area = geom::open(&area, to_units(IRON_WIDTH / 2.0));
         let area = geom::offset(&area, -to_units(inset));
         let angle = iron.angle.unwrap_or(solid_angle + 90.0);
         let src = if iron.concentric {
@@ -1091,7 +1109,7 @@ fn island_paths(
                 to_units(cfg.resolution).max(1),
             ))
         } else {
-            Source::Sets(&[(angle, iron.spacing, 0.0)])
+            Source::Sweep(angle, iron.spacing, true)
         };
         fill(&area, Role::Ironing, iron.spacing, src, iron.spacing * 1.9);
     }
@@ -1099,6 +1117,12 @@ fn island_paths(
         supportless_arcs(island, w, h, out, island_start);
     }
 }
+
+/// Travels up to this long (mm) lead to the next line of a top.
+const NEXT_LINE: f64 = 2.0;
+
+/// Tops narrower than this (mm) are not ironed.
+const IRON_WIDTH: f64 = 5.0;
 
 /// Without supports: arcs grown from the hold, ring by ring, printed before
 /// everything else on the island so the walls lean on them.
