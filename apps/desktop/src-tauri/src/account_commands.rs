@@ -3,6 +3,7 @@
 //! Sign-in happens in the person's own browser. Only the refresh token is
 //! kept, in the system keychain; tokens never reach the interface.
 
+use crate::secrets;
 use crate::workspace::AppError;
 use brixell_account::{AccountError, Client, Login, Me, Role, Server, Session};
 use serde::Serialize;
@@ -11,7 +12,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{Mutex, oneshot};
 
-const KEYRING_USER: &str = "brixell-account";
+const SECRET: &str = "brixell-account";
 
 pub fn map_err(e: AccountError) -> AppError {
     AppError::new(e.code(), e)
@@ -36,34 +37,23 @@ pub struct AccountState {
     cancel: SyncMutex<Option<oneshot::Sender<()>>>,
 }
 
-fn entry() -> Result<keyring::Entry, AppError> {
-    keyring::Entry::new(brixell_core::product::IDENTIFIER, KEYRING_USER)
-        .map_err(|e| AppError::new("accountKeychain", e))
-}
-
-/// Keychain calls may wait for the person (macOS can ask for a password), so
-/// they leave the async threads alone.
-async fn keychain<T: Send + 'static>(
-    f: impl FnOnce(keyring::Entry) -> Result<T, keyring::Error> + Send + 'static,
+/// Reading a secret can take a moment, so it leaves the async threads alone.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, AppError> {
-    tauri::async_runtime::spawn_blocking(move || {
-        f(entry()?).map_err(|e| AppError::new("accountKeychain", e))
-    })
-    .await
-    .map_err(|e| AppError::new("accountKeychain", e))?
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| AppError::new("accountKeychain", e))?
+        .map_err(|e| AppError::new("accountKeychain", e))
 }
 
 async fn remember(refresh: &str) -> Result<(), AppError> {
     let refresh = refresh.to_owned();
-    keychain(move |e| e.set_password(&refresh)).await
+    blocking(move || secrets::set(SECRET, &refresh)).await
 }
 
 async fn forget() -> Result<(), AppError> {
-    keychain(|e| match e.delete_credential() {
-        Err(keyring::Error::NoEntry) => Ok(()),
-        other => other,
-    })
-    .await
+    blocking(|| secrets::delete(SECRET)).await
 }
 
 impl AccountState {
@@ -76,12 +66,7 @@ impl AccountState {
     pub async fn session(&self, client: &Client) -> Result<Option<Session>, AppError> {
         let mut saved = self.session.lock().await;
         if matches!(*saved, Saved::Unknown) {
-            let stored = keychain(|e| match e.get_password() {
-                Ok(t) => Ok(Some(t)),
-                Err(keyring::Error::NoEntry) => Ok(None),
-                Err(e) => Err(e),
-            })
-            .await?;
+            let stored = blocking(|| secrets::get(SECRET)).await?;
             *saved = stored
                 .filter(|t| !t.is_empty())
                 .map_or(Saved::SignedOut, Saved::Stored);

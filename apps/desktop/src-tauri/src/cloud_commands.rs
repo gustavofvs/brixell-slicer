@@ -9,6 +9,7 @@
 
 use crate::bed_commands::{BedApproval, BedState};
 use crate::commands::AppState;
+use crate::secrets;
 use crate::workspace::AppError;
 use brixell_anycubic_cloud::{
     AceFeedAction, AiSettingsInput, CameraSession, CloudClient, CloudError, CloudJob, CloudPrinter,
@@ -24,7 +25,7 @@ const LOGIN_WINDOW: &str = "anycubic-login";
 /// can never resolve, so nothing leaves the computer even if not intercepted.
 const HANDOFF_HOST: &str = "brixell-handoff.invalid";
 pub const LOGIN_EVENT: &str = "anycubic-cloud-login";
-const KEYRING_USER: &str = "anycubic-cloud";
+const SECRET: &str = "anycubic-cloud";
 
 /// Polls the site's storage once a second, only on the Anycubic Cloud page.
 const LOGIN_SCRIPT: &str = r#"
@@ -53,38 +54,36 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn entry() -> Result<keyring::Entry, AppError> {
-    keyring::Entry::new(brixell_core::product::IDENTIFIER, KEYRING_USER)
-        .map_err(|e| AppError::new("cloudKeychain", e))
+fn keychain_err(e: String) -> AppError {
+    AppError::new("cloudKeychain", e)
 }
 
 impl CloudState {
-    fn token(&self) -> Option<String> {
+    /// A failed read is an error, not "signed out", and the next call tries again.
+    fn token(&self) -> Result<Option<String>, AppError> {
         let mut cached = lock(&self.token);
-        if cached.is_none() {
-            let stored = entry().ok().and_then(|e| e.get_password().ok());
-            *cached = Some(stored.filter(|t| !t.is_empty()));
+        if let Some(known) = &*cached {
+            return Ok(known.clone());
         }
-        cached.clone().flatten()
+        let stored = secrets::get(SECRET)
+            .map_err(keychain_err)?
+            .filter(|t| !t.is_empty());
+        *cached = Some(stored.clone());
+        Ok(stored)
     }
 
     fn set_token(&self, token: Option<String>) -> Result<(), AppError> {
-        let e = entry()?;
         match &token {
-            Some(t) => e
-                .set_password(t)
-                .map_err(|err| AppError::new("cloudKeychain", err))?,
-            None => match e.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => {}
-                Err(err) => return Err(AppError::new("cloudKeychain", err)),
-            },
+            Some(t) => secrets::set(SECRET, t),
+            None => secrets::delete(SECRET),
         }
+        .map_err(keychain_err)?;
         *lock(&self.token) = Some(token);
         Ok(())
     }
 
     fn client(&self) -> Result<CloudClient, AppError> {
-        let token = self.token().ok_or_else(|| map_err(CloudError::NoToken))?;
+        let token = self.token()?.ok_or_else(|| map_err(CloudError::NoToken))?;
         CloudClient::new(token).map_err(map_err)
     }
 
@@ -149,7 +148,7 @@ pub struct CloudStatus {
 
 #[tauri::command]
 pub async fn cloud_status(state: State<'_, CloudState>) -> Result<CloudStatus, AppError> {
-    if state.token().is_none() {
+    if state.token()?.is_none() {
         return Ok(CloudStatus {
             signed_in: false,
             user: None,

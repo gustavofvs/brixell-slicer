@@ -10,6 +10,7 @@ mod community_commands;
 mod flow_tests;
 mod plugin_commands;
 mod plugin_hooks;
+mod secrets;
 mod workspace;
 
 use std::sync::atomic::{AtomicBool, Ordering};

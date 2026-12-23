@@ -4,6 +4,7 @@
 
 use crate::commands::{AppState, write_print};
 use crate::plugin_hooks::{SharedAsks, lock};
+use crate::secrets;
 use crate::workspace::{AppError, Model, ModelInfo};
 use brixell_core::print_file::PrintFile;
 use brixell_plugins::endpoint::Endpoint;
@@ -77,12 +78,9 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| AppError::new("pluginDisk", e))?
 }
 
-fn keychain(id: &str, key: &str) -> Result<keyring::Entry, AppError> {
-    keyring::Entry::new(
-        brixell_core::product::IDENTIFIER,
-        &format!("plugin:{id}:{key}"),
-    )
-    .map_err(|e| AppError::new("pluginKeychain", e))
+/// The name a plugin's secret is saved under.
+fn secret_name(id: &str, key: &str) -> String {
+    format!("plugin:{id}:{key}")
 }
 
 /// Reads a secret, from memory after the first time.
@@ -95,11 +93,8 @@ fn secret(
     if let Some(known) = lock(cache).get(&name) {
         return Ok(known.clone());
     }
-    let found = match keychain(id, key)?.get_password() {
-        Ok(s) => Some(s),
-        Err(keyring::Error::NoEntry) => None,
-        Err(e) => return Err(AppError::new("pluginKeychain", e)),
-    };
+    let found =
+        secrets::get(&secret_name(id, key)).map_err(|e| AppError::new("pluginKeychain", e))?;
     lock(cache).insert(name, found.clone());
     Ok(found)
 }
@@ -240,7 +235,7 @@ pub async fn plugin_install(
 #[tauri::command]
 pub async fn plugin_remove(state: State<'_, PluginState>, id: String) -> Result<(), AppError> {
     hang_up(&state, &id).await;
-    let (store, secrets) = (Arc::clone(&state.store), Arc::clone(&state.secrets));
+    let (store, cache) = (Arc::clone(&state.store), Arc::clone(&state.secrets));
     blocking(move || {
         let mut store = lock(&store);
         let keys = store
@@ -249,10 +244,8 @@ pub async fn plugin_remove(state: State<'_, PluginState>, id: String) -> Result<
             .unwrap_or_default();
         store.remove(&id)?;
         for key in keys {
-            lock(&secrets).remove(&format!("{id}:{key}"));
-            if let Ok(entry) = keychain(&id, &key) {
-                let _ = entry.delete_credential();
-            }
+            lock(&cache).remove(&format!("{id}:{key}"));
+            let _ = secrets::delete(&secret_name(&id, &key));
         }
         Ok(())
     })
@@ -320,11 +313,11 @@ pub async fn plugin_secrets(
     id: String,
 ) -> Result<Vec<String>, AppError> {
     let keys = secret_keys(&lock(&state.store).package(&id)?.manifest);
-    let secrets = Arc::clone(&state.secrets);
+    let cache = Arc::clone(&state.secrets);
     blocking(move || {
         let mut out = Vec::new();
         for key in keys {
-            if secret(&secrets, &id, &key)?.is_some() {
+            if secret(&cache, &id, &key)?.is_some() {
                 out.push(key);
             }
         }
@@ -354,19 +347,16 @@ pub async fn plugin_set_secret(
             .map_err(|e| AppError::new("pluginSetting", e))?;
     }
     hang_up(&state, &id).await;
-    let secrets = Arc::clone(&state.secrets);
+    let cache = Arc::clone(&state.secrets);
     blocking(move || {
-        let entry = keychain(&id, &key)?;
-        let done = if value.is_empty() {
-            match entry.delete_credential() {
-                Err(keyring::Error::NoEntry) => Ok(()),
-                other => other,
-            }
+        let name = secret_name(&id, &key);
+        if value.is_empty() {
+            secrets::delete(&name)
         } else {
-            entry.set_password(&value)
-        };
-        done.map_err(|e| AppError::new("pluginKeychain", e))?;
-        lock(&secrets).insert(format!("{id}:{key}"), Some(value).filter(|v| !v.is_empty()));
+            secrets::set(&name, &value)
+        }
+        .map_err(|e| AppError::new("pluginKeychain", e))?;
+        lock(&cache).insert(format!("{id}:{key}"), Some(value).filter(|v| !v.is_empty()));
         Ok(())
     })
     .await
@@ -583,13 +573,13 @@ async fn endpoint(
         let (installed, _) = store.active(id)?;
         (installed.manifest, installed.settings)
     };
-    let (secrets, owner) = (Arc::clone(&state.secrets), id.to_owned());
+    let (cache, owner) = (Arc::clone(&state.secrets), id.to_owned());
     let connection = connection.to_owned();
     let to = blocking(move || {
         let mut problem = None;
         let mut known = HashMap::new();
         for key in secret_keys(&manifest) {
-            match secret(&secrets, &owner, &key) {
+            match secret(&cache, &owner, &key) {
                 Ok(v) => {
                     known.insert(key, v);
                 }

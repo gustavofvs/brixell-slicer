@@ -37,10 +37,8 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true }
 
-# The Anycubic Cloud token lives in the system keychain.
-[target.'cfg(target_os = "macos")'.dependencies]
-keyring = { workspace = true, features = ["apple-native"] }
-
+# Sign-in tokens live in the system's credential store. On macOS the app goes
+# through the system's own tool instead (see src/secrets.rs).
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { workspace = true, features = ["windows-native"] }
 
@@ -53,6 +51,10 @@ tauri-plugin-updater = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+
+# Saves a secret the way versions up to 0.2 did, to test the upgrade.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+keyring = { workspace = true, features = ["apple-native"] }
 
 [lints]
 workspace = true
