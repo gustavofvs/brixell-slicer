@@ -29,7 +29,7 @@ import { errorText } from "../../../printer/cloudErrorText";
 import { useSlicer } from "../../SlicerContext";
 import { MAX_SLOTS, severalFilaments, type AceSlot } from "../../state";
 import { CalibrationDialog } from "../CalibrationDialog";
-import { ColorBlocksToggle } from "../ColorBlocksToggle";
+import { BrixTowerToggle, ColorBlocksToggle } from "../ColorBlocksToggle";
 import { FlushDialog } from "../FlushDialog";
 import { ManualSwapToggle } from "../ManualSwapToggle";
 import { useShell } from "../ShellContext";
@@ -134,6 +134,7 @@ export function FilamentSection() {
         ))}
       </ul>
       {multi && state.slots.length > 1 && <ColorBlocksToggle />}
+      {changer && state.slots.length > 1 && <BrixTowerToggle />}
       <ManualSwapToggle />
       <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => setCalibrating(true)}>
         <FlaskConical />

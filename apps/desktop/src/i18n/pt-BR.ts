@@ -303,6 +303,14 @@ export const ptBR = {
     toggle: "Trocar menos de cor",
     hint: "Peças de cores diferentes crescem em blocos de 3 mm. Gasta bem menos filamento e tempo. Deixe 5 mm entre elas.",
   },
+  brixTower: {
+    toggle: "Brix no lugar da torre",
+    hint: "Cada cor nova começa num Brix oco ao lado da peça. Ele gasta menos que a torre e você fica com o boneco. Vale até uns 80 mm de altura.",
+    missing: {
+      "no room": "Sem espaço na mesa para o Brix. A cor nova começa dentro da peça, com uma torre só até onde precisa.",
+      "too tall": "Nesta altura o Brix gastaria mais que a torre. A cor nova começa dentro da peça, com uma torre só até onde precisa.",
+    },
+  },
   simple: {
     quality: "Acabamento",
     extremeStrength: "O Extremo usa 3 paredes e miolo leve. Escolher uma resistência aqui troca isso e muda o tempo.",

@@ -173,6 +173,8 @@ export interface GcodeSummary {
   purgeGrams?: number;
   /** Printing without supports: heights (mm) where a part starts in mid air. */
   floatingStarts?: number[];
+  /** The Brix that takes the prime tower's place, when asked, or why there is none. */
+  primeFigure?: "printed" | "no room" | "too tall";
   maxZ: number;
   /** Filament swaps the person makes by hand, in print order (missing in old fixtures). */
   swaps?: FilamentSwap[];
