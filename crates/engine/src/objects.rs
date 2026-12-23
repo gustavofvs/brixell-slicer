@@ -617,10 +617,10 @@ pub fn build_cached(
             slots.sort_unstable();
             slots.dedup();
             let cfg_base = &cfgs[usize::from(plan.base)];
-            let built: Vec<(u8, Vec<LayerRegions>)> = slots
+            let parts: Vec<(u8, Vec<Shapes>)> = slots
                 .par_iter()
                 .map(|&slot| {
-                    let part: Vec<Shapes> = colors
+                    let part = colors
                         .iter()
                         .map(|layer| {
                             layer
@@ -630,19 +630,17 @@ pub fn build_cached(
                                 .unwrap_or_default()
                         })
                         .collect();
-                    (slot, regions::build(cfg_base, layers, &part))
+                    (slot, part)
                 })
                 .collect();
-            for (slot, r) in built {
-                for (l, (layer, add)) in out.iter_mut().zip(r).enumerate() {
-                    layer.islands.extend(add.islands.into_iter().map(|mut isl| {
-                        isl.object = i;
-                        isl.region = plan.base;
-                        isl.tool = Some(slot.saturating_sub(1));
-                        hint(&mut isl, l);
-                        isl
-                    }));
-                }
+            let built = regions::build_colors(cfg_base, layers, shape, &parts);
+            for (l, (layer, add)) in out.iter_mut().zip(built).enumerate() {
+                layer.islands.extend(add.islands.into_iter().map(|mut isl| {
+                    isl.object = i;
+                    isl.region = plan.base;
+                    hint(&mut isl, l);
+                    isl
+                }));
             }
             continue;
         }

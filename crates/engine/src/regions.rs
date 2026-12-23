@@ -231,7 +231,40 @@ fn compensate(cfg: &Config, shapes: &Shapes, index: usize) -> Shapes {
 
 /// Walls and fill areas for every layer.
 pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegions> {
-    let mut regions: Vec<LayerRegions> = layers
+    let regions = walled(cfg, layers, slices, slices);
+    fill(cfg, layers, slices, regions)
+}
+
+/// The same for a part in several colours, with the area of each by layer.
+/// Every colour gets walls of its own, but what is inside is one part: where
+/// one colour goes on over another nothing ends, so nothing is closed there.
+/// `whole` is the part without its colours.
+pub fn build_colors(
+    cfg: &Config,
+    layers: &[Layer],
+    whole: &[Shapes],
+    colors: &[(u8, Vec<Shapes>)],
+) -> Vec<LayerRegions> {
+    let mut regions = vec![LayerRegions::default(); layers.len()];
+    for (slot, slices) in colors {
+        for (layer, add) in regions.iter_mut().zip(walled(cfg, layers, slices, whole)) {
+            layer.islands.extend(add.islands.into_iter().map(|mut isl| {
+                isl.tool = Some(slot.saturating_sub(1));
+                isl
+            }));
+        }
+    }
+    fill(cfg, layers, whole, regions)
+}
+
+/// The islands of every layer with their walls. `whole` is what stands over them.
+fn walled(
+    cfg: &Config,
+    layers: &[Layer],
+    slices: &[Shapes],
+    whole: &[Shapes],
+) -> Vec<LayerRegions> {
+    layers
         .par_iter()
         .zip(slices.par_iter())
         .enumerate()
@@ -245,7 +278,7 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
             } else {
                 cfg.wall_loops
             };
-            let above = slices.get(i + 1);
+            let above = whole.get(i + 1);
             let min_top = to_units(cfg.min_top_width / 2.0);
             LayerRegions {
                 islands: shapes
@@ -266,7 +299,16 @@ pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegi
                     .collect(),
             }
         })
-        .collect();
+        .collect()
+}
+
+/// What goes inside the walls: skins, solid and sparse infill, bridges.
+fn fill(
+    cfg: &Config,
+    layers: &[Layer],
+    slices: &[Shapes],
+    mut regions: Vec<LayerRegions>,
+) -> Vec<LayerRegions> {
     classify(cfg, slices, &mut regions);
     if cfg.top_layers == 0 || cfg.bottom_layers == 0 {
         // No skin of that kind: the surface is filled like the inside.
@@ -895,6 +937,32 @@ mod tests {
     use super::*;
     use crate::slicer::{plan_layers, slice_mesh};
     use crate::testing::{config, cube};
+
+    #[test]
+    fn a_change_of_colour_closes_nothing_inside() {
+        let cfg = config();
+        let layers = plan_layers(&cfg, 20.0);
+        let whole = slice_mesh(&cube(0.0, 0.0, 20.0, 20.0), &layers, 12);
+        let half = layers.len() / 2;
+        let only = |keep: fn(usize, usize) -> bool| -> Vec<Shapes> {
+            whole
+                .iter()
+                .enumerate()
+                .map(|(i, s)| if keep(i, half) { s.clone() } else { Vec::new() })
+                .collect()
+        };
+        let parts = [(1, only(|i, h| i < h)), (2, only(|i, h| i >= h))];
+        let colors = build_colors(&cfg, &layers, &whole, &parts);
+        let plain = build(&cfg, &layers, &whole);
+        for (i, (a, b)) in colors.iter().zip(&plain).enumerate() {
+            assert_eq!(a.islands.len(), 1, "layer {i}");
+            let (a, b) = (&a.islands[0], &b.islands[0]);
+            assert_eq!(a.tool, Some(u8::from(i >= half)), "layer {i}");
+            assert_eq!(a.sparse, b.sparse, "layer {i}");
+            assert_eq!(a.solid, b.solid, "layer {i}");
+            assert_eq!(a.top, b.top, "layer {i}");
+        }
+    }
 
     #[test]
     fn shared_runs_match_the_layer_by_layer_intersection() {
