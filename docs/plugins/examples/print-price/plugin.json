@@ -1,0 +1,19 @@
+{
+  "$schema": "../../plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "print-price",
+  "name": "Print price",
+  "version": "1.0.0",
+  "description": "Shows what to charge for the plate you just sliced.",
+  "author": { "name": "Brixell examples" },
+  "license": "MIT",
+  "contributes": {
+    "panels": [{ "id": "price", "title": "Price" }],
+    "hooks": ["afterSlice"]
+  },
+  "settings": [
+    { "key": "kilo", "type": "number", "label": "Filament, per kg", "default": 20, "min": 0, "step": 1 },
+    { "key": "hour", "type": "number", "label": "Machine, per hour", "default": 0.5, "min": 0, "step": 0.1 },
+    { "key": "margin", "type": "number", "label": "Profit", "unit": "%", "default": 100, "min": 0, "max": 1000, "step": 5 }
+  ]
+}

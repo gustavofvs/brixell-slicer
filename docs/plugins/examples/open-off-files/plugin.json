@@ -1,0 +1,14 @@
+{
+  "$schema": "../../plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "open-off-files",
+  "name": "Open OFF files",
+  "version": "1.0.0",
+  "description": "Opens OFF models, a plain text format used in research and teaching.",
+  "author": { "name": "Brixell examples" },
+  "license": "MIT",
+  "permissions": ["plate.edit"],
+  "contributes": {
+    "importers": [{ "id": "off", "name": "OFF model", "extensions": ["off"] }]
+  }
+}

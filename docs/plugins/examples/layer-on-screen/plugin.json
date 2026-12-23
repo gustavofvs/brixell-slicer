@@ -1,0 +1,12 @@
+{
+  "$schema": "../../plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "layer-on-screen",
+  "name": "Layer on the screen",
+  "version": "1.0.0",
+  "description": "Writes the current layer on the printer's screen while it prints.",
+  "author": { "name": "Brixell examples" },
+  "license": "MIT",
+  "permissions": ["gcode"],
+  "contributes": { "hooks": ["gcode"] }
+}

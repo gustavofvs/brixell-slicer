@@ -1,0 +1,60 @@
+{
+  "manifestVersion": 1,
+  "id": "wavy-walls",
+  "name": "Parede com ondas",
+  "version": "1.0.0",
+  "description": "Desenha ondas ou uma trama na parede de fora, sem mudar o modelo.",
+  "author": { "name": "Brixell" },
+  "license": "AGPL-3.0-only",
+  "repository": "https://github.com/gustavofvs/brixell-slicer",
+  "minAppVersion": "0.3.0",
+  "icon": "icon.svg",
+  "permissions": ["toolpaths"],
+  "contributes": {
+    "printModes": [
+      {
+        "id": "waves",
+        "name": "Parede com ondas",
+        "description": "A parede de fora ganha textura. Bom para vasos e luminárias; evite em peças que encaixam.",
+        "layers": true
+      }
+    ]
+  },
+  "settings": [
+    {
+      "key": "pattern",
+      "type": "choice",
+      "label": "Desenho",
+      "default": "waves",
+      "options": [
+        { "value": "waves", "label": "Ondas retas" },
+        { "value": "twist", "label": "Ondas inclinadas" },
+        { "value": "weave", "label": "Trama" }
+      ],
+      "mode": "waves"
+    },
+    {
+      "key": "depth",
+      "type": "number",
+      "label": "Profundidade",
+      "help": "Quanto a parede entra e sai.",
+      "default": 0.3,
+      "min": 0.05,
+      "max": 0.8,
+      "step": 0.05,
+      "unit": "mm",
+      "mode": "waves"
+    },
+    {
+      "key": "length",
+      "type": "number",
+      "label": "Largura da onda",
+      "default": 4,
+      "min": 1,
+      "max": 30,
+      "step": 0.5,
+      "unit": "mm",
+      "mode": "waves"
+    }
+  ]
+}

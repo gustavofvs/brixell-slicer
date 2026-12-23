@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "id": "supportless",
+  "name": "Imprimir sem suporte",
+  "version": "1.0.0",
+  "description": "Imprime partes no ar em arcos que se apoiam uns nos outros, sem gastar plástico com suporte.",
+  "author": { "name": "Brixell" },
+  "license": "AGPL-3.0-only",
+  "repository": "https://github.com/gustavofvs/brixell-slicer",
+  "minAppVersion": "0.3.0",
+  "icon": "icon.svg",
+  "permissions": ["settings.edit"],
+  "contributes": {
+    "printModes": [
+      {
+        "id": "supportless",
+        "name": "Imprimir sem suporte",
+        "description": "Partes no ar são feitas em arcos lentos, cada um grudado no anterior. Demora mais e a face de baixo fica com marcas."
+      }
+    ]
+  }
+}

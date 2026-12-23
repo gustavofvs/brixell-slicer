@@ -1,0 +1,48 @@
+{
+  "$schema": "../../plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "bambu-a1-mini",
+  "name": "Bambu Lab A1 mini",
+  "version": "1.0.0",
+  "description": "Prints on a Bambu Lab A1 mini over your own network and follows it.",
+  "author": { "name": "Brixell examples" },
+  "license": "MIT",
+  "contributes": {
+    "printer": {
+      "name": "A1 mini",
+      "jobFormat": "gcode.3mf",
+      "features": ["pause", "resume", "stop", "setTemperature", "setLight"],
+      "printOptions": [
+        { "id": "leveling", "label": "Level the bed first", "default": true },
+        { "id": "flow", "label": "Calibrate the flow" },
+        { "id": "ams", "label": "Use the AMS lite" },
+        { "id": "timelapse", "label": "Record a timelapse" }
+      ]
+    }
+  },
+  "settings": [
+    { "key": "host", "type": "host", "label": "Printer address", "help": "The IP shown on the printer: Settings > WLAN.", "required": true },
+    { "key": "serial", "type": "text", "label": "Serial number", "help": "On the printer: Settings > Device.", "required": true },
+    {
+      "key": "code",
+      "type": "secret",
+      "label": "Access code",
+      "help": "On the printer: Settings > WLAN. Turn on LAN Only Mode and Developer Mode first.",
+      "required": true
+    }
+  ],
+  "connections": [
+    {
+      "id": "printer",
+      "protocol": "mqtts",
+      "host": "{host}",
+      "port": 8883,
+      "username": "bblp",
+      "password": "{code}",
+      "selfSigned": true,
+      "subscribe": ["device/{serial}/report"],
+      "publish": ["device/{serial}/request"]
+    },
+    { "id": "files", "protocol": "ftps", "host": "{host}", "port": 990, "username": "bblp", "password": "{code}", "selfSigned": true }
+  ]
+}
