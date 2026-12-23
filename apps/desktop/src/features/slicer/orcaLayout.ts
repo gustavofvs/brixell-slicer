@@ -313,7 +313,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "interlocking_depth",
           "interlocking_boundary_avoidance",
         ] },
-      { id: "flush", settings: ["flush_into_infill"] },
+      { id: "flush", settings: ["brixell_color_blocks", "flush_into_infill"] },
     ],
   },
   {

@@ -353,6 +353,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Use se o começo da impressão sai falhado.",
     effect: "Gasta pouquíssimo material e tempo.",
   },
+  brixell_color_blocks: {
+    label: "Trocar menos de cor",
+    what: "Peças de cores diferentes crescem uma de cada vez, em blocos de até 3 mm, em vez de trocar de cor em toda camada.",
+    when: "Ligue quando a mesa tem peças de cores diferentes com pelo menos 5 mm entre elas. Uma peça pintada de várias cores continua trocando a cada camada, e mesas com suporte ou base também.",
+    effect: "Muito menos trocas, purga e tempo, e sem torre de limpeza. Olhe a primeira impressão de perto: o bico passa ao lado de peças até 3 mm mais altas.",
+  },
   enable_prime_tower: {
     label: "Torre de limpeza",
     what: "Uma torre ao lado da peça onde o bico descarta a cor anterior a cada troca do ACE.",
@@ -368,8 +374,8 @@ export const settingTexts: Record<string, SettingText> = {
   flush_into_infill: {
     label: "Limpar cor dentro do preenchimento",
     what: "Usa a sobra da troca de cor para fazer o preenchimento, que ninguém vê.",
-    when: "Ligue para economizar filamento em peças multicor com preenchimento.",
-    effect: "Menos desperdício; só funciona quando há preenchimento suficiente.",
+    when: "Só serve em impressoras em que o fatiador controla a purga. A Kobra com ACE purga sozinha, fora da peça.",
+    effect: "Na Kobra não muda nada. Para gastar menos nela, ligue \"Trocar menos de cor\".",
   },
   spiral_mode: {
     label: "Modo vaso",
