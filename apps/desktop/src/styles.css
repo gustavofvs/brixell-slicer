@@ -97,13 +97,32 @@
   --glass-bg: rgb(24 24 26 / 0.58);
   --glass-border: rgb(255 255 255 / 0.12);
   --glass-highlight: rgb(255 255 255 / 0.24);
+  --edge: rgb(255 255 255 / 0.12);
   --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.32), 0 24px 48px -16px rgb(0 0 0 / 0.45);
 
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 16px 40px rgb(0 0 0 / 0.45);
 }
 
+/*
+ * The plain finish, which is the default: surfaces part by their fill and a hairline,
+ * with no lit rim. Settings › Personalization turns the glass rims back on.
+ */
+:root:not([data-edges="glass"]) {
+  --glass-border: rgb(0 0 0 / 0.06);
+  --glass-highlight: transparent;
+  --border-strong: rgb(0 0 0 / 0.09);
+  --edge: rgb(0 0 0 / 0.06);
+}
+
+:root.dark:not([data-edges="glass"]) {
+  --glass-border: rgb(255 255 255 / 0.045);
+  --border-strong: rgb(255 255 255 / 0.065);
+  --edge: rgb(255 255 255 / 0.045);
+}
+
 @theme inline {
+  --color-edge: var(--edge);
   --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, ui-sans-serif, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 

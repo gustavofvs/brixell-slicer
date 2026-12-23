@@ -13,7 +13,7 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-linear-to-b from-foreground to-foreground/90 text-background shadow-[inset_0_1px_0_rgb(255_255_255/0.45),0_1px_2px_rgb(0_0_0/0.2),0_8px_20px_-10px_rgb(0_0_0/0.45)] hover:to-foreground dark:from-white dark:to-[#dcdce0] dark:hover:to-white",
-        outline: "border-border bg-transparent text-foreground hover:border-border-strong hover:bg-accent/70 aria-expanded:bg-accent dark:border-white/[0.1] dark:bg-white/[0.04] dark:hover:bg-white/[0.09]",
+        outline: "border-border bg-transparent text-foreground hover:border-border-strong hover:bg-accent/70 aria-expanded:bg-accent dark:border-edge dark:bg-white/[0.04] dark:hover:bg-white/[0.09]",
         secondary: "bg-secondary/85 text-secondary-foreground hover:bg-accent aria-expanded:bg-accent dark:bg-white/[0.06] dark:hover:bg-white/[0.1]",
         ghost: "text-muted-foreground hover:bg-accent/70 hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground dark:hover:bg-white/[0.06]",
         destructive: "border-destructive/30 bg-destructive/8 text-destructive hover:bg-destructive/15 dark:text-red-300",
