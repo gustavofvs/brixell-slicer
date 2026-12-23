@@ -111,11 +111,25 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
     s
 }
 
-/// `T1` → Some(1). Ignores `T` in other commands and comments.
+/// `T1` → Some(1). Ignores `T` in other commands and comments, and the high
+/// numbers Bambu Lab uses for other things (`T255` unloads, `T1000` picks the
+/// nozzle).
 fn tool_change(line: &str) -> Option<u32> {
-    let code = line.split(';').next()?.trim();
-    let n = code.strip_prefix('T')?;
-    n.parse().ok()
+    let word = line.split([';', ' ']).next()?;
+    let n = word.strip_prefix('T')?.parse().ok()?;
+    (n < MAX_TOOLS).then_some(n)
+}
+
+/// More filaments than any changer holds.
+const MAX_TOOLS: u32 = 64;
+
+/// `; BRIXELL_ORIGIN -185 -185` → where the G-code puts the front left of the
+/// bed, on printers with their zero elsewhere.
+fn origin(comment: &str) -> Option<(f32, f32)> {
+    let mut words = comment
+        .strip_prefix("BRIXELL_ORIGIN ")?
+        .split_ascii_whitespace();
+    Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
 }
 
 /// What a piece of path is, for coloring the preview.
@@ -264,6 +278,9 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
     let mut feature = Feature::Other;
     let mut tool = 0u8;
     let mut pending_layer = false;
+    // The start code's purge line is not a layer of the print.
+    let mut started = false;
+    let (mut ox, mut oy) = (0f32, 0f32);
     // Feed rate in mm/s (G-code F is mm/min).
     let mut feed = 25f32;
     let mut width: Option<f32> = None;
@@ -282,6 +299,10 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 pending_layer = true;
             } else if let Some(v) = comment.strip_prefix("Z:") {
                 if pending_layer {
+                    if !started {
+                        started = true;
+                        layers.clear();
+                    }
                     let lz: f32 = v.trim().parse().unwrap_or(z);
                     if lz > last_layer_z {
                         layer_step = lz - last_layer_z;
@@ -300,6 +321,9 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 width = v.trim().parse().ok();
             } else if let Some(v) = comment.strip_prefix("HEIGHT:") {
                 height = v.trim().parse().ok();
+            } else if let Some(at) = origin(comment) {
+                (ox, oy) = at;
+                (x, y) = (-ox, -oy);
             }
             continue;
         }
@@ -354,8 +378,8 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 let (mut ci, mut cj) = (0f32, 0f32);
                 for (axis, v) in Words(rest.as_bytes()) {
                     match axis {
-                        b'X' => nx = if absolute { v } else { x + v },
-                        b'Y' => ny = if absolute { v } else { y + v },
+                        b'X' => nx = if absolute { v - ox } else { x + v },
+                        b'Y' => ny = if absolute { v - oy } else { y + v },
                         b'Z' => nz = if absolute { v } else { z + v },
                         b'E' => {
                             if absolute_e {
@@ -451,7 +475,7 @@ pub fn toolpaths(gcode: &str) -> Vec<LayerPaths> {
                 (x, y, z) = (nx, ny, nz);
             }
             t if t.starts_with('T') => {
-                if let Ok(n) = t[1..].parse::<u8>() {
+                if let Some(n) = tool_change(t).and_then(|n| u8::try_from(n).ok()) {
                     tool = n;
                 }
             }
