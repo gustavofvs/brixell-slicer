@@ -106,3 +106,15 @@ describe("brixAdvisor", () => {
     expect(ans.text).toContain("640 g");
   });
 });
+
+describe("lubrication", () => {
+  const due = { totalHours: 320, sinceHours: 320, remainingHours: 0, everyHours: 300, doneAt: null, due: "hours", notify: true } as const;
+
+  it("gives the tip only while it is due, and answers when asked", () => {
+    const ctx = { detail, job: null, lightOn: false };
+    expect(buildProactiveTips({ ...ctx, lubrication: due }).map((tip) => tip.id)).toContain("tip-lubrication");
+    expect(buildProactiveTips({ ...ctx, lubrication: { ...due, notify: false } }).map((tip) => tip.id)).not.toContain("tip-lubrication");
+    expect(answerUserQuestion("precisa de graxa?", { ...ctx, lubrication: { ...due, due: null, remainingHours: 41.2 } }).text).toContain("42 h");
+    expect(answerUserQuestion("devo lubrificar?", ctx).text).toContain("não informou");
+  });
+});

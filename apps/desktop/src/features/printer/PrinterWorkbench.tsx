@@ -62,6 +62,16 @@ import { BrixCopilot } from "./workbench/BrixCopilot";
 import { CameraPanel } from "./workbench/CameraPanel";
 import { CurrentTaskCard, StatusDot } from "./workbench/CurrentTaskCard";
 import { DeviceInfoCard } from "./workbench/DeviceInfoCard";
+import { LubricationCard, LubricationNotice } from "./workbench/LubricationCard";
+import {
+  loadLubrication,
+  lubricationStatus,
+  markLubricated,
+  saveLubrication,
+  snoozeLubrication,
+  tracksLubrication,
+  type LubricationRecord,
+} from "./workbench/lubrication";
 import { recommendDrying } from "./workbench/dryingAdvisor";
 import { FilamentSpool } from "./workbench/FilamentSpool";
 import {
@@ -136,6 +146,9 @@ export function PrinterWorkbench() {
   });
 
   const activeSpools: SpoolInventory = printerId === null ? {} : spoolsState.printerId === printerId ? spoolsState.inventory : loadSpoolInventory(printerId);
+
+  const [lubeState, setLubeState] = useState<{ printerId: number; record: LubricationRecord } | null>(null);
+  const lubeRecord = printerId === null ? null : lubeState?.printerId === printerId ? lubeState.record : loadLubrication(printerId);
 
   const checkAuth = useCallback(() => {
     if (!desktop) return;
@@ -268,6 +281,27 @@ export function PrinterWorkbench() {
     },
     [printerId],
   );
+
+  const lubrication =
+    shownDetail && lubeRecord && updatedAt
+      ? lubricationStatus(shownDetail.printer.model, shownDetail.device, lubeRecord, updatedAt.getTime())
+      : null;
+  const saveLube = (record: LubricationRecord) => {
+    if (printerId === null) return;
+    saveLubrication(printerId, record);
+    setLubeState({ printerId, record });
+  };
+  const onLubricated = () => {
+    if (!lubrication || !lubeRecord) return;
+    const before = lubeRecord;
+    saveLube(markLubricated(before, lubrication.totalHours, Date.now()));
+    toast.success(t.printer.workbench.lubrication.doneToast, { action: { label: t.toolbar.undo, onClick: () => saveLube(before) } });
+  };
+  const onSnoozeLubrication = () => {
+    if (!lubrication || !lubeRecord) return;
+    saveLube(snoozeLubrication(lubeRecord, lubrication.totalHours, Date.now()));
+    toast.success(t.printer.workbench.lubrication.snoozed);
+  };
 
   const syncAce = () => {
     if (!shownDetail || !state.setup) return;
@@ -550,6 +584,9 @@ export function PrinterWorkbench() {
         return;
       case "syncAce":
         syncAce();
+        return;
+      case "openLubrication":
+        setActiveTab("device");
         return;
     }
   };
@@ -842,6 +879,15 @@ export function PrinterWorkbench() {
                 <TabsPrimitive.Content value="overview" className="outline-none">
                   <motion.div {...tabPanelTransition} className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5 max-[1040px]:grid-cols-1">
                     <div className="flex min-w-0 flex-col gap-6">
+                      {lubrication?.notify && (
+                        <LubricationNotice
+                          status={lubrication}
+                          printing={!!activeJob}
+                          onOpen={() => setActiveTab("device")}
+                          onSnooze={onSnoozeLubrication}
+                        />
+                      )}
+
                       <CameraPanel
                         printerId={shownDetail.printer.id}
                         online={online}
@@ -977,7 +1023,7 @@ export function PrinterWorkbench() {
                 <TabsPrimitive.Content value="brix" className="outline-none">
                   <motion.div {...tabPanelTransition}>
                     <BrixCopilot
-                      context={{ detail: shownDetail, job: shownJob, lightOn, spools: activeSpools }}
+                      context={{ detail: shownDetail, job: shownJob, lightOn, spools: activeSpools, lubrication }}
                       busy={busy}
                       onAction={handleBrixAction}
                     />
@@ -1033,7 +1079,17 @@ export function PrinterWorkbench() {
                       device={shownDetail.device}
                       figure={<PrinterFigure photo={activePhoto} colors={slotColors} className="max-h-56 w-auto" decorative />}
                       onOpenUpdate={() => setActiveTab("settings")}
-                    />
+                    >
+                      {lubeRecord && tracksLubrication(shownDetail.printer.model) && (
+                        <LubricationCard
+                          model={shownDetail.printer.model}
+                          status={lubrication}
+                          busy={busy}
+                          onDone={onLubricated}
+                          onIntervalChange={(everyHours) => saveLube({ ...lubeRecord, everyHours })}
+                        />
+                      )}
+                    </DeviceInfoCard>
                   </motion.div>
                 </TabsPrimitive.Content>
               </>

@@ -1,6 +1,7 @@
 import type { CloudJob, PrinterDetail } from "../cloudApi";
 import { recommendDrying } from "./dryingAdvisor";
 import { formatGrams, spoolFillLevel, type SpoolInventory } from "./filamentTracker";
+import type { LubricationStatus } from "./lubrication";
 
 export type BrixActionId =
   | "startRecommendedDry"
@@ -11,7 +12,8 @@ export type BrixActionId =
   | "silentMode"
   | "homeAll"
   | "openCamera"
-  | "syncAce";
+  | "syncAce"
+  | "openLubrication";
 
 export interface BrixAction {
   id: BrixActionId;
@@ -30,6 +32,8 @@ export interface BrixContext {
   job: CloudJob | null;
   lightOn: boolean;
   spools?: SpoolInventory;
+  /** Null when the printer did not send its hours, or gives this notice itself. */
+  lubrication?: LubricationStatus | null;
 }
 
 function lowSpoolsOf(ctx: BrixContext) {
@@ -80,6 +84,15 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
         urgentSpool.status === "empty"
           ? `O carretel do slot ${urgentSpool.index + 1} (${urgentSpool.material}) está marcado como vazio. Troque o rolo ou atualize o peso.`
           : `O slot ${urgentSpool.index + 1} (${urgentSpool.material}) está com cerca de ${formatGrams(urgentSpool.remainingGrams)}. Bom conferir antes de iniciar uma peça grande.`,
+    });
+  }
+
+  if (ctx.lubrication?.notify) {
+    tips.push({
+      id: "tip-lubrication",
+      role: "brix",
+      text: active ? "Quando esta impressão terminar, lubrifique a impressora: já está na hora." : "Está na hora de lubrificar a impressora.",
+      actions: [{ id: "openLubrication", label: "Ver como fazer" }],
     });
   }
 
@@ -135,6 +148,20 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
       id,
       role: "brix",
       text: "Ainda estou aguardando os dados da sua impressora. Assim que ela responder, posso recomendar secagem, temperaturas e verificar a mesa.",
+    };
+  }
+
+  if (q.includes("lubri") || q.includes("graxa") || q.includes("manuten")) {
+    const l = ctx.lubrication;
+    return {
+      id,
+      role: "brix",
+      text: !l
+        ? "Esta impressora não informou as horas impressas, então não sei dizer quando lubrificar."
+        : l.due
+          ? "Está na hora de lubrificar a impressora."
+          : `Ainda não precisa. Faltam cerca de ${Math.ceil(l.remainingHours)} h de impressão.`,
+      actions: l ? [{ id: "openLubrication", label: "Ver como fazer" }] : undefined,
     };
   }
 
