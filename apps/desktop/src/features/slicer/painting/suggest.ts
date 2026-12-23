@@ -261,12 +261,10 @@ export function paintIdea(idea: Idea, mesh: MeshData, parts: Parts | null, befor
     );
   } else if (idea.fill.by === "height") {
     const { up, offset } = heightRow(orient, lift);
-    const scale = Math.hypot(...up) || 1;
     for (const { from, to, slot } of idea.fill.bands) {
       if (slot === idea.base) continue;
       const stroke = new PaintStroke(mesh, paint, { color: slot });
-      // A little inside its first layer, so the flat step it starts on keeps the colour below.
-      stroke.band(new Uint32Array(count).keys(), up, offset, from + layer * 0.2, to + layer * 0.2, (layer * 2) / scale, false);
+      stroke.band(new Uint32Array(count).keys(), up, offset, from, to, layer, false);
       paint = stroke.finish();
     }
   }
