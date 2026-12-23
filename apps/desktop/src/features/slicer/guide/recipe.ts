@@ -1,3 +1,4 @@
+import type { Axis, Levels } from "../../learn/adjust";
 import { qualityLevels } from "../simple";
 import type { PrinterSetup, ProcessInfo, SettingValue, StrengthId } from "../types";
 import type { PartFacts } from "./facts";
@@ -26,7 +27,17 @@ export type Reason =
   | { id: "seam" }
   | { id: "precise" }
   | { id: "slowWall"; speed: number }
-  | { id: "thinWalls"; mm: number };
+  | { id: "thinWalls"; mm: number }
+  | Learned;
+
+/** A choice changed by how earlier prints came out; it takes the place of the usual reason. */
+export type Learned =
+  | { id: "learned"; axis: "grip"; mm: number; slow: boolean }
+  | { id: "learned"; axis: "layer"; mm: number }
+  | { id: "learned"; axis: "wall"; speed: number }
+  | { id: "learned"; axis: "gap"; mm: number; closer: boolean }
+  | { id: "learned"; axis: "top"; layers: number }
+  | { id: "learned"; axis: "strength"; walls: number; infill: number };
 
 /** Something the person should know, which no setting solves. */
 export type Caution = { id: "heat"; material: string } | { id: "tooThin"; mm: number; nozzle: number };
@@ -36,6 +47,8 @@ export interface Recipe {
   process: string;
   values: Record<string, SettingValue>;
   reasons: Reason[];
+  /** What earlier prints changed in it, and by how many steps. */
+  learned: Levels;
 }
 
 /** Settings Brix decides: whatever they were before, his answer takes their place. */
@@ -49,12 +62,15 @@ export const GUIDED_SETTINGS = [
   "enable_support",
   "support_type",
   "support_on_build_plate_only",
+  "support_threshold_angle",
+  "support_top_z_distance",
   "brim_type",
   "brim_width",
   "ironing_type",
   "seam_slope_type",
   "precise_outer_wall",
   "outer_wall_speed",
+  "initial_layer_speed",
   "wall_generator",
 ] as const;
 
@@ -77,6 +93,10 @@ const FLAT_TOP_MM2 = 150;
 const TOP_MM = 0.8;
 const BOTTOM_MM = 0.6;
 const SLOW_WALL = 60;
+/** Slower than this gains nothing and leaves blobs. */
+const SLOWEST_WALL = 30;
+const SLOWEST_START = 20;
+const MOST_INFILL = 60;
 
 function layerFor(taste: Taste, facts: PartFacts): { mm: number; why: Extract<Reason, { id: "layer" }>["why"] } {
   const [normal, detailed] = LAYER[taste];
@@ -110,17 +130,34 @@ export interface PlateAdvice {
   overhangLess: number;
 }
 
-export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, plate: PlateAdvice): Recipe | null {
+export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, plate: PlateAdvice, levels: Levels = {}): Recipe | null {
   const { purpose, taste } = answers;
   const presets = qualityLevels(setup.processes).map((l) => l.process);
+  // Only settings this printer has.
+  const known = new Set(setup.settings.map((s) => s.id));
+  const learned: Levels = {};
+  const lessons: Learned[] = [];
+  /** How far to go in one thing, when the printer has the settings for it. */
+  const step = (axis: Axis, ...needs: string[]) => (needs.every((id) => known.has(id)) ? (levels[axis] ?? 0) : 0);
+  const learn = (level: number, lesson: Learned) => {
+    learned[lesson.axis] = level;
+    lessons.push(lesson);
+  };
   const nozzle = setup.machine.nozzleDiameter || 0.4;
   const layer = layerFor(taste, facts);
   const wanted = layer.mm * (nozzle / 0.4);
-  const process = presets.reduce<ProcessInfo | null>(
+  const usual = presets.reduce<ProcessInfo | null>(
     (best, p) => (best && Math.abs(best.layerHeight - wanted) <= Math.abs(p.layerHeight - wanted) ? best : p),
     null,
   );
-  if (!process) return null;
+  if (!usual) return null;
+  // On straight walls a thinner layer changes nothing you can see.
+  const finer =
+    step("layer") > 0 && facts.slopedShare >= STRAIGHT
+      ? presets.filter((p) => p.layerHeight < usual.layerHeight - 1e-6).sort((a, b) => b.layerHeight - a.layerHeight)[0]
+      : undefined;
+  const process = finer ?? usual;
+  if (finer) learn(1, { id: "learned", axis: "layer", mm: finer.layerHeight });
   const h = process.layerHeight;
   const own = (id: string) => Number(process.values[id] ?? 0);
   const values: Record<string, SettingValue> = { ...plate.overrides };
@@ -129,10 +166,22 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   const strength = strengthFor(answers);
   const inside = setup.strengths.find((s) => s.id === strength)?.values ?? {};
   Object.assign(values, inside);
-  const walls = Math.max(Number(inside.wall_loops ?? own("wall_loops")), purpose === "sell" || taste === "extreme" ? 3 : 0);
+  const stronger = step("strength", "wall_loops", "sparse_infill_density");
+  let walls = Math.max(Number(inside.wall_loops ?? own("wall_loops")), purpose === "sell" || taste === "extreme" ? 3 : 0);
+  if (stronger > 0) {
+    walls += stronger;
+    const infill = Number(values.sparse_infill_density ?? own("sparse_infill_density"));
+    values.sparse_infill_density = Math.max(infill, Math.min(MOST_INFILL, infill + 10 * stronger));
+    learn(stronger, { id: "learned", axis: "strength", walls, infill: values.sparse_infill_density });
+  }
   values.wall_loops = walls;
   // Thin layers need more of them for the same closed top and bottom.
   values.top_shell_layers = Math.max(own("top_shell_layers"), Number(inside.top_shell_layers ?? 0), Math.ceil(TOP_MM / h - 1e-6));
+  const thicker = step("top", "top_shell_layers");
+  if (thicker > 0) {
+    values.top_shell_layers += thicker;
+    learn(thicker, { id: "learned", axis: "top", layers: values.top_shell_layers });
+  }
   values.bottom_shell_layers = Math.max(own("bottom_shell_layers"), Number(inside.bottom_shell_layers ?? 0), Math.ceil(BOTTOM_MM / h - 1e-6));
   reasons.push({
     id: "strength",
@@ -143,7 +192,28 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   });
 
   if (plate.turned > 0) reasons.push({ id: "turned", count: plate.turned, less: plate.overhangLess });
+  const gap = step("gap", "enable_support", "support_top_z_distance", "support_threshold_angle");
+  // Closer supports, and also under what leans less; farther ones only matter where there are supports.
+  if (gap < 0) {
+    Object.assign(values, { enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: false });
+    values.support_threshold_angle = Math.min(60, (own("support_threshold_angle") || 30) - 10 * gap);
+  }
+  if (gap !== 0 && values.enable_support === true) {
+    const mm = Math.round(Math.max(0.1, (own("support_top_z_distance") || 0.2) + 0.05 * gap) * 100) / 100;
+    values.support_top_z_distance = mm;
+    learn(gap, { id: "learned", axis: "gap", mm, closer: gap < 0 });
+  }
   reasons.push({ id: "supports", on: values.enable_support === true });
+  const grip = step("grip", "brim_type", "brim_width");
+  if (grip > 0) {
+    const mm = values.brim_type === "outer_only" ? Number(values.brim_width ?? 8) + 4 * grip : 1 + 4 * grip;
+    values.brim_type = "outer_only";
+    values.brim_width = mm;
+    const start = own("initial_layer_speed");
+    const slow = grip > 1 && known.has("initial_layer_speed") && start > SLOWEST_START;
+    if (slow) values.initial_layer_speed = Math.max(SLOWEST_START, Math.round(start * 0.6));
+    learn(grip, { id: "learned", axis: "grip", mm, slow });
+  }
   if (values.brim_type === "outer_only") reasons.push({ id: "brim" });
 
   const pretty = taste === "beautiful" || taste === "extreme";
@@ -164,21 +234,29 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
     values.outer_wall_speed = speed;
     reasons.push({ id: "slowWall", speed });
   }
+  const calmer = step("wall", "outer_wall_speed");
+  const speed = Number(values.outer_wall_speed ?? own("outer_wall_speed"));
+  if (calmer > 0 && speed > SLOWEST_WALL) {
+    const slower = Math.max(SLOWEST_WALL, Math.round((speed * 0.75 ** calmer) / 5) * 5);
+    values.outer_wall_speed = slower;
+    learn(calmer, { id: "learned", axis: "wall", speed: slower });
+  }
 
   if (facts.thinWallMm !== null) {
     values.wall_generator = "arachne";
     reasons.push({ id: "thinWalls", mm: facts.thinWallMm });
   }
 
-  // Only settings this printer has, and only what differs from its preset.
-  const known = new Set(setup.settings.map((s) => s.id));
+  // Only what differs from its preset.
   const changed = Object.entries(values).filter(([id, v]) => known.has(id) && process.values[id] !== v);
   const applied = (id: string) => known.has(id);
   return {
     taste,
     process: process.name,
     values: Object.fromEntries(changed),
-    reasons: reasons.filter((r) => {
+    learned,
+    reasons: [...lessons, ...reasons].filter((r) => {
+      if (r.id in SAME_AS && learned[SAME_AS[r.id]!] !== undefined) return false;
       if (r.id === "ironing") return applied("ironing_type");
       if (r.id === "seam") return applied("seam_slope_type");
       if (r.id === "precise") return applied("precise_outer_wall");
@@ -189,12 +267,23 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   };
 }
 
+/** The usual reasons a lesson takes the place of. */
+const SAME_AS: Partial<Record<Reason["id"], Axis>> = { layer: "layer", strength: "strength", slowWall: "wall", brim: "grip", supports: "gap" };
+
 /** Up to three recipes, quickest first; ones that would print the same are shown once. */
-export function recipesFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, plate: PlateAdvice): Recipe[] {
+export function recipesFor(
+  answers: Answers,
+  facts: PartFacts,
+  setup: PrinterSetup,
+  plate: PlateAdvice,
+  /** What earlier prints taught for each answer. */
+  learnedFor: (answers: Answers) => Levels = () => ({}),
+): Recipe[] {
   const out: Recipe[] = [];
   const seen = new Map<string, number>();
   for (const taste of tastesAround(answers.taste)) {
-    const recipe = recipeFor({ ...answers, taste }, facts, setup, plate);
+    const one = { ...answers, taste };
+    const recipe = recipeFor(one, facts, setup, plate, learnedFor(one));
     if (!recipe) continue;
     const key = JSON.stringify([recipe.process, Object.entries(recipe.values).sort(([a], [b]) => a.localeCompare(b))]);
     const same = seen.get(key);

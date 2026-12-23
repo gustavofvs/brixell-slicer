@@ -41,6 +41,9 @@ import {
 import { askAboutNewParts } from "./guide/ask";
 import { planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
+import { allPrints, noteChoice, notePrint } from "../learn/prints";
+import { jobName } from "../printer/mapping";
+import { helps } from "../../lib/helpPrefs";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
 import {
   allPlates,
@@ -1458,6 +1461,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         .flat()[0]
         ?.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "projeto";
     for (const { plate, path, pauses } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.gcode`, path, pauses, s.setup?.machine.name);
+    if (s.slice.status === "done" && !s.slice.stale) notePrint(s.slice.result.gcodePath, null);
     return true;
   }, []);
 
@@ -1595,6 +1599,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       thinWalls: new Map(s.objects.flatMap((o, i) => (typeof walls[i] === "number" ? [[o.id, walls[i]] as [number, number]] : []))),
       materials: [...new Set(latest.objects.flatMap((o) => material(o.filament) ?? []))],
       repaired,
+      prints: helps("learn") ? allPrints() : [],
     });
   }, [repairOpenMeshes]);
 
@@ -1606,6 +1611,18 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const guideChoose = useCallback((plan: GuidePlan, recipe: Recipe, result: SliceResult) => {
     dispatch({ type: "useRecipe", process: recipe.process, values: recipe.values, places: plan.places, result });
     noteRecentSlice(stateRef.current, result);
+    if (!helps("learn")) return;
+    const s = stateRef.current;
+    noteChoice(result.gcodePath, {
+      name: jobName(s.objects.map((o) => o.name)),
+      machine: s.setup?.machine.name ?? "",
+      materials: [...plan.materials],
+      purpose: plan.answers.purpose,
+      taste: recipe.taste,
+      lowAdhesion: plan.facts.lowAdhesion,
+      learned: recipe.learned,
+      printSeconds: result.summary.printSeconds,
+    });
   }, [dispatch, noteRecentSlice]);
 
   const preparePerfect = useCallback(async (): Promise<PreparePerfectReport | null> => {

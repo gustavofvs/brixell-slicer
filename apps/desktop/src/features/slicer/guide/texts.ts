@@ -1,8 +1,28 @@
 import { t } from "@/i18n/pt-BR";
 import { formatNumber } from "@/lib/format";
-import type { Caution, Reason } from "./recipe";
+import type { Caution, Learned, Reason } from "./recipe";
 
 const mm = (n: number) => `${formatNumber(n, 2)}\u00a0mm`;
+
+function learnedText(r: Learned): string {
+  const tx = t.guide.reasons.learned;
+  switch (r.axis) {
+    case "grip":
+      return tx.grip(mm(r.mm), r.slow);
+    case "layer":
+      return tx.layer(mm(r.mm));
+    case "wall":
+      return tx.wall(r.speed);
+    case "gap":
+      return r.closer ? tx.closer(mm(r.mm)) : tx.farther(mm(r.mm));
+    case "top":
+      return tx.top(r.layers);
+    case "strength":
+      return tx.strength(r.walls, `${formatNumber(r.infill)}%`);
+  }
+}
+
+export const reasonKey = (r: Reason) => (r.id === "learned" ? `learned-${r.axis}` : r.id);
 
 /** A choice of Brix in one sentence. */
 export function reasonText(r: Reason): string {
@@ -31,6 +51,8 @@ export function reasonText(r: Reason): string {
       return tx.slowWall(r.speed);
     case "thinWalls":
       return tx.thinWalls(mm(r.mm));
+    case "learned":
+      return learnedText(r);
   }
 }
 
