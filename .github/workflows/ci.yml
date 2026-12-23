@@ -3,12 +3,13 @@
 name: CI
 
 # Docs and AI skills do not change the app, so they skip the (costly) macOS and Windows builds.
+# docs/plugins is tested: the examples, and the list of community plugins the app reads.
 on:
   push:
     branches: [main, dev]
-    paths-ignore: ["docs/**", "**/*.md", ".claude/**", ".agents/**", ".gemini/**", "skills/**"]
+    paths-ignore: ["docs/assets/**", "**/*.md", ".claude/**", ".agents/**", ".gemini/**", "skills/**"]
   pull_request:
-    paths-ignore: ["docs/**", "**/*.md", ".claude/**", ".agents/**", ".gemini/**", "skills/**"]
+    paths-ignore: ["docs/assets/**", "**/*.md", ".claude/**", ".agents/**", ".gemini/**", "skills/**"]
   workflow_dispatch:
 
 concurrency:

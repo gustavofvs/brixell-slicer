@@ -198,9 +198,9 @@ fn accept(
         }
         let (x0, y0) = (cfg.bed_min.0 - 0.001, cfg.bed_min.1 - 0.001);
         let (x1, y1) = (cfg.bed_max.0 + 0.001, cfg.bed_max.1 + 0.001);
-        let inside = |p: &[f64]| (x0..=x1).contains(&p[0]) && (y0..=y1).contains(&p[1]);
+        let inside = |p: &[f64; 2]| (x0..=x1).contains(&p[0]) && (y0..=y1).contains(&p[1]);
         let count = line.points.len() / 2;
-        if !line.points.chunks_exact(2).all(inside) {
+        if !line.points.as_chunks().0.iter().all(inside) {
             return bad("it leaves the bed");
         }
         if !(0.05..=cfg.nozzle * 4.0).contains(&line.width) {
@@ -237,8 +237,10 @@ fn accept(
         };
         let points: Vec<geom::Point> = line
             .points
-            .chunks_exact(2)
-            .map(|p| geom::point_mm(p[0], p[1]))
+            .as_chunks()
+            .0
+            .iter()
+            .map(|&[x, y]| geom::point_mm(x, y))
             .collect();
         // Widths and flows per point only make sense on the same points.
         let same = source.is_some_and(|(p, _)| p.points == points);
