@@ -17,6 +17,8 @@ export interface Parts {
 const MOST = [5, 12, 30] as const;
 /** A valley shallower than this (radians) never divides a shape. */
 const SHALLOW = 0.16;
+/** Joining two shapes for less than this much more than the last two is the same decision. */
+const TWIN = 1.03;
 /** Shapes smaller than this share of the surface join a neighbour: nothing a nozzle can show. */
 const TINY = 0.0004;
 /** A flat face at least this share of the surface is one patch: a border never runs across it. */
@@ -292,16 +294,19 @@ function* build(mesh: MeshData, topology: Topology): Generator<void, Parts> {
     counts.unshift(Math.min(roots.length, 65_536));
   };
   let level = MOST.length - 1;
+  let last = 0;
   while (merges.size > 0 && level >= 0) {
     if (++steps % 2_000 === 0) yield;
     const [p, at] = merges.pop();
     const [a, b, va, vb] = pairs[at]!;
     if (versions[a] !== va || versions[b] !== vb || parent[a] !== a || parent[b] !== b) continue;
-    while (level >= 0 && p > SHALLOW && alive <= MOST[level]!) {
+    // Twins (two eyes, four wheels) cost the same to join: a level never stops between them.
+    while (level >= 0 && p > SHALLOW && p > last * TWIN && alive <= MOST[level]!) {
       save();
       level--;
     }
     if (level < 0) break;
+    last = p;
     parent[b] = a;
     alive--;
     area[a]! += area[b]!;

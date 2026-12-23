@@ -17,8 +17,9 @@ export class NearestPoint {
       max[a] = Math.max(max[a]!, points[i]!);
     }
     const size = max.map((m, a) => Math.max(m - min[a]!, 1e-6)) as [number, number, number];
-    // Points lie on a surface: about two per cell the surface crosses.
-    const across = Math.min(128, Math.max(1, Math.sqrt(n / 6)));
+    // Points lie on a surface: about eight per cell the surface crosses. Smaller cells
+    // make a place far from all of them slow to answer.
+    const across = Math.min(128, Math.max(1, Math.sqrt(n / 24)));
     this.min = min;
     this.cell = Math.max(...size) / across;
     this.dims = size.map((s) => Math.floor(s / this.cell) + 1) as [number, number, number];
@@ -57,8 +58,10 @@ export class NearestPoint {
       for (let k = Math.max(0, cz - r); k <= Math.min(dims[2] - 1, cz + r); k++)
         for (let j = Math.max(0, cy - r); j <= Math.min(dims[1] - 1, cy + r); j++) {
           const shell = Math.abs(k - cz) === r || Math.abs(j - cy) === r;
-          for (let i = Math.max(0, cx - r); i <= Math.min(dims[0] - 1, cx + r); i++) {
-            if (!shell && Math.abs(i - cx) !== r) continue;
+          // Inside the ring only its two ends are new.
+          const step = shell ? 1 : 2 * r;
+          for (let i = shell ? Math.max(0, cx - r) : cx - r; i <= Math.min(dims[0] - 1, cx + r); i += step) {
+            if (i < 0) continue;
             const c = this.index(i, j, k);
             for (let at = this.starts[c]!; at < this.starts[c + 1]!; at++) {
               const p = this.order[at]!;

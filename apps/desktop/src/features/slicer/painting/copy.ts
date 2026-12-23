@@ -84,7 +84,9 @@ function* project(from: MeshData, paint: ObjectPaint, to: MeshData): Generator<v
   yield;
   const box = boxOf(to);
   const longest = Math.max(...box.size);
+  let reads = 0;
   const at = (p: V3) => {
+    reads++;
     const i = near.find((p[0] - box.min[0]) / box.size[0], (p[1] - box.min[1]) / box.size[1], (p[2] - box.min[2]) / box.size[2]);
     return i < 0 ? 0 : values[i]!;
   };
@@ -102,7 +104,11 @@ function* project(from: MeshData, paint: ObjectPaint, to: MeshData): Generator<v
     return typeof kids[0] === "number" && kids.every((k) => k === kids[0]) ? kids[0] : kids;
   };
   for (let t = 0; t < count; t++) {
-    if (t % 1_000 === 999) yield;
+    // A box is a dozen triangles with a thousand reads each, so the reads decide the pauses.
+    if (reads > 200) {
+      reads = 0;
+      yield;
+    }
     const tree = read(...corner(to, t), 0);
     if (typeof tree === "number") whole[t] = tree;
     else fine.set(t, tree);
