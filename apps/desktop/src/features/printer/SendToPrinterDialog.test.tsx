@@ -84,10 +84,11 @@ function cloud(signedIn: boolean) {
   });
 }
 
-function open(stale = false) {
+function open(stale = false, guided = false) {
   render(
     <SendToPrinterDialog
       open
+      guided={guided}
       onOpenChange={() => {}}
       gcode="/cache/plate.gcode"
       gramsPerFilament={[0, 7.5]}
@@ -227,6 +228,72 @@ describe("send to printer", () => {
     cloud(true);
     open();
     expect(await screen.findByText(t.printer.lowFilamentWarning(2, "3,0 g", "7,5 g"))).toBeTruthy();
+  });
+});
+
+describe("printing with everything checked", () => {
+  const spool = (remainingGrams: number) =>
+    localStorage.setItem(
+      "brixell.printer.spools.v1.42",
+      JSON.stringify({ "1": { capacityGrams: 1000, remainingGrams, material: "PETG", colorHex: "#000000", lastJobId: null, lastJobMm: 0, updatedAt: 1 } }),
+    );
+  const knownBed = () => {
+    const base = invokeMock.getMockImplementation()!;
+    const corners = [
+      [0.2, 0.9],
+      [0.8, 0.9],
+      [0.7, 0.3],
+      [0.3, 0.3],
+    ];
+    invokeMock.mockImplementation(async (cmd: string, ...rest: unknown[]) =>
+      cmd === "bed_calibration"
+        ? { positions: [70, 120, 170], setup: { widthMm: 260, depthMm: 260, corners, markedAtMm: 120, reversed: false }, frame: [640, 360], proven: true, savedAt: 1 }
+        : cmd === "bed_start"
+          ? Promise.reject({ code: "cloudInvalid", detail: "busy" })
+          : base(cmd, ...rest),
+    );
+  };
+
+  beforeEach(() => {
+    invokeMock.mockReset();
+    localStorage.clear();
+    cloud(true);
+  });
+
+  it("starts the plate check by itself when the spool has enough", async () => {
+    spool(500);
+    knownBed();
+    open(false, true);
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("bed_start", expect.anything()));
+    expect(screen.getByText(t.printer.guided.filamentOk("7,5 g"))).toBeTruthy();
+    expect(invokeMock).not.toHaveBeenCalledWith("cloud_send_print", expect.anything());
+  });
+
+  it("waits for the person when filament may run out", async () => {
+    spool(3);
+    knownBed();
+    open(false, true);
+    await waitFor(() => expect(screen.getByRole("button", { name: t.printer.printAnyway })).toBeEnabled());
+    expect(screen.getByText(t.printer.guided.filamentLow)).toBeTruthy();
+    expect(invokeMock).not.toHaveBeenCalledWith("bed_start", expect.anything());
+  });
+
+  it("never prints on its own without the camera: the person says the plate is empty", async () => {
+    spool(500);
+    open(false, true);
+    const go = await screen.findByRole("button", { name: t.printer.guided.bedEmpty });
+    await waitFor(() => expect(go).toBeEnabled());
+    expect(invokeMock).not.toHaveBeenCalledWith("cloud_send_print", expect.anything());
+    await userEvent.click(go);
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("cloud_send_print", { args: expect.objectContaining({ bed: "person" }) }));
+  });
+
+  it("says nothing about filament with that check off", async () => {
+    localStorage.setItem("brixell.help.filament", "off");
+    spool(3);
+    open();
+    await screen.findByText(t.printer.filamentN(2, "7,5 g"));
+    expect(screen.queryByText(t.printer.lowFilamentWarning(2, "3,0 g", "7,5 g"))).toBeNull();
   });
 });
 

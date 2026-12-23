@@ -1,5 +1,5 @@
 import { AlertTriangle, ExternalLink, Loader2, LogIn, Pause, Play, RefreshCw, Send, Square, Tag } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,7 +8,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n/pt-BR";
+import { setHelp, useHelpSwitches } from "@/lib/helpPrefs";
 import { asAppError } from "../slicer/api";
+import { PrintChecks, type FilamentCheck } from "./PrintChecks";
 import { errorText, problemText, refusedText } from "./cloudErrorText";
 
 export { errorText, problemText, refusedText };
@@ -36,6 +38,8 @@ const JOB_POLL_MS = 10_000;
 export interface SendToPrinterProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Checks printer, filament and plate by itself, and starts when nothing is missing. */
+  guided?: boolean;
   /** G-code of the slice to send (the last slice when undefined). */
   gcode?: string;
   gramsPerFilament: number[];
@@ -116,8 +120,8 @@ function Body(props: SendToPrinterProps) {
   return (
     <DialogContent className="max-w-xl" closeLabel={t.printer.close}>
       <DialogHeader>
-        <DialogTitle>{t.printer.title}</DialogTitle>
-        <DialogDescription>{t.printer.subtitle}</DialogDescription>
+        <DialogTitle>{props.guided ? t.printer.guided.title : t.printer.title}</DialogTitle>
+        <DialogDescription>{props.guided ? t.printer.guided.subtitle : t.printer.subtitle}</DialogDescription>
       </DialogHeader>
 
       {phase.kind === "checking" && (
@@ -157,7 +161,7 @@ function Busy({ label }: { label: string }) {
 }
 
 function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () => void; onExpired: () => void }) {
-  const { status, onSignOut, onExpired } = props;
+  const { status, onSignOut, onExpired, guided = false } = props;
   const [printers, setPrinters] = useState<CloudPrinter[] | null>(null);
   const [printerId, setPrinterId] = useState<number | null>(null);
   const [loaded, setDetail] = useState<PrinterDetail | null>(null);
@@ -169,7 +173,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const [options, setOptions] = useState<PrintOptions>(loadPrintOptions);
   const [sentOnce, setSentOnce] = useState(false);
   const [bed, setBed] = useState<{ printerId: number; known: BedCalibration | null } | null>(null);
-  const [checkBed, setCheckBed] = useState(loadCheckBed);
+  const { bed: checkBed, filament: checkFilament } = useHelpSwitches();
   /** The plate dialog: before a print, or only to learn the empty plate. */
   const [bedDialog, setBedDialog] = useState<"print" | "learn" | null>(null);
 
@@ -255,7 +259,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const slots = detail ? loadedSlots(detail) : [];
   const spools = useMemo(() => (printerId !== null && detail ? loadSpoolInventory(printerId) : {}), [printerId, detail]);
   const lowSlotWarnings = useMemo(() => {
-    if (!detail || used.length === 0) return [];
+    if (!detail || !checkFilament || used.length === 0) return [];
     const warnings: { slotIndex: number; remaining: number; needed: number }[] = [];
     for (const { filament, grams } of used) {
       const slotIndex = chosen[filament];
@@ -266,7 +270,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
       }
     }
     return warnings;
-  }, [detail, used, chosen, spools]);
+  }, [detail, used, chosen, spools, checkFilament]);
   const hasAce = (detail?.ace.length ?? 0) > 0;
   const mapping = hasAce ? buildMapping(used, slots, chosen) : [];
   const printer = printers?.find((p) => p.id === printerId) ?? null;
@@ -276,6 +280,24 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
 
   const cameraKnowsBed = bed?.printerId === printerId && bed.known !== null;
   const byCamera = cameraKnowsBed && checkBed;
+  const filamentCheck: FilamentCheck = !checkFilament
+    ? "off"
+    : hasAce && (mapping === null || used.some(({ filament }) => chosen[filament] === undefined))
+      ? "slots"
+      : lowSlotWarnings.length > 0
+        ? "low"
+        : hasAce && used.every(({ filament }) => spools[String(chosen[filament])] !== undefined)
+          ? "ok"
+          : "unknown";
+  // The camera's word is enough to start only when nothing else needs the person's eyes. Once per window.
+  const ready = guided && canSend && byCamera && !sentOnce && (filamentCheck === "ok" || filamentCheck === "off");
+  const started = useRef(false);
+  useEffect(() => {
+    if (!ready || started.current) return;
+    started.current = true;
+    setBedDialog("print");
+  }, [ready]);
+
   const canLearnBed = !!detail && detail.features.camera !== false && detail.features.axisMove !== false;
 
   const send = async (approvedBy: "person" | "camera") => {
@@ -401,6 +423,16 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
+        {guided && printer && detail && !active && !sentOnce && (
+          <PrintChecks
+            printer={printer.name}
+            printerReady={detail.printer.online && !busyNow}
+            filament={filamentCheck}
+            needed={formatGrams(used.reduce((sum, u) => sum + u.grams, 0))}
+            byCamera={byCamera}
+          />
+        )}
+
         {detail && hasAce && !active && (
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
@@ -497,10 +529,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
                 <Switch
                   id="print-check-bed"
                   checked={checkBed}
-                  onCheckedChange={(on) => {
-                    setCheckBed(on);
-                    saveCheckBed(on);
-                  }}
+                  onCheckedChange={(on) => setHelp("bed", on)}
                 />
               </>
             ) : (
@@ -565,7 +594,15 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           )}
           <Button disabled={!canSend} onClick={() => (byCamera ? setBedDialog("print") : void send("person"))}>
             {sending ? <Loader2 className="animate-spin" /> : <Send />}
-            {sending ? t.printer.sending : byCamera ? t.printer.bed.send.check : t.printer.sendNow}
+            {sending
+              ? t.printer.sending
+              : filamentCheck === "low"
+                ? t.printer.printAnyway
+                : byCamera
+                  ? t.printer.bed.send.check
+                  : guided
+                    ? t.printer.guided.bedEmpty
+                    : t.printer.sendNow}
           </Button>
         </DialogFooter>
       )}
@@ -584,24 +621,6 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
       )}
     </>
   );
-}
-
-const CHECK_BED_KEY = "brixell.cloud.checkBed";
-
-function loadCheckBed(): boolean {
-  try {
-    return localStorage.getItem(CHECK_BED_KEY) !== "off";
-  } catch {
-    return true;
-  }
-}
-
-function saveCheckBed(on: boolean) {
-  try {
-    localStorage.setItem(CHECK_BED_KEY, on ? "on" : "off");
-  } catch {
-    // Storage blocked: the choice lasts for this window only.
-  }
 }
 
 function StatusPill({ printer }: { printer: CloudPrinter }) {

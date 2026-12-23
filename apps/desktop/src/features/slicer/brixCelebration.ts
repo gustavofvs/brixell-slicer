@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "@/i18n/pt-BR";
 import { getCelebrationPrefs } from "@/lib/celebrationPrefs";
+import { helps } from "@/lib/helpPrefs";
 import { shakeAppWindow } from "@/lib/windowShake";
 
 export interface BrixCelebrationEvent {
@@ -23,7 +24,7 @@ function notify() {
 /** Triggers a one-shot Astro Bot–style Brix mascot celebration when models land on the plate. */
 export function triggerBrixCelebration(title?: string) {
   const prefs = getCelebrationPrefs();
-  if (!prefs.celebrationEnabled) return;
+  if (!prefs.celebrationEnabled || !helps("mascot")) return;
 
   const cheers = t.assistant.celebrations;
   const seq = ++nextSeq;

@@ -1,6 +1,6 @@
 import { Download, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useLens } from "@/components/glass/useLens";
@@ -45,7 +45,6 @@ export function TopBar() {
   const shell = useShell();
   const sliced = state.slice.status === "done";
   const mod = modKeyLabel();
-  const [sendOpen, setSendOpen] = useState(false);
   const accounts = useAccounts();
   const lens = useLens({ bezel: 12, strength: 18 });
 
@@ -151,7 +150,7 @@ export function TopBar() {
                   <Download />
                 </Button>
               </Hint>
-              <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={() => setSendOpen(true)}>
+              <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={() => shell.setPrinting("manual")}>
                 <Printer />
                 {t.printer.send}
               </Button>
@@ -193,11 +192,12 @@ export function TopBar() {
           </Button>
         </Hint>
       </div>
-      {state.slice.status === "done" && sendOpen && (
+      {state.slice.status === "done" && shell.printing !== null && (
         <Suspense fallback={null}>
           <SendToPrinterDialog
-            open={sendOpen}
-            onOpenChange={setSendOpen}
+            open
+            guided={shell.printing === "guided"}
+            onOpenChange={(open) => !open && shell.setPrinting(null)}
             gcode={state.slice.result.gcodePath}
             gramsPerFilament={state.slice.result.summary.gramsPerFilament}
             plateMaterials={state.slots.map((s) => s.filament)}

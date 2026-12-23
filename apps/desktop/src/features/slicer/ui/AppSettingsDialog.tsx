@@ -1,5 +1,5 @@
 import { useEffects, type EffectsPreference } from "@/lib/effects";
-import { Calculator, Compass, Info, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
+import { Calculator, Compass, Info, Monitor, Moon, Palette, Sparkles, Sun, UserRound } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { ActivePill } from "@/components/ui/tabs";
 import { t } from "@/i18n/pt-BR";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
+import { HELPS, setHelp, useHelpSwitches } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
 import { formatNumber } from "@/lib/format";
@@ -36,7 +37,7 @@ import { NumberField } from "./NumberField";
 import type { SettingsSection } from "./ShellContext";
 
 const NAV: { group: string; items: { id: SettingsSection; Icon: typeof Palette }[] }[] = [
-  { group: t.appSettings.groupApp, items: [{ id: "appearance", Icon: Palette }, { id: "accounts", Icon: UserRound }, { id: "about", Icon: Info }] },
+  { group: t.appSettings.groupApp, items: [{ id: "appearance", Icon: Palette }, { id: "help", Icon: Sparkles }, { id: "accounts", Icon: UserRound }, { id: "about", Icon: Info }] },
   { group: t.appSettings.groupWorkshop, items: [{ id: "costs", Icon: Calculator }, { id: "hub", Icon: Compass }] },
 ];
 
@@ -84,6 +85,11 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
               <TabsPrimitive.Content value="appearance" className="outline-none">
                 <motion.div {...tabPanelTransition}>
                   <Appearance />
+                </motion.div>
+              </TabsPrimitive.Content>
+              <TabsPrimitive.Content value="help" className="outline-none">
+                <motion.div {...tabPanelTransition}>
+                  <HelpSection />
                 </motion.div>
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="accounts" className="outline-none">
@@ -224,6 +230,35 @@ function Appearance() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** What Brix does on his own, each with its switch, for whoever only wants the slicer. */
+function HelpSection() {
+  const on = useHelpSwitches();
+  const row = (key: "all" | (typeof HELPS)[number] | "filament" | "bed", disabled = false) => (
+    <Row key={key} className="py-2.5">
+      <div className={cn("min-w-0 transition-opacity", disabled && "opacity-50")}>
+        <p className="text-sm font-medium">{t.help[key]}</p>
+        <p className="text-xs text-pretty text-muted-foreground">{t.help[`${key}Hint`]}</p>
+      </div>
+      <Switch aria-label={t.help[key]} checked={on[key] && !disabled} disabled={disabled} onCheckedChange={(v) => setHelp(key, v)} />
+    </Row>
+  );
+  const group = "divide-y divide-border overflow-hidden rounded-3xl bg-foreground/[0.04]";
+  return (
+    <>
+      <PageTitle title={t.help.title} hint={t.help.hint} />
+      <div className={group}>{row("all")}</div>
+      <div className={cn(group, "mt-4")}>{HELPS.map((key) => row(key, !on.all))}</div>
+      <div className="mt-6">
+        <PageTitle title={t.help.checksTitle} hint={t.help.checksHint} />
+        <div className={group}>
+          {row("filament")}
+          {row("bed")}
+        </div>
+      </div>
+    </>
   );
 }
 
