@@ -2368,6 +2368,8 @@ mod tests {
         let blocks = run(&j);
         let (few, near, any) = nozzle_check(&blocks.0);
         assert!(few <= 9, "{few} changes");
+        let layers = |text: &str| brixell_core::gcode::summarize(text).layer_count;
+        assert_eq!(layers(&blocks.0), layers(&by_layer.0));
         assert!(near < 0.01, "touches a part by {near}");
         assert!(any > 2.0 && any <= 3.01, "neighbours stand {any} mm higher");
         assert!(blocks.1.grams < by_layer.1.grams * 0.5);

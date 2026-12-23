@@ -97,6 +97,8 @@ fn list(value: &str) -> Vec<f64> {
 pub fn summarize(gcode: &str) -> GcodeSummary {
     let mut s = GcodeSummary::default();
     let mut layers = 0u32;
+    // Parts printed in turns pass the same height again; it is one layer.
+    let mut heights = std::collections::HashSet::new();
     let mut current_tool: Option<u32> = None;
     let mut layer_z = 0.0;
 
@@ -110,6 +112,7 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
                 if let Ok(z) = z.trim().parse::<f64>() {
                     s.max_z = s.max_z.max(z);
                     layer_z = z;
+                    heights.insert((z * 1000.0).round() as i64);
                 }
             } else if let Some((from, to, seconds)) = swap_mark(comment) {
                 s.filament_changes += 1;
@@ -155,7 +158,11 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
             current_tool = Some(t);
         }
     }
-    s.layer_count = s.layer_count.max(layers);
+    s.layer_count = if heights.is_empty() {
+        s.layer_count.max(layers)
+    } else {
+        heights.len() as u32
+    };
     s
 }
 
