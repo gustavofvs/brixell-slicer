@@ -1,7 +1,7 @@
 import { Film } from "@/components/Film";
 import { Top } from "@/components/Top";
 import { say } from "@/lib/format";
-import type { Lang } from "@/lib/site";
+import { SITE_URL, type Lang } from "@/lib/site";
 
 export function Videos({ lang }: { lang: Lang }) {
   const t = say(lang);
@@ -12,6 +12,16 @@ export function Videos({ lang }: { lang: Lang }) {
     { name: "paint", title: t("Pintar em várias cores", "Painting in several colors"), text: t("A área embaixo do mouse acende, e um clique pinta tudo.", "The area under the mouse lights up, and one click paints it all.") },
     { name: "plugins", title: t("Ligar um plugin", "Turning on a plugin"), text: t("O vaso liso ganha ondas na parede sem mudar o modelo.", "A plain vase gets waves on its wall, and the model stays the same.") },
   ];
+  const data = films.map((f) => ({
+    "@context": "https://schema.org",
+    "@type": "VideoObject",
+    name: f.title,
+    description: f.text,
+    thumbnailUrl: `${SITE_URL}/media/${f.name}.webp`,
+    contentUrl: `${SITE_URL}/media/${f.name}.mp4`,
+    uploadDate: "2026-12-23T12:00:00-03:00",
+    inLanguage: "pt-BR",
+  }));
   return (
     <>
       <Top lang={lang} title={t("Veja funcionando", "See it work")} greet="dance">
@@ -37,6 +47,7 @@ export function Videos({ lang }: { lang: Lang }) {
           </div>
         </section>
       </div>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />
     </>
   );
 }

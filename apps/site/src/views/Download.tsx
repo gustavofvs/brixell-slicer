@@ -1,12 +1,13 @@
 import { InstallerCards } from "@/components/InstallerCards";
 import { Top } from "@/components/Top";
 import { day, say } from "@/lib/format";
-import { latestRelease } from "@/lib/release";
+import { comingAfter, latestRelease } from "@/lib/release";
 import { ROUTES, type Lang } from "@/lib/site";
 
 export async function Download({ lang }: { lang: Lang }) {
   const t = say(lang);
   const release = await latestRelease();
+  const coming = comingAfter(release);
   return (
     <>
       <Top lang={lang} title={t("Baixar o Brixell", "Download Brixell")} greet="cheer">
@@ -18,6 +19,14 @@ export async function Download({ lang }: { lang: Lang }) {
         </p>
       </Top>
       <div className="wrap body stack">
+        {coming && (
+          <p className="note">
+            {t(
+              `O site já mostra a versão ${coming}, que sai em breve. Quem baixa agora recebe a ${release!.version} e o programa avisa quando a nova chegar.`,
+              `This site already shows version ${coming}, coming soon. If you download now you get ${release!.version}, and the app tells you when the new one is out.`,
+            )}
+          </p>
+        )}
         <InstallerCards lang={lang} release={release} />
         <section id="aviso">
           <h2>{t("O aviso da primeira vez", "The first-time warning")}</h2>

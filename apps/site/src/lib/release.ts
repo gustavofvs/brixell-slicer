@@ -23,6 +23,12 @@ export async function latestRelease(): Promise<Release | null> {
 
 const number = (v: string) => v.split(".").reduce((n, part) => n * 1000 + Number(part), 0);
 
+/** A version the site already describes and nobody can download yet. */
+export const comingAfter = (latest: Release | null) => {
+  const next = releases[0]?.version;
+  return latest && next && number(next) > number(latest.version) ? next : null;
+};
+
 /** Notes of what people can download: the ones of a version still being prepared stay out. */
 export async function publishedNotes() {
   const latest = await latestRelease();
