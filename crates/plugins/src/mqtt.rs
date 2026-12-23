@@ -62,7 +62,7 @@ pub async fn connect(
     if to.protocol != Protocol::Mqtts {
         return Err(PluginError::new("pluginDenied", "not an mqtt connection"));
     }
-    let (config, seen) = tls::device(pin);
+    let (config, seen) = tls::settings(to.self_signed, pin)?;
     let name =
         ServerName::try_from(to.host.trim_matches(['[', ']']).to_owned()).map_err(offline)?;
     let stream = tokio::time::timeout(

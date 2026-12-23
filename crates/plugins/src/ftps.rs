@@ -34,7 +34,7 @@ pub async fn upload(
     let name = ServerName::try_from(to.host.trim_matches(['[', ']']).to_owned()).map_err(failed)?;
     // One configuration for both connections: servers may ask the second one
     // to resume the first one's session.
-    let (config, seen) = tls::device(pin);
+    let (config, seen) = tls::settings(to.self_signed, pin)?;
     let connector = TlsConnector::from(config);
     let slow = |_| PluginError::new("pluginOffline", "no answer");
     let tcp = to.connect().await?;

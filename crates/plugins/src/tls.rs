@@ -53,6 +53,29 @@ pub fn device(expected: Option<String>) -> (Arc<ClientConfig>, Arc<Pin>) {
     (Arc::new(config), pin)
 }
 
+/// Settings for a connection: a certificate the system trusts, unless the
+/// device makes its own.
+pub fn settings(
+    self_signed: bool,
+    expected: Option<String>,
+) -> crate::Result<(Arc<ClientConfig>, Arc<Pin>)> {
+    if self_signed {
+        return Ok(device(expected));
+    }
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ClientConfig::builder_with_provider(Arc::clone(&provider))
+        .with_safe_default_protocol_versions()
+        .and_then(rustls_platform_verifier::BuilderVerifierExt::with_platform_verifier)
+        .map_err(|e| crate::PluginError::new("pluginOffline", e))?
+        .with_no_client_auth();
+    let pin = Pin {
+        expected: None,
+        seen: Mutex::new(None),
+        provider,
+    };
+    Ok((Arc::new(config), Arc::new(pin)))
+}
+
 fn unreadable() -> Error {
     Error::General("the certificate cannot be read".into())
 }
@@ -215,6 +238,13 @@ pub mod tests {
     }
 
     async fn greet(acceptor: TlsAcceptor, expected: Option<String>) -> (bool, Arc<Pin>) {
+        greet_with(acceptor, device(expected)).await
+    }
+
+    async fn greet_with(
+        acceptor: TlsAcceptor,
+        (config, pin): (Arc<ClientConfig>, Arc<Pin>),
+    ) -> (bool, Arc<Pin>) {
         let (near, far) = tokio::io::duplex(64 * 1024);
         tokio::spawn(async move {
             if let Ok(mut s) = acceptor.accept(far).await {
@@ -222,7 +252,6 @@ pub mod tests {
                 let _ = s.shutdown().await;
             }
         });
-        let (config, pin) = device(expected);
         let name = ServerName::try_from("192.168.0.9").unwrap();
         let ok = match TlsConnector::from(config).connect(name, near).await {
             Ok(mut s) => {
@@ -245,6 +274,13 @@ pub mod tests {
             let (ok, pin) = greet(acceptor(&[version]), known).await;
             assert!(!ok && pin.changed(), "{version:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_site_needs_a_certificate_the_system_trusts() {
+        let server = acceptor(&[&rustls::version::TLS13]);
+        let (ok, pin) = greet_with(server, settings(false, None).unwrap()).await;
+        assert!(!ok && pin.seen().is_none());
     }
 
     #[test]

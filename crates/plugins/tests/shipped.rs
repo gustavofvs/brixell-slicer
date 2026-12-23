@@ -21,7 +21,8 @@ fn folders(inside: &str) -> Vec<PathBuf> {
 fn every_one_is_a_good_package_in_a_folder_with_its_id() {
     for inside in ["resources/plugins", "docs/plugins/examples"] {
         for folder in folders(inside) {
-            let p = Package::load(&folder).unwrap_or_else(|e| panic!("{}: {e:?}", folder.display()));
+            let p =
+                Package::load(&folder).unwrap_or_else(|e| panic!("{}: {e:?}", folder.display()));
             assert_eq!(folder.file_name().unwrap(), p.manifest.id.as_str());
         }
     }
