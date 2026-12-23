@@ -735,12 +735,7 @@ fn island_paths(
     }
 
     let h = layer.height;
-    let solid_angle = cfg.solid_angle
-        + if cfg.rotate_solid && index % 2 == 1 {
-            90.0
-        } else {
-            0.0
-        };
+    let solid_angle = crate::regions::solid_angle(cfg, index);
     let mut pos = out
         .last()
         .and_then(|p| p.points.last().copied())
@@ -977,6 +972,59 @@ fn island_paths(
             &island.internal_bridge,
             Role::InternalBridge,
             width,
+            Source::Sets(&[(angle, pitch, 0.0)]),
+            pitch * 1.9,
+        );
+    }
+    if !island.overhang_fill.is_empty() {
+        // Rings around the hold, one line apart, cut to the overhang: each
+        // one is printed against the one before.
+        let s = to_units(Config::spacing(w.inner, h));
+        let mut rings = Vec::new();
+        for k in 1..=400 {
+            let grown = geom::offset(&island.overhang_anchor, k * s - s / 2);
+            for c in grown.iter().flatten() {
+                if c.len() >= 3 {
+                    let mut l = c.clone();
+                    l.push(c[0]);
+                    rings.push(l);
+                }
+            }
+            if geom::difference(&island.overhang_fill, &grown).is_empty() {
+                break;
+            }
+        }
+        fill(
+            &island.overhang_fill,
+            Role::OverhangWall,
+            w.inner,
+            Source::Branches(&rings),
+            -1.0,
+        );
+    }
+    // Second bridge layers: bridge settings, across the strands below.
+    for (area, role, angle, density) in [
+        (
+            &island.extra_bridge,
+            Role::Bridge,
+            island.extra_angles.0,
+            cfg.bridge_density,
+        ),
+        (
+            &island.extra_internal_bridge,
+            Role::InternalBridge,
+            island.extra_angles.1,
+            cfg.internal_bridge_density,
+        ),
+    ] {
+        if area.is_empty() {
+            continue;
+        }
+        let pitch = Config::spacing(w.solid, h) / density.max(0.1);
+        fill(
+            area,
+            role,
+            w.solid,
             Source::Sets(&[(angle, pitch, 0.0)]),
             pitch * 1.9,
         );

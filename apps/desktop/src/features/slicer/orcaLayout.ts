@@ -97,7 +97,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "only_one_wall_first_layer",
         ],
       },
-      { id: "bridging", settings: ["bridge_flow", "internal_bridge_flow", "bridge_density", "internal_bridge_density", "thick_bridges", "thick_internal_bridges"] },
+      { id: "bridging", settings: ["bridge_flow", "internal_bridge_flow", "bridge_density", "internal_bridge_density", "thick_bridges", "thick_internal_bridges", "enable_extra_bridge_layer"] },
       {
         id: "overhangs",
         settings: [
@@ -105,6 +105,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
           "make_overhang_printable",
           "make_overhang_printable_angle",
           "make_overhang_printable_hole_size",
+          "extra_perimeters_on_overhangs",
           "overhang_reverse",
           "overhang_reverse_internal_only",
           "overhang_reverse_threshold",

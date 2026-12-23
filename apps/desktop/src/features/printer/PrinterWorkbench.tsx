@@ -57,7 +57,6 @@ import {
 import { errorText } from "./cloudErrorText";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
-import type { BedCheckResult } from "./workbench/bedCheck";
 import type { BrixActionId } from "./workbench/brixAdvisor";
 import { BrixCopilot } from "./workbench/BrixCopilot";
 import { CameraPanel } from "./workbench/CameraPanel";
@@ -130,8 +129,6 @@ export function PrinterWorkbench() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useWorkbenchTab();
   const [navQuery, setNavQuery] = useState("");
-  const [bedCheck, setBedCheck] = useState<BedCheckResult | null>(null);
-  const [scanSignal, setScanSignal] = useState(0);
   const [openSignal, setOpenSignal] = useState(0);
   const [spoolsState, setSpoolsState] = useState<{ printerId: number | null; inventory: SpoolInventory }>({
     printerId: null,
@@ -515,10 +512,6 @@ export function PrinterWorkbench() {
 
   const handleBrixAction = async (action: BrixActionId) => {
     switch (action) {
-      case "checkBed":
-        setActiveTab("overview");
-        setScanSignal((n) => n + 1);
-        return;
       case "openCamera":
         setActiveTab("overview");
         setOpenSignal((n) => n + 1);
@@ -651,9 +644,7 @@ export function PrinterWorkbench() {
 
   const handleSelectSubFeature = (feat: WorkbenchFeature) => {
     setActiveTab(feat.tab);
-    if (feat.id === "bedCheck" && online) {
-      setScanSignal((n) => n + 1);
-    } else if (feat.id === "camera" && online) {
+    if (feat.id === "camera" && online) {
       setOpenSignal((n) => n + 1);
     }
   };
@@ -854,17 +845,10 @@ export function PrinterWorkbench() {
                       <CameraPanel
                         printerId={shownDetail.printer.id}
                         online={online}
-                        busy={busy}
                         supported={shownDetail.features.camera}
-                        axisMoveSupported={shownDetail.features.axisMove}
-                        lightSupported={shownDetail.features.light}
-                        bedDepthMm={shownDetail.device.buildVolume?.[1] ?? null}
                         lightOn={lightOn}
                         onToggleLight={toggleLight}
-                        onMoveAxis={(axis, dir, dist) => cloudApi.moveAxis(shownDetail.printer.id, axis, dir, dist)}
-                        scanSignal={scanSignal}
                         openSignal={openSignal}
-                        onBedCheckResult={setBedCheck}
                         jobBadge={jobBadge}
                         poster={<PrinterFigure photo={activePhoto} colors={slotColors} className="max-h-full w-auto max-w-[70%]" />}
                       />
@@ -963,7 +947,7 @@ export function PrinterWorkbench() {
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium">{t.printer.workbench.copilot.ask}</span>
                           <span className="block text-xs text-pretty text-muted-foreground">
-                            {bedCheckText(bedCheck) ?? t.printer.workbench.copilot.subtitle}
+                            {t.printer.workbench.copilot.subtitle}
                           </span>
                         </span>
                         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
@@ -993,7 +977,7 @@ export function PrinterWorkbench() {
                 <TabsPrimitive.Content value="brix" className="outline-none">
                   <motion.div {...tabPanelTransition}>
                     <BrixCopilot
-                      context={{ detail: shownDetail, job: shownJob, bedCheck, lightOn, spools: activeSpools }}
+                      context={{ detail: shownDetail, job: shownJob, lightOn, spools: activeSpools }}
                       busy={busy}
                       onAction={handleBrixAction}
                     />
@@ -1119,18 +1103,4 @@ function Reading({ label, current, target }: { label: string; current: number | 
       </span>
     </span>
   );
-}
-
-function bedCheckText(check: BedCheckResult | null): string | null {
-  const c = t.printer.workbench.camera;
-  switch (check?.status) {
-    case "occupied":
-      return c.bedOccupied(check.regionLabel ?? "na mesa", check.confidence);
-    case "misaligned":
-      return c.bedMisaligned;
-    case "clear":
-      return c.bedClear(check.confidence, check.mode === "calibrated" ? c.modeCalibrated : c.modeHeuristic);
-    default:
-      return null;
-  }
 }

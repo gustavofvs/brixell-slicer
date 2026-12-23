@@ -11,8 +11,7 @@ export interface WorkbenchFeature {
 
 export const WORKBENCH_FEATURES: readonly WorkbenchFeature[] = [
   // Overview
-  { id: "camera", tab: "overview", keywords: "camera video transmissao ao vivo agora webcam stream imagem" },
-  { id: "bedCheck", tab: "overview", keywords: "mesa livre vazia ocupada objeto verificar ia visao escaneamento placa peca" },
+  { id: "camera", tab: "overview", keywords: "camera video transmissao ao vivo agora webcam stream imagem mesa livre vazia ocupada" },
   { id: "task", tab: "overview", keywords: "impressao atual progresso tarefa camada tempo restante pausar cancelar velocidade" },
   { id: "aceSummary", tab: "overview", keywords: "resumo filamentos ace slots cores status" },
   // ACE / Filaments & Drying

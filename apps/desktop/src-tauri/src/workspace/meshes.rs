@@ -574,7 +574,17 @@ pub(crate) fn check_fits(name: &str, mesh: &Mesh, machine: &MachineInfo) -> Resu
     if b.min.x < -t || b.min.y < -t || b.max.x > w + t || b.max.y > d + t {
         return Err(AppError::new("outsideBed", name.to_owned()));
     }
-    if b.max.z > h + t {
+    let t = f64::from(t);
+    let (min, max) = (b.min, b.max);
+    if machine.blocked.iter().any(|[x0, y0, x1, y1]| {
+        f64::from(min.x) < x1 - t
+            && f64::from(max.x) > x0 + t
+            && f64::from(min.y) < y1 - t
+            && f64::from(max.y) > y0 + t
+    }) {
+        return Err(AppError::new("outsideBed", name.to_owned()));
+    }
+    if b.max.z > h + FIT_TOLERANCE {
         return Err(AppError::new("tooTall", name.to_owned()));
     }
     Ok(())

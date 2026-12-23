@@ -126,8 +126,7 @@ impl Workspace {
     /// Ids of the shared setups installed here (as they came, not edited since).
     pub fn installed_setups(&self) -> std::collections::HashSet<String> {
         self.library
-            .all()
-            .iter()
+            .of_user()
             .filter_map(|p| p.get_str(COMMUNITY_KEY).map(str::to_owned))
             .collect()
     }
@@ -175,17 +174,19 @@ impl Workspace {
     ) -> Result<String, AppError> {
         let before = id.and_then(|id| {
             self.library
-                .of_kind(kind)
-                .find(|p| p.user && p.get_str(COMMUNITY_KEY) == Some(id))
+                .of_user()
+                .find(|p| p.kind == kind && p.get_str(COMMUNITY_KEY) == Some(id))
                 .map(|p| p.name.clone())
         });
         // Never over a profile the person made: a taken name gets a number.
         // File names ignore case on macOS and Windows, so the check does too.
         let taken = |name: &str| {
-            let name = name.to_lowercase();
-            self.library
-                .of_kind(kind)
-                .any(|p| p.name.to_lowercase() == name)
+            let lower = name.to_lowercase();
+            self.library.get(kind, name).is_ok_and(|p| !p.user)
+                || self
+                    .library
+                    .of_user()
+                    .any(|p| p.kind == kind && p.name.to_lowercase() == lower)
         };
         let name = before.unwrap_or_else(|| {
             std::iter::once(wanted.to_owned())

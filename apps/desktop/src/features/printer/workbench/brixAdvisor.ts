@@ -1,10 +1,8 @@
 import type { CloudJob, PrinterDetail } from "../cloudApi";
-import type { BedCheckResult } from "./bedCheck";
 import { recommendDrying } from "./dryingAdvisor";
 import { formatGrams, spoolFillLevel, type SpoolInventory } from "./filamentTracker";
 
 export type BrixActionId =
-  | "checkBed"
   | "startRecommendedDry"
   | "preheatPla"
   | "preheatPetg"
@@ -30,7 +28,6 @@ export interface BrixMessage {
 export interface BrixContext {
   detail: PrinterDetail | null;
   job: CloudJob | null;
-  bedCheck: BedCheckResult | null;
   lightOn: boolean;
   spools?: SpoolInventory;
 }
@@ -86,33 +83,12 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
     });
   }
 
-  if (ctx.bedCheck?.status === "occupied") {
-    tips.push({
-      id: "tip-bed-occupied",
-      role: "brix",
-      text: `Vi algo ${ctx.bedCheck.regionLabel ?? "na mesa"} (${ctx.bedCheck.confidence}%). Confira e retire antes de iniciar outro trabalho.`,
-      actions: [{ id: "checkBed", label: "Verificar de novo" }],
-    });
-  } else if (ctx.bedCheck?.status === "misaligned") {
-    tips.push({
-      id: "tip-bed-misaligned",
-      role: "brix",
-      text: "A mesa parece fora de posição na câmera. Posso subir o Z com segurança, centralizar a mesa e checar de novo.",
-      actions: [{ id: "checkBed", label: "Centralizar e verificar" }],
-    });
-  } else if (ctx.bedCheck?.status === "tooDark") {
-    tips.push({
-      id: "tip-bed-dark",
-      role: "brix",
-      text: "A câmera ficou escura demais para avaliar a mesa. Ligue a luz e tente de novo.",
-      actions: [{ id: "toggleLight", label: ctx.lightOn ? "Alternar luz" : "Ligar luz" }, { id: "checkBed", label: "Verificar mesa" }],
-    });
-  } else if (!active && d.printer.online) {
+  if (!active && d.printer.online) {
     tips.push({
       id: "tip-check-bed",
       role: "brix",
-      text: "Antes de enviar uma nova placa, posso olhar a câmera para ver se a mesa está livre.",
-      actions: [{ id: "checkBed", label: "Verificar mesa" }],
+      text: "Antes de enviar uma nova placa, abra a câmera e veja se a mesa está livre.",
+      actions: [{ id: "openCamera", label: "Abrir câmera" }],
     });
   }
 
@@ -183,35 +159,11 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
   }
 
   if (q.includes("mesa") || q.includes("livre") || q.includes("peca") || q.includes("limp") || q.includes("camera") || q.includes("cam")) {
-    if (ctx.bedCheck?.status === "clear") {
-      return {
-        id,
-        role: "brix",
-        text: `Na última leitura (${ctx.bedCheck.mode === "calibrated" ? "calibrada" : "rápida"}), a mesa parecia livre (${ctx.bedCheck.confidence}%). Posso checar novamente agora.`,
-        actions: [{ id: "checkBed", label: "Verificar de novo" }, { id: "openCamera", label: "Abrir câmera" }],
-      };
-    }
-    if (ctx.bedCheck?.status === "occupied") {
-      return {
-        id,
-        role: "brix",
-        text: `Detectei um possível objeto ${ctx.bedCheck.regionLabel ?? "na mesa"} (${ctx.bedCheck.confidence}%). Vale retirar antes de imprimir.`,
-        actions: [{ id: "checkBed", label: "Verificar de novo" }, { id: "openCamera", label: "Abrir câmera" }],
-      };
-    }
-    if (ctx.bedCheck?.status === "misaligned") {
-      return {
-        id,
-        role: "brix",
-        text: "A mesa parece fora de posição na imagem da câmera. Posso subir o Z com segurança, alinhar XY, centralizar a mesa e verificar novamente.",
-        actions: [{ id: "checkBed", label: "Centralizar e verificar" }, { id: "openCamera", label: "Abrir câmera" }],
-      };
-    }
     return {
       id,
       role: "brix",
-      text: "Posso abrir a câmera e analisar a mesa agora para procurar peças ou restos de impressão.",
-      actions: [{ id: "checkBed", label: "Verificar mesa agora" }, { id: "openCamera", label: "Abrir câmera" }],
+      text: "Abra a câmera e veja se sobrou alguma peça ou resto de impressão na mesa.",
+      actions: [{ id: "openCamera", label: "Abrir câmera" }],
     };
   }
 
@@ -302,7 +254,7 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
         id,
         role: "brix",
         text: `${d.printer.name} está livre agora. Bico em ${d.temperatures.nozzle ?? "—"}°C, mesa em ${d.temperatures.bed ?? "—"}°C.`,
-        actions: [{ id: "checkBed", label: "Verificar mesa" }],
+        actions: [{ id: "openCamera", label: "Abrir câmera" }],
       };
     }
     const layers = active.currentLayer !== null && active.totalLayers !== null ? ` Camada ${active.currentLayer}/${active.totalLayers}.` : "";
@@ -325,7 +277,7 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
     actions: active
       ? [{ id: "toggleLight", label: ctx.lightOn ? "Desligar luz" : "Ligar luz" }, { id: "openCamera", label: "Abrir câmera" }]
       : [
-          { id: "checkBed", label: "Verificar mesa" },
+          { id: "openCamera", label: "Abrir câmera" },
           { id: "startRecommendedDry", label: `Secar ${rec.temp}°C · ${rec.hours}h` },
           { id: "syncAce", label: "Sincronizar ACE" },
         ],

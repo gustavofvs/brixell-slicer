@@ -608,6 +608,12 @@ pub struct Config {
     /// Bridges as round strands one nozzle wide.
     pub thick_bridges: bool,
     pub thick_internal_bridges: bool,
+    /// `enable_extra_bridge_layer`: a second bridge layer, across the first,
+    /// over external bridges and over internal ones.
+    pub extra_bridge: (bool, bool),
+    /// `extra_perimeters_on_overhangs`: overhang skin held on one side only
+    /// is printed as curves growing out from what holds it.
+    pub overhang_perimeters: bool,
     pub nozzle: f64,
     /// Gap fill lines shorter than this are left out, mm.
     pub filter_gap_fill: f64,
@@ -974,7 +980,6 @@ const NOT_YET: &[(&str, &str)] = &[
     ("slowdown_for_curled_perimeters", "0"),
     ("max_volumetric_extrusion_rate_slope", "0"),
     ("infill_combination", "0"),
-    ("enable_extra_bridge_layer", "disabled"),
 ];
 
 /// The first setting of `job` the engine cannot follow yet, if any.
@@ -1254,6 +1259,13 @@ impl Config {
             staggered_seams: l.flag("staggered_inner_seams", false),
             thick_bridges: l.flag("thick_bridges", false),
             thick_internal_bridges: l.flag("thick_internal_bridges", false),
+            overhang_perimeters: l.flag("extra_perimeters_on_overhangs", false),
+            extra_bridge: match l.str("enable_extra_bridge_layer").unwrap_or("disabled") {
+                "external_bridge_only" => (true, false),
+                "internal_bridge_only" => (false, true),
+                "apply_to_all" => (true, true),
+                _ => (false, false),
+            },
             nozzle,
             filter_gap_fill: l.num("filter_out_gap_fill", 0.0).max(0.0),
             narrow_solid_loops: l.flag("detect_narrow_internal_solid_infill", true),

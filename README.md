@@ -39,7 +39,7 @@ yet: see [Integration plugins](docs/plugins/README.md).
 
 ### Live Printer Workbench (Anycubic Cloud)
 - **Real-time monitoring**: current print progress, layers, elapsed/remaining time, ETA, filament used, speed modes, and pause/resume/cancel controls with confirmation.
-- **Encrypted live camera & bed vision**: on-demand Agora RTC camera stream with glare-resistant clean-bed detection, collision-safe bed centering, and light control.
+- **Encrypted live camera**: on-demand Agora RTC stream from the printer, with light control.
 - **Interactive 3D ACE Pro spools**: live remaining-gram tracking with real spool colors, perforated and classic spool styles (hold `Shift` and hover to rotate in true 3D), auto-feed controls, and a smart drying advisor with material presets.
 - **Full remote control**: nozzle and bed temperatures, fan channels, axis jogs/home/disengage motors, AI spaghetti-detection settings, printer rename, and firmware update actions.
 - **Brix copilot**: contextual printing advice in both the Slicer and the Printer Workbench with 1-click actions, plus an Astro-Bot-style import celebration with toggleable window shake.
