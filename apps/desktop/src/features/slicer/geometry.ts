@@ -711,7 +711,8 @@ function evaluateOrientation(
   }
   const heightMm = Math.max(0, maxH - minH);
   const bedTol = 0.6;
-  const overhangThreshold = Math.sin(overhangDeg * DEG);
+  // The angle is the slope from the plate, as in OrcaSlicer: below it, a face hangs.
+  const overhangThreshold = Math.cos(overhangDeg * DEG);
   const step = triCount > 4000 ? Math.ceil(triCount / 4000) : 1;
 
   let totalArea = 0;
@@ -771,7 +772,8 @@ function evaluateOrientation(
 
   const overhangRatio = totalArea > 0 ? overhangArea / totalArea : 0;
   const stabilityRatio = heightMm / Math.sqrt(Math.max(bedContact, 1));
-  const needsSupports = overhangArea > 18 || overhangRatio > 0.035;
+  // Engraved lines and small ledges add up on a large part without needing support.
+  const needsSupports = overhangArea > Math.max(18, totalArea * 0.005) || overhangRatio > 0.035;
   const lowAdhesion = heightMm > 12 && bedContact < Math.max(25, totalArea * 0.035);
 
   return {

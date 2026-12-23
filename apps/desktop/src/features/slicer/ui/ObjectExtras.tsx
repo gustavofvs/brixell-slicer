@@ -104,12 +104,12 @@ export const OBJECT_SETTINGS = new Set([
   "min_feature_size",
 ]);
 
-const SHAPES: { kind: PrimitiveKind; icon: typeof Box }[] = [
+const SHAPES = [
   { kind: "cube", icon: Box },
   { kind: "cylinder", icon: Cylinder },
   { kind: "sphere", icon: Torus },
   { kind: "cone", icon: Cone },
-];
+] as const satisfies { kind: PrimitiveKind; icon: typeof Box }[];
 
 /** A part's own settings, height bands and attached volumes, like Orca's object list. */
 export function ObjectExtrasDialog({ target, onClose }: { target: ExtrasTarget | null; onClose: () => void }) {

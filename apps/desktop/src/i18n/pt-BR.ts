@@ -63,6 +63,7 @@ export const ptBR = {
     sphere: "Esfera",
     cone: "Cone",
     torus: "Rosca",
+    brix: "Brix, o mascote",
   } as Record<string, string>,
   toolbar: {
     add: "Adicionar",

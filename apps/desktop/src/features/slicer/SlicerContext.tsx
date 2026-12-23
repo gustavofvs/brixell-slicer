@@ -89,6 +89,8 @@ import type {
 import { Mat4, type Vec3Like } from "./math3d";
 
 const COST_KEY = "brixell.cost";
+/** Width in mm of the ready-made shapes that are not 20. Brix comes out 50 mm tall. */
+const SHAPE_SIZE: Partial<Record<PrimitiveKind, number>> = { brix: 62.8 };
 const SLICER_PATH_KEY = "brixell.slicerPath";
 const PRINTER_KEY = "brixell.printer";
 const LEVEL_KEY = "brixell.level";
@@ -1066,7 +1068,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const addPrimitive = useCallback(
     async (kind: PrimitiveKind) => {
       try {
-        await addModels([await api.addPrimitive(kind, 20)]);
+        await addModels([await api.addPrimitive(kind, SHAPE_SIZE[kind] ?? 20)]);
       } catch (err) {
         setOpenErrors([{ path: kind, error: asAppError(err) }]);
       }
