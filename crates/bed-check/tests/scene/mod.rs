@@ -109,6 +109,13 @@ pub struct Scene {
     pub shake: f64,
     /// Something bright in the room behind the printer.
     pub visitor: bool,
+    /// A piece of the printer in front of the camera, covering the picture
+    /// right of a line: its x at the top and at the bottom.
+    pub housing: Option<[f64; 2]>,
+    /// What the camera shows for black.
+    pub black: f64,
+    /// The camera's own colour correction, added to blue.
+    pub blue: f64,
 }
 
 impl Default for Scene {
@@ -127,6 +134,9 @@ impl Default for Scene {
             bed_error: 0.15,
             shake: 0.25,
             visitor: false,
+            housing: None,
+            black: 0.0,
+            blue: 0.0,
         }
     }
 }
@@ -251,7 +261,14 @@ impl Scene {
                         *s += c.clamp(0.0, 400.0) / 4.0;
                     }
                 }
-                clean.push(sum.map(|c| c * self.exposure));
+                if let Some([top, bottom]) = self.housing
+                    && x as f64 > top + (bottom - top) * y as f64 / H as f64
+                {
+                    sum = [170.0, 176.0, 178.0];
+                }
+                sum = sum.map(|c| (c * self.exposure).max(self.black));
+                sum[2] = sum[2] * (1.0 + self.blue / 80.0) + self.blue;
+                clean.push(sum);
             }
         }
         let mut burst = Vec::with_capacity(W * H * 4 * 5);

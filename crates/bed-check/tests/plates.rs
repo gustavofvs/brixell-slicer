@@ -118,6 +118,18 @@ fn room_light_may_change_a_little() {
     }
 }
 
+/// The Kobra 4's camera turned bluer between two pictures of the same plate.
+#[test]
+fn the_cameras_own_colour_changes_dont_matter() {
+    let scene = Scene::default();
+    let calibration = scene.calibrate().unwrap();
+    let bluer = Scene { blue: 4.0, ..scene };
+    let report = judge(&calibration, &bluer.round(45));
+    assert_eq!(report.status, Status::Clear, "{report:?}");
+    let with = bluer.with(part(120.0, 100.0, [20.0, 20.0, 5.0], [58.0, 57.0, 90.0]));
+    assert_ne!(judge(&calibration, &with.round(46)).status, Status::Clear);
+}
+
 #[test]
 fn someone_walking_behind_doesnt_matter() {
     let scene = Scene::default();
@@ -141,6 +153,36 @@ fn darkness_is_never_clear() {
     let report = judge(&calibration, &night.round(60));
     assert_eq!(report.status, Status::Uncertain);
     assert!(report.reasons.contains(&Reason::TooDark), "{report:?}");
+}
+
+/// The Kobra 4's camera sits low beside a piece of its own printer.
+#[test]
+fn a_plate_behind_the_printers_body_is_a_blind_spot() {
+    let scene = Scene {
+        housing: Some([560.0, 330.0]),
+        ..Scene::default()
+    };
+    save("housing", &scene);
+    assert!(
+        matches!(scene.calibrate().err(), Some(CalibrationError::NotRepeatable(r)) if r == [Reason::BlindSpot])
+    );
+}
+
+/// A black part looks just like a black plate where the picture has no light.
+#[test]
+fn a_plate_as_dark_as_the_camera_sees_is_a_blind_spot() {
+    let scene = Scene {
+        plate_color: [27.0, 27.0, 28.0],
+        glare: 0.0,
+        grain: 2.0,
+        black: 20.0,
+        ..Scene::default()
+    };
+    let refused = scene.calibrate().err();
+    assert!(
+        matches!(&refused, Some(CalibrationError::NotRepeatable(r)) if r.contains(&Reason::BlindSpot)),
+        "{refused:?}"
+    );
 }
 
 #[test]

@@ -18,10 +18,24 @@ const LIMITS: [[f32; 3]; 4] = [
 const SPREAD_WEIGHT: f32 = 3.0;
 /// Limits wider than this many times the base can't see a part: a blind spot.
 const BLIND_LIMIT: f32 = 2.5;
-/// Brightness where a part would still show.
-const VISIBLE_LUMA: std::ops::RangeInclusive<f32> = 14.0..=246.0;
+/// Brightest a plate can be and still show a part.
+const GLARE_LUMA: f32 = 246.0;
+/// How far above the camera's black the plate has to be: closer than this, a
+/// black part looks just like it.
+const ABOVE_BLACK: f32 = 7.5;
+/// Cameras don't put black higher than this. Video often leaves it at 16 to 20.
+const HIGHEST_BLACK: f32 = 24.0;
 /// Overall light change corrected; beyond it the picture can't be trusted.
 const GAIN: std::ops::RangeInclusive<f32> = 0.55..=1.8;
+/// The camera adjusts its own colours: how much one channel may leave the
+/// overall light change, and how much may be added to it, in grey levels.
+const TINT: std::ops::RangeInclusive<f32> = 0.85..=1.18;
+const TINT_OFFSET: f32 = 6.0;
+/// Range of brightness the surroundings need for those to be read.
+const TINT_SPAN: f32 = 140.0;
+/// The room's changes have to follow one rule this closely, in grey levels.
+/// Another lamp changes some places and not others, on the plate too.
+const TINT_ERROR: f32 = 9.0;
 /// Light change across the plate, on top of the overall one, that is corrected.
 const TILT: std::ops::RangeInclusive<f32> = 0.87..=1.15;
 
@@ -93,6 +107,97 @@ fn median_ratio(a: &[f32], b: &[f32], mask: &[bool]) -> Option<f32> {
         .map(|(i, _)| a[i] / b[i])
         .collect();
     (ratios.len() >= 200).then(|| median(&mut ratios))?
+}
+
+/// What the camera shows for black.
+fn black_level(luma: &[f32]) -> f32 {
+    let mut values = luma.to_vec();
+    let rank = values.len() / 200;
+    let (_, black, _) = values.select_nth_unstable_by(rank, f32::total_cmp);
+    black.min(HIGHEST_BLACK)
+}
+
+/// Pixels that stay the same wherever the bed is and don't look like the
+/// plate: a piece of the printer in front of it, or glare. A part behind them
+/// can't be seen.
+pub(crate) fn covered(lumas: &[Vec<f32>], plate: &[bool], pose: usize, width: usize) -> Vec<bool> {
+    const RADIUS: usize = 2;
+    const STILL: f32 = 5.0;
+    const UNLIKE: f32 = 60.0;
+    let height = plate.len() / width;
+    let sums: Vec<Integral> = lumas.iter().map(|l| Integral::new(l, width)).collect();
+    let mean = |n: usize, i: usize| {
+        let (x, y) = (i % width, i / width);
+        sums[n].sum(x, y, RADIUS, height) / window(x, y, RADIUS, width, height)
+    };
+    let mut inside: Vec<f32> = plate
+        .iter()
+        .zip(&lumas[pose])
+        .filter(|(p, _)| **p)
+        .map(|(_, l)| *l)
+        .collect();
+    let Some(usual) = median(&mut inside) else {
+        return vec![false; plate.len()];
+    };
+    (0..plate.len())
+        .map(|i| {
+            let here = mean(pose, i);
+            plate[i]
+                && (here - usual).abs() > UNLIKE
+                && (0..lumas.len()).all(|n| (mean(n, i) - here).abs() < STILL)
+        })
+        .collect()
+}
+
+/// Pixels in a square cut at the picture's borders.
+fn window(x: usize, y: usize, radius: usize, width: usize, height: usize) -> f32 {
+    let w = (x + radius + 1).min(width) - x.saturating_sub(radius);
+    let h = (y + radius + 1).min(height) - y.saturating_sub(radius);
+    (w * h) as f32
+}
+
+/// How each colour changed around the plate, as `factor · value + offset`.
+/// Never read from the plate itself, where a part would count. Also says if
+/// one rule explains the whole room.
+fn tint(current: &Frame, empty: &Frame, outside: &[bool], gain: f32) -> ([(f32, f32); 3], bool) {
+    const BAND: usize = 24;
+    let mut even = true;
+    let maps = std::array::from_fn(|channel| {
+        let mut bands: Vec<Vec<f32>> = vec![vec![]; 256 / BAND + 1];
+        let pairs = empty.rgb.chunks_exact(3).zip(current.rgb.chunks_exact(3));
+        for ((before, now), _) in pairs.zip(outside).filter(|(_, o)| **o) {
+            let (before, now) = (before[channel], now[channel]);
+            if before <= 215 && now <= 246 {
+                bands[usize::from(before) / BAND].push(f32::from(now) - gain * f32::from(before));
+            }
+        }
+        // The middle change of each band of brightness, whatever its size.
+        let points: Vec<(f32, f32)> = bands
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, band)| band.len() >= 400)
+            .filter_map(|(n, band)| Some(((n as f32 + 0.5) * BAND as f32, median(band)?)))
+            .collect();
+        let mut slopes = vec![];
+        for (i, a) in points.iter().enumerate() {
+            slopes.extend(points[..i].iter().map(|b| (a.1 - b.1) / (a.0 - b.0)));
+        }
+        // A room of a single tone says nothing about darker or lighter ones:
+        // there the change is taken as proportional.
+        let span = points.last().zip(points.first()).map(|(z, a)| z.0 - a.0);
+        if span.is_none_or(|s| s < TINT_SPAN) {
+            let mut ratios: Vec<f32> = points.iter().map(|(x, d)| 1.0 + d / x / gain).collect();
+            let factor = median(&mut ratios).unwrap_or(1.0);
+            return (gain * factor.clamp(*TINT.start(), *TINT.end()), 0.0);
+        }
+        let slope = median(&mut slopes).unwrap_or(0.0);
+        let mut offsets: Vec<f32> = points.iter().map(|(x, d)| d - slope * x).collect();
+        let offset = median(&mut offsets).unwrap_or(0.0);
+        even &= offsets.iter().all(|o| (o - offset).abs() <= TINT_ERROR);
+        let factor = (1.0 + slope / gain).clamp(*TINT.start(), *TINT.end());
+        (gain * factor, offset.clamp(-TINT_OFFSET, TINT_OFFSET))
+    });
+    (maps, even)
 }
 
 /// Grows (`true`) or shrinks a mask by `radius` pixels.
@@ -272,10 +377,23 @@ pub(crate) fn compare(
         let sy = (y as i32 + dy).clamp(0, height as i32 - 1) as usize;
         sy * width + sx
     };
+    let (tint, even) = if from_outside.is_some() {
+        tint(current, empty, &outside, gain)
+    } else {
+        ([(gain, 0.0); 3], true)
+    };
+    let relit = |i: usize| {
+        let mut n = 0;
+        rgb_of(&empty.rgb[i * 3..]).map(|v| {
+            let (factor, offset) = tint[n];
+            n += 1;
+            (v * factor + offset).max(0.0)
+        })
+    };
     let mut aligned = Vec::with_capacity(width * height);
     for y in 0..height {
         for x in 0..width {
-            aligned.push(before[at(x, y)] * gain);
+            aligned.push(luma(relit(at(x, y))));
         }
     }
     let tilt = fit_tilt(&now, &aligned, mask, width);
@@ -283,9 +401,8 @@ pub(crate) fn compare(
         let (x, y) = (i % width, i / width);
         let nx = (x as f32 + 0.5) / width as f32 - 0.5;
         let ny = (y as f32 + 0.5) / height as f32 - 0.5;
-        let local =
-            (tilt[0] + tilt[1] * nx + tilt[2] * ny).clamp(*TILT.start(), *TILT.end()) * gain;
-        rgb_of(&empty.rgb[at(x, y) * 3..]).map(|v| (v * local).min(255.0))
+        let local = (tilt[0] + tilt[1] * nx + tilt[2] * ny).clamp(*TILT.start(), *TILT.end());
+        relit(at(x, y)).map(|v| (v * local).min(255.0))
     });
     let want = Signals::new(expected, width, height);
     let have = Signals::new(current.rgb.chunks_exact(3).map(rgb_of), width, height);
@@ -330,17 +447,16 @@ pub(crate) fn compare(
         }
     }
     let light = Integral::new(&now, width);
+    let plate_light = Integral::new(&want.planes[0], width);
+    let black = black_level(&now).min(black_level(&before) * gain);
     let (mut total, mut pixels) = (0.0f32, 0.0f32);
     for (i, _) in mask.iter().enumerate().filter(|(_, m)| **m) {
-        let area = {
-            let (x, y) = (i % width, i / width);
-            let (w, h) = (
-                (x + 3).min(width) - x.saturating_sub(2),
-                (y + 3).min(height) - y.saturating_sub(2),
-            );
-            light.sum(x, y, 2, height) / (w * h) as f32
-        };
-        if !VISIBLE_LUMA.contains(&area) {
+        let (x, y) = (i % width, i / width);
+        let around = window(x, y, 2, width, height);
+        let shown = light.sum(x, y, 2, height) / around;
+        // The empty plate decides: a dark part on it is a find, not a shadow.
+        let plate = plate_light.sum(x, y, 2, height) / around;
+        if shown.max(plate) > GLARE_LUMA || plate < black + ABOVE_BLACK {
             blind[i] = true;
         }
         total += luma(rgb_of(&current.rgb[i * 3..]));
@@ -350,7 +466,7 @@ pub(crate) fn compare(
         score,
         blind,
         mean_luma: if pixels > 0.0 { total / pixels } else { 0.0 },
-        light_changed: !trusted,
+        light_changed: !trusted || !even,
         shifted,
         residual,
     }

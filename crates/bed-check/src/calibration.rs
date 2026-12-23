@@ -1,6 +1,6 @@
 //! What the empty plate looks like at each position of the bed.
 
-use crate::detect::{compare, distance, resize};
+use crate::detect::{compare, covered, distance, resize};
 use crate::frame::Frame;
 use crate::geometry::{Homography, fill};
 use crate::judge::{Reason, Shot, Status, judge};
@@ -90,6 +90,8 @@ pub(crate) struct Pose {
     pub empty: Frame,
     /// Difference between two pictures of the empty plate, pixel by pixel.
     pub spread: Vec<u8>,
+    /// Where something that doesn't move hides the plate.
+    pub covered: Vec<bool>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -156,6 +158,7 @@ impl Calibration {
                 y_mm: shot.y_mm,
                 empty: shot.frame,
                 spread,
+                covered: vec![],
             });
         }
         let calibration = Self::assemble(setup, poses)?;
@@ -166,7 +169,7 @@ impl Calibration {
         Ok(calibration)
     }
 
-    fn assemble(setup: PlateSetup, poses: Vec<Pose>) -> Result<Self, CalibrationError> {
+    fn assemble(setup: PlateSetup, mut poses: Vec<Pose>) -> Result<Self, CalibrationError> {
         let lumas: Vec<Vec<f32>> = poses.iter().map(|p| p.empty.luma()).collect();
         let mut distances = vec![vec![0.0; poses.len()]; poses.len()];
         for (i, pose) in poses.iter().enumerate() {
@@ -181,6 +184,11 @@ impl Calibration {
                     }
                 }
             }
+        }
+        for (i, pose) in poses.iter_mut().enumerate() {
+            let size = pose.empty.size();
+            let plate = plate_mask(&setup, pose.y_mm, size).ok_or(CalibrationError::Corners)?;
+            pose.covered = covered(&lumas, &plate, i, size.0);
         }
         Ok(Self {
             setup,
@@ -267,6 +275,7 @@ impl Calibration {
                 empty: Frame::from_rgb(header.width, header.height, rgb.to_vec())
                     .map_err(|_| CalibrationError::Damaged)?,
                 spread: spread.to_vec(),
+                covered: vec![],
             });
         }
         if !pixels.is_empty()
