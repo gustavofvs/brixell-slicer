@@ -1052,22 +1052,33 @@ pub fn end_point(cfg: &Config, lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f
     (to_mm(p.x), to_mm(p.y))
 }
 
-/// The G-code of one filament change: (from, to), the layer, the move where it happens.
-pub type ChangeText<'a> = dyn Fn((u8, u8), usize, &Move) -> String + Sync + 'a;
+/// The G-code of one filament change: (from, to), its place among the layer's
+/// changes (from 0), the move where it happens.
+pub type ChangeText<'a> = dyn Fn((u8, u8), usize, &Move) -> String + 'a;
 
-/// Writes the moves of one layer. `before` and `after` are the printer's
-/// custom layer-change G-code, already filled in. Returns where the print's
-/// progress goes in `out`: it is only known once every layer is written.
-#[allow(clippy::too_many_arguments)]
+/// The printer's own G-code for one layer, already filled in.
+#[derive(Debug, Default)]
+pub struct Scripts {
+    pub before: String,
+    pub after: String,
+    /// Takes the timelapse picture and may move the head to do it.
+    pub picture: String,
+    /// Where the head was, to come back from the picture.
+    pub from: (f64, f64),
+}
+
+/// Writes the moves of one layer. Returns where the print's progress goes in
+/// `out`: it is only known once every layer is written.
 pub fn write_layer(
     cfg: &Config,
     layer: &LayerMoves,
-    before: &str,
-    after: &str,
+    scripts: &Scripts,
     labels: &[String],
     change: &ChangeText,
     out: &mut String,
 ) -> Option<usize> {
+    let (ox, oy) = cfg.origin;
+    let mut changes = 0;
     let mut progress = None;
     let mut label: Option<&str> = None;
     let _ = write!(
@@ -1076,7 +1087,16 @@ pub fn write_layer(
         trim(layer.print_z, 3),
         trim(layer.height, 3)
     );
-    push_block(out, before);
+    if cfg.bambu {
+        // The same for the printer's screen and Bambu Studio.
+        let _ = write!(
+            out,
+            "; CHANGE_LAYER\n; Z_HEIGHT: {}\n; LAYER_HEIGHT: {}\n",
+            trim(layer.print_z, 3),
+            trim(layer.height, 3)
+        );
+    }
+    push_block(out, &scripts.before);
     let mut role: Option<Role> = None;
     let mut feed = -1.0f64;
     let mut accel = -1.0f64;
@@ -1171,9 +1191,29 @@ pub fn write_layer(
                 out.push('\n');
                 if !z_written {
                     z_written = true;
-                    push_block(out, after);
+                    push_block(out, &scripts.after);
+                    if !scripts.picture.trim().is_empty() {
+                        push_block(out, &scripts.picture);
+                        // Back over the part first, then down to it.
+                        let travel = (cfg.travel_speed * 60.0).round();
+                        let _ = writeln!(
+                            out,
+                            "G90\nM83\nG1 X{:.3} Y{:.3} F{travel}\nG1 Z{} F{}",
+                            scripts.from.0 + ox,
+                            scripts.from.1 + oy,
+                            trim(m.z, 3),
+                            (cfg.z_speed * 60.0).round()
+                        );
+                        feed = -1.0;
+                        accel = -1.0;
+                    }
                     progress = Some(out.len());
                     let _ = writeln!(out, "M106 S{fan}");
+                    if let Some(aux) = &cfg.aux_fan
+                        && (layer.index == 0 || aux.at(layer.index) != aux.at(layer.index - 1))
+                    {
+                        let _ = writeln!(out, "M106 P2 S{}", aux.at(layer.index));
+                    }
                     if layer.index == 1 {
                         let _ = writeln!(out, "M104 S{}", layer.nozzle_temp.round());
                         let _ = writeln!(out, "M140 S{}", cfg.bed_temp.round());
@@ -1199,7 +1239,8 @@ pub fn write_layer(
                 if let Some(prev) = label.take() {
                     close(out, prev);
                 }
-                push_block(out, &change((from, to), layer.index, m));
+                push_block(out, &change((from, to), changes, m));
+                changes += 1;
                 // The change code may move and set its own speeds and fan.
                 feed = -1.0;
                 accel = -1.0;
@@ -1228,13 +1269,13 @@ pub fn write_layer(
                     wiping = true;
                     out.push_str(";WIPE_START\n");
                 }
-                let _ = write!(out, "G1 X{:.3} Y{:.3} E{:.5}", m.x, m.y, m.e);
+                let _ = write!(out, "G1 X{:.3} Y{:.3} E{:.5}", m.x + ox, m.y + oy, m.e);
                 feed_part(out, &mut feed);
                 note(out, "wipe and retract");
                 out.push('\n');
             }
             Kind::Travel => {
-                let _ = write!(out, "G1 X{:.3} Y{:.3}", m.x, m.y);
+                let _ = write!(out, "G1 X{:.3} Y{:.3}", m.x + ox, m.y + oy);
                 if (m.z - z_now).abs() > 1e-6 {
                     z_now = m.z;
                     let _ = write!(out, " Z{}", trim(m.z, 3));
@@ -1246,8 +1287,13 @@ pub fn write_layer(
             Kind::Extrude(r) => {
                 if role != Some(r) {
                     role = Some(r);
+                    let width = trim(width_of(cfg, r, layer.index), 3);
                     let _ = writeln!(out, ";TYPE:{}", r.type_name());
-                    let _ = writeln!(out, ";WIDTH:{}", trim(width_of(cfg, r, layer.index), 3));
+                    let _ = writeln!(out, ";WIDTH:{width}");
+                    if cfg.bambu {
+                        let _ = writeln!(out, "; FEATURE: {}", r.type_name());
+                        let _ = writeln!(out, "; LINE_WIDTH: {width}");
+                    }
                 }
                 if let Some(arc) = arcs.get(index).copied().flatten() {
                     // The run shares speed, height and flow: one line for all.
@@ -1257,8 +1303,8 @@ pub fn write_layer(
                         out,
                         "{} X{:.3} Y{:.3} I{:.3} J{:.3} E{:.5}",
                         if arc.ccw { "G3" } else { "G2" },
-                        end.x,
-                        end.y,
+                        end.x + ox,
+                        end.y + oy,
                         arc.i,
                         arc.j,
                         e
@@ -1268,7 +1314,7 @@ pub fn write_layer(
                     skip_to = arc.last + 1;
                     continue;
                 }
-                let _ = write!(out, "G1 X{:.3} Y{:.3}", m.x, m.y);
+                let _ = write!(out, "G1 X{:.3} Y{:.3}", m.x + ox, m.y + oy);
                 if (m.z - z_now).abs() > 1e-6 {
                     // Vase mode climbs while it prints.
                     z_now = m.z;

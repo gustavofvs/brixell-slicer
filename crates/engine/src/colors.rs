@@ -439,9 +439,19 @@ fn add_tower(cfg: &Config, shape: &TowerShape, lp: &mut LayerPaths, changes: &[u
     lp.paths = out;
 }
 
+/// Whether a filament change macro asks for the new filament itself.
+pub fn changes_tool(text: &str) -> bool {
+    text.lines().any(|l| {
+        l.trim()
+            .strip_prefix('T')
+            .is_some_and(|t| t.starts_with(|c: char| c.is_ascii_digit()))
+    })
+}
+
 /// Net filament (mm) pushed during a filament change macro, counting `;;;`
 /// printer-side moves and subtracting retractions so the estimate matches
-/// what Anycubic Slicer Next reports. Returns `None` if no `E` move appears.
+/// what Anycubic Slicer Next reports. Returns `None` when the macro leaves the
+/// purge to the printer: no `E` move, or no more pushed than pulled back.
 pub fn change_filament_mm(text: &str) -> Option<f64> {
     let mut net = 0.0f64;
     let mut seen = false;
@@ -464,7 +474,7 @@ pub fn change_filament_mm(text: &str) -> Option<f64> {
             seen = true;
         }
     }
-    seen.then(|| net.max(0.0))
+    (seen && net > 0.0).then_some(net)
 }
 
 /// Time a filament change takes and the filament it pushes out, from the

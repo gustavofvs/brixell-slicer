@@ -21,6 +21,7 @@ import { useSlicer } from "../SlicerContext";
 import { allSlices, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { HubProvider } from "../../hub/HubContext";
+import { LessonHost } from "../../welcome/LessonHost";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
 import { preloadBrix } from "./BrixModel";
 import type { ProfileTarget } from "./ProfileEditor";
@@ -381,6 +382,7 @@ export function AppShell() {
               <ProfileEditor target={profiles} onTargetChange={setProfiles} />
             </Suspense>
           )}
+          <LessonHost />
           <Toaster />
           <ConfirmHost />
         </TooltipProvider>

@@ -157,13 +157,13 @@ use Level::*;
 
 /// Every setting the interface offers, in display order.
 pub static SETTINGS: &[SettingDef] = &[
-    num("layer_height", Quality, Simple, 0.04, 0.32, 0.01, "mm").sec("layers"),
+    num("layer_height", Quality, Simple, 0.04, 0.6, 0.01, "mm").sec("layers"),
     num(
         "initial_layer_print_height",
         Quality,
         Advanced,
         0.1,
-        0.32,
+        0.6,
         0.01,
         "mm",
     )
@@ -662,14 +662,14 @@ pub static SETTINGS: &[SettingDef] = &[
     )
     .sec("overhangSpeed"),
     toggle("overhang_speed_classic", Speed, Advanced).sec("overhangSpeed"),
-    num("travel_speed", Speed, Advanced, 50.0, 600.0, 10.0, "mm/s").sec("travel"),
+    num("travel_speed", Speed, Advanced, 50.0, 1500.0, 10.0, "mm/s").sec("travel"),
     num("travel_speed_z", Speed, Advanced, 0.0, 100.0, 1.0, "mm/s").sec("travel"),
     num(
         "default_acceleration",
         Speed,
         Advanced,
         0.0,
-        20000.0,
+        30000.0,
         100.0,
         "mm/s²",
     )
@@ -679,7 +679,7 @@ pub static SETTINGS: &[SettingDef] = &[
         Speed,
         Advanced,
         0.0,
-        20000.0,
+        30000.0,
         100.0,
         "mm/s²",
     )
@@ -689,7 +689,7 @@ pub static SETTINGS: &[SettingDef] = &[
         Speed,
         Advanced,
         0.0,
-        20000.0,
+        30000.0,
         100.0,
         "mm/s²",
     )
@@ -699,7 +699,7 @@ pub static SETTINGS: &[SettingDef] = &[
         Speed,
         Advanced,
         0.0,
-        20000.0,
+        30000.0,
         100.0,
         "mm/s²",
     )
@@ -709,7 +709,7 @@ pub static SETTINGS: &[SettingDef] = &[
         Speed,
         Advanced,
         0.0,
-        20000.0,
+        30000.0,
         100.0,
         "mm/s²",
     )
@@ -719,7 +719,7 @@ pub static SETTINGS: &[SettingDef] = &[
         Speed,
         Advanced,
         0.0,
-        20000.0,
+        30000.0,
         100.0,
         "mm/s²",
     )
@@ -729,7 +729,7 @@ pub static SETTINGS: &[SettingDef] = &[
         Speed,
         Advanced,
         0.0,
-        20000.0,
+        30000.0,
         100.0,
         "mm/s²",
     )
@@ -739,7 +739,7 @@ pub static SETTINGS: &[SettingDef] = &[
         Speed,
         Advanced,
         0.0,
-        20000.0,
+        30000.0,
         100.0,
         "mm/s²",
     )
@@ -749,7 +749,7 @@ pub static SETTINGS: &[SettingDef] = &[
         Speed,
         Advanced,
         0.0,
-        20000.0,
+        30000.0,
         100.0,
         "mm/s²",
     )
@@ -1724,14 +1724,17 @@ mod tests {
     #[test]
     fn every_bundled_process_has_valid_values() {
         let profiles = bundled();
+        let mut bad = std::collections::BTreeMap::new();
         for p in profiles.of_kind(ProfileKind::Process) {
             for def in SETTINGS {
-                if let Some(value) = def.read(p) {
-                    def.validate(&value)
-                        .unwrap_or_else(|e| panic!("{}: {e}", p.name));
+                if let Some(value) = def.read(p)
+                    && let Err(e) = def.validate(&value)
+                {
+                    bad.insert(e.to_string(), p.name.clone());
                 }
             }
         }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     #[test]

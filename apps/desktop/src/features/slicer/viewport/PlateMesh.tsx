@@ -112,6 +112,7 @@ export function PlateMesh({
 }: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
+  const landed = useRef(false);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const gizmoBusy = useRef(false);
   const rightDown = useRef<{ x: number; y: number } | null>(null);
@@ -181,11 +182,13 @@ export function PlateMesh({
   const printed = useMemo(() => (printing ? printedMaterial(base) : null), [printing, base]);
   useEffect(() => () => printed?.dispose(), [printed]);
 
-  // Drop-in when the part arrives: falls from above, squashes and settles.
+  // Drop-in when the part arrives: falls from above, squashes and settles. The end is
+  // always drawn: a slow frame could skip it and leave the part sunk in the plate.
   useFrame(({ invalidate }) => {
     const age = performance.now() - object.addedAt;
     const g = group.current;
-    if (!g || age > DROP_MS + 400) return;
+    if (!g || landed.current) return;
+    landed.current = age > DROP_MS + 400;
     const t = Math.min(1, age / DROP_MS);
     g.position.z = fp.lift + (1 - easeOutBack(t)) * 45;
     g.scale.setScalar(p.scale * (0.82 + 0.18 * Math.min(1, t * 1.4)));

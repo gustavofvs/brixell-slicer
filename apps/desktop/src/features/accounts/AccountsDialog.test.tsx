@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "@/components/ui/confirm";
 import { t } from "@/i18n/pt-BR";
-import { AccountsProvider, WELCOME_KEY } from "./AccountsContext";
+import { AccountsProvider, useAccounts } from "./AccountsContext";
 import { AccountsDialog } from "./AccountsDialog";
 
 const invokeMock = vi.fn();
@@ -38,9 +38,21 @@ beforeEach(() => {
   });
 });
 
+function OpenAccounts() {
+  const { setOpen } = useAccounts();
+  return <button onClick={() => setOpen(true)}>abrir</button>;
+}
+
+async function openDialog() {
+  const view = renderDialog();
+  await userEvent.click(screen.getByRole("button", { name: "abrir" }));
+  return view;
+}
+
 function renderDialog() {
   return render(
     <AccountsProvider>
+      <OpenAccounts />
       <AccountsDialog />
       <ConfirmHost />
     </AccountsProvider>,
@@ -48,8 +60,8 @@ function renderDialog() {
 }
 
 describe("AccountsDialog", () => {
-  it("opens on the first launch and lists every printer maker", async () => {
-    renderDialog();
+  it("lists every printer maker", async () => {
+    await openDialog();
     const list = await screen.findByRole("list", { name: t.accounts.listLabel });
     for (const name of ["Anycubic", "Bambu Lab", "Creality", "Prusa", "Elegoo", "Flashforge"]) {
       expect(within(list).getByText(name)).toBeInTheDocument();
@@ -65,19 +77,18 @@ describe("AccountsDialog", () => {
     expect(await within(list).findByRole("button", { name: t.accounts.connect })).toBeInTheDocument();
   });
 
-  it("does not open again once closed", async () => {
+  it("waits to be opened and closes again", async () => {
     const user = userEvent.setup();
-    const { unmount } = renderDialog();
-    await user.click(await screen.findByRole("button", { name: t.accounts.later }));
-    expect(localStorage.getItem(WELCOME_KEY)).toBe("1");
-    unmount();
     renderDialog();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "abrir" }));
+    await user.click(await screen.findByRole("button", { name: t.accounts.later }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("connects Anycubic through the official sign-in window and can disconnect", async () => {
     const user = userEvent.setup();
-    renderDialog();
+    await openDialog();
     await user.click(await screen.findByRole("button", { name: t.accounts.connect }));
     expect(invokeMock).toHaveBeenCalledWith("cloud_login");
     expect(screen.getByText(t.accounts.waiting("Anycubic"))).toBeInTheDocument();

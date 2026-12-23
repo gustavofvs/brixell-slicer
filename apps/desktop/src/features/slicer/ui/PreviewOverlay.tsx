@@ -102,6 +102,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
           aria-label={t.preview.summary}
+          data-lesson="summary"
           className="glass pointer-events-auto flex max-h-[60%] min-h-40 shrink-0 flex-col overflow-hidden rounded-2xl"
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
@@ -153,7 +154,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
                 </li>
               )}
             </ul>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border px-3 py-3">
+            <dl data-lesson="totals" className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border px-3 py-3">
               <Stat label={t.slice.time} value={formatDuration(summary.printSeconds)} />
               <Stat label={t.slice.filament} value={formatGrams(grams)} />
               <Stat label={t.slice.layers} value={formatNumber(summary.layerCount)} />
@@ -230,7 +231,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
         </Hint>
       </div>
 
-      <div className="pointer-events-auto absolute top-3 right-3 bottom-3 z-10 flex w-14 flex-col items-center gap-2">
+      <div data-lesson="layers" className="pointer-events-auto absolute top-3 right-3 bottom-3 z-10 flex w-14 flex-col items-center gap-2">
         <span className="glass min-w-12 rounded-lg px-1.5 py-1 text-center text-2xs font-medium whitespace-nowrap tabular-nums">{formatNumber(layers[current]?.z ?? 0, 2)}</span>
         <div className="glass relative flex min-h-0 flex-1 justify-center rounded-full py-3">
           {/* A mark on the track for each pause, like Orca's. */}

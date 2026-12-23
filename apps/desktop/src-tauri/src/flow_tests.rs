@@ -252,6 +252,7 @@ fn text_becomes_a_printable_part() {
             depth: 3.0,
             bold: false,
             italic: false,
+            tag: None,
         })
         .unwrap();
     assert_eq!(text.name, "Brixell");

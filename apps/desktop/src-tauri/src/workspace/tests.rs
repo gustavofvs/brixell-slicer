@@ -756,10 +756,33 @@ fn saves_and_reopens_a_project_with_parts_in_their_own_coordinates() {
 }
 
 #[test]
-fn lists_the_bundled_printer() {
+fn lists_printers_by_brand_newest_first() {
     let ws = Workspace::new(library());
-    let names: Vec<_> = ws.printers().into_iter().map(|p| p.name).collect();
-    assert_eq!(names, vec![DEFAULT_MACHINE.to_owned()]);
+    let list = ws.printers();
+    assert_eq!(list.len(), 101);
+    assert_eq!(list[0].name, DEFAULT_MACHINE);
+    let first_bambu = list.iter().position(|p| p.vendor == "Bambu Lab").unwrap();
+    assert!(list[..first_bambu].iter().all(|p| p.vendor == "Anycubic"));
+    assert_eq!(first_bambu, 37);
+    // The nozzle it comes with stands for the model.
+    assert_eq!(list[first_bambu].nozzle_diameter, 0.4);
+}
+
+#[test]
+fn every_printer_opens_with_presets_of_its_own() {
+    let ws = Workspace::new(library());
+    for p in ws.printers() {
+        let setup = ws.printer_setup(&p.name).unwrap();
+        assert!(!setup.default_process.is_empty(), "{}", p.name);
+        assert!(!setup.default_filament.is_empty(), "{}", p.name);
+        for process in &setup.processes {
+            let lacks = setup
+                .settings
+                .iter()
+                .find(|d| !process.values.contains_key(d.id));
+            assert!(lacks.is_none(), "{} lacks {lacks:?}", process.name);
+        }
+    }
 }
 
 #[test]

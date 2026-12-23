@@ -431,6 +431,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
           {/* While the plate prints he is up there laying the filament (PrintingBrix). */}
           <motion.span
             data-brix-home=""
+            data-lesson="brix"
             className="inline-flex"
             initial={false}
             animate={onPlate ? { opacity: 0, scale: 0.4, x: 30, y: -40 } : { opacity: 1, scale: 1, x: 0, y: 0 }}

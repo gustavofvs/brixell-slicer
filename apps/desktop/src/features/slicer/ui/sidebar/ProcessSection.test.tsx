@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
 
@@ -22,6 +22,8 @@ function renderPanel() {
 }
 
 describe("ProcessSection", () => {
+  beforeEach(() => localStorage.clear());
+
   it("simple mode has choices only, no number boxes", () => {
     renderPanel();
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);

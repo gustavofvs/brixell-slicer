@@ -5,6 +5,9 @@
 use serde::Deserialize;
 
 use crate::LoadError;
+use crate::boolean::{BoolOp, boolean};
+use crate::extrude::extrude;
+use crate::geometry::Transform;
 use crate::mesh::Mesh;
 use crate::svg::{SYSTEM_FONTS, parse_with_depth};
 
@@ -22,11 +25,17 @@ pub struct TextOptions {
     pub bold: bool,
     #[serde(default)]
     pub italic: bool,
+    /// Thickness, in mm, of a name tag under the letters, with a hole for a key ring.
+    #[serde(default)]
+    pub tag: Option<f64>,
 }
 
 /// A capital letter is about 0.7 of the font size in most fonts.
 const CAP_HEIGHT: f64 = 0.7;
 const MM_PER_PX: f64 = 25.4 / 96.0;
+/// The letters sink this far into the tag, so both become one solid.
+const TAG_OVERLAP: f64 = 0.2;
+const KEY_RING_RADIUS: f64 = 2.2;
 
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -41,6 +50,7 @@ pub fn text_mesh(opts: &TextOptions) -> Result<Mesh, LoadError> {
     if lines.is_empty()
         || !(0.5..=500.0).contains(&opts.size)
         || !(0.1..=200.0).contains(&opts.depth)
+        || opts.tag.is_some_and(|t| !(0.4..=50.0).contains(&t))
     {
         return Err(LoadError::Svg("empty text or size out of range".into()));
     }
@@ -63,7 +73,56 @@ pub fn text_mesh(opts: &TextOptions) -> Result<Mesh, LoadError> {
         if opts.italic { "italic" } else { "normal" },
     );
     let mut objects = parse_with_depth(svg.as_bytes(), "text", opts.depth)?;
-    Ok(objects.remove(0).mesh)
+    let letters = objects.remove(0).mesh;
+    Ok(match opts.tag {
+        Some(thickness) => on_tag(letters, opts.size, thickness),
+        None => letters,
+    })
+}
+
+/// Points of a circle's arc, both ends included.
+fn arc(center: [f64; 2], r: f64, from: f64, to: f64, steps: usize) -> Vec<[f64; 2]> {
+    (0..=steps)
+        .map(|i| {
+            let a = from + (to - from) * i as f64 / steps as f64;
+            [center[0] + r * a.cos(), center[1] + r * a.sin()]
+        })
+        .collect()
+}
+
+/// The letters standing on a rounded plate that has a key ring hole on its left.
+fn on_tag(letters: Mesh, size: f64, thickness: f64) -> Mesh {
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    let Some(b) = letters.bounds() else {
+        return letters;
+    };
+    let margin = (size * 0.35).max(2.0);
+    let (y0, y1) = (f64::from(b.min.y) - margin, f64::from(b.max.y) + margin);
+    let x0 = f64::from(b.min.x) - margin - KEY_RING_RADIUS * 3.0;
+    let x1 = f64::from(b.max.x) + margin;
+    let r = (margin + 1.0).min((y1 - y0) / 2.0);
+    let mut outer = arc([x1 - r, y1 - r], r, 0.0, FRAC_PI_2, 12);
+    outer.extend(arc([x0 + r, y1 - r], r, FRAC_PI_2, PI, 12));
+    outer.extend(arc([x0 + r, y0 + r], r, PI, PI + FRAC_PI_2, 12));
+    outer.extend(arc([x1 - r, y0 + r], r, PI + FRAC_PI_2, TAU, 12));
+    let mut hole = arc(
+        [x0 + KEY_RING_RADIUS * 2.0, (y0 + y1) / 2.0],
+        KEY_RING_RADIUS,
+        0.0,
+        TAU,
+        40,
+    );
+    hole.pop();
+    let plate = extrude(&[vec![outer, hole]], thickness);
+    let mut lift = Transform::IDENTITY;
+    lift.m[2][3] = (thickness - TAG_OVERLAP) as f32;
+    let raised = letters.transformed(&lift);
+    boolean(&plate, &raised, BoolOp::Union).unwrap_or_else(|_| {
+        // Overlapping solids still slice as one.
+        let mut both = plate;
+        both.append(&raised);
+        both
+    })
 }
 
 /// Font families installed on the computer, sorted, each once.
@@ -81,10 +140,10 @@ pub fn font_families() -> Vec<String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn text_becomes_a_solid_of_the_asked_depth() {
+    /// None on a machine without fonts (some CI images), which can't lay out text.
+    fn any_font() -> Option<String> {
         let families = font_families();
-        let Some(font) = families
+        families
             .iter()
             .find(|f| {
                 f.contains("DejaVu Sans")
@@ -94,9 +153,32 @@ mod tests {
             })
             .or_else(|| families.first())
             .cloned()
-        else {
-            return; // A machine without fonts (some CI images) can't lay out text.
-        };
+    }
+
+    #[test]
+    fn a_name_tag_is_one_closed_solid_with_a_hole() {
+        let Some(font) = any_font() else { return };
+        let mesh = text_mesh(&TextOptions {
+            text: "João".into(),
+            font,
+            size: 12.0,
+            depth: 1.8,
+            bold: true,
+            italic: false,
+            tag: Some(2.0),
+        })
+        .unwrap();
+        let r = mesh.report();
+        assert!(r.is_watertight, "{r:?}");
+        assert!((r.bounds.size().z - 3.6).abs() < 1e-3, "{:?}", r.bounds);
+        assert!(r.bounds.min.z.abs() < 1e-4, "{:?}", r.bounds);
+        // One piece: the dots and accents hold on to the plate.
+        assert_eq!(crate::split_parts(&mesh).len(), 1);
+    }
+
+    #[test]
+    fn text_becomes_a_solid_of_the_asked_depth() {
+        let Some(font) = any_font() else { return };
         let mesh = text_mesh(&TextOptions {
             text: "Brixell".into(),
             font,
@@ -104,6 +186,7 @@ mod tests {
             depth: 2.0,
             bold: false,
             italic: false,
+            tag: None,
         })
         .unwrap();
         let r = mesh.report();
@@ -121,6 +204,7 @@ mod tests {
             depth: 2.0,
             bold: false,
             italic: false,
+            tag: None,
         };
         assert!(text_mesh(&opts).is_err());
     }
