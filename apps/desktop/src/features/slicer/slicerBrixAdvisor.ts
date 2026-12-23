@@ -1,7 +1,8 @@
 import { t } from "@/i18n/pt-BR";
 import { formatDuration, formatGrams, formatMoney, formatNumber } from "@/lib/format";
 import { analyzeMeshPrintability, bedOf, bestBaseNormal, checkFit, layOnFace, type MeshPrintability } from "./geometry";
-import { allPlates, effectiveValues, type PlateObject, type SlicerState } from "./state";
+import { adviceValues } from "./advice";
+import { allPlates, type PlateObject, type SlicerState } from "./state";
 
 export type SlicerBrixActionId =
   | "smartPrep"
@@ -87,7 +88,7 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
   const platesCount = allPlates(state).length;
   const partsCount = state.objects.length;
   const summary = a.diagnostics.plateSummary(partsCount, platesCount);
-  const values = effectiveValues(state);
+  const values = adviceValues(state);
   const supportsEnabled = Boolean(values.enable_support);
   // The arcs of this mode hold what hangs, so asking for supports would contradict the choice.
   const supportless = values.brixell_supportless === true;

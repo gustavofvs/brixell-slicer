@@ -115,6 +115,7 @@ function Body({ onClose }: { onClose: () => void }) {
           <span className="text-xs text-muted-foreground">{auto ? f.autoOn : f.manual}</span>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">{f.hint}</p>
+        {state.setup?.machine.cloud && <p className="text-xs leading-relaxed text-muted-foreground">{f.printerDecides}</p>}
       </DialogBody>
       <DialogFooter>
         <Button variant="ghost" onClick={onClose}>

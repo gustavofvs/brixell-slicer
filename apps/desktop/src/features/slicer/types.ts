@@ -376,5 +376,5 @@ export interface TextOptions {
   tag?: number;
 }
 
-export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus"] as const;
+export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus", "brix", "brixColors"] as const;
 export type PrimitiveKind = (typeof PRIMITIVES)[number];

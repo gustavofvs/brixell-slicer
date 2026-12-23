@@ -29,6 +29,7 @@ mod infill;
 mod interlock;
 mod noise;
 mod objects;
+mod order;
 mod overhang;
 mod paint;
 pub mod picture;
@@ -414,20 +415,34 @@ impl BrixellEngine {
                 &supports,
             );
             toolpath::smooth_spiral(&cfg, &mut paths);
-            if cfg.by_object && job.objects.len() > 1 {
-                // Supports, rafts and a prime tower belong to every object at
-                // once; Orca handles those.
-                if (several && !manual) || cfg.support.is_some() || cfg.raft.is_some() {
-                    return Err(SliceError::Engine(
-                        "printing one object at a time with supports, a raft or several colours is not done by this engine yet"
-                            .into(),
-                    ));
+            if job.objects.len() > 1 && (cfg.by_object || cfg.color_blocks) {
+                // Supports and rafts belong to every object at once.
+                if cfg.by_object {
+                    if cfg.support.is_some() || cfg.raft.is_some() {
+                        return Err(SliceError::Engine(
+                            "printing one object at a time with supports or a raft is not done by this engine yet"
+                                .into(),
+                        ));
+                    }
+                    paths = sequence::by_object(&cfg, paths, job.objects.len())
+                        .map_err(SliceError::Engine)?;
+                    // A tower would have to grow with every object at once.
+                    cfg.prime_tower = None;
+                } else if several
+                    && cfg.raft.is_none()
+                    && !cfg.timelapse_smooth
+                    && color_changes.is_empty()
+                {
+                    let blocks =
+                        sequence::color_blocks(&cfg, &paths, &object_tool, &colors::costs(&cfg));
+                    if let Some(blocks) = blocks {
+                        paths = blocks;
+                        cfg.prime_tower = None;
+                    }
                 }
-                paths = sequence::by_object(&cfg, paths, job.objects.len())
-                    .map_err(SliceError::Engine)?;
             }
             let plan = if several {
-                colors::assign(&cfg, &mut paths, &object_tool, &color_changes, manual)
+                colors::assign(&cfg, &mut paths, &object_tool, &color_changes)
             } else {
                 colors::Plan {
                     first_tool: object_tool[0],
@@ -489,9 +504,16 @@ impl BrixellEngine {
         // How high a raised line of an earlier layer reaches.
         let mut raised = 0.0f64;
         for (i, lp) in paths.iter().enumerate() {
-            // A new object (printing one at a time) starts again at layer 0:
-            // rise over everything printed so far before going over.
-            let lift = (i > 0 && lp.index == 0).then(|| printed_z + cfg.z_hop.max(1.0));
+            // Going over to another object that stands lower than what is
+            // printed (one at a time, or in blocks): rise over everything
+            // before going there.
+            let other = i > 0
+                && lp.layer.print_z <= printed_z + 1e-6
+                && !lp.paths.iter().any(|p| {
+                    p.object != skirt::NO_OBJECT
+                        && paths[i - 1].paths.iter().any(|q| q.object == p.object)
+                });
+            let lift = other.then(|| printed_z + cfg.z_hop.max(1.0));
             printed_z = printed_z.max(lp.layer.print_z);
             starts.push(gcode::Start {
                 x: at.0,
@@ -2269,6 +2291,144 @@ mod tests {
         assert_eq!(swaps(&j).len(), 1);
     }
 
+    /// Changes of filament, and how far the nozzle ever moved below plastic
+    /// already laid within 2 mm of it, or below any plastic on the plate.
+    fn nozzle_check(text: &str) -> (usize, f64, f64) {
+        let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
+        let mut laid: std::collections::HashMap<(i64, i64), f64> = Default::default();
+        let (mut changes, mut near, mut any, mut top) = (0, 0.0f64, 0.0f64, 0.0f64);
+        let body = text.split_once(";LAYER_CHANGE").unwrap().1;
+        for l in body.lines() {
+            if l == "T0" || l == "T1" || l == "T2" {
+                changes += 1;
+                assert!(z >= top - 1e-6, "changes at {z}, below {top}");
+            }
+            let Some(words) = l.strip_prefix("G1 ") else {
+                continue;
+            };
+            let word = |c: char| {
+                words
+                    .split_whitespace()
+                    .find_map(|w| w.strip_prefix(c)?.parse::<f64>().ok())
+            };
+            let to = (
+                word('X').unwrap_or(x),
+                word('Y').unwrap_or(y),
+                word('Z').unwrap_or(z),
+            );
+            let steps = ((to.0 - x).hypot(to.1 - y) / 0.5).ceil().max(1.0) as i64;
+            let low = z.min(to.2);
+            for k in 0..=steps {
+                let t = k as f64 / steps as f64;
+                let at = (
+                    (x + (to.0 - x) * t).round() as i64,
+                    (y + (to.1 - y) * t).round() as i64,
+                );
+                for dx in -2..=2 {
+                    for dy in -2..=2 {
+                        if let Some(h) = laid.get(&(at.0 + dx, at.1 + dy)) {
+                            near = near.max(h - low);
+                        }
+                    }
+                }
+                if word('E').is_some_and(|e| e > 0.0) {
+                    let cell = laid.entry(at).or_insert(0.0);
+                    *cell = cell.max(to.2);
+                    top = top.max(to.2);
+                }
+            }
+            any = any.max(top - low);
+            (x, y, z) = to;
+        }
+        (changes, near, any)
+    }
+
+    #[test]
+    fn colour_blocks_change_filament_a_few_times_and_hit_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        // Gaps of 8 mm between them.
+        let parts = |gap: f32| {
+            [(1u8, 12.0f32), (2, 9.0), (3, 12.0)].map(|(f, h)| PlacedObject {
+                name: format!("cubo {f}"),
+                mesh: cube(100.0 + (f32::from(f) - 1.0) * (10.0 + gap), 100.0, 10.0, h),
+                filament: f,
+                extras: Default::default(),
+            })
+        };
+        let mut j = job(parts(8.0).to_vec(), dir.path().to_owned());
+        j.filaments = vec![j.filaments[0].clone(); 3];
+        let by_layer = run(&j);
+        let (many, near, any) = nozzle_check(&by_layer.0);
+        assert!(
+            many > 90 && near < 0.01 && any < 0.01,
+            "{many} {near} {any}"
+        );
+        j.process
+            .insert("brixell_color_blocks".into(), Value::String("1".into()));
+        let blocks = run(&j);
+        let (few, near, any) = nozzle_check(&blocks.0);
+        assert!(few <= 9, "{few} changes");
+        assert!(near < 0.01, "touches a part by {near}");
+        assert!(any > 2.0 && any <= 3.01, "neighbours stand {any} mm higher");
+        assert!(blocks.1.grams < by_layer.1.grams * 0.5);
+        assert!(!blocks.0.contains(";TYPE:Prime tower"));
+
+        // A part of two colours shares its changes layer by layer, first.
+        let mut painted = j.clone();
+        painted.objects[1].extras.paint.colors = vec![(4, 1), (5, 1)];
+        let (changes, near, any) = nozzle_check(&run(&painted).0);
+        assert!(changes > 40 && changes < 60, "{changes}");
+        assert!(near < 0.01 && any <= 3.01, "{near} {any}");
+
+        // Too close for the nozzle to pass: as if it were off.
+        let mut tight = j.clone();
+        tight.objects = parts(3.0).to_vec();
+        let on = run(&tight).0;
+        tight.process.remove("brixell_color_blocks");
+        assert_eq!(run(&tight).0, on);
+
+        // Supports belong to the whole plate, so they need every layer whole;
+        // turned on without anything to hold, they change nothing.
+        j.process
+            .insert("enable_support".into(), Value::String("1".into()));
+        assert_eq!(nozzle_check(&run(&j).0).0, few);
+        j.objects.push(PlacedObject {
+            name: "mesa".into(),
+            mesh: {
+                let mut m = cube(150.0, 150.0, 4.0, 8.0);
+                let top = lifted(cube(142.0, 142.0, 20.0, 2.0), 8.0);
+                let n = m.vertices.len() as u32;
+                m.vertices.extend(top.vertices);
+                m.triangles
+                    .extend(top.triangles.iter().map(|t| t.map(|i| i + n)));
+                m
+            },
+            filament: 1,
+            extras: Default::default(),
+        });
+        let held = run(&j).0;
+        assert!(held.contains(";TYPE:Support"));
+        assert!(nozzle_check(&held).0 > 90);
+    }
+
+    #[test]
+    fn one_object_at_a_time_prints_several_colours() {
+        let dir = tempfile::tempdir().unwrap();
+        let cubes = [1u8, 2].map(|f| PlacedObject {
+            name: format!("cubo {f}"),
+            mesh: cube(f32::from(f) * 100.0 - 50.0, 100.0, 10.0, 10.0),
+            filament: f,
+            extras: Default::default(),
+        });
+        let mut j = job(cubes.to_vec(), dir.path().to_owned());
+        j.filaments.push(j.filaments[0].clone());
+        j.process
+            .insert("print_sequence".into(), Value::String("by object".into()));
+        let (changes, near, _) = nozzle_check(&run(&j).0);
+        assert_eq!(changes, 1);
+        assert!(near < 0.01);
+    }
+
     fn lifted(mut m: brixell_mesh::Mesh, dz: f32) -> brixell_mesh::Mesh {
         for v in &mut m.vertices {
             v.z += dz;
@@ -2530,9 +2690,14 @@ mod tests {
             j.filaments.push(j.filaments[0].clone());
         }
         let plain = run(&j).0;
-        j.process
-            .insert("wipe_tower_filament".into(), Value::String("3".into()));
-        assert_ne!(run(&j).0, plain);
+        // One of them already went first after every change.
+        let moved = ["1", "2", "3"].iter().filter(|f| {
+            let mut own = j.clone();
+            own.process
+                .insert("wipe_tower_filament".into(), Value::String((**f).into()));
+            run(&own).0 != plain
+        });
+        assert!(moved.count() >= 2);
     }
 
     #[test]

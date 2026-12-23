@@ -88,6 +88,9 @@ interface LauncherAction {
   run: () => void;
 }
 
+/** "Câmera" is found by "camera". */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
 const NONE: Installed[] = [];
 const RECENT_KEY = "brixell.launcher.recent";
 const MAX_RECENT = 5;
@@ -512,6 +515,7 @@ function useActions(): LauncherAction[] {
           group: "printer",
           label: t.launcher.printer(p.name),
           icon: Printer,
+          keywords: [p.name],
           run: () => void actions.choosePrinter(p.name),
         })),
       {
@@ -721,14 +725,17 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
       }}
       filter={(_value, search, keywords) => {
         // Match on the visible label and keywords, not the internal id.
-        const hay = (keywords ?? []).join(" ").toLowerCase();
-        const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-        if (words.every((w) => hay.includes(w))) return 1;
-        // Fuzzy fallback: the letters appear in order.
+        const label = fold(keywords?.[0] ?? "");
+        const hay = fold((keywords ?? []).join(" "));
+        const words = fold(search).split(/\s+/).filter(Boolean);
+        if (words.every((w) => label.includes(w))) return 1;
+        if (words.every((w) => hay.includes(w))) return 0.8;
+        // Fuzzy fallback: the letters appear in order in the label. Over all the
+        // keywords almost anything would match.
         let i = 0;
-        const s = search.toLowerCase().replace(/\s+/g, "");
-        for (const ch of hay) if (ch === s[i]) i++;
-        return i === s.length ? 0.3 : 0;
+        const s = words.join("");
+        for (const ch of label) if (ch === s[i]) i++;
+        return i === s.length ? 0.1 : 0;
       }}
     >
       <CommandInput placeholder={t.launcher.placeholder} value={query} onValueChange={setQuery} />

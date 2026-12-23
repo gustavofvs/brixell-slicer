@@ -40,6 +40,13 @@ export function ShapeGlyph({ kind, size = 28 }: { kind: PrimitiveKind; size?: nu
           <ellipse cx="16" cy="16" rx="5" ry="2.4" fill="none" />
         </g>
       )}
+      {(kind === "brix" || kind === "brixColors") && (
+        <g {...common} strokeLinecap="round">
+          <path d="M16 3.5 13.5 8h5zM10 8h12a3.5 3.5 0 0 1 3.5 3.5V24a3.5 3.5 0 0 1-3.5 3.5H10A3.5 3.5 0 0 1 6.5 24V11.5A3.5 3.5 0 0 1 10 8z" />
+          <path d="M6.5 18 3 14.5M25.5 18l3.5-3.5M6.5 23h19M13 13.5v2M19 13.5v2M14.2 18.2c1 .9 2.6.9 3.6 0" fill="none" />
+          {kind === "brixColors" && <path d="M6.5 23h19v1a3.5 3.5 0 0 1-3.5 3.5H10A3.5 3.5 0 0 1 6.5 24zM16 3.5 13.5 8h5zM10.5 11.5h11v8.5h-11z" fillOpacity={0.7} stroke="none" />}
+        </g>
+      )}
     </svg>
   );
 }

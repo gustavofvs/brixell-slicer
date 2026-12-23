@@ -719,6 +719,11 @@ pub struct Config {
     /// Room the print head needs around and above a finished object, mm.
     pub clearance_radius: f64,
     pub clearance_height: f64,
+    /// `brixell_color_blocks`: parts of different colours grow in turns, a
+    /// few layers each, to change filament less (see `sequence.rs`).
+    pub color_blocks: bool,
+    /// How far the bare nozzle sticks out of the print head, mm.
+    pub nozzle_height: f64,
     // Skirt and brim
     pub skirt_loops: usize,
     pub skirt_distance: f64,
@@ -1534,6 +1539,8 @@ impl Config {
             by_object: l.str("print_sequence") == Some("by object"),
             clearance_radius: l.num("extruder_clearance_radius", 40.0).max(0.0),
             clearance_height: l.num("extruder_clearance_height_to_rod", 40.0).max(0.0),
+            color_blocks: l.flag("brixell_color_blocks", false),
+            nozzle_height: l.num("nozzle_height", 2.5).clamp(0.0, 10.0),
             raft: {
                 let layers = l.count("raft_layers", 0);
                 (layers > 0).then(|| Raft {

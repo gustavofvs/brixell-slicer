@@ -37,7 +37,7 @@ import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
 import { ADHESION_CHOICES, isExtreme, isHighQuality, isRecommended, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
 import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
-import { currentStrength, effectiveValues } from "../../state";
+import { changedOverrides, currentStrength, effectiveValues } from "../../state";
 import type { SettingDef, SettingValue } from "../../types";
 import { Section } from "./Section";
 import { SettingRow } from "./SettingRow";
@@ -89,6 +89,10 @@ function SimpleProcess() {
   const strengthIds = Object.keys(setup.strengths[0]?.values ?? {});
   const extremeAsIs = levels[current]?.level === "extreme" && !strengthIds.some((id) => id in state.overrides);
   const apply = (values: Record<string, SettingValue>) => dispatch({ type: "setOverrides", values });
+  // Makers' presets seldom match one of our choices: that is not a change the person made.
+  const changed = changedOverrides(state);
+  const ownPreset = setup.processes.find((p) => p.name === state.process)?.user ?? false;
+  const touched = (ids: string[]) => ownPreset || ids.some((id) => id in changed);
 
   const layerMm = current >= 0 ? levels[current]!.process.layerHeight : Number(values.layer_height ?? 0.2);
   const wallLoops = values.wall_loops ?? 2;
@@ -218,13 +222,13 @@ function SimpleProcess() {
             (extremeAsIs ? (
               <p className="text-xs text-pretty text-muted-foreground">{t.simple.extremeStrength}</p>
             ) : (
-              <p className="text-xs text-warning">{t.simple.custom}</p>
+              <CustomNote touched={touched(strengthIds)} />
             ))}
         </div>
       )}
 
-      <ChoiceGroup title={t.simple.support} choices={SUPPORT_CHOICES} texts={t.simple.supportOptions} values={values} onPick={apply} />
-      <ChoiceGroup title={t.simple.adhesion} choices={ADHESION_CHOICES} texts={t.simple.adhesionOptions} values={values} onPick={apply} />
+      <ChoiceGroup title={t.simple.support} choices={SUPPORT_CHOICES} texts={t.simple.supportOptions} values={values} touched={touched} onPick={apply} />
+      <ChoiceGroup title={t.simple.adhesion} choices={ADHESION_CHOICES} texts={t.simple.adhesionOptions} values={values} touched={touched} onPick={apply} />
     </div>
   );
 }
@@ -234,12 +238,14 @@ function ChoiceGroup({
   choices,
   texts,
   values,
+  touched,
   onPick,
 }: {
   title: string;
   choices: Choice[];
   texts: Record<string, { label: string; detail: string }>;
   values: Record<string, SettingValue>;
+  touched: (ids: string[]) => boolean;
   onPick: (values: Record<string, SettingValue>) => void;
 }) {
   const picked = matchChoice(values, choices);
@@ -274,9 +280,14 @@ function ChoiceGroup({
           );
         })}
       </RadioGroup>
-      {picked === null && <p className="text-xs text-warning">{t.simple.custom}</p>}
+      {picked === null && <CustomNote touched={touched(choices.flatMap((c) => Object.keys(c.values)))} />}
     </div>
   );
+}
+
+/** Why no choice is marked: the person changed it, or the printer's maker has a value of its own. */
+function CustomNote({ touched }: { touched: boolean }) {
+  return <p className={cn("text-xs", touched ? "text-warning" : "text-muted-foreground")}>{touched ? t.simple.custom : t.simple.makers}</p>;
 }
 
 function LayerGlyph({ lines }: { lines: number }) {

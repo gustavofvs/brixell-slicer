@@ -69,7 +69,7 @@ const VOLUME_ENTRIES: { label: "addPart" | "negative" | "modifier" | "blocker" |
   { label: "enforcer", kind: "supportEnforcer" },
 ];
 
-const VOLUME_SHAPES: PrimitiveKind[] = ["cube", "cylinder", "sphere", "cone"];
+const VOLUME_SHAPES = ["cube", "cylinder", "sphere", "cone"] as const satisfies PrimitiveKind[];
 
 /** Shares of triangles offered by "Simplificar malha". */
 const SIMPLIFY_SHARES = [0.75, 0.5, 0.25, 0.1];

@@ -16,7 +16,7 @@ import { defaultFont, loadFonts } from "../slicer/fonts";
 import { useSlicer } from "../slicer/SlicerContext";
 import { BrixFace } from "../slicer/ui/Brix";
 import { LayerProgress } from "./LayerProgress";
-import { cleanName, endLesson, goToTourStep, lessonName, saveLessonName, STAGE_STEPS, useTourIndex } from "./lesson";
+import { cleanName, endLesson, goToTourStep, lessonName, resumeTour, saveLessonName, STAGE_STEPS, useTourIndex } from "./lesson";
 import { placeCard, type Box } from "./placement";
 import { vendorOf } from "./printerModels";
 import { LESSON_LAYERS, stepFrom, TOUR, type LessonTarget } from "./tourSteps";
@@ -97,6 +97,11 @@ export function GuidedTour() {
     if (state.view !== next.view) dispatch({ type: "setView", view: next.view });
   };
   const forward = () => (last ? finish() : show(stepFrom(index, 1, has)));
+  // The card moves between steps, so this can be where "next" was: one tap undoes it.
+  const skip = () => {
+    endLesson();
+    toast(t.lesson.skipped, { action: { label: t.lesson.resume, onClick: () => resumeTour(index) } });
+  };
   const finish = () => {
     endLesson();
     // The Brix of the corner is on screen again by then.
@@ -262,7 +267,7 @@ export function GuidedTour() {
             <span className="sr-only">{t.lesson.progress(index + 1, TOUR.length)}</span>
             <div className="ml-auto flex items-center gap-1.5">
               {!last && (
-                <Button variant="ghost" size="sm" onClick={endLesson}>
+                <Button variant="ghost" size="sm" onClick={skip}>
                   {t.lesson.skip}
                 </Button>
               )}

@@ -2,9 +2,15 @@
 //! printed whole before the next starts, so the head must clear the
 //! finished ones. Shorter objects go first, and every object but the last
 //! must be lower than the gantry, as in Orca's sequential printing.
+//!
+//! Colour blocks (`brixell_color_blocks`) are the small version of it, for
+//! plates with parts of different colours: each part grows a few millimetres,
+//! less than the bare nozzle sticks out of the head, before the next one
+//! catches up. One change then does for a dozen layers, at any height.
 
 use crate::config::Config;
 use crate::geom::{self, Point, to_units};
+use crate::order;
 use crate::skirt::NO_OBJECT;
 use crate::toolpath::LayerPaths;
 
@@ -80,4 +86,166 @@ pub fn by_object(
         }
     }
     Ok(out)
+}
+
+/// Share of the bare nozzle's length a block may stand above the parts next
+/// to it, and the gap those parts need, mm: the nozzle is a cone, and Orca
+/// asks 4 mm between parts lower than the nozzle.
+const BLOCK_SHARE: f64 = 0.75;
+const BLOCK_GAP: f64 = 5.0;
+
+/// Parts that print together: never crossed by anything else's travels.
+struct Unit {
+    objects: Vec<usize>,
+    hull: Vec<Point>,
+    tools: Vec<u8>,
+}
+
+/// Re-orders the layers in blocks, one part after another inside each, so a
+/// colour prints many layers per change. `None` when that saves nothing or
+/// the plate does not allow it.
+pub fn color_blocks(
+    cfg: &Config,
+    paths: &[LayerPaths],
+    object_tool: &[u8],
+    costs: &order::Costs,
+) -> Option<Vec<LayerPaths>> {
+    let height = cfg.nozzle_height * BLOCK_SHARE;
+    // Lines of no object above the first layer (a tall skirt) belong to the
+    // whole plate at once.
+    if paths
+        .iter()
+        .skip(1)
+        .any(|lp| lp.paths.iter().any(|p| p.object == NO_OBJECT))
+    {
+        return None;
+    }
+    let mut units = units(paths, object_tool);
+    // Parts of several colours share their changes, so they go layer by
+    // layer together. Their travels cross the plate: they print first, while
+    // every other part is still below them.
+    let (mixed, mut single): (Vec<Unit>, Vec<Unit>) =
+        units.drain(..).partition(|u| u.tools.len() > 1);
+    let mixed: Vec<usize> = mixed.into_iter().flat_map(|u| u.objects).collect();
+    single.sort_by_key(|u| u.objects[0]);
+    if single.len() + usize::from(!mixed.is_empty()) < 2 {
+        return None;
+    }
+
+    let mut blocks: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut from = 0;
+    while from < paths.len() {
+        let bottom = paths[from].layer.print_z - paths[from].layer.height;
+        let mut to = from + 1;
+        while to < paths.len() && paths[to].layer.print_z <= bottom + height + 1e-6 {
+            to += 1;
+        }
+        blocks.push(from..to);
+        from = to;
+    }
+    let printed =
+        |objects: &[usize], lp: &LayerPaths| lp.paths.iter().any(|p| objects.contains(&p.object));
+    // Which colours each block needs: its mixed parts first, then the others.
+    let sorted = |mut t: Vec<u8>| {
+        t.sort_unstable();
+        t.dedup();
+        t
+    };
+    let mut sets = Vec::with_capacity(blocks.len() * 2);
+    for b in &blocks {
+        let layers = &paths[b.clone()];
+        let ends = layers
+            .iter()
+            .flat_map(|lp| &lp.paths)
+            .filter(|p| mixed.contains(&p.object))
+            .filter_map(|p| p.tool.or_else(|| object_tool.get(p.object).copied()));
+        sets.push(sorted(ends.collect()));
+        let used = single
+            .iter()
+            .filter(|u| layers.iter().any(|lp| printed(&u.objects, lp)));
+        sets.push(sorted(used.map(|u| u.tools[0]).collect()));
+    }
+    let orders = order::cheapest(&sets, costs);
+
+    let mut out: Vec<LayerPaths> = Vec::with_capacity(paths.len() * 2);
+    let mut push = |lp: &LayerPaths, objects: &[usize], shared: bool| {
+        let mine: Vec<_> = lp
+            .paths
+            .iter()
+            .filter(|p| objects.contains(&p.object) || (shared && p.object == NO_OBJECT))
+            .cloned()
+            .collect();
+        if !mine.is_empty() {
+            out.push(LayerPaths {
+                layer: lp.layer,
+                index: lp.index,
+                paths: mine,
+            });
+        }
+    };
+    for (k, b) in blocks.iter().enumerate() {
+        // The skirt and the brims print with whatever goes first.
+        let mut shared = k == 0;
+        let layers = &paths[b.clone()];
+        if !mixed.is_empty() {
+            for lp in layers {
+                push(lp, &mixed, std::mem::take(&mut shared));
+            }
+        }
+        for &tool in &orders[2 * k + 1] {
+            for u in single.iter().filter(|u| u.tools[0] == tool) {
+                for lp in layers {
+                    push(lp, &u.objects, std::mem::take(&mut shared));
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The plate's parts, those too close to pass between joined.
+fn units(paths: &[LayerPaths], object_tool: &[u8]) -> Vec<Unit> {
+    let (hulls, _) = footprints(paths, object_tool.len());
+    let mut units: Vec<Unit> = hulls
+        .into_iter()
+        .enumerate()
+        .filter(|(_, h)| h.len() >= 3)
+        .map(|(o, hull)| {
+            let mut tools: Vec<u8> = paths
+                .iter()
+                .flat_map(|lp| &lp.paths)
+                .filter(|p| p.object == o)
+                .map(|p| p.tool.unwrap_or(object_tool[o]))
+                .collect();
+            tools.sort_unstable();
+            tools.dedup();
+            Unit {
+                objects: vec![o],
+                hull,
+                tools,
+            }
+        })
+        .collect();
+    let near = |a: &Unit, b: &Unit| {
+        let grow = |u: &Unit| geom::offset(&[vec![u.hull.clone()]], to_units(BLOCK_GAP / 2.0));
+        !geom::intersect(&grow(a), &grow(b)).is_empty()
+    };
+    let mut a = 0;
+    while a < units.len() {
+        let Some(b) = (a + 1..units.len()).find(|&b| near(&units[a], &units[b])) else {
+            a += 1;
+            continue;
+        };
+        let other = units.remove(b);
+        let one = &mut units[a];
+        one.objects.extend(other.objects);
+        one.hull.extend(other.hull);
+        one.hull = geom::convex_hull(std::mem::take(&mut one.hull));
+        one.tools.extend(other.tools);
+        one.tools.sort_unstable();
+        one.tools.dedup();
+        // The joined hull may now reach parts already passed.
+        a = 0;
+    }
+    units
 }

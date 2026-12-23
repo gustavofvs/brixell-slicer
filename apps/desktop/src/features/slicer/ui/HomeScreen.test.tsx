@@ -242,4 +242,29 @@ describe("HomeScreen", () => {
     expect(screen.queryByText(notice)).not.toBeInTheDocument();
     vi.restoreAllMocks();
   });
+
+  it("shows the spools that are in the ACE, not the ones the project is set for", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "catalog_token_status") return { configured: false, source: "none" };
+      if (cmd === "catalog_library_get") return { version: 1, savedThings: [], collections: [], journal: [], variants: [] };
+      if (cmd === "list_printers") return [setup.machine];
+      if (cmd === "catalog_popular") return { items: [], total: 0, page: 1, perPage: 6, hasMore: false, fromCache: false };
+      return null;
+    });
+    const printer = { id: 7, name: "Kobra", model: "Anycubic Kobra 4", online: true, busy: false };
+    vi.spyOn(cloudApi, "status").mockResolvedValue({ signedIn: true } as Awaited<ReturnType<typeof cloudApi.status>>);
+    vi.spyOn(cloudApi, "printers").mockResolvedValue([printer]);
+    vi.spyOn(cloudApi, "job").mockResolvedValue(null);
+    const slots = [
+      { index: 0, material: "PETG", color: [20, 20, 20], loaded: true },
+      { index: 1, material: "", color: [0, 0, 0], loaded: false },
+    ];
+    const detail = { printer, device: {}, temperatures: {}, ace: [{ slots }] };
+    vi.spyOn(cloudApi, "printerDetail").mockResolvedValue(detail as unknown as Awaited<ReturnType<typeof cloudApi.printerDetail>>);
+    const user = userEvent.setup();
+    renderHome();
+    await user.click(await screen.findByRole("button", { name: t.home.aceSlotHint(1, "PETG") }));
+    expect(screen.getByTestId("active-view")).toHaveTextContent("printer");
+    vi.restoreAllMocks();
+  });
 });

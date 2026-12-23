@@ -30,6 +30,7 @@ import {
 import { jobName } from "../printer/mapping";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
+import { brixPaint } from "./brixPaint";
 import { finePieces, isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
 import type { OneByOnePlan } from "./swaps";
 import { flushRequest } from "./flush";
@@ -43,6 +44,7 @@ import {
   type ProjectTabSummary,
 } from "./projectTabs";
 import { askAboutNewParts } from "./guide/ask";
+import { adviceValues } from "./advice";
 import { planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
 import { allPrints, noteChoice, notePrint } from "../learn/prints";
@@ -89,6 +91,8 @@ import type {
 import { Mat4, type Vec3Like } from "./math3d";
 
 const COST_KEY = "brixell.cost";
+/** Width in mm of the ready-made shapes that are not 20. Brix comes out 50 mm tall. */
+const SHAPE_SIZE: Partial<Record<PrimitiveKind, number>> = { brix: 62.8, brixColors: 62.8 };
 const SLICER_PATH_KEY = "brixell.slicerPath";
 const PRINTER_KEY = "brixell.printer";
 const LEVEL_KEY = "brixell.level";
@@ -429,7 +433,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       .catch(() => setPrinters([]));
   }, [dispatch]);
 
-  const addModels = useCallback(async (models: ModelInfo[], filament = 1) => {
+  const addModels = useCallback(async (models: ModelInfo[], filament = 1, paint?: ObjectPaint) => {
     const setup = stateRef.current.setup;
     if (!setup) return;
     const taken = stateRef.current.objects.map((o) => ({
@@ -454,6 +458,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       added.push({
         ...model,
         filament,
+        ...(paint ? { paint } : {}),
         placement: { ...base, ...spot },
         footprint: fp,
         addedAt: performance.now(),
@@ -1066,7 +1071,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const addPrimitive = useCallback(
     async (kind: PrimitiveKind) => {
       try {
-        await addModels([await api.addPrimitive(kind, 20)]);
+        const { slots, setup } = stateRef.current;
+        const material = (name: string) => setup?.filaments.find((f) => f.name === name)?.material;
+        const colors = kind === "brixColors" ? brixPaint(slots.map((s) => s.color), slots.map((s) => material(s.filament))) : undefined;
+        await addModels([await api.addPrimitive(kind, SHAPE_SIZE[kind] ?? 20)], colors?.filament, colors?.paint);
       } catch (err) {
         setOpenErrors([{ path: kind, error: asAppError(err) }]);
       }
@@ -1689,7 +1697,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const latest = stateRef.current;
     if (!latest.setup) return null;
     const material = (slot: number) => latest.setup!.filaments.find((f) => f.name === latest.slots[slot - 1]?.filament)?.material;
-    return planGuide(answers, latest.objects, meshCache.getLight, latest.setup, effectiveValues(latest), {
+    return planGuide(answers, latest.objects, meshCache.getLight, latest.setup, adviceValues(latest), {
       slotColors: latest.slots.map((x) => x.color),
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),

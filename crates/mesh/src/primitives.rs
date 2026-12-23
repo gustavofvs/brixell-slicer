@@ -1,4 +1,4 @@
-//! Ready-made shapes the user can add to the plate (cube, cylinder, sphere…),
+//! Ready-made shapes the user can add to the plate (cube, cylinder, sphere, the mascot…),
 //! like the "add primitive" menu of other slicers. Every shape is closed,
 //! faces outward and rests on Z = 0, centered on X = Y = 0.
 
@@ -15,15 +15,27 @@ pub enum Primitive {
     Sphere,
     Cone,
     Torus,
+    /// The app's mascot, drawn to print in one colour without support.
+    Brix,
+    /// The same for several filaments: the screen is a loose plate, printed
+    /// lying down in front of him, which saves a hundred filament changes.
+    BrixColors,
 }
 
+/// Built by scripts/build-brix-print.py.
+const BRIX: &[u8] = include_bytes!("../data/brix.3mf");
+/// Its triangles come sorted by colour; the app has how many there are of each.
+const BRIX_COLORS: &[u8] = include_bytes!("../data/brix-colors.3mf");
+
 impl Primitive {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Cube,
         Self::Cylinder,
         Self::Sphere,
         Self::Cone,
         Self::Torus,
+        Self::Brix,
+        Self::BrixColors,
     ];
 
     /// The shape at `size` mm across (its largest width).
@@ -56,6 +68,8 @@ impl Primitive {
                     .collect();
                 lathe_closed(&profile, 96)
             }
+            Self::Brix => brix(BRIX, size),
+            Self::BrixColors => brix(BRIX_COLORS, size),
         }
     }
 
@@ -67,6 +81,7 @@ impl Primitive {
             Self::Sphere => "Esfera",
             Self::Cone => "Cone",
             Self::Torus => "Rosca",
+            Self::Brix | Self::BrixColors => "Brix",
         }
     }
 }
@@ -175,6 +190,20 @@ fn band(lower: &[u32], upper: &[u32], out: &mut Vec<[u32; 3]>) {
     }
 }
 
+/// `size` goes from hand to hand; he is about 0.8 times as tall.
+fn brix(file: &[u8], size: f32) -> Mesh {
+    let mut mesh = crate::threemf::parse(std::io::Cursor::new(file), "Brix")
+        .expect("the built-in Brix is a valid 3MF")
+        .remove(0)
+        .mesh;
+    let b = mesh.bounds().expect("the built-in Brix has points");
+    let (centre, scale) = (b.center(), size / (b.max.x - b.min.x));
+    for v in &mut mesh.vertices {
+        *v = Vec3::new(v.x - centre.x, v.y - centre.y, v.z - b.min.z) * scale;
+    }
+    mesh
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,6 +221,41 @@ mod tests {
             assert_relative_eq!(b.min.z, 0.0, epsilon = 1e-4);
             assert!((b.max.x - b.min.x - 20.0).abs() < 0.1, "{shape:?} width");
         }
+    }
+
+    #[test]
+    fn brix_stands_on_a_wide_flat_base_in_one_piece() {
+        let mesh = Primitive::Brix.mesh(63.0);
+        let b = mesh.bounds().unwrap();
+        assert!((49.0..51.0).contains(&b.max.z), "{} mm tall", b.max.z);
+        assert_eq!(crate::split_parts(&mesh).len(), 1);
+        let floor: f32 = mesh
+            .triangles
+            .iter()
+            .map(|t| t.map(|i| mesh.vertices[i as usize]))
+            .filter(|t| t.iter().all(|v| v.z < 1e-3))
+            .map(|[a, b, c]| (b - a).cross(c - a).length() / 2.0)
+            .sum();
+        assert!(floor > 1000.0, "{floor} mm² on the plate");
+    }
+
+    #[test]
+    fn colourful_brix_comes_with_a_loose_face() {
+        let mesh = Primitive::BrixColors.mesh(62.8);
+        let parts = crate::split_parts(&mesh);
+        assert_eq!(parts.len(), 2);
+        let face = parts[1].bounds().unwrap();
+        assert!(
+            face.max.z < 2.5 && face.min.z < 1e-3,
+            "it lies on the plate"
+        );
+        // Colours are counts of triangles, so none may be lost on the way.
+        let counts = include_str!("../../../apps/desktop/src/features/slicer/brixColors.json");
+        let total: usize = counts
+            .split(|c: char| !c.is_ascii_digit())
+            .filter_map(|n| n.parse::<usize>().ok())
+            .sum();
+        assert_eq!(mesh.triangles.len(), total);
     }
 
     #[test]

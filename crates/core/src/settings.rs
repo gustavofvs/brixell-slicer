@@ -1142,6 +1142,7 @@ pub static SETTINGS: &[SettingDef] = &[
         "mm",
     )
     .sec("raft"),
+    toggle("brixell_color_blocks", MultiColor, Advanced).sec("flush"),
     toggle("enable_prime_tower", MultiColor, Advanced).sec("primeTower"),
     num(
         "prime_tower_width",

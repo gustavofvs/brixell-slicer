@@ -222,7 +222,9 @@ pub fn split_colors(
             let painted = geom::union_all(&painted);
             // The rest of the outline seeds the part's own colour.
             let rim = geom::difference(area, &geom::offset(area, -seed));
-            let own = geom::difference(&rim, &painted);
+            // Hairlines between two painted cuts are no surface: they would
+            // grow into stripes of a colour nobody asked for.
+            let own = geom::open(&geom::difference(&rim, &painted), to_units(0.1));
             match grown.iter_mut().find(|(s, _)| *s == default) {
                 Some((_, s)) => *s = geom::union(s, &own),
                 None => grown.push((default, own)),

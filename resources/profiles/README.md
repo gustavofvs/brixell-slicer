@@ -36,6 +36,9 @@ is the app's default; Anycubic's own nine stay in the list, untouched.
   made a 140 × 90 × 40 mm test part 34% slower.
 - **Bottom:** three thin layers are little for a flat, closed base.
 
+- **Prime tower:** 20 mm³ per change instead of 30. The Kobra purges by itself, off the plate, so the tower
+  only gets the plastic flowing again. Two cubes of different colours use 1.4 g less in 100 changes.
+
 These come from the profile's own limits, the OrcaSlicer documentation and slicing tests. They have not been
 compared in real prints yet.
 
@@ -64,6 +67,21 @@ time against `0.20mm Recommended`, both sliced with our engine:
 
 Small parts gain almost nothing because each layer waits to cool, whatever the preset. PLA High Speed waits
 less and melts faster (18 against 12 mm³/s). Not compared in real prints yet.
+
+### Fewer colour changes (`brixell_color_blocks`)
+
+Off in every profile; the app has a switch for it under Filaments. Parts of different colours grow in turns,
+up to 3 mm at a time (three quarters of the profile's `nozzle_height`), instead of changing filament on every
+layer. Parts need 5 mm between them; closer ones print layer by layer together, as do painted parts. There is
+no prime tower in this mode. Estimates of our engine, `0.20mm Recommended`, Anycubic PLA:
+
+| Plate | Layer by layer | In blocks |
+|---|---|---|
+| Two 20 mm cubes, 2 colours | 100 changes, 35.3 g, 2 h 35 | 7 changes, 8.7 g, 39 min |
+| Three 20 mm cubes, 3 colours | 200 changes, 66.0 g, 4 h 59 | 14 changes, 13.9 g, 1 h 03 |
+
+The grams follow the purge of 280 mm³ in Anycubic's macro. The printer decides the real one, so the saving in
+grams is an estimate, and no real print has confirmed the mode yet.
 
 ### Values per nozzle material
 

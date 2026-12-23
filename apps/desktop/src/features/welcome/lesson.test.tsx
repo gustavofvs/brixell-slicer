@@ -94,7 +94,7 @@ describe("the welcome lesson", () => {
     await user.click(screen.getByRole("button", { name: t.lesson.next }));
 
     // Looks change at once, under the opening itself.
-    await user.click(await screen.findByRole("switch", { name: t.lesson.look.calm }));
+    await user.click(await screen.findByRole("radio", { name: t.lesson.look.glass.off }));
     expect(document.documentElement.dataset.fx).toBe("light");
     await user.click(screen.getByRole("button", { name: t.lesson.look.go }));
 

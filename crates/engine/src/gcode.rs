@@ -382,6 +382,12 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
         });
         retracted = true;
     }
+    let swaps_up = start.lift.is_some()
+        && lp
+            .paths
+            .iter()
+            .find(|p| !p.points.is_empty())
+            .is_some_and(|p| p.tool.is_some_and(|t| t != tool));
     if let Some(lz) = start.lift {
         // Up clear of what is printed, over to the next object, then down.
         if !retracted && cfg.retract_length > 0.0 {
@@ -397,7 +403,10 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             retracted = true;
         }
         push_z(&mut moves, x, y, lz);
-        if let Some(p) = lp.paths.iter().find_map(|p| p.points.first()) {
+        if swaps_up {
+            // The filament changes up there: the printer goes to its purge
+            // place from here, and must not hit what stands higher.
+        } else if let Some(p) = lp.paths.iter().find_map(|p| p.points.first()) {
             (x, y) = (to_mm(p.x), to_mm(p.y));
             moves.push(Move {
                 kind: Kind::Travel,
@@ -410,14 +419,17 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             });
         }
     }
-    push_z(&mut moves, x, y, z.max(start.raised));
+    if !swaps_up {
+        push_z(&mut moves, x, y, z.max(start.raised));
+    }
 
     let mut object: Option<usize> = None;
     let mut last: Option<&Path> = None;
     let mut last_speed = 0.0f64;
     let tweaks = tools.tweaks.get(start.at).map_or(&[][..], Vec::as_slice);
     // Where travels happen: the layer, or over the lines a hook raised.
-    let mut clear = z.max(start.raised);
+    let level = z.max(start.raised);
+    let mut clear = start.lift.filter(|_| swaps_up).unwrap_or(level);
     for (nth, path) in lp.paths.iter().enumerate() {
         let Some(&p0) = path.points.first() else {
             continue;
@@ -432,7 +444,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 kind: Kind::ToolChange { from: tool, to: t },
                 x,
                 y,
-                z,
+                z: if swaps_up { z.max(clear) } else { z },
                 e: 0.0,
                 speed: 0.0,
                 accel: 0.0,
@@ -538,6 +550,11 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 push_z(&mut moves, sx, sy, z);
             }
             (x, y) = (sx, sy);
+        } else if swaps_up && clear > level {
+            push_z(&mut moves, x, y, z);
+        }
+        if swaps_up {
+            clear = level;
         }
         // The outer wall's filament comes back a little inside the part, so
         // the blob of the restart stays off the surface; then onto the start.
