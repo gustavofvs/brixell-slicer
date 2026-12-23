@@ -53,7 +53,7 @@ function prefetchViewChunk(view: View): void {
   if (view === "hub" || view === "prepare") void preloadBrix();
 }
 
-const MODEL_EXT = /\.(stl|3mf|obj|amf|svg)$/i;
+const MODEL_EXT = /\.(stl|3mf|obj|amf|svg|step|stp)$/i;
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
   m: "move",

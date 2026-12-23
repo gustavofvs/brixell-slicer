@@ -396,7 +396,7 @@ export function answerSlicerQuestion(rawQuery: string, state: SlicerState, meshL
 
   if (/adiciona|abri|importa|arquivo|stl|3mf/.test(q)) {
     return {
-      text: "Escolha um STL, 3MF, OBJ, AMF ou SVG do seu computador.",
+      text: "Escolha um STL, 3MF, OBJ, AMF, SVG ou STEP do seu computador.",
       action: { id: "addFile", label: a.actions.addFile },
     };
   }

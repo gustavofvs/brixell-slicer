@@ -23,7 +23,14 @@ interface Props {
 /** The paint tool (P), as Orca splits it: support, seam and colour brushes on the part's triangles. */
 export function PaintPanel({ mode, onMode, radius, onRadius, slotColors, paint, onClear }: Props) {
   const key = typeof mode === "object" ? "color" : mode;
-  const painted = paint ? paint.supportEnforce.length + paint.supportBlock.length + paint.seamEnforce.length + paint.seamBlock.length + paint.colors.length : 0;
+  const painted = paint
+    ? paint.supportEnforce.length +
+      paint.supportBlock.length +
+      paint.seamEnforce.length +
+      paint.seamBlock.length +
+      paint.colors.length +
+      Object.values(paint.fine ?? {}).reduce((n, byTri) => n + Object.keys(byTri).length, 0)
+    : 0;
   return (
     <motion.aside
       initial={{ opacity: 0, x: 12 }}

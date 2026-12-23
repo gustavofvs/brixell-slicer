@@ -6,7 +6,7 @@ import { api } from "../api";
 import { checkFit, type BedArea, type Placement } from "../geometry";
 import type { MeshData } from "../api";
 import { DENSE_TRIANGLES, meshCache } from "../meshCache";
-import { centroids, isEmptyPaint, underBrush, type ObjectPaint } from "../paint";
+import { bigTrianglesNear, centroids, isEmptyPaint, underBrush, type BrushDab, type ObjectPaint } from "../paint";
 import type { PlateObject, Tool } from "../state";
 import type { SceneTheme } from "./sceneTheme";
 import { PaintOverlay } from "./PaintOverlay";
@@ -17,7 +17,8 @@ import { GHOST_MATERIAL, printedMaterial } from "./printing";
 /** Paint tool: brush size in plate mm and where each dab goes. `done` ends the stroke. */
 export interface Brush {
   radius: number;
-  onStroke: (id: number, tris: number[], erase: boolean, done: boolean) => void;
+  /** `dab` is where the brush touched, so big faces can be painted in part. */
+  onStroke: (id: number, tris: number[], erase: boolean, done: boolean, dab?: BrushDab) => void;
 }
 
 interface Props {
@@ -206,15 +207,16 @@ export function PlateMesh({
   };
   const hit = (e: ThreeEvent<PointerEvent>) => e.ray.intersectPlane(BED_PLANE, new Vector3());
 
-  // One dab of the brush: every triangle whose center is inside the sphere around the hit point.
+  // One dab of the brush: every triangle the sphere around the hit point reaches; big faces it only touches are painted in part.
   const dab = (e: ThreeEvent<PointerEvent>, done: boolean) => {
     const data = meshCache.get(object.id);
     if (!brush || !painting.current || !data) return;
     const local = e.object.worldToLocal(e.point.clone());
     const at: [number, number, number] = [local.x, local.y, local.z];
     const near = trianglesWithin(pickGeometry, centroids(data), at, brush.radius / p.scale);
-    const tris = underBrush(centroids(data), at, brush.radius / p.scale, e.faceIndex ?? undefined, near);
-    brush.onStroke(object.id, tris, painting.current.erase, done);
+    const radius = brush.radius / p.scale;
+    const tris = [...underBrush(centroids(data), at, radius, e.faceIndex ?? undefined, near), ...bigTrianglesNear(data, at, radius)];
+    brush.onStroke(object.id, tris, painting.current.erase, done, { mesh: data, at, radius });
   };
   const endStroke = () => {
     if (!painting.current || !brush) return;

@@ -13,6 +13,7 @@ use crate::slicer::Layer;
 use brixell_core::engine::Paint;
 use brixell_mesh::{Mesh, Vec3};
 use rayon::prelude::*;
+use std::borrow::Cow;
 
 /// A part split by painted colour: per layer, (slot from 1, area) pairs.
 pub type ColorLayers = Vec<Vec<(u8, Shapes)>>;
@@ -22,6 +23,43 @@ pub type ColorLayers = Vec<Vec<(u8, Shapes)>>;
 pub struct SeamHints {
     pub enforce: Vec<Point>,
     pub block: Vec<Point>,
+}
+
+/// The mesh and paint with every painted piece as a triangle of its own,
+/// added after the part's: the paint only reads painted faces, so a piece
+/// lying inside its parent face changes nothing but where the paint is.
+pub fn with_pieces<'a>(mesh: &'a Mesh, paint: &'a Paint) -> (Cow<'a, Mesh>, Cow<'a, Paint>) {
+    if paint.pieces.is_empty() {
+        return (Cow::Borrowed(mesh), Cow::Borrowed(paint));
+    }
+    let mut m = mesh.clone();
+    let mut p = paint.clone();
+    for piece in &paint.pieces {
+        let Some([a, b, c]) = corners(mesh, piece.tri) else {
+            continue;
+        };
+        let base = m.vertices.len() as u32;
+        for [u, v] in piece.corners {
+            let (u, v) = (f32::from(u) / 65535.0, f32::from(v) / 65535.0);
+            let w = 1.0 - u - v;
+            m.vertices.push(Vec3::new(
+                a.x * w + b.x * u + c.x * v,
+                a.y * w + b.y * u + c.y * v,
+                a.z * w + b.z * u + c.z * v,
+            ));
+        }
+        let t = m.triangles.len() as u32;
+        m.triangles.push([base, base + 1, base + 2]);
+        match piece.kind {
+            1 => p.support_enforce.push(t),
+            2 => p.support_block.push(t),
+            3 => p.seam_enforce.push(t),
+            4 => p.seam_block.push(t),
+            k if k > 10 => p.colors.push((t, k - 10)),
+            _ => {}
+        }
+    }
+    (Cow::Owned(m), Cow::Owned(p))
 }
 
 /// Where the plane `z` cuts a triangle, if it does.
@@ -288,6 +326,49 @@ pub fn limit_depth(colors: &ColorLayers, default: u8, width: f64, depth: f64) ->
 mod tests {
     use super::*;
     use crate::testing::{config, cube};
+
+    #[test]
+    fn a_painted_piece_colours_only_its_spot_of_the_face() {
+        let mesh = cube(100.0, 100.0, 20.0, 10.0);
+        let cfg = config();
+        let layers = crate::slicer::plan_layers(&cfg, 10.0);
+        let shape = crate::slicer::slice_mesh(&mesh, &layers, 10);
+        let q = |w: f32| (w * 65535.0).round() as u16;
+        // On triangle 4 of the front: x 112–118 mm, z 4–6 mm.
+        let paint = Paint {
+            pieces: vec![brixell_core::engine::PaintPiece {
+                tri: 4,
+                kind: 12,
+                corners: [[q(0.2), q(0.4)], [q(0.5), q(0.4)], [q(0.3), q(0.6)]],
+            }],
+            ..Default::default()
+        };
+        let (m, p) = with_pieces(&mesh, &paint);
+        assert_eq!(m.triangles.len(), 13);
+        assert_eq!(p.colors, vec![(12, 2)]);
+        let parts = split_colors(&m, &p.colors, 1, &layers, &shape);
+        let at = |z: f64, slot: u8| {
+            let i = layers.iter().position(|l| l.slice_z >= z).unwrap();
+            parts[i]
+                .iter()
+                .find(|(s, _)| *s == slot)
+                .map_or(0.0, |(_, a)| geom::area_mm2(a))
+        };
+        let whole = split_colors(&mesh, &[(4, 2), (5, 2)], 1, &layers, &shape);
+        let whole_mid = whole[layers.len() / 2]
+            .iter()
+            .find(|(s, _)| *s == 2)
+            .map_or(0.0, |(_, a)| geom::area_mm2(a));
+        assert!(at(5.0, 2) > 2.0, "the spot is painted: {}", at(5.0, 2));
+        assert!(
+            at(5.0, 2) < whole_mid * 0.6,
+            "{} vs {whole_mid}",
+            at(5.0, 2)
+        );
+        // Below and above the spot the face keeps the part's colour.
+        assert_eq!(at(2.0, 2), 0.0);
+        assert_eq!(at(8.0, 2), 0.0);
+    }
 
     #[test]
     fn a_painted_side_takes_its_colour_inward() {

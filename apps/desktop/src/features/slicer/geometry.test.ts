@@ -5,6 +5,7 @@ import {
   arrange,
   arrangeAcrossPlates,
   arrangeSmart,
+  bestTurns,
   partsOnPlate,
   bedOf,
   bestBaseNormal,
@@ -355,5 +356,47 @@ describe("places the printer cannot reach", () => {
     const k = scaleToFit(box(400, 400), strip, 325);
     expect(clear(175, 160, box(400 * k, 400 * k), strip)).toBe(true);
     expect(k).toBeGreaterThan(0.7);
+  });
+});
+
+describe("turning parts to pack tighter", () => {
+  // A 60 × 6 × 3 mm stick lying 30° across the bed.
+  const a = (30 * Math.PI) / 180;
+  const stick = new Float32Array(
+    [0, 0, 0, 60, 0, 0, 60, 6, 0, 0, 6, 0, 0, 0, 3, 60, 0, 3, 60, 6, 3, 0, 6, 3].flatMap((v, i, all) => {
+      if (i % 3 === 2) return [v];
+      if (i % 3 === 1) return [];
+      const y = all[i + 1]!;
+      return [v * Math.cos(a) - y * Math.sin(a), v * Math.sin(a) + y * Math.cos(a)];
+    }),
+  );
+  const xs = [...stick].filter((_, i) => i % 3 === 0);
+  const ys = [...stick].filter((_, i) => i % 3 === 1);
+  const stickReport = {
+    bounds: { min: { x: Math.min(...xs), y: Math.min(...ys), z: 0 }, max: { x: Math.max(...xs), y: Math.max(...ys), z: 3 } },
+  } as MeshReport;
+  const area = (f: { minX: number; maxX: number; minY: number; maxY: number }) => (f.maxX - f.minX) * (f.maxY - f.minY);
+
+  it("finds the turn that lays the stick along an axis", () => {
+    const turns = bestTurns(stick, stickReport, place());
+    expect(turns).toHaveLength(2);
+    expect(Math.abs(turns[0]!.deltaRz)).toBeCloseTo(30, 0);
+    expect(area(turns[0]!.fp)).toBeCloseTo(360, 0);
+    expect(area(footprint(stick, orientMatrix(stickReport, place())))).toBeGreaterThan(1000);
+  });
+
+  it("leaves a square part alone and a tilted one too", () => {
+    expect(bestTurns(positions, report, place())).toEqual([]);
+    expect(bestTurns(stick, stickReport, place({ rotation: [90, 0, 0] }))).toEqual([]);
+  });
+
+  it("packs sticks that only fit turned", () => {
+    const fp = footprint(stick, orientMatrix(stickReport, place()));
+    const sticks = [1, 2, 3, 4, 5, 6].map((id) => ({ id, placement: place(), footprint: fp, turns: bestTurns(stick, stickReport, place()) }));
+    const placed = arrangeSmart(sticks, [70, 70], 2);
+    // Turned along an edge, six 60 × 6 sticks fit a 70 mm bed; lying across, they could not.
+    expect(placed.every((p) => p.placement.x + p.footprint.maxX <= 70.001 && p.placement.x + p.footprint.minX >= -0.001)).toBe(true);
+    expect(placed.every((p) => p.placement.y + p.footprint.maxY <= 70.001 && p.placement.y + p.footprint.minY >= -0.001)).toBe(true);
+    expect(placed.filter((p) => p.placement.rotation[2] !== 0).length).toBeGreaterThanOrEqual(4);
   });
 });

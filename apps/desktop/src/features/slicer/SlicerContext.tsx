@@ -11,6 +11,7 @@ import { api, asAppError } from "./api";
 import {
   arrangeAcrossPlates,
   arrangeSmart,
+  bestTurns,
   bestBaseNormal,
   findFreeSpot,
   fitScale,
@@ -29,7 +30,7 @@ import {
 import { jobName } from "../printer/mapping";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
-import { isEmptyPaint } from "./paint";
+import { finePieces, isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
 import { flushRequest } from "./flush";
 import {
   activeTabModelIds,
@@ -112,7 +113,7 @@ function getSlicerPath(): string | null {
 /** Where a part sits on the plate, as the Rust side takes it. */
 const placedMatrix = (o: PlateObject) => placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray();
 
-const MODEL_FILTER = [{ name: "STL, 3MF, OBJ, AMF, SVG", extensions: ["stl", "3mf", "obj", "amf", "svg", "STL", "3MF", "OBJ", "AMF", "SVG"] }];
+const MODEL_FILTER = [{ name: "STL, 3MF, OBJ, AMF, SVG, STEP", extensions: ["stl", "3mf", "obj", "amf", "svg", "step", "stp", "STL", "3MF", "OBJ", "AMF", "SVG", "STEP", "STP"] }];
 
 export interface CatalogImportItem {
   path: string;
@@ -277,6 +278,12 @@ function hasExtras(o: PlateObject): boolean {
   );
 }
 
+/** Turns about Z that pack a part tighter, when its mesh is at hand (none for parts kept upright). */
+function turnsOf(o: PlateObject) {
+  const mesh = meshCache.getAny(o.id);
+  return mesh && !keepsUpright(o) ? bestTurns(mesh.positions, o.report, o.placement) : [];
+}
+
 /** A part's own settings, height ranges and volumes as the slicer takes them. */
 function extrasRequest(o: PlateObject) {
   return {
@@ -284,7 +291,19 @@ function extrasRequest(o: PlateObject) {
     ranges: (o.ranges ?? []).map((r) => ({ fromZ: r.from, toZ: r.to, settings: r.settings })),
     volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings })),
     layerHeights: o.layerHeights ?? [],
-    ...(isEmptyPaint(o.paint) ? {} : { paint: o.paint }),
+    ...(isEmptyPaint(o.paint) || !o.paint ? {} : { paint: paintRequest(o.paint) }),
+  };
+}
+
+/** Paint as the slicer takes it: partial paint flattened into pieces. */
+function paintRequest(p: ObjectPaint) {
+  return {
+    supportEnforce: p.supportEnforce,
+    supportBlock: p.supportBlock,
+    seamEnforce: p.seamEnforce,
+    seamBlock: p.seamBlock,
+    colors: p.colors,
+    pieces: finePieces(p),
   };
 }
 
@@ -821,7 +840,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (!s.setup || every.length === 0) return false;
       let path = as ? null : projectPathRef.current;
       if (!path) {
-        const first = every[0]?.o.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "projeto";
+        const first = every[0]?.o.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "projeto";
         path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: "Projeto Brixell (3MF)", extensions: ["3mf"] }] });
         if (!path) return false;
       }
@@ -930,7 +949,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const s = stateRef.current;
     const parts = ids ? s.objects.filter((o) => ids.includes(o.id)) : s.objects;
     if (parts.length === 0) return false;
-    const first = parts[0]?.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "placa";
+    const first = parts[0]?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "placa";
     const path = await save({
       defaultPath: ids ? `${first}.stl` : `${first}-placa.stl`,
       filters: [
@@ -1081,7 +1100,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         const object = stateRef.current.objects.find((o) => o.id === id);
         const mesh = meshCache.getAny(id);
         if (!object || !mesh || keepsUpright(object)) continue;
-        const normal = bestBaseNormal(mesh.positions, mesh.indices);
+        // The process's own overhang angle, the part's scale and its paint weigh in.
+        const angle = Number(effectiveValues(s).support_threshold_angle ?? 45);
+        const sc = object.placement.scale;
+        const ax = object.placement.axes ?? [1, 1, 1];
+        const normal = bestBaseNormal(mesh.positions, mesh.indices, Number.isFinite(angle) && angle >= 15 && angle <= 75 ? angle : 45, {
+          scale: [sc * ax[0], sc * ax[1], sc * ax[2]],
+          paintedColors: paintedColors(object.paint),
+          baseFilament: object.filament,
+        });
         if (!normal) continue;
         const nextRot = layOnFace([0, 0, 0], normal);
         const sameRot = nextRot.every((deg, idx) => Math.abs(deg - object.placement.rotation[idx]!) < 0.5);
@@ -1112,7 +1139,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!s.setup) return;
     const withAlt = s.objects.map((o) => {
       const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
-      return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
+      return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
     });
     const packed = arrangeSmart(withAlt, bedOf(s.setup.machine), 5);
     const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
@@ -1454,7 +1481,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const first =
       allPlates(s)
         .flat()[0]
-        ?.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "projeto";
+        ?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "projeto";
     for (const { plate, path, pauses } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.${printExtension(s)}`, path, pauses, s.setup?.machine.name);
     return true;
   }, []);
@@ -1496,7 +1523,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const saveGcode = useCallback(async () => {
     const s = stateRef.current;
-    const first = s.objects[0]?.name.replace(/\.(stl|3mf|obj|amf|svg)$/i, "") ?? "placa";
+    const first = s.objects[0]?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "placa";
     const ext = printExtension(s);
     const dest = await save({
       defaultPath: s.plates.length > 1 ? `${first}-placa-${s.plate + 1}.${ext}` : `${first}.${ext}`,
@@ -1784,7 +1811,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             const combined = [...stateRef.current.objects, ...prepared];
             const withAlt = combined.map((o) => {
               const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
-              return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint };
+              return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
             });
             const arranged = arrangeSmart(withAlt, bedOf(setup.machine), 5);
             const byId = new Map(arranged.map((a) => [a.id, a]));
