@@ -210,8 +210,13 @@ export const ptBR = {
   },
   simple: {
     quality: "Acabamento",
+    extremeStrength: "O Extremo usa 3 paredes e miolo leve. Escolher uma resistência aqui troca isso e muda o tempo.",
     qualityHint: "Mais detalhe deixa a peça mais lisa e a impressão mais demorada.",
     qualityLevels: {
+      extreme: {
+        label: "Extremo",
+        detail: "Rápido por dentro, lento só no que aparece. O miolo é bem leve: ótimo para decoração, fraco para peças que fazem força.",
+      },
       draft: { label: "Rascunho", detail: "O mais rápido. Camadas bem visíveis." },
       fast: { label: "Rápido", detail: "Bom para peças grandes e simples." },
       standard: { label: "Padrão", detail: "Equilíbrio entre tempo e aparência." },

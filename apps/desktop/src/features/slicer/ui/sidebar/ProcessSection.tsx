@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sparkles,
   Wrench,
+  Zap,
 } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { useState } from "react";
@@ -32,7 +33,7 @@ import { cn } from "@/lib/utils";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
-import { ADHESION_CHOICES, isHighQuality, isRecommended, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { ADHESION_CHOICES, isExtreme, isHighQuality, isRecommended, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
 import { useSlicer } from "../../SlicerContext";
 import { currentStrength, effectiveValues } from "../../state";
 import type { SettingDef, SettingValue } from "../../types";
@@ -81,6 +82,8 @@ function SimpleProcess() {
   const levels = qualityLevels(setup.processes);
   const current = levels.findIndex((l) => l.process.name === state.process);
   const strength = currentStrength(values, setup.strengths);
+  const strengthIds = Object.keys(setup.strengths[0]?.values ?? {});
+  const extremeAsIs = levels[current]?.level === "extreme" && !strengthIds.some((id) => id in state.overrides);
   const apply = (values: Record<string, SettingValue>) => dispatch({ type: "setOverrides", values });
 
   const layerMm = current >= 0 ? levels[current]!.process.layerHeight : Number(values.layer_height ?? 0.2);
@@ -118,11 +121,18 @@ function SimpleProcess() {
               <RadioCard
                 key={level}
                 value={process.name}
-                className="items-center gap-1 rounded-[6px] border-transparent bg-transparent px-1 py-1.5 dark:bg-transparent hover:border-transparent hover:bg-accent/50 dark:hover:bg-white/[0.04] data-[state=checked]:border-transparent data-[state=checked]:bg-transparent dark:data-[state=checked]:border-transparent dark:data-[state=checked]:bg-transparent"
+                className={cn(
+                  "items-center gap-1 rounded-[6px] border-transparent bg-transparent px-1 py-1.5 dark:bg-transparent hover:border-transparent hover:bg-accent/50 dark:hover:bg-white/[0.04] data-[state=checked]:border-transparent data-[state=checked]:bg-transparent dark:data-[state=checked]:border-transparent dark:data-[state=checked]:bg-transparent",
+                  level === "extreme" && "col-span-3",
+                )}
               >
                 {current === i && <ActivePill layoutId="quality-active-pill" variant="segment" className="rounded-[6px]" />}
-                <span className="relative z-10 flex flex-col items-center gap-1">
-                  <LayerGlyph lines={i + 2} />
+                <span className={cn("relative z-10 flex items-center", level === "extreme" ? "gap-2" : "flex-col gap-1")}>
+                  {level === "extreme" ? (
+                    <Zap aria-hidden="true" className="size-3.5" />
+                  ) : (
+                    <LayerGlyph lines={i + (levels[0]?.level === "extreme" ? 1 : 2)} />
+                  )}
                   <span className="text-xs font-medium">{t.simple.qualityLevels[level]?.label}</span>
                   <span className="font-num text-[10px] text-muted-foreground">{formatNumber(process.layerHeight, 2)} mm</span>
                 </span>
@@ -183,7 +193,12 @@ function SimpleProcess() {
               );
             })}
           </RadioGroup>
-          {strength === null && <p className="text-xs text-warning">{t.simple.custom}</p>}
+          {strength === null &&
+            (extremeAsIs ? (
+              <p className="text-xs text-pretty text-muted-foreground">{t.simple.extremeStrength}</p>
+            ) : (
+              <p className="text-xs text-warning">{t.simple.custom}</p>
+            ))}
         </div>
       )}
 
@@ -300,7 +315,7 @@ function AdvancedProcess() {
           <SelectContent>
             {processes.map((p) => (
               <SelectItem key={p.name} value={p.name}>
-                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isRecommended(p) ? "Recomendado" : isHighQuality(p) ? "Alta qualidade" : "Padrão"}`}
+                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isExtreme(p) ? "Extremo" : isRecommended(p) ? "Recomendado" : isHighQuality(p) ? "Alta qualidade" : "Padrão"}`}
               </SelectItem>
             ))}
           </SelectContent>

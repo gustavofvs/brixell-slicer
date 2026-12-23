@@ -421,7 +421,7 @@ pub(crate) mod tests {
             "Kobra 4 feeds the ACE through one nozzle"
         );
 
-        assert_eq!(lib.compatible(ProfileKind::Process, KOBRA4).count(), 15);
+        assert_eq!(lib.compatible(ProfileKind::Process, KOBRA4).count(), 16);
         let pla = lib
             .get(
                 ProfileKind::Filament,
@@ -493,9 +493,9 @@ pub(crate) mod tests {
             .unwrap();
         let recommended: Vec<_> = lib
             .of_kind(ProfileKind::Process)
-            .filter(|p| p.name.contains("Recommended"))
+            .filter(|p| p.name.contains("Recommended") || p.name.contains("Extreme"))
             .collect();
-        assert_eq!(recommended.len(), 6);
+        assert_eq!(recommended.len(), 7);
         for p in recommended {
             let n = |key: &str| p.get_f64(key).unwrap();
             let h = n("layer_height");
