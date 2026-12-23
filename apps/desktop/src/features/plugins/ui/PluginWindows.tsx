@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -23,29 +23,50 @@ export function PluginWindows() {
     <>
       {asking && <QuestionDialog key={asking.question.title} plugin={asking.plugin} question={asking.question} />}
       <AnimatePresence>
-        {panel && owner && (
-          <motion.section
-            key={`${panel.plugin}:${panel.id}`}
-            {...panelUnveil}
-            aria-label={title}
-            className="glass-dense fixed right-5 bottom-5 z-40 flex max-h-[min(70dvh,560px)] w-80 flex-col overflow-hidden rounded-3xl"
-          >
-            <header className="flex items-start gap-2 pt-4 pr-3 pb-2 pl-5">
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-base font-semibold tracking-tight">{title}</h2>
-                <p className="truncate text-xs text-muted-foreground">{owner.manifest.name}</p>
-              </div>
-              <Button variant="ghost" size="icon-sm" aria-label={t.plugins.closePanel} onClick={() => pluginHost.closePanel()}>
-                <X />
-              </Button>
-            </header>
-            <div className="scroll-fade min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">
-              {nodes ? <Nodes nodes={nodes} /> : <InlineLoader size="sm" label={t.plugins.opening} />}
-            </div>
-          </motion.section>
-        )}
+        {panel && owner && <PanelWindow key={`${panel.plugin}:${panel.id}`} title={title ?? owner.manifest.name} plugin={owner.manifest.name} nodes={nodes} />}
       </AnimatePresence>
     </>
+  );
+}
+
+/** Stays over the work without stopping it; dragged by its header out of the way. */
+function PanelWindow({ title, plugin, nodes }: { title: string; plugin: string; nodes: PanelNode[] | null }) {
+  const area = useRef<HTMLDivElement>(null);
+  const drag = useDragControls();
+  return (
+    <div ref={area} className="pointer-events-none fixed inset-5 top-16 z-40 flex items-end justify-end">
+      <motion.section
+        {...panelUnveil}
+        exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12 } }}
+        drag
+        dragControls={drag}
+        dragListener={false}
+        dragMomentum={false}
+        dragElastic={0}
+        dragConstraints={area}
+        aria-label={title}
+        className="glass-dense pointer-events-auto flex max-h-[min(70dvh,560px)] w-80 flex-col overflow-hidden rounded-3xl"
+      >
+        <header onPointerDown={(e) => drag.start(e)} className="flex cursor-grab touch-none items-start gap-2 pt-4 pr-3 pb-2 pl-5 active:cursor-grabbing">
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-base font-semibold tracking-tight">{title}</h2>
+            <p className="truncate text-xs text-muted-foreground">{plugin}</p>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t.plugins.closePanel}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => pluginHost.closePanel()}
+          >
+            <X />
+          </Button>
+        </header>
+        <div className="scroll-fade min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">
+          {nodes ? <Nodes nodes={nodes} /> : <InlineLoader size="sm" label={t.plugins.opening} />}
+        </div>
+      </motion.section>
+    </div>
   );
 }
 

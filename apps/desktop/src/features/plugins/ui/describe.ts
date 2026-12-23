@@ -47,7 +47,8 @@ export function kindsOf({ contributes: c }: Manifest): Kind[] {
     command: c.commands.length > 0,
     panel: c.panels.length > 0,
     importer: c.importers.length > 0,
-    hook: c.hooks.length > 0,
+    // `afterSlice` only listens.
+    hook: c.hooks.some((h) => h !== "afterSlice"),
     printer: c.printer !== undefined,
   };
   return KINDS.filter((k) => has[k]);
