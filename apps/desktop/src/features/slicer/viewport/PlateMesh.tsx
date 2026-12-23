@@ -1,25 +1,20 @@
 import { TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, Raycaster, Vector2, Vector3 } from "three";
 import { api } from "../api";
 import { checkFit, type BedArea, type Placement } from "../geometry";
 import type { MeshData } from "../api";
 import { DENSE_TRIANGLES, meshCache } from "../meshCache";
-import { bigTrianglesNear, centroids, isEmptyPaint, underBrush, type BrushDab, type ObjectPaint } from "../paint";
+import { isEmptyPaint, trianglesNear, type V3 } from "../paint";
+import type { Painter, PaintHit } from "../painting/Painter";
+import { facing } from "../painting/topology";
 import type { PlateObject, Tool } from "../state";
 import type { SceneTheme } from "./sceneTheme";
-import { PaintOverlay } from "./PaintOverlay";
+import { LivePaintOverlay, PaintOverlay } from "./PaintOverlay";
 import { meshGeometry } from "./meshGeometry";
 import { createBvhRaycast, trianglesWithin } from "./bvh";
 import { GHOST_MATERIAL, printedMaterial } from "./printing";
-
-/** Paint tool: brush size in plate mm and where each dab goes. `done` ends the stroke. */
-export interface Brush {
-  radius: number;
-  /** `dab` is where the brush touched, so big faces can be painted in part. */
-  onStroke: (id: number, tris: number[], erase: boolean, done: boolean, dab?: BrushDab) => void;
-}
 
 interface Props {
   object: PlateObject;
@@ -40,10 +35,9 @@ interface Props {
   onMeasure?: (point: [number, number, number]) => void;
   /** Right click (press and release without dragging): open the part menu at that screen point. */
   onMenu?: (id: number, x: number, y: number) => void;
-  /** What is painted on the part (the stroke in progress while painting). */
-  paint?: ObjectPaint;
   slotColors?: string[];
-  brush?: Brush | null;
+  /** Paint tool: turns the pointer over the part into paint. */
+  painter?: Painter | null;
   /** Draw dense parts with their light copy. */
   light?: boolean;
 }
@@ -105,9 +99,8 @@ export function PlateMesh({
   onLayFace,
   onMeasure,
   onMenu,
-  paint,
   slotColors = [],
-  brush,
+  painter,
   light = false,
 }: Props) {
   const group = useRef<Group>(null);
@@ -116,11 +109,12 @@ export function PlateMesh({
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const gizmoBusy = useRef(false);
   const rightDown = useRef<{ x: number; y: number } | null>(null);
-  const painting = useRef<{ erase: boolean } | null>(null);
+  /** The stroke in progress: where the pointer was, on the screen and on the part. */
+  const painting = useRef<{ pointer: Vector2; at: V3 } | null>(null);
   const [hovered, setHovered] = useState(false);
   const [cacheVersion, setCacheVersion] = useState(0);
   const getThree = useThree((s) => s.get);
-  const { placement: p, footprint: fp } = object;
+  const { placement: p, footprint: fp, paint } = object;
 
   // Re-render when meshCache hydrates or switches between LOD and full mesh.
   useEffect(() => meshCache.subscribe(() => setCacheVersion((v) => v + 1)), []);
@@ -207,29 +201,62 @@ export function PlateMesh({
   };
   const hit = (e: ThreeEvent<PointerEvent>) => e.ray.intersectPlane(BED_PLANE, new Vector3());
 
-  // One dab of the brush: every triangle the sphere around the hit point reaches; big faces it only touches are painted in part.
-  const dab = (e: ThreeEvent<PointerEvent>, done: boolean) => {
-    const data = meshCache.get(object.id);
-    if (!brush || !painting.current || !data) return;
-    const local = e.object.worldToLocal(e.point.clone());
-    const at: [number, number, number] = [local.x, local.y, local.z];
-    const near = trianglesWithin(pickGeometry, centroids(data), at, brush.radius / p.scale);
-    const radius = brush.radius / p.scale;
-    const tris = [...underBrush(centroids(data), at, radius, e.faceIndex ?? undefined, near), ...bigTrianglesNear(data, at, radius)];
-    brush.onStroke(object.id, tris, painting.current.erase, done, { mesh: data, at, radius });
+  /** Where the pointer touches the part, for the paint tool. */
+  const paintHit = (on: { point: Vector3; object: { worldToLocal: (v: Vector3) => Vector3 }; faceIndex?: number | null; face?: { normal: Vector3 } | null }): PaintHit | null => {
+    const mesh = meshCache.get(object.id);
+    if (!mesh || on.faceIndex === undefined || on.faceIndex === null) return null;
+    const tri = on.faceIndex;
+    const local = on.object.worldToLocal(on.point.clone());
+    const at: V3 = [local.x, local.y, local.z];
+    const n = on.face?.normal;
+    return {
+      id: object.id,
+      mesh,
+      tri,
+      at,
+      under: (radius) => {
+        const tris = trianglesWithin(pickGeometry, at, radius) ?? trianglesNear(mesh, at, radius);
+        return n ? facing(mesh, tris, [n.x, n.y, n.z]) : tris;
+      },
+    };
   };
-  const endStroke = () => {
-    if (!painting.current || !brush) return;
-    painting.current = null;
-    brush.onStroke(object.id, [], false, true);
-    setOrbit(true);
+  /** The mouse jumps when it moves fast: the way between two points is painted too, where it runs over the part. */
+  const paintTo = (e: ThreeEvent<PointerEvent>) => {
+    const last = painting.current;
+    const hit = paintHit(e);
+    if (!painter || !last || !hit) return;
+    const { tool, radius } = painter.options;
+    if (tool === "brush" || tool === "area") {
+      const way = Math.hypot(hit.at[0] - last.at[0], hit.at[1] - last.at[1], hit.at[2] - last.at[2]);
+      const steps = Math.min(40, tool === "brush" ? Math.ceil(way / ((radius / p.scale) * 0.5)) : Math.ceil(last.pointer.distanceTo(e.pointer) / 0.01));
+      const ray = new Raycaster();
+      for (let i = 1; i < steps; i++) {
+        ray.setFromCamera(last.pointer.clone().lerp(e.pointer, i / steps), getThree().camera);
+        const on = ray.intersectObject(e.object, false)[0];
+        const between = on && paintHit(on);
+        if (between) painter.move(between);
+      }
+    }
+    painter.move(hit);
+    painting.current = { pointer: e.pointer.clone(), at: hit.at };
   };
   // Releasing the button off the part still ends the stroke.
   useEffect(() => {
-    if (!brush) return;
-    window.addEventListener("pointerup", endStroke);
-    return () => window.removeEventListener("pointerup", endStroke);
-  });
+    if (!painter) return;
+    const end = () => {
+      if (!painting.current) return;
+      painting.current = null;
+      painter.up();
+      const controls = getThree().controls as { enabled: boolean } | null;
+      if (controls) controls.enabled = true;
+    };
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+  }, [painter, getThree]);
 
   const commitFromGroup = () => {
     const g = group.current;
@@ -267,7 +294,10 @@ export function PlateMesh({
             e.stopPropagation();
             setHovered(true);
           }}
-          onPointerOut={() => setHovered(false)}
+          onPointerOut={() => {
+            setHovered(false);
+            if (tool === "paint" && !painting.current) painter?.hover(null);
+          }}
           onPointerDown={(e) => {
             e.stopPropagation();
             if (e.nativeEvent.button === 2) {
@@ -279,12 +309,15 @@ export function PlateMesh({
               onMeasure?.([e.point.x, e.point.y, e.point.z]);
               return;
             }
-            if (tool === "paint" && brush) {
-              if (!selected) onSelect(object.id, false);
-              // Shift or Alt erases what this brush painted, as in Orca.
-              painting.current = { erase: e.shiftKey || e.altKey };
+            if (tool === "paint" && painter) {
+              const at = paintHit(e);
+              if (!at || e.nativeEvent.button !== 0) return;
+              // The stamp paints a part as the selected one, so that one stays selected.
+              if (!selected && painter.options.tool !== "stamp") onSelect(object.id, false);
+              painting.current = { pointer: e.pointer.clone(), at: at.at };
               setOrbit(false);
-              dab(e, false);
+              // Shift or Alt erases what this brush painted, as in Orca.
+              painter.down(at, e.shiftKey || e.altKey);
               return;
             }
             const additive = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -305,7 +338,12 @@ export function PlateMesh({
           onPointerMove={(e) => {
             if (painting.current) {
               e.stopPropagation();
-              dab(e, false);
+              paintTo(e);
+              return;
+            }
+            if (tool === "paint" && painter && e.nativeEvent.buttons === 0) {
+              e.stopPropagation();
+              painter.hover(paintHit(e), e.shiftKey || e.altKey);
               return;
             }
             if (!drag.current || gizmoBusy.current) return;
@@ -327,10 +365,8 @@ export function PlateMesh({
               }
               return;
             }
-            if (painting.current) {
-              endStroke();
-              return;
-            }
+            // The window's own pointerup ends the stroke.
+            if (painting.current) return;
             if (drag.current && !gizmoBusy.current) commitFromGroup();
             drag.current = null;
             (e.target as Element).releasePointerCapture?.(e.pointerId);
@@ -361,6 +397,11 @@ export function PlateMesh({
         {!printing && paint && !isEmptyPaint(paint) && meshCache.get(object.id) && (
           <group position={center}>
             <PaintOverlay mesh={meshCache.get(object.id)!} paint={paint} slotColors={slotColors} marks={tool === "paint"} />
+          </group>
+        )}
+        {!printing && tool === "paint" && (
+          <group position={center}>
+            <LivePaintOverlay id={object.id} />
           </group>
         )}
         {printing && <mesh geometry={geometry} position={center} material={GHOST_MATERIAL} raycast={() => null} />}

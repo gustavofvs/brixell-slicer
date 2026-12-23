@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { BackSide, DoubleSide, FrontSide, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Vector3 } from "three";
-import { centroids, underBrush } from "../paint";
+import { closest, corner } from "../paint";
 import { createBvhRaycast, trianglesWithin } from "./bvh";
 
 describe("BVH raycast", () => {
@@ -62,11 +62,16 @@ describe("BVH raycast", () => {
     rc.set(new Vector3(100, 100, 80), new Vector3(0, 0, -1));
     expect(rc.intersectObject(mesh, false)).toHaveLength(1);
     const positions = geo.getAttribute("position").array as Float32Array;
-    const centers = centroids({ positions, indices: new Uint32Array(geo.index!.array) });
-    await vi.waitFor(() => expect(trianglesWithin(geo, centers, [0, 0, 20], 2)).not.toBeNull(), 5000);
-    const found = trianglesWithin(geo, centers, [0, 0, 20], 2)!.sort((a, b) => a - b);
+    const data = { positions, indices: new Uint32Array(geo.index!.array) };
+    await vi.waitFor(() => expect(trianglesWithin(geo, [0, 0, 20], 2)).not.toBeNull(), 5000);
+    const found = trianglesWithin(geo, [0, 0, 20], 2)!.sort((a, b) => a - b);
     expect(found.length).toBeGreaterThan(10);
-    expect(found).toEqual(underBrush(centers, [0, 0, 20], 2));
+    // Every triangle the ball touches is there, also those with their middle outside it.
+    const at: [number, number, number] = [0, 0, 20];
+    for (let t = 0; t < data.indices.length / 3; t++) {
+      const q = closest(at, ...corner(data as never, t));
+      if (Math.hypot(q[0], q[1], q[2] - 20) <= 2) expect(found).toContain(t);
+    }
 
     // Warm up JIT.
     rc.set(new Vector3(100, 100, 80), new Vector3(0, 0, -1));

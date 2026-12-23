@@ -70,100 +70,22 @@ export function centroids(mesh: MeshData): Float32Array {
   return out;
 }
 
-/** Triangles whose center is within `radius` of `p` (model coordinates), plus the one hit. `near` is that list when the caller already has it. */
-export function underBrush(centers: Float32Array, p: [number, number, number], radius: number, hit?: number, near?: number[] | null): number[] {
-  const out: number[] = hit !== undefined ? [hit] : [];
-  if (near) {
-    for (const t of near) if (t !== hit) out.push(t);
-    return out;
-  }
-  const r2 = radius * radius;
-  for (let t = 0; t * 3 < centers.length; t++) {
-    const dx = centers[t * 3]! - p[0];
-    const dy = centers[t * 3 + 1]! - p[1];
-    const dz = centers[t * 3 + 2]! - p[2];
-    if (dx * dx + dy * dy + dz * dz <= r2 && t !== hit) out.push(t);
-  }
-  return out;
-}
+export type V3 = [number, number, number];
 
-/** Paint after a stroke: `erase` takes the mode's paint off those triangles instead. Support on/off and seam on/off exclude each other. */
-export function applyStroke(paint: ObjectPaint, mode: PaintMode, tris: number[], erase: boolean): ObjectPaint {
-  if (tris.length === 0) return paint;
-  const hit = new Set(tris);
-  const without = (list: number[]) => list.filter((t) => !hit.has(t));
-  const withAll = (list: number[]) => [...without(list), ...hit].sort((a, b) => a - b);
-  if (typeof mode === "object") {
-    const kept = paint.colors.filter(([t]) => !hit.has(t));
-    const colors = erase ? kept : [...kept, ...[...hit].map((t) => [t, mode.color] as [number, number])].sort((a, b) => a[0] - b[0]);
-    return { ...paint, colors };
-  }
-  const other: Record<string, keyof ObjectPaint> = {
-    supportEnforce: "supportBlock",
-    supportBlock: "supportEnforce",
-    seamEnforce: "seamBlock",
-    seamBlock: "seamEnforce",
-  };
-  const opposite = other[mode] as "supportEnforce" | "supportBlock" | "seamEnforce" | "seamBlock";
-  if (erase) return { ...paint, [mode]: without(paint[mode]) };
-  return { ...paint, [mode]: withAll(paint[mode]), [opposite]: without(paint[opposite]) };
-}
-
-type V3 = [number, number, number];
-
-/** Where one dab of the brush landed on a part, in the part's own coordinates. */
-export interface BrushDab {
-  mesh: MeshData;
-  at: V3;
-  radius: number;
-}
 /** Barycentric weights of a triangle's second and third corner. */
 type Bary = [number, number];
 
-function channelOf(mode: PaintMode): PaintChannel {
+export function channelOf(mode: PaintMode): PaintChannel {
   if (typeof mode === "object") return "color";
   return mode.startsWith("support") ? "support" : "seam";
 }
 
-function valueOf(mode: PaintMode): number {
+export function valueOf(mode: PaintMode): number {
   if (typeof mode === "object") return mode.color;
   return mode.endsWith("Enforce") ? 1 : 2;
 }
 
-/** The whole-triangle value of `tri` in `channel`. */
-function wholeValue(paint: ObjectPaint, channel: PaintChannel, tri: number): number {
-  if (channel === "color") return paint.colors.find(([t]) => t === tri)?.[1] ?? 0;
-  const [on, off] = channel === "support" ? (["supportEnforce", "supportBlock"] as const) : (["seamEnforce", "seamBlock"] as const);
-  if (paint[on].includes(tri)) return 1;
-  if (paint[off].includes(tri)) return 2;
-  return 0;
-}
-
-/** `paint` with `tri` set to `value` as a whole in `channel` (0 clears), and no partial paint there. */
-function setWhole(paint: ObjectPaint, channel: PaintChannel, tri: number, value: number): ObjectPaint {
-  let out: ObjectPaint;
-  if (channel === "color") {
-    const kept = paint.colors.filter(([t]) => t !== tri);
-    out = { ...paint, colors: value ? [...kept, [tri, value] as [number, number]].sort((a, b) => a[0] - b[0]) : kept };
-  } else {
-    const [on, off] = channel === "support" ? (["supportEnforce", "supportBlock"] as const) : (["seamEnforce", "seamBlock"] as const);
-    const drop = (l: number[]) => l.filter((t) => t !== tri);
-    const add = (l: number[]) => [...drop(l), tri].sort((a, b) => a - b);
-    out = { ...paint, [on]: value === 1 ? add(paint[on]) : drop(paint[on]), [off]: value === 2 ? add(paint[off]) : drop(paint[off]) };
-  }
-  return setTree(out, channel, tri, undefined);
-}
-
-function setTree(paint: ObjectPaint, channel: PaintChannel, tri: number, tree: PaintTree | undefined): ObjectPaint {
-  const byTri = paint.fine?.[channel];
-  if (tree === undefined && !byTri?.[tri]) return paint;
-  const next = { ...(byTri ?? {}) };
-  if (tree === undefined) delete next[tri];
-  else next[tri] = tree;
-  return { ...paint, fine: { ...paint.fine, [channel]: next } };
-}
-
-const corner = (mesh: MeshData, tri: number): [V3, V3, V3] => {
+export const corner = (mesh: MeshData, tri: number): [V3, V3, V3] => {
   const at = (k: number): V3 => {
     const v = mesh.indices[tri * 3 + k]! * 3;
     return [mesh.positions[v]!, mesh.positions[v + 1]!, mesh.positions[v + 2]!];
@@ -171,7 +93,7 @@ const corner = (mesh: MeshData, tri: number): [V3, V3, V3] => {
   return [at(0), at(1), at(2)];
 };
 
-const point = ([a, b, c]: [V3, V3, V3], [u, v]: Bary): V3 => {
+export const point = ([a, b, c]: [V3, V3, V3], [u, v]: Bary): V3 => {
   const w = 1 - u - v;
   return [a[0] * w + b[0] * u + c[0] * v, a[1] * w + b[1] * u + c[1] * v, a[2] * w + b[2] * u + c[2] * v];
 };
@@ -181,7 +103,7 @@ const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const dist2 = (a: V3, b: V3) => dot(sub(a, b), sub(a, b));
 
 /** Closest point of triangle abc to p (Ericson, Real-Time Collision Detection 5.1.5). */
-function closest(p: V3, a: V3, b: V3, c: V3): V3 {
+export function closest(p: V3, a: V3, b: V3, c: V3): V3 {
   const ab = sub(b, a);
   const ac = sub(c, a);
   const ap = sub(p, a);
@@ -237,44 +159,183 @@ const ROOT: [Bary, Bary, Bary] = [
   [0, 1],
 ];
 
+/** A shape in the part's own space that paint fills. */
+interface Region {
+  /** 1 all of the piece is inside, 0 none of it, -1 it has to be split. */
+  side: (pts: [V3, V3, V3]) => 1 | 0 | -1;
+  has: (p: V3) => boolean;
+  /** Pieces this small are not split further, mm. */
+  finest: number;
+}
+
+const KEYS: Record<PaintChannel, readonly (keyof ObjectPaint)[]> = {
+  support: ["supportEnforce", "supportBlock"],
+  seam: ["seamEnforce", "seamBlock"],
+  color: ["colors"],
+};
+
 /**
- * One dab of the brush, a sphere of `radius` around `at` (model coordinates), over `tris`.
- * Triangles inside the sphere are painted whole; those it only touches are split into smaller
- * pieces until the pieces follow the brush's edge to about a fifth of its radius.
+ * One stroke in progress on a part. It keeps a value per triangle, so a dab costs what it
+ * touches and not what is already painted; `finish` turns it back into saved paint.
  */
-export function applyBrush(paint: ObjectPaint, mode: PaintMode, mesh: MeshData, tris: number[], at: V3, radius: number, erase: boolean): ObjectPaint {
-  const channel = channelOf(mode);
-  const value = valueOf(mode);
-  const r2 = radius * radius;
-  const finest = radius / 5;
-  // Erasing takes off only what this brush puts on (any colour for the colour brush).
-  const paintLeaf = (old: number) => (erase ? (channel === "color" || old === value ? 0 : old) : value);
-  let out = paint;
-  for (const tri of new Set(tris)) {
-    if (tri * 3 >= mesh.indices.length) continue;
-    const c = corner(mesh, tri);
-    const p = closest(at, c[0], c[1], c[2]);
-    if (dist2(p, at) > r2) continue;
-    const tree = out.fine?.[channel]?.[tri] ?? wholeValue(out, channel, tri);
-    const update = (node: PaintTree, piece: [Bary, Bary, Bary], depth: number): PaintTree => {
-      const pts = piece.map((b) => point(c, b)) as [V3, V3, V3];
-      if (pts.every((q) => dist2(q, at) <= r2)) return typeof node === "number" ? paintLeaf(node) : mapLeaves(node, paintLeaf);
-      if (dist2(closest(at, pts[0], pts[1], pts[2]), at) > r2) return node;
-      const edge = Math.sqrt(Math.max(dist2(pts[0], pts[1]), dist2(pts[1], pts[2]), dist2(pts[2], pts[0])));
-      if (depth >= MAX_DEPTH || edge <= finest) {
-        if (typeof node !== "number") return node;
-        const mid: V3 = [(pts[0][0] + pts[1][0] + pts[2][0]) / 3, (pts[0][1] + pts[1][1] + pts[2][1]) / 3, (pts[0][2] + pts[1][2] + pts[2][2]) / 3];
-        return dist2(mid, at) <= r2 ? paintLeaf(node) : node;
-      }
-      const kids = typeof node === "number" ? [node, node, node, node] : node;
-      const pieces = split(piece);
-      const next = kids.map((k, i) => update(k, pieces[i]!, depth + 1)) as [PaintTree, PaintTree, PaintTree, PaintTree];
-      return collapse(next);
-    };
-    const next = update(tree, ROOT, 0);
-    out = typeof next === "number" ? setWhole(out, channel, tri, next) : setTree(setWhole(out, channel, tri, 0), channel, tri, next);
+export class PaintStroke {
+  /** Triangles this stroke changed: all that has to be drawn again. */
+  readonly touched = new Set<number>();
+  readonly channel: PaintChannel;
+  private readonly value: number;
+  private readonly whole: Uint8Array;
+  private readonly fine = new Map<number, PaintTree>();
+
+  constructor(
+    readonly mesh: MeshData,
+    private readonly before: ObjectPaint,
+    mode: PaintMode,
+  ) {
+    this.channel = channelOf(mode);
+    this.value = valueOf(mode);
+    const n = mesh.indices.length / 3;
+    this.whole = wholeValues(before, this.channel, n);
+    for (const [t, tree] of Object.entries(before.fine?.[this.channel] ?? {})) if (Number(t) < n) this.fine.set(Number(t), tree);
   }
+
+  /** What is on a triangle now. */
+  tree(tri: number): PaintTree {
+    return this.fine.get(tri) ?? this.whole[tri] ?? 0;
+  }
+
+  private set(tri: number, tree: PaintTree) {
+    if (typeof tree === "number") {
+      if (this.whole[tri] === tree && !this.fine.has(tri)) return;
+      this.whole[tri] = tree;
+      this.fine.delete(tri);
+    } else {
+      this.whole[tri] = 0;
+      this.fine.set(tri, tree);
+    }
+    this.touched.add(tri);
+  }
+
+  /** Erasing takes off only what this brush puts on (any colour for the colour brush). */
+  private leaf(erase: boolean) {
+    return (old: number) => (erase ? (this.channel === "color" || old === this.value ? 0 : old) : this.value);
+  }
+
+  /** A dab: a sphere of `radius` around `at`. Triangles it only touches are split until the pieces follow its edge. */
+  brush(tris: Iterable<number>, at: V3, radius: number, erase: boolean) {
+    const r2 = radius * radius;
+    this.region(tris, erase, {
+      side: (pts) => (pts.every((q) => dist2(q, at) <= r2) ? 1 : dist2(closest(at, pts[0], pts[1], pts[2]), at) > r2 ? 0 : -1),
+      has: (p) => dist2(p, at) <= r2,
+      finest: radius / 5,
+    });
+  }
+
+  /** Everything between two heights, measured along `up` (`up`·p + `offset`). */
+  band(tris: Iterable<number>, up: V3, offset: number, from: number, to: number, finest: number, erase: boolean) {
+    const h = (p: V3) => dot(up, p) + offset;
+    this.region(tris, erase, {
+      side: ([a, b, c]) => {
+        const lo = Math.min(h(a), h(b), h(c));
+        const hi = Math.max(h(a), h(b), h(c));
+        return lo >= from && hi <= to ? 1 : hi <= from || lo >= to ? 0 : -1;
+      },
+      has: (p) => h(p) >= from && h(p) <= to,
+      finest,
+    });
+  }
+
+  /** Whole triangles; with `only`, just what has that value now. */
+  fill(tris: Iterable<number>, erase: boolean, only?: number) {
+    const paint = this.leaf(erase);
+    const change = only === undefined ? paint : (v: number) => (v === only ? paint(v) : v);
+    for (const tri of tris) this.set(tri, mapLeaves(this.tree(tri), change));
+  }
+
+  private region(tris: Iterable<number>, erase: boolean, region: Region) {
+    const paint = this.leaf(erase);
+    for (const tri of tris) {
+      if (tri >= this.whole.length) continue;
+      const c = corner(this.mesh, tri);
+      const update = (node: PaintTree, piece: [Bary, Bary, Bary], depth: number): PaintTree => {
+        const pts = piece.map((b) => point(c, b)) as [V3, V3, V3];
+        const side = region.side(pts);
+        if (side === 1) return mapLeaves(node, paint);
+        if (side === 0) return node;
+        const edge = Math.sqrt(Math.max(dist2(pts[0], pts[1]), dist2(pts[1], pts[2]), dist2(pts[2], pts[0])));
+        if (depth >= MAX_DEPTH || edge <= region.finest) {
+          if (typeof node !== "number") return node;
+          const mid: V3 = [(pts[0][0] + pts[1][0] + pts[2][0]) / 3, (pts[0][1] + pts[1][1] + pts[2][1]) / 3, (pts[0][2] + pts[1][2] + pts[2][2]) / 3];
+          return region.has(mid) ? paint(node) : node;
+        }
+        const kids = typeof node === "number" ? [node, node, node, node] : node;
+        const pieces = split(piece);
+        return collapse(kids.map((k, i) => update(k, pieces[i]!, depth + 1)) as [PaintTree, PaintTree, PaintTree, PaintTree]);
+      };
+      const old = this.tree(tri);
+      const next = update(old, ROOT, 0);
+      if (next !== old) this.set(tri, next);
+    }
+  }
+
+  /** The part's paint with this stroke on it; the same object when nothing changed. */
+  finish(): ObjectPaint {
+    if (this.touched.size === 0) return this.before;
+    return withValues(this.before, this.channel, this.whole, this.fine);
+  }
+}
+
+/** Value of every triangle painted whole in `channel`. */
+export function wholeValues(paint: ObjectPaint | undefined, channel: PaintChannel, count: number): Uint8Array {
+  const out = new Uint8Array(count);
+  if (!paint) return out;
+  if (channel === "color") for (const [t, slot] of paint.colors) out[t] = slot;
+  else KEYS[channel].forEach((key, i) => (paint[key] as number[]).forEach((t) => (out[t] = i + 1)));
   return out;
+}
+
+/** `before` with one channel replaced by these values. */
+export function withValues(before: ObjectPaint, channel: PaintChannel, whole: Uint8Array, fine: ReadonlyMap<number, PaintTree> = new Map()): ObjectPaint {
+  const out: ObjectPaint = { ...before };
+  if (channel === "color") {
+    out.colors = [];
+    for (let t = 0; t < whole.length; t++) if (whole[t]) out.colors.push([t, whole[t]!]);
+  } else {
+    const [on, off] = KEYS[channel] as ["supportEnforce", "supportBlock"];
+    out[on] = [];
+    out[off] = [];
+    for (let t = 0; t < whole.length; t++) if (whole[t]) out[whole[t] === 1 ? on : off].push(t);
+  }
+  const rest = { ...before.fine };
+  delete rest[channel];
+  if (fine.size > 0) rest[channel] = Object.fromEntries(fine);
+  if (Object.keys(rest).length > 0) out.fine = rest;
+  else delete out.fine;
+  return out;
+}
+
+/** Colour paint with every slot number changed by `move`, when a filament is taken away. */
+export function moveSlots(paint: ObjectPaint, move: (slot: number) => number): ObjectPaint {
+  const slot = (v: number) => (v === 0 ? 0 : move(v));
+  const color = paint.fine?.color;
+  return {
+    ...paint,
+    colors: paint.colors.map(([t, c]) => [t, slot(c)]),
+    ...(color ? { fine: { ...paint.fine, color: Object.fromEntries(Object.entries(color).map(([t, tree]) => [t, mapLeaves(tree, slot)])) } } : {}),
+  };
+}
+
+/** The value at a point of a triangle (weights of its second and third corner). */
+export function valueAt(tree: PaintTree, u: number, v: number): number {
+  let node = tree;
+  while (typeof node !== "number") {
+    // Each child covers half the edge: corner A, B, C or the middle, which is upside down.
+    if (u >= 0.5) [node, u, v] = [node[1], u * 2 - 1, v * 2];
+    else if (v >= 0.5) [node, u, v] = [node[2], u * 2, v * 2 - 1];
+    else if (u + v <= 0.5) [node, u, v] = [node[0], u * 2, v * 2];
+    // Middle: corners pq (½,0), qr (½,½), rp (0,½).
+    else [node, u, v] = [node[3], u * 2 + v * 2 - 1, 1 - u * 2];
+  }
+  return node;
 }
 
 function mapLeaves(node: PaintTree, f: (v: number) => number): PaintTree {
@@ -287,12 +348,12 @@ function collapse(kids: [PaintTree, PaintTree, PaintTree, PaintTree]): PaintTree
   return typeof a === "number" && kids.every((k) => k === a) ? a : kids;
 }
 
-/** Every painted piece of `tree`, as barycentric corners with its value. */
-export function leaves(tree: PaintTree): { corners: [Bary, Bary, Bary]; value: number }[] {
+/** Every painted piece of `tree` (the bare ones too with `all`), as barycentric corners with its value. */
+export function leaves(tree: PaintTree, all = false): { corners: [Bary, Bary, Bary]; value: number }[] {
   const out: { corners: [Bary, Bary, Bary]; value: number }[] = [];
   const walk = (node: PaintTree, piece: [Bary, Bary, Bary]) => {
     if (typeof node === "number") {
-      if (node) out.push({ corners: piece, value: node });
+      if (node || all) out.push({ corners: piece, value: node });
       return;
     }
     const pieces = split(piece);
@@ -319,20 +380,6 @@ export function finePieces(paint: ObjectPaint | undefined): number[][] {
   return out;
 }
 
-/** Painted pieces of `paint` for drawing: model-space triangles with their channel and value. */
-export function finePositions(mesh: MeshData, paint: ObjectPaint, channels: PaintChannel[]): { pts: [V3, V3, V3]; tri: number; channel: PaintChannel; value: number }[] {
-  const out: { pts: [V3, V3, V3]; tri: number; channel: PaintChannel; value: number }[] = [];
-  for (const channel of channels) {
-    for (const [key, tree] of Object.entries(paint.fine?.[channel] ?? {})) {
-      const tri = Number(key);
-      if (tri * 3 >= mesh.indices.length) continue;
-      const c = corner(mesh, tri);
-      for (const { corners, value } of leaves(tree)) out.push({ pts: corners.map((b) => point(c, b)) as [V3, V3, V3], tri, channel, value });
-    }
-  }
-  return out;
-}
-
 const radiusCache = new WeakMap<MeshData, Float32Array>();
 
 /** How far each triangle reaches from its center. */
@@ -351,15 +398,12 @@ function reach(mesh: MeshData): Float32Array {
   return out;
 }
 
-/** Triangles bigger than the brush that it touches though their centers are far: the ones a split helps. Only scanned on light meshes, where faces are big. */
-export function bigTrianglesNear(mesh: MeshData, at: V3, radius: number): number[] {
-  const n = mesh.indices.length / 3;
-  if (n > 200_000) return [];
+/** Triangles a ball of `radius` around `at` may touch (it always has all it does touch), looked for one by one. */
+export function trianglesNear(mesh: MeshData, at: V3, radius: number): number[] {
   const centers = centroids(mesh);
   const r = reach(mesh);
   const out: number[] = [];
-  for (let t = 0; t < n; t++) {
-    if (r[t]! <= radius) continue;
+  for (let t = 0; t < r.length; t++) {
     const dx = centers[t * 3]! - at[0];
     const dy = centers[t * 3 + 1]! - at[1];
     const dz = centers[t * 3 + 2]! - at[2];

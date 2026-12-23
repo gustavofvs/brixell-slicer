@@ -1,7 +1,7 @@
 import { useLens } from "@/components/glass/useLens";
 import { Box, Boxes, BoxSelect, Eraser, FileWarning, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -39,7 +39,7 @@ import { CutPanel } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
 import { PaintPanel } from "./PaintPanel";
 import { TextDialog, type TextTarget } from "./TextDialog";
-import { applyBrush, applyStroke, EMPTY_PAINT, type BrushDab, type ObjectPaint, type PaintMode } from "../paint";
+import { usePainting } from "../painting/usePainting";
 import { ObjectExtrasDialog, type ExtrasTarget } from "./ObjectExtras";
 import { PartMenu, type PartMenuAt } from "./PartMenu";
 import { TransformPanel } from "./TransformPanel";
@@ -69,34 +69,7 @@ export function Workspace() {
   const [menu, setMenu] = useState<PartMenuAt | null>(null);
   const [extras, setExtras] = useState<ExtrasTarget | null>(null);
   const [textFor, setTextFor] = useState<TextTarget | null>(null);
-  // Paint tool: brush, size, and the stroke being drawn (saved as one undo step when the button goes up).
-  const painting = state.tool === "paint" && state.view === "prepare" && slicingSince === null;
-  const [paintMode, setPaintMode] = useState<PaintMode>("supportEnforce");
-  const [paintRadius, setPaintRadius] = useState(2);
-  const [draft, setDraft] = useState<{ id: number; paint: ObjectPaint } | null>(null);
-  const draftRef = useRef<{ id: number; paint: ObjectPaint } | null>(null);
-  const objectsRef = useRef(state.objects);
-  useEffect(() => {
-    objectsRef.current = state.objects;
-  }, [state.objects]);
-  const brush = useMemo(
-    () => ({
-      radius: paintRadius,
-      onStroke: (id: number, tris: number[], erase: boolean, done: boolean, dab?: BrushDab) => {
-        const cur = draftRef.current?.id === id ? draftRef.current.paint : (objectsRef.current.find((o) => o.id === id)?.paint ?? EMPTY_PAINT);
-        const next = dab ? applyBrush(cur, paintMode, dab.mesh, tris, dab.at, dab.radius, erase) : applyStroke(cur, paintMode, tris, erase);
-        if (done) {
-          if (draftRef.current?.id === id) dispatch({ type: "setObjectExtras", id, extras: { paint: next } });
-          draftRef.current = null;
-          setDraft(null);
-        } else if (next !== cur || draftRef.current?.id !== id) {
-          draftRef.current = { id, paint: next };
-          setDraft(draftRef.current);
-        }
-      },
-    }),
-    [paintRadius, paintMode, dispatch],
-  );
+  const painting = usePainting(state.tool === "paint" && state.view === "prepare" && slicingSince === null);
   // One thing at a time: the numbers of the part wait for the answer.
   const asking = useGuideRequest() !== null;
   const previewing = state.view === "preview";
@@ -192,7 +165,7 @@ export function Workspace() {
                 onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
                 cut={cutting ? { id: cutting.id, height: cutAt, tilt: cutTilt } : null}
                 measure={measuring ? { points: measurePoints, onPoint: (p) => setMeasurePoints((pts) => addPoint(pts, p)) } : null}
-                paint={painting ? { brush, draft } : null}
+                painter={painting.painter}
                 onMenu={(id, x, y) => setMenu({ id, x, y })}
                 onPlace={actions.place}
                 onLayFace={(id, normal) => {
@@ -240,17 +213,8 @@ export function Workspace() {
             {state.view !== "home" && setup && (state.view === "prepare" || state.plates.length > 1) && <PlateBar />}
 
             <AnimatePresence>
-              {painting ? (
-                <PaintPanel
-                  key="paint"
-                  mode={paintMode}
-                  onMode={setPaintMode}
-                  radius={paintRadius}
-                  onRadius={setPaintRadius}
-                  slotColors={slotColors}
-                  paint={selected ? (selected.paint ?? EMPTY_PAINT) : undefined}
-                  onClear={selected ? () => dispatch({ type: "setObjectExtras", id: selected.id, extras: { paint: undefined } }) : null}
-                />
+              {painting.painter ? (
+                <PaintPanel key="paint" painting={painting} />
               ) : measuring ? (
                 <MeasurePanel key="measure" points={measurePoints} onClear={() => setMeasurePoints([])} />
               ) : cutting ? (
@@ -294,7 +258,12 @@ export function Workspace() {
 
             <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
 
-            {setup && !teaching && <BrixGuide />}
+            {/* His questions wait while the brush is out: both live in the same corner. */}
+            {setup && !teaching && (
+              <div className={painting.painter ? "hidden" : "contents"}>
+                <BrixGuide />
+              </div>
+            )}
             {/* There is one Brix: while he teaches, he is not in his corner. */}
             {!teaching && <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
           </div>

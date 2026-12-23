@@ -1,5 +1,5 @@
 import type { CalibrationExtras } from "./calibration";
-import type { ObjectPaint } from "./paint";
+import { moveSlots, paintedColors, type ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
 import { DEFAULT_FLUSH, dropSlot, type FlushSettings } from "./flush";
 import type { Footprint, Placement } from "./geometry";
@@ -193,6 +193,8 @@ export type Action =
   | { type: "setPrintable"; id: number; printable: boolean }
   /** A part's own settings, height ranges or attached volumes. */
   | { type: "setObjectExtras"; id: number; extras: ObjectExtras }
+  /** Paint of one or more parts at once (one undo step), with their filament when a painting idea picks it. */
+  | { type: "setPaints"; items: { id: number; paint: ObjectPaint | undefined; filament?: number }[] }
   | { type: "remove"; id: number }
   | { type: "setProcess"; process: string }
   | { type: "setOverride"; id: string; value: SettingValue }
@@ -428,6 +430,7 @@ function undoKey(action: Action): string | null {
     case "removeSlot":
     case "syncSlots":
     case "useRecipe":
+    case "setPaints":
       return `${action.type}:${Date.now()}`;
     default:
       return null;
@@ -592,6 +595,17 @@ function apply(state: SlicerState, action: Action): SlicerState {
         objects: state.objects.map((o) => (o.id === action.id ? { ...o, ...action.extras } : o)),
         slice: stale(state),
       };
+    case "setPaints": {
+      const items = new Map(action.items.map((i) => [i.id, i]));
+      return {
+        ...state,
+        objects: state.objects.map((o) => {
+          const item = items.get(o.id);
+          return item ? { ...o, paint: item.paint, filament: item.filament ?? o.filament } : o;
+        }),
+        slice: stale(state),
+      };
+    }
     case "setObjectFilament":
       return {
         ...state,
@@ -655,7 +669,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       if (state.slots.length <= 1 || action.slot < 0 || action.slot >= state.slots.length) return state;
       const move = (f: number) => (f === k ? 1 : f > k ? f - 1 : f);
       const fix = (o: PlateObject): PlateObject => {
-        const paint = o.paint && o.paint.colors.length > 0 ? { ...o.paint, colors: o.paint.colors.map(([t, c]) => [t, move(c)] as [number, number]) } : o.paint;
+        const paint = o.paint && (paintedColors(o.paint) ?? []).length > 0 ? moveSlots(o.paint, move) : o.paint;
         return o.filament === move(o.filament) && paint === o.paint ? o : { ...o, filament: move(o.filament), ...(paint ? { paint } : {}) };
       };
       return {
@@ -856,7 +870,7 @@ export function usedSlotCount(objects: PlateObject[], colors: ColorChange[] = []
   for (const c of colors) max = Math.max(max, c.slot);
   for (const o of objects) {
     max = Math.max(max, o.filament);
-    for (const [, slot] of o.paint?.colors ?? []) max = Math.max(max, slot);
+    for (const [, slot] of paintedColors(o.paint) ?? []) max = Math.max(max, slot);
   }
   return max;
 }

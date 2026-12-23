@@ -191,11 +191,11 @@ function readyBvh(geometry: BufferGeometry): MeshBvh | null {
   return null;
 }
 
-/** Triangles whose center is within `radius` of `p`, or null while the tree is not ready. */
-export function trianglesWithin(geometry: BufferGeometry, centers: Float32Array, p: readonly [number, number, number], radius: number): number[] | null {
+/** Triangles whose box is within `radius` of `p`, or null while the tree is not ready: long thin ones count even with their middle far away. */
+export function trianglesWithin(geometry: BufferGeometry, p: readonly [number, number, number], radius: number): number[] | null {
   const bvh = readyBvh(geometry);
   if (!bvh) return null;
-  const { bounds, leftOrFirst, triCount, triOrder } = bvh;
+  const { bounds, leftOrFirst, triCount, triOrder, positions, indices } = bvh;
   const r2 = radius * radius;
   const out: number[] = [];
   const stack = [0];
@@ -215,10 +215,14 @@ export function trianglesWithin(geometry: BufferGeometry, centers: Float32Array,
     }
     for (let i = first; i < first + count; i++) {
       const t = triOrder[i]!;
-      const dx = centers[t * 3]! - p[0];
-      const dy = centers[t * 3 + 1]! - p[1];
-      const dz = centers[t * 3 + 2]! - p[2];
-      if (dx * dx + dy * dy + dz * dz <= r2) out.push(t);
+      const [a, b, c] = [0, 1, 2].map((k) => (indices ? indices[t * 3 + k]! : t * 3 + k) * 3) as [number, number, number];
+      let gaps = 0;
+      for (let k = 0; k < 3; k++) {
+        const [x, y, z] = [positions[a + k]!, positions[b + k]!, positions[c + k]!];
+        const gap = Math.max(Math.min(x, y, z) - p[k]!, p[k]! - Math.max(x, y, z), 0);
+        gaps += gap * gap;
+      }
+      if (gaps <= r2) out.push(t);
     }
   }
   return out;
