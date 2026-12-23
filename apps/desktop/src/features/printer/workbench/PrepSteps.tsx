@@ -28,12 +28,13 @@ export function PrepSteps({ prep, printMinutes }: { prep: PrepView | null; print
       <ol className="flex flex-col gap-2.5">
         {PREP_STAGES.map((s, i) => {
           const on = i === current;
-          const watched = !!prep && s in prep.done;
+          // Some steps go by between two readings: what comes before the current one is done all the same.
+          const over = i < current || (!!prep && s in prep.done);
           const took = prep?.done[s];
           return (
             <li key={s} aria-current={on ? "step" : undefined} className={cn("flex items-center gap-2.5 text-sm", !on && "text-muted-foreground")}>
               <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
-                {watched ? (
+                {over ? (
                   <Check className="size-4 text-success" />
                 ) : (
                   <span
@@ -55,7 +56,7 @@ export function PrepSteps({ prep, printMinutes }: { prep: PrepView | null; print
       </ol>
 
       {!!printMinutes && <p className="text-xs text-muted-foreground">{text.printAfter(t.printer.workbench.task.minutesShort(printMinutes))}</p>}
-      {prep?.inferred && <p className="text-xs text-pretty text-muted-foreground">{text.inferred(prep.statusCode)}</p>}
+      {prep?.inferred && <p className="text-xs text-pretty text-muted-foreground">{text.inferred}</p>}
     </div>
   );
 }

@@ -400,7 +400,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
                   <span className="block truncate text-sm font-medium">{p.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{p.model}</span>
                 </span>
-                <StatusPill printer={p} />
+                <StatusPill printer={detail?.printer.id === p.id ? { ...p, online: detail.printer.online, busy: busyNow } : p} />
               </RadioCard>
             ))}
           </RadioGroup>
@@ -422,7 +422,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             </div>
             <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span className="font-num">{active.progress}%</span>
-              {active.remainingMinutes !== null && <span>{t.printer.remaining(active.remainingMinutes)}</span>}
+              {!!active.remainingMinutes && <span>{t.printer.remaining(active.remainingMinutes)}</span>}
             </div>
             {confirmStop ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -613,7 +613,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
-        {detail && busyNow && (
+        {detail && busyNow && !sentOnce && (
           <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
             {t.printer.busyBlock(detail.printer.name)}
           </p>

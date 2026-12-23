@@ -263,7 +263,7 @@ describe("PrinterWorkbench", () => {
 
     expect(await screen.findByText(t.printer.prep.now.levelling)).toBeInTheDocument();
     expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent(t.printer.prep.step.levelling);
-    expect(screen.getByText(t.printer.prep.inferred(27))).toBeInTheDocument();
+    expect(screen.getByText(t.printer.prep.inferred)).toBeInTheDocument();
     expect(screen.getByText(t.printer.workbench.thermal.target(140))).toBeInTheDocument();
     expect(screen.getByText(t.printer.workbench.thermal.noTarget)).toBeInTheDocument();
     expect(screen.queryByText(t.printer.workbench.task.goPrepare)).not.toBeInTheDocument();

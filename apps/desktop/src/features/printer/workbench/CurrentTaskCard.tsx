@@ -22,6 +22,9 @@ interface CurrentTaskCardProps {
   onGoPrepare: () => void;
 }
 
+/** The cloud names the speeds in English. */
+const speedName = (title: string) => t.printer.workbench.task.speedNames[title.trim().toLowerCase()] ?? title;
+
 function formatEta(remainingMinutes: number): string {
   const eta = new Date(Date.now() + remainingMinutes * 60_000);
   return eta.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -70,7 +73,7 @@ export function CurrentTaskCard({ job, prep, online, busy, onControl, onSpeedMod
             {!online ? t.printer.offline : busy ? t.printer.busy : t.printer.workbench.task.idleTitle}
           </h3>
           <p className="mt-1.5 text-sm text-pretty text-muted-foreground">
-            {online && busy ? t.printer.workbench.task.busyBody : t.printer.workbench.task.idleBody}
+            {online && busy ? t.printer.workbench.task.busyBody : job ? t.printer.workbench.task.clearBed : t.printer.workbench.task.idleBody}
           </p>
         </div>
         {!(online && busy) && (
@@ -171,6 +174,7 @@ export function CurrentTaskCard({ job, prep, online, busy, onControl, onSpeedMod
           <Square />
           {t.printer.stop}
         </Button>
+        {job.state === "preparing" && <p className="col-span-2 text-xs text-muted-foreground">{t.printer.workbench.task.pauseLater}</p>}
       </div>
 
       {job.speedModes.length > 0 && (
@@ -184,14 +188,14 @@ export function CurrentTaskCard({ job, prep, online, busy, onControl, onSpeedMod
                   key={m.mode}
                   type="button"
                   aria-pressed={on}
-                  title={m.title}
+                  title={speedName(m.title)}
                   onClick={() => !on && void onSpeedMode(m.mode)}
                   className={cn(
                     "h-8 min-w-0 flex-1 truncate rounded-full px-1.5 text-xs font-medium transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring",
                     on ? "bg-card text-foreground shadow-xs dark:bg-white/[0.12]" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {m.title}
+                  {speedName(m.title)}
                 </button>
               );
             })}
