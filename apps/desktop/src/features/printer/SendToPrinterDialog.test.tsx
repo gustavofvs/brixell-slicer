@@ -85,7 +85,7 @@ function cloud(signedIn: boolean) {
   });
 }
 
-function open(stale = false, guided = false, byHand?: { swaps: number; start: number }, model?: string) {
+function open(stale = false, guided = false, byHand?: { swaps: number; start: number }, model?: string, floatingStarts?: number[]) {
   render(
     <SendToPrinterDialog
       open
@@ -98,6 +98,7 @@ function open(stale = false, guided = false, byHand?: { swaps: number; start: nu
       stale={stale}
       pauses={[2.4]}
       byHand={byHand}
+      floatingStarts={floatingStarts}
       machine="Anycubic Kobra 4 0.4 nozzle"
       model={model}
       knownModels={["Anycubic Kobra 4", "Anycubic Kobra 3"]}
@@ -118,6 +119,12 @@ describe("send to printer", () => {
     await userEvent.click(button);
     expect(invokeMock).toHaveBeenCalledWith("cloud_login");
     expect(await screen.findByText(t.printer.waitingLogin)).toBeTruthy();
+  });
+
+  it("says before sending that a part would print in mid air", async () => {
+    cloud(true);
+    open(false, false, undefined, undefined, [7.2, 9]);
+    expect(await screen.findByText(t.supportless.floating(2, "7,2"))).toBeInTheDocument();
   });
 
   it("blocks the send and says why while the printer is busy", async () => {

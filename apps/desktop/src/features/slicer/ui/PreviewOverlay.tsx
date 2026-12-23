@@ -19,6 +19,7 @@ import { printTimes } from "../timing";
 import { usedKinds } from "../viewport/beads";
 import { FEATURES, type LayerPaths, type SliceResult } from "../types";
 import { FEATURE_COLORS } from "../viewport/colors";
+import { FloatingNotice } from "./FloatingNotice";
 import { SwapPanel } from "./SwapPanel";
 
 /** More stops than this would only paint the layer slider over. */
@@ -114,6 +115,11 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
             state.manualSwap ? "max-h-[45%]" : "max-h-[60%]",
           )}
         >
+          <FloatingNotice
+            starts={summary.floatingStarts}
+            className="m-2 mb-0 shrink-0 text-xs"
+            onShow={(z) => userUpTo(Math.max(0, layerZ.findIndex((h) => h >= z - 1e-3)))}
+          />
           <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
             <span className="text-xs text-muted-foreground">{t.preview.colorBy}</span>
             <Select value={colorBy} onValueChange={(v) => onColorBy(v as ColorBy)}>

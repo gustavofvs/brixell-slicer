@@ -21,6 +21,7 @@ export type Reason =
   | { id: "layer"; mm: number; why: "small" | "sloped" | "straight" | "big" | "fast" | "balanced" | "fine" }
   | { id: "strength"; walls: number; infill: number; purpose: Purpose; light: boolean }
   | { id: "supports"; on: boolean }
+  | { id: "supportless" }
   | { id: "brim" }
   | { id: "turned"; count: number; less: number }
   | { id: "ironing"; all: boolean }
@@ -128,6 +129,8 @@ export interface PlateAdvice {
   turned: number;
   /** How much of the surface hanging in the air the turn took away, %. */
   overhangLess: number;
+  /** The person chose to print without supports: the engine makes none, whatever the other settings say. */
+  supportless?: boolean;
 }
 
 export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, plate: PlateAdvice, levels: Levels = {}): Recipe | null {
@@ -193,7 +196,8 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   });
 
   if (plate.turned > 0) reasons.push({ id: "turned", count: plate.turned, less: plate.overhangLess });
-  const gap = step("gap", "enable_support", "support_top_z_distance", "support_threshold_angle");
+  if (plate.supportless) values.enable_support = false;
+  const gap = plate.supportless ? 0 : step("gap", "enable_support", "support_top_z_distance", "support_threshold_angle");
   // Closer supports, and also under what leans less; farther ones only matter where there are supports.
   if (gap < 0) {
     Object.assign(values, { enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: false });
@@ -204,7 +208,7 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
     values.support_top_z_distance = mm;
     learn(gap, { id: "learned", axis: "gap", mm, closer: gap < 0 });
   }
-  reasons.push({ id: "supports", on: values.enable_support === true });
+  reasons.push(plate.supportless ? { id: "supportless" } : { id: "supports", on: values.enable_support === true });
   const grip = step("grip", "brim_type", "brim_width");
   if (grip > 0) {
     const mm = values.brim_type === "outer_only" ? Number(values.brim_width ?? 8) + 4 * grip : 1 + 4 * grip;

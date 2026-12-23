@@ -91,4 +91,13 @@ describe("the settings Brix chooses", () => {
     expect(cautionsFor({ purpose: "display", taste: "fast" }, part, setup, materials)).toEqual([]);
     expect(cautionsFor({ purpose: "display", taste: "fast" }, { ...part, thinWallMm: 0.2 }, setup, [])).toEqual([{ id: "tooThin", mm: 0.2, nozzle: 0.4 }]);
   });
+
+  it("makes no supports when the person prints without them, even after prints that hung", () => {
+    const hangs = { overrides: { enable_support: true, support_type: "tree(auto)" }, turned: 0, overhangLess: 0 };
+    const at = (supportless: boolean) => recipeFor({ purpose: "display", taste: "balanced" }, part, setup, { ...hangs, supportless }, { gap: -1 })!;
+    expect(at(false).values.enable_support).toBe(true);
+    expect(at(true).values.enable_support).not.toBe(true);
+    expect(at(true).learned.gap).toBeUndefined();
+    expect(at(true).reasons).toContainEqual({ id: "supportless" });
+  });
 });
