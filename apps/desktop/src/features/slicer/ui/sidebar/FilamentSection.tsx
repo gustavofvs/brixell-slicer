@@ -14,7 +14,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,6 +23,8 @@ import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
 import { slotsFromAce, useAceSync, type SyncState } from "../../../printer/aceSync";
 import { cloudApi, type PrinterDetail } from "../../../printer/cloudApi";
+import { useLastGlance } from "../../../printer/usePrinterGlance";
+import { isOtherModel } from "../../../printer/mapping";
 import { errorText } from "../../../printer/cloudErrorText";
 import { useSlicer } from "../../SlicerContext";
 import { MAX_SLOTS, severalFilaments, type AceSlot } from "../../state";
@@ -38,7 +40,7 @@ import { Section } from "./Section";
  * row per slot with its color, profile and a menu.
  */
 export function FilamentSection() {
-  const { state, dispatch } = useSlicer();
+  const { state, dispatch, printers } = useSlicer();
   const [calibrating, setCalibrating] = useState(false);
   const [flushing, setFlushing] = useState(false);
   const { setup, slots: current } = state;
@@ -50,6 +52,8 @@ export function FilamentSection() {
     [dispatch, setup, current],
   );
   const sync = useAceSync(apply);
+  const seen = useLastGlance()?.detail ?? null;
+  const models = useMemo(() => printers.map((p) => p.model), [printers]);
 
   if (!state.setup) return null;
   const multi = severalFilaments(state);
@@ -57,6 +61,12 @@ export function FilamentSection() {
   const changer = state.setup.machine.multiMaterial && !state.manualSwap;
   const slots = multi ? state.slots : state.slots.slice(0, 1);
   const f = t.filamentPanel;
+  // The printer's spools, as last read, when the plate is set for others.
+  const loaded =
+    changer && seen?.printer.online && state.setup.machine.cloud && !isOtherModel(seen.printer.model, state.setup.machine.model, models)
+      ? slotsFromAce(seen, state.setup.filaments, state.slots, state.setup.defaultFilament)
+      : [];
+  const others = loaded.length > 0 && JSON.stringify(loaded) !== JSON.stringify(state.slots.map(({ filament, color }) => ({ filament, color })));
 
   return (
     <Section
@@ -65,10 +75,18 @@ export function FilamentSection() {
       lesson="filaments"
       aside={
         changer && (
-          <Button variant="secondary" size="xs" className="h-6 shrink-0 gap-1 rounded-full px-2 text-[11px]" onClick={() => setFlushing(true)}>
-            <Droplets />
-            {f.flushing}
-          </Button>
+          <Hint label={f.flushing}>
+            <Button
+              variant="secondary"
+              size="xs"
+              aria-label={f.flushing}
+              className="h-6 shrink-0 gap-1 rounded-full px-2 text-[11px]"
+              onClick={() => setFlushing(true)}
+            >
+              <Droplets />
+              {f.flushingShort}
+            </Button>
+          </Hint>
         )
       }
     >
@@ -101,6 +119,14 @@ export function FilamentSection() {
         </div>
       )}
       {changer && state.setup.machine.cloud && <SyncStatus state={sync.state} onRetry={() => void sync.run()} />}
+      {others && sync.state.status !== "working" && (
+        <div role="status" className="mb-2 flex items-center gap-2 rounded-xl bg-foreground/[0.045] py-1.5 pr-1.5 pl-3 text-xs">
+          <span className="min-w-0 flex-1">{f.otherSpools}</span>
+          <Button variant="secondary" size="xs" className="shrink-0 rounded-full" onClick={() => dispatch({ type: "syncSlots", slots: loaded })}>
+            {f.useSpools}
+          </Button>
+        </div>
+      )}
       <ul className="flex flex-col gap-1.5">
         {slots.map((slot, i) => (
           <SlotRow key={i} index={i} slot={slot} canRemove={multi && state.slots.length > 1} canCopy={multi && state.slots.length < MAX_SLOTS} />

@@ -51,6 +51,22 @@ describe("ProcessSection", () => {
     expect(screen.queryByText(t.simple.extremeStrength)).not.toBeInTheDocument();
   });
 
+  it("does not call the maker's own preset customised", async () => {
+    const user = userEvent.setup();
+    const maker = { ...testSetup.processes[0]!, values: { ...testSetup.processes[0]!.values, sparse_infill_density: 13 } };
+    render(
+      <SlicerProvider setup={{ ...testSetup, processes: [maker] }} initialView="prepare">
+        <TooltipProvider>
+          <ProcessSection />
+        </TooltipProvider>
+      </SlicerProvider>,
+    );
+    expect(screen.getAllByText(t.simple.makers).length).toBeGreaterThan(0);
+    expect(screen.queryByText(t.simple.custom)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: new RegExp(strengthLabels.strong.label) }));
+    expect(screen.getByRole("radio", { name: new RegExp(strengthLabels.strong.label) })).toHaveAttribute("aria-checked", "true");
+  });
+
   it("search finds a setting in any tab, ignoring accents", async () => {
     const user = userEvent.setup();
     renderPanel();
