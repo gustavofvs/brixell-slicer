@@ -10,6 +10,7 @@ import { t } from "@/i18n/pt-BR";
 import { formatDuration } from "@/lib/format";
 import { NumberField } from "../../slicer/ui/NumberField";
 import { OFF, pluginHost } from "../runtime/host";
+import { sendTo } from "../sendTo";
 import type { Heat, Installed, PrinterFeature } from "../types";
 import { usePlugins } from "../usePlugins";
 import { PluginDetail } from "./PluginDetail";
@@ -23,7 +24,7 @@ const OWN = "";
 /** The app's own printer screen, with one tab more for each printer a plugin brings. */
 export function PrinterScreens() {
   const printers = (usePlugins().plugins ?? []).filter((p) => p.enabled && p.manifest.contributes.printer);
-  const [tab, setTab] = useState(OWN);
+  const [tab, setTab] = useState(() => sendTo() ?? OWN);
   const plugin = printers.find((p) => p.manifest.id === tab);
   const own = (
     <Suspense fallback={null}>

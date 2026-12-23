@@ -25,6 +25,9 @@ export function setSendTo(id: string | null) {
   for (const l of listeners) l();
 }
 
+/** The plugin prints go through now, if any. */
+export const sendTo = () => chosen;
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
@@ -32,7 +35,7 @@ const subscribe = (l: () => void) => {
 
 /** The plugins that can take a plate sliced for this printer, and the one in use. */
 export function useSendTo(machine: Pick<MachineInfo, "gcode3mf"> | undefined): { choices: Installed[]; plugin: Installed | undefined } {
-  const id = useSyncExternalStore(subscribe, () => chosen);
+  const id = useSyncExternalStore(subscribe, sendTo);
   const choices = (usePlugins().plugins ?? []).filter((p) => {
     const printer = p.manifest.contributes.printer;
     return p.enabled && printer && (printer.jobFormat !== "gcode.3mf" || machine?.gcode3mf);

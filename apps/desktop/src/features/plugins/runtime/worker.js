@@ -260,7 +260,11 @@ function brixellWorker(self, load) {
       if (m.call) {
         // Questions wait for the plugin's own start; the pulse never does.
         if (m.call === "ping") void answer(m);
-        else void ready.then(() => answer(m), () => {});
+        else
+          void ready.then(
+            () => answer(m),
+            () => {},
+          );
         return;
       }
       const w = waiting.get(m.id);
