@@ -2133,7 +2133,7 @@ export const fr = {
     signOut: "Se déconnecter",
     loadingPrinters: "Recherche de vos imprimantes…",
     noPrinters: "Aucune imprimante sur ce compte. Associez la Kobra dans l’application Anycubic et réessayez.",
-    online: "Prêt",
+    online: "Prête",
     offline: "Éteinte",
     busy: "Impression en cours",
     chooseSlots: "Quel emplacement de l’ACE va dans quel filament",
