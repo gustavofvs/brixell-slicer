@@ -33,7 +33,7 @@ function plateMeshes(objects: PlateObject[], find: (name: string) => unknown) {
   return objects.flatMap((o) => {
     const data = meshCache.getLight(o.id);
     const group = find(`obj-${o.id}`) as Group | undefined;
-    const mesh = group?.children[0] as Mesh | undefined;
+    const mesh = group?.getObjectByProperty("isMesh", true) as Mesh | undefined;
     if (!data || !mesh) return [];
     mesh.updateWorldMatrix(true, false);
     const positions = new Float32Array(data.positions.length);
