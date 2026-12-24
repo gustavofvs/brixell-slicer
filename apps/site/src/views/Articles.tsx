@@ -2,6 +2,7 @@ import Link from "next/link";
 import all from "@/generated/articles.json";
 import nav from "@/generated/nav.json";
 import { Download } from "lucide-react";
+import { Drawing, hasDrawing } from "@/components/Drawing";
 import { Top } from "@/components/Top";
 import { day, say } from "@/lib/format";
 import { pageMeta } from "@/lib/meta";
@@ -24,7 +25,7 @@ export function articleMeta(kind: Kind, lang: Lang, slug: string) {
 function List({ kind, lang, except }: { kind: Kind; lang: Lang; except?: string }) {
   const pages = articlesOf(kind, lang).filter((a) => a.slug !== "index" && a.slug !== except);
   return (
-    <div className="doc-groups">
+    <div className={kind === "guides" ? "drawn" : "doc-groups"}>
       {[...new Set(pages.map((a) => a.group))].map((group) => (
         <section key={group}>
           <h2>{group}</h2>
@@ -34,6 +35,7 @@ function List({ kind, lang, except }: { kind: Kind; lang: Lang; except?: string 
               .map((a) => (
                 <li key={a.slug}>
                   <Link href={address(kind, lang, a.slug)}>
+                    {kind === "guides" && hasDrawing(a.order) && <Drawing order={a.order} />}
                     <strong>{a.title}</strong>
                     <span>{a.description}</span>
                   </Link>
@@ -96,6 +98,7 @@ export function ArticlePage({ kind, lang, slug }: { kind: Kind; lang: Lang; slug
       <div className="wrap body docs article">
         <article>
           <p className="crumbs">{slug === "index" ? <Link href={ROUTES.guides[lang]}>{t("Guias", "Guides")}</Link> : <Link href={ROUTES[kind][lang]}>{home}</Link>}</p>
+          {kind === "guides" && hasDrawing(a.order) && <Drawing order={a.order} className="article-drawing" />}
           <div className="prose">
             <h1>{a.title}</h1>
             <p className="note">
