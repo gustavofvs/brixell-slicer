@@ -1937,7 +1937,7 @@ export const zhCN = {
       yes: "是",
       no: "否",
       any: "无所谓",
-      videos: (n: number) => "视频",
+      videos: (n: number) => n > 1 ? `${n} 个视频` : "视频",
       watchVideo: "观看视频",
       modalTitle: "模型详情",
       view3dTab: "在热床上 3D 查看",
