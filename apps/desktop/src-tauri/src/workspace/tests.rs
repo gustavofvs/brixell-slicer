@@ -152,6 +152,20 @@ fn a_print_changes_its_filament_a_little_and_the_profile_not_at_all() {
         .find(|f| f.name == DEFAULT_FILAMENT)
         .unwrap();
     assert_eq!(pla.tunables["nozzle_temperature"].value, 220.0);
+
+    // Shared with the community, the setup takes the temperature along.
+    let changes = ws
+        .setup_changes(
+            DEFAULT_MACHINE,
+            &setup.default_process,
+            &Default::default(),
+            Some(DEFAULT_FILAMENT),
+            &req.tuning[0],
+        )
+        .unwrap();
+    let shared = changes.filament.unwrap().values;
+    assert_eq!(shared["nozzle_temperature"], 230.0);
+    assert_eq!(shared.len(), 1);
 }
 
 #[test]

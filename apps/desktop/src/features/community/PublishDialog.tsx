@@ -36,7 +36,7 @@ interface Props {
 export function PublishDialog({ from, onClose, onPublished }: Props) {
   const { account, setUsername } = useBrixellAccount();
   const { state } = useSlicer();
-  const { setup, process, overrides, slots } = state;
+  const { setup, process, overrides, slots, tuning } = state;
   const openCreator = useOpenCreator();
   const filaments = from ? (from.changes.filament ? [from.changes.filament.base] : []) : [...new Set(slots.map((s) => s.filament))];
   const [filament, setFilament] = useState(filaments[0] ?? NONE);
@@ -56,14 +56,14 @@ export function PublishDialog({ from, onClose, onPublished }: Props) {
   useEffect(() => {
     if (from || !signedIn || !machine) return;
     let live = true;
-    communityApi.changes({ machine, process, overrides, filament: filament === NONE ? null : filament }).then(
+    communityApi.changes({ machine, process, overrides, filament: filament === NONE ? null : filament, tuning: tuning[filament] }).then(
       (changes) => live && setFound({ changes, error: null }),
       (e: unknown) => live && setFound({ changes: null, error: asAppError(e) }),
     );
     return () => {
       live = false;
     };
-  }, [from, signedIn, machine, process, overrides, filament]);
+  }, [from, signedIn, machine, process, overrides, filament, tuning]);
 
   const changes = from ? { ...from.changes, filament: filament === NONE ? null : from.changes.filament } : (found?.changes ?? null);
   const replace = taken !== null && taken === name.trim();

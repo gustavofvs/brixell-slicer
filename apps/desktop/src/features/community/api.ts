@@ -77,6 +77,8 @@ export interface Source {
   process: string;
   overrides: Record<string, SettingValue>;
   filament: string | null;
+  /** What this print alone changed in that filament. */
+  tuning?: Record<string, number>;
 }
 
 export interface Changes {

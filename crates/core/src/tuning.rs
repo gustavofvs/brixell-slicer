@@ -185,6 +185,22 @@ pub fn tune(filament: &mut Map<String, Value>, machine: &Map<String, Value>, tun
     }
 }
 
+/// What `tuning` changes in `filament`, by key, already held to the limits.
+pub fn changed(
+    filament: &Map<String, Value>,
+    machine: &Map<String, Value>,
+    tuning: &Tuning,
+) -> BTreeMap<String, f64> {
+    let mut tuned = filament.clone();
+    tune(&mut tuned, machine, tuning);
+    FIELDS
+        .iter()
+        .flat_map(|f| std::iter::once(&f.id).chain(f.also))
+        .filter(|key| tuned.get(**key) != filament.get(**key))
+        .filter_map(|key| Some(((*key).to_owned(), first(&tuned, key)?)))
+        .collect()
+}
+
 fn trim(n: f64) -> String {
     format!("{}", (n * 1000.0).round() / 1000.0)
 }

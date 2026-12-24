@@ -6,6 +6,7 @@ use crate::workspace::{AppError, InstalledSetup, SharedView, Workspace};
 use brixell_account::{AccountError, Creator, Gallery};
 use brixell_core::community::{self, Card, Changes, SharedSetup};
 use brixell_core::settings::Overrides;
+use brixell_core::tuning::Tuning;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::MutexGuard;
@@ -103,6 +104,9 @@ pub struct Source {
     process: String,
     overrides: Overrides,
     filament: Option<String>,
+    /// What this print alone changed in that filament.
+    #[serde(default)]
+    tuning: Tuning,
 }
 
 impl Source {
@@ -112,6 +116,7 @@ impl Source {
             &self.process,
             &self.overrides,
             self.filament.as_deref(),
+            &self.tuning,
         )
     }
 }

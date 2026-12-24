@@ -402,7 +402,7 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
         materials: [...new Set(filaments.flatMap((f) => s.setup!.filaments.find((x) => x.name === f)?.material ?? []))],
         printSeconds: result.summary.printSeconds,
       },
-      { machine: s.setup.machine.name, process: s.process, overrides, filament: filaments[0] ?? null },
+      { machine: s.setup.machine.name, process: s.process, overrides, filament: filaments[0] ?? null, tuning: s.tuning[filaments[0] ?? ""] },
       s.level === "advanced" || s.setup.processes.some((p) => p.name === s.process && p.user),
     );
   }

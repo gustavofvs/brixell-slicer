@@ -2,8 +2,9 @@
 
 use super::{AppError, Workspace};
 use brixell_core::community::{self, Card, Changes, CommunityError, SharedSetup};
-use brixell_core::profiles::{FilamentInfo, ProfileKind};
+use brixell_core::profiles::{FilamentInfo, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides, SettingValue};
+use brixell_core::tuning::{Tuning, changed};
 use brixell_core::user_profiles::{self, COMMUNITY_KEY};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -115,8 +116,24 @@ impl Workspace {
         process: &str,
         overrides: &Overrides,
         filament: Option<&str>,
+        tuning: &Tuning,
     ) -> Result<Changes, AppError> {
-        community::changes(&self.library, machine, process, overrides, filament).map_err(refuse)
+        let mut changes = community::changes(&self.library, machine, process, overrides, filament)
+            .map_err(refuse)?;
+        // What this print alone changed in the filament is part of how it came out.
+        if let (Some(name), Some(shared)) = (filament, &mut changes.filament) {
+            let printer = &self.library.get(ProfileKind::Machine, machine)?.values;
+            let profile = self.library.get(ProfileKind::Filament, name)?;
+            let shown = user_profiles::read_fields(profile);
+            let mut values = profile.values.clone();
+            use_nozzle_values(&mut values, printer);
+            for (id, value) in changed(&values, printer, tuning) {
+                if shown.contains_key(&id) {
+                    shared.values.insert(id, value.into());
+                }
+            }
+        }
+        Ok(changes)
     }
 
     pub fn share_setup(&self, card: &Card, changes: Changes) -> Result<SharedSetup, AppError> {
