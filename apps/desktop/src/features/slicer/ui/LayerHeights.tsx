@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { api, asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { orientMatrix, placementMatrix } from "../geometry";

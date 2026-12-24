@@ -1,5 +1,6 @@
 import type { HeightRange } from "./state";
 import type { SettingValue } from "./types";
+import { t } from "@/i18n";
 
 /** Orca's Calibration menu, the tests we offer. */
 export type CalibrationKind = "temperature" | "flow" | "pressureAdvance" | "retraction" | "maxSpeed";
@@ -74,7 +75,7 @@ export function calibrationItems(kind: CalibrationKind, sweep: Sweep): Calibrati
       return [
         {
           shape: "temperatureTower",
-          name: "Torre de temperatura",
+          name: t.calibration.parts.temperature,
           labels: values.map((v) => String(Math.round(v))),
           height: values.length * BLOCK,
           calibration: { bands: values.map((v, i) => ({ z: i * BLOCK, temperature: v })) },
@@ -83,7 +84,7 @@ export function calibrationItems(kind: CalibrationKind, sweep: Sweep): Calibrati
     case "flow":
       return values.map((m) => ({
         shape: "flowTile",
-        name: `Fluxo ${m > 0 ? "+" : ""}${m}%`,
+        name: t.calibration.parts.flow(`${m > 0 ? "+" : ""}${m}%`),
         labels: [`${m > 0 ? "+" : ""}${m}`],
         height: 3,
         settings: { print_flow_ratio: Math.round((1 + m / 100) * 1000) / 1000 },
@@ -92,7 +93,7 @@ export function calibrationItems(kind: CalibrationKind, sweep: Sweep): Calibrati
       return [
         {
           shape: "pressureTower",
-          name: "Torre de pressure advance",
+          name: t.calibration.parts.pressureAdvance,
           labels: [],
           height: values.length * PER_STEP,
           settings: walls,
@@ -103,7 +104,7 @@ export function calibrationItems(kind: CalibrationKind, sweep: Sweep): Calibrati
       return [
         {
           shape: "retractionTower",
-          name: "Torre de retração",
+          name: t.calibration.parts.retraction,
           labels: [],
           height: 1 + values.length * PER_STEP,
           // The base (1 mm) prints with the first length too.
@@ -114,7 +115,7 @@ export function calibrationItems(kind: CalibrationKind, sweep: Sweep): Calibrati
       return [
         {
           shape: "speedTower",
-          name: "Torre de velocidade máxima",
+          name: t.calibration.parts.maxSpeed,
           labels: [],
           height: values.length * PER_STEP,
           settings: { ...walls, bottom_shell_layers: 1 },

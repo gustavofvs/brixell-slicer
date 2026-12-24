@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useHelp } from "@/lib/helpPrefs";
 import { useGuideRequest } from "../slicer/guide/ask";
 import { BrixFace } from "../slicer/ui/Brix";

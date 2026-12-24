@@ -2,7 +2,7 @@ import { ArrowLeft, Camera, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { atLimit } from "./adjust";
 import { savePhoto, shrinkPhoto } from "./photos";

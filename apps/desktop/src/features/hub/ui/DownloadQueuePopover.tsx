@@ -2,7 +2,7 @@ import { ArrowDownToLine, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useHub } from "../HubContext";
 
 export function DownloadQueuePopover() {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
 import { useSlicer } from "../../slicer/SlicerContext";
 import { hubApi } from "../api";

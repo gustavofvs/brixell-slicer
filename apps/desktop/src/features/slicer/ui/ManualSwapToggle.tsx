@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useSlicer } from "../SlicerContext";
 import { SwapTutorial } from "./SwapTutorial";
 

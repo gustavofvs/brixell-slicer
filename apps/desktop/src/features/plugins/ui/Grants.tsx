@@ -1,5 +1,5 @@
 import { ShieldAlert } from "lucide-react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { canLeak, grantTexts } from "./describe";
 
 /** The list of what a plugin may do, new items first and marked. */

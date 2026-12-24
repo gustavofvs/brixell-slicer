@@ -1,15 +1,24 @@
-/** Number and time formatting for Brazilian Portuguese. */
+/** Numbers, money and time the way the language of the app writes them. */
+import { getCurrency } from "./currency";
+import { perLocale } from "./locale";
 
-const number = (digits: number) => new Intl.NumberFormat("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const number = (digits: number) =>
+  perLocale(`number ${digits}`, (l) => new Intl.NumberFormat(l, { minimumFractionDigits: digits, maximumFractionDigits: digits }))();
 
 export const formatNumber = (n: number, digits = 0) => number(digits).format(n);
+
+/** For text boxes: "0,2" or "0.2", without zeros at the end or separators for thousands. */
+export const formatPlain = (n: number, digits = 2) =>
+  perLocale(`plain ${digits}`, (l) => new Intl.NumberFormat(l, { maximumFractionDigits: digits, useGrouping: false }))().format(n);
 
 export const formatMm = (n: number) => `${formatNumber(n, 1)} mm`;
 
 export const formatGrams = (g: number) => `${formatNumber(g, g < 10 ? 2 : 1)} g`;
 
-const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-export const formatMoney = (n: number) => brl.format(n);
+export function formatMoney(n: number): string {
+  const currency = getCurrency();
+  return perLocale(`money ${currency}`, (l) => new Intl.NumberFormat(l, { style: "currency", currency, currencyDisplay: "narrowSymbol" }))().format(n);
+}
 
 /** 3725 s → "1 h 02 min"; 45 s → "1 min" (rounded up, never "0 min"). */
 export function formatDuration(seconds: number): string {

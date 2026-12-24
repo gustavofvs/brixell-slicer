@@ -28,10 +28,12 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ActivePill } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { BRIXELL_EASE, tabPanelTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
+import { foldText } from "@/lib/text";
 import { cn } from "@/lib/utils";
+import { getLocale } from "@/lib/locale";
 import { useAccounts } from "../accounts/AccountsContext";
 import { asAppError } from "../slicer/api";
 import { useSlicer } from "../slicer/SlicerContext";
@@ -91,7 +93,7 @@ import {
 import { panel, pillBtn, pillSelectTrigger, primaryBtn } from "./workbench/pillStyles";
 import { PrinterSettingsCard, type LightChannelSelection } from "./workbench/PrinterSettingsCard";
 import { ThermalFanCard } from "./workbench/ThermalFanCard";
-import { matchTabSubFeatures, normalizeSearchText, type WorkbenchFeature } from "./workbench/workbenchFeatures";
+import { matchTabSubFeatures, type WorkbenchFeature } from "./workbench/workbenchFeatures";
 import { useWorkbenchTab, type WorkbenchSideTab } from "./workbench/workbenchNav";
 
 type Phase = { kind: "checking" } | { kind: "signedOut" } | { kind: "ready"; status: CloudStatus };
@@ -520,7 +522,7 @@ export function PrinterWorkbench() {
 
   const onUpdatePrinterFirmware = async (currentVersion: string) => {
     if (printerId === null) return;
-    const targetName = shownDetail?.printer.name ?? "Impressora";
+    const targetName = shownDetail?.printer.name ?? t.nav.printer;
     const choice = await confirm({
       tone: "warning",
       title: t.warnings.firmwareTitle(targetName),
@@ -654,7 +656,7 @@ export function PrinterWorkbench() {
 
   const online = shownDetail?.printer.online ?? false;
   const busy = !!shownDetail && (shownDetail.printer.busy || !!activeJob);
-  const timeText = updatedAt?.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const timeText = updatedAt?.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const preparing = activeJob?.state === "preparing";
   const stateText = !online ? t.printer.offline : preparing ? t.printer.jobState.preparing : busy ? t.printer.busy : t.printer.online;
   const jobBadge = preparing
@@ -675,15 +677,15 @@ export function PrinterWorkbench() {
     return spoolFillLevel(entry.remainingGrams, entry.capacityGrams).status !== "ok";
   }).length;
 
-  const normalizedQuery = normalizeSearchText(navQuery.trim());
+  const normalizedQuery = foldText(navQuery.trim());
   const visibleGroups = normalizedQuery
     ? NAV_GROUPS.map((group) => {
-        const groupMatch = normalizeSearchText(t.printer.workbench.groups[group.groupKey]).includes(normalizedQuery);
+        const groupMatch = foldText(t.printer.workbench.groups[group.groupKey]).includes(normalizedQuery);
         return {
           ...group,
           items: group.items
             .map((item) => {
-              const tabMatch = groupMatch || normalizeSearchText(t.printer.workbench.tabs[item.id]).includes(normalizedQuery);
+              const tabMatch = groupMatch || foldText(t.printer.workbench.tabs[item.id]).includes(normalizedQuery);
               const subMatches = matchTabSubFeatures(item.id, navQuery);
               if (!tabMatch && subMatches.length === 0) return null;
               return { ...item, subMatches };

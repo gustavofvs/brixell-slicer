@@ -2,7 +2,7 @@ import { ArrowRight, Hand, LayoutGrid, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatDuration, formatSpan } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useSlicer } from "../SlicerContext";

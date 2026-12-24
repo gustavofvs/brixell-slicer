@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/plugin-updater", () => ({ check }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch }));
 
 const { UpdatesCard } = await import("./UpdatesCard");
-const { t } = await import("../../i18n/pt-BR");
+const { t } = await import("../../i18n");
 
 describe("UpdatesCard", () => {
   beforeEach(() => {

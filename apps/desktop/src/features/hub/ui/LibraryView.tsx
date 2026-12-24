@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useHub } from "../HubContext";
 import type { CatalogSummary } from "../types";

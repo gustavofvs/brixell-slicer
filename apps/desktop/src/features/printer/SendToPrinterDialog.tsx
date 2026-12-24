@@ -7,7 +7,7 @@ import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { setHelp, useHelpSwitches } from "@/lib/helpPrefs";
 import { asAppError } from "../slicer/api";
 import { swapLoad } from "../slicer/swaps";

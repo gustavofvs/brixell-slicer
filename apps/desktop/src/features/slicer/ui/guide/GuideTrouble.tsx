@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { errorMessage } from "../../errors";
 import { useSlicer } from "../../SlicerContext";
 import type { AppError } from "../../types";

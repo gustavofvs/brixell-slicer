@@ -1,9 +1,15 @@
+import { t } from "@/i18n";
+import { foldText, mentions } from "@/lib/text";
 import type { CloudJob, PrinterDetail } from "../cloudApi";
 import type { BedReport } from "./bedApi";
 import { bedReportText } from "./bedText";
 import { recommendDrying } from "./dryingAdvisor";
 import { formatGrams, spoolFillLevel, type SpoolInventory } from "./filamentTracker";
 import type { LubricationStatus } from "./lubrication";
+
+type PrinterTopic = keyof typeof t.printer.workbench.copilot.topics;
+
+const r = () => t.printer.workbench.copilot.replies;
 
 export type BrixActionId =
   | "checkBed"
@@ -86,8 +92,8 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
       role: "brix",
       text:
         urgentSpool.status === "empty"
-          ? `O carretel do slot ${urgentSpool.index + 1} (${urgentSpool.material}) está marcado como vazio. Troque o rolo ou atualize o peso.`
-          : `O slot ${urgentSpool.index + 1} (${urgentSpool.material}) está com cerca de ${formatGrams(urgentSpool.remainingGrams)}. Bom conferir antes de iniciar uma peça grande.`,
+          ? r().spoolEmpty(urgentSpool.index + 1, urgentSpool.material)
+          : r().spoolLow(urgentSpool.index + 1, urgentSpool.material, formatGrams(urgentSpool.remainingGrams)),
     });
   }
 
@@ -95,8 +101,8 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
     tips.push({
       id: "tip-lubrication",
       role: "brix",
-      text: active ? "Quando esta impressão terminar, lubrifique a impressora: já está na hora." : "Está na hora de lubrificar a impressora.",
-      actions: [{ id: "openLubrication", label: "Ver como fazer" }],
+      text: active ? r().lubricateAfter : r().lubricateNow,
+      actions: [{ id: "openLubrication", label: r().showHow }],
     });
   }
 
@@ -105,14 +111,14 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
       id: `tip-bed-${ctx.bedCheck.status}`,
       role: "brix",
       text: bedReportText(ctx.bedCheck),
-      actions: [{ id: "checkBed", label: "Verificar de novo" }],
+      actions: [{ id: "checkBed", label: r().checkAgain }],
     });
   } else if (!active && d.printer.online) {
     tips.push({
       id: "tip-check-bed",
       role: "brix",
-      text: "Antes de enviar uma nova placa, posso olhar a câmera para ver se a mesa está livre.",
-      actions: [{ id: "checkBed", label: "Verificar mesa" }],
+      text: r().offerBedCheck,
+      actions: [{ id: "checkBed", label: r().checkBed }],
     });
   }
 
@@ -122,20 +128,20 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
     tips.push({
       id: "tip-dry",
       role: "brix",
-      text: highHumidity ? `Umidade subiu no ACE. Recomendo secar agora a ${rec.temp}°C por ${rec.hours} h.` : `${rec.reason}`,
-      actions: [{ id: "startRecommendedDry", label: `Secar ${rec.temp}°C · ${rec.hours}h` }],
+      text: highHumidity ? r().humidityUp(rec.temp, rec.hours) : `${rec.reason}`,
+      actions: [{ id: "startRecommendedDry", label: r().dry(rec.temp, rec.hours) }],
     });
   }
 
   if (active && active.state === "printing" && active.remainingMinutes !== null) {
     const actions: BrixAction[] = [];
     if (active.speedModes.some((m) => m.title.toLowerCase().includes("silen") || m.mode === 1)) {
-      actions.push({ id: "silentMode", label: "Modo silencioso" });
+      actions.push({ id: "silentMode", label: r().silentMode });
     }
     tips.push({
       id: "tip-job",
       role: "brix",
-      text: `Imprimindo ${active.name} (${active.progress}%). Faltam cerca de ${active.remainingMinutes} min.`,
+      text: r().printing(active.name, active.progress, active.remainingMinutes),
       actions,
     });
   }
@@ -144,10 +150,8 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
 }
 
 export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMessage {
-  const q = rawQuery
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+  const q = foldText(rawQuery);
+  const asks = (topic: PrinterTopic) => mentions(q, t.printer.workbench.copilot.topics[topic]);
   const d = ctx.detail;
   const active = activeJobOf(ctx);
   const id = `brix-${Date.now()}`;
@@ -156,21 +160,21 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
     return {
       id,
       role: "brix",
-      text: "Ainda estou aguardando os dados da sua impressora. Assim que ela responder, posso recomendar secagem, temperaturas e verificar a mesa.",
+      text: r().waitingData,
     };
   }
 
-  if (q.includes("lubri") || q.includes("graxa") || q.includes("manuten")) {
+  if (asks("lubrication")) {
     const l = ctx.lubrication;
     return {
       id,
       role: "brix",
       text: !l
-        ? "Esta impressora não informou as horas impressas, então não sei dizer quando lubrificar."
+        ? r().noHours
         : l.due
-          ? "Está na hora de lubrificar a impressora."
-          : `Ainda não precisa. Faltam cerca de ${Math.ceil(l.remainingHours)} h de impressão.`,
-      actions: l ? [{ id: "openLubrication", label: "Ver como fazer" }] : undefined,
+          ? r().lubricateNow
+          : r().lubricateLater(Math.ceil(l.remainingHours)),
+      actions: l ? [{ id: "openLubrication", label: r().showHow }] : undefined,
     };
   }
 
@@ -178,145 +182,141 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
     return {
       id,
       role: "brix",
-      text: `${d.printer.name} está desligada ou sem internet agora. Ligue a impressora para eu checar a mesa ou enviar comandos.`,
+      text: r().offline(d.printer.name),
     };
   }
 
   const allSlots = d.ace.flatMap((b) => b.slots);
   const rec = recommendDrying(allSlots);
 
-  if (q.includes("sec") || q.includes("umidad") || q.includes("molhad") || q.includes("dry")) {
+  if (asks("drying")) {
     return {
       id,
       role: "brix",
-      text: `${rec.reason} Se quiser, já inicio esse ciclo seguro no primeiro ACE.`,
-      actions: [{ id: "startRecommendedDry", label: `Secar a ${rec.temp}°C por ${rec.hours}h` }],
+      text: r().offerDrying(rec.reason),
+      actions: [{ id: "startRecommendedDry", label: r().dryFor(rec.temp, rec.hours) }],
     };
   }
 
-  if (q.includes("mesa") || q.includes("livre") || q.includes("peca") || q.includes("limp") || q.includes("camera") || q.includes("cam")) {
+  if (asks("bed")) {
     if (ctx.bedCheck) {
       return {
         id,
         role: "brix",
-        text: `Na última verificação: ${bedReportText(ctx.bedCheck)}`,
+        text: r().lastCheck(bedReportText(ctx.bedCheck)),
         actions: [
-          { id: "checkBed", label: "Verificar de novo" },
-          { id: "openCamera", label: "Abrir câmera" },
+          { id: "checkBed", label: r().checkAgain },
+          { id: "openCamera", label: r().openCamera },
         ],
       };
     }
     return {
       id,
       role: "brix",
-      text: "Posso abrir a câmera e analisar a mesa agora para procurar peças ou restos de impressão.",
+      text: r().offerCamera,
       actions: [
-        { id: "checkBed", label: "Verificar mesa agora" },
-        { id: "openCamera", label: "Abrir câmera" },
+        { id: "checkBed", label: r().checkBedNow },
+        { id: "openCamera", label: r().openCamera },
       ],
     };
   }
 
-  if (q.includes("esfri") || q.includes("resfri") || (q.includes("deslig") && (q.includes("bico") || q.includes("temp")))) {
+  if (asks("cool")) {
     return {
       id,
       role: "brix",
-      text: "Posso zerar as temperaturas do bico e da mesa agora mesmo.",
-      actions: [{ id: "coolDown", label: "Resfriar tudo" }],
+      text: r().offerCoolDown,
+      actions: [{ id: "coolDown", label: r().coolDown }],
     };
   }
 
-  if (q.includes("aquec") || q.includes("temp") || q.includes("pla") || q.includes("petg") || q.includes("bico")) {
-    const cur = `Bico em ${d.temperatures.nozzle ?? "—"}°C e mesa em ${d.temperatures.bed ?? "—"}°C.`;
+  if (asks("heat")) {
     return {
       id,
       role: "brix",
-      text: `${cur} Quer pré-aquecer para PLA (210/60°C), PETG (240/75°C) ou resfriar tudo?`,
+      text: r().offerPreheat(String(d.temperatures.nozzle ?? "—"), String(d.temperatures.bed ?? "—")),
       actions: [
-        { id: "preheatPla", label: "Pré-aquecer PLA" },
-        { id: "preheatPetg", label: "Pré-aquecer PETG" },
-        { id: "coolDown", label: "Resfriar tudo" },
+        { id: "preheatPla", label: r().preheat("PLA") },
+        { id: "preheatPetg", label: r().preheat("PETG") },
+        { id: "coolDown", label: r().coolDown },
       ],
     };
   }
 
-  if (q.includes("luz") || q.includes("escur") || q.includes("ilumin")) {
+  if (asks("light")) {
     return {
       id,
       role: "brix",
-      text: ctx.lightOn ? "A luz está ligada. Quer desligar?" : "A luz ajuda muito na câmera e na verificação da mesa. Quer ligar?",
-      actions: [{ id: "toggleLight", label: ctx.lightOn ? "Desligar luz" : "Ligar luz" }],
+      text: ctx.lightOn ? r().lightIsOn : r().lightIsOff,
+      actions: [{ id: "toggleLight", label: ctx.lightOn ? r().lightOff : r().lightOn }],
     };
   }
 
-  if (q.includes("home") || q.includes("eixo") || q.includes("calibr") || q.includes("mover")) {
+  if (asks("axes")) {
     if (active) {
       return {
         id,
         role: "brix",
-        text: "Os eixos ficam travados enquanto há uma impressão em andamento por segurança.",
+        text: r().axesLocked,
       };
     }
     return {
       id,
       role: "brix",
-      text: "A impressora está livre. Posso enviar o Home completo (XY seguido de Z) agora.",
-      actions: [{ id: "homeAll", label: "Home todos" }],
+      text: r().offerHome,
+      actions: [{ id: "homeAll", label: r().homeAll }],
     };
   }
 
-  if (q.includes("gram") || q.includes("peso") || q.includes("sobr") || q.includes("quanto") || q.includes("resta") || q.includes("acabando")) {
+  if (asks("weight")) {
     const loaded = allSlots.filter((s) => s.loaded);
     if (loaded.length === 0) {
-      return { id, role: "brix", text: "Nenhum carretel carregado no ACE agora." };
+      return { id, role: "brix", text: r().noSpools };
     }
     const parts = loaded.map((s) => {
       const tracked = ctx.spools?.[String(s.index)];
       const mat = s.material || "PLA";
-      if (!tracked) return `Slot ${s.index + 1} (${mat}): sem peso definido`;
-      return `Slot ${s.index + 1} (${mat}): ${formatGrams(tracked.remainingGrams)}`;
+      if (!tracked) return r().slotUnknown(s.index + 1, mat);
+      return r().slotGrams(s.index + 1, mat, formatGrams(tracked.remainingGrams));
     });
     const low = lowSpoolsOf(ctx);
-    const tail = low.length > 0 ? ` Atenção: ${low.length} ${low.length === 1 ? "rolo está acabando" : "rolos estão acabando"}.` : " Todos com boa margem.";
     return {
       id,
       role: "brix",
-      text: `${parts.join(" · ")}.${tail}`,
-      actions: [{ id: "syncAce", label: "Sincronizar ACE" }],
+      text: r().spoolSummary(parts.join(" · "), low.length),
+      actions: [{ id: "syncAce", label: r().syncAce }],
     };
   }
 
-  if (q.includes("ace") || q.includes("filamento") || q.includes("carretel") || q.includes("cor") || q.includes("sync")) {
+  if (asks("ace")) {
     const loaded = allSlots.filter((s) => s.loaded).length;
     const low = lowSpoolsOf(ctx);
-    const lowNote = low.length > 0 ? ` (${low.length} com estoque baixo.)` : "";
     return {
       id,
       role: "brix",
-      text: `Há ${loaded} de ${allSlots.length} slots carregados no ACE.${lowNote} Posso sincronizar cores e materiais com a mesa do fatiador.`,
-      actions: [{ id: "syncAce", label: "Sincronizar ACE" }],
+      text: r().slotsLoaded(loaded, allSlots.length, low.length),
+      actions: [{ id: "syncAce", label: r().syncAce }],
     };
   }
 
-  if (q.includes("impress") || q.includes("progres") || q.includes("tempo") || q.includes("status") || q.includes("acaba") || q.includes("silen")) {
+  if (asks("job")) {
     if (!active) {
       return {
         id,
         role: "brix",
-        text: `${d.printer.name} está livre agora. Bico em ${d.temperatures.nozzle ?? "—"}°C, mesa em ${d.temperatures.bed ?? "—"}°C.`,
-        actions: [{ id: "checkBed", label: "Verificar mesa" }],
+        text: r().idle(d.printer.name, String(d.temperatures.nozzle ?? "—"), String(d.temperatures.bed ?? "—")),
+        actions: [{ id: "checkBed", label: r().checkBed }],
       };
     }
     if (active.state === "preparing") {
-      return { id, role: "brix", text: `${active.name} ainda não começou: a impressora está se preparando. A etapa de agora aparece na Visão geral.` };
+      return { id, role: "brix", text: r().preparing(active.name) };
     }
-    const layers = active.currentLayer !== null && active.totalLayers !== null ? ` Camada ${active.currentLayer}/${active.totalLayers}.` : "";
-    const rem = active.remainingMinutes !== null ? ` Faltam ~${active.remainingMinutes} min.` : "";
+    const layers = active.currentLayer !== null && active.totalLayers !== null ? `${active.currentLayer}/${active.totalLayers}` : null;
     return {
       id,
       role: "brix",
-      text: `${active.name} está em ${active.progress}%.${layers}${rem}`,
-      actions: active.speedModes.length > 0 ? [{ id: "silentMode", label: "Modo silencioso" }] : undefined,
+      text: r().progress(active.name, active.progress, layers, active.remainingMinutes),
+      actions: active.speedModes.length > 0 ? [{ id: "silentMode", label: r().silentMode }] : undefined,
     };
   }
 
@@ -325,17 +325,17 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
     id,
     role: "brix",
     text: active
-      ? `Estou acompanhando ${active.name} (${active.progress}%). Você pode perguntar sobre secagem, temperatura, luz, velocidade ou câmera.`
-      : `${d.printer.name} está pronta. Checklist rápido: conferir a mesa pela câmera, sincronizar o ACE e secar (${rec.temp}°C · ${rec.hours}h) se necessário.`,
+      ? r().watching(active.name, active.progress)
+      : r().ready(d.printer.name, rec.temp, rec.hours),
     actions: active
       ? [
-          { id: "toggleLight", label: ctx.lightOn ? "Desligar luz" : "Ligar luz" },
-          { id: "openCamera", label: "Abrir câmera" },
+          { id: "toggleLight", label: ctx.lightOn ? r().lightOff : r().lightOn },
+          { id: "openCamera", label: r().openCamera },
         ]
       : [
-          { id: "checkBed", label: "Verificar mesa" },
-          { id: "startRecommendedDry", label: `Secar ${rec.temp}°C · ${rec.hours}h` },
-          { id: "syncAce", label: "Sincronizar ACE" },
+          { id: "checkBed", label: r().checkBed },
+          { id: "startRecommendedDry", label: r().dry(rec.temp, rec.hours) },
+          { id: "syncAce", label: r().syncAce },
         ],
   };
 }

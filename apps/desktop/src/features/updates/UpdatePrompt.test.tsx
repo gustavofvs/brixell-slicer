@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/plugin-process", () => ({ relaunch }));
 
 const { UpdatePrompt } = await import("./UpdatePrompt");
 const { launchDecision, scheduledVersion } = await import("./launchUpdate");
-const { t } = await import("../../i18n/pt-BR");
+const { t } = await import("../../i18n");
 const T = t.updates.prompt;
 
 const found = (downloadAndInstall = vi.fn(async () => {})) => ({ version: "0.3.0", currentVersion: "0.2.0", body: "Menu na peça.", downloadAndInstall });

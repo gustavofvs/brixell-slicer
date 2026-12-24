@@ -5,7 +5,7 @@ const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke }));
 
 const { AboutCard } = await import("./AboutCard");
-const { t } = await import("../../i18n/pt-BR");
+const { t } = await import("../../i18n");
 
 describe("AboutCard", () => {
   beforeEach(() => {

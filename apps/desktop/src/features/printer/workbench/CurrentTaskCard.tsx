@@ -3,9 +3,10 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { getLocale } from "@/lib/locale";
 import type { CloudJob, JobControl } from "../cloudApi";
 import type { PrepView } from "../prepStages";
 import { primaryBtn } from "./pillStyles";
@@ -27,7 +28,7 @@ const speedName = (title: string) => t.printer.workbench.task.speedNames[title.t
 
 function formatEta(remainingMinutes: number): string {
   const eta = new Date(Date.now() + remainingMinutes * 60_000);
-  return eta.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return eta.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" });
 }
 
 function formatFilamentLength(mm: number): string {

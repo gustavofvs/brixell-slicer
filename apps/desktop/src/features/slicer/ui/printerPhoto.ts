@@ -1,4 +1,5 @@
 import kobra4 from "@/assets/printers/kobra-4.webp";
+import { t } from "@/i18n";
 
 /**
  * Product photos of the printers, by model (a printer the user saved keeps the model of the one it copies).
@@ -22,5 +23,5 @@ export function printerPhoto(name: string | undefined): { src: string; alt: stri
   const model = slug(name);
   // The cloud leaves the maker out: "Kobra 4".
   const src = VENDORS.map((v) => PHOTOS.get(v + model)).find(Boolean) ?? (/kobra 4(?! max)/i.test(name) ? kobra4 : undefined);
-  return src ? { src, alt: `Foto da ${name}` } : null;
+  return src ? { src, alt: t.common.photoOf(name) } : null;
 }

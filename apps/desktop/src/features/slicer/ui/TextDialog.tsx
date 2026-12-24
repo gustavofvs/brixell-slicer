@@ -6,7 +6,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { inputClass } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { defaultFont, loadFonts } from "../fonts";

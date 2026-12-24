@@ -2,14 +2,14 @@ import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import brixMascot from "@/assets/brand/brix-mascot.webp";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
 import { useEffects } from "@/lib/effects";
 import { useTheme, type ThemePreference } from "@/lib/theme";
 import { ThemePreview } from "../slicer/ui/AppSettingsDialog";
 import { Line, LookPanel, LookPicture, type Look } from "./LookPicture";
 
-const L = t.lesson.look;
+const L = () => t.lesson.look;
 
 /** The looks a person has an opinion about on day one, picked by picture: nobody has to know what a word means. */
 export function LookOptions() {
@@ -20,30 +20,30 @@ export function LookOptions() {
   return (
     <div className="scroll-fade -mx-1 mt-4 flex min-h-0 max-w-2xl flex-col gap-1.5 overflow-y-auto px-1 py-2">
       <Question
-        copy={L.theme}
+        copy={L().theme}
         value={theme.preference}
         onChange={(v) => theme.setPreference(v as ThemePreference)}
-        options={(["light", "dark", "system"] as const).map((id) => ({ id, label: L.theme[id], picture: <ThemePreview kind={id} /> }))}
+        options={(["light", "dark", "system"] as const).map((id) => ({ id, label: L().theme[id], picture: <ThemePreview kind={id} /> }))}
       />
       <Question
-        copy={L.glass}
+        copy={L().glass}
         value={look.glass ? "on" : "off"}
         onChange={(v) => effects.setPreference(v === "on" ? "full" : "light")}
-        options={(["on", "off"] as const).map((id) => ({ id, label: L.glass[id], picture: <Peek look={{ ...look, glass: id === "on" }} /> }))}
+        options={(["on", "off"] as const).map((id) => ({ id, label: L().glass[id], picture: <Peek look={{ ...look, glass: id === "on" }} /> }))}
       />
       <Question
-        copy={L.edges}
+        copy={L().edges}
         value={look.edges ? "on" : "off"}
         onChange={(v) => effects.setGlassEdges(v === "on")}
-        options={(["off", "on"] as const).map((id) => ({ id, label: L.edges[id], picture: <Peek look={{ ...look, edges: id === "on" }} close /> }))}
+        options={(["off", "on"] as const).map((id) => ({ id, label: L().edges[id], picture: <Peek look={{ ...look, edges: id === "on" }} close /> }))}
       />
       <Question
-        copy={L.party}
+        copy={L().party}
         value={brix.celebrationEnabled ? "on" : "off"}
         onChange={(v) => brix.setCelebrationEnabled(v === "on")}
         options={(["on", "off"] as const).map((id) => ({
           id,
-          label: L.party[id],
+          label: L().party[id],
           picture: (
             <LookPicture look={look} view="close" className="size-full">
               {id === "on" && (

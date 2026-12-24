@@ -306,8 +306,25 @@ pub fn add_primitive(
     state: State<'_, AppState>,
     kind: Primitive,
     size: f32,
+    name: Option<String>,
 ) -> Result<ModelInfo, AppError> {
-    lock(&state.workspace).add_primitive(kind, size)
+    let mut workspace = lock(&state.workspace);
+    let added = workspace.add_primitive(kind, size)?;
+    // The screen knows the language; the shape's own name is Portuguese.
+    match name {
+        Some(name) => workspace.rename(added.id, name),
+        None => Ok(added),
+    }
+}
+
+/// How to fix a translation, in the browser.
+#[tauri::command]
+pub async fn open_translation_help(app: AppHandle) -> Result<(), AppError> {
+    const PAGE: &str =
+        "https://github.com/gustavofvs/brixell-slicer/blob/main/docs/translating.md";
+    app.opener()
+        .open_url(PAGE, None::<&str>)
+        .map_err(|e| AppError::new("unknown", e))
 }
 
 #[derive(Debug, Serialize)]

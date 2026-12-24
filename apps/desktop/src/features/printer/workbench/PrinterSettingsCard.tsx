@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { loadPrintOptions, savePrintOptions, type AiSettingsInput, type PrinterDetail, type PrintOptions } from "../cloudApi";
 import { pillBtn, pillInput, pillSelectTrigger } from "./pillStyles";

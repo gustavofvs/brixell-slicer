@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useLens } from "@/components/glass/useLens";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { BRIXELL_EASE } from "@/lib/motion";
 import { modKeyLabel } from "@/lib/platform";
 import { useAccounts } from "../accounts/AccountsContext";
@@ -21,7 +21,7 @@ import { placeCard, type Box } from "./placement";
 import { vendorOf } from "./printerModels";
 import { LESSON_LAYERS, stepFrom, TOUR, type LessonTarget } from "./tourSteps";
 
-const L = t.lesson.tour;
+const L = () => t.lesson.tour;
 const CARD_WIDTH = 348;
 const BRIX = 104;
 /** Brix stands on the card's top edge; this much of him is above it. */
@@ -162,11 +162,11 @@ export function GuidedTour() {
   const offerLogin = step.id === "printer" && vendor === "Anycubic" && anycubic?.kind === "signedOut";
 
   const copy = away
-    ? { title: L.away.title, text: L.away.text }
+    ? { title: L().away.title, text: L().away.text }
     : slicing
-      ? L.slicing
+      ? L().slicing
       : failed
-        ? { title: L.failed.title, text: state.slice.status === "error" ? errorMessage(state.slice.error) : "" }
+        ? { title: L().failed.title, text: state.slice.status === "error" ? errorMessage(state.slice.error) : "" }
         : textOf(step.id, { advanced: state.level === "advanced", vendor, part: has.part, sends: state.setup?.machine.cloud ? "cloud" : state.setup?.machine.gcode3mf ? "bambu" : "file", multi: state.setup?.machine.multiMaterial ?? false });
 
   return (
@@ -250,14 +250,14 @@ export function GuidedTour() {
                 />
                 <Button type="submit" disabled={busy || !name.trim() || !state.setup}>
                   {busy ? <Loader2 className="animate-spin" /> : <Plus />}
-                  {L.name.add}
+                  {L().name.add}
                 </Button>
               </form>
             )}
             {offerLogin && !away && (
               <Button variant="outline" className="mt-4" onClick={() => void accounts.connect("anycubic")}>
                 {anycubic.waiting ? <Loader2 className="animate-spin" /> : <UserRound />}
-                {anycubic.waiting ? L.printer.waiting : L.printer.connect}
+                {anycubic.waiting ? L().printer.waiting : L().printer.connect}
               </Button>
             )}
           </motion.div>
@@ -272,7 +272,7 @@ export function GuidedTour() {
                 </Button>
               )}
               {slicing ? null : away ? (
-                <Button onClick={() => show(index)}>{L.away.back}</Button>
+                <Button onClick={() => show(index)}>{L().away.back}</Button>
               ) : (
                 <>
                   {index > 0 && (
@@ -287,7 +287,7 @@ export function GuidedTour() {
                     </Button>
                   ) : step.id === "name" && !has.part ? null : (
                     <Button onClick={forward}>
-                      {last ? L.home.done : t.lesson.next}
+                      {last ? L().home.done : t.lesson.next}
                       {!last && <ArrowRight />}
                     </Button>
                   )}
@@ -304,18 +304,18 @@ export function GuidedTour() {
 function textOf(id: (typeof TOUR)[number]["id"], on: { advanced: boolean; vendor: string; part: boolean; sends: "cloud" | "bambu" | "file"; multi: boolean }): { title: string; text: string } {
   switch (id) {
     case "name":
-      return { title: L.name.title, text: on.part ? L.name.already : L.name.text };
+      return { title: L().name.title, text: on.part ? L().name.already : L().name.text };
     case "filaments":
-      return { title: L.filaments.title, text: on.multi ? L.filaments.many : L.filaments.one };
+      return { title: L().filaments.title, text: on.multi ? L().filaments.many : L().filaments.one };
     case "process":
-      return { title: L.process.title, text: on.advanced ? L.process.advanced : L.process.simple };
+      return { title: L().process.title, text: on.advanced ? L().process.advanced : L().process.simple };
     case "send":
-      return { title: L.send.title, text: L.send[on.sends] };
+      return { title: L().send.title, text: L().send[on.sends] };
     case "printer":
-      return { title: L.printer.title, text: on.vendor === "Anycubic" ? L.printer.live : L.printer.notYet(on.vendor) };
+      return { title: L().printer.title, text: on.vendor === "Anycubic" ? L().printer.live : L().printer.notYet(on.vendor) };
     case "search":
-      return { title: L.search.title, text: L.search.text(`${modKeyLabel()}K`) };
+      return { title: L().search.title, text: L().search.text(`${modKeyLabel()}K`) };
     default:
-      return L[id];
+      return L()[id];
   }
 }

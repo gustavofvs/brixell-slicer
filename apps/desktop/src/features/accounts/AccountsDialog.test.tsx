@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "@/components/ui/confirm";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { AccountsProvider, useAccounts } from "./AccountsContext";
 import { AccountsDialog } from "./AccountsDialog";
 

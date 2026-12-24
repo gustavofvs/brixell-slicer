@@ -2,7 +2,7 @@ import { Box, Layers, SlidersHorizontal, Trash2, TriangleAlert, Waves } from "lu
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { bedOf, checkFit } from "../../geometry";
 import { useSlicer } from "../../SlicerContext";
 import { VOLUME_COLORS } from "../../volumes";

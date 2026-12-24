@@ -1,7 +1,7 @@
 import { Box, Layers2, Play } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
 import { useEffects } from "@/lib/effects";
 import { BRIXELL_EASE } from "@/lib/motion";

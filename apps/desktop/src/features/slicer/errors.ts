@@ -1,4 +1,4 @@
-import { t } from "../../i18n/pt-BR";
+import { t } from "@/i18n";
 import type { AppError } from "./types";
 
 /** Turns an error from Rust into a sentence for the user. */

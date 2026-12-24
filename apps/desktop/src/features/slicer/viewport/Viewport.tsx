@@ -24,6 +24,7 @@ import { VolumeMeshes } from "./VolumeMeshes";
 import { readSceneTheme } from "./sceneTheme";
 import { SliceAnimation } from "./SliceAnimation";
 import { LIGHT_ABOVE, STILL_AFTER_MS, Toolpaths } from "./Toolpaths";
+import { t } from "@/i18n";
 
 interface Props {
   theme: ResolvedTheme;
@@ -203,7 +204,7 @@ export function Viewport(props: Props) {
       onCreated={({ gl }) => {
         gl.toneMapping = NeutralToneMapping;
       }}
-      aria-label="Mesa da impressora em 3D"
+      aria-label={t.view.scene}
       className={tool === "layFace" || tool === "measure" || tool === "paint" ? "cursor-crosshair" : undefined}
     >
       {/* The room dims a little while slicing, so the fresh plastic carries the scene. */}

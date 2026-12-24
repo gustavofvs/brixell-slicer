@@ -6,7 +6,7 @@ import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatDuration } from "@/lib/format";
 import { NumberField } from "../../slicer/ui/NumberField";
 import { OFF, pluginHost } from "../runtime/host";

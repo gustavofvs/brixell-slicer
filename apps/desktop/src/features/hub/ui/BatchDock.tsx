@@ -1,7 +1,7 @@
 import { BookmarkPlus, Layers, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { primaryBtn } from "../../printer/workbench/pillStyles";
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;

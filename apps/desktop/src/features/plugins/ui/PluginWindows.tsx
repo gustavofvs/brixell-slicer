@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { panelUnveil } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { SettingValue } from "../../slicer/types";

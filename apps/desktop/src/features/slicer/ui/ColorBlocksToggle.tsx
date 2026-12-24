@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useSlicer } from "../SlicerContext";
 import { effectiveValues } from "../state";
 

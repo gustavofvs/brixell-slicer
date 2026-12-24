@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
 import { cloudApi } from "../printer/cloudApi";
 import { errorText } from "../printer/cloudErrorText";

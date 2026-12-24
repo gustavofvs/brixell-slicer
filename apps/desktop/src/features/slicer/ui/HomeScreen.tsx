@@ -15,7 +15,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
 import { formatDuration, formatGrams, formatNumber } from "@/lib/format";
 import { modKeyLabel } from "@/lib/platform";

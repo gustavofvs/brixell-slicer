@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { SlicerProvider, useSlicer } from "../SlicerContext";
 import { changedOverrides } from "../state";
 import { ColorBlocksToggle } from "./ColorBlocksToggle";

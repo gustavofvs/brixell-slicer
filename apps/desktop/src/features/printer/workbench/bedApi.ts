@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
+import { getLocale } from "@/lib/locale";
 
 /** Types mirrored from crates/bed-check and apps/desktop/src-tauri/src/bed_commands.rs. */
 export type BedStatus = "clear" | "occupied" | "uncertain";
@@ -97,7 +98,7 @@ export function isPartlyClear(report: BedReport): boolean {
 export function unseenPlaces(report: BedReport): string | null {
   const words = t.printer.bed.area;
   if (report.unseen.length === 0 || report.unseen.length > 3) return null;
-  return new Intl.ListFormat("pt-BR").format(report.unseen.map(([row, side]) => words.places[row]?.[side] ?? words.anywhere));
+  return new Intl.ListFormat(getLocale()).format(report.unseen.map(([row, side]) => words.places[row]?.[side] ?? words.anywhere));
 }
 
 /** "na frente, à esquerda", as seen by someone standing in front of the printer. */

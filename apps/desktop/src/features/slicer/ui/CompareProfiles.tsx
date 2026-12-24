@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { t } from "@/i18n/pt-BR";
-import { settingTexts } from "@/i18n/settings.pt-BR";
+import { settingTexts, t } from "@/i18n";
 import { api } from "../api";
 import type { ProfileKind } from "../types";
 

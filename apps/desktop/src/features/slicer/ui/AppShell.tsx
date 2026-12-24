@@ -13,7 +13,8 @@ import { ConfirmHost, confirm } from "@/components/ui/confirm";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
+import { onLocaleChange } from "@/i18n/language";
 import { BRIXELL_EASE, panelUnveil, screenTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { errorMessage } from "../errors";
@@ -71,9 +72,18 @@ const TOOL_KEYS: Record<string, Tool> = {
   p: "paint",
 };
 
+/** The settings page to show again when a new language draws the screens from the start. */
+let openSection: SettingsSection | null = null;
+
 export function AppShell() {
   const { state, dispatch, actions, loadingModel, openErrors, dismissOpenErrors, projectTabs, activeProjectTabId } = useSlicer();
-  const [settings, setSettings] = useState<SettingsSection | null>(null);
+  const [settings, setSettings] = useState<SettingsSection | null>(openSection);
+  useEffect(() => {
+    openSection = null;
+    return onLocaleChange(() => {
+      openSection = settings;
+    });
+  }, [settings]);
   const [profiles, setProfiles] = useState<ProfileTarget | null>(null);
   const [launcher, setLauncher] = useState(false);
   const [printing, setPrinting] = useState<PrintWindow | null>(null);

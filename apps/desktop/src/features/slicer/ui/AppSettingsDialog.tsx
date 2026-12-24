@@ -9,9 +9,13 @@ import { confirm } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ActivePill } from "@/components/ui/tabs";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
+import { useLocale } from "@/i18n/language";
+import { CURRENCIES, currencySymbol, useCurrency, type Currency } from "@/lib/currency";
+import { LOCALES, type LocaleId } from "@/lib/locale";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
 import { HELPS, setHelp, useHelpSwitches } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
@@ -30,17 +34,17 @@ import { LearnedSection } from "../../learn/LearnedSection";
 import { FilamentSpool } from "../../printer/workbench/FilamentSpool";
 import { UpdatesCard } from "../../updates/UpdatesCard";
 import { startLesson } from "../../welcome/lesson";
-import { asAppError } from "../api";
+import { api, asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
-import { ACE_SLOTS } from "../state";
+import { ACE_SLOTS, isStartingCost, startingCost } from "../state";
 import type { CostInputs } from "../types";
 import { NumberField } from "./NumberField";
 import type { SettingsSection } from "./ShellContext";
 
-const NAV: { group: string; items: { id: SettingsSection; Icon: typeof Palette }[] }[] = [
-  { group: t.appSettings.groupApp, items: [{ id: "appearance", Icon: Palette }, { id: "help", Icon: Sparkles }, { id: "accounts", Icon: UserRound }, { id: "about", Icon: Info }] },
-  { group: t.appSettings.groupWorkshop, items: [{ id: "costs", Icon: Calculator }, { id: "hub", Icon: Compass }] },
+const NAV: { group: "groupApp" | "groupWorkshop"; items: { id: SettingsSection; Icon: typeof Palette }[] }[] = [
+  { group: "groupApp", items: [{ id: "appearance", Icon: Palette }, { id: "help", Icon: Sparkles }, { id: "accounts", Icon: UserRound }, { id: "about", Icon: Info }] },
+  { group: "groupWorkshop", items: [{ id: "costs", Icon: Calculator }, { id: "hub", Icon: Compass }] },
 ];
 
 /** Settings window: left navigation, grouped rows on the right (OpenWork / OpenBot layout). */
@@ -60,7 +64,7 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
               <TabsPrimitive.List aria-label={t.appSettings.title} className="flex flex-col gap-4">
                 {NAV.map(({ group, items }) => (
                   <div key={group} className="flex flex-col gap-0.5">
-                    <span className="px-2 pb-1 text-xs text-muted-foreground">{group}</span>
+                    <span className="px-2 pb-1 text-xs text-muted-foreground">{t.appSettings[group]}</span>
                     {items.map(({ id, Icon }) => {
                       const active = (section ?? "appearance") === id;
                       return (
@@ -157,6 +161,9 @@ const SPOOL_STYLES: SpoolStyle[] = ["perforated", "classic"];
 
 const EFFECTS = ["auto", "full", "light"] as const;
 
+/** Radix lists take no empty value. */
+const SYSTEM = "system";
+
 function Appearance() {
   const theme = useTheme();
   const spool = useSpoolStyle();
@@ -164,6 +171,7 @@ function Appearance() {
   const effects = useEffects();
   return (
     <div className="flex flex-col gap-6">
+      <LanguageSetting />
       <div>
         <PageTitle title={t.theme.title} hint={t.theme.hint} />
         <RadioGroup aria-label={t.theme.title} value={theme.preference} onValueChange={(v) => theme.setPreference(v as ThemePreference)} className="grid-cols-3 gap-3">
@@ -318,8 +326,41 @@ function Row({ children, className }: { children: React.ReactNode; className?: s
   return <div className={cn("flex min-h-12 items-center justify-between gap-4 px-4 py-2", className)}>{children}</div>;
 }
 
+/** The language of the app, and where to fix a bad translation. */
+function LanguageSetting() {
+  const { locale, choice, setLocale } = useLocale();
+  return (
+    <div>
+      <PageTitle title={t.language.title} hint={t.language.hint} />
+      <Select value={choice ?? SYSTEM} onValueChange={(v) => void setLocale(v === SYSTEM ? null : (v as LocaleId)).catch(() => toast.error(t.language.failed))}>
+        <SelectTrigger aria-label={t.language.title} className="max-w-72">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={SYSTEM}>{t.language.system}</SelectItem>
+          {LOCALES.map(({ id, label }) => (
+            <SelectItem key={id} value={id} lang={id}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {locale !== "pt-BR" && (
+        <p className="mt-2 text-xs text-pretty text-muted-foreground">
+          {t.language.help}{" "}
+          <button type="button" className="rounded font-medium text-primary underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={() => void api.openTranslationHelp().catch((e) => toast.error(errorMessage(asAppError(e))))}>
+            {t.language.helpLink}
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function CostSection() {
   const { state, actions } = useSlicer();
+  const { currency, setCurrency } = useCurrency();
+  const symbol = currencySymbol(currency);
   const cost = state.cost;
   const set = (patch: Partial<CostInputs>) => actions.setCost({ ...cost, ...patch });
   const field = (label: string, node: React.ReactNode) => (
@@ -331,6 +372,31 @@ function CostSection() {
   return (
     <>
       <PageTitle title={t.appSettings.costTitle} hint={t.appSettings.costHint} />
+      <div className="mb-4 overflow-hidden rounded-3xl bg-foreground/[0.04]">
+        {field(
+          t.appSettings.currency,
+          <Select
+            value={currency}
+            onValueChange={(v) => {
+              // Untouched starting prices follow the currency; anything the person typed stays.
+              const untouched = isStartingCost(cost);
+              setCurrency(v as Currency);
+              actions.setCost(untouched ? startingCost(v as Currency) : cost);
+            }}
+          >
+            <SelectTrigger aria-label={t.appSettings.currency}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {CURRENCIES.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {c} ({currencySymbol(c)})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>,
+        )}
+      </div>
       <div className="divide-y divide-border overflow-hidden rounded-3xl bg-foreground/[0.04]">
         {Array.from({ length: ACE_SLOTS }, (_, i) =>
           field(
@@ -338,7 +404,7 @@ function CostSection() {
             <NumberField
               label={t.appSettings.pricePerKg(i + 1)}
               hideLabel
-              unit="R$"
+              unit={symbol}
               min={0}
               value={cost.pricePerKg[i] ?? cost.pricePerKg[0] ?? 0}
               onCommit={(v) => {
@@ -352,8 +418,8 @@ function CostSection() {
       </div>
       <div className="mt-4 divide-y divide-border overflow-hidden rounded-3xl bg-foreground/[0.04]">
         {field(t.appSettings.printerWatts, <NumberField label={t.appSettings.printerWatts} hideLabel unit="W" min={0} value={cost.printerWatts} onCommit={(v) => set({ printerWatts: v })} />)}
-        {field(t.appSettings.energyPrice, <NumberField label={t.appSettings.energyPrice} hideLabel unit="R$" min={0} value={cost.energyPriceKwh} onCommit={(v) => set({ energyPriceKwh: v })} />)}
-        {field(t.appSettings.printerPrice, <NumberField label={t.appSettings.printerPrice} hideLabel unit="R$" min={0} value={cost.printerPrice} onCommit={(v) => set({ printerPrice: v })} />)}
+        {field(t.appSettings.energyPrice, <NumberField label={t.appSettings.energyPrice} hideLabel unit={symbol} min={0} value={cost.energyPriceKwh} onCommit={(v) => set({ energyPriceKwh: v })} />)}
+        {field(t.appSettings.printerPrice, <NumberField label={t.appSettings.printerPrice} hideLabel unit={symbol} min={0} value={cost.printerPrice} onCommit={(v) => set({ printerPrice: v })} />)}
         {field(t.appSettings.lifetime, <NumberField label={t.appSettings.lifetime} hideLabel unit="h" min={1} value={cost.printerLifetimeHours} onCommit={(v) => set({ printerLifetimeHours: v })} />)}
         {field(
           t.appSettings.failureRate,
@@ -445,7 +511,7 @@ function HubSection() {
           <Row>
             <span className="text-sm text-muted-foreground tabular-nums">
               {cacheStats
-                ? `${cacheStats.cachedModelCount} modelos · ${formatMb(cacheStats.fileBytes + cacheStats.thumbBytes + cacheStats.metaBytes)}`
+                ? t.appSettings.hubCacheSize(cacheStats.cachedModelCount, formatMb(cacheStats.fileBytes + cacheStats.thumbBytes + cacheStats.metaBytes))
                 : desktop
                   ? t.about.loading
                   : t.about.unavailable}

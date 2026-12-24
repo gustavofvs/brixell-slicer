@@ -5,7 +5,7 @@ import { confirm } from "@/components/ui/confirm";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { asAppError } from "../../slicer/api";
 import { cloudApi, type PrinterDetail } from "../cloudApi";
@@ -26,7 +26,7 @@ import { defaultPositions, FRAME_HEIGHT, FRAME_WIDTH, photographPlate, type BedS
 import { bedReportText } from "./bedText";
 import { useCameraStream } from "./useCameraStream";
 
-const tx = t.printer.bed;
+const tx = () => t.printer.bed;
 
 /** What a pass over the positions is for. */
 type Purpose = "check" | "learn" | "prove";
@@ -109,7 +109,7 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
         });
         if (signal.aborted || result.kind === "cancelled") return;
         if (result.kind === "failed") return problem(errorText(asAppError(result.error)));
-        if (result.kind !== "done") return problem(tx.problems[result.kind]);
+        if (result.kind !== "done") return problem(tx().problems[result.kind]);
         if (learning) {
           setSetup((s) => ({ ...s, markedAtMm: positions.at(-1) ?? 0 }));
           setStep({ kind: "corners", session, positions, refused: null, saving: false });
@@ -194,7 +194,7 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
   const partly = step.kind === "result" && isPartlyClear(step.report);
   const personSends = onApproved && (
     <Button variant={partly ? "default" : "outline"} onClick={() => onApproved("person")}>
-      {partly ? tx.sendPartly : tx.sendNow}
+      {partly ? tx().sendPartly : tx().sendNow}
     </Button>
   );
 
@@ -207,31 +207,31 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
         onInteractOutside={(e) => e.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle>{step.kind === "corners" ? tx.cornersTitle : step.kind === "prove" ? tx.proveTitle : learning ? tx.learnTitle : tx.title}</DialogTitle>
-          <DialogDescription>{step.kind === "corners" ? (marked ? tx.cornersKnown : tx.cornersBody) : printer.printer.name}</DialogDescription>
+          <DialogTitle>{step.kind === "corners" ? tx().cornersTitle : step.kind === "prove" ? tx().proveTitle : learning ? tx().learnTitle : tx().title}</DialogTitle>
+          <DialogDescription>{step.kind === "corners" ? (marked ? tx().cornersKnown : tx().cornersBody) : printer.printer.name}</DialogDescription>
         </DialogHeader>
 
         <DialogBody className="flex flex-col gap-4 pb-4">
           <div className={cn("relative aspect-video w-full overflow-hidden rounded-3xl bg-black", !running && "hidden")}>
             <div ref={containerRef} className="h-full w-full" />
-            {camera !== "live" && <div className="absolute inset-0 grid place-items-center text-sm text-white/70">{tx.stages.camera}</div>}
+            {camera !== "live" && <div className="absolute inset-0 grid place-items-center text-sm text-white/70">{tx().stages.camera}</div>}
           </div>
 
           {step.kind === "loading" && <InlineLoader size="md" label={t.printer.checking} />}
-          {step.kind === "unsupported" && <p className="text-sm">{tx.unsupported}</p>}
+          {step.kind === "unsupported" && <p className="text-sm">{tx().unsupported}</p>}
 
           {step.kind === "ready" && (
             <div className="flex flex-col gap-1.5 rounded-3xl bg-foreground/[0.04] p-5">
-              <p className="font-medium">{tx.readyTitle}</p>
-              <p className="text-sm text-pretty text-muted-foreground">{tx.readyBody}</p>
+              <p className="font-medium">{tx().readyTitle}</p>
+              <p className="text-sm text-pretty text-muted-foreground">{tx().readyBody}</p>
             </div>
           )}
 
           {step.kind === "intro" && (
             <div className="flex flex-col gap-4 rounded-3xl bg-foreground/[0.04] p-5">
-              <p className="text-sm text-pretty">{tx.learnBody}</p>
+              <p className="text-sm text-pretty">{tx().learnBody}</p>
               <ol className="flex flex-col gap-2 text-sm">
-                {tx.learnSteps.map((line, i) => (
+                {tx().learnSteps.map((line, i) => (
                   <li key={line} className="flex gap-3">
                     <span className="font-num text-muted-foreground">{i + 1}</span>
                     {line}
@@ -244,21 +244,21 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
           {step.kind === "running" && !askLift && (
             <div role="status" className="flex items-center gap-3 text-sm">
               <Loader2 className="size-4 animate-spin text-primary" />
-              <span className="font-medium">{tx.stages[step.stage]}</span>
-              {step.stage === "position" && <span className="font-num text-muted-foreground">{tx.stepOf(step.at + 1, step.of)}</span>}
+              <span className="font-medium">{tx().stages[step.stage]}</span>
+              {step.stage === "position" && <span className="font-num text-muted-foreground">{tx().stepOf(step.at + 1, step.of)}</span>}
             </div>
           )}
 
           {askLift && (
-            <div role="alertdialog" aria-label={tx.liftTitle} className="flex flex-col gap-3 rounded-3xl bg-warning/10 p-5">
+            <div role="alertdialog" aria-label={tx().liftTitle} className="flex flex-col gap-3 rounded-3xl bg-warning/10 p-5">
               <div>
-                <p className="font-medium">{tx.liftTitle}</p>
-                <p className="text-sm text-pretty text-muted-foreground">{tx.liftBody}</p>
+                <p className="font-medium">{tx().liftTitle}</p>
+                <p className="text-sm text-pretty text-muted-foreground">{tx().liftBody}</p>
               </div>
               <div className="flex gap-2">
-                <Button onClick={() => askLift(true)}>{tx.liftYes}</Button>
+                <Button onClick={() => askLift(true)}>{tx().liftYes}</Button>
                 <Button variant="outline" onClick={() => askLift(false)}>
-                  {tx.liftNo}
+                  {tx().liftNo}
                 </Button>
               </div>
             </div>
@@ -269,13 +269,13 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
               <CornerEditor setup={setup} positions={step.positions} pictures={pictures} onChange={setSetup} />
               {step.refused && step.refused.kind !== "saved" && (
                 <p role="alert" className="text-sm text-destructive">
-                  {tx.results[step.refused.kind]} {step.refused.kind === "notRepeatable" && step.refused.reasons.map((r) => tx.reasons[r]).join(" ")}
+                  {tx().results[step.refused.kind]} {step.refused.kind === "notRepeatable" && step.refused.reasons.map((r) => tx().reasons[r]).join(" ")}
                 </p>
               )}
             </>
           )}
 
-          {step.kind === "prove" && <p className="rounded-3xl bg-foreground/[0.04] p-5 text-sm text-pretty">{tx.proveBody}</p>}
+          {step.kind === "prove" && <p className="rounded-3xl bg-foreground/[0.04] p-5 text-sm text-pretty">{tx().proveBody}</p>}
 
           {step.kind === "result" && (
             <Result report={step.report} proving={step.purpose === "prove"} setup={setup} pictures={pictures} waiting={!!onApproved} />
@@ -285,7 +285,7 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
             <div role="alert" className="flex items-start gap-3 rounded-3xl bg-warning/10 p-5 text-sm">
               <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
               <p>
-                {step.text} {onApproved && tx.notSent}
+                {step.text} {onApproved && tx().notSent}
               </p>
             </div>
           )}
@@ -295,63 +295,63 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
           {step.kind === "ready" && (
             <>
               <Button variant="ghost" onClick={() => void forget()}>
-                {tx.forget}
+                {tx().forget}
               </Button>
               {calibration && !calibration.proven && (
                 <Button variant="outline" onClick={() => setStep({ kind: "prove" })}>
-                  {tx.proveOpen}
+                  {tx().proveOpen}
                 </Button>
               )}
-              <Button onClick={check}>{tx.begin}</Button>
+              <Button onClick={check}>{tx().begin}</Button>
             </>
           )}
-          {step.kind === "intro" && <Button onClick={() => void run("learn", defaultPositions(depth))}>{tx.learnBegin}</Button>}
+          {step.kind === "intro" && <Button onClick={() => void run("learn", defaultPositions(depth))}>{tx().learnBegin}</Button>}
           {running && (
             <Button variant="outline" onClick={cancel}>
-              {tx.cancel}
+              {tx().cancel}
             </Button>
           )}
           {step.kind === "corners" && (
             <>
               <Button variant="ghost" onClick={learn}>
-                {tx.learnAgain}
+                {tx().learnAgain}
               </Button>
               <Button disabled={step.saving || !marked} onClick={() => void save()}>
                 {step.saving && <Loader2 className="animate-spin" />}
-                {tx.save}
+                {tx().save}
               </Button>
             </>
           )}
           {step.kind === "prove" && (
             <>
               <Button variant="ghost" onClick={onClose}>
-                {tx.proveLater}
+                {tx().proveLater}
               </Button>
-              <Button onClick={() => calibration && void run("prove", calibration.positions)}>{tx.proveBegin}</Button>
+              <Button onClick={() => calibration && void run("prove", calibration.positions)}>{tx().proveBegin}</Button>
             </>
           )}
           {step.kind === "unsupported" && personSends}
           {step.kind === "problem" && (
             <>
               {personSends}
-              <Button onClick={() => (step.purpose === "learn" || !calibration ? learn() : void run(step.purpose, calibration.positions))}>{tx.again}</Button>
+              <Button onClick={() => (step.purpose === "learn" || !calibration ? learn() : void run(step.purpose, calibration.positions))}>{tx().again}</Button>
             </>
           )}
           {step.kind === "result" && step.report.status !== "clear" && step.purpose === "check" && (
             <>
               <Button variant="ghost" onClick={learn}>
-                {tx.learnAgain}
+                {tx().learnAgain}
               </Button>
               {!partly && personSends}
               <Button variant={partly && personSends ? "outline" : "default"} onClick={check}>
-                {tx.again}
+                {tx().again}
               </Button>
               {partly && personSends}
             </>
           )}
-          {step.kind === "result" && step.purpose === "prove" && step.report.status !== "occupied" && <Button onClick={learn}>{tx.learnAgain}</Button>}
+          {step.kind === "result" && step.purpose === "prove" && step.report.status !== "occupied" && <Button onClick={learn}>{tx().learnAgain}</Button>}
           {step.kind === "result" && (step.purpose === "prove" ? step.report.status === "occupied" : step.report.status === "clear") && (
-            <Button onClick={onClose}>{tx.done}</Button>
+            <Button onClick={onClose}>{tx().done}</Button>
           )}
         </DialogFooter>
       </DialogContent>
@@ -377,16 +377,16 @@ function Result({
   const Icon = good ? CheckCircle2 : report.status === "occupied" ? TriangleAlert : CircleHelp;
   const headline = proving
     ? good
-      ? tx.proven
-      : tx.notProven
+      ? tx().proven
+      : tx().notProven
     : report.status === "occupied"
-      ? tx.occupiedAt(areaLabel(report.area, setup))
+      ? tx().occupiedAt(areaLabel(report.area, setup))
       : report.status === "uncertain"
         ? isPartlyClear(report)
-          ? tx.partlyClear
-          : tx.uncertain
+          ? tx().partlyClear
+          : tx().uncertain
         : bedReportText(report);
-  const details = isPartlyClear(report) ? [tx.lookAt(unseenPlaces(report))] : report.status === "uncertain" ? report.reasons.map((r) => tx.reasons[r]) : [];
+  const details = isPartlyClear(report) ? [tx().lookAt(unseenPlaces(report))] : report.status === "uncertain" ? report.reasons.map((r) => tx().reasons[r]) : [];
   return (
     <>
       {pictures[shown] && (
@@ -404,7 +404,7 @@ function Result({
               {line}
             </p>
           ))}
-          {waiting && !good && <p className="text-sm text-muted-foreground">{tx.notSent}</p>}
+          {waiting && !good && <p className="text-sm text-muted-foreground">{tx().notSent}</p>}
         </div>
       </div>
     </>
@@ -466,9 +466,9 @@ function CornerEditor({
         <Outline corners={setup.corners.map(([x, y]) => [(x + MARGIN) / span, (y + MARGIN) / span]) as Corners} className="fill-primary/10 stroke-primary" />
         {setup.corners.map(([x, y], i) => (
           <button
-            key={tx.corners[i]}
+            key={tx().corners[i]}
             type="button"
-            aria-label={tx.corners[i]}
+            aria-label={tx().corners[i]}
             style={{ left: percent(x), top: percent(y) }}
             className="group/corner absolute grid size-11 -translate-1/2 cursor-grab place-items-center rounded-full outline-none active:cursor-grabbing"
             onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
@@ -487,17 +487,17 @@ function CornerEditor({
           >
             <span className="size-4 rounded-full border-2 border-white bg-primary shadow-md ring-primary/50 transition-shadow group-hover/corner:ring-4 group-focus-visible/corner:ring-4" />
             <span className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-2 py-0.5 text-2xs whitespace-nowrap text-white">
-              {tx.corners[i]}
+              {tx().corners[i]}
             </span>
           </button>
         ))}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{tx.othersHint}</p>
+        <p className="text-sm text-muted-foreground">{tx().othersHint}</p>
         <label className="flex items-center gap-2 text-sm">
           <Switch checked={setup.reversed} onCheckedChange={(reversed) => onChange({ ...setup, reversed })} />
-          {tx.reversed}
+          {tx().reversed}
         </label>
       </div>
       <div className="grid grid-cols-3 gap-3">

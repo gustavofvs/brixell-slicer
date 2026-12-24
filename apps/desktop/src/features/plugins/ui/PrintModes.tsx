@@ -3,7 +3,7 @@ import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useSlicer } from "../../slicer/SlicerContext";
 import { Section } from "../../slicer/ui/sidebar/Section";
 import { pluginHost } from "../runtime/host";

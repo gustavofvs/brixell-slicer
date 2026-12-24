@@ -1,9 +1,10 @@
 import { Droplets, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { getLocale } from "@/lib/locale";
 import { LUBRICATION_INTERVALS, lubricationGuide, lubricationSteps, type LubricationStatus } from "./lubrication";
 import { panel, pillBtn, pillSelectTrigger, primaryBtn } from "./pillStyles";
 
@@ -91,7 +92,7 @@ export function LubricationCard({
         <p className="mt-2 text-xs text-muted-foreground tabular-nums">
           {tx.since(wholeHours(status.sinceHours), formatNumber(status.everyHours))}
           {" · "}
-          {status.doneAt === null ? tx.neverRecorded : tx.lastDone(new Date(status.doneAt).toLocaleDateString("pt-BR"))}
+          {status.doneAt === null ? tx.neverRecorded : tx.lastDone(new Date(status.doneAt).toLocaleDateString(getLocale()))}
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm">{tx.every}</span>

@@ -1,7 +1,7 @@
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useAccounts } from "./AccountsContext";
 import { AccountsList } from "./AccountsList";
 import { BrixellCard } from "./BrixellCard";

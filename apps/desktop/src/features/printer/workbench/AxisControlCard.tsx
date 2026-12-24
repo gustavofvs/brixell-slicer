@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Home, Unplug } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { MoveAxis, MoveDirection } from "../cloudApi";
 import { pillBtn } from "./pillStyles";

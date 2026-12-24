@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
 import { flushMatrix, MAX_FLUSH, type FlushSettings } from "../flush";
 import { useSlicer } from "../SlicerContext";

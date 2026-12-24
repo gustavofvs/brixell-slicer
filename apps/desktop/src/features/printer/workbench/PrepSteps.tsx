@@ -1,9 +1,9 @@
 import { Check } from "lucide-react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PREP_STAGES, type PrepView } from "../prepStages";
 
-const text = t.printer.prep;
+const text = () => t.printer.prep;
 
 /** Steps before the first layer: which one runs now, what it is for and how long is left. */
 export function PrepSteps({ prep, printMinutes }: { prep: PrepView | null; printMinutes: number | null }) {
@@ -13,16 +13,16 @@ export function PrepSteps({ prep, printMinutes }: { prep: PrepView | null; print
   return (
     <div className="flex flex-col gap-4">
       <div role="status">
-        <p className="text-2xl leading-tight font-medium tracking-[-0.04em] text-balance">{stage ? text.now[stage] : text.unknown}</p>
-        <p className="mt-1.5 text-sm text-pretty text-muted-foreground">{stage ? text.why[stage] : text.unknownWhy}</p>
+        <p className="text-2xl leading-tight font-medium tracking-[-0.04em] text-balance">{stage ? text().now[stage] : text().unknown}</p>
+        <p className="mt-1.5 text-sm text-pretty text-muted-foreground">{stage ? text().why[stage] : text().unknownWhy}</p>
       </div>
 
       <p className="text-sm tabular-nums">
         {prep?.totalLeft != null
-          ? text.startsIn(text.duration(prep.totalLeft))
+          ? text().startsIn(text().duration(prep.totalLeft))
           : prep?.stageLeft != null
-            ? text.stageLeft(text.duration(prep.stageLeft))
-            : text.noEstimate}
+            ? text().stageLeft(text().duration(prep.stageLeft))
+            : text().noEstimate}
       </p>
 
       <ol className="flex flex-col gap-2.5">
@@ -42,12 +42,12 @@ export function PrepSteps({ prep, printMinutes }: { prep: PrepView | null; print
                   />
                 )}
               </span>
-              <span className={cn("min-w-0 flex-1", on && "font-medium")}>{text.step[s]}</span>
+              <span className={cn("min-w-0 flex-1", on && "font-medium")}>{text().step[s]}</span>
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                 {on && prep?.stageLeft != null && prep.totalLeft != null
-                  ? `~${text.duration(prep.stageLeft)}`
+                  ? `~${text().duration(prep.stageLeft)}`
                   : typeof took === "number"
-                    ? text.duration(took)
+                    ? text().duration(took)
                     : null}
               </span>
             </li>
@@ -55,8 +55,8 @@ export function PrepSteps({ prep, printMinutes }: { prep: PrepView | null; print
         })}
       </ol>
 
-      {!!printMinutes && <p className="text-xs text-muted-foreground">{text.printAfter(t.printer.workbench.task.minutesShort(printMinutes))}</p>}
-      {prep?.inferred && <p className="text-xs text-pretty text-muted-foreground">{text.inferred}</p>}
+      {!!printMinutes && <p className="text-xs text-muted-foreground">{text().printAfter(t.printer.workbench.task.minutesShort(printMinutes))}</p>}
+      {prep?.inferred && <p className="text-xs text-pretty text-muted-foreground">{text().inferred}</p>}
     </div>
   );
 }

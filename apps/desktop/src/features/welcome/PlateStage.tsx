@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from "motion/react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { BRIXELL_EASE } from "@/lib/motion";
 import type { BrixGesture } from "../slicer/brixMotion";

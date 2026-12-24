@@ -2,6 +2,7 @@ import { ExternalLink, Play } from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { inDesktopApp } from "@/lib/tauri";
 import { hubApi } from "../api";
+import { t } from "@/i18n";
 
 /** Safely renders Markdown/HTML-lite model descriptions without `dangerouslySetInnerHTML`. */
 export function RichDescription({ text, thingId = 0 }: { text: string; thingId?: number }) {
@@ -502,7 +503,7 @@ function YouTubeCard({ thingId, videoId, href }: { thingId: number; videoId: str
         <span className="text-xs font-semibold text-foreground">YouTube</span>
         <span className="truncate text-2xs text-muted-foreground">{compactUrlLabel(href)}</span>
         <span className="mt-0.5 inline-flex items-center gap-1 text-2xs font-medium text-primary">
-          Assistir vídeo
+          {t.hub.detail.watchVideo}
           <ExternalLink className="size-3" />
         </span>
       </div>

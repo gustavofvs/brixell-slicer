@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useSendTo } from "../../plugins/sendTo";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";

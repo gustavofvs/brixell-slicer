@@ -1,7 +1,7 @@
 import { Check, Loader2, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useAccounts, type ProviderState } from "./AccountsContext";
 import { ProviderLogo } from "./ProviderLogo";

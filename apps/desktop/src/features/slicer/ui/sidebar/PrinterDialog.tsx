@@ -2,7 +2,7 @@ import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { PrinterPicker } from "../../../welcome/PrinterPicker";
 import type { MachineInfo } from "../../types";
 

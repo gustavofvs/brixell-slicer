@@ -2,7 +2,7 @@ import { Amphora, ArrowLeft, History, ShoppingBag, Wrench, X } from "lucide-reac
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useHelp } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";

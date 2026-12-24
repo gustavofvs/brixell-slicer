@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { t } from "../../i18n/pt-BR";
+import { t } from "@/i18n";
 import { useUpdater } from "./useUpdater";
 
 export function UpdatesCard() {

@@ -8,8 +8,8 @@ const { SlicerProvider } = await import("../../SlicerContext");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { ProcessSection } = await import("./ProcessSection");
 const { testSetup } = await import("../fixtures");
-const { t } = await import("../../../../i18n/pt-BR");
-const { settingTexts, strengthLabels, orcaPageLabels } = await import("../../../../i18n/settings.pt-BR");
+const { t } = await import("../../../../i18n");
+const { settingTexts, strengthLabels, orcaPageLabels } = await import("../../../../i18n");
 
 function renderPanel() {
   return render(

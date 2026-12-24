@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { DEFAULT_PRINT_OPTIONS, PRINT_OPTIONS_KEY } from "./cloudApi";
 import { allPrints, noteChoice } from "../learn/prints";
 import { SendToPrinterDialog } from "./SendToPrinterDialog";

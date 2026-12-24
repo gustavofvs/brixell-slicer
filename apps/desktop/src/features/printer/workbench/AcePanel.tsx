@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { BrixFace } from "../../slicer/ui/Brix";
 import { hexOf } from "../aceSync";
@@ -290,7 +290,7 @@ function AceBoxView({
                     disabled={!online}
                     className={pillBtn(selected ? "active" : "default")}
                     onClick={() => applyPreset(key)}
-                    title={p.summary}
+                    title={t.printer.workbench.dryingAdvice.why[p.material]}
                   >
                     {p.material} <span className="font-normal opacity-75">{p.temp}°</span>
                   </Button>

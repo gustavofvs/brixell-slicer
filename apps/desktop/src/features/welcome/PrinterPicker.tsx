@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ProviderLogo } from "../accounts/ProviderLogo";
@@ -16,7 +16,7 @@ const LOGOS: Record<string, ProviderId> = { Anycubic: "anycubic", "Bambu Lab": "
 /** With fewer models than this everything is in sight and a search field only takes room. */
 const SEARCH_FROM = 7;
 
-const L = t.lesson.picker;
+const L = () => t.lesson.picker;
 
 interface Props {
   printers: readonly MachineInfo[];
@@ -57,14 +57,14 @@ export function PrinterPicker({ printers, value, onChange, className }: Props) {
                   }}
                 >
                   {logo && <ProviderLogo id={logo} className="size-4" />}
-                  {v || L.otherVendor}
+                  {v || L().otherVendor}
                 </Button>
               );
             })}
           {models.length >= SEARCH_FROM && (
             <label className="relative ml-auto min-w-40 flex-1">
               <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={L.search} aria-label={L.search} className="rounded-full pl-9" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={L().search} aria-label={L().search} className="rounded-full pl-9" />
             </label>
           )}
         </div>
@@ -72,11 +72,11 @@ export function PrinterPicker({ printers, value, onChange, className }: Props) {
 
       {shown.length === 0 ? (
         <p role="status" className="py-8 text-sm text-pretty text-muted-foreground">
-          {models.length === 0 ? L.empty : L.notFound(query.trim())}
+          {models.length === 0 ? L().empty : L().notFound(query.trim())}
         </p>
       ) : (
         <RadioGroup
-          aria-label={L.label}
+          aria-label={L().label}
           value={chosen ? `${chosen.vendor}/${chosen.model}` : ""}
           onValueChange={(key) => {
             const next = models.find((m) => `${m.vendor}/${m.model}` === key);
@@ -93,16 +93,16 @@ export function PrinterPicker({ printers, value, onChange, className }: Props) {
       {chosen && chosen.nozzles.length > 1 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span id="picker-nozzle" className="text-sm font-medium">
-            {L.nozzle}
+            {L().nozzle}
           </span>
           <RadioGroup aria-labelledby="picker-nozzle" value={value ?? ""} onValueChange={onChange} className="flex gap-1.5">
             {chosen.nozzles.map((n) => (
               <RadioCard key={n.name} value={n.name} className="rounded-full px-3.5 py-1.5 text-sm tabular-nums">
-                {L.nozzleSize(formatNumber(n.nozzleDiameter, 1))}
+                {L().nozzleSize(formatNumber(n.nozzleDiameter, 1))}
               </RadioCard>
             ))}
           </RadioGroup>
-          <span className="text-xs text-muted-foreground">{L.nozzleHint}</span>
+          <span className="text-xs text-muted-foreground">{L().nozzleHint}</span>
         </div>
       )}
     </div>
@@ -131,7 +131,7 @@ function ModelCard({ printer }: { printer: PrinterModel }) {
         )}
       </span>
       <span className="px-1 pt-1.5 text-sm leading-tight font-semibold tracking-[-0.01em]">{printer.label}</span>
-      <span className="px-1 pb-0.5 text-xs text-muted-foreground tabular-nums">{L.bed(formatNumber(w), formatNumber(d), formatNumber(printer.maxHeight))}</span>
+      <span className="px-1 pb-0.5 text-xs text-muted-foreground tabular-nums">{L().bed(formatNumber(w), formatNumber(d), formatNumber(printer.maxHeight))}</span>
       <span
         aria-hidden="true"
         className="absolute top-2.5 right-2.5 flex size-5 scale-90 items-center justify-center rounded-full bg-foreground text-background opacity-0 transition-[opacity,transform] duration-150 group-data-[state=checked]/radio:scale-100 group-data-[state=checked]/radio:opacity-100"

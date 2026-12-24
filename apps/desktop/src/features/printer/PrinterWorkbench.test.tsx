@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "@/components/ui/confirm";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { resetPrepTracking } from "./prepStages";
 import { PrinterWorkbench } from "./PrinterWorkbench";
 import { setWorkbenchTab } from "./workbench/workbenchNav";

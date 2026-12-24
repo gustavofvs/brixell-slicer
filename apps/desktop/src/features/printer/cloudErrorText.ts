@@ -1,4 +1,4 @@
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import type { AppError } from "../slicer/types";
 
 export function errorText(e: AppError): string {

@@ -1,7 +1,6 @@
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n/pt-BR";
-import { settingTexts } from "@/i18n/settings.pt-BR";
+import { settingTexts, t } from "@/i18n";
 import type { SettingValue } from "../../slicer/types";
 import type { ParsedRecommendations } from "../types";
 

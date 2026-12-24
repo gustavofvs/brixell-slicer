@@ -1,7 +1,7 @@
 import { Ruler } from "lucide-react";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatMm } from "@/lib/format";
 import { distance, type MeasurePoint } from "../measure";
 

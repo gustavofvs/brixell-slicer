@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { groupPrinters, shortModel, vendorOf } from "../../../welcome/printerModels";
 import { useSlicer } from "../../SlicerContext";

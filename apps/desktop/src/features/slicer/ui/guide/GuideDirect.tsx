@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useHelp } from "@/lib/helpPrefs";
 import type { Answers } from "../../guide/recipe";
 import { cautionText, reasonText } from "../../guide/texts";

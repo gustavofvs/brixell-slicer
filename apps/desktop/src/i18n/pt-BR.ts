@@ -1,8 +1,18 @@
+import { formatGrams } from "@/lib/format";
+
 /**
  * Interface strings in Brazilian Portuguese. Every user-facing text goes here,
  * so adding a new language later means adding a sibling file with the same keys.
  */
 export const ptBR = {
+  common: {
+    close: "Fechar",
+    spaceKey: "Espaço",
+    /** File name offered for a project with no name, and how the save window calls the format. */
+    projectFile: "projeto",
+    projectType: "Projeto Brixell (3MF)",
+    photoOf: (printer: string) => `Foto da ${printer}`,
+  },
   nav: {
     home: "Início",
     hub: "Modelos",
@@ -70,6 +80,7 @@ export const ptBR = {
     brixColors: "Brix em 3 cores",
   } as Record<string, string>,
   toolbar: {
+    region: "Ferramentas da mesa",
     add: "Adicionar",
     addFile: "Arquivo STL, 3MF, OBJ, AMF, SVG ou STEP…",
     addShape: "Forma pronta",
@@ -108,7 +119,7 @@ export const ptBR = {
           parts.push(`-${r.savings.aceSwapsSaved} trocas de cor`);
         }
         if (r.savings.filamentSavedGrams >= 0.5) {
-          parts.push(`-${r.savings.filamentSavedGrams.toFixed(1).replace(".", ",")} g`);
+          parts.push(`-${formatGrams(r.savings.filamentSavedGrams)}`);
         }
         if (r.savings.timeSavedMinutes >= 1) {
           parts.push(`-${r.savings.timeSavedMinutes} min`);
@@ -147,6 +158,8 @@ export const ptBR = {
     paste: "Colar peça",
   },
   view: {
+    region: "Vistas",
+    scene: "Mesa da impressora em 3D",
     iso: "Vista 3D",
     top: "De cima",
     front: "De frente",
@@ -154,6 +167,8 @@ export const ptBR = {
     cube: ["Direita", "Esquerda", "Trás", "Frente", "Topo", "Baixo"],
   },
   sidebar: {
+    region: "Configurações da impressão",
+    presetKinds: { extreme: "Extremo", recommended: "Recomendado", highQuality: "Alta qualidade", standard: "Padrão" },
     printer: "Impressora",
     filaments: "Filamentos",
     filamentsHint: "Cor e material de cada filamento. Cada peça usa um deles.",
@@ -304,6 +319,10 @@ export const ptBR = {
     hint: "Peças de cores diferentes crescem em blocos de 3 mm. Gasta bem menos filamento e tempo. Deixe 5 mm entre elas.",
   },
   simple: {
+    layer: "Camada",
+    walls: "Paredes",
+    infill: "Miolo",
+    perLayer: (mm: string) => `${mm} mm por camada.`,
     quality: "Acabamento",
     extremeStrength: "O Extremo usa 3 paredes e miolo leve. Escolher uma resistência aqui troca isso e muda o tempo.",
     qualityHint: "Mais detalhe deixa a peça mais lisa e a impressão mais demorada.",
@@ -563,6 +582,14 @@ export const ptBR = {
     },
   },
   calibration: {
+    /** Names of the test parts, as the list of parts shows them. */
+    parts: {
+      temperature: "Torre de temperatura",
+      flow: (change: string) => `Fluxo ${change}`,
+      pressureAdvance: "Torre de pressure advance",
+      retraction: "Torre de retração",
+      maxSpeed: "Torre de velocidade máxima",
+    },
     open: "Calibrar o filamento…",
     title: "Calibração",
     description: "Testes de impressão para achar os melhores valores do seu filamento, como no menu Calibração do Orca.",
@@ -791,6 +818,32 @@ export const ptBR = {
     dismiss: "Fechar aviso",
   },
   plugins: {
+    /** The plugins that ship with the app; the ones people write bring their own words. */
+    bundled: {
+      supportless: {
+        name: "Imprimir sem suporte",
+        description: "Imprime partes no ar em arcos que se apoiam uns nos outros, sem gastar plástico com suporte.",
+        modes: {
+          supportless: {
+            name: "Imprimir sem suporte",
+            description: "Partes no ar são feitas em arcos lentos, cada um grudado no anterior. Demora mais e a face de baixo fica com marcas.",
+          },
+        },
+        settings: {},
+      },
+      "wavy-walls": {
+        name: "Parede com ondas",
+        description: "Desenha ondas ou uma trama na parede de fora, sem mudar o modelo.",
+        modes: {
+          waves: { name: "Parede com ondas", description: "A parede de fora ganha textura. Bom para vasos e luminárias; evite em peças que encaixam." },
+        },
+        settings: {
+          pattern: { label: "Desenho", options: { waves: "Ondas retas", twist: "Ondas inclinadas", weave: "Trama" } },
+          depth: { label: "Profundidade", help: "Quanto a parede entra e sai." },
+          length: { label: "Largura da onda" },
+        },
+      },
+    },
     title: "Plugins",
     subtitle: "Funções novas para o fatiador, feitas por nós ou por outras pessoas. Você liga só as que quiser.",
     tabs: { installed: "Instalados", catalog: "Da comunidade", create: "Criar um" },
@@ -1117,6 +1170,57 @@ export const ptBR = {
       optimizeOrient: "Otimizar posição",
       fillCopies: "Encher de cópias",
     },
+    /** Pieces of words that tell what a question is about, without accents. */
+    topics: {
+      support: ["suporte", "balanco", "overhang", "pendur"],
+      avoid: ["evitar", "reduzir", "sem"],
+      check: ["verifica", "checa", "diagnost", "problem", "erro", "malha", "furo", "repara"],
+      orient: ["orient", "deita", "face", "posicao", "melhor"],
+      copies: ["copia", "encher", "multiplic", "caber", "maximo"],
+      cost: ["custo", "preco", "tempo", "filamento", "grama", "quanto", "gasto"],
+      quality: ["qualidade", "camada", "rapido", "detalhe", "forca", "resist", "perfil", "parede"],
+      arrange: ["organiz", "arruma", "espalha", "espac"],
+      clear: ["limpa", "esvazia", "apaga tudo", "tira tudo"],
+      printer: ["impressora", "kobra", "camera", "secagem", "luz"],
+      models: ["modelo", "hub", "baixar", "thingiverse", "ideia"],
+      slice: ["fati", "slice", "gcode"],
+      add: ["adiciona", "abri", "importa", "arquivo", "stl", "3mf"],
+    },
+    answers: {
+      supportNoPart: "Coloque uma peça na mesa primeiro e eu analiso os balanços reais dela.",
+      turnHelps: (now: number, best: number) => `Detectei ${now}% de área em balanço nesta posição — mas girar a peça reduz para ~${best}%! Quer otimizar agora?`,
+      supportsOn: (pct: number) => `A peça tem ~${pct}% em balanço, mas os suportes já estão ativados neste perfil.`,
+      supportsNeeded: (pct: number) => `A peça tem ~${pct}% em balanço mesmo na melhor posição. Recomendo ativar suportes antes de fatiar.`,
+      orientAvoids: "Auto-orientar encontra a base com menos balanços para evitar suportes sempre que possível.",
+      noSupports: "Ótima notícia! A geometria atual está bem apoiada e não exige suportes.",
+      checkNoPart: "A mesa está vazia ainda. Adicione um STL ou 3MF para eu analisar limites, balanços e malha.",
+      foundOutside: (what: string) => `Encontrei ${what}. Posso ajustar a escala e centralizar automaticamente.`,
+      foundHoles: (what: string) => `Encontrei ${what}. Um reparo automático costuma deixar o fatiamento bem mais confiável.`,
+      meshOkTurn: (now: number, best: number) => `Malha ok, mas ${now}% está em balanço. Girar para a melhor base reduz para ~${best}%.`,
+      meshOkNoSupports: (pct: number) => `Malha ok, mas há ~${pct}% em balanço sem suportes ativados.`,
+      meshOkStale: "Nenhuma falha na malha, mas a placa mudou desde o último fatiamento. Fatie de novo para atualizar tempo e custo.",
+      plateOk: "Placa verificada: limites ok, malha íntegra e sem balanços críticos. Pronta para fatiar!",
+      orientNoPart: "Coloque uma peça na mesa primeiro e eu calculo a melhor posição sem suportes.",
+      orientHow: "Auto-orientar analisa todas as faces e eixos para minimizar balanços, maximizar contato com a mesa e reduzir suportes.",
+      copiesNoPart: "Adicione uma peça na mesa para eu encher de cópias no melhor encaixe.",
+      copiesHow: "Posso reorganizar e girar as peças em 0°/90° no eixo Z para caber o máximo possível sem mexer na posição de impressão.",
+      estimate: (time: string, grams: string, cost: string, stale: boolean) =>
+        `Estimativa atual${stale ? " (desatualizado — fatie novamente)" : ""}: ${time}, ${grams} de filamento e custo real de ${cost}.`,
+      estimateFirst: "Para calcular tempo exato, gramas de filamento e custo real, preciso fatiar a placa primeiro.",
+      quality: (preset: string | null) =>
+        `Você está no perfil "${preset ?? "padrão"}". Para peças rápidas use 0,24–0,28 mm; para equilíbrio diário 0,20 mm; para miniaturas e acabamento fino 0,12–0,16 mm. Mais paredes aumentam a resistência melhor que só subir o preenchimento.`,
+      arrangeHow: "Posso organizar todas as peças girando em 0°/90° se precisar para aproveitar melhor a mesa.",
+      arrangeNoPart: "Adicione peças primeiro para organizar a mesa.",
+      clearHow: "Posso limpar todas as peças desta placa (com confirmação antes).",
+      alreadyEmpty: "A placa já está vazia.",
+      askPrinterBrix: "Para ver câmera, temperaturas, luz remota e secagem inteligente, abra o Brix da impressora no painel ao vivo.",
+      findModel: "Quer achar uma peça pronta para imprimir? Posso abrir o catálogo de modelos.",
+      sliceNow: "Posso fatiar a placa agora com seu perfil atual.",
+      sliceNoPart: "Adicione uma peça antes de fatiar.",
+      pickFile: "Escolha um STL, 3MF, OBJ, AMF, SVG ou STEP do seu computador.",
+      hello: "Estou por aqui! Adicione um modelo para eu preparar, analisar suportes e estimar sua impressão.",
+      overview: (parts: string, status: string) => `${parts} na mesa · ${status}. Posso preparar tudo em 1 clique (otimizar posição, ajustar limites e organizar).`,
+    },
     inputPlaceholder: "Peça algo ou pergunte ao Brix…",
     send: "Enviar",
     quickPrompts: ["Verificar placa", "Precisa de suporte?", "Custo e tempo", "Qualidade ideal"],
@@ -1170,6 +1274,45 @@ export const ptBR = {
   launcher: {
     open: "Buscar ações ou modelos…",
     placeholder: "O que você quer fazer?",
+    /** Extra words that find each action. */
+    keywords: {
+      open: ["stl", "3mf", "obj", "amf", "svg", "step", "stp", "importar"],
+      saveProject: ["3mf", "guardar", "projeto"],
+      exportPlate: ["stl", "3mf", "exportar", "malha"],
+      saveProjectAs: ["3mf", "guardar", "copia"],
+      new: ["fechar", "projeto", "limpar", "vazio", "aba", "tab"],
+      export: ["gcode", "salvar"],
+      slice: ["fatiar", "gcode"],
+      shape: ["forma", "primitiva"],
+      undo: ["voltar", "ctrl z"],
+      redo: ["refazer"],
+      arrange: ["organizar", "auto"],
+      guide: ["brix", "perguntas", "qualidade", "rápido", "bonito", "configurar", "automático", "imprimir"],
+      preparePerfect: ["otimizar", "perfeito", "organizar", "orientar", "suporte", "tudo", "preparar"],
+      autoOrient: ["orientar", "deitar", "rotacionar", "auto"],
+      selectAll: ["tudo", "todas"],
+      split: ["dividir", "separar", "partes", "objetos", "soltas"],
+      instanceAdd: ["instância", "cópia", "mais"],
+      instanceRemove: ["instância", "cópia", "menos"],
+      view: ["câmera", "camera"],
+      goHub: ["modelos", "thingiverse", "catalogo", "biblioteca"],
+      goCommunity: ["comunidade", "configuracoes", "perfis", "compartilhar", "publicar"],
+      goPlugins: ["plugin", "extensao", "extensões", "integração", "jeito de imprimir", "instalar"],
+      plugin: ["plugin"],
+      pluginPanel: ["plugin", "painel"],
+      pluginMode: ["plugin", "modo", "jeito", "imprimir"],
+      goPrinter: ["painel", "bancada", "kobra", "ace", "camera", "secagem", "temperatura", "nuvem"],
+      settings: ["preferências", "custos"],
+      lesson: ["tutorial", "ajuda", "aprender", "introdução", "boas-vindas"],
+      accounts: ["login", "entrar", "conta", "anycubic", "bambu", "nuvem"],
+      theme: ["aparência", "cor", "modo"],
+      profilesMachine: ["perfil", "perfis", "impressora", "mesa", "bico", "gcode", "editar"],
+      profilesFilament: ["perfil", "perfis", "filamento", "temperatura", "fluxo", "editar"],
+      sliceAll: ["fatiar", "placas", "todas", "gcode"],
+      exportAll: ["exportar", "salvar", "gcode", "placas", "todas"],
+      addPlate: ["placa", "mesa", "nova"],
+      moveToPlate: ["placa", "mover"],
+    },
     empty: "Nada encontrado.",
     recent: "Recentes",
     groups: {
@@ -1211,8 +1354,12 @@ export const ptBR = {
   },
   language: {
     title: "Idioma",
-    soon: "Em breve",
-    soonHint: "Novos idiomas chegam nas próximas versões.",
+    hint: "Vale para o app inteiro, na hora, sem perder o que está na mesa.",
+    system: "Do computador",
+    failed: "Não consegui abrir esse idioma. O app continua no de antes.",
+    /** Shown in every language except Portuguese: no native speaker checked the others yet. */
+    help: "Tradução feita com IA, sem revisão de um falante nativo.",
+    helpLink: "Corrigir um texto",
   },
   spoolStyle: {
     title: "Carretel 3D",
@@ -1695,6 +1842,8 @@ export const ptBR = {
     later: "Agora não",
   },
   appSettings: {
+    currency: "Moeda",
+    hubCacheSize: (models: number, size: string) => `${models === 1 ? "1 modelo" : `${models} modelos`} · ${size}`,
     title: "Ajustes",
     close: "Fechar",
     sections: {
@@ -1709,10 +1858,10 @@ export const ptBR = {
     groupWorkshop: "Oficina",
     costTitle: "Custos da sua oficina",
     costHint: "Usados no custo real de cada fatiamento. Ficam salvos neste computador.",
-    pricePerKg: (slot: number) => `Preço do rolo do filamento ${slot} (R$/kg)`,
+    pricePerKg: (slot: number) => `Preço do rolo do filamento ${slot} (por kg)`,
     printerWatts: "Consumo médio da impressora (W)",
-    energyPrice: "Preço da energia (R$/kWh)",
-    printerPrice: "Quanto custou a impressora (R$)",
+    energyPrice: "Preço da energia (por kWh)",
+    printerPrice: "Quanto custou a impressora",
     lifetime: "Vida útil esperada (horas)",
     failureRate: "Impressões que falham (%)",
     hubTitle: "Catálogo de modelos (Thingiverse)",
@@ -1800,6 +1949,30 @@ export const ptBR = {
     loadMore: "Carregar mais",
     loading: "Buscando modelos…",
     detail: {
+      /** The print settings an author writes on the model page. */
+      authorFields: {
+        printer: "Impressora",
+        printer_brand: "Marca",
+        resolution: "Resolução",
+        infill: "Preenchimento",
+        supports: "Suportes",
+        rafts: "Raft",
+        filament_material: "Material",
+        filament_brand: "Marca do filamento",
+        filament_color: "Cor",
+      },
+      partTitles: {
+        postPrinting: "Pós-processamento",
+        howDesigned: "Como foi projetado",
+        more: "Detalhes adicionais",
+        summary: "Resumo",
+        authorSettings: "Configurações do autor",
+      },
+      yes: "Sim",
+      no: "Não",
+      any: "Indiferente",
+      videos: (n: number) => (n === 1 ? "Vídeo" : "Vídeos"),
+      watchVideo: "Assistir vídeo",
       modalTitle: "Detalhes do modelo",
       view3dTab: "Ver em 3D na mesa",
       prevImage: "Foto anterior",
@@ -2274,6 +2447,31 @@ export const ptBR = {
         settings: "Configurações",
         device: "Sobre a impressora",
       },
+      /** Extra words that find each part of the panel, without accents. */
+      keywords: {
+        camera: "camera video transmissao ao vivo agora webcam stream imagem",
+        bedCheck: "mesa livre vazia ocupada objeto verificar ia visao escaneamento placa peca",
+        task: "impressao atual progresso tarefa camada tempo restante pausar cancelar velocidade",
+        aceSummary: "resumo filamentos ace slots cores status",
+        spools: "carretel carretel3d spool filamento gramas peso restante estoque cor material rfid pla petg abs tpu",
+        drying: "secagem secar umidade desumidificar temperatura tempo predefinicao recomendacao dry",
+        feedRetract: "alimentar retrair carregar descarregar puxar empurrar filamento ace feed retract",
+        copilot: "brix copiloto assistente ia chat conversa pergunta ajuda recomendacao",
+        quickActions: "acoes rapidas 1 clique pre-aquecer dica diagnostico",
+        nozzle: "bico extrusor hotend nozzle temperatura aquecer pre-aquecer graus",
+        bed: "mesa cama aquecida bed temperatura graus resfriar",
+        fans: "ventoinha fan cooler refrigeracao resfriamento velocidade porcentagem",
+        jog: "mover eixos movimento x y z passo distancia jog subir descer",
+        home: "home zerar origem referencia todos eixos auto home",
+        motors: "destravar liberar desligar motores stepper livre",
+        light: "luz lampada led iluminacao brilho intensidade ligar desligar remota",
+        ai: "ia inteligencia artificial espaguete falha residuo deteccao camera pasta",
+        aceConfig: "auto alimentacao autofeed backup ace recarregar atualizar",
+        rename: "renomear nome apelido editar impressora",
+        firmwareUpdate: "firmware atualizacao update versao kobra ace",
+        deviceInfo: "dispositivo info modelo serie serial mac rede ip horas impressoes volume bico",
+        lubrication: "lubrificar graxa oleo manutencao fuso trilho eixo horas impressas limpeza",
+      },
       subFeatures: {
         camera: "Câmera ao vivo",
         bedCheck: "Verificar mesa",
@@ -2370,6 +2568,89 @@ export const ptBR = {
         proactiveTitle: "Agora",
         clearChat: "Limpar",
         quickChips: ["Qual secagem recomenda?", "Quanto filamento resta?", "A mesa está livre?", "Pré-aquecer PLA", "Como está a impressão?"],
+        /** Pieces of words that tell what a question is about, without accents. */
+        topics: {
+          lubrication: ["lubri", "graxa", "manuten"],
+          drying: ["sec", "umidad", "molhad", "dry"],
+          bed: ["mesa", "livre", "peca", "limp", "cam"],
+          cool: ["esfri", "deslig bico", "deslig temp"],
+          heat: ["aquec", "temp", "pla", "petg", "bico"],
+          light: ["luz", "escur", "ilumin"],
+          axes: ["home", "eixo", "calibr", "mover"],
+          weight: ["gram", "peso", "sobr", "quanto", "resta", "acabando"],
+          ace: ["ace", "filamento", "carretel", "cor", "sync"],
+          job: ["impress", "progres", "tempo", "status", "acaba", "silen"],
+        },
+        replies: {
+          spoolEmpty: (slot: number, material: string) => `O carretel do slot ${slot} (${material}) está marcado como vazio. Troque o rolo ou atualize o peso.`,
+          spoolLow: (slot: number, material: string, grams: string) => `O slot ${slot} (${material}) está com cerca de ${grams}. Bom conferir antes de iniciar uma peça grande.`,
+          lubricateAfter: "Quando esta impressão terminar, lubrifique a impressora: já está na hora.",
+          lubricateNow: "Está na hora de lubrificar a impressora.",
+          lubricateLater: (hours: number) => `Ainda não precisa. Faltam cerca de ${hours} h de impressão.`,
+          noHours: "Esta impressora não informou as horas impressas, então não sei dizer quando lubrificar.",
+          showHow: "Ver como fazer",
+          checkAgain: "Verificar de novo",
+          checkBed: "Verificar mesa",
+          checkBedNow: "Verificar mesa agora",
+          offerBedCheck: "Antes de enviar uma nova placa, posso olhar a câmera para ver se a mesa está livre.",
+          humidityUp: (temp: number, hours: number) => `Umidade subiu no ACE. Recomendo secar agora a ${temp}°C por ${hours} h.`,
+          dry: (temp: number, hours: number) => `Secar ${temp}°C · ${hours}h`,
+          dryFor: (temp: number, hours: number) => `Secar a ${temp}°C por ${hours}h`,
+          offerDrying: (reason: string) => `${reason} Se quiser, já inicio esse ciclo seguro no primeiro ACE.`,
+          silentMode: "Modo silencioso",
+          printing: (name: string, pct: number, minutes: number) => `Imprimindo ${name} (${pct}%). Faltam cerca de ${minutes} min.`,
+          waitingData: "Ainda estou aguardando os dados da sua impressora. Assim que ela responder, posso recomendar secagem, temperaturas e verificar a mesa.",
+          offline: (printer: string) => `${printer} está desligada ou sem internet agora. Ligue a impressora para eu checar a mesa ou enviar comandos.`,
+          lastCheck: (result: string) => `Na última verificação: ${result}`,
+          openCamera: "Abrir câmera",
+          offerCamera: "Posso abrir a câmera e analisar a mesa agora para procurar peças ou restos de impressão.",
+          offerCoolDown: "Posso zerar as temperaturas do bico e da mesa agora mesmo.",
+          coolDown: "Resfriar tudo",
+          offerPreheat: (nozzle: string, bed: string) =>
+            `Bico em ${nozzle}°C e mesa em ${bed}°C. Quer pré-aquecer para PLA (210/60°C), PETG (240/75°C) ou resfriar tudo?`,
+          preheat: (material: string) => `Pré-aquecer ${material}`,
+          lightIsOn: "A luz está ligada. Quer desligar?",
+          lightIsOff: "A luz ajuda muito na câmera e na verificação da mesa. Quer ligar?",
+          lightOn: "Ligar luz",
+          lightOff: "Desligar luz",
+          axesLocked: "Os eixos ficam travados enquanto há uma impressão em andamento por segurança.",
+          offerHome: "A impressora está livre. Posso enviar o Home completo (XY seguido de Z) agora.",
+          homeAll: "Home todos",
+          noSpools: "Nenhum carretel carregado no ACE agora.",
+          slotUnknown: (slot: number, material: string) => `Slot ${slot} (${material}): sem peso definido`,
+          slotGrams: (slot: number, material: string, grams: string) => `Slot ${slot} (${material}): ${grams}`,
+          spoolSummary: (slots: string, low: number) =>
+            `${slots}. ${low === 0 ? "Todos com boa margem." : low === 1 ? "Atenção: 1 rolo está acabando." : `Atenção: ${low} rolos estão acabando.`}`,
+          syncAce: "Sincronizar ACE",
+          slotsLoaded: (loaded: number, total: number, low: number) =>
+            `Há ${loaded} de ${total} slots carregados no ACE.${low > 0 ? ` (${low} com estoque baixo.)` : ""} Posso sincronizar cores e materiais com a mesa do fatiador.`,
+          idle: (printer: string, nozzle: string, bed: string) => `${printer} está livre agora. Bico em ${nozzle}°C, mesa em ${bed}°C.`,
+          preparing: (name: string) => `${name} ainda não começou: a impressora está se preparando. A etapa de agora aparece na Visão geral.`,
+          progress: (name: string, pct: number, layers: string | null, minutes: number | null) =>
+            `${name} está em ${pct}%.${layers === null ? "" : ` Camada ${layers}.`}${minutes === null ? "" : ` Faltam ~${minutes} min.`}`,
+          watching: (name: string, pct: number) => `Estou acompanhando ${name} (${pct}%). Você pode perguntar sobre secagem, temperatura, luz, velocidade ou câmera.`,
+          ready: (printer: string, temp: number, hours: number) =>
+            `${printer} está pronta. Checklist rápido: conferir a mesa pela câmera, sincronizar o ACE e secar (${temp}°C · ${hours}h) se necessário.`,
+        },
+      },
+      dryingAdvice: {
+        nothingLoaded: "Nenhum carretel identificado neste ACE. Sugestão segura padrão: 45°C por 4 h.",
+        mixed: (materials: string, temp: number, weakest: string) => `Detectei ${materials} juntos neste ACE. Limitei a ${temp}°C para não deformar o ${weakest}.`,
+        based: (materials: string, temp: number, hours: number, why: string) => `Baseado em ${materials} carregado: ${temp}°C por ${hours} h. ${why}`,
+        tooHot: (temp: number, material: string, limit: number) => `Atenção: ${temp}°C pode amolecer ou deformar o ${material} (limite seguro: ${limit}°C).`,
+        why: {
+          PLA: "Ideal para remover umidade leve sem amolecer o rolo.",
+          "PLA+": "Mantém a rigidez do carreto e evita fios finos.",
+          "PLA Silk": "Baixa temperatura para preservar o brilho sedoso.",
+          PETG: "Reduz estalos no bico e elimina stringing.",
+          TPU: "TPU absorve água rápido; secagem melhora a extrusão.",
+          ABS: "Secagem mais longa para peças mecânicas estáveis.",
+          ASA: "Evita bolhas e delaminação em uso externo.",
+          PA: "Nylon é muito higroscópico; use o ciclo mais longo possível.",
+          PC: "Policarbonato pede temperatura máxima do ACE.",
+          HIPS: "Bom equilíbrio para suportes solúveis e protótipos.",
+          PVA: "Suporte solúvel sensível ao calor; mantenha em 45°C.",
+        } as Record<string, string>,
       },
       task: {
         title: "Impressão atual",
@@ -2624,7 +2905,3 @@ export const ptBR = {
     },
   },
 } as const;
-
-export type Messages = typeof ptBR;
-
-export const t: Messages = ptBR;

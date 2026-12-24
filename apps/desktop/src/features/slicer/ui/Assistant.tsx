@@ -18,7 +18,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { BRIXELL_EASE, panelUnveil } from "@/lib/motion";
 import { useHelp } from "@/lib/helpPrefs";
 import { cn } from "@/lib/utils";

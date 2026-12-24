@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { BRIXELL_EASE } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { useSlicer } from "../SlicerContext";

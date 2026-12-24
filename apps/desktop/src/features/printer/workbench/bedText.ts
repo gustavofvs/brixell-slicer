@@ -1,4 +1,4 @@
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { isPartlyClear, unseenPlaces, type BedReport } from "./bedApi";
 
 /** One sentence for the answer, with its main reason. */

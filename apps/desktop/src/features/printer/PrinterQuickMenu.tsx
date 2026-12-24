@@ -6,7 +6,7 @@ import quickSettingsImg from "@/assets/printers/quick-settings.webp";
 import quickThermalImg from "@/assets/printers/quick-thermal.webp";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { BRIXELL_EASE, panelUnveil, staggerRise } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";

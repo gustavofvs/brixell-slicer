@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { CatalogDetail } from "../types";
 
 export interface PrintSettingEntry {
@@ -25,30 +26,30 @@ export interface ParsedDetailContent {
   sections: ParsedDetailSection[];
 }
 
-const PRINT_SETTING_LABELS: { key: string; aliases: string[]; label: string }[] = [
-  { key: "printer", aliases: ["printer"], label: "Impressora" },
-  { key: "printer_brand", aliases: ["printer brand", "printer_brand", "brand"], label: "Marca" },
-  { key: "resolution", aliases: ["resolution", "layer height", "layer_height"], label: "Resolução" },
-  { key: "infill", aliases: ["infill"], label: "Preenchimento" },
-  { key: "supports", aliases: ["supports", "support"], label: "Suportes" },
-  { key: "rafts", aliases: ["rafts", "raft"], label: "Raft" },
-  { key: "filament_material", aliases: ["filament_material", "filament material", "material"], label: "Material" },
-  { key: "filament_brand", aliases: ["filament_brand", "filament brand"], label: "Marca do filamento" },
-  { key: "filament_color", aliases: ["filament_color", "filament color", "color"], label: "Cor" },
+const PRINT_SETTINGS: { key: keyof typeof t.hub.detail.authorFields; aliases: string[] }[] = [
+  { key: "printer", aliases: ["printer"] },
+  { key: "printer_brand", aliases: ["printer brand", "printer_brand", "brand"] },
+  { key: "resolution", aliases: ["resolution", "layer height", "layer_height"] },
+  { key: "infill", aliases: ["infill"] },
+  { key: "supports", aliases: ["supports", "support"] },
+  { key: "rafts", aliases: ["rafts", "raft"] },
+  { key: "filament_material", aliases: ["filament_material", "filament material", "material"] },
+  { key: "filament_brand", aliases: ["filament_brand", "filament brand"] },
+  { key: "filament_color", aliases: ["filament_color", "filament color", "color"] },
 ];
 
 const KNOWN_PRINT_KEYS = new Set([
-  ...PRINT_SETTING_LABELS.flatMap((entry) => entry.aliases),
+  ...PRINT_SETTINGS.flatMap((entry) => entry.aliases),
   "notes",
 ]);
 
-const SECTION_TITLE_MAP: Record<string, string> = {
-  "post-printing": "Pós-processamento",
-  "post printing": "Pós-processamento",
-  "how i designed this": "Como foi projetado",
-  "custom section": "Detalhes adicionais",
-  summary: "Resumo",
-  "print settings": "Configurações do autor",
+const SECTION_TITLES: Record<string, keyof typeof t.hub.detail.partTitles> = {
+  "post-printing": "postPrinting",
+  "post printing": "postPrinting",
+  "how i designed this": "howDesigned",
+  "custom section": "more",
+  summary: "summary",
+  "print settings": "authorSettings",
 };
 
 /**
@@ -163,7 +164,8 @@ function normalizeTextKey(text: string): string {
 function translateSectionTitle(rawName: string): string {
   const trimmed = rawName.trim();
   if (!trimmed) return "";
-  return SECTION_TITLE_MAP[trimmed.toLowerCase()] ?? trimmed;
+  const known = SECTION_TITLES[trimmed.toLowerCase()];
+  return known ? t.hub.detail.partTitles[known] : trimmed;
 }
 
 function normalizeToggleValue(key: string, raw: string): { value: string; tone: "good" | "warn" | "neutral" } {
@@ -173,13 +175,13 @@ function normalizeToggleValue(key: string, raw: string): { value: string; tone: 
   }
   const lower = trimmed.toLowerCase();
   if (lower === "no" || lower === "false" || lower === "none" || lower === "não") {
-    return { value: "Não", tone: key === "supports" ? "good" : "neutral" };
+    return { value: t.hub.detail.no, tone: key === "supports" ? "good" : "neutral" };
   }
   if (lower === "yes" || lower === "true" || lower === "sim") {
-    return { value: "Sim", tone: key === "supports" ? "warn" : "neutral" };
+    return { value: t.hub.detail.yes, tone: key === "supports" ? "warn" : "neutral" };
   }
   if (lower === "doesn't matter" || lower === "doesnt matter" || lower === "any") {
-    return { value: "Indiferente", tone: "neutral" };
+    return { value: t.hub.detail.any, tone: "neutral" };
   }
   return { value: trimmed, tone: "neutral" };
 }
@@ -232,14 +234,14 @@ function parsePrintSettingsRecords(records: Record<string, unknown>[]): ParsedPr
   const specs: PrintSettingEntry[] = [];
   const consumed = new Set<string>(["notes"]);
 
-  for (const def of PRINT_SETTING_LABELS) {
+  for (const def of PRINT_SETTINGS) {
     const matchedAlias = def.aliases.find((alias) => merged.has(alias));
     if (!matchedAlias) continue;
     const rawValue = merged.get(matchedAlias);
     if (!rawValue) continue;
     for (const alias of def.aliases) consumed.add(alias);
     const { value, tone } = normalizeToggleValue(def.key, rawValue);
-    specs.push({ key: def.key, label: def.label, value, tone });
+    specs.push({ key: def.key, label: t.hub.detail.authorFields[def.key], value, tone });
   }
 
   for (const key of extraOrder) {
@@ -363,7 +365,7 @@ export function parseDetailContent(
         });
       } else {
         sections.push({
-          title: videos.length === 1 ? "Vídeo" : "Vídeos",
+          title: t.hub.detail.videos(videos.length),
           body: "",
           videos,
         });

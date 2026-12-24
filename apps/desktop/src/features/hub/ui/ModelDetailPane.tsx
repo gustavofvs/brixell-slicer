@@ -25,10 +25,11 @@ import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney, formatNumber } from "@/lib/format";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
+import { getLocale, perLocale } from "@/lib/locale";
 import { panel, pillBtn, primaryBtn } from "../../printer/workbench/pillStyles";
 import type { MeshData } from "../../slicer/api";
 import { bedOf, checkFit, footprint, orientMatrix, scaleToFit } from "../../slicer/geometry";
@@ -52,13 +53,13 @@ function formatFileSize(bytes: number): string {
   return `${formatNumber(bytes / (1024 * 1024), 1)} MB`;
 }
 
-const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+const compact = perLocale("compact", (l) => new Intl.NumberFormat(l, { notation: "compact", maximumFractionDigits: 1 }));
 
 function formatPublishedDate(raw?: string): string | null {
   if (!raw) return null;
   const parsed = new Date(raw);
   if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toLocaleDateString("pt-BR");
+  return parsed.toLocaleDateString(getLocale());
 }
 
 function safeExternalUrl(raw: string): string | null {
@@ -872,7 +873,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                 {stats.map(({ label, value }) => (
                   <div key={label} className="flex min-w-0 flex-col-reverse">
                     <dt className="truncate text-xs text-muted-foreground">{label}</dt>
-                    <dd className="font-num text-lg leading-tight">{compact.format(value)}</dd>
+                    <dd className="font-num text-lg leading-tight">{compact().format(value)}</dd>
                   </div>
                 ))}
               </dl>

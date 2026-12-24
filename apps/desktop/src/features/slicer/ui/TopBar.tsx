@@ -10,7 +10,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { APPLE_SPRING, BRIXELL_EASE } from "@/lib/motion";
 import { isMac, modKeyLabel } from "@/lib/platform";
 import { cn } from "@/lib/utils";

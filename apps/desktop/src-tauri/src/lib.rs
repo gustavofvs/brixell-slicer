@@ -102,6 +102,7 @@ pub fn run() {
             commands::list_printers,
             commands::save_gcode,
             commands::open_in_bambu_connect,
+            commands::open_translation_help,
             commands::find_slicers,
             commands::slice,
             commands::cancel_slice,

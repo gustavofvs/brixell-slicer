@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { pillBtn, primaryBtn } from "./pillStyles";
 import { useCameraStream } from "./useCameraStream";
 

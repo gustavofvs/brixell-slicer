@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orcaGroupLabels, orcaPageLabels, settingTexts } from "@/i18n/settings.pt-BR";
+import { orcaGroupLabels, orcaPageLabels, settingTexts } from "@/i18n";
 import { ORCA_LAYOUT, orcaHome, orcaPages } from "./orcaLayout";
 import type { SettingDef } from "./types";
 

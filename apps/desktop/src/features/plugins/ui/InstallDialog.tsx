@@ -2,7 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { pluginHost } from "../runtime/host";
 import type { Installed, Offer, PluginSource } from "../types";
 import { attempt } from "./attempt";

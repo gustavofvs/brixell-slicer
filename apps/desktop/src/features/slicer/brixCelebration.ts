@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { getCelebrationPrefs } from "@/lib/celebrationPrefs";
 import { helps } from "@/lib/helpPrefs";
 import { shakeAppWindow } from "@/lib/windowShake";

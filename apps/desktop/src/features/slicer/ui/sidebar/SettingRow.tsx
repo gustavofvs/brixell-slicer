@@ -4,8 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
-import { settingTexts } from "@/i18n/settings.pt-BR";
+import { settingTexts, t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { SettingDef, SettingValue } from "../../types";
 import { NumberField } from "../NumberField";

@@ -4,14 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
 import { clearSchedule, launchDecision, scheduledVersion, scheduleForNextLaunch } from "./launchUpdate";
 import { releaseSummary } from "./releaseNotes";
 
 type View = { kind: "hidden" } | { kind: "ask"; update: Update } | { kind: "installing"; update: Update; percent: number | null };
 
-const T = t.updates.prompt;
+const T = () => t.updates.prompt;
 
 /**
  * Checks for a new version once per launch, after the opening. Asks whether to
@@ -66,20 +66,20 @@ export function UpdatePrompt({ enabled = import.meta.env.PROD }: { enabled?: boo
     <Dialog open={update !== null} onOpenChange={(open) => !open && !installing && setView({ kind: "hidden" })}>
       {update && (
         <DialogContent
-          closeLabel={T.later}
+          closeLabel={T().later}
           showClose={!installing}
           className="max-w-md"
           onEscapeKeyDown={(e) => installing && e.preventDefault()}
           onPointerDownOutside={(e) => installing && e.preventDefault()}
         >
           <DialogHeader>
-            <DialogTitle>{installing ? T.installing(update.version) : T.title}</DialogTitle>
-            <DialogDescription>{installing ? T.installingHint : T.body(update.version, update.currentVersion)}</DialogDescription>
+            <DialogTitle>{installing ? T().installing(update.version) : T().title}</DialogTitle>
+            <DialogDescription>{installing ? T().installingHint : T().body(update.version, update.currentVersion)}</DialogDescription>
           </DialogHeader>
 
           {!installing && notes && (
-            <DialogBody role="region" aria-label={T.notes} className="max-h-56 text-sm whitespace-pre-line">
-              <h3 className="mb-1 text-xs font-medium text-muted-foreground">{T.notes}</h3>
+            <DialogBody role="region" aria-label={T().notes} className="max-h-56 text-sm whitespace-pre-line">
+              <h3 className="mb-1 text-xs font-medium text-muted-foreground">{T().notes}</h3>
               {notes}
             </DialogBody>
           )}
@@ -89,7 +89,7 @@ export function UpdatePrompt({ enabled = import.meta.env.PROD }: { enabled?: boo
               <div
                 className="h-1.5 overflow-hidden rounded-full bg-muted"
                 role="progressbar"
-                aria-label={T.installing(update.version)}
+                aria-label={T().installing(update.version)}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={percent ?? undefined}
@@ -106,21 +106,21 @@ export function UpdatePrompt({ enabled = import.meta.env.PROD }: { enabled?: boo
           ) : (
             <DialogFooter className="flex-row-reverse justify-start">
               <Button autoFocus onClick={() => void install(update)}>
-                {T.now}
+                {T().now}
               </Button>
               <Button
                 variant="outline"
-                title={T.nextLaunchHint}
+                title={T().nextLaunchHint}
                 onClick={() => {
                   scheduleForNextLaunch(update.version);
                   setView({ kind: "hidden" });
-                  toast(T.scheduled(update.version));
+                  toast(T().scheduled(update.version));
                 }}
               >
-                {T.nextLaunch}
+                {T().nextLaunch}
               </Button>
-              <Button variant="ghost" title={T.laterHint} onClick={() => setView({ kind: "hidden" })}>
-                {T.later}
+              <Button variant="ghost" title={T().laterHint} onClick={() => setView({ kind: "hidden" })}>
+                {T().later}
               </Button>
             </DialogFooter>
           )}

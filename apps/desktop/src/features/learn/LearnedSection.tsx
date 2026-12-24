@@ -2,8 +2,9 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useHelp } from "@/lib/helpPrefs";
+import { perLocale } from "@/lib/locale";
 import { AnswerPrint } from "./AnswerPrint";
 import { lessonsOf, problemsOf, type Lesson } from "./adjust";
 import { loadPhoto } from "./photos";
@@ -93,7 +94,7 @@ function resultOf(r: PrintRecord): string {
   return r.state === "printing" && r.printerId !== null ? t.learn.waiting : t.learn.unanswered;
 }
 
-const day = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" });
+const day = perLocale("day", (l) => new Intl.DateTimeFormat(l, { day: "numeric", month: "short" }));
 
 function Print({ record }: { record: PrintRecord }) {
   const [answering, setAnswering] = useState(false);
@@ -144,7 +145,7 @@ function Print({ record }: { record: PrintRecord }) {
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{record.name}</p>
           <p className="text-xs text-pretty text-muted-foreground">
-            {day.format(record.sentAt)} · {resultOf(record)}
+            {day().format(record.sentAt)} · {resultOf(record)}
           </p>
         </div>
         {canAnswer && (

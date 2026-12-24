@@ -9,7 +9,7 @@ vi.mock("@/features/slicer/viewport/Viewport", () => ({ Viewport: () => null }))
 
 const { App } = await import("./App");
 const { PRODUCT } = await import("./config/product");
-const { t } = await import("./i18n/pt-BR");
+const { t } = await import("./i18n");
 
 describe("App outside the desktop shell", () => {
   it("opens the launcher with Ctrl+K and switches the theme from it", async () => {
@@ -68,7 +68,7 @@ describe("App outside the desktop shell", () => {
 
     await user.click(screen.getByRole("button", { name: t.language.title }));
     expect(await screen.findByText("Português (Brasil)")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /English/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "English" })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("opens and closes the settings with version and update info", async () => {

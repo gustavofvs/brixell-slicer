@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useBrixellAccount } from "../accounts/BrixellAccount";
 import { Notice } from "../hub/ui/Notice";

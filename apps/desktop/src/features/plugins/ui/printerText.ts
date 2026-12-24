@@ -1,4 +1,4 @@
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import type { PrinterView } from "../runtime/host";
 import type { Heat, PrinterState } from "../types";

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "@/components/ui/confirm";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { BrixellAccountProvider, type AccountStatus } from "../accounts/BrixellAccount";
 import { SlicerProvider, useSlicer } from "../slicer/SlicerContext";
 import { testSetup } from "../slicer/ui/fixtures";

@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
 import { asAppError } from "../slicer/api";
 import { triggerBrixCelebration } from "../slicer/brixCelebration";

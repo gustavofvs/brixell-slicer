@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatDuration, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CloudPrinter, DeviceInfo } from "../cloudApi";

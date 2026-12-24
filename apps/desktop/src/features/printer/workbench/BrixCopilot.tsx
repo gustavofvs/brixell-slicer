@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { BrixFace } from "../../slicer/ui/Brix";
 import { answerUserQuestion, buildProactiveTips, type BrixActionId, type BrixContext, type BrixMessage } from "./brixAdvisor";

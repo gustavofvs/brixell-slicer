@@ -1,10 +1,11 @@
 import { BadgeDollarSign, Bookmark, Box, Check, Files, HardDrive, Heart, Loader2, Printer } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
 import { tiltHandlers } from "@/lib/tilt";
 import { cn } from "@/lib/utils";
+import { perLocale } from "@/lib/locale";
 import { hubApi } from "../api";
 import type { CatalogSummary } from "../types";
 
@@ -65,7 +66,7 @@ const conceal = "transition-opacity duration-150 group-hover:opacity-0 group-foc
 /** Height over width of a card, which the virtual grid needs: taller than wide, like a product shot. */
 export const CARD_RATIO = 1.25;
 
-const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+const compact = perLocale("compact", (l) => new Intl.NumberFormat(l, { notation: "compact", maximumFractionDigits: 1 }));
 
 interface ModelCardProps {
   summary: CatalogSummary;
@@ -199,7 +200,7 @@ export const ModelCard = memo(function ModelCard({
             <span className="inline-flex items-center gap-1" title={t.hub.card.makes(summary.makeCount)}>
               <Printer aria-hidden="true" className="size-3.5" />
               <span className="sr-only">{t.hub.card.makes(summary.makeCount)}</span>
-              <span aria-hidden="true">{compact.format(summary.makeCount)}</span>
+              <span aria-hidden="true">{compact().format(summary.makeCount)}</span>
             </span>
           )}
         </span>

@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { HubProvider } from "../../hub/HubContext";
 import { resetHomeTrendingCache } from "../../hub/ui/HomeCatalogStrip";
 import { cloudApi } from "../../printer/cloudApi";

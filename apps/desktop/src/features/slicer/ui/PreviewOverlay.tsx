@@ -7,7 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney, formatNumber, formatSpan } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { api } from "../api";
@@ -210,7 +210,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
       </div>
 
       <div className="glass pointer-events-auto absolute right-20 bottom-4 left-[300px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
-        <Hint label={play.playing ? t.preview.pause : t.preview.play} keys="Espaço">
+        <Hint label={play.playing ? t.preview.pause : t.preview.play} keys={t.common.spaceKey}>
           <button
             type="button"
             aria-label={play.playing ? t.preview.pause : t.preview.play}

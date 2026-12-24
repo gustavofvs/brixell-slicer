@@ -2,7 +2,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { forgetFile, loadRecent, recordRecentSlice, rememberFiles, type RecentFile } from "../../lib/recent";
 import { toast } from "sonner";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@/components/ui/confirm";
 import { inDesktopApp } from "../../lib/tauri";
@@ -59,6 +59,7 @@ import {
   type ColorChange,
   changedOverrides,
   DEFAULT_COST,
+  startingCost,
   effectiveValues,
   initialState,
   keepsUpright,
@@ -116,9 +117,9 @@ async function fetchDisplayMesh(model: ModelInfo) {
 function loadCost(): CostInputs {
   try {
     const raw = localStorage.getItem(COST_KEY);
-    return raw ? { ...DEFAULT_COST, ...(JSON.parse(raw) as Partial<CostInputs>) } : DEFAULT_COST;
+    return raw ? { ...DEFAULT_COST, ...(JSON.parse(raw) as Partial<CostInputs>) } : startingCost();
   } catch {
-    return DEFAULT_COST;
+    return startingCost();
   }
 }
 
@@ -872,8 +873,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (!s.setup || every.length === 0) return false;
       let path = as ? null : projectPathRef.current;
       if (!path) {
-        const first = every[0]?.o.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "projeto";
-        path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: "Projeto Brixell (3MF)", extensions: ["3mf"] }] });
+        const first = every[0]?.o.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? t.common.projectFile;
+        path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: t.common.projectType, extensions: ["3mf"] }] });
         if (!path) return false;
       }
       // Other plates sit to the right of the first, as in Orca, so they don't overlap when opened there.
@@ -1551,7 +1552,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const first =
       allPlates(s)
         .flat()[0]
-        ?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "projeto";
+        ?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? t.common.projectFile;
     for (const { plate, path, pauses } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.${printExtension(s)}`, path, pauses, s.setup?.machine.name);
     for (const { path } of ready) notePrint(path, null);
     return true;

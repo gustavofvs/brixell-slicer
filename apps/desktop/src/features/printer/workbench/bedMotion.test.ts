@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import type { MoveAxis, MoveDirection } from "../cloudApi";
 import { areaLabel, isPartlyClear, unseenPlaces, type BedReport } from "./bedApi";
 import { changedBlocks, defaultPositions, FRAME_HEIGHT, FRAME_WIDTH, photographPlate, type MotionDeps } from "./bedMotion";

@@ -1,3 +1,4 @@
+import { getCurrency, startingPrices } from "@/lib/currency";
 import type { CalibrationExtras } from "./calibration";
 import { moveSlots, paintedColors, type ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
@@ -156,6 +157,14 @@ export const DEFAULT_COST: CostInputs = {
   printerLifetimeHours: 5000,
   failureRate: 0.05,
 };
+
+/** What the costs start from in each currency. */
+export function startingCost(currency = getCurrency()): CostInputs {
+  const { pricePerKg = 100, ...prices } = startingPrices(currency) ?? {};
+  return { ...DEFAULT_COST, ...prices, pricePerKg: DEFAULT_COST.pricePerKg.map(() => pricePerKg) };
+}
+
+export const isStartingCost = (cost: CostInputs): boolean => JSON.stringify(startingCost()) === JSON.stringify({ ...startingCost(), ...cost });
 
 export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
   return {

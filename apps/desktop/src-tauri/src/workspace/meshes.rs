@@ -105,6 +105,13 @@ impl Workspace {
         )))
     }
 
+    pub fn rename(&mut self, id: u32, name: String) -> Result<ModelInfo, AppError> {
+        if let Some(model) = self.models.get_mut(&id) {
+            model.name = name;
+        }
+        Ok(self.model(id)?.info(id))
+    }
+
     /// A second copy of a model, without reading its file again.
     pub fn duplicate(&mut self, id: u32) -> Result<ModelInfo, AppError> {
         let copy = self.model(id)?.clone();

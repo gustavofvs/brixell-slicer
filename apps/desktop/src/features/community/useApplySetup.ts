@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { api } from "../slicer/api";
 import { useSlicer } from "../slicer/SlicerContext";
 import { communityApi, type SharedSetup } from "./api";

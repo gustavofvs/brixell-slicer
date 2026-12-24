@@ -21,7 +21,7 @@ import { Toolbar as ToolbarPrimitive } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { modKeyLabel } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { formatPreparePerfectSummary } from "../preparePerfect";
@@ -29,20 +29,19 @@ import { useSlicer } from "../SlicerContext";
 import type { Tool } from "../state";
 import { ShapeMenu } from "./ShapeMenu";
 
-const TOOLS: { tool: Tool; label: string; key: string; Icon: typeof Move }[] = [
-  { tool: "select", label: t.toolbar.select, key: "V", Icon: MousePointer2 },
-  { tool: "move", label: t.toolbar.move, key: "M", Icon: Move },
-  { tool: "rotate", label: t.toolbar.rotate, key: "R", Icon: Rotate3d },
-  { tool: "scale", label: t.toolbar.scale, key: "S", Icon: Scaling },
+const TOOLS: { tool: keyof typeof t.toolbar & Tool; key: string; Icon: typeof Move }[] = [
+  { tool: "select", key: "V", Icon: MousePointer2 },
+  { tool: "move", key: "M", Icon: Move },
+  { tool: "rotate", key: "R", Icon: Rotate3d },
+  { tool: "scale", key: "S", Icon: Scaling },
   {
     tool: "layFace",
-    label: t.toolbar.layFace,
     key: "F",
     Icon: ArrowDownToLine,
   },
-  { tool: "cut", label: t.toolbar.cut, key: "C", Icon: Scissors },
-  { tool: "measure", label: t.toolbar.measure, key: "U", Icon: Ruler },
-  { tool: "paint", label: t.toolbar.paint, key: "P", Icon: Paintbrush },
+  { tool: "cut", key: "C", Icon: Scissors },
+  { tool: "measure", key: "U", Icon: Ruler },
+  { tool: "paint", key: "P", Icon: Paintbrush },
 ];
 
 const item =
@@ -83,7 +82,7 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
   return (
     <ToolbarPrimitive.Root
       ref={lens}
-      aria-label="Ferramentas da mesa"
+      aria-label={t.toolbar.region}
       className="glass pointer-events-auto absolute top-3 left-3 z-20 flex items-center gap-0.5 rounded-full p-1"
     >
       <ShapeMenu onPick={(kind) => void actions.addPrimitive(kind)} onOpenFile={() => void actions.openFiles()} onText={onText}>
@@ -138,7 +137,7 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
         aria-label={t.toolbar.move}
         className="flex items-center gap-0.5"
       >
-        {TOOLS.map(({ tool, label, key, Icon }) => (
+        {TOOLS.map(({ tool, key, Icon }) => (
           <Hint
             key={tool}
             label={
@@ -152,11 +151,11 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
                       ? t.toolbar.measureHint
                       : tool === "paint"
                         ? t.toolbar.paintHint
-                        : label
+                        : t.toolbar[tool]
             }
             keys={key}
           >
-            <ToolbarPrimitive.ToggleItem value={tool} aria-label={label} className={item}>
+            <ToolbarPrimitive.ToggleItem value={tool} aria-label={t.toolbar[tool]} className={item}>
               <Icon />
             </ToolbarPrimitive.ToggleItem>
           </Hint>

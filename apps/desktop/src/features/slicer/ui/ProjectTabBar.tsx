@@ -3,7 +3,7 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { ActivePill } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { BRIXELL_EASE, TAB_SPRING } from "@/lib/motion";
 import { modKeyLabel } from "@/lib/platform";
 import { cn } from "@/lib/utils";

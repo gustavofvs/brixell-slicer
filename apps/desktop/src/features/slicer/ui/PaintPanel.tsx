@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
 import { cn } from "@/lib/utils";
+import { getLocale } from "@/lib/locale";
 import { orientMatrix } from "../geometry";
 import { meshCache } from "../meshCache";
 import { channelOf, wholeValues, type PaintChannel, type PaintMode } from "../paint";
@@ -243,7 +244,7 @@ function Tools({ painting: { options, change, looking }, channel }: { painting: 
   );
 }
 
-const mm = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const mm = (v: number) => v.toLocaleString(getLocale(), { maximumFractionDigits: 1 });
 
 function Setting({ label, value, children }: { label: string; value: string; children: React.ReactNode }) {
   return (

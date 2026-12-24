@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { HubProvider } from "../../hub/HubContext";
 import { SlicerProvider } from "../SlicerContext";
 import type { PrinterSetup } from "../types";

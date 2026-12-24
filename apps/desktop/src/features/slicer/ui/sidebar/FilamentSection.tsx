@@ -19,8 +19,9 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
+import { getLocale } from "@/lib/locale";
 import { slotsFromAce, useAceSync, type SyncState } from "../../../printer/aceSync";
 import { cloudApi, type PrinterDetail } from "../../../printer/cloudApi";
 import { useLastGlance } from "../../../printer/usePrinterGlance";
@@ -258,7 +259,7 @@ function SyncStatus({ state, onRetry }: { state: SyncState; onRetry: () => void 
     case "working":
       return line(<LoaderCircle className="size-3.5 animate-spin" />, f.checking, "muted");
     case "done": {
-      const time = state.at.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      const time = state.at.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" });
       const text = state.printer.online ? f.synced(state.printer.name, state.loaded, state.slots, time) : f.syncedOffline(state.printer.name, time);
       return line(<CircleCheck className="size-3.5 text-success" />, text, state.printer.online ? "ok" : "warn");
     }

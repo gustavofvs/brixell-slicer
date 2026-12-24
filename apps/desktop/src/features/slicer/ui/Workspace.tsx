@@ -8,7 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme } from "@/lib/theme";
 import { errorMessage, SELF_EXPLAINING } from "../errors";
@@ -120,7 +120,7 @@ export function Workspace() {
       <ProjectTabBar />
       {/* One studio from edge to edge: the settings float on it as a slab, next to the plate. */}
       <div className="stage mx-2 mb-2 grid min-h-0 flex-1 grid-cols-[clamp(296px,24vw,368px)_minmax(0,1fr)] overflow-hidden rounded-3xl border border-border">
-        <aside aria-label="Configurações da impressão" className="glass-dense m-2.5 mr-0 bg-popover! flex min-h-0 flex-col overflow-hidden rounded-[22px]">
+        <aside aria-label={t.sidebar.region} className="glass-dense m-2.5 mr-0 bg-popover! flex min-h-0 flex-col overflow-hidden rounded-[22px]">
           <ScrollArea className="h-full">
             <PrinterSection />
             <FilamentSection />
@@ -288,7 +288,7 @@ function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {
     { kind: "fit", label: t.view.fit, key: "Z", Icon: Maximize },
   ];
   return (
-    <div role="toolbar" aria-label="Vistas" ref={lens} className="glass pointer-events-auto absolute bottom-4 left-[136px] z-10 flex gap-0.5 rounded-full p-1">
+    <div role="toolbar" aria-label={t.view.region} ref={lens} className="glass pointer-events-auto absolute bottom-4 left-[136px] z-10 flex gap-0.5 rounded-full p-1">
       {items.map(({ kind, label, key, Icon }) => (
         <Hint key={kind} label={label} keys={key} side="top">
           <button

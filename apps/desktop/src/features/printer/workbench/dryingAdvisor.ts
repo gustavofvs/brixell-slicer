@@ -1,4 +1,7 @@
+import { t } from "@/i18n";
 import type { CloudAceSlot } from "../cloudApi";
+
+const text = () => t.printer.workbench.dryingAdvice;
 
 export interface DryingProfile {
   material: string;
@@ -7,7 +10,6 @@ export interface DryingProfile {
   hours: number;
   quickHours: number;
   deepHours: number;
-  summary: string;
 }
 
 export type DryingCycle = "quick" | "recommended" | "deep";
@@ -20,7 +22,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 4,
     quickHours: 2,
     deepHours: 6,
-    summary: "Ideal para remover umidade leve sem amolecer o rolo.",
   },
   "PLA+": {
     material: "PLA+",
@@ -29,7 +30,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 4,
     quickHours: 2,
     deepHours: 6,
-    summary: "Mantém a rigidez do carreto e evita fios finos.",
   },
   "PLA SILK": {
     material: "PLA Silk",
@@ -38,7 +38,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 4,
     quickHours: 2,
     deepHours: 6,
-    summary: "Baixa temperatura para preservar o brilho sedoso.",
   },
   PETG: {
     material: "PETG",
@@ -47,7 +46,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 4,
     quickHours: 3,
     deepHours: 6,
-    summary: "Reduz estalos no bico e elimina stringing.",
   },
   TPU: {
     material: "TPU",
@@ -56,7 +54,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 4,
     quickHours: 3,
     deepHours: 8,
-    summary: "TPU absorve água rápido; secagem melhora a extrusão.",
   },
   ABS: {
     material: "ABS",
@@ -65,7 +62,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 6,
     quickHours: 4,
     deepHours: 8,
-    summary: "Secagem mais longa para peças mecânicas estáveis.",
   },
   ASA: {
     material: "ASA",
@@ -74,7 +70,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 6,
     quickHours: 4,
     deepHours: 8,
-    summary: "Evita bolhas e delaminação em uso externo.",
   },
   PA: {
     material: "PA",
@@ -83,7 +78,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 8,
     quickHours: 4,
     deepHours: 12,
-    summary: "Nylon é muito higroscópico; use o ciclo mais longo possível.",
   },
   PC: {
     material: "PC",
@@ -92,7 +86,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 8,
     quickHours: 4,
     deepHours: 12,
-    summary: "Policarbonato pede temperatura máxima do ACE.",
   },
   HIPS: {
     material: "HIPS",
@@ -101,7 +94,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 4,
     quickHours: 3,
     deepHours: 6,
-    summary: "Bom equilíbrio para suportes solúveis e protótipos.",
   },
   PVA: {
     material: "PVA",
@@ -110,7 +102,6 @@ export const DRYING_PROFILES: Record<string, DryingProfile> = {
     hours: 6,
     quickHours: 4,
     deepHours: 10,
-    summary: "Suporte solúvel sensível ao calor; mantenha em 45°C.",
   },
 };
 
@@ -165,7 +156,7 @@ export function recommendDrying(slots: CloudAceSlot[]): DryingRecommendation {
       materials: [],
       mixedCap: false,
       limitingMaterial: null,
-      reason: "Nenhum carretel identificado neste ACE. Sugestão segura padrão: 45°C por 4 h.",
+      reason: text().nothingLoaded,
     };
   }
 
@@ -193,7 +184,7 @@ export function recommendDrying(slots: CloudAceSlot[]): DryingRecommendation {
       materials: uniqueMaterials,
       mixedCap: true,
       limitingMaterial: safestProfile.material,
-      reason: `Detectei ${list} juntos neste ACE. Limitei a ${safestProfile.temp}°C para não deformar o ${safestProfile.material}.`,
+      reason: text().mixed(list, safestProfile.temp, safestProfile.material),
     };
   }
 
@@ -203,7 +194,7 @@ export function recommendDrying(slots: CloudAceSlot[]): DryingRecommendation {
     materials: uniqueMaterials,
     mixedCap: false,
     limitingMaterial: null,
-    reason: `Baseado em ${list} carregado: ${safestProfile.temp}°C por ${longestHours} h. ${safestProfile.summary}`,
+    reason: text().based(list, safestProfile.temp, longestHours, text().why[safestProfile.material] ?? ""),
   };
 }
 
@@ -212,7 +203,7 @@ export function checkDryingSafety(slots: CloudAceSlot[], temp: number): string |
   for (const s of loaded) {
     const profile = profileForMaterial(s.material);
     if (temp > profile.maxSafeTemp) {
-      return `Atenção: ${temp}°C pode amolecer ou deformar o ${s.material} (limite seguro: ${profile.maxSafeTemp}°C).`;
+      return text().tooHot(temp, s.material, profile.maxSafeTemp);
     }
   }
   return null;

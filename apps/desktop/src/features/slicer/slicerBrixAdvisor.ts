@@ -1,8 +1,11 @@
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney, formatNumber } from "@/lib/format";
+import { foldText, mentions } from "@/lib/text";
 import { analyzeMeshPrintability, bedOf, bestBaseNormal, checkFit, layOnFace, type MeshPrintability } from "./geometry";
 import { adviceValues } from "./advice";
 import { allPlates, type PlateObject, type SlicerState } from "./state";
+
+type SlicerTopic = keyof typeof t.assistant.topics;
 
 export type SlicerBrixActionId =
   | "smartPrep"
@@ -74,13 +77,6 @@ function getMeshInsight(obj: PlateObject, mesh: MeshLike, overhangDeg: number): 
   const entry = { key, current, optimal };
   insightCache.set(mesh.positions, entry);
   return entry;
-}
-
-function norm(s: string): string {
-  return s
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
 }
 
 export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): PlateDiagnosis {
@@ -251,178 +247,178 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
 }
 
 export function answerSlicerQuestion(rawQuery: string, state: SlicerState, meshLookup?: MeshLookup): SlicerBrixReply {
-  const q = norm(rawQuery.trim());
+  const q = foldText(rawQuery.trim());
+  const asks = (topic: SlicerTopic) => mentions(q, t.assistant.topics[topic]);
   const d = diagnosePlate(state, meshLookup);
   const a = t.assistant;
+  const say = a.answers;
 
-  if (/suporte|balanco|overhang|pendur/.test(q)) {
+  if (asks("support")) {
     if (state.objects.length === 0) {
-      return { text: "Coloque uma peça na mesa primeiro e eu analiso os balanços reais dela.", action: { id: "addFile", label: a.actions.addFile } };
+      return { text: say.supportNoPart, action: { id: "addFile", label: a.actions.addFile } };
     }
     if (d.reducibleSupportIds.length > 0) {
       return {
-        text: `Detectei ${Math.max(1, d.maxOverhangPct)}% de área em balanço nesta posição — mas girar a peça reduz para ~${d.bestOverhangPct}%! Quer otimizar agora?`,
+        text: say.turnHelps(Math.max(1, d.maxOverhangPct), d.bestOverhangPct),
         action: { id: "orient", label: a.actions.optimizeOrient },
       };
     }
     if (d.needsSupportIds.length > 0) {
       return d.supportsEnabled
         ? {
-            text: `A peça tem ~${Math.max(1, d.maxOverhangPct)}% em balanço, mas os suportes já estão ativados neste perfil.`,
+            text: say.supportsOn(Math.max(1, d.maxOverhangPct)),
             action: { id: "slice", label: a.actions.slice },
           }
         : {
-            text: `A peça tem ~${Math.max(1, d.maxOverhangPct)}% em balanço mesmo na melhor posição. Recomendo ativar suportes antes de fatiar.`,
+            text: say.supportsNeeded(Math.max(1, d.maxOverhangPct)),
             action: { id: "enableSupports", label: a.actions.enableSupports },
           };
     }
-    if (/evitar|reduzir|sem/.test(q)) {
+    if (asks("avoid")) {
       return {
-        text: "Auto-orientar encontra a base com menos balanços para evitar suportes sempre que possível.",
+        text: say.orientAvoids,
         action: { id: "orient", label: a.actions.optimizeOrient },
       };
     }
     return {
-      text: "Ótima notícia! A geometria atual está bem apoiada e não exige suportes.",
+      text: say.noSupports,
       action: { id: "slice", label: a.actions.slice },
     };
   }
 
-  if (/verifica|checa|diagnost|problem|erro|malha|furo|repara/.test(q)) {
+  if (asks("check")) {
     if (state.objects.length === 0) {
-      return { text: "A mesa está vazia ainda. Adicione um STL ou 3MF para eu analisar limites, balanços e malha.", action: { id: "addFile", label: a.actions.addFile } };
+      return { text: say.checkNoPart, action: { id: "addFile", label: a.actions.addFile } };
     }
     if (d.outOfBoundsIds.length > 0) {
       return {
-        text: `Encontrei ${a.diagnostics.outOfBounds(d.outOfBoundsIds.length)}. Posso ajustar a escala e centralizar automaticamente.`,
+        text: say.foundOutside(a.diagnostics.outOfBounds(d.outOfBoundsIds.length)),
         action: { id: "fitOutOfBounds", label: a.actions.fit },
       };
     }
     if (d.openMeshIds.length > 0) {
       return {
-        text: `Encontrei ${a.diagnostics.openMesh(d.openMeshIds.length)}. Um reparo automático costuma deixar o fatiamento bem mais confiável.`,
+        text: say.foundHoles(a.diagnostics.openMesh(d.openMeshIds.length)),
         action: { id: "repairOpenMeshes", label: a.actions.repair },
       };
     }
     if (d.reducibleSupportIds.length > 0) {
       return {
-        text: `Malha ok, mas ${d.maxOverhangPct}% está em balanço. Girar para a melhor base reduz para ~${d.bestOverhangPct}%.`,
+        text: say.meshOkTurn(d.maxOverhangPct, d.bestOverhangPct),
         action: { id: "orient", label: a.actions.optimizeOrient },
       };
     }
     if (d.needsSupportIds.length > 0 && !d.supportsEnabled) {
       return {
-        text: `Malha ok, mas há ~${Math.max(1, d.maxOverhangPct)}% em balanço sem suportes ativados.`,
+        text: say.meshOkNoSupports(Math.max(1, d.maxOverhangPct)),
         action: { id: "enableSupports", label: a.actions.enableSupports },
       };
     }
     if (d.stale) {
       return {
-        text: "Nenhuma falha na malha, mas a placa mudou desde o último fatiamento. Fatie de novo para atualizar tempo e custo.",
+        text: say.meshOkStale,
         action: { id: "slice", label: a.actions.sliceAgain },
       };
     }
     return {
-      text: "Placa verificada: limites ok, malha íntegra e sem balanços críticos. Pronta para fatiar!",
+      text: say.plateOk,
       action: { id: "slice", label: a.actions.slice },
     };
   }
 
-  if (/orient|deita|face|posicao|melhor/.test(q)) {
+  if (asks("orient")) {
     if (state.objects.length === 0) {
-      return { text: "Coloque uma peça na mesa primeiro e eu calculo a melhor posição sem suportes.", action: { id: "addFile", label: a.actions.addFile } };
+      return { text: say.orientNoPart, action: { id: "addFile", label: a.actions.addFile } };
     }
     return {
-      text: "Auto-orientar analisa todas as faces e eixos para minimizar balanços, maximizar contato com a mesa e reduzir suportes.",
+      text: say.orientHow,
       action: { id: "orient", label: a.actions.optimizeOrient },
     };
   }
 
-  if (/copia|encher|multiplic|caber|maximo/.test(q)) {
+  if (asks("copies")) {
     if (state.objects.length === 0) {
-      return { text: "Adicione uma peça na mesa para eu encher de cópias no melhor encaixe.", action: { id: "addFile", label: a.actions.addFile } };
+      return { text: say.copiesNoPart, action: { id: "addFile", label: a.actions.addFile } };
     }
     return {
-      text: "Posso reorganizar e girar as peças em 0°/90° no eixo Z para caber o máximo possível sem mexer na posição de impressão.",
+      text: say.copiesHow,
       action: { id: "fillCopies", label: a.actions.fillCopies },
     };
   }
 
-  if (/custo|preco|tempo|filamento|grama|quanto|gasto/.test(q)) {
+  if (asks("cost")) {
     if (state.slice.status === "done") {
       const s = state.slice.result.summary;
       const totalGrams = s.gramsPerFilament.reduce((acc, g) => acc + g, 0);
-      const staleNote = state.slice.stale ? " (desatualizado — fatie novamente)" : "";
       return {
-        text: `Estimativa atual${staleNote}: ${formatDuration(s.printSeconds)}, ${formatGrams(totalGrams)} de filamento e custo real de ${formatMoney(state.slice.result.cost.total)}.`,
+        text: say.estimate(formatDuration(s.printSeconds), formatGrams(totalGrams), formatMoney(state.slice.result.cost.total), state.slice.stale),
         action: state.slice.stale ? { id: "slice", label: a.actions.sliceAgain } : { id: "openPrinter", label: a.actions.openPrinter },
       };
     }
     return {
-      text: "Para calcular tempo exato, gramas de filamento e custo real, preciso fatiar a placa primeiro.",
+      text: say.estimateFirst,
       action: state.objects.length > 0 ? { id: "slice", label: a.actions.slice } : { id: "addFile", label: a.actions.addFile },
     };
   }
 
-  if (/qualidade|camada|rapido|detalhe|forca|resist|perfil|parede/.test(q)) {
-    const preset = state.process || "padrão";
+  if (asks("quality")) {
     return {
-      text: `Você está no perfil "${preset}". Para peças rápidas use 0.24–0.28 mm; para equilíbrio diário 0.20 mm; para miniaturas e acabamento fino 0.12–0.16 mm. Mais paredes aumentam a resistência melhor que só subir o preenchimento.`,
+      text: say.quality(state.process || null),
       action: state.objects.length > 0 ? { id: "slice", label: a.actions.slice } : undefined,
     };
   }
 
-  if (/organiz|arruma|espalha|espac/.test(q)) {
+  if (asks("arrange")) {
     return {
-      text: state.objects.length > 0 ? "Posso organizar todas as peças girando em 0°/90° se precisar para aproveitar melhor a mesa." : "Adicione peças primeiro para organizar a mesa.",
+      text: state.objects.length > 0 ? say.arrangeHow : say.arrangeNoPart,
       action: state.objects.length > 0 ? { id: "arrange", label: a.actions.arrange } : { id: "addFile", label: a.actions.addFile },
     };
   }
 
-  if (/limpa|esvazia|apaga tudo|tira tudo/.test(q)) {
+  if (asks("clear")) {
     return {
-      text: state.objects.length > 0 ? "Posso limpar todas as peças desta placa (com confirmação antes)." : "A placa já está vazia.",
+      text: state.objects.length > 0 ? say.clearHow : say.alreadyEmpty,
       action: state.objects.length > 0 ? { id: "clear", label: a.actions.clear } : undefined,
     };
   }
 
-  if (/impressora|kobra|camera|secagem|luz/.test(q)) {
+  if (asks("printer")) {
     return {
-      text: "Para ver câmera, temperaturas, luz remota e secagem inteligente, abra o Brix da impressora no painel ao vivo.",
+      text: say.askPrinterBrix,
       action: { id: "openPrinter", label: a.actions.openPrinter },
     };
   }
 
-  if (/modelo|hub|baixar|thingiverse|ideia/.test(q)) {
+  if (asks("models")) {
     return {
-      text: "Quer achar uma peça pronta para imprimir? Posso abrir o catálogo de modelos.",
+      text: say.findModel,
       action: { id: "openHub", label: a.actions.openHub },
     };
   }
 
-  if (/fati|slice|gcode/.test(q)) {
+  if (asks("slice")) {
     return {
-      text: state.objects.length > 0 ? "Posso fatiar a placa agora com seu perfil atual." : "Adicione uma peça antes de fatiar.",
+      text: state.objects.length > 0 ? say.sliceNow : say.sliceNoPart,
       action: state.objects.length > 0 ? { id: "slice", label: a.actions.slice } : { id: "addFile", label: a.actions.addFile },
     };
   }
 
-  if (/adiciona|abri|importa|arquivo|stl|3mf/.test(q)) {
+  if (asks("add")) {
     return {
-      text: "Escolha um STL, 3MF, OBJ, AMF, SVG ou STEP do seu computador.",
+      text: say.pickFile,
       action: { id: "addFile", label: a.actions.addFile },
     };
   }
 
   if (state.objects.length === 0) {
     return {
-      text: "Estou por aqui! Adicione um modelo para eu preparar, analisar suportes e estimar sua impressão.",
+      text: say.hello,
       action: { id: "addFile", label: a.actions.addFile },
     };
   }
 
   return {
-    text: `${d.summary} na mesa · ${d.badge}. Posso preparar tudo em 1 clique (otimizar posição, ajustar limites e organizar).`,
+    text: say.overview(d.summary, d.badge),
     action: { id: "smartPrep", label: a.actions.smartPrep },
   };
 }

@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { asAppError } from "../api";
 
 /** Runs a project save and reports it in a toast; a cancelled dialog says nothing. */

@@ -1,4 +1,4 @@
-import { t } from "../../i18n/pt-BR";
+import { t } from "@/i18n";
 import { useAppInfo } from "./useAppInfo";
 
 export function AboutCard() {

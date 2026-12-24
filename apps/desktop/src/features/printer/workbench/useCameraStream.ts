@@ -1,6 +1,6 @@
 import type { EncryptionMode, IAgoraRTCClient, IAgoraRTCRemoteUser } from "agora-rtc-sdk-ng";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { asAppError } from "../../slicer/api";
 import { cloudApi } from "../cloudApi";
 import { errorText } from "../cloudErrorText";

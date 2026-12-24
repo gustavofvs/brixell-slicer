@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { answerSlicerQuestion, diagnosePlate } from "./slicerBrixAdvisor";
 import { initialState, type PlateObject, type SlicerState } from "./state";
 import type { PrinterSetup } from "./types";

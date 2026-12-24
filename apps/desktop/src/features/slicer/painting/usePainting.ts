@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { api } from "../api";
 import { meshCache } from "../meshCache";
 import { channelOf, isEmptyPaint, type PaintMode } from "../paint";

@@ -2,7 +2,7 @@ import { CloudOff, Loader2, LogOut, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { asAppError } from "../slicer/api";
 import { errorMessage } from "../slicer/errors";

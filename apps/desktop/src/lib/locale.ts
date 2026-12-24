@@ -1,60 +1,47 @@
-import { useSyncExternalStore } from "react";
+export type LocaleId = "pt-BR" | "en-US" | "es" | "de" | "fr" | "it" | "ja" | "zh-CN";
 
-export type LocaleId = "pt-BR" | "en-US" | "es" | "de" | "fr" | "it" | "ja" | "ko" | "zh-CN";
-
-export interface LocaleOption {
-  id: LocaleId;
-  label: string;
-  available: boolean;
-}
-
-export const LOCALES: readonly LocaleOption[] = [
-  { id: "pt-BR", label: "Português (Brasil)", available: true },
-  { id: "en-US", label: "English", available: false },
-  { id: "es", label: "Español", available: false },
-  { id: "de", label: "Deutsch", available: false },
-  { id: "fr", label: "Français", available: false },
-  { id: "it", label: "Italiano", available: false },
-  { id: "ja", label: "日本語", available: false },
-  { id: "ko", label: "한국어", available: false },
-  { id: "zh-CN", label: "简体中文", available: false },
+/** Each language by its own name, so people find theirs even when the app is in another one. */
+export const LOCALES: readonly { id: LocaleId; label: string }[] = [
+  { id: "pt-BR", label: "Português (Brasil)" },
+  { id: "en-US", label: "English" },
+  { id: "es", label: "Español" },
+  { id: "de", label: "Deutsch" },
+  { id: "fr", label: "Français" },
+  { id: "it", label: "Italiano" },
+  { id: "ja", label: "日本語" },
+  { id: "zh-CN", label: "简体中文" },
 ];
 
-const KEY = "brixell.locale";
-const listeners = new Set<() => void>();
+/** Portuguese until the app starts, which is also what the tests read. */
+let active: LocaleId = "pt-BR";
 
-export function getLocale(): LocaleId {
-  try {
-    const v = localStorage.getItem(KEY);
-    const match = LOCALES.find((l) => l.id === v && l.available);
-    return match ? match.id : "pt-BR";
-  } catch {
-    return "pt-BR";
+/** The language of the interface now. Also the one for dates and numbers. */
+export const getLocale = (): LocaleId => active;
+
+/** Only for `i18n/language.ts`, which loads the texts along with it. */
+export const markLocale = (id: LocaleId): void => {
+  active = id;
+};
+
+/** The first language of the computer that the app speaks; English when it speaks none of them. */
+export function systemLocale(languages: readonly string[] = navigator.languages ?? [navigator.language]): LocaleId {
+  for (const tag of languages) {
+    const lower = tag.toLowerCase();
+    // Traditional Chinese readers are better served by their next language than by Simplified.
+    if (/^zh-(hant|tw|hk|mo)/.test(lower)) continue;
+    const match = LOCALES.find((l) => l.id.split("-")[0] === lower.split("-")[0]);
+    if (match) return match.id;
   }
+  return "en-US";
 }
 
-export function setLocale(id: LocaleId): void {
-  const option = LOCALES.find((l) => l.id === id);
-  if (!option || !option.available) return;
-  try {
-    if (id === "pt-BR") localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, id);
-  } catch {
-    // Ignore blocked storage.
-  }
-  if (typeof document !== "undefined") {
-    document.documentElement.lang = id;
-  }
-  for (const cb of listeners) cb();
-}
+const formats = new Map<string, unknown>();
 
-function subscribe(cb: () => void) {
-  listeners.add(cb);
-  return () => listeners.delete(cb);
-}
-
-/** Active UI locale; re-renders when changed. */
-export function useLocale() {
-  const locale = useSyncExternalStore(subscribe, getLocale, () => "pt-BR" as const);
-  return { locale, setLocale };
+/** Makes an Intl formatter once per language: they are slow to create and some are read on every frame. */
+export function perLocale<T>(name: string, make: (locale: LocaleId) => T): () => T {
+  return () => {
+    const key = `${active} ${name}`;
+    if (!formats.has(key)) formats.set(key, make(active));
+    return formats.get(key) as T;
+  };
 }

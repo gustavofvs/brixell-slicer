@@ -1,5 +1,5 @@
 import { Box, FileCode, FolderOpen, Globe, PenLine, Printer, Router, Settings2, Waypoints, type LucideIcon } from "lucide-react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import type { Installed, Manifest } from "../types";
 
 export interface GrantText {

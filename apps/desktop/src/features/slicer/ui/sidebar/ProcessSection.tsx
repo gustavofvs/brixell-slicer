@@ -25,12 +25,12 @@ import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ActivePill, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { t } from "@/i18n/pt-BR";
-import { orcaGroupLabels, orcaPageLabels, orcaPageShort, settingTexts, strengthLabels } from "@/i18n/settings.pt-BR";
+import { orcaGroupLabels, orcaPageLabels, orcaPageShort, settingTexts, strengthLabels, t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { useHelpSwitches } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { foldText } from "@/lib/text";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
@@ -120,15 +120,15 @@ function SimpleProcess() {
       {/* Read-only Live Recipe Summary bar (zero textboxes) */}
       <dl className="grid grid-cols-3 rounded-2xl bg-foreground/[0.045] py-3 text-center">
         <div className="px-1.5">
-          <dt className="text-[10px] text-muted-foreground">Camada</dt>
+          <dt className="text-[10px] text-muted-foreground">{t.simple.layer}</dt>
           <dd className="font-num text-[17px] font-semibold tracking-[-0.02em] text-foreground">{formatNumber(Number.isFinite(layerMm) ? layerMm : 0.2, 2)} mm</dd>
         </div>
         <div className="px-1.5">
-          <dt className="text-[10px] text-muted-foreground">Paredes</dt>
+          <dt className="text-[10px] text-muted-foreground">{t.simple.walls}</dt>
           <dd className="font-num text-[17px] font-semibold tracking-[-0.02em] text-foreground">{String(wallLoops)}×</dd>
         </div>
         <div className="px-1.5">
-          <dt className="text-[10px] text-muted-foreground">Miolo</dt>
+          <dt className="text-[10px] text-muted-foreground">{t.simple.infill}</dt>
           <dd className="font-num text-[17px] font-semibold tracking-[-0.02em] text-foreground">{String(infillPct)}%</dd>
         </div>
       </dl>
@@ -167,7 +167,7 @@ function SimpleProcess() {
         </LayoutGroup>
         <p className="text-xs text-pretty text-muted-foreground">
           {current >= 0
-            ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${formatNumber(levels[current]!.process.layerHeight, 2)} mm por camada.`
+            ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${t.simple.perLayer(formatNumber(levels[current]!.process.layerHeight, 2))}`
             : t.simple.qualityHint}
         </p>
       </div>
@@ -347,7 +347,7 @@ function AdvancedProcess() {
           <SelectContent>
             {processes.map((p) => (
               <SelectItem key={p.name} value={p.name}>
-                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isExtreme(p) ? "Extremo" : isRecommended(p) ? "Recomendado" : isHighQuality(p) ? "Alta qualidade" : "Padrão"}`}
+                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isExtreme(p) ? t.sidebar.presetKinds.extreme : isRecommended(p) ? t.sidebar.presetKinds.recommended : isHighQuality(p) ? t.sidebar.presetKinds.highQuality : t.sidebar.presetKinds.standard}`}
               </SelectItem>
             ))}
           </SelectContent>
@@ -427,7 +427,7 @@ function AdvancedProcess() {
 
 /** Lowercase, without accents, so "aceleracao" finds "Aceleração". */
 function fold(s: string): string {
-  return s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  return foldText(s);
 }
 
 /** Settings whose name, explanation or Orca id contain every word typed. */

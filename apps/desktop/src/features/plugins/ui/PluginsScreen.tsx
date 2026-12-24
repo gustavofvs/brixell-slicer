@@ -8,8 +8,9 @@ import { Input } from "@/components/ui/input";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
+import { getLocale } from "@/lib/locale";
 import { Notice } from "../../hub/ui/Notice";
 import { asAppError } from "../../slicer/api";
 import { errorMessage } from "../../slicer/errors";
@@ -31,9 +32,9 @@ type Tab = "installed" | "catalog" | "create";
 const linkOf = (l: Listed) => `https://github.com/${l.repository}/tree/${l.commit}${l.path ? `/${l.path}` : ""}`;
 
 const matches = (words: string, ...texts: string[]) => {
-  const all = texts.join(" ").toLocaleLowerCase("pt-BR");
+  const all = texts.join(" ").toLocaleLowerCase(getLocale());
   return words
-    .toLocaleLowerCase("pt-BR")
+    .toLocaleLowerCase(getLocale())
     .split(/\s+/)
     .every((w) => all.includes(w));
 };

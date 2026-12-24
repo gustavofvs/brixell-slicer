@@ -2,11 +2,12 @@ import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useRef, useState, type ReactNode } from "react";
+import { LanguageMenu } from "@/components/LanguageMenu";
 import { RevealWords } from "@/components/glass/Reveal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { BRIXELL_EASE } from "@/lib/motion";
 import { useBrixellAccount } from "../accounts/BrixellAccount";
 import type { BrixGesture } from "../slicer/brixMotion";
@@ -23,7 +24,7 @@ import { PrinterPicker } from "./PrinterPicker";
 import { shortModel } from "./printerModels";
 import { LESSON_LAYERS } from "./tourSteps";
 
-const L = t.lesson;
+const L = () => t.lesson;
 const DEFAULT_BED: [number, number] = [250, 250];
 const GESTURE: Record<StageStep, BrixGesture> = { hello: "wave", account: "smile", printer: "look", level: "smile", look: "look" };
 
@@ -61,12 +62,12 @@ export function WelcomeStage() {
   let body: ReactNode;
   let next: ReactNode = (
     <Button size="lg" className="h-12 px-6" onClick={forward}>
-      {L.next}
+      {L().next}
       <ArrowRight />
     </Button>
   );
   if (step === "hello") {
-    heading = L.hello.title;
+    heading = L().hello.title;
     body = (
       <form
         className="flex flex-col gap-6"
@@ -75,9 +76,9 @@ export function WelcomeStage() {
           forward();
         }}
       >
-        <Lead>{L.hello.text}</Lead>
+        <Lead>{L().hello.text}</Lead>
         <label className="flex max-w-sm flex-col gap-2 text-sm font-medium">
-          {L.hello.name}
+          {L().hello.name}
           <Input
             value={name}
             onChange={(e) => {
@@ -85,7 +86,7 @@ export function WelcomeStage() {
               setName(clean);
               saveLessonName(clean);
             }}
-            placeholder={L.hello.namePlaceholder}
+            placeholder={L().hello.namePlaceholder}
             autoComplete="given-name"
             spellCheck={false}
             className="h-12 rounded-2xl px-4 text-lg font-normal"
@@ -95,16 +96,16 @@ export function WelcomeStage() {
     );
     next = (
       <Button size="lg" className="h-12 px-6" onClick={forward}>
-        {L.hello.start}
+        {L().hello.start}
         <ArrowRight />
       </Button>
     );
   } else if (step === "account") {
     const inside = account.kind === "signedIn";
-    heading = inside ? L.account.inTitle : L.account.title(who);
+    heading = inside ? L().account.inTitle : L().account.title(who);
     body = (
       <>
-        <Lead>{inside ? L.account.inText : account.kind === "off" ? L.account.off : L.account.text}</Lead>
+        <Lead>{inside ? L().account.inText : account.kind === "off" ? L().account.off : L().account.text}</Lead>
         <p role="status" className="mt-4 min-h-5 text-sm text-pretty text-muted-foreground">
           {waiting ? t.accounts.brixellWaiting : accountError ? <span className="text-destructive">{accountError}</span> : null}
         </p>
@@ -137,10 +138,10 @@ export function WelcomeStage() {
         </>
       );
   } else if (step === "printer") {
-    heading = L.printer.title;
+    heading = L().printer.title;
     body = (
       <>
-        <Lead>{L.printer.text}</Lead>
+        <Lead>{L().printer.text}</Lead>
         {setupError && (
           <p role="alert" className="mt-3 text-sm text-destructive">
             {errorMessage(setupError)}
@@ -158,12 +159,12 @@ export function WelcomeStage() {
       </>
     );
   } else if (step === "level") {
-    heading = L.level.title;
+    heading = L().level.title;
     body = (
       <>
-        <Lead>{L.level.text}</Lead>
+        <Lead>{L().level.text}</Lead>
         <RadioGroup
-          aria-label={L.level.title}
+          aria-label={L().level.title}
           value={state.level}
           onValueChange={(level) => dispatch({ type: "setLevel", level: level as Level })}
           className="mt-6 max-w-lg gap-3"
@@ -171,8 +172,8 @@ export function WelcomeStage() {
           {(["simple", "advanced"] as const).map((level) => (
             <RadioCard key={level} value={level} className="flex-row items-start gap-4 rounded-2xl px-5 py-4">
               <span className="flex-1">
-                <span className="block text-base font-semibold">{L.level[level].label}</span>
-                <span className="mt-0.5 block text-sm text-pretty text-muted-foreground">{L.level[level].detail}</span>
+                <span className="block text-base font-semibold">{L().level[level].label}</span>
+                <span className="mt-0.5 block text-sm text-pretty text-muted-foreground">{L().level[level].detail}</span>
               </span>
               <span className="mt-1">
                 <RadioDot />
@@ -183,16 +184,16 @@ export function WelcomeStage() {
       </>
     );
   } else {
-    heading = L.look.title;
+    heading = L().look.title;
     body = (
       <>
-        <Lead>{L.look.text}</Lead>
+        <Lead>{L().look.text}</Lead>
         <LookOptions />
       </>
     );
     next = (
       <Button size="lg" className="h-12 px-6" onClick={forward}>
-        {L.look.go}
+        {L().look.go}
         <ArrowRight />
       </Button>
     );
@@ -210,12 +211,16 @@ export function WelcomeStage() {
           className="hero fixed inset-0 z-[60] grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] outline-none"
         >
           <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-14" />
-          <Button variant="ghost" className="absolute top-3 right-4 z-10" onClick={endLesson}>
-            {L.skip}
-          </Button>
+          <div className="absolute top-3 right-4 z-10 flex items-center gap-1">
+            {/* Only on the first step: changing the language draws the lesson again from the start. */}
+            {index === 0 && <LanguageMenu />}
+            <Button variant="ghost" onClick={endLesson}>
+              {L().skip}
+            </Button>
+          </div>
 
           <div className="flex min-w-0 items-center justify-center overflow-hidden pl-6">
-            {step === "look" ? <LookPreview /> : <PlateStage bed={machine?.bedSize ?? DEFAULT_BED} label={index >= 2 && machine ? shortModel(machine) : L.plateLabel} name={who} gesture="wave" />}
+            {step === "look" ? <LookPreview /> : <PlateStage bed={machine?.bedSize ?? DEFAULT_BED} label={index >= 2 && machine ? shortModel(machine) : L().plateLabel} name={who} gesture="wave" />}
           </div>
 
           <main className="flex min-h-0 flex-col justify-center py-16 pr-16 pl-8 [@media(max-height:760px)]:py-10">
@@ -245,11 +250,11 @@ export function WelcomeStage() {
 
             <div className="mt-9 flex shrink-0 items-center gap-2 [@media(max-height:760px)]:mt-5">
               <LayerProgress done={index + 1} total={LESSON_LAYERS} className="mr-4" />
-              <span className="sr-only">{L.progress(index + 1, STAGE_STEPS.length)}</span>
+              <span className="sr-only">{L().progress(index + 1, STAGE_STEPS.length)}</span>
               {index > 0 && (
                 <Button variant="ghost" size="lg" className="h-12" onClick={() => go(index - 1)}>
                   <ArrowLeft />
-                  {L.back}
+                  {L().back}
                 </Button>
               )}
               {next}

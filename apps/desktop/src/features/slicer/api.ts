@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "@/i18n";
 import type { CalibrationShape } from "./calibration";
 import type {
   AppError,
@@ -41,7 +42,7 @@ export const api = {
     return buf.byteLength === 0 ? null : decodeMesh(buf);
   },
   removeModel: (id: number) => invoke<void>("remove_model", { id }),
-  addPrimitive: (kind: PrimitiveKind, size: number) => invoke<ModelInfo>("add_primitive", { kind, size }),
+  addPrimitive: (kind: PrimitiveKind, size: number) => invoke<ModelInfo>("add_primitive", { kind, size, name: t.shapes[kind] ?? null }),
   duplicateModel: (id: number) => invoke<ModelInfo>("duplicate_model", { id }),
   repairModel: (id: number) => invoke<{ model: ModelInfo; report: RepairReport }>("repair_model", { id }),
   /** Keeps `share` (0.01–1) of the part's triangles. */
@@ -82,6 +83,7 @@ export const api = {
   saveGcode: (dest: string, gcode?: string, pauses?: number[], machine?: string) => invoke<void>("save_gcode", { dest, gcode, pauses, machine }),
   openInBambuConnect: (name: string, gcode: string, pauses: number[], machine: string) =>
     invoke<void>("open_in_bambu_connect", { name, gcode, pauses, machine }),
+  openTranslationHelp: () => invoke<void>("open_translation_help"),
   saveProject: (path: string, objects: { id: number; matrix: number[] }[], app: ProjectFile) => invoke<void>("save_project", { path, objects, app }),
   exportPlate: (path: string, objects: { id: number; matrix: number[] }[]) => invoke<void>("export_plate", { path, objects }),
   /** null when the 3MF has no Brixell settings (open it as models instead). */

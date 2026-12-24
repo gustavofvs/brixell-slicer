@@ -40,7 +40,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { modKeyLabel } from "@/lib/platform";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";

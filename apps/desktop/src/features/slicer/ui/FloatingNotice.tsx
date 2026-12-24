@@ -1,5 +1,5 @@
 import { TriangleAlert } from "lucide-react";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 

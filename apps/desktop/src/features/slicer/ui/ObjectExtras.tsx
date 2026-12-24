@@ -6,8 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { t } from "@/i18n/pt-BR";
-import { settingTexts } from "@/i18n/settings.pt-BR";
+import { settingTexts, t } from "@/i18n";
+import { getLocale } from "@/lib/locale";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
@@ -230,7 +230,7 @@ function SettingsList({
         <SelectContent className="max-h-80">
           {left
             .slice()
-            .sort((a, b) => label(a.id).localeCompare(label(b.id), "pt-BR"))
+            .sort((a, b) => label(a.id).localeCompare(label(b.id), getLocale()))
             .map((d) => (
               <SelectItem key={d.id} value={d.id}>
                 {label(d.id)}

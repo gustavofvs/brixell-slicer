@@ -50,7 +50,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
+import { foldText } from "@/lib/text";
 import { modKeyLabel } from "@/lib/platform";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme } from "@/lib/theme";
@@ -83,13 +84,11 @@ interface LauncherAction {
   icon: LucideIcon;
   keys?: string;
   /** Extra words that should find it (cmdk fuzzy matches these too). */
-  keywords?: string[];
+  keywords?: readonly string[];
   disabled?: boolean;
   run: () => void;
 }
 
-/** "Câmera" is found by "camera". */
-const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 const NONE: Installed[] = [];
 const RECENT_KEY = "brixell.launcher.recent";
@@ -139,7 +138,7 @@ function useActions(): LauncherAction[] {
         label: t.launcher.openFile,
         icon: FolderOpen,
         keys: `${mod}O`,
-        keywords: ["stl", "3mf", "obj", "amf", "svg", "step", "stp", "importar"],
+        keywords: t.launcher.keywords.open,
         disabled: !ready,
         run: () => void actions.openFiles().then(toPrepare),
       },
@@ -149,7 +148,7 @@ function useActions(): LauncherAction[] {
         label: t.launcher.saveProject,
         icon: Save,
         keys: `${mod}S`,
-        keywords: ["3mf", "guardar", "projeto"],
+        keywords: t.launcher.keywords.saveProject,
         disabled: !has,
         run: () => void saveWithToast(actions.saveProject),
       },
@@ -158,7 +157,7 @@ function useActions(): LauncherAction[] {
         group: "file",
         label: t.launcher.exportPlate,
         icon: FileOutput,
-        keywords: ["stl", "3mf", "exportar", "malha"],
+        keywords: t.launcher.keywords.exportPlate,
         disabled: !has,
         run: () => void saveWithToast(actions.exportPlate, t.launcher.plateExported),
       },
@@ -168,7 +167,7 @@ function useActions(): LauncherAction[] {
         label: t.launcher.saveProjectAs,
         icon: SaveAll,
         keys: `${mod}⇧S`,
-        keywords: ["3mf", "guardar", "copia"],
+        keywords: t.launcher.keywords.saveProjectAs,
         disabled: !has,
         run: () => void saveWithToast(() => actions.saveProject(true)),
       },
@@ -178,7 +177,7 @@ function useActions(): LauncherAction[] {
         label: t.launcher.newProject,
         icon: FilePlus2,
         keys: `${mod}N`,
-        keywords: ["fechar", "projeto", "limpar", "vazio", "aba", "tab"],
+        keywords: t.launcher.keywords.new,
         disabled: !ready,
         run: actions.newProject,
       },
@@ -187,7 +186,7 @@ function useActions(): LauncherAction[] {
         group: "file",
         label: t.slice.export,
         icon: SquareArrowDown,
-        keywords: ["gcode", "salvar"],
+        keywords: t.launcher.keywords.export,
         disabled: !sliced,
         run: () => void actions.saveGcode(),
       },
@@ -197,7 +196,7 @@ function useActions(): LauncherAction[] {
         label: t.slice.button,
         icon: Layers2,
         keys: `${mod}R`,
-        keywords: ["fatiar", "gcode"],
+        keywords: t.launcher.keywords.slice,
         disabled: !ready || !has || state.slice.status === "slicing",
         run: () => void actions.slice(),
       },
@@ -206,7 +205,7 @@ function useActions(): LauncherAction[] {
         group: "shapes",
         label: t.launcher.addShape(t.shapes[kind] ?? kind),
         icon: Box,
-        keywords: ["forma", "primitiva"],
+        keywords: t.launcher.keywords.shape,
         disabled: !ready,
         run: () => {
           void actions.addPrimitive(kind);
@@ -219,7 +218,7 @@ function useActions(): LauncherAction[] {
         label: t.toolbar.undo,
         icon: Undo2,
         keys: `${mod}Z`,
-        keywords: ["voltar", "ctrl z"],
+        keywords: t.launcher.keywords.undo,
         disabled: state.history.past.length === 0,
         run: actions.undo,
       },
@@ -229,7 +228,7 @@ function useActions(): LauncherAction[] {
         label: t.toolbar.redo,
         icon: Redo2,
         keys: `${mod}⇧Z`,
-        keywords: ["refazer"],
+        keywords: t.launcher.keywords.redo,
         disabled: state.history.future.length === 0,
         run: actions.redo,
       },
@@ -239,7 +238,7 @@ function useActions(): LauncherAction[] {
         label: t.toolbar.arrange,
         icon: LayoutGrid,
         keys: "A",
-        keywords: ["organizar", "auto"],
+        keywords: t.launcher.keywords.arrange,
         disabled: !has,
         run: actions.arrangeAll,
       },
@@ -248,7 +247,7 @@ function useActions(): LauncherAction[] {
         group: "plate",
         label: t.guide.open,
         icon: Wand2,
-        keywords: ["brix", "perguntas", "qualidade", "rápido", "bonito", "configurar", "automático", "imprimir"],
+        keywords: t.launcher.keywords.guide,
         disabled: !has || state.slice.status === "slicing",
         run: () => {
           dispatch({ type: "setView", view: "prepare" });
@@ -260,7 +259,7 @@ function useActions(): LauncherAction[] {
         group: "plate",
         label: t.toolbar.preparePerfect,
         icon: Sparkles,
-        keywords: ["otimizar", "perfeito", "organizar", "orientar", "suporte", "tudo", "preparar"],
+        keywords: t.launcher.keywords.preparePerfect,
         disabled: !has,
         run: () => {
           void actions.preparePerfect().then((report) => {
@@ -273,7 +272,7 @@ function useActions(): LauncherAction[] {
         group: "plate",
         label: t.toolbar.autoOrient,
         icon: Wand2,
-        keywords: ["orientar", "deitar", "rotacionar", "auto"],
+        keywords: t.launcher.keywords.autoOrient,
         disabled: !any,
         run: () => actions.autoOrient(),
       },
@@ -283,7 +282,7 @@ function useActions(): LauncherAction[] {
         label: t.toolbar.selectAll,
         icon: BoxSelect,
         keys: `${mod}A`,
-        keywords: ["tudo", "todas"],
+        keywords: t.launcher.keywords.selectAll,
         disabled: !has,
         run: () => dispatch({ type: "selectAll" }),
       },
@@ -301,7 +300,7 @@ function useActions(): LauncherAction[] {
         group: "plate",
         label: t.split.run,
         icon: Shapes,
-        keywords: ["dividir", "separar", "partes", "objetos", "soltas"],
+        keywords: t.launcher.keywords.split,
         disabled: !selected,
         run: () => selected && void splitWithToast(selected, actions.split),
       },
@@ -311,7 +310,7 @@ function useActions(): LauncherAction[] {
         label: t.toolbar.addInstance,
         icon: Plus,
         keys: "+",
-        keywords: ["instância", "cópia", "mais"],
+        keywords: t.launcher.keywords.instanceAdd,
         disabled: !any,
         run: () => void actions.duplicateMany(),
       },
@@ -321,7 +320,7 @@ function useActions(): LauncherAction[] {
         label: t.toolbar.removeInstance,
         icon: Minus,
         keys: "−",
-        keywords: ["instância", "cópia", "menos"],
+        keywords: t.launcher.keywords.instanceRemove,
         disabled: !any,
         run: actions.removeInstance,
       },
@@ -376,7 +375,7 @@ function useActions(): LauncherAction[] {
         label,
         icon,
         keys,
-        keywords: ["câmera", "camera"],
+        keywords: t.launcher.keywords.view,
         disabled: state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "plugins" || state.view === "printer",
         run: () => shell.requestView(kind),
       })),
@@ -392,7 +391,7 @@ function useActions(): LauncherAction[] {
         group: "go",
         label: t.nav.hub,
         icon: Compass,
-        keywords: ["modelos", "thingiverse", "catalogo", "biblioteca"],
+        keywords: t.launcher.keywords.goHub,
         run: () => dispatch({ type: "setView", view: "hub" }),
       },
       {
@@ -400,7 +399,7 @@ function useActions(): LauncherAction[] {
         group: "go",
         label: t.nav.community,
         icon: Users,
-        keywords: ["comunidade", "configuracoes", "perfis", "compartilhar", "publicar"],
+        keywords: t.launcher.keywords.goCommunity,
         run: () => dispatch({ type: "setView", view: "community" }),
       },
       {
@@ -408,7 +407,7 @@ function useActions(): LauncherAction[] {
         group: "go",
         label: t.nav.plugins,
         icon: Puzzle,
-        keywords: ["plugin", "extensao", "extensões", "integração", "jeito de imprimir", "instalar"],
+        keywords: t.launcher.keywords.goPlugins,
         run: () => dispatch({ type: "setView", view: "plugins" }),
       },
       ...plugins.flatMap((p) =>
@@ -419,7 +418,7 @@ function useActions(): LauncherAction[] {
                 group: "plugins",
                 label: c.title,
                 icon: Puzzle,
-                keywords: [p.manifest.name, "plugin"],
+                keywords: [p.manifest.name, ...t.launcher.keywords.plugin],
                 run: () => void pluginHost.runCommand(p.manifest.id, c.id, state.selectedId ?? undefined),
               })),
               ...p.manifest.contributes.panels.map<LauncherAction>((c) => ({
@@ -427,7 +426,7 @@ function useActions(): LauncherAction[] {
                 group: "plugins",
                 label: c.title,
                 icon: PanelRight,
-                keywords: [p.manifest.name, "plugin", "painel"],
+                keywords: [p.manifest.name, ...t.launcher.keywords.pluginPanel],
                 run: () => void pluginHost.openPanel(p.manifest.id, c.id),
               })),
               ...p.manifest.contributes.printModes.map<LauncherAction>((m) => {
@@ -437,7 +436,7 @@ function useActions(): LauncherAction[] {
                   group: "plugins",
                   label: t.plugins.launcherMode(m.name, on),
                   icon: Layers,
-                  keywords: [p.manifest.name, "plugin", "modo", "jeito", "imprimir"],
+                  keywords: [p.manifest.name, ...t.launcher.keywords.pluginMode],
                   run: () => void pluginHost.setMode(p.manifest.id, m.id, !on).catch((e: unknown) => toast.error(errorMessage(asAppError(e)))),
                 };
               }),
@@ -464,7 +463,7 @@ function useActions(): LauncherAction[] {
         group: "go",
         label: t.nav.printer,
         icon: Printer,
-        keywords: ["painel", "bancada", "kobra", "ace", "camera", "secagem", "temperatura", "nuvem"],
+        keywords: t.launcher.keywords.goPrinter,
         run: () => dispatch({ type: "setView", view: "printer" }),
       },
       {
@@ -473,7 +472,7 @@ function useActions(): LauncherAction[] {
         label: t.launcher.settings,
         icon: Settings,
         keys: `${mod},`,
-        keywords: ["preferências", "custos"],
+        keywords: t.launcher.keywords.settings,
         run: () => shell.openSettings(),
       },
       {
@@ -481,7 +480,7 @@ function useActions(): LauncherAction[] {
         group: "go",
         label: t.lesson.replay,
         icon: GraduationCap,
-        keywords: ["tutorial", "ajuda", "aprender", "introdução", "boas-vindas"],
+        keywords: t.launcher.keywords.lesson,
         run: startLesson,
       },
       {
@@ -489,7 +488,7 @@ function useActions(): LauncherAction[] {
         group: "go",
         label: t.accounts.title,
         icon: UserRound,
-        keywords: ["login", "entrar", "conta", "anycubic", "bambu", "nuvem"],
+        keywords: t.launcher.keywords.accounts,
         run: () => accounts.setOpen(true),
       },
       ...(
@@ -503,7 +502,7 @@ function useActions(): LauncherAction[] {
         group: "theme",
         label: t.launcher.themeTo(name),
         icon,
-        keywords: ["aparência", "cor", "modo"],
+        keywords: t.launcher.keywords.theme,
         disabled: theme.preference === pref,
         run: () => theme.setPreference(pref),
       })),
@@ -523,7 +522,7 @@ function useActions(): LauncherAction[] {
         group: "printer",
         label: t.profiles.editPrinter,
         icon: SlidersHorizontal,
-        keywords: ["perfil", "perfis", "impressora", "mesa", "bico", "gcode", "editar"],
+        keywords: t.launcher.keywords.profilesMachine,
         disabled: !state.setup,
         run: () => state.setup && shell.openProfiles({ kind: "machine", name: state.setup.machine.name }),
       },
@@ -532,7 +531,7 @@ function useActions(): LauncherAction[] {
         group: "printer",
         label: t.profiles.editFilament,
         icon: SlidersHorizontal,
-        keywords: ["perfil", "perfis", "filamento", "temperatura", "fluxo", "editar"],
+        keywords: t.launcher.keywords.profilesFilament,
         disabled: !state.setup,
         run: () => state.slots[0] && shell.openProfiles({ kind: "filament", name: state.slots[0].filament, slot: 0 }),
       },
@@ -541,7 +540,7 @@ function useActions(): LauncherAction[] {
         group: "slice",
         label: t.plates.sliceAll,
         icon: Layers,
-        keywords: ["fatiar", "placas", "todas", "gcode"],
+        keywords: t.launcher.keywords.sliceAll,
         disabled: !ready || plateCount < 2 || state.slice.status === "slicing",
         run: () => void actions.sliceAll(),
       },
@@ -550,7 +549,7 @@ function useActions(): LauncherAction[] {
         group: "slice",
         label: t.plates.exportAllLong,
         icon: SquareArrowDown,
-        keywords: ["exportar", "salvar", "gcode", "placas", "todas"],
+        keywords: t.launcher.keywords.exportAll,
         disabled: !anySliced,
         run: () => void saveWithToast(actions.saveAllGcode, t.plates.exportedAll),
       },
@@ -559,7 +558,7 @@ function useActions(): LauncherAction[] {
         group: "plate",
         label: t.plates.add,
         icon: Square,
-        keywords: ["placa", "mesa", "nova"],
+        keywords: t.launcher.keywords.addPlate,
         disabled: !ready,
         run: () => dispatch({ type: "addPlate" }),
       },
@@ -570,7 +569,7 @@ function useActions(): LauncherAction[] {
           group: "plate",
           label: i === plateCount ? t.plates.moveToNew : t.plates.moveTo(i + 1),
           icon: Square,
-          keywords: ["placa", "mover"],
+          keywords: t.launcher.keywords.moveToPlate,
           disabled: !any,
           run: () => dispatch({ type: "moveToPlate", ids: state.selection, plate: i }),
         })),
@@ -725,9 +724,9 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
       }}
       filter={(_value, search, keywords) => {
         // Match on the visible label and keywords, not the internal id.
-        const label = fold(keywords?.[0] ?? "");
-        const hay = fold((keywords ?? []).join(" "));
-        const words = fold(search).split(/\s+/).filter(Boolean);
+        const label = foldText(keywords?.[0] ?? "");
+        const hay = foldText((keywords ?? []).join(" "));
+        const words = foldText(search).split(/\s+/).filter(Boolean);
         if (words.every((w) => label.includes(w))) return 1;
         if (words.every((w) => hay.includes(w))) return 0.8;
         // Fuzzy fallback: the letters appear in order in the label. Over all the

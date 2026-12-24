@@ -3,7 +3,7 @@ import { useLens } from "@/components/glass/useLens";
 import { toast } from "sonner";
 import { confirm } from "@/components/ui/confirm";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useSlicer } from "../SlicerContext";
 import { allPlates, allSlices } from "../state";

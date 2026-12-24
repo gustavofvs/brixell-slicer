@@ -1,8 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
+import { onLocaleChange } from "@/i18n/language";
 import { inDesktopApp } from "@/lib/tauri";
+import { getLocale } from "@/lib/locale";
 import { api, asAppError } from "../../slicer/api";
 import { errorMessage } from "../../slicer/errors";
 import { orientMatrix, placementMatrix, type Placement } from "../../slicer/geometry";
@@ -12,6 +14,7 @@ import type { AppError, ModelInfo, SettingValue, SliceResult } from "../../slice
 import { notePrint } from "../../learn/prints";
 import { pluginApi } from "../api";
 import type { Broken, Installed, PanelNode, Permission, PluginJob, PluginMesh, PrinterStatus, Question } from "../types";
+import { inThisLanguage } from "./bundledTexts";
 import { changesPrints, fieldValue, isLoose, mesh as readMesh, panelNodes, printerStatus, printSettings, question, text } from "./clean";
 import { Moved, Rpc } from "./rpc";
 import { startWorker } from "./sandbox";
@@ -155,6 +158,11 @@ export class PluginHost {
     } catch (e) {
       this.set({ error: asAppError(e) });
     }
+  }
+
+  /** The names of our own plugins, again, after the language changed. */
+  relabel() {
+    if (this.snap.plugins) this.set({ plugins: sorted(this.snap.plugins) });
   }
 
   /** Someone else's plugin may have been found to do harm since the last time: Rust turns it off. */
@@ -686,7 +694,7 @@ export function reason(e: unknown): string {
 const fileName = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, "");
 
 const sorted = (list: Installed[]) =>
-  [...list].sort((a, b) => Number(b.official) - Number(a.official) || a.manifest.name.localeCompare(b.manifest.name, "pt-BR"));
+  list.map(inThisLanguage).sort((a, b) => Number(b.official) - Number(a.official) || a.manifest.name.localeCompare(b.manifest.name, getLocale()));
 
 function printerFacts(s: SlicerState) {
   const m = s.setup?.machine;
@@ -918,3 +926,4 @@ function jobId(job: unknown): string | undefined {
 }
 
 export const pluginHost = new PluginHost();
+onLocaleChange(() => pluginHost.relabel());

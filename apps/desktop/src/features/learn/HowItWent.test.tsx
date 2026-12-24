@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { setHelp } from "@/lib/helpPrefs";
 
 const savePhoto = vi.fn(async () => undefined);

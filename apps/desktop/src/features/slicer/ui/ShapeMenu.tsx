@@ -1,7 +1,7 @@
 import { FolderOpen, Type } from "lucide-react";
 import type { ReactNode } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { modKeyLabel } from "@/lib/platform";
 import { PRIMITIVES, type PrimitiveKind } from "../types";
 

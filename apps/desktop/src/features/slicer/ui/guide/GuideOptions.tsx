@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney } from "@/lib/format";
 import { useHelp } from "@/lib/helpPrefs";
 import { errorMessage } from "../../errors";

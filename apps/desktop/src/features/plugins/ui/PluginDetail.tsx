@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { perLocale } from "@/lib/locale";
 import { useSlicer } from "../../slicer/SlicerContext";
 import { pluginApi } from "../api";
 import { pluginHost, type LogLine } from "../runtime/host";
@@ -238,7 +239,7 @@ function Warning({ children, action }: { children: ReactNode; action?: ReactNode
   );
 }
 
-const time = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const time = perLocale("log time", (l) => new Intl.DateTimeFormat(l, { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
 
 function Log({ lines }: { lines: LogLine[] }) {
   if (lines.length === 0) return <p className="text-sm text-muted-foreground">{t.plugins.log.empty}</p>;
@@ -246,7 +247,7 @@ function Log({ lines }: { lines: LogLine[] }) {
     <ol className="selectable max-h-56 overflow-auto rounded-xl bg-foreground/[0.045] p-3 font-mono text-xs">
       {lines.map((l) => (
         <li key={l.n} className={cn("break-words whitespace-pre-wrap", l.level === "error" && "text-destructive", l.level === "warn" && "text-warning")}>
-          <span className="text-muted-foreground">{time.format(l.at)}</span> {l.text}
+          <span className="text-muted-foreground">{time().format(l.at)}</span> {l.text}
         </li>
       ))}
     </ol>
