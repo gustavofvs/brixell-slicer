@@ -344,6 +344,14 @@ export interface ProjectFile {
       settings: Record<string, SettingValue>;
     }[];
   }[];
+  /** What is set on the preview of each plate; missing in older files. */
+  plates?: PlateMarks[];
+}
+
+/** Pauses and filament changes by height set on a plate's preview. */
+export interface PlateMarks {
+  pauses?: number[];
+  colors?: import("./state").ColorChange[];
 }
 
 /** Pins that line the halves of a cut up (Orca's cut connectors). */
