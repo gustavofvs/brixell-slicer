@@ -2167,7 +2167,9 @@ mod tests {
             let body = &text[text.find(";LAYER_CHANGE").unwrap()..];
             let (mut x, mut y) = (0.0f64, 0.0f64);
             let mut count = 0;
-            for l in body.lines().filter(|l| l.starts_with("G1 X")) {
+            // The last move leaves the plate, high above everything.
+            let moves = body.lines().filter(|l| l.starts_with("G1 X"));
+            for l in moves.filter(|l| !l.ends_with("away from the print")) {
                 let get = |a: char| {
                     l.split_whitespace()
                         .find_map(|w| w.strip_prefix(a))

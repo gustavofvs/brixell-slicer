@@ -38,6 +38,8 @@ pub enum Pattern {
     Concentric,
     /// Solid lines printed side by side in one direction.
     Monotonic,
+    /// Like `Monotonic`, with every line on its own.
+    MonotonicLine,
     /// A pattern the engine does not draw yet.
     Unsupported,
 }
@@ -46,7 +48,11 @@ impl Pattern {
     /// Solid skins only come as lines or loops.
     fn parse_solid(s: &str) -> Self {
         match Self::parse(s) {
-            p @ (Self::Monotonic | Self::Lines | Self::Aligned | Self::Concentric) => p,
+            p @ (Self::Monotonic
+            | Self::MonotonicLine
+            | Self::Lines
+            | Self::Aligned
+            | Self::Concentric) => p,
             _ => Self::Unsupported,
         }
     }
@@ -66,7 +72,8 @@ impl Pattern {
             "adaptivecubic" => Self::AdaptiveCubic,
             "lightning" => Self::Lightning,
             "concentric" => Self::Concentric,
-            "monotonic" | "monotonicline" => Self::Monotonic,
+            "monotonic" => Self::Monotonic,
+            "monotonicline" => Self::MonotonicLine,
             _ => Self::Unsupported,
         }
     }
