@@ -655,6 +655,13 @@ describe("ACE slots", () => {
     expect(s.flush.volumes).toBeNull();
   });
 
+  it("drops a layer height set by hand when a level is picked for its layer height", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup });
+    s = reducer(s, { type: "setOverrides", values: { layer_height: 0.18, wall_loops: 4 } });
+    expect(reducer(s, { type: "setProcess", process: "0.12" }).overrides).toEqual({ layer_height: 0.18, wall_loops: 4 });
+    expect(reducer(s, { type: "setProcess", process: "0.12", level: true }).overrides).toEqual({ wall_loops: 4 });
+  });
+
   it("uses a whole setup in one undo step, changing only the slots of its material", () => {
     let s = ready();
     const filaments = [

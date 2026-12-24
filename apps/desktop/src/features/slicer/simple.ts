@@ -25,21 +25,36 @@ export function matchChoice(values: Record<string, SettingValue>, choices: Choic
 
 export type QualityLevel = "extreme" | "draft" | "fast" | "standard" | "fine" | "detailed" | "ultra";
 
-/** The extreme preset first, then one preset per layer height, from fastest to most detailed. */
-export function qualityLevels(processes: ProcessInfo[]): { level: QualityLevel; process: ProcessInfo }[] {
-  const levelOf = (h: number): QualityLevel =>
-    h >= 0.27 ? "draft" : h >= 0.23 ? "fast" : h >= 0.19 ? "standard" : h >= 0.15 ? "fine" : h >= 0.11 ? "detailed" : "ultra";
+/**
+ * The extreme preset first, then one preset per layer height, from fastest to
+ * most detailed. What counts as fast follows the nozzle: 0.40 mm layers
+ * are a 0.8 mm nozzle's standard, not its draft. `usual` is the printer's own preset, picked for its level.
+ */
+export function qualityLevels(processes: ProcessInfo[], nozzle = 0.4, usual?: string): { level: QualityLevel; process: ProcessInfo }[] {
+  const levelOf = (mm: number): QualityLevel => {
+    const h = mm * (0.4 / (nozzle || 0.4));
+    return h >= 0.27 ? "draft" : h >= 0.23 ? "fast" : h >= 0.19 ? "standard" : h >= 0.15 ? "fine" : h >= 0.11 ? "detailed" : "ultra";
+  };
   const order: QualityLevel[] = ["extreme", "draft", "fast", "standard", "fine", "detailed", "ultra"];
   const best = new Map<QualityLevel, ProcessInfo>();
   // The tuned presets first, then the vendor's "Standard" and "High Quality".
   // The user's own presets last: simple mode shows the bundled levels.
-  const rank = (p: ProcessInfo) => Number(p.user) * 4 + (isRecommended(p) ? 0 : isHighQuality(p) ? 2 : 1);
+  const rank = (p: ProcessInfo) =>
+    p.user ? 5 : isRecommended(p) ? 0 : p.name === usual ? 1 : /\bstandard\b/i.test(p.name) ? 2 : isHighQuality(p) ? 4 : 3;
   const sorted = [...processes].sort((a, b) => rank(a) - rank(b));
   for (const p of sorted) {
     const level = isExtreme(p) ? "extreme" : levelOf(p.layerHeight);
     if (!best.has(level)) best.set(level, p);
   }
   return order.filter((l) => best.has(l)).map((level) => ({ level, process: best.get(level)! }));
+}
+
+/** What the maker calls a preset, without its layer height and printer: "0.16mm High Quality @BBL A1" is "High Quality". */
+export function presetKind(p: ProcessInfo): string {
+  return p.name
+    .replace(/@.*$/, "")
+    .replace(/^[\d.]+\s*mm\s*/i, "")
+    .trim();
 }
 
 /** Ours: hidden lines as fast as they go, visible ones slow, light inside. */

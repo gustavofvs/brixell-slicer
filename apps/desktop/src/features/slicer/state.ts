@@ -208,7 +208,8 @@ export type Action =
   /** Paint of one or more parts at once (one undo step), with their filament when a painting idea picks it. */
   | { type: "setPaints"; items: { id: number; paint: ObjectPaint | undefined; filament?: number }[] }
   | { type: "remove"; id: number }
-  | { type: "setProcess"; process: string }
+  /** `level`: picked for its layer height, so a layer height set by hand goes. */
+  | { type: "setProcess"; process: string; level?: boolean }
   | { type: "setOverride"; id: string; value: SettingValue }
   | { type: "setOverrides"; values: Record<string, SettingValue> }
   | { type: "clearOverride"; id: string }
@@ -709,9 +710,12 @@ function apply(state: SlicerState, action: Action): SlicerState {
         slice: stale(state),
       };
     }
-    case "setProcess":
+    case "setProcess": {
       // A new quality preset keeps the user's own changes.
-      return { ...state, process: action.process, ...staleAll(state) };
+      const { layer_height, ...others } = state.overrides;
+      const overrides = action.level && layer_height !== undefined ? others : state.overrides;
+      return { ...state, process: action.process, overrides, ...staleAll(state) };
+    }
     case "setOverride":
       return {
         ...state,

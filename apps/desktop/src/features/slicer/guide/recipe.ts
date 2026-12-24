@@ -131,7 +131,11 @@ export interface PlateAdvice {
 export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, plate: PlateAdvice, levels: Levels = {}): Recipe | null {
   const { purpose, taste } = answers;
   // The Extreme preset is about time and has a light inside; here the answers decide that.
-  const presets = qualityLevels(setup.processes.filter((p) => !isExtreme(p))).map((l) => l.process);
+  const presets = qualityLevels(
+    setup.processes.filter((p) => !isExtreme(p)),
+    setup.machine.nozzleDiameter,
+    setup.defaultProcess,
+  ).map((l) => l.process);
   // Only settings this printer has.
   const known = new Set(setup.settings.map((s) => s.id));
   const learned: Levels = {};

@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
-import { ADHESION_CHOICES, isExtreme, isHighQuality, isRecommended, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { ADHESION_CHOICES, isRecommended, matchChoice, presetKind, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
 import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
 import { changedOverrides, currentStrength, effectiveValues } from "../../state";
@@ -83,7 +83,7 @@ function SimpleProcess() {
   const setup = state.setup!;
   const brixHelps = useHelpSwitches().all;
   const values = effectiveValues(state);
-  const levels = qualityLevels(setup.processes);
+  const levels = qualityLevels(setup.processes, setup.machine.nozzleDiameter, setup.defaultProcess);
   const current = levels.findIndex((l) => l.process.name === state.process);
   const strength = currentStrength(values, setup.strengths);
   const strengthIds = Object.keys(setup.strengths[0]?.values ?? {});
@@ -94,7 +94,7 @@ function SimpleProcess() {
   const ownPreset = setup.processes.find((p) => p.name === state.process)?.user ?? false;
   const touched = (ids: string[]) => ownPreset || ids.some((id) => id in changed);
 
-  const layerMm = current >= 0 ? levels[current]!.process.layerHeight : Number(values.layer_height ?? 0.2);
+  const layerMm = Number(values.layer_height ?? 0.2);
   const wallLoops = values.wall_loops ?? 2;
   const infillPct = values.sparse_infill_density ?? 15;
 
@@ -139,7 +139,7 @@ function SimpleProcess() {
           <RadioGroup
             aria-label={t.simple.quality}
             value={current >= 0 ? levels[current]!.process.name : ""}
-            onValueChange={(process) => dispatch({ type: "setProcess", process })}
+            onValueChange={(process) => dispatch({ type: "setProcess", process, level: true })}
             className="grid-cols-3 gap-1 rounded-[20px] bg-foreground/[0.045] p-1"
           >
             {levels.map(({ level, process }, i) => (
@@ -167,7 +167,7 @@ function SimpleProcess() {
         </LayoutGroup>
         <p className="text-xs text-pretty text-muted-foreground">
           {current >= 0
-            ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${formatNumber(levels[current]!.process.layerHeight, 2)} mm por camada.`
+            ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${formatNumber(layerMm, 2)} mm por camada.`
             : t.simple.qualityHint}
         </p>
       </div>
@@ -347,7 +347,7 @@ function AdvancedProcess() {
           <SelectContent>
             {processes.map((p) => (
               <SelectItem key={p.name} value={p.name}>
-                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isExtreme(p) ? "Extremo" : isRecommended(p) ? "Recomendado" : isHighQuality(p) ? "Alta qualidade" : "Padrão"}`}
+                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${t.profiles.presetKinds[presetKind(p)] ?? presetKind(p)}`}
               </SelectItem>
             ))}
           </SelectContent>
