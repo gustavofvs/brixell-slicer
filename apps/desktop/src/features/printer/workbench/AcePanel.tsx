@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
 import { BrixFace } from "../../slicer/ui/Brix";
+import { NumberField } from "../../slicer/ui/NumberField";
 import { hexOf } from "../aceSync";
 import type { CloudAceBox, CloudAceSlot } from "../cloudApi";
 import { rgbCss } from "../mapping";
@@ -317,30 +318,24 @@ function AceBoxView({
               </div>
 
               <div className="flex flex-wrap items-end gap-2">
-                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                  {t.printer.workbench.ace.drying.tempLabel}
-                  <Input
-                    type="number"
-                    min={35}
-                    max={65}
-                    disabled={!online}
-                    value={dryTemp}
-                    onChange={(e) => setDryTemp(Math.max(35, Math.min(65, Number(e.target.value) || 45)))}
-                    className={cn("h-9 w-20 text-sm font-num", pillInput)}
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                  {t.printer.workbench.ace.drying.hoursLabel}
-                  <Input
-                    type="number"
-                    min={1}
-                    max={12}
-                    disabled={!online}
-                    value={dryHours}
-                    onChange={(e) => setDryHours(Math.max(1, Math.min(12, Number(e.target.value) || 4)))}
-                    className={cn("h-9 w-16 text-sm font-num", pillInput)}
-                  />
-                </label>
+                <NumberField
+                  label={t.printer.workbench.ace.drying.tempLabel}
+                  min={35}
+                  max={65}
+                  disabled={!online}
+                  value={dryTemp}
+                  onCommit={setDryTemp}
+                  className="w-20"
+                />
+                <NumberField
+                  label={t.printer.workbench.ace.drying.hoursLabel}
+                  min={1}
+                  max={12}
+                  disabled={!online}
+                  value={dryHours}
+                  onCommit={setDryHours}
+                  className="w-20"
+                />
                 <Button disabled={!online} className={primaryBtn} onClick={() => void onSetDrying(box.id, true, dryTemp, dryHours * 60)}>
                   <Flame />
                   {t.printer.workbench.ace.drying.start}

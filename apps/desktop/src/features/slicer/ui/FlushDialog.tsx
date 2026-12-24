@@ -2,11 +2,11 @@ import { Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
 import { flushMatrix, MAX_FLUSH, type FlushSettings } from "../flush";
 import { useSlicer } from "../SlicerContext";
+import { NumberField } from "./NumberField";
 
 /** Anycubic Slicer Next's "Flushing volumes": purge (mm³) from each slot to each other one. */
 export function FlushDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -26,14 +26,13 @@ function Body({ onClose }: { onClose: () => void }) {
   const [multiplier, setMultiplier] = useState(state.flush.multiplier);
   const shown = auto ? flushMatrix({ volumes: null, multiplier }, colors) : volumes;
 
-  const setCell = (i: number, j: number, text: string) => {
-    const v = Math.max(0, Math.min(MAX_FLUSH, Math.round(Number(text) || 0)));
+  const setCell = (i: number, j: number, v: number) => {
     setAuto(false);
-    setVolumes(shown.map((row, a) => (a === i ? row.map((x, b) => (b === j ? v : x)) : row)));
+    setVolumes(shown.map((row, a) => (a === i ? row.map((x, b) => (b === j ? Math.round(v) : x)) : row)));
   };
 
   const save = () => {
-    const flush: FlushSettings = { volumes: auto ? null : volumes, multiplier: Math.max(0, Math.min(3, multiplier || 1)) };
+    const flush: FlushSettings = { volumes: auto ? null : volumes, multiplier };
     dispatch({ type: "setFlush", flush });
     onClose();
   };
@@ -77,15 +76,16 @@ function Body({ onClose }: { onClose: () => void }) {
                       {i === j ? (
                         <span className="block w-16 text-center text-muted-foreground">—</span>
                       ) : (
-                        <Input
-                          type="number"
+                        <NumberField
+                          label={f.cell(i + 1, j + 1)}
+                          hideLabel
                           min={0}
                           max={MAX_FLUSH}
-                          step={10}
-                          aria-label={f.cell(i + 1, j + 1)}
-                          className="font-num h-9 w-18 rounded-xl px-1.5 text-center"
+                          step={5}
+                          digits={0}
+                          className="w-18"
                           value={v}
-                          onChange={(e) => setCell(i, j, e.target.value)}
+                          onCommit={(next) => setCell(i, j, next)}
                         />
                       )}
                     </td>
@@ -96,18 +96,10 @@ function Body({ onClose }: { onClose: () => void }) {
           </table>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">
-            {f.multiplier}
-            <Input
-              type="number"
-              min={0}
-              max={3}
-              step={0.1}
-              className="font-num h-8 w-20 rounded-full text-center"
-              value={multiplier}
-              onChange={(e) => setMultiplier(Number(e.target.value))}
-            />
-          </label>
+          <span className="flex items-center gap-2 text-sm">
+            <span aria-hidden>{f.multiplier}</span>
+            <NumberField label={f.multiplier} hideLabel min={0} max={3} step={0.1} className="w-20" value={multiplier} onCommit={setMultiplier} />
+          </span>
           <Button variant="outline" size="sm" className="rounded-full" onClick={() => setAuto(true)} disabled={auto}>
             <Sparkles />
             {f.auto}

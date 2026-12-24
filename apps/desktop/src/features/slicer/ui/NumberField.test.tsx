@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { NumberField } from "./NumberField";
 
@@ -40,6 +41,33 @@ describe("NumberField", () => {
     await user.click(box);
     await user.tab();
     expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("forgets what was typed on Escape", async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    render(<NumberField label="X" value={10} onCommit={onCommit} />);
+    const box = screen.getByRole("textbox", { name: "X" });
+    await user.clear(box);
+    await user.type(box, "55{Escape}");
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(box).toHaveValue("10");
+  });
+
+  it("keeps stepping with the arrows, from what was typed", async () => {
+    const user = userEvent.setup();
+    function Box() {
+      const [value, setValue] = useState(10);
+      return <NumberField label="X" value={value} onCommit={setValue} />;
+    }
+    render(<Box />);
+    const box = () => screen.getByRole("textbox", { name: "X" });
+    await user.click(box());
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowDown}{ArrowUp}");
+    expect(box()).toHaveValue("12");
+    await user.clear(box());
+    await user.type(box(), "40{ArrowUp}");
+    expect(box()).toHaveValue("41");
   });
 
   it.each([
