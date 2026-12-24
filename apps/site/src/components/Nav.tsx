@@ -29,10 +29,11 @@ export function Nav({ lang }: { lang: Lang }) {
   const other = lang === "pt" ? "en" : "pt";
   const links = [
     [t("Impressoras", "Printers"), ROUTES.printers[lang]],
-    [t("Guias", "Guides"), ROUTES.guides[lang]],
     [t("Vídeos", "Videos"), ROUTES.videos[lang]],
     [t("Documentação", "Docs"), ROUTES.docs[lang]],
     [t("Comunidade", "Community"), ROUTES.community[lang]],
+    [t("Planos", "Roadmap"), ROUTES.plans[lang]],
+    ["ERP", ROUTES.erp[lang]],
   ] as const;
   useEffect(() => {
     const on = () => setDown(scrollY > 24);
@@ -79,7 +80,7 @@ export function Nav({ lang }: { lang: Lang }) {
           <button type="button" className="nav-menu" aria-label={t("Fechar", "Close")} onClick={() => dialog.current?.close()}>
             <X aria-hidden="true" />
           </button>
-          {[...links, [t("Qual fatiador usar", "Which slicer to use"), ROUTES.compare[lang]] as const, [t("Calculadora de preço", "Price calculator"), ROUTES.calculator[lang]] as const, [t("Novidades", "Releases"), ROUTES.releases[lang]] as const, [t("Minha conta", "My account"), ROUTES.account[lang]] as const].map(([label, href]) => (
+          {[...links, [t("Guias", "Guides"), ROUTES.guides[lang]] as const, [t("Qual fatiador usar", "Which slicer to use"), ROUTES.compare[lang]] as const, [t("Calculadora de preço", "Price calculator"), ROUTES.calculator[lang]] as const, [t("Novidades", "Releases"), ROUTES.releases[lang]] as const, [t("Minha conta", "My account"), ROUTES.account[lang]] as const].map(([label, href]) => (
             <Link key={href} href={href} aria-current={here(href)}>
               {label}
             </Link>

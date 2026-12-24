@@ -19,8 +19,8 @@
   --thread: #f4511e;
   --ink: #011627;
   --soft: #465566;
-  --page: #f3f5f9;
-  --card: #ffffff;
+  --page: #ffffff;
+  --card: #f3f5f8;
   --night: #071425;
   --night-card: #12233b;
   --blue: #1450e0;
@@ -1031,44 +1031,6 @@ input[type="range"] {
 .app-film h2 {
   margin-bottom: 2.75rem;
 }
-.split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
-  gap: clamp(2rem, 5vw, 5.5rem);
-  align-items: center;
-}
-.split.flip {
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-}
-.split.flip .split-text {
-  order: 2;
-}
-.split-text {
-  display: grid;
-  gap: 1.35rem;
-}
-.split-text p {
-  max-width: 34em;
-  color: var(--soft);
-}
-.split-text p a {
-  color: var(--ink);
-}
-.ask-brix {
-  width: 11rem;
-}
-@media (max-width: 60rem) {
-  .split,
-  .split.flip {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .split.flip .split-text {
-    order: 0;
-  }
-  .ask-brix {
-    width: 8rem;
-  }
-}
 
 .macro {
   position: relative;
@@ -1121,51 +1083,206 @@ input[type="range"] {
 .machines .lead {
   margin: 1.5rem 0 2.5rem;
 }
-.belt {
-  display: flex;
-  width: max-content;
-  margin-bottom: 1rem;
-  animation: belt 90s linear infinite;
-}
-.belt[data-back] {
-  animation-direction: reverse;
+/* The printers stand on one shelf, which slides a little as the page scrolls. */
+.shelf {
+  overflow-x: auto;
   margin-bottom: 2.75rem;
+  padding-bottom: 1rem;
+  scrollbar-width: none;
 }
-.belt:hover,
-.belt:focus-within {
-  animation-play-state: paused;
+.shelf::-webkit-scrollbar {
+  display: none;
 }
-@keyframes belt {
-  to {
-    transform: translateX(-50%);
-  }
+.shelf ul {
+  display: flex;
+  align-items: flex-end;
+  width: max-content;
+  padding-inline: clamp(1rem, 3.5vw, 3.5rem);
 }
-.belt a {
+.shelf a {
   display: grid;
   justify-items: center;
-  gap: 0.4rem;
-  width: 11.5rem;
-  margin-right: 1rem;
-  padding: 1.1rem 1rem 1rem;
-  border-radius: var(--radius);
-  background: var(--card);
+  gap: 1rem;
+  width: clamp(10rem, 17vw, 15rem);
+  padding: 0.5rem 0.75rem;
   font-weight: 620;
   text-decoration: none;
-  transition: background-color 0.2s;
 }
-.belt img {
-  width: 8.5rem;
-  height: 8.5rem;
-  object-fit: contain;
+.shelf img {
+  width: 100%;
+  height: auto;
+  transform-origin: 50% 100%;
+  transition: transform 0.35s var(--out);
 }
-.belt a:hover {
+@media (hover: hover) and (pointer: fine) {
+  .shelf a:hover img {
+    transform: scale(1.06);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .machines {
+      view-timeline: --machines block;
+    }
+    .shelf ul {
+      animation: shelf linear both;
+      animation-timeline: --machines;
+    }
+  }
+}
+@keyframes shelf {
+  from {
+    transform: translateX(6vw);
+  }
+  to {
+    transform: translateX(-32vw);
+  }
+}
+
+/* One window for all the films of the app. */
+.stage-tabs {
+  display: flex;
+  gap: 0.35rem;
+  width: max-content;
+  max-width: 100%;
+  margin-bottom: 1.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.stage-tabs button {
+  min-height: 2.75rem;
+  padding: 0.35rem 1.15rem;
+  border-radius: 999px;
+  font-weight: 620;
+  color: var(--soft);
+  white-space: nowrap;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.stage-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.stage-tabs [aria-selected="true"] {
   background: var(--ground);
+  color: var(--ink);
 }
-@media (prefers-reduced-motion: reduce) {
-  .belt {
-    animation: none;
-    width: auto;
-    overflow-x: auto;
+.stage-view {
+  display: grid;
+}
+.stage-view > div {
+  grid-area: 1 / 1;
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.985);
+  transition:
+    opacity 0.2s,
+    transform 0.5s var(--out),
+    visibility 0s 0.2s;
+}
+.stage-view > [data-on] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+.stage-view p {
+  max-width: 42em;
+  margin-top: 1.5rem;
+  font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+  color: var(--soft);
+}
+.stage .film video,
+.stage .shot {
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: 50% 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .stage-tabs button:hover {
+    color: var(--ink);
+  }
+}
+
+/* What version 0.5 brings. */
+.next {
+  padding-block: clamp(4.5rem, 10vw, 9rem);
+  overflow: clip;
+}
+.soon {
+  margin-bottom: 1.25rem;
+  font-weight: 620;
+  color: var(--ground);
+}
+.next .lead {
+  margin-top: 1.5rem;
+}
+.next-more {
+  margin-top: 3rem;
+  max-width: 44em;
+  color: #aebdd0;
+}
+.next-more a {
+  color: #fff;
+}
+.knobs {
+  margin-top: clamp(2rem, 5vw, 3.5rem);
+}
+.knobs-goals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.knobs-field {
+  display: grid;
+  grid-template-columns: repeat(63, 1fr);
+  gap: 1rem 0;
+  margin-block: 2.25rem;
+}
+.knobs-field i {
+  position: relative;
+  height: clamp(3rem, 7vw, 5.5rem);
+  background: linear-gradient(rgb(255 255 255 / 0.16) 0 0) 50% / 2px 100% no-repeat;
+}
+.knobs-field i::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: min(0.62rem, 74%);
+  height: 0.42rem;
+  margin-left: calc(min(0.62rem, 74%) / -2);
+  border-radius: 3px;
+  background: var(--ground);
+  transform: translateY(calc((1 - var(--v)) * (clamp(3rem, 7vw, 5.5rem) - 0.42rem)));
+  transition: transform 0.75s var(--out) var(--d);
+}
+.knobs-why {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem clamp(1.5rem, 4vw, 4rem);
+  animation: arrive 0.45s var(--out);
+}
+.knobs-why dt {
+  font-weight: 680;
+}
+.knobs-why dd {
+  margin-top: 0.3rem;
+  color: #c5d2e2;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@media (max-width: 46rem) {
+  .knobs-field {
+    grid-template-columns: repeat(36, 1fr);
+    gap: 0.75rem 0;
+  }
+  .knobs-why {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1236,9 +1353,6 @@ input[type="range"] {
   }
 }
 
-.panel .lead {
-  margin: 1.5rem 0 2.75rem;
-}
 .shot {
   width: 100%;
   height: auto;
@@ -1290,28 +1404,6 @@ input[type="range"] {
   }
 }
 
-.honest-in {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
-  gap: 2rem clamp(2rem, 5vw, 5.5rem);
-}
-.honest ul {
-  display: grid;
-  gap: 1.1rem;
-  font-size: clamp(1.125rem, 1rem + 0.5vw, 1.375rem);
-  line-height: 1.4;
-}
-.honest p {
-  grid-column: 2;
-}
-@media (max-width: 60rem) {
-  .honest-in {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .honest p {
-    grid-column: 1;
-  }
-}
 .final-in {
   position: relative;
   display: grid;
@@ -1581,6 +1673,10 @@ input[type="range"] {
   text-decoration: none;
   transition: background-color 0.2s;
 }
+.printers img,
+.printer-photo img {
+  mix-blend-mode: multiply;
+}
 .printers img {
   width: 100%;
   height: auto;
@@ -1618,7 +1714,8 @@ input[type="range"] {
   background: var(--card);
 }
 .printer-photo img {
-  width: 100%;
+  width: min(100%, 26rem);
+  margin-inline: auto;
   height: auto;
 }
 .facts {
@@ -1901,6 +1998,275 @@ input[type="range"] {
   line-height: 1.45;
 }
 
+/* plans: one strand of filament laid down as the page scrolls */
+.road {
+  position: relative;
+  display: grid;
+  gap: clamp(4rem, 9vw, 8rem);
+  padding-left: clamp(2.5rem, 7vw, 6.5rem);
+  padding-block: 1rem;
+}
+.road > section {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 2fr);
+  gap: 2rem clamp(1.5rem, 4vw, 4rem);
+}
+.road header p {
+  font-weight: 620;
+  color: var(--soft);
+}
+.road header h2 {
+  margin-top: 0.4rem;
+  font-size: clamp(3rem, 1.5rem + 5vw, 6rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.road .actions,
+.road .note {
+  margin-top: 1.5rem;
+}
+.strand {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+}
+.strand i {
+  position: absolute;
+  inset: 0;
+  background: var(--thread);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='160'%3E%3Cpath d='M14 -2C14 40 10.5 40 10.5 80S14 120 14 162' fill='none' stroke='%23000' stroke-width='9'/%3E%3C/svg%3E") 0 0 / 28px 160px repeat-y;
+}
+.strand b {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 26px;
+  height: 34px;
+  margin: -34px 0 0 -13px;
+  background: linear-gradient(90deg, #a8691a, #f0b64e 38%, #c98425 70%, #8f5714);
+  clip-path: polygon(12% 0, 88% 0, 88% 34%, 100% 34%, 100% 58%, 64% 100%, 36% 100%, 0 58%, 0 34%, 12% 34%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .road {
+      view-timeline: --road block;
+      view-timeline-inset: 45% 55%;
+    }
+    .strand i {
+      animation: lay linear both;
+      animation-timeline: --road;
+    }
+    .strand b {
+      animation: follow linear both;
+      animation-timeline: --road;
+    }
+  }
+}
+@keyframes lay {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes follow {
+  from {
+    top: 0;
+  }
+  to {
+    top: 100%;
+  }
+}
+.plans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.5rem clamp(1.5rem, 4vw, 4rem);
+}
+.plans p {
+  margin-top: 0.6rem;
+  color: var(--soft);
+}
+.plans .note {
+  margin-top: 0.6rem;
+  font-weight: 620;
+  color: var(--ink);
+}
+.open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 1.5rem clamp(2rem, 5vw, 5rem);
+  margin-top: clamp(5rem, 11vw, 9rem);
+}
+.open + .open {
+  margin-top: clamp(4rem, 8vw, 6rem);
+}
+.open ul {
+  display: grid;
+  gap: 0.8rem;
+  margin-block: 1.75rem;
+  font-size: 1.125rem;
+}
+.open ul:first-child {
+  margin-top: 0;
+}
+@media (max-width: 60rem) {
+  .road > section,
+  .open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 40rem) {
+  .plans {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* the idea of the ERP */
+.orders {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  border-radius: calc(var(--radius) * 1.4);
+  background: var(--card);
+}
+.orders-lane {
+  display: flex;
+  flex-direction: column;
+  min-height: 24rem;
+}
+.orders-lane .button {
+  margin-top: auto;
+}
+.slips {
+  display: grid;
+  gap: 0.6rem;
+  margin-block: 1rem;
+}
+.slips li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 1rem;
+  border-radius: 14px;
+  background: #fff;
+  animation: arrive 0.4s var(--out);
+}
+.slips i {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: var(--c);
+}
+.slips span {
+  font-size: 0.875rem;
+  color: var(--soft);
+}
+.orders-print {
+  display: flex;
+  flex-direction: column;
+}
+.orders-print p {
+  margin-top: 1rem;
+  text-align: center;
+  font-weight: 620;
+}
+.orders-plate {
+  position: relative;
+  flex: 1;
+  display: grid;
+  place-items: end center;
+  min-height: 19rem;
+  margin-top: 1rem;
+  border-radius: var(--radius);
+  background: var(--night);
+  background-image: linear-gradient(#2a3d59 0 0);
+  background-size: 74% 10px;
+  background-position: 50% calc(100% - 2.5rem);
+  background-repeat: no-repeat;
+}
+.part {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  width: 9.5rem;
+  margin-bottom: calc(2.5rem + 10px);
+}
+.part i {
+  height: 7px;
+  border-radius: 4px;
+  background: linear-gradient(rgb(255 255 255 / 0.25), rgb(0 0 0 / 0.12)) var(--c);
+  opacity: 0;
+}
+.part i[data-on] {
+  opacity: 1;
+}
+.orders-plate b {
+  position: absolute;
+  left: 50%;
+  bottom: calc(2.5rem + 10px + var(--y) * 182px);
+  width: 30px;
+  height: 40px;
+  margin-left: -15px;
+  background: linear-gradient(90deg, #a8691a, #f0b64e 38%, #c98425 70%, #8f5714);
+  clip-path: polygon(12% 0, 88% 0, 88% 34%, 100% 34%, 100% 58%, 64% 100%, 36% 100%, 0 58%, 0 34%, 12% 34%);
+  transition: bottom 0.12s linear;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .orders-plate b[data-on] {
+    animation: sweep 0.38s ease-in-out infinite alternate;
+  }
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-3.2rem);
+  }
+  to {
+    transform: translateX(3.2rem);
+  }
+}
+.erp-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 1.5rem clamp(2rem, 5vw, 5rem);
+}
+.erp-steps ol {
+  display: grid;
+  gap: 1.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.erp-steps li p {
+  margin-top: 0.35rem;
+  color: var(--soft);
+}
+.two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3rem clamp(2rem, 5vw, 5rem);
+}
+.two .lead {
+  margin: 1rem 0 1.75rem;
+}
+@media (max-width: 60rem) {
+  .orders,
+  .erp-steps,
+  .two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .orders-lane {
+    min-height: 0;
+  }
+  .orders-lane:last-child {
+    min-height: 13rem;
+  }
+}
+
 /* releases */
 .release {
   display: grid;
@@ -1909,6 +2275,21 @@ input[type="range"] {
 }
 .release > header h2 {
   font-size: 2.6rem;
+}
+.release > header {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 0.35rem;
+  color: var(--soft);
+}
+.release > header h2,
+.release > header a,
+.release .now {
+  color: var(--ink);
+}
+.release .now {
+  font-weight: 620;
 }
 .release details summary {
   cursor: pointer;

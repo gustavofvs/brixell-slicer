@@ -11,8 +11,10 @@ import { TryIt } from "@/components/print/TryIt";
 import { Spools } from "@/components/Spools";
 import { say } from "@/lib/format";
 import { latestRelease } from "@/lib/release";
-import { photo, REPO, ROUTES, type Lang } from "@/lib/site";
-import { Cubes } from "@/components/Cubes";
+import { photo, ROUTES, type Lang } from "@/lib/site";
+import { Knobs } from "@/components/Knobs";
+import { Stage, type Scene } from "@/components/Stage";
+import { NEXT } from "@/lib/plans";
 
 export async function Home({ lang }: { lang: Lang }) {
   const t = say(lang);
@@ -23,7 +25,52 @@ export async function Home({ lang }: { lang: Lang }) {
       <span>{t("Mac, Windows e Linux", "Mac, Windows and Linux")}</span>
     </p>
   );
-  const row = (from: number, to: number) => printers.slice(from, to);
+  // A few of each maker; the page of printers has them all.
+  const shown = ["Bambu Lab", "Anycubic"].flatMap((v) => printers.filter((p) => p.vendor === v).slice(0, 9)).sort((a, b) => b.model.localeCompare(a.model));
+  const film = (name: string, label: string) => <Film lang={lang} name={name} className="window" label={label} />;
+  const scenes: Scene[] = [
+    {
+      id: "questions",
+      label: t("Perguntar", "Ask"),
+      text: t(
+        "O Brix pergunta para que serve a peça e se você quer rápido ou bonito. Depois mostra três resultados, com desenho, tempo e custo.",
+        "Brix asks what the part is for, and whether you want it quick or pretty. Then he shows three results, with a picture, the time and the cost.",
+      ),
+      view: film("questions", t("O Brix faz duas perguntas e mostra três resultados", "Brix asks two questions and shows three results")),
+    },
+    {
+      id: "app",
+      label: t("Ver por dentro", "Look inside"),
+      text: t("Três ovos de dragão e um barco, fatiados e percorridos camada por camada.", "Three dragon eggs and a boat, sliced and looked through layer by layer."),
+      view: film("app", t("Abrir peças, fatiar e percorrer as camadas no Brixell", "Opening parts, slicing and going through the layers in Brixell")),
+    },
+    {
+      id: "paint",
+      label: t("Pintar", "Paint"),
+      text: t("A área embaixo do mouse acende, e um clique pinta tudo. Sem trocador de cores, a impressão para e o Brixell diz qual rolo colocar.", "The area under the mouse lights up, and one click paints it all. With no color changer, the print stops and Brixell says which spool to put in."),
+      view: film("paint", t("Pintar um barco com quatro cores no Brixell", "Painting a boat in four colors in Brixell")),
+    },
+    {
+      id: "plugins",
+      label: "Plugins",
+      text: (
+        <>
+          {t("Ligue um plugin e o vaso liso ganha ondas, sem mudar o modelo. Qualquer pessoa pode criar o seu. ", "Turn on a plugin and a plain vase gets waves, with no change to the model. Anyone can make one. ")}
+          <Link href="/en/docs/build-a-plugin">{t("Criar um plugin (em inglês)", "Build a plugin")}</Link>
+        </>
+      ),
+      view: film("plugins", t("Ligar um plugin e ver o resultado nas camadas", "Turning on a plugin and seeing it in the layers")),
+    },
+    {
+      id: "panel",
+      label: t("Acompanhar", "Follow"),
+      text: t(
+        "Na Kobra 4, o painel mostra a câmera, as temperaturas e quanto falta. Nas Bambu Lab ainda não há painel ao vivo. A tela é de uma impressão de exemplo.",
+        "On the Kobra 4, the panel shows the camera, the temperatures and the time left. Bambu Lab printers have no live panel yet. This screen is from a sample print.",
+      ),
+      view: <Shot name="panel" width={1920} height={1170} className="window" alt={t("Painel da impressora no Brixell durante uma impressão de exemplo", "The printer panel in Brixell during a sample print")} />,
+    },
+  ];
   return (
     <>
       <section className="hero ground">
@@ -70,30 +117,7 @@ export async function Home({ lang }: { lang: Lang }) {
       <section className="page app-film">
         <div className="wrap">
           <h2 className="huge">{t("No programa, é assim.", "In the app, it looks like this.")}</h2>
-          <Film lang={lang} name="app" width={1280} height={800} className="window" label={t("Abrir peças, fatiar e percorrer as camadas no Brixell", "Opening parts, slicing and going through the layers in Brixell")} />
-          <p className="under">
-            {t("Gravado no próprio Brixell. Abrir quatro peças, fatiar e olhar por dentro, camada por camada.", "Recorded in Brixell itself. Opening four parts, slicing them and looking inside, layer by layer.")}{" "}
-            <Link href={ROUTES.videos[lang]}>{t("Ver os outros vídeos", "See the other videos")}</Link>
-          </p>
-        </div>
-      </section>
-
-      <section className="page questions">
-        <div className="wrap split">
-          <div className="split-text">
-            <h2>{t("“Para que serve essa peça?”", "“What is this part for?”")}</h2>
-            <p>
-              {t(
-                "Fatiadores comuns abrem com centenas de opções. O Brix pergunta o uso da peça e se você quer rápido ou bonito. Depois mostra três resultados com desenho, tempo e custo, e diz por que escolheu cada ajuste.",
-                "Other slicers open with hundreds of settings. Brix asks what the part is for, and whether you want it quick or pretty. Then he shows three results with a picture, the time and the cost, and says why he chose each setting.",
-              )}
-            </p>
-            <p>
-              {t("Quando a impressão acaba, ele pergunta se ficou bom e aprende. Prefere mexer em tudo? O modo avançado tem todas as opções, e as perguntas se desligam.", "When the print ends he asks if it came out well, and learns. Rather set everything yourself? Advanced mode has every option, and the questions can be turned off.")}
-            </p>
-            <BrixPlace className="ask-brix" greet="hop" label={t("Brix pergunta", "Brix asks")} />
-          </div>
-          <Film lang={lang} name="questions" width={1280} height={800} className="window" label={t("O Brix faz duas perguntas e mostra três resultados", "Brix asks two questions and shows three results")} />
+          <Stage label={t("O que ver no programa", "What to see in the app")} scenes={scenes} />
         </div>
       </section>
 
@@ -120,18 +144,18 @@ export async function Home({ lang }: { lang: Lang }) {
             )}
           </p>
         </div>
-        {[row(0, 20), row(20, 39)].map((list, i) => (
-          <ul key={i} className="belt" data-back={i ? true : undefined}>
-            {[...list, ...list].map((p, k) => (
-              <li key={`${p.slug}${k}`} aria-hidden={k >= list.length || undefined}>
-                <Link href={`${ROUTES.printers[lang]}/${p.slug}`} tabIndex={k >= list.length ? -1 : undefined}>
-                  <img src={photo(p.slug)} alt="" width={240} height={240} loading="lazy" />
+        <div className="shelf" tabIndex={0} role="region" aria-label={t("Impressoras", "Printers")}>
+          <ul>
+            {shown.map((p) => (
+              <li key={p.slug}>
+                <Link href={`${ROUTES.printers[lang]}/${p.slug}`}>
+                  <img src={photo(p.slug)} alt="" width={480} height={480} loading="lazy" />
                   <span>{p.model}</span>
                 </Link>
               </li>
             ))}
           </ul>
-        ))}
+        </div>
         <div className="wrap">
           <Link className="button" href={ROUTES.printers[lang]}>
             {t("Procurar a minha", "Find mine")}
@@ -139,55 +163,21 @@ export async function Home({ lang }: { lang: Lang }) {
         </div>
       </section>
 
-      <section className="page colours">
-        <div className="wrap split flip">
-          <div className="split-text">
-            <h2>{t("Pinte com um clique.", "Paint with a click.")}</h2>
-            <p>
-              {t(
-                "Passe o mouse e a área que vai ser pintada acende. Um clique pinta a forma inteira, e as cópias pintam junto. O Brix também sugere cores com os filamentos que você tem.",
-                "Move the mouse and the area about to be painted lights up. One click paints the whole shape, and copies are painted together. Brix can also suggest colors from the filaments you have.",
-              )}
-            </p>
-            <p>{t("Sem trocador automático? A impressão para na hora certa e o Brixell diz qual rolo colocar.", "No automatic changer? The print stops at the right moment and Brixell says which spool to put in.")}</p>
-          </div>
-          <Film lang={lang} name="paint" width={1280} height={800} className="window" label={t("Pintar um barco com quatro cores no Brixell", "Painting a boat in four colors in Brixell")} />
-        </div>
+      <section className="dark next">
         <div className="wrap">
-          <Cubes lang={lang} />
-        </div>
-      </section>
-
-      <section className="page panel">
-        <div className="wrap">
-          <h2 className="huge">{t("Acompanhe do sofá.", "Watch from the sofa.")}</h2>
+          <p className="soon">{t(`Em breve, na versão ${NEXT}`, `Coming in version ${NEXT}`)}</p>
+          <h2 className="huge">{t("O Brix acerta todos os ajustes.", "Brix gets every setting right.")}</h2>
           <p className="lead">
             {t(
-              "Na Kobra 4 com a nuvem da Anycubic, o painel mostra a câmera, as temperaturas e quanto falta em cada etapa. Também avisa quando está na hora de lubrificar.",
-              "On a Kobra 4 with the Anycubic Cloud, the panel shows the camera, the temperatures and the time left in each step. It also tells you when it is time to lubricate.",
+              "Um fatiador tem mais de 250 deles. Você diz o que quer da peça, e ele cuida de cada um e explica o porquê.",
+              "A slicer has more than 250 of them. You say what you want from the part, and he takes care of each one and explains why.",
             )}
           </p>
-          <Shot name="panel" width={1920} height={1170} className="window" alt={t("Painel da impressora no Brixell durante uma impressão de exemplo", "The printer panel in Brixell during a sample print")} />
-          <p className="under">{t("Tela do Brixell com uma impressão de exemplo. Nas Bambu Lab, o envio passa pelo Bambu Connect e ainda não há painel ao vivo.", "The Brixell screen with a sample print. Bambu Lab printers are sent through Bambu Connect and have no live panel yet.")}</p>
-        </div>
-      </section>
-
-      <section className="page plugins">
-        <div className="wrap split">
-          <div className="split-text">
-            <h2>{t("Falta alguma coisa? Ligue um plugin.", "Something missing? Turn on a plugin.")}</h2>
-            <p>
-              {t(
-                "“Imprimir sem suporte” desenha arcos no ar, um segurando o outro, e não deixa nada para arrancar depois. “Parede com ondas” dá textura à peça. Os dois já vêm no programa.",
-                "“Print without supports” draws arcs in the air, each one holding the next, and leaves nothing to break off. “Wavy walls” gives the part a texture. Both come with the app.",
-              )}
-            </p>
-            <p>
-              {t("Qualquer pessoa pode criar o seu com dois arquivos de JavaScript. O programa mostra o que ele pode fazer antes de instalar.", "Anyone can make one with two files of JavaScript. The app shows what it may do before you install it.")}{" "}
-              <Link href="/en/docs/build-a-plugin">{t("Criar um plugin (em inglês)", "Build a plugin")}</Link>
-            </p>
-          </div>
-          <Film lang={lang} name="plugins" width={1280} height={800} className="window" label={t("Ligar um plugin e ver o resultado nas camadas", "Turning on a plugin and seeing it in the layers")} />
+          <Knobs lang={lang} />
+          <p className="next-more">
+            {t("Vem mais nessa versão: um Brix no lugar da torre de limpeza, mais idiomas e um instalador novo. ", "There is more in that version: a Brix instead of the cleaning tower, more languages and a new installer. ")}
+            <Link href={ROUTES.plans[lang]}>{t("Veja os planos", "See the roadmap")}</Link>
+          </p>
         </div>
       </section>
 
@@ -227,26 +217,6 @@ export async function Home({ lang }: { lang: Lang }) {
               {t("Em 3 cores", "In 3 colors")}
             </a>
           </div>
-        </div>
-      </section>
-
-      <section className="page honest">
-        <div className="wrap honest-in">
-          <h2>{t("O que ele ainda não faz", "What it does not do yet")}</h2>
-          <ul>
-            <li>{t("Imprimir em marcas além de Bambu Lab e Anycubic.", "Print on makers other than Bambu Lab and Anycubic.")}</li>
-            <li>{t("Enviar pela rede local. Nas Anycubic vai pela nuvem delas, nas Bambu Lab pelo Bambu Connect.", "Send over the local network. Anycubic printers use their cloud, Bambu Lab printers use Bambu Connect.")}</li>
-            <li>{t("Falar inglês. Por enquanto a tela é toda em português.", "Speak English. For now the app is in Brazilian Portuguese only.")}</li>
-            <li>
-              {t("Provar tudo na prática. Só a Kobra 4 já imprimiu de verdade com ele. Nas outras, acompanhe a primeira camada.", "Prove everything in practice. Only the Kobra 4 has made a real print with it. On the others, watch the first layer.")}
-            </li>
-          </ul>
-          <p>
-            {t("O código é aberto e o programa é grátis. ", "The code is open and the app is free. ")}
-            <a href={REPO}>{t("Veja como ele é feito no GitHub", "See how it is made on GitHub")}</a>.{" "}
-            {t("Em dúvida entre ele e outro? ", "Not sure between it and another? ")}
-            <Link href={ROUTES.compare[lang]}>{t("Compare com Bambu Studio, OrcaSlicer e outros", "Compare it with Bambu Studio, OrcaSlicer and others")}</Link>.
-          </p>
         </div>
       </section>
 

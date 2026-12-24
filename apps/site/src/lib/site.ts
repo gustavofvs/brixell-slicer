@@ -19,6 +19,8 @@ export const ROUTES = {
   calculator: { pt: "/calculadora", en: "/en/calculator" },
   docs: { pt: "/docs", en: "/en/docs" },
   releases: { pt: "/novidades", en: "/en/releases" },
+  plans: { pt: "/planos", en: "/en/roadmap" },
+  erp: { pt: "/erp", en: "/en/erp" },
   account: { pt: "/conta", en: "/en/account" },
   privacy: { pt: "/privacidade", en: "/en/privacy" },
 } as const satisfies Record<string, Record<Lang, string>>;

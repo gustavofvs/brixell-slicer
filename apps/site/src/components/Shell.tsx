@@ -39,6 +39,8 @@ export async function Shell({ lang, children }: { lang: Lang; children: ReactNod
         [t("Vídeos", "Videos"), ROUTES.videos[lang]],
         [t("Impressoras", "Printers"), ROUTES.printers[lang]],
         [t("Novidades", "Releases"), ROUTES.releases[lang]],
+        [t("Planos", "Roadmap"), ROUTES.plans[lang]],
+        [t("ERP (futuro)", "ERP (future)"), ROUTES.erp[lang]],
       ],
     },
     {

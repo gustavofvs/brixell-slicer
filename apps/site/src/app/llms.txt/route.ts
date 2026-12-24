@@ -16,6 +16,7 @@ export function GET() {
 - [Printers](${SITE_URL}/en/printers)
 - [Source code](https://github.com/gustavofvs/brixell-slicer)
 
+- [Roadmap: what version 0.5 will bring](${SITE_URL}/en/roadmap)
 - [3D print price calculator](${SITE_URL}/en/calculator)
 
 ## Limits

@@ -1,3 +1,4 @@
+import { Cubes } from "@/components/Cubes";
 import { Film } from "@/components/Film";
 import { Top } from "@/components/Top";
 import { say } from "@/lib/format";
@@ -37,6 +38,7 @@ export function Videos({ lang }: { lang: Lang }) {
               <h2>{f.title}</h2>
               <p>{f.text}</p>
             </div>
+            {f.name === "paint" && <Cubes lang={lang} />}
           </section>
         ))}
         <section id="macro">
