@@ -171,6 +171,14 @@ impl Workspace {
                 );
             }
         }
+        if let Some(time) = req.calibration.as_ref().and_then(|c| c.layer_time) {
+            for f in &mut filaments {
+                f.insert(
+                    "slow_down_layer_time".into(),
+                    Value::Array(vec![Value::String(format!("{time}"))]),
+                );
+            }
+        }
 
         let mut objects = Vec::with_capacity(req.objects.len());
         for placed in &req.objects {

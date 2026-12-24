@@ -663,7 +663,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const addCalibration = useCallback(
     async (kind: CalibrationKind, sweep: Sweep) => {
-      const items = calibrationItems(kind, sweep);
+      const items = calibrationItems(kind, sweep, stateRef.current.setup?.machine.nozzleDiameter || 0.4);
       const models: ModelInfo[] = [];
       for (const item of items) models.push(await api.addCalibration(item.shape, item.labels, item.height, item.name));
       const parts = await placeModels(models, 0, [], 1);
@@ -673,6 +673,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           ...p,
           ...(item.settings ? { settings: item.settings } : {}),
           ...(item.ranges ? { ranges: item.ranges } : {}),
+          ...(item.layerHeights ? { layerHeights: item.layerHeights } : {}),
           ...(item.calibration ? { calibration: item.calibration } : {}),
         };
       });

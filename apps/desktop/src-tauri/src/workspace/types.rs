@@ -212,6 +212,9 @@ pub struct CalibrationRequest {
     /// The speed test goes past the filament's flow limit: raise it to this (mm³/s).
     #[serde(default)]
     pub max_volumetric_speed: Option<f64>,
+    /// Tests that change the speed must not be slowed down to cool: the shortest layer, s.
+    #[serde(default)]
+    pub layer_time: Option<f64>,
 }
 
 /// One setting two profiles disagree on (`None`: the profile doesn't set it).

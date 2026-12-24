@@ -21,6 +21,8 @@ export interface CalibrationBand {
 export interface CalibrationExtras {
   bands: CalibrationBand[];
   maxVolumetricSpeed?: number;
+  /** Shortest layer, s: less than the filament asks for, where slowing down to cool would hide the test. */
+  layerTime?: number;
 }
 
 export interface CalibrationItem {
@@ -30,6 +32,7 @@ export interface CalibrationItem {
   height: number;
   settings?: Record<string, SettingValue>;
   ranges?: HeightRange[];
+  layerHeights?: [number, number][];
   calibration?: CalibrationExtras;
 }
 
@@ -52,9 +55,14 @@ export const DEFAULT_SWEEPS: Record<CalibrationKind, Sweep> = {
 const BLOCK = 10;
 /** Height per step of the towers that change every millimetre. */
 const PER_STEP = 1;
-/** The speed tower's speeds assume these (Orca's defaults for a 0.4 mm nozzle). */
-const LAYER = 0.2;
-const LINE = 0.45;
+
+/** The line of the speed tower, set on it so its speeds melt what the test says: 0.2 x 0.45 mm on a 0.4 mm nozzle. */
+function speedLine(nozzle: number) {
+  const layer = Math.round(nozzle * 50) / 100;
+  const width = Math.round(nozzle * 112.5) / 100;
+  // A line has round sides, so it holds less than its rectangle.
+  return { layer, width, area: layer * (width - layer * (1 - Math.PI / 4)) };
+}
 
 /** Values from start to end (either way), at most 150. */
 export function sweepValues({ start, end, step }: Sweep): number[] {
@@ -64,10 +72,10 @@ export function sweepValues({ start, end, step }: Sweep): number[] {
   return Array.from({ length: n }, (_, i) => Math.round((start + dir * i * s) * 1e6) / 1e6);
 }
 
-const walls = { wall_loops: 1, sparse_infill_density: "0%", top_shell_layers: 0 } satisfies Record<string, SettingValue>;
+const walls = { wall_loops: 1, sparse_infill_density: 0, top_shell_layers: 0 } satisfies Record<string, SettingValue>;
 
 /** The parts of a test and what changes along each one. */
-export function calibrationItems(kind: CalibrationKind, sweep: Sweep): CalibrationItem[] {
+export function calibrationItems(kind: CalibrationKind, sweep: Sweep, nozzle = 0.4): CalibrationItem[] {
   const values = sweepValues(sweep);
   switch (kind) {
     case "temperature":
@@ -96,7 +104,7 @@ export function calibrationItems(kind: CalibrationKind, sweep: Sweep): Calibrati
           labels: [],
           height: values.length * PER_STEP,
           settings: walls,
-          calibration: { bands: values.map((v, i) => ({ z: i * PER_STEP, pressureAdvance: v })) },
+          calibration: { bands: values.map((v, i) => ({ z: i * PER_STEP, pressureAdvance: v })), layerTime: 1 },
         },
       ];
     case "retraction":
@@ -110,18 +118,25 @@ export function calibrationItems(kind: CalibrationKind, sweep: Sweep): Calibrati
           calibration: { bands: values.map((v, i) => ({ z: i === 0 ? 0 : 1 + i * PER_STEP, retraction: v })) },
         },
       ];
-    case "maxSpeed":
+    case "maxSpeed": {
+      const line = speedLine(nozzle);
+      const height = values.length * PER_STEP;
       return [
         {
           shape: "speedTower",
           name: "Torre de velocidade máxima",
           labels: [],
-          height: values.length * PER_STEP,
-          settings: { ...walls, bottom_shell_layers: 1 },
-          ranges: values.map((v, i) => ({ from: i * PER_STEP, to: (i + 1) * PER_STEP, settings: { outer_wall_speed: Math.round(v / (LAYER * LINE)) } })),
-          calibration: { bands: [], maxVolumetricSpeed: Math.max(...values) + 1 },
+          height,
+          settings: { ...walls, bottom_shell_layers: 1, outer_wall_line_width: line.width },
+          layerHeights: [
+            [0, line.layer],
+            [height, line.layer],
+          ],
+          ranges: values.map((v, i) => ({ from: i * PER_STEP, to: (i + 1) * PER_STEP, settings: { outer_wall_speed: Math.round(v / line.area) } })),
+          calibration: { bands: [], maxVolumetricSpeed: Math.max(...values) + 1, layerTime: 0 },
         },
       ];
+    }
   }
 }
 
@@ -137,5 +152,10 @@ export function plateCalibration(objects: { calibration?: CalibrationExtras }[])
   const withCal = objects.map((o) => o.calibration).filter((c): c is CalibrationExtras => c !== undefined);
   if (withCal.length === 0) return undefined;
   const mvs = withCal.map((c) => c.maxVolumetricSpeed).filter((v): v is number => v !== undefined);
-  return { bands: withCal.flatMap((c) => c.bands), ...(mvs.length > 0 ? { maxVolumetricSpeed: Math.max(...mvs) } : {}) };
+  const times = withCal.map((c) => c.layerTime).filter((v): v is number => v !== undefined);
+  return {
+    bands: withCal.flatMap((c) => c.bands),
+    ...(mvs.length > 0 ? { maxVolumetricSpeed: Math.max(...mvs) } : {}),
+    ...(times.length > 0 ? { layerTime: Math.min(...times) } : {}),
+  };
 }
