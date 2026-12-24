@@ -85,6 +85,28 @@ no prime tower in this mode. Estimates of our engine, `0.20mm Recommended`, Anyc
 The grams follow the purge of 280 mm³ in Anycubic's macro. The printer decides the real one, so the saving in
 grams is an estimate, and no real print has confirmed the mode yet.
 
+### Less than a prime tower (`brixell_prime_in`)
+
+After a change the first plastic comes out unevenly, so it needs a place that does not show. `tower`, the
+default, builds the usual prime tower. The app has a switch under Filaments for `brix`:
+
+- `inside`: each colour starts in the infill of its own parts. A tower grows only as high as some layer has too
+  little infill.
+- `brix`: a hollow Brix as tall as the last change takes the tower's place. Every colour prints its share of him
+  first, then starts in the infill of its parts. Without room on the plate, or above 80 mm, it does what
+  `inside` does. Not used when parts print in turns.
+
+Estimates of our engine, `0.20mm Recommended`, Anycubic PLA, whole plate with purge:
+
+| Plate | `tower` | `inside` | `brix` |
+|---|---|---|---|
+| Two 20 mm cubes, 2 colours | 35.3 g | 33.0 g | 32.3 g |
+| Three 20 mm cubes, 3 colours | 66.0 g | 61.4 g | 60.3 g |
+| Two Benchys, 2 colours | 90.5 g | 87.7 g | 88.7 g |
+
+The printer purges the old colour off the plate by itself in every case, and that is most of the waste: fewer
+changes save far more. No real print has confirmed these modes yet.
+
 ### Values per nozzle material
 
 Anycubic keeps copies of some filament keys per nozzle (`_HS` for hardened steel, `_BRASS`) and leaves the
