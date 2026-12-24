@@ -154,6 +154,9 @@ pub struct Listed {
     pub name: String,
     pub description: String,
     pub author: String,
+    /// The author's public name in the community, when they have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator: Option<String>,
     pub version: String,
     /// `owner/name` on GitHub.
     pub repository: String,

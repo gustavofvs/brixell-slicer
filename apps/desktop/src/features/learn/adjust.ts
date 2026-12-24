@@ -44,7 +44,7 @@ function applies(axis: Axis, r: PrintRecord, to: Occasion): boolean {
   return axis !== "grip" || !r.lowAdhesion || to.lowAdhesion;
 }
 
-const answered = (prints: readonly PrintRecord[]) => prints.filter((r) => r.answer).sort((a, b) => a.answer!.at - b.answer!.at);
+const answered = (prints: readonly PrintRecord[]) => prints.filter((r) => r.answer && !r.own).sort((a, b) => a.answer!.at - b.answer!.at);
 
 /**
  * One step per complaint, counted from what that print already had: two prints

@@ -3,10 +3,11 @@
 use crate::account_commands::{AccountState, map_err};
 use crate::commands::AppState;
 use crate::workspace::{AppError, InstalledSetup, SharedView, Workspace};
-use brixell_account::{AccountError, Gallery};
+use brixell_account::{AccountError, Creator, Gallery};
 use brixell_core::community::{self, Card, Changes, SharedSetup};
 use brixell_core::settings::Overrides;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::MutexGuard;
 use tauri::State;
 use uuid::Uuid;
@@ -29,6 +30,9 @@ pub struct Shared {
     hidden: bool,
     reports: i64,
     created_at: String,
+    prints: i64,
+    people: i64,
+    approval: Option<i64>,
     installed: bool,
     #[serde(flatten)]
     view: SharedView,
@@ -78,6 +82,9 @@ pub async fn community_gallery(
                 hidden: r.hidden,
                 reports: r.reports,
                 created_at: r.created_at,
+                prints: r.prints,
+                people: r.people,
+                approval: r.approval,
                 view,
             })
         })
@@ -114,15 +121,38 @@ pub fn community_changes(app: State<'_, AppState>, source: Source) -> Result<Cha
     source.changes(&workspace(&app))
 }
 
+/// Where the settings of a print came from.
+#[derive(Debug, Serialize)]
+pub struct Origin {
+    changes: Changes,
+    /// The shared setup the preset was installed from.
+    shared: Option<String>,
+    /// Printed as it was shared, with nothing changed on top.
+    exact: bool,
+}
+
+/// Taken when a print starts, because the preset may change before it ends.
+#[tauri::command(async)]
+pub fn community_origin(app: State<'_, AppState>, source: Source) -> Result<Origin, AppError> {
+    let w = workspace(&app);
+    Ok(Origin {
+        changes: source.changes(&w)?,
+        shared: w.shared_from(&source.process),
+        exact: source.overrides.is_empty(),
+    })
+}
+
 /// Shares the settings under the account's public name. One already shared
-/// with the same name is updated.
+/// with the same name is updated only with `replace`; without it the answer
+/// is `communityReplace`, for the person to decide.
 #[tauri::command]
 pub async fn community_publish(
     app: State<'_, AppState>,
     account: State<'_, AccountState>,
-    source: Source,
+    changes: Changes,
     name: String,
     description: String,
+    replace: bool,
 ) -> Result<Uuid, AppError> {
     let client = AccountState::client()?;
     let session = account.signed_in(&client).await?;
@@ -137,10 +167,11 @@ pub async fn community_publish(
             author,
             description,
         };
-        w.share_setup(&card, source.changes(&w)?)?
+        w.share_setup(&card, changes)?
     };
     match client.publish(&session, None, &setup).await {
-        Err(AccountError::Taken) => {}
+        Err(AccountError::Taken) if replace => {}
+        Err(AccountError::Taken) => return Err(AppError::new("communityReplace", &setup.name)),
         done => return done.map_err(map_err),
     }
     let mine = client
@@ -166,6 +197,66 @@ pub async fn community_publish(
         .publish(&session, Some(old.id), &setup)
         .await
         .map_err(map_err)
+}
+
+/// Someone's public page; `None` when nobody has that name.
+#[tauri::command]
+pub async fn community_creator(name: String) -> Result<Option<Creator>, AppError> {
+    if !community::is_username(&name) {
+        return Ok(None);
+    }
+    AccountState::client()?
+        .creator(&name)
+        .await
+        .map_err(map_err)
+}
+
+/// Counts a print for who shared the setup. The interface calls it only after
+/// the person agreed; what leaves is the setup, this print's random id and
+/// whether it came out well.
+#[tauri::command]
+pub async fn community_count_print(
+    account: State<'_, AccountState>,
+    setting: Uuid,
+    print: Uuid,
+    good: bool,
+) -> Result<bool, AppError> {
+    let client = AccountState::client()?;
+    let s = account.signed_in(&client).await?;
+    client
+        .count_print(&s, setting, print, good)
+        .await
+        .map_err(map_err)
+}
+
+/// Same agreement, for a plugin of the community list.
+#[tauri::command]
+pub async fn community_use_plugin(
+    account: State<'_, AccountState>,
+    plugin: String,
+    on: bool,
+) -> Result<(), AppError> {
+    let client = AccountState::client()?;
+    let s = account.signed_in(&client).await?;
+    client.use_plugin(&s, &plugin, on).await.map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn community_plugin_people(
+    plugins: Vec<String>,
+) -> Result<BTreeMap<String, i64>, AppError> {
+    AccountState::client()?
+        .plugin_people(&plugins)
+        .await
+        .map_err(map_err)
+}
+
+/// The person took the agreement back: what was counted is erased too.
+#[tauri::command]
+pub async fn community_forget_uses(account: State<'_, AccountState>) -> Result<(), AppError> {
+    let client = AccountState::client()?;
+    let s = account.signed_in(&client).await?;
+    client.forget_uses(&s).await.map_err(map_err)
 }
 
 #[tauri::command]

@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { useAccounts } from "../accounts/AccountsContext";
 import { useSlicer } from "../slicer/SlicerContext";
 import { printerPhoto } from "../slicer/ui/printerPhoto";
+import { colorPlanOf, colorProgress } from "./colorPlan";
 import { runningJob, usePrinterGlance } from "./usePrinterGlance";
 import { formatGrams } from "./workbench/filamentTracker";
 import { primaryBtn } from "./workbench/pillStyles";
@@ -37,6 +38,8 @@ export function PrinterQuickMenu() {
   const q = t.printer.quickMenu;
   const detail = snap?.detail ?? null;
   const activeJob = runningJob(snap?.job);
+  const plan = activeJob ? colorPlanOf(activeJob) : null;
+  const colors = plan && activeJob && detail ? colorProgress(plan, activeJob, detail) : null;
   const photo = printerPhoto(detail?.printer.model ?? state.setup?.machine.model);
 
   const statusText = !detail?.printer.online ? t.printer.offline : detail.printer.busy ? t.printer.busy : t.printer.online;
@@ -96,6 +99,13 @@ export function PrinterQuickMenu() {
                     <span className="truncate text-xs text-muted-foreground">
                       <span className="font-num text-foreground">{activeJob.progress}%</span> {activeJob.name}
                     </span>
+                    {colors && (
+                      <span className={cn("truncate text-xs", colors.now ? "font-medium text-foreground" : "text-muted-foreground")}>
+                        {colors.now && colors.next
+                          ? t.colorChanges[colors.now](colors.next.filament)
+                          : `${t.colorChanges.label}: ${t.colorChanges.of(colors.done, colors.total)}`}
+                      </span>
+                    )}
                     <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-muted">
                       <span className="block h-full rounded-full bg-primary" style={{ width: `${activeJob.progress}%` }} />
                     </span>

@@ -20,6 +20,7 @@ export function CardFrame({
   corner,
   note,
   onOpen,
+  onAuthor,
 }: {
   name: string;
   author: string;
@@ -29,6 +30,7 @@ export function CardFrame({
   corner: ReactNode;
   note?: ReactNode;
   onOpen: () => void;
+  onAuthor?: () => void;
 }) {
   return (
     <article className="group relative flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-card transition-colors duration-150 hover:border-foreground/20">
@@ -44,7 +46,15 @@ export function CardFrame({
               {name}
             </button>
           </h3>
-          <p className="truncate text-xs text-muted-foreground">{author}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {onAuthor ? (
+              <button type="button" onClick={onAuthor} className="relative z-10 rounded underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                {author}
+              </button>
+            ) : (
+              author
+            )}
+          </p>
         </div>
         <div className="relative z-10 shrink-0">{corner}</div>
       </div>

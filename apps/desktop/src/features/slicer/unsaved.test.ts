@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialState, reducer, type PlateObject } from "./state";
+import { initialState, plateMarks, reducer, type PlateObject } from "./state";
 import { hasUnsavedChanges, projectSnapshot } from "./unsaved";
 
 const obj = (id: number): PlateObject =>
@@ -37,6 +37,33 @@ describe("unsaved changes", () => {
 
     s = reducer(s, { type: "setObjectFilament", id: 1, filament: 2 });
     expect(hasUnsavedChanges(s, two)).toBe(true);
+  });
+
+  it("undoing back to what was saved leaves nothing to save", () => {
+    const setup = { filaments: [{ name: "PLA" }], processes: [{ name: "Normal", values: {} }], defaultFilament: "PLA", defaultProcess: "Normal" };
+    let s = { ...initialState(), setup: setup as never, process: "Normal", slots: [{ filament: "PLA", color: "#fff" }] };
+    s = reducer(s, { type: "objectsAdded", objects: [obj(1)] }) as typeof s;
+    s.history.last = null;
+    const saved = projectSnapshot(s);
+    let next = reducer(s, { type: "objectsAdded", objects: [obj(2)] });
+    expect(hasUnsavedChanges(next, saved)).toBe(true);
+    next = reducer(next, { type: "undo" });
+    expect(hasUnsavedChanges(next, saved)).toBe(false);
+  });
+
+  it("pauses and filament changes by height count, and open with the project", () => {
+    let s = reducer(initialState(), { type: "objectsAdded", objects: [obj(1)] });
+    s = reducer(s, { type: "sliceDone", result: { gcodePath: "a.gcode" } as never });
+    const saved = projectSnapshot(s);
+    s = reducer(s, { type: "setPauses", pauses: [4.2] });
+    s = reducer(s, { type: "setColorChanges", colors: [{ z: 6, slot: 2 }] });
+    expect(hasUnsavedChanges(s, saved)).toBe(true);
+    const marks = plateMarks(s);
+    const opened = reducer(initialState(), { type: "projectLoaded", plates: [[obj(1)], []], marks, process: "", overrides: {}, slots: [] });
+    expect(plateMarks(opened)).toEqual([{ pauses: [4.2], colors: [{ z: 6, slot: 2 }] }, {}]);
+    // Taking back a new plate keeps them too.
+    const back = reducer(reducer({ ...opened, history: { past: [], future: [], last: null } }, { type: "addPlate" }), { type: "undo" });
+    expect(plateMarks(back)).toEqual(marks.concat({}));
   });
 
   it("changing a print setting counts", () => {

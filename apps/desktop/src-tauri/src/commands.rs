@@ -916,6 +916,7 @@ pub async fn slice(
             Ok(out) => out,
             Err(SliceError::Cancelled) => return Err(AppError::new("cancelled", "cancelled")),
             Err(SliceError::Hook(e)) => return Err(AppError::new("pluginHook", e)),
+            Err(SliceError::Plate(code, parts)) => return Err(AppError::new(code, parts)),
             Err(e) => return Err(AppError::new("sliceFailed", e)),
         };
         Ok((

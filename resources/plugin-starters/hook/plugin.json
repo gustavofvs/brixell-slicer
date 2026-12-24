@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "{{id}}",
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "description": "{{description}}",
+  "author": { "name": "{{author}}" },
+  "license": "MIT",
+  "minAppVersion": "0.3.0",
+  "permissions": ["gcode"],
+  "contributes": {
+    "hooks": ["gcode"]
+  },
+  "settings": [
+    { "key": "message", "type": "text", "label": "Mensagem na tela da impressora", "default": "Boa impressao!" }
+  ]
+}
