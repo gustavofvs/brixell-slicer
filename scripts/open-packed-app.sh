@@ -55,7 +55,8 @@ case "$(uname -s)" in
   Linux)
     sudo apt-get install -y "$(realpath "$(find "$bundle/deb" -name '*.deb' | head -1)")"
     stays_open "the .deb" xvfb-run -a brixell-desktop
-    image=$(realpath "$(find "$bundle/appimage" -name '*.AppImage' | head -1)")
+    # By name: the packing tools are AppImages too, and can be left in the same folder.
+    image=$(realpath "$(find "$bundle/appimage" -name 'Brixell*.AppImage' | head -1)")
     chmod +x "$image"
     stays_open "the AppImage" xvfb-run -a "$image" --appimage-extract-and-run
     ;;
