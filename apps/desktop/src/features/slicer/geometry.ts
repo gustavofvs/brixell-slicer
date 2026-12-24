@@ -210,7 +210,7 @@ export interface MaxCopyPackResult {
   copies: PackedSpot[];
 }
 
-function boxOverlaps(x: number, y: number, fp: Footprint, taken: Box[], gap: number): boolean {
+export function boxOverlaps(x: number, y: number, fp: Footprint, taken: Box[], gap: number): boolean {
   const minX = x + fp.minX;
   const maxX = x + fp.maxX;
   const minY = y + fp.minY;

@@ -426,6 +426,7 @@ export const ptBR = {
   },
   partMenu: {
     label: (name: string) => `Ações de ${name}`,
+    several: (name: string, more: number) => `${name} e mais ${more}`,
     clone: "Clonar",
     fill: "Encher a mesa de cópias",
     filled: (n: number) => (n === 0 ? "Não cabe mais nenhuma cópia na mesa." : n === 1 ? "1 cópia adicionada." : `${n} cópias adicionadas.`),

@@ -158,7 +158,7 @@ export function TransformPanel({ object }: { object: PlateObject }) {
             <ToggleGroupPrimitive.Root
               type="single"
               value={String(object.filament)}
-              onValueChange={(v) => v && dispatch({ type: "setObjectFilament", id: object.id, filament: Number(v) })}
+              onValueChange={(v) => v && dispatch({ type: "setObjectFilament", ids: [object.id], filament: Number(v) })}
               aria-label={t.object.filament}
               className="flex gap-1.5"
             >

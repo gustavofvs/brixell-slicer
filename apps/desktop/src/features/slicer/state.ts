@@ -2,7 +2,7 @@ import type { CalibrationExtras } from "./calibration";
 import { moveSlots, paintedColors, type ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
 import { DEFAULT_FLUSH, dropSlot, type FlushSettings } from "./flush";
-import type { Footprint, Placement } from "./geometry";
+import { bedOf, boxOf, boxOverlaps, findFreeSpot, type Footprint, type Placement } from "./geometry";
 import type { Tuning } from "./guide/decide";
 import { GUIDED_SETTINGS } from "./guide/rules";
 import type { AppError, CostInputs, ModelInfo, ModelOrigin, PlateMarks, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
@@ -199,8 +199,8 @@ export type Action =
   | { type: "selectMany"; ids: number[]; additive?: boolean }
   | { type: "removeMany"; ids: number[] }
   | { type: "place"; id: number; placement: Placement; footprint: Footprint }
-  | { type: "setObjectFilament"; id: number; filament: number }
-  | { type: "setPrintable"; id: number; printable: boolean }
+  | { type: "setObjectFilament"; ids: number[]; filament: number }
+  | { type: "setPrintable"; ids: number[]; printable: boolean }
   /** A part's own settings, height ranges or attached volumes. */
   | { type: "setObjectExtras"; id: number; extras: ObjectExtras; footprint?: Footprint }
   /** Paint of one or more parts at once (one undo step), with their filament when a painting idea picks it. */
@@ -445,9 +445,9 @@ function undoKey(action: Action): string | null {
     case "place":
       return `place:${action.id}`;
     case "setObjectFilament":
-      return `filament:${action.id}`;
+      return `filament:${action.ids.join()}`;
     case "setPrintable":
-      return `printable:${action.id}:${action.printable}`;
+      return `printable:${action.ids.join()}:${action.printable}`;
     case "setObjectExtras":
       return `extras:${action.id}`;
     case "setOverride":
@@ -476,6 +476,22 @@ export function idsInHistory(state: SlicerState): Set<number> {
         for (const v of o.volumes ?? []) ids.add(v.id);
       }
   return ids;
+}
+
+/** A plate with more parts on it: each keeps its spot, or takes a free one where another part already is. */
+function joined(plate: PlateObject[], moving: PlateObject[], setup: PrinterSetup | null): PlateObject[] {
+  if (plate.length === 0 || !setup) return [...plate, ...moving];
+  const taken = plate.map(boxOf);
+  const fits = new Set(moving.filter((o) => !boxOverlaps(o.placement.x, o.placement.y, o.footprint, taken, 0)));
+  for (const o of fits) taken.push(boxOf(o));
+  const parts = moving.map((o) => {
+    if (fits.has(o)) return o;
+    const at = findFreeSpot(o.footprint, taken, bedOf(setup.machine));
+    const part = { ...o, placement: { ...o.placement, ...at } };
+    taken.push(boxOf(part));
+    return part;
+  });
+  return [...plate, ...parts];
 }
 
 export function reducer(state: SlicerState, action: Action): SlicerState {
@@ -620,7 +636,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setPrintable":
       return {
         ...state,
-        objects: state.objects.map((o) => (o.id === action.id ? { ...o, printable: action.printable } : o)),
+        objects: state.objects.map((o) => (action.ids.includes(o.id) ? { ...o, printable: action.printable } : o)),
         slice: stale(state),
       };
     case "setObjectExtras":
@@ -643,7 +659,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setObjectFilament":
       return {
         ...state,
-        objects: state.objects.map((o) => (o.id === action.id ? { ...o, filament: action.filament } : o)),
+        objects: state.objects.map((o) => (action.ids.includes(o.id) ? { ...o, filament: action.filament } : o)),
         slice: stale(state),
       };
     case "remove": {
@@ -809,7 +825,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const objects = state.objects.filter((o) => !ids.has(o.id));
       // plate === plates.length makes a new plate for them.
       const plates = [...allPlates(state), ...(action.plate === state.plates.length ? [[]] : [])].map((p, i) =>
-        i === action.plate ? [...p, ...moving] : i === state.plate ? objects : p,
+        i === action.plate ? joined(p, moving, state.setup) : i === state.plate ? objects : p,
       );
       const plateSlices = [...state.plateSlices, ...(action.plate === state.plates.length ? [IDLE] : [])].map((sl, i) =>
         i === action.plate ? outdated(sl) : sl,

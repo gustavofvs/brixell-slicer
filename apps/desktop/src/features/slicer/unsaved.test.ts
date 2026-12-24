@@ -35,7 +35,7 @@ describe("unsaved changes", () => {
     s = reducer(s, { type: "selectPlate", index: 0 });
     expect(hasUnsavedChanges(s, two)).toBe(false);
 
-    s = reducer(s, { type: "setObjectFilament", id: 1, filament: 2 });
+    s = reducer(s, { type: "setObjectFilament", ids: [1], filament: 2 });
     expect(hasUnsavedChanges(s, two)).toBe(true);
   });
 

@@ -227,7 +227,7 @@ describe("undo and redo", () => {
     s = reducer(s, { type: "undo" });
     expect(s.objects).toEqual([]);
     expect(s.selectedId).toBeNull();
-    s = reducer(s, { type: "setObjectFilament", id: 1, filament: 2 });
+    s = reducer(s, { type: "setObjectFilament", ids: [1], filament: 2 });
     s = reducer(s, { type: "objectsAdded", objects: [obj(3)] });
     expect(s.history.future).toEqual([]);
     expect(reducer(s, { type: "redo" })).toBe(s);
@@ -358,6 +358,18 @@ describe("several plates", () => {
     expect(idsInHistory(s)).toEqual(new Set([1, 2]));
     s = reducer(s, { type: "undo" });
     expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[1], [2]]);
+  });
+
+  it("finds a free spot for a moved part where another one already is", () => {
+    const machine = { bedSize: [200, 200] } as unknown as PrinterSetup["machine"];
+    const footprint = { minX: -10, maxX: 10, minY: -10, maxY: 10, lift: 0, height: 20 };
+    const at = (id: number, x: number): PlateObject => ({ ...obj(id), footprint, placement: { x, y: 100, rotation: [0, 0, 0], scale: 1 } });
+    const s = { ...start(), setup: { machine } as PrinterSetup, objects: [at(1, 100), at(2, 40)] };
+    const [stays, there] = allPlates(reducer({ ...s, plates: [s.objects, [at(3, 100)]], plateSlices: [s.slice, s.slice] }, { type: "moveToPlate", ids: [1, 2], plate: 1 }));
+    expect(stays).toEqual([]);
+    const xs = there!.map((o) => o.placement);
+    expect(xs[2]).toMatchObject({ x: 40, y: 100 });
+    expect(Math.max(Math.abs(xs[1]!.x - 100), Math.abs(xs[1]!.y - 100))).toBeGreaterThanOrEqual(20);
   });
 
   it("moves parts to a new plate", () => {
