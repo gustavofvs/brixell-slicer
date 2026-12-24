@@ -1218,7 +1218,7 @@ fn park_for_picture(cfg: &Config, (ox, oy): (f64, f64), out: &mut String) {
             out,
             "G1 E-{} F{}",
             trim(cfg.retract_length, 5),
-            (cfg.retract_speed * 60.0).round()
+            feed_rate(cfg.retract_speed)
         );
     }
     let _ = writeln!(
@@ -1226,7 +1226,7 @@ fn park_for_picture(cfg: &Config, (ox, oy): (f64, f64), out: &mut String) {
         "G1 X{:.3} Y{:.3} F{} ; park for the timelapse picture",
         x + ox,
         y + oy,
-        (cfg.travel_speed * 60.0).round()
+        feed_rate(cfg.travel_speed)
     );
     if retract {
         // Primed again before the move back, where the tower takes the ooze.
@@ -1234,7 +1234,7 @@ fn park_for_picture(cfg: &Config, (ox, oy): (f64, f64), out: &mut String) {
             out,
             "G1 E{} F{}",
             trim(cfg.retract_length, 5),
-            (cfg.deretract_speed * 60.0).round()
+            feed_rate(cfg.deretract_speed)
         );
     }
 }
@@ -1381,7 +1381,7 @@ pub fn write_layer(
             wiping = false;
             out.push_str(";WIPE_END\n");
         }
-        let f = (m.speed * 60.0).round();
+        let f = feed_rate(m.speed);
         let feed_part = |out: &mut String, feed: &mut f64| {
             if (f - *feed).abs() > 0.5 {
                 *feed = f;
@@ -1411,14 +1411,14 @@ pub fn write_layer(
                         }
                         push_block(out, &scripts.picture);
                         // Back over the part first, then down to it.
-                        let travel = (cfg.travel_speed * 60.0).round();
+                        let travel = feed_rate(cfg.travel_speed);
                         let _ = writeln!(
                             out,
                             "G90\nM83\nG1 X{:.3} Y{:.3} F{travel}\nG1 Z{} F{}",
                             scripts.from.0 + ox,
                             scripts.from.1 + oy,
                             trim(m.z, 3),
-                            (cfg.z_speed * 60.0).round()
+                            feed_rate(cfg.z_speed)
                         );
                         feed = -1.0;
                         accel = -1.0;
@@ -1585,6 +1585,11 @@ fn push_block(out: &mut String, text: &str) {
 }
 
 /// `0.200` → "0.2".
+/// A speed in mm/s as an F value; never F0, which firmwares refuse.
+pub fn feed_rate(mm_s: f64) -> f64 {
+    (mm_s * 60.0).round().max(1.0)
+}
+
 pub fn trim(v: f64, decimals: usize) -> String {
     let s = format!("{v:.decimals$}");
     if s.contains('.') {

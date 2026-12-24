@@ -176,9 +176,15 @@ export interface GcodeSummary {
   maxZ: number;
   /** Filament swaps the person makes by hand, in print order (missing in old fixtures). */
   swaps?: FilamentSwap[];
+  /** Every filament change in print order, by hand or by the ACE or AMS. */
+  changes?: FilamentSwap[];
+  /** Layers as the file counts them: parts printed in turns pass the same height more than once. */
+  fileLayers?: number;
+  /** What "change colour less" did: "used", or why not (see colorChanges.ts). */
+  colorBlocks?: string;
 }
 
-/** One stop of the print for a filament swap by hand. */
+/** One change of filament during the print. */
 export interface FilamentSwap {
   /** Layer where it happens, from 0. */
   layer: number;

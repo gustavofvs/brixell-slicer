@@ -147,10 +147,11 @@ export function notePrint(gcode: string | undefined, printerId: number | null, j
   save([...before, record]);
 }
 
-/** The printer's names lose odd characters and long endings on the way. */
-const plain = (name: string) =>
+/** The printer's names lose odd characters and long endings on the way, and gain or lose `.gcode`. */
+export const plainName = (name: string) =>
   (name.split(/[\\/]/).pop() ?? "")
     .toLowerCase()
+    .replace(/(\.gcode|\.3mf)+$/, "")
     .replace(/[^\p{L}\p{N}]/gu, "")
     .slice(0, 40);
 
@@ -165,7 +166,7 @@ export function noteJob(printerId: number, job: JobSeen | null, now = Date.now()
   const r = allPrints().find((x) => x.printerId === printerId && x.state === "printing");
   if (!r) return;
   const over = (state: PrintRecord["state"], extra: Partial<PrintRecord> = {}) => change(r.id, () => ({ ...extra, state, endedAt: now }));
-  const isIt = job !== null && (r.job === null ? job.projectId !== r.jobBefore && plain(job.name) === plain(r.name) : job.projectId === r.job);
+  const isIt = job !== null && (r.job === null ? job.projectId !== r.jobBefore && plainName(job.name) === plainName(r.name) : job.projectId === r.job);
   if (isIt) {
     if (job.state === "finished" || job.state === "cancelled") over(job.state, { job: job.projectId });
     else if (r.job === null) change(r.id, () => ({ job: job.projectId }));

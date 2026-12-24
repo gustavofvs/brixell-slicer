@@ -155,7 +155,8 @@ export interface Actions {
   addVolume: (id: number, kind: VolumeKind, shape: PrimitiveKind | "file") => Promise<ObjectVolume | null>;
   place: (id: number, placement: Placement) => void;
   layOnFace: (id: number, localNormal: Vec3Like) => void;
-  arrangeAll: () => void;
+  /** Packs the parts on the plate, `gap` mm apart. */
+  arrangeAll: (gap?: number) => void;
   duplicate: (id: number) => Promise<void>;
   remove: (id: number) => void;
   clearPlate: () => void;
@@ -1177,14 +1178,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     [dispatch],
   );
 
-  const arrangeAll = useCallback(() => {
+  const arrangeAll = useCallback((gap = 5) => {
     const s = stateRef.current;
     if (!s.setup) return;
     const withAlt = s.objects.map((o) => {
       const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
       return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
     });
-    const packed = arrangeSmart(withAlt, bedOf(s.setup.machine), 5);
+    const packed = arrangeSmart(withAlt, bedOf(s.setup.machine), gap);
     const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
     dispatch({ type: "placeMany", places });
   }, [dispatch]);

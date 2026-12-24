@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { inDesktopApp } from "@/lib/tauri";
 import { api } from "./api";
-import type { ColorBy } from "./colorModes";
+import { filamentsUsed } from "./colorChanges";
+import { isGradient, type ColorBy } from "./colorModes";
 import type { PreviewPaths, SliceResult } from "./types";
 
 const NO_PATHS: PreviewPaths = {
@@ -26,7 +27,11 @@ export function usePreview(result: SliceResult | null) {
     setLayer(layer);
     setMoves(null);
   };
-  const [colorBy, setColorBy] = useState<ColorBy>("feature");
+  // A print of several colors opens in them; the choice made on one of a single color does not carry over.
+  const several = result !== null && filamentsUsed(result.summary) > 1;
+  const [picked, setPicked] = useState<{ by: ColorBy; several: boolean } | null>(null);
+  const colorBy: ColorBy = picked && (isGradient(picked.by) || picked.several === several) ? picked.by : several ? "filament" : "feature";
+  const setColorBy = (by: ColorBy) => setPicked({ by, several });
   // Line types ("f3") and ACE slots ("t1") hidden in the preview.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
