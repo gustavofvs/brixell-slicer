@@ -160,7 +160,7 @@ function StartActions() {
 
 /** What the printer is doing now and what is loaded for the next print. */
 function PrinterPanel() {
-  const { state, dispatch, actions, printers } = useSlicer();
+  const { state, dispatch, actions, printers, setupError } = useSlicer();
   const shell = useShell();
   const accounts = useAccounts();
   const { glance } = usePrinterGlance(true, PRINTER_REFRESH_MS);
@@ -184,7 +184,14 @@ function PrinterPanel() {
       className="relative flex max-h-[430px] min-h-[340px] flex-col self-stretch rounded-[28px] bg-popover p-5 shadow-pop"
     >
       {!machine ? (
-        inDesktopApp() ? (
+        setupError ? (
+          <div role="alert" className="m-auto text-center text-sm text-pretty">
+            <h2 id="home-printer" className="font-medium">
+              {t.plate.setupError}
+            </h2>
+            <span className="selectable mt-1 block font-mono text-xs break-words opacity-70">{setupError.detail}</span>
+          </div>
+        ) : inDesktopApp() ? (
           <InlineLoader size="sm" label={t.plate.loading} className="m-auto" />
         ) : (
           <h2 id="home-printer" className="text-sm font-semibold">
