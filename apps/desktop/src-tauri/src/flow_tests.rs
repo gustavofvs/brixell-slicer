@@ -329,6 +329,60 @@ fn tilted_cut_with_pins_gives_printable_halves() {
 }
 
 #[test]
+fn a_part_can_stand_on_what_is_attached_to_it() {
+    let (_d, dir) = work_dir();
+    let mut ws = workspace();
+    let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+    let foot = ws.add_primitive(Primitive::Cube, 6.0).unwrap();
+    let at = |r: &brixell_mesh::MeshReport, x: f32, y: f32, z: f32| {
+        let b = r.bounds;
+        let mid = |a: f32, c: f32| (a + c) / 2.0;
+        matrix(
+            x - mid(b.min.x, b.max.x),
+            y - mid(b.min.y, b.max.y),
+            z - b.min.z,
+            1.0,
+        )
+    };
+    // The cube starts 5 mm up, on a 6 mm foot at one side of it.
+    let extras = ExtrasRequest {
+        volumes: vec![VolumeRequest {
+            id: foot.id,
+            kind: VolumeKindRequest::Part,
+            matrix: at(&foot.report, 106.0, 100.0, 0.0),
+            settings: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let job = ws
+        .build_job(
+            &request(vec![placed(
+                cube.id,
+                at(&cube.report, 100.0, 100.0, 5.0),
+                extras,
+            )]),
+            dir.join("w"),
+        )
+        .unwrap();
+    let low = |m: &brixell_mesh::Mesh| m.bounds().unwrap().min.z;
+    let object = &job.objects[0];
+    assert!(
+        (low(&object.mesh) - 5.0).abs() < 1e-4,
+        "the cube was dropped"
+    );
+    assert!(low(&object.extras.volumes[0].mesh).abs() < 1e-4);
+    let gcode = BrixellEngine::new()
+        .slice_to_string(&job, &CancelToken::default())
+        .unwrap()
+        .0;
+    let top = gcode
+        .lines()
+        .filter_map(|l| l.strip_prefix(";Z:")?.parse::<f64>().ok())
+        .fold(0.0, f64::max);
+    assert!((top - 25.0).abs() < 0.11, "{top}");
+}
+
+#[test]
 fn temperature_tower_sets_each_block() {
     let (_d, dir) = work_dir();
     let mut ws = workspace();
