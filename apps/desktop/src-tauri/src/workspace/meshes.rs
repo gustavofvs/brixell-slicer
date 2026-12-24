@@ -551,17 +551,21 @@ pub(crate) fn from_three(e: &[f32; 16]) -> Transform {
 /// Moves the mesh so its lowest point touches the bed.
 pub(crate) fn drop_to_bed(mesh: Mesh) -> Mesh {
     let Some(b) = mesh.bounds() else { return mesh };
-    if b.min.z == 0.0 {
+    lowered(mesh, b.min.z)
+}
+
+/// The mesh `by` mm further down.
+pub(crate) fn lowered(mesh: Mesh, by: f32) -> Mesh {
+    if by == 0.0 {
         return mesh;
     }
-    let lift = Transform {
+    mesh.transformed(&Transform {
         m: [
             [1.0, 0.0, 0.0, 0.0],
             [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, -b.min.z],
+            [0.0, 0.0, 1.0, -by],
         ],
-    };
-    mesh.transformed(&lift)
+    })
 }
 
 pub(crate) fn check_fits(name: &str, mesh: &Mesh, machine: &MachineInfo) -> Result<(), AppError> {

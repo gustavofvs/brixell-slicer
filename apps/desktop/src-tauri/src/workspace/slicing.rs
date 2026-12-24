@@ -1,6 +1,6 @@
 //! Slice job building, post-processing, calibration helpers, and toolpath packing.
 
-use super::meshes::{check_fits, drop_to_bed, from_three};
+use super::meshes::{check_fits, drop_to_bed, from_three, lowered};
 use super::profiles::{allow_printer, as_system};
 use super::{
     AppError, ExtrasRequest, FlushRequest, SliceRequest, SliceResult, VolumeKindRequest, Workspace,
@@ -13,7 +13,6 @@ use brixell_core::engine::{
 use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{MachineInfo, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides};
-use brixell_mesh::Transform;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -180,11 +179,29 @@ impl Workspace {
         for placed in &req.objects {
             let model = self.model(placed.id)?;
             let mesh = model.mesh.transformed(&from_three(&placed.matrix));
-            // Its volumes go down with it, so they stay where they were put.
-            let drop = mesh.bounds().map_or(0.0, |b| b.min.z);
-            let mesh = drop_to_bed(mesh);
+            let mut extras = self.object_extras(&placed.extras)?;
+            // What rests on the bed is the lowest of the part and the parts attached
+            // to it. They all go down together, so they stay where they were put.
+            let attached = |k: VolumeKind| k == VolumeKind::Part;
+            let drop = std::iter::once(&mesh)
+                .chain(
+                    extras
+                        .volumes
+                        .iter()
+                        .filter(|v| attached(v.kind))
+                        .map(|v| &v.mesh),
+                )
+                .filter_map(|m| m.bounds().map(|b| b.min.z))
+                .reduce(f32::min)
+                .unwrap_or(0.0);
+            let mesh = lowered(mesh, drop);
             check_fits(&model.name, &mesh, &machine)?;
-            let extras = self.object_extras(&placed.extras, drop)?;
+            for v in &mut extras.volumes {
+                v.mesh = lowered(std::mem::take(&mut v.mesh), drop);
+                if attached(v.kind) {
+                    check_fits(&model.name, &v.mesh, &machine)?;
+                }
+            }
             objects.push(PlacedObject {
                 name: model.name.clone(),
                 mesh,
@@ -232,24 +249,13 @@ impl Workspace {
     }
 
     /// An object's own settings, height ranges and volumes for the engine.
-    /// `drop` is how far the object went down to the bed.
-    fn object_extras(&self, req: &ExtrasRequest, drop: f32) -> Result<ObjectExtras, AppError> {
+    fn object_extras(&self, req: &ExtrasRequest) -> Result<ObjectExtras, AppError> {
         let orca =
             |o: &Overrides| settings::to_orca(o).map_err(|e| AppError::new("invalidSetting", e));
-        let lower = Transform {
-            m: [
-                [1.0, 0.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0, -drop],
-            ],
-        };
         let mut volumes = Vec::with_capacity(req.volumes.len());
         for v in &req.volumes {
             let model = self.model(v.id)?;
-            let mesh = model
-                .mesh
-                .transformed(&from_three(&v.matrix))
-                .transformed(&lower);
+            let mesh = model.mesh.transformed(&from_three(&v.matrix));
             volumes.push(Volume {
                 kind: match v.kind {
                     VolumeKindRequest::Part => VolumeKind::Part,
