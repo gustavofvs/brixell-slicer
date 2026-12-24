@@ -102,14 +102,14 @@ struct Unit {
 }
 
 /// Re-orders the layers in blocks, one part after another inside each, so a
-/// colour prints many layers per change. `None` when that saves nothing or
-/// the plate does not allow it.
+/// colour prints many layers per change. When that saves nothing or the plate
+/// does not allow it, a word says why, for the app to explain.
 pub fn color_blocks(
     cfg: &Config,
     paths: &[LayerPaths],
     object_tool: &[u8],
     costs: &order::Costs,
-) -> Option<Vec<LayerPaths>> {
+) -> Result<Vec<LayerPaths>, &'static str> {
     let height = cfg.nozzle_height * BLOCK_SHARE;
     // Lines of no object above the first layer (a tall skirt) belong to the
     // whole plate at once.
@@ -118,9 +118,11 @@ pub fn color_blocks(
         .skip(1)
         .any(|lp| lp.paths.iter().any(|p| p.object == NO_OBJECT))
     {
-        return None;
+        return Err("supports");
     }
     let mut units = units(paths, object_tool);
+    let alone = units.len() == 1;
+    let joined = units.iter().any(|u| u.objects.len() > 1);
     // Parts of several colours share their changes, so they go layer by
     // layer together. Their travels cross the plate: they print first, while
     // every other part is still below them.
@@ -129,7 +131,11 @@ pub fn color_blocks(
     let mixed: Vec<usize> = mixed.into_iter().flat_map(|u| u.objects).collect();
     single.sort_by_key(|u| u.objects[0]);
     if single.len() + usize::from(!mixed.is_empty()) < 2 {
-        return None;
+        return Err(match (joined, alone) {
+            (true, _) => "near",
+            (false, true) => "single",
+            (false, false) => "painted",
+        });
     }
 
     let mut blocks: Vec<std::ops::Range<usize>> = Vec::new();
@@ -200,7 +206,7 @@ pub fn color_blocks(
             }
         }
     }
-    Some(out)
+    Ok(out)
 }
 
 /// The plate's parts, those too close to pass between joined.

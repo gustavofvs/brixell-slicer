@@ -415,6 +415,7 @@ impl BrixellEngine {
                 &supports,
             );
             toolpath::smooth_spiral(&cfg, &mut paths);
+            let mut came_of = None;
             if job.objects.len() > 1 && (cfg.by_object || cfg.color_blocks) {
                 // Supports and rafts belong to every object at once.
                 if cfg.by_object {
@@ -428,20 +429,31 @@ impl BrixellEngine {
                         .map_err(SliceError::Engine)?;
                     // A tower would have to grow with every object at once.
                     cfg.prime_tower = None;
-                } else if several
-                    && cfg.raft.is_none()
-                    && !cfg.timelapse_smooth
-                    && color_changes.is_empty()
-                {
-                    let blocks =
-                        sequence::color_blocks(&cfg, &paths, &object_tool, &colors::costs(&cfg));
-                    if let Some(blocks) = blocks {
-                        paths = blocks;
-                        cfg.prime_tower = None;
-                    }
+                } else {
+                    let blocks = if !several {
+                        Err("one color")
+                    } else if cfg.raft.is_some() {
+                        Err("raft")
+                    } else if cfg.timelapse_smooth {
+                        Err("timelapse")
+                    } else if !color_changes.is_empty() {
+                        Err("height changes")
+                    } else {
+                        sequence::color_blocks(&cfg, &paths, &object_tool, &colors::costs(&cfg))
+                    };
+                    came_of = Some(match blocks {
+                        Ok(blocks) => {
+                            paths = blocks;
+                            cfg.prime_tower = None;
+                            "used"
+                        }
+                        Err(why) => why,
+                    });
                 }
+            } else if cfg.color_blocks {
+                came_of = Some(if several { "single" } else { "one color" });
             }
-            let plan = if several {
+            let mut plan = if several {
                 colors::assign(&cfg, &mut paths, &object_tool, &color_changes)
             } else {
                 colors::Plan {
@@ -449,6 +461,7 @@ impl BrixellEngine {
                     ..Default::default()
                 }
             };
+            plan.blocks = came_of;
             let paths = Arc::new(paths);
             self.cache
                 .lock()
@@ -982,8 +995,12 @@ fn write_gcode(
          ; estimated printing time (normal mode) = {time}\n\
          {bambu}\
          {floating}\
+         {blocks}\
          ; HEADER_BLOCK_END\n\n",
         version = env!("CARGO_PKG_VERSION"),
+        blocks = plan
+            .blocks
+            .map_or_else(String::new, |b| format!("; color blocks = {b}\n")),
         floating = if floating.is_empty() {
             String::new()
         } else {
@@ -2414,7 +2431,14 @@ mod tests {
         tight.objects = parts(3.0).to_vec();
         let on = run(&tight).0;
         tight.process.remove("brixell_color_blocks");
-        assert_eq!(run(&tight).0, on);
+        let said = |text: &str| brixell_core::gcode::summarize(text).color_blocks;
+        assert_eq!(said(&on).as_deref(), Some("near"));
+        assert_eq!(run(&tight).0, on.replace("; color blocks = near\n", ""));
+        assert_eq!(said(&blocks.0).as_deref(), Some("used"));
+        assert_eq!(said(&by_layer.0), None);
+        let mut alone = painted.clone();
+        alone.objects = vec![painted.objects[1].clone()];
+        assert_eq!(said(&run(&alone).0).as_deref(), Some("single"));
 
         // Supports belong to the whole plate, so they need every layer whole;
         // turned on without anything to hold, they change nothing.
