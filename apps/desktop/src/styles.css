@@ -127,6 +127,8 @@
 @theme inline {
   --color-edge: var(--edge);
   --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, ui-sans-serif, sans-serif;
+  /* The voice of the site, for the title of the start screen. */
+  --font-display: "Funnel Display Variable", var(--font-sans);
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 
   /* Type scale: 13px body, headings up to 20px (hierarchy from weight). */
@@ -585,4 +587,77 @@
 
 :root[data-fx="light"] .tilt {
   transform: none;
+}
+
+/*
+ * The printed world behind the start screen (HomeWorld.tsx). Transforms only, and every
+ * animation ends: the landscape rests until the pointer moves over it.
+ */
+.home-frame {
+  --w: max(100cqw + 24px, 200cqh + 24px);
+  width: var(--w);
+  height: calc(var(--w) / 2);
+  left: calc((100cqw - var(--w)) * 0.58);
+  top: calc((100cqh - var(--w) / 2) * 0.32);
+}
+[data-lively] [data-depth] {
+  will-change: translate;
+}
+.home-tower,
+.home-tower-print {
+  background-repeat: no-repeat;
+  background-size: 1200% 100%;
+}
+.home-tower-print {
+  animation: home-tower-print 1.7s steps(11) 1.25s both;
+}
+.home-rise-far {
+  animation: home-rise 1.3s var(--ease-apple) 0.75s backwards;
+  --from: 9%;
+}
+.home-rise-near {
+  animation: home-rise 1.5s var(--ease-apple) 0.85s backwards;
+  --from: 24%;
+}
+.home-cloud {
+  animation: home-cloud 14s cubic-bezier(0.2, 0.6, 0.3, 1) backwards;
+}
+.home-ray {
+  position: absolute;
+  top: -5.5cqw;
+  left: 0;
+  width: 62cqw;
+  height: 11cqw;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, rgb(255 222 150 / 0.55), rgb(255 222 150 / 0.12) 45%, transparent 92%);
+  clip-path: polygon(0 45%, 100% 0, 100% 100%, 0 55%);
+}
+.home-beam {
+  transform: rotateY(28deg);
+}
+.home-beam-turn {
+  animation: home-beam 14s cubic-bezier(0.3, 0.1, 0.3, 1);
+}
+@keyframes home-tower-print {
+  from {
+    background-position-x: 0%;
+  }
+  to {
+    background-position-x: 100%;
+  }
+}
+@keyframes home-rise {
+  from {
+    transform: translateY(var(--from));
+  }
+}
+@keyframes home-cloud {
+  from {
+    transform: translateX(-9cqw);
+  }
+}
+@keyframes home-beam {
+  from {
+    transform: rotateY(-332deg);
+  }
 }

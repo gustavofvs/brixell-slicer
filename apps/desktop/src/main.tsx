@@ -1,3 +1,4 @@
+import "@fontsource-variable/funnel-display";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/inter";
 import { StrictMode } from "react";

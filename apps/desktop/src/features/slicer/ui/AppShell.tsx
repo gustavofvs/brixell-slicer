@@ -89,6 +89,7 @@ export function AppShell() {
   const [printing, setPrinting] = useState<PrintWindow | null>(null);
   const [view, setView] = useState<ViewRequest>({ kind: "iso", n: 0 });
   const [dragging, setDragging] = useState(false);
+  const [homeCovered, setHomeCovered] = useState(false);
   const isWorkspace = state.view === "prepare" || state.view === "preview";
   const hasAnyParts = state.objects.length > 0 || projectTabs.some((tab) => tab.partCount > 0);
   const [workspaceAlive, setWorkspaceAlive] = useState(isWorkspace);
@@ -276,7 +277,8 @@ export function AppShell() {
       <ShellContext.Provider value={shell}>
         <TooltipProvider>
           <div className="flex h-dvh flex-col overflow-hidden bg-background">
-            <TopBar />
+            {/* The landscape of the start screen goes on behind the bar. */}
+            <TopBar clear={state.view === "home" && !homeCovered} />
             <div className="relative min-h-0 flex-1">
               {/* Keep the 3D workspace alive after its first visit so returning to Prepare/Preview is instant. */}
               {(workspaceAlive || isWorkspace) && (
@@ -323,7 +325,9 @@ export function AppShell() {
                     className={`absolute inset-0 ${isWorkspace ? "z-0 pointer-events-none" : "z-10"}`}
                   >
                     {state.view === "home" ? (
-                      <HomeScreen />
+                      <div className="absolute inset-x-0 -top-14 bottom-0">
+                        <HomeScreen onCovered={setHomeCovered} />
+                      </div>
                     ) : (
                       <Suspense
                         fallback={

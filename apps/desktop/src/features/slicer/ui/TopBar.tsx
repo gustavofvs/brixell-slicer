@@ -58,8 +58,8 @@ function useNarrower(px: number): boolean {
   );
 }
 
-/** Window title bar: the app draws it so it matches the rest (macOS keeps its traffic lights). */
-export function TopBar() {
+/** Window title bar: the app draws it so it matches the rest (macOS keeps its traffic lights). `clear` lets the screen show behind it. */
+export function TopBar({ clear = false }: { clear?: boolean }) {
   const { state, dispatch, actions, printers } = useSlicer();
   const shell = useShell();
   const sliced = state.slice.status === "done";
@@ -88,7 +88,7 @@ export function TopBar() {
   return (
     <header
       data-tauri-drag-region
-      className={`relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 bg-background pr-3 ${isMac() ? "pl-23" : "pl-4"}`}
+      className={`relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 pr-3 transition-colors duration-200 ${clear ? "bg-transparent" : "bg-background"} ${isMac() ? "pl-23" : "pl-4"}`}
     >
       <div data-tauri-drag-region className="flex min-w-max flex-1 items-center">
         <span data-tauri-drag-region className="flex items-center gap-2 text-sm font-semibold tracking-tight">
