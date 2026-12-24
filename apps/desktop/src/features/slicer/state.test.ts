@@ -643,6 +643,18 @@ describe("ACE slots", () => {
     expect(s.slots).toEqual([{ filament: "PETG", color: "#000000" }]);
   });
 
+  it("brings the purge matrix back with the slot it belongs to", () => {
+    let s = ready();
+    const flush = { volumes: [[0, 1], [2, 0]], multiplier: 2 };
+    s = reducer(s, { type: "setFlush", flush });
+    const edited = s;
+    s = reducer(s, { type: "removeSlot", slot: 0 });
+    s = reducer(s, { type: "undo" });
+    expect([s.flush, s.slots]).toEqual([flush, edited.slots]);
+    s = reducer(s, { type: "undo" });
+    expect(s.flush.volumes).toBeNull();
+  });
+
   it("uses a whole setup in one undo step, changing only the slots of its material", () => {
     let s = ready();
     const filaments = [

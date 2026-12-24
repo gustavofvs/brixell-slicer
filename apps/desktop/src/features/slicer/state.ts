@@ -132,6 +132,7 @@ export interface Snapshot {
   overrides: Record<string, SettingValue>;
   tuning: Tuning;
   slots: AceSlot[];
+  flush: FlushSettings;
 }
 
 export interface History {
@@ -390,6 +391,7 @@ function snapshot(s: SlicerState): Snapshot {
     overrides: s.overrides,
     tuning: s.tuning,
     slots: s.slots,
+    flush: s.flush,
   };
 }
 
@@ -441,6 +443,7 @@ function undoKey(action: Action): string | null {
     case "setProcess":
     case "setOverrides":
     case "useSetup":
+    case "setFlush":
       // Quick repeats merge, so clearing the plate is one undo step.
       return `${action.type}:once`;
     case "place":
@@ -544,7 +547,8 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
     next.plates !== state.plates ||
     next.process !== state.process ||
     next.overrides !== state.overrides ||
-    next.slots !== state.slots;
+    next.slots !== state.slots ||
+    next.flush !== state.flush;
   if (!changed) return next;
   const now = Date.now();
   const merge = state.history.last !== null && state.history.last.key === key && now - state.history.last.at < MERGE_MS;
