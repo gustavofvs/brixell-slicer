@@ -16,7 +16,7 @@ import stagesLight from "@/assets/world/tower-stages-light.webp";
 import towerDark from "@/assets/world/tower-dark.webp";
 import towerLight from "@/assets/world/tower-light.webp";
 import { Hint } from "@/components/ui/tooltip";
-import { t } from "@/i18n/pt-BR";
+import { t } from "@/i18n";
 import { useEffects } from "@/lib/effects";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";

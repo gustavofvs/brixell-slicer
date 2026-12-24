@@ -59,6 +59,8 @@ export const ja = {
     nozzle: (n: string) => `ノズル ${n} mm`,
     ace: "フィラメント 4 本の ACE",
     openWorkbench: "ライブパネルを開く",
+    /** Over the lighthouse of the start screen while the printer works. */
+    lighthouse: (percent: number) => `灯台はプリントと一緒に高くなります：${percent}%`,
     reopen: "開く",
     /** "hoje", "ontem", "há 3 dias"; older than a week shows the date. */
     ago: (date: Date, now = new Date()) => { const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); const days = Math.round((day(now) - day(date)) / 86_400_000); if (days >= 0 && days < 7) return new Intl.RelativeTimeFormat("ja", { numeric: "auto" }).format(-days, "day"); return date.toLocaleDateString("ja", { day: "numeric", month: "short" }); },

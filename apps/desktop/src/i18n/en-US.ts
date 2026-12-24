@@ -59,6 +59,8 @@ export const enUS = {
     nozzle: (n: string) => `${n} mm nozzle`,
     ace: "ACE with 4 filaments",
     openWorkbench: "Open live panel",
+    /** Over the lighthouse of the start screen while the printer works. */
+    lighthouse: (percent: number) => `The lighthouse rises along with your print: ${percent}%`,
     reopen: "Open",
     /** "hoje", "ontem", "há 3 dias"; older than a week shows the date. */
     ago: (date: Date, now = new Date()) => { const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); const days = Math.round((day(now) - day(date)) / 86_400_000); if (days >= 0 && days < 7) return new Intl.RelativeTimeFormat("en-US", { numeric: "auto" }).format(-days, "day"); return date.toLocaleDateString("en-US", { day: "numeric", month: "short" }); },

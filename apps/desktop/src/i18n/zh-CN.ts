@@ -59,6 +59,8 @@ export const zhCN = {
     nozzle: (n: string) => `喷嘴 ${n} mm`,
     ace: "带 4 色耗材的 ACE",
     openWorkbench: "打开实时面板",
+    /** Over the lighthouse of the start screen while the printer works. */
+    lighthouse: (percent: number) => `灯塔会随着你的打印一起升高：${percent}%`,
     reopen: "打开",
     /** "hoje", "ontem", "há 3 dias"; older than a week shows the date. */
     ago: (date: Date, now = new Date()) => { const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); const days = Math.round((day(now) - day(date)) / 86_400_000); if (days >= 0 && days < 7) return new Intl.RelativeTimeFormat("zh-CN", { numeric: "auto" }).format(-days, "day"); return date.toLocaleDateString("zh-CN", { day: "numeric", month: "short" }); },
