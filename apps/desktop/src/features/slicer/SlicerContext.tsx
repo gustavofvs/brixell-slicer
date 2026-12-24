@@ -26,6 +26,7 @@ import {
   rotateFootprint90,
   type Footprint,
   scaleToFit,
+  attachTo,
   volumeMatrix,
   type Placement,
   bedOf,
@@ -34,6 +35,7 @@ import { jobName } from "../printer/mapping";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
 import { brixPaint } from "./brixPaint";
+import { carryVolumes, isSolid, reaches, wholeFootprint, wholeMesh } from "./volumes";
 import { finePieces, isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
 import type { OneByOnePlan } from "./swaps";
 import { flushRequest } from "./flush";
@@ -314,8 +316,19 @@ function hasExtras(o: PlateObject): boolean {
 
 /** Turns about Z that pack a part tighter, when its mesh is at hand (none for parts kept upright). */
 function turnsOf(o: PlateObject) {
-  const mesh = meshCache.getAny(o.id);
+  const mesh = wholeMesh(o, meshCache.getAny);
   return mesh && !keepsUpright(o) ? bestTurns(mesh.positions, o.report, o.placement) : [];
+}
+
+/** Attached and negative parts as one joining step takes them. */
+function solidItems(o: PlateObject, solid: ObjectVolume[]) {
+  return solid.map((v) => ({ id: v.id, matrix: volumeMatrix(o, v).toArray(), op: v.kind === "part" ? ("union" as const) : ("subtract" as const) }));
+}
+
+/** Modifiers and support volumes of a part, for the model that takes its place on the plate (only those that reach it). */
+function rebased(o: PlateObject, model: ModelInfo): { volumes?: ObjectVolume[] } {
+  const kept = carryVolumes(o, (o.volumes ?? []).filter((v) => !isSolid(v)), model).filter((v) => reaches(v, model));
+  return kept.length > 0 ? { volumes: kept } : {};
 }
 
 /** A part's own settings, height ranges and volumes as the slicer takes them. */
@@ -418,7 +431,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   // there would put two copies on the same spot, or lose a repair.
   const stateRef = useRef(state);
   const dispatch = useCallback((action: Action) => {
-    stateRef.current = reducer(stateRef.current, action);
+    let next = action;
+    if (action.type === "setObjectExtras" && "volumes" in action.extras) {
+      // Attached parts count in what rests on the bed and in the room the part takes.
+      const object = stateRef.current.objects.find((o) => o.id === action.id);
+      next = { ...action, footprint: object && wholeFootprint({ ...object, ...action.extras }, object.placement, meshCache.getAny) };
+    }
+    stateRef.current = reducer(stateRef.current, next);
     setState(stateRef.current);
   }, []);
   useEffect(() => {
@@ -508,11 +527,24 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     return parts;
   }, []);
 
-  /** Puts new parts (in plate coordinates) in place of a part. Only the first `stay` keep their spot. */
+  /** Runs `make` on a part as it prints: with its attached parts joined and its negative parts taken out. */
+  const withSolid = useCallback(async <T,>(object: PlateObject, make: (id: number, matrix: number[]) => Promise<T>): Promise<T> => {
+    const solid = (object.volumes ?? []).filter(isSolid);
+    if (solid.length === 0) return make(object.id, placedMatrix(object));
+    const joined = await api.booleanModels(object.id, placedMatrix(object), solidItems(object, solid));
+    try {
+      return await make(joined.id, Mat4.scale(1, 1, 1).toArray());
+    } finally {
+      void api.removeModel(joined.id);
+    }
+  }, []);
+
+  /** Puts new parts (in plate coordinates) in place of a part. Only the first `stay` keep their spot; `upright` ones weren't turned over. */
   const replaceWithParts = useCallback(
-    async (object: PlateObject, models: ModelInfo[], stay: number) => {
+    async (object: PlateObject, models: ModelInfo[], stay: number, upright: (i: number) => boolean) => {
       const parts = await placeModels(models, stay, [object.id], object.filament);
-      if (parts.length > 0) dispatch({ type: "cutDone", id: object.id, parts });
+      const whole = parts.map((p, i) => ({ ...p, ...(object.settings ? { settings: object.settings } : {}), ...(upright(i) ? rebased(object, models[i]!) : {}) }));
+      if (whole.length > 0) dispatch({ type: "cutDone", id: object.id, parts: whole });
     },
     [dispatch, placeModels],
   );
@@ -521,11 +553,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     async (id: number, options: CutOptions) => {
       const object = stateRef.current.objects.find((o) => o.id === id);
       if (!object) return;
-      const models = await api.cutModel(id, placedMatrix(object), options);
+      const models = await withSolid(object, (solid, matrix) => api.cutModel(solid, matrix, options));
       // The part below stays where it was (unless turned over); the others move to free spots beside it.
-      await replaceWithParts(object, models, options.lowerOnCut ? 0 : 1);
+      await replaceWithParts(object, models, options.lowerOnCut ? 0 : 1, (i) => (i === 0 && !options.lowerOnCut) || (i === 1 && !options.upperOnCut));
     },
-    [replaceWithParts],
+    [replaceWithParts, withSolid],
   );
 
   const boolean = useCallback(
@@ -533,11 +565,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const objects = ids.map((id) => stateRef.current.objects.find((o) => o.id === id)).filter((o): o is PlateObject => o !== undefined);
       const [first, ...rest] = objects;
       if (!first || rest.length === 0) return;
-      const model = await api.booleanModels(
-        first.id,
-        placedMatrix(first),
-        rest.map((o) => ({ id: o.id, matrix: placedMatrix(o), op })),
-      );
+      // Attached parts go along: each part is joined with its own before the parts meet.
+      const join = (left: PlateObject[], done: { id: number; matrix: number[] }[]): Promise<ModelInfo> => {
+        const [next, ...others] = left;
+        if (next) return withSolid(next, (id, matrix) => join(others, [...done, { id, matrix }]));
+        const [base, ...with_] = done;
+        return api.booleanModels(base!.id, base!.matrix, with_.map((d) => ({ ...d, op })));
+      };
+      const model = await join(objects, []);
       const parts = await placeModels([model], 1, ids, first.filament);
       const [part] = parts;
       if (part)
@@ -545,40 +580,39 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           type: "cutDone",
           id: first.id,
           also: rest.map((o) => o.id),
-          parts: [{ ...part, settings: first.settings, ranges: first.ranges, layerHeights: first.layerHeights }],
+          parts: [
+            {
+              ...part,
+              settings: first.settings,
+              ranges: first.ranges,
+              layerHeights: first.layerHeights,
+              ...rebased(first, model),
+            },
+          ],
         });
     },
-    [dispatch, placeModels],
+    [dispatch, placeModels, withSolid],
   );
 
   const applyVolumes = useCallback(
     async (id: number) => {
       const object = stateRef.current.objects.find((o) => o.id === id);
       if (!object) return;
-      const solid = (object.volumes ?? []).filter((v) => v.kind === "part" || v.kind === "negative");
+      const solid = (object.volumes ?? []).filter(isSolid);
       if (solid.length === 0) return;
       const model = await api.booleanModels(
         id,
         placedMatrix(object),
-        solid.map((v) => ({ id: v.id, matrix: volumeMatrix(object, v).toArray(), op: v.kind === "part" ? ("union" as const) : ("subtract" as const) })),
+        solidItems(object, solid),
       );
       const [part] = await placeModels([model], 1, [id], object.filament);
       if (!part) return;
       // Modifiers and support volumes stay, still where they were on the plate.
-      const { min, max } = model.report.bounds;
-      const shift: [number, number, number] = [
-        object.placement.x - part.placement.x,
-        object.placement.y - part.placement.y,
-        object.footprint.lift - (max.z - min.z) / 2 - Math.max(0, min.z),
-      ];
-      const kept = (object.volumes ?? [])
-        .filter((v) => !solid.includes(v))
-        .map((v) => ({ ...v, offset: [v.offset[0] + shift[0], v.offset[1] + shift[1], v.offset[2] + shift[2]] as [number, number, number] }));
       dispatch({
         type: "cutDone",
         id,
         parts: [
-          { ...part, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, ...(kept.length > 0 ? { volumes: kept } : {}) },
+          { ...part, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, ...rebased(object, model) },
         ],
       });
     },
@@ -589,11 +623,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     async (id: number) => {
       const object = stateRef.current.objects.find((o) => o.id === id);
       if (!object) return 0;
-      const models = await api.splitModel(id, placedMatrix(object));
-      await replaceWithParts(object, models, models.length);
+      const models = await withSolid(object, api.splitModel);
+      await replaceWithParts(object, models, models.length, () => true);
       return models.length;
     },
-    [replaceWithParts],
+    [replaceWithParts, withSolid],
   );
 
   const splitToParts = useCallback(
@@ -611,13 +645,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       };
       // Every piece keeps its place: its offset is from the main piece's center.
       const c = mid(main);
-      const volumes: ObjectVolume[] = [];
+      const volumes: ObjectVolume[] = carryVolumes(object, object.volumes ?? [], main);
       for (const m of others) {
         await fetchDisplayMesh(m);
         const p = mid(m);
         volumes.push({ ...m, kind: "part", offset: [p[0] - c[0], p[1] - c[1], p[2] - c[2]], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} });
       }
-      dispatch({ type: "cutDone", id, parts: [{ ...part, name: object.name, settings: object.settings, volumes }] });
+      const whole = { ...part, name: object.name, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, volumes };
+      dispatch({ type: "cutDone", id, parts: [{ ...whole, footprint: wholeFootprint(whole, part.placement, meshCache.getAny) ?? part.footprint }] });
       return models.length;
     },
     [dispatch, placeModels],
@@ -654,8 +689,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (!object) return;
       await fetchDisplayMesh(model);
       // On top of the part, half sunk in: embossed as a part, engraved as a negative.
-      const lift = object.footprint.height / 2 + (attach.kind === "part" ? options.depth / 2 - 0.2 : -options.depth / 2 + 0.01);
-      const volume: ObjectVolume = { ...model, kind: attach.kind, offset: [0, 0, lift], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} };
+      const own = wholeFootprint({ ...object, volumes: [] }, object.placement, meshCache.getAny) ?? object.footprint;
+      const lift = own.height - own.lift + (attach.kind === "part" ? options.depth / 2 - 0.2 : -options.depth / 2 + 0.01);
+      const spot = attachTo(object.placement, { offset: [(own.minX + own.maxX) / 2, (own.minY + own.maxY) / 2, lift], rotation: [0, 0, 0], scale: [1, 1, 1] });
+      const volume: ObjectVolume = { ...model, kind: attach.kind, ...spot, settings: {} };
       dispatch({ type: "setObjectExtras", id: attach.id, extras: { volumes: [...(object.volumes ?? []), volume] } });
     },
     [addModels, dispatch],
@@ -845,21 +882,24 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (volumeItems.has(i)) continue;
       const saved = app.objects[i];
       const mesh = await fetchDisplayMesh(model);
+      const placement: Placement = saved?.placement ?? { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const volumes: ObjectVolume[] = [];
       for (const v of saved?.volumes ?? []) {
         const vm = models[v.item];
         if (!vm || !VOLUME_KINDS.includes(v.kind as VolumeKind)) continue;
         await fetchDisplayMesh(vm);
-        volumes.push({ ...vm, kind: v.kind as VolumeKind, offset: v.offset, rotation: v.rotation, scale: v.scale, settings: v.settings ?? {} });
+        const { offset, rotation, scale } = v;
+        // Files from before 0.3.2 have them straight on the plate, however the part was turned.
+        const spot = v.onPart ? { offset, rotation, scale } : attachTo(placement, { offset, rotation, scale });
+        volumes.push({ ...vm, kind: v.kind as VolumeKind, ...spot, settings: v.settings ?? {} });
       }
-      const placement: Placement = saved?.placement ?? { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const plate = Math.max(0, Math.floor(saved?.plate ?? 0));
       while (plates.length <= plate) plates.push([]);
       plates[plate]!.push({
         ...model,
         filament: saved?.filament ?? 1,
         placement,
-        footprint: footprint(mesh.positions, orientMatrix(model.report, placement)),
+        footprint: wholeFootprint({ ...model, volumes }, placement, meshCache.getAny) ?? footprint(mesh.positions, orientMatrix(model.report, placement)),
         addedAt: performance.now(),
         origin: saved?.origin,
         ...(saved?.printable === false ? { printable: false } : {}),
@@ -931,6 +971,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
                   rotation: v.rotation,
                   scale: v.scale,
                   settings: v.settings,
+                  onPart: true as const,
                 };
               }),
             }
@@ -1118,24 +1159,24 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
     if (!model) return null;
     await fetchDisplayMesh(model);
-    const volume: ObjectVolume = { ...model, kind, offset: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} };
     const now = stateRef.current.objects.find((o) => o.id === id);
     if (!now) return null;
+    const volume: ObjectVolume = { ...model, kind, ...attachTo(now.placement, { offset: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }), settings: {} };
     dispatch({ type: "setObjectExtras", id, extras: { volumes: [...(now.volumes ?? []), volume] } });
     return volume;
   }, [dispatch]);
 
   const place = useCallback((id: number, placement: Placement) => {
     const object = stateRef.current.objects.find((o) => o.id === id);
-    const mesh = meshCache.getAny(id);
-    if (!object || !mesh) return;
+    if (!object) return;
     const from = object.placement;
     const sameOrientation =
       from.scale === placement.scale &&
       from.rotation.every((r, i) => r === placement.rotation[i]) &&
       [0, 1, 2].every((i) => (from.axes?.[i] ?? 1) === (placement.axes?.[i] ?? 1));
     // Moving keeps the footprint; turning or resizing needs a new one.
-    const fp = sameOrientation ? object.footprint : footprint(mesh.positions, orientMatrix(object.report, placement));
+    const fp = sameOrientation ? object.footprint : wholeFootprint(object, placement, meshCache.getAny);
+    if (!fp) return;
     dispatch({ type: "place", id, placement, footprint: fp });
   }, [dispatch]);
 
@@ -1161,7 +1202,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const places: { id: number; placement: Placement; footprint: Footprint }[] = [];
       for (const id of targets) {
         const object = stateRef.current.objects.find((o) => o.id === id);
-        const mesh = meshCache.getAny(id);
+        const mesh = object && wholeMesh(object, meshCache.getAny);
         if (!object || !mesh || keepsUpright(object)) continue;
         // The process's own overhang angle, the part's scale and its paint weigh in.
         const angle = Number(effectiveValues(s).support_threshold_angle ?? 45);
@@ -1264,6 +1305,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const [rx, ry, rz] = object.placement.rotation;
     const fp0 = object.footprint;
     const flatZ = Math.abs(rx) < 0.01 && Math.abs(ry) < 0.01;
+    // A part lying on another side stays as it is: turned, it would tip over.
+    const spun = (by: number): Placement["rotation"] => (flatZ ? [rx, ry, rz + by] : object.placement.rotation);
     const fp90 = flatZ ? rotateFootprint90(fp0) : fp0;
 
     const otherTaken = s.objects
@@ -1276,7 +1319,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const original = packed.original;
     const moved = original && {
       id,
-      placement: { ...object.placement, x: original.x, y: original.y, rotation: [rx, ry, rz + original.deltaRz] as Placement["rotation"] },
+      placement: { ...object.placement, x: original.x, y: original.y, rotation: spun(original.deltaRz) },
       footprint: original.deltaRz === 90 ? fp90 : fp0,
     };
 
@@ -1292,7 +1335,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           ...object.placement,
           x: spot.x,
           y: spot.y,
-          rotation: [rx, ry, rz + spot.deltaRz],
+          rotation: spun(spot.deltaRz),
         },
         footprint: copyFp,
         addedAt: performance.now() + copies.length * 20,
@@ -1664,7 +1707,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!obj) return null;
     const { model, report } = await api.repairModel(id);
     const mesh = await fetchDisplayMesh(model);
-    const fp = footprint(mesh.positions, orientMatrix(model.report, obj.placement));
+    const fp = wholeFootprint({ ...model, volumes: obj.volumes }, obj.placement, meshCache.getAny) ?? footprint(mesh.positions, orientMatrix(model.report, obj.placement));
     dispatch({ type: "modelRepaired", id, model, footprint: fp });
     return report;
   }, [dispatch]);
@@ -1759,7 +1802,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const obj = stateRef.current.objects.find((o) => o.id === id);
     if (!obj) return;
     const mesh = await fetchDisplayMesh(model);
-    const fp = footprint(mesh.positions, orientMatrix(model.report, obj.placement));
+    const fp = wholeFootprint({ ...model, volumes: obj.volumes }, obj.placement, meshCache.getAny) ?? footprint(mesh.positions, orientMatrix(model.report, obj.placement));
     dispatch({ type: "modelRepaired", id, model, footprint: fp });
   }, [dispatch]);
 
@@ -1799,7 +1842,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const scaleObjectToFit = useCallback((id: number) => {
     const s = stateRef.current;
     const obj = s.objects.find((o) => o.id === id);
-    const mesh = meshCache.getAny(id);
+    const mesh = obj && wholeMesh(obj, meshCache.getAny);
     if (!obj || !mesh || !s.setup) return;
     const basePlacement: Placement = { ...obj.placement, scale: 1 };
     const unscaledFp = footprint(mesh.positions, orientMatrix(obj.report, basePlacement));
@@ -2083,7 +2126,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         actions: { place, duplicate, remove, arrangeAll, slice },
         addMeshes: async (models, replace) => {
           const old = replace === undefined ? undefined : stateRef.current.objects.find((o) => o.id === replace);
-          if (old) await replaceWithParts(old, models, 1);
+          if (old) await replaceWithParts(old, models, 1, () => true);
           else await addModels(models);
         },
       }),

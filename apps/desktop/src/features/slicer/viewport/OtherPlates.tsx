@@ -1,11 +1,12 @@
 import type { ThreeEvent } from "@react-three/fiber";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { CanvasTexture, SRGBColorSpace } from "three";
 import type { PlateObject } from "../state";
 import { Bed } from "./Bed";
 import type { BedModel } from "./bedModels";
 import { sharedFlatGeometry } from "./PlateMesh";
 import type { SceneTheme } from "./sceneTheme";
+import { VolumeMeshes } from "./VolumeMeshes";
 
 const DEG = Math.PI / 180;
 
@@ -64,7 +65,10 @@ export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateNam
             />
             <PickArea bed={bed} onPick={() => onOpen(i)} />
             {objects.map((o) => (
-              <StaticPart key={o.id} object={o} color={slotColors[o.filament - 1] ?? "#cccccc"} />
+              <Fragment key={o.id}>
+                <StaticPart object={o} color={slotColors[o.filament - 1] ?? "#cccccc"} />
+                <VolumeMeshes object={o} only="part" />
+              </Fragment>
             ))}
           </group>
         ),
