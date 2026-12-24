@@ -8,6 +8,8 @@ const LOOK_RADIUS = 420;
 /** Following the pointer and working do not need more; it leaves the GPU to the plate. */
 const FRAME_MS = 1000 / 40;
 const SLEEP_AFTER_MS = 120_000;
+/** With the pointer still for this long he only blinks, and less often: every gesture redraws the window for seconds. */
+const QUIET_AFTER_MS = 12_000;
 /** Pixels a press moves before it turns Brix instead of clicking. */
 const DRAG_SLOP = 5;
 
@@ -55,6 +57,7 @@ export function BrixModel({ size, mood = "idle", gesture, interactive = false, o
     let blinkTimer = 0;
     let sleepTimer = 0;
     let asleep = false;
+    let activeAt = performance.now();
     let pointer: { x: number; y: number } | null = null;
     let drag: { x: number; moved: boolean } | null = null;
     let disposed = false;
@@ -84,21 +87,23 @@ export function BrixModel({ size, mood = "idle", gesture, interactive = false, o
     };
     wakeRef.current = wake;
 
+    const isQuiet = () => performance.now() - activeAt > QUIET_AFTER_MS;
     const blinkLater = () => {
       blinkTimer = window.setTimeout(() => {
         const mood = optionsRef.current.mood;
         if (asleep) {
-          if (Math.random() < 0.4) motion.play("doze");
+          if (Math.random() < 0.2) motion.play("doze");
         } else {
           motion.blink();
-          // Now and then he finds something to do. A float that never stops would redraw the window all the time.
-          if ((mood === "idle" || mood === "proud") && Math.random() < 0.55) motion.play(idleGesture(Math.random()));
+          // Now and then he finds something to do, while someone is there to see it.
+          if (!isQuiet() && (mood === "idle" || mood === "proud") && Math.random() < 0.55) motion.play(idleGesture(Math.random()));
         }
         wake();
         blinkLater();
-      }, 2800 + Math.random() * 4200);
+      }, (2800 + Math.random() * 4200) * (isQuiet() ? 2.5 : 1));
     };
     const stayAwake = () => {
+      activeAt = performance.now();
       window.clearTimeout(sleepTimer);
       if (asleep) {
         asleep = false;
