@@ -33,11 +33,13 @@ import { BRIXELL_EASE, tabPanelTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 import { useAccounts } from "../accounts/AccountsContext";
-import { asAppError } from "../slicer/api";
+import { api, asAppError } from "../slicer/api";
 import { useSlicer } from "../slicer/SlicerContext";
 import { BrixFace } from "../slicer/ui/Brix";
 import { PrinterArt } from "../slicer/ui/PrinterArt";
+import type { MachineInfo } from "../slicer/types";
 import { printerPhoto } from "../slicer/ui/printerPhoto";
+import { bedModelFor } from "../slicer/viewport/bedModels";
 import { slotsFromAce } from "./aceSync";
 import {
   cloudApi,
@@ -60,6 +62,20 @@ import { colorPlanOf, colorProgress } from "./colorPlan";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
+import {
+  afterMove,
+  checkPlace,
+  corrected,
+  forgetPlace,
+  keepPlace,
+  keptPlace,
+  loadHomes,
+  saveHomes,
+  usePlace,
+  type HeadPlace,
+  type Spot,
+  type Volume,
+} from "./workbench/headPosition";
 import type { BedReport } from "./workbench/bedApi";
 import { bedReportText } from "./workbench/bedText";
 import type { BrixActionId } from "./workbench/brixAdvisor";
@@ -229,6 +245,11 @@ export function PrinterWorkbench() {
           setDetail(d);
           setJob(j);
           setPrep(trackPrep(j, d, Date.now()));
+          checkPlace(id, {
+            online: d.printer.online,
+            printing: j !== null && (j.state === "printing" || j.state === "paused" || j.state === "preparing"),
+            projectId: j?.projectId ?? null,
+          });
           setUpdatedAt(new Date());
           const currentInv = loadSpoolInventory(id);
           const { inventory, changed } = reconcileInventory(currentInv, d, j, Date.now());
@@ -321,6 +342,24 @@ export function PrinterWorkbench() {
   const ownVolume: [number, number, number] | undefined =
     profile && modelKey(profile.model) === modelKey(shownDetail?.printer.model ?? "") ? [...profile.bedSize, profile.maxHeight] : undefined;
 
+  const axisTab = activeTab === "axis";
+  const [machines, setMachines] = useState<MachineInfo[] | null>(null);
+  useEffect(() => {
+    if (!axisTab || machines) return;
+    // Without the list, the size the printer gives still draws a plain plate.
+    void api.listPrinters().then(setMachines, () => undefined);
+  }, [axisTab, machines]);
+  const model = shownDetail?.printer.model ?? "";
+  const machine = [profile, ...(machines ?? [])].find((m) => m && modelKey(m.model) === modelKey(model));
+  const plateVolume: Volume | null = machine ? [...machine.bedSize, machine.maxHeight] : (shownDetail?.device.buildVolume ?? null);
+  const plateModel = bedModelFor(machine ?? { name: model, model, bedPolygon: [] });
+  const place = usePlace(printerId);
+
+  const setPlace = (next: HeadPlace) => {
+    if (printerId === null) return;
+    keepPlace(printerId, next, shownJob?.projectId ?? null);
+  };
+
   const syncAce = () => {
     if (!shownDetail || !state.setup) return;
     const next = slotsFromAce(shownDetail, state.setup.filaments, state.slots, state.slots[0]?.filament ?? "");
@@ -399,6 +438,7 @@ export function PrinterWorkbench() {
     if (printerId === null) return;
     try {
       await cloudApi.moveAxis(printerId, axis, direction, distanceMm);
+      setPlace(afterMove(keptPlace(printerId), axis, direction, distanceMm, plateVolume, loadHomes(printerId)));
       toast.success(t.printer.workbench.axis.moved);
     } catch (e) {
       handleError(e);
@@ -408,12 +448,21 @@ export function PrinterWorkbench() {
   const onHomeAll = async () => {
     if (printerId === null) return;
     try {
-      await cloudApi.moveAxis(printerId, "xy", "home", 0);
-      await cloudApi.moveAxis(printerId, "z", "home", 0);
+      for (const axis of ["xy", "z"] as const) {
+        await cloudApi.moveAxis(printerId, axis, "home", 0);
+        setPlace(afterMove(keptPlace(printerId), axis, "home", 0, plateVolume, loadHomes(printerId)));
+      }
       toast.success(t.printer.workbench.axis.homed);
     } catch (e) {
       handleError(e);
     }
+  };
+
+  const onCorrectPlace = (spot: Spot) => {
+    if (printerId === null) return;
+    const { place: next, homes } = corrected(keptPlace(printerId), spot, loadHomes(printerId));
+    saveHomes(printerId, homes);
+    setPlace(next);
   };
 
   const onDisengage = async () => {
@@ -430,6 +479,7 @@ export function PrinterWorkbench() {
     if (choice !== "confirm") return;
     try {
       await cloudApi.disengageMotors(printerId);
+      forgetPlace(printerId);
       toast.success(t.printer.workbench.axis.disengaged);
     } catch (e) {
       handleError(e);
@@ -1091,7 +1141,18 @@ export function PrinterWorkbench() {
 
                 <TabsPrimitive.Content value="axis" className="outline-none">
                   <motion.div {...tabPanelTransition}>
-                    <AxisControlCard online={online} busy={busy} onMove={onMove} onHomeAll={onHomeAll} onDisengage={onDisengage} />
+                    <AxisControlCard
+                      key={shownDetail.printer.id}
+                      online={online}
+                      busy={busy}
+                      volume={plateVolume}
+                      bed={plateModel}
+                      place={place}
+                      onMove={onMove}
+                      onHomeAll={onHomeAll}
+                      onDisengage={onDisengage}
+                      onCorrect={onCorrectPlace}
+                    />
                   </motion.div>
                 </TabsPrimitive.Content>
 

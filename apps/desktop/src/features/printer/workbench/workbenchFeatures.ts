@@ -27,7 +27,7 @@ export const WORKBENCH_FEATURES: readonly WorkbenchFeature[] = [
   { id: "bed", tab: "thermal", keywords: "mesa cama aquecida bed temperatura graus resfriar" },
   { id: "fans", tab: "thermal", keywords: "ventoinha fan cooler refrigeracao resfriamento velocidade porcentagem" },
   // Axis & Movement
-  { id: "jog", tab: "axis", keywords: "mover eixos movimento x y z passo distancia jog subir descer" },
+  { id: "jog", tab: "axis", keywords: "mover eixos movimento x y z passo distancia jog subir descer posicao bico mesa onde coordenada" },
   { id: "home", tab: "axis", keywords: "home zerar origem referencia todos eixos auto home" },
   { id: "motors", tab: "axis", keywords: "destravar liberar desligar motores stepper livre" },
   // Settings

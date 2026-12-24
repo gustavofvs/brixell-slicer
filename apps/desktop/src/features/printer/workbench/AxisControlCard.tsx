@@ -1,32 +1,49 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Home, Unplug } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Crosshair, Home, Unplug } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n/pt-BR";
 import { cn } from "@/lib/utils";
+import type { BedModel } from "../../slicer/viewport/bedModels";
 import type { MoveAxis, MoveDirection } from "../cloudApi";
+import { HeightMap, PlateMap } from "./HeadMap";
+import { afterMove, reach, type HeadPlace, type Spot, type Volume } from "./headPosition";
 import { pillBtn } from "./pillStyles";
 
 interface AxisControlCardProps {
   online: boolean;
   busy: boolean;
+  /** Null when nobody knows the size of this printer's plate: the drawing stays out. */
+  volume: Volume | null;
+  bed: BedModel;
+  place: HeadPlace;
   onMove: (axis: MoveAxis, direction: MoveDirection, distanceMm: number) => Promise<void>;
   onHomeAll: () => Promise<void>;
   onDisengage: () => Promise<void>;
+  onCorrect: (spot: Spot) => void;
 }
 
 const STEPS = [1, 10, 50] as const;
 
-const key = "glass size-14 rounded-2xl text-foreground hover:bg-accent [&_svg]:size-6!";
+type Jog = { axis: "x" | "y" | "z"; direction: "negative" | "positive" };
 
-export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }: AxisControlCardProps) {
+const key = "glass size-12 rounded-2xl text-foreground hover:bg-accent [&_svg]:size-5.5!";
+
+export function AxisControlCard({ online, busy, volume, bed, place, onMove, onHomeAll, onDisengage, onCorrect }: AxisControlCardProps) {
   const [step, setStep] = useState<number>(10);
   const [working, setWorking] = useState(false);
+  const [aimed, setAimed] = useState<Jog | null>(null);
+  const [placing, setPlacing] = useState(false);
+  const [atEdge, setAtEdge] = useState(false);
   const tx = t.printer.workbench.axis;
 
   const locked = !online || busy;
+  const off = locked || working || placing;
   const lockMessage = !online ? tx.lockedOffline : busy ? tx.lockedBusy : null;
+  // A print that starts meanwhile ends the correction.
+  const correcting = placing && !locked;
 
   const run = async (fn: () => Promise<void>) => {
+    setAtEdge(false);
     setWorking(true);
     try {
       await fn();
@@ -35,17 +52,45 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
     }
   };
 
-  const jog = (axis: MoveAxis, direction: MoveDirection, label: string, Icon: typeof ArrowUp, className?: string) => (
+  const ahead = aimed && !off ? afterMove(place, aimed.axis, aimed.direction, reach(place, aimed.axis, aimed.direction, step, volume), volume) : null;
+
+  const jog = (axis: Jog["axis"], direction: Jog["direction"], label: string, Icon: typeof ArrowUp, className?: string) => {
+    const aim = () => setAimed({ axis, direction });
+    const leave = () => setAimed((a) => (a?.axis === axis && a.direction === direction ? null : a));
+    return (
+      // The wrapper hears the pointer leave even while the button is off.
+      <span className={className} onPointerEnter={aim} onPointerLeave={leave} onFocus={aim} onBlur={leave}>
+        <Button
+          variant="ghost"
+          className={key}
+          disabled={off}
+          aria-label={label}
+          onClick={() => {
+            const distance = reach(place, axis, direction, step, volume);
+            if (distance === 0) setAtEdge(true);
+            else void run(() => onMove(axis, direction, distance));
+          }}
+        >
+          <Icon />
+        </Button>
+      </span>
+    );
+  };
+
+  const home = (axis: "xy" | "z", label: string, className?: string) => (
     <Button
       variant="ghost"
       className={cn(key, className)}
-      disabled={locked || working}
+      disabled={off}
       aria-label={label}
-      onClick={() => void run(() => onMove(axis, direction, step))}
+      title={label}
+      onClick={() => void run(() => onMove(axis, "home", 0))}
     >
-      <Icon />
+      <Home />
     </Button>
   );
+
+  const xyText = correcting ? tx.placeHint : place.xy ? tx.xyAt(place.xy[0], place.xy[1]) : tx.xyUnknown;
 
   return (
     <section className="flex flex-col gap-4">
@@ -55,59 +100,75 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
         </p>
       )}
 
-      {/* Seen from above, like the plate in the slicer: X left and right, Y front and back, Z beside it. */}
-      <div className="stage flex flex-wrap items-stretch justify-center gap-x-16 gap-y-8 rounded-2xl border border-border px-6 py-10">
-        <div className="flex flex-col items-center gap-3">
-          <div
-            role="group"
-            aria-label={tx.xyLabel}
-            className="relative grid size-72 grid-cols-3 place-items-center rounded-2xl border border-foreground/20 bg-foreground/[0.04] p-4"
-            style={{
-              backgroundImage:
-                "linear-gradient(to right, color-mix(in oklab, var(--foreground) 10%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in oklab, var(--foreground) 10%, transparent) 1px, transparent 1px)",
-              backgroundSize: "36px 36px",
-            }}
-          >
+      <div className="stage flex flex-wrap items-start justify-center gap-x-14 gap-y-8 rounded-2xl px-6 py-8 max-[1040px]:gap-x-6 max-[1040px]:px-3">
+        {/* Seen from above, like the plate in the slicer: X left and right, Y front and back, Z beside it. */}
+        <div className="flex flex-col items-center gap-4">
+          <div role="group" aria-label={tx.xyLabel} className="grid grid-cols-[auto_auto_auto] place-items-center gap-2.5">
             {jog("y", "positive", "+Y", ArrowUp, "col-start-2")}
             {jog("x", "negative", "-X", ArrowLeft, "col-start-1 row-start-2")}
-            <Button
-              variant="ghost"
-              className={cn(key, "col-start-2 row-start-2")}
-              disabled={locked || working}
-              aria-label={tx.homeXy}
-              title={tx.homeXy}
-              onClick={() => void run(() => onMove("xy", "home", 0))}
-            >
-              <Home />
-            </Button>
+            {volume ? (
+              <PlateMap
+                key={correcting ? "placing" : "showing"}
+                volume={volume}
+                model={bed}
+                at={place.xy}
+                target={ahead?.xy ?? null}
+                onPlace={
+                  correcting
+                    ? (spot) => {
+                        onCorrect(spot);
+                        setPlacing(false);
+                      }
+                    : undefined
+                }
+                onCancel={() => setPlacing(false)}
+                className={cn("col-start-2 row-start-2 h-auto max-h-96 w-80 transition-opacity max-[1040px]:w-72", locked && "opacity-60")}
+              />
+            ) : (
+              <p className="col-start-2 row-start-2 grid size-72 place-items-center rounded-2xl bg-foreground/[0.05] p-8 text-center text-sm text-pretty text-muted-foreground">
+                {tx.noPlate}
+              </p>
+            )}
             {jog("x", "positive", "+X", ArrowRight, "col-start-3 row-start-2")}
+            {/* Home is the front-left corner, so its key sits there. */}
+            {home("xy", tx.homeXy, "col-start-1 row-start-3")}
             {jog("y", "negative", "-Y", ArrowDown, "col-start-2 row-start-3")}
           </div>
-          <p className="text-sm text-foreground/80">{tx.xyCaption}</p>
+          {volume && (
+            <p className="max-w-80 text-center text-sm text-pretty tabular-nums" aria-live="polite">
+              {xyText}
+            </p>
+          )}
         </div>
 
-        <div className="flex flex-col items-center gap-3">
-          <div
-            role="group"
-            aria-label={tx.zLabel}
-            className="flex h-72 flex-col items-center justify-between rounded-2xl border border-foreground/20 bg-foreground/[0.04] p-4"
-          >
+        <div className="flex w-40 flex-col items-center gap-4">
+          <div role="group" aria-label={tx.zLabel} className="flex flex-col items-center gap-2.5">
             {jog("z", "positive", "+Z", ArrowUp)}
-            <Button
-              variant="ghost"
-              className={key}
-              disabled={locked || working}
-              aria-label={tx.homeZ}
-              title={tx.homeZ}
-              onClick={() => void run(() => onMove("z", "home", 0))}
-            >
-              <Home />
-            </Button>
-            {jog("z", "negative", "-Z", ArrowDown)}
+            {volume && <HeightMap height={volume[2]} at={place.z} target={ahead?.z ?? null} className={cn("h-80 w-auto max-[1040px]:h-72", locked && "opacity-60")} />}
+            <div className="flex gap-2.5">
+              {jog("z", "negative", "-Z", ArrowDown)}
+              {home("z", tx.homeZ)}
+            </div>
           </div>
-          <p className="text-sm text-foreground/80">{tx.zCaption}</p>
+          {volume && (
+            <p className="text-center text-sm tabular-nums" aria-live="polite">
+              {place.z === null ? tx.zUnknown : tx.zAt(place.z)}
+            </p>
+          )}
         </div>
       </div>
+
+      {volume && (
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <p className="max-w-[68ch] flex-1 basis-80 text-sm text-pretty text-muted-foreground" role={atEdge ? "status" : undefined}>
+            {atEdge ? tx.edge : tx.estimated}
+          </p>
+          <Button size="sm" variant="ghost" className={pillBtn(correcting ? "active" : "default")} disabled={locked || working} onClick={() => setPlacing(!correcting)}>
+            <Crosshair />
+            {correcting ? tx.placeCancel : tx.place}
+          </Button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2" role="group" aria-label={tx.step}>
@@ -118,7 +179,7 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
               size="sm"
               variant="ghost"
               aria-pressed={step === s}
-              disabled={locked || working}
+              disabled={off}
               className={cn("tabular-nums", pillBtn(step === s ? "active" : "default"))}
               onClick={() => setStep(s)}
             >
@@ -127,11 +188,11 @@ export function AxisControlCard({ online, busy, onMove, onHomeAll, onDisengage }
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="ghost" className={pillBtn()} disabled={locked || working} title={tx.disengageHint} onClick={() => void run(onDisengage)}>
+          <Button size="sm" variant="ghost" className={pillBtn()} disabled={off} title={tx.disengageHint} onClick={() => void run(onDisengage)}>
             <Unplug />
             {tx.disengage}
           </Button>
-          <Button size="sm" variant="ghost" className={pillBtn()} disabled={locked || working} onClick={() => void run(onHomeAll)}>
+          <Button size="sm" variant="ghost" className={pillBtn()} disabled={off} onClick={() => void run(onHomeAll)}>
             <Home />
             {tx.homeAll}
           </Button>
