@@ -14,6 +14,8 @@ import type { Tool } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { HubProvider } from "../../hub/HubContext";
 import { HubScreen } from "../../hub/ui/HubScreen";
+import { PrinterLiveProvider } from "../../printer/panel/PrinterLiveContext";
+import { PrinterPanel } from "../../printer/panel/PrinterPanel";
 import { AppSettingsDialog } from "./AppSettingsDialog";
 import { ProfileEditor, type ProfileTarget } from "./ProfileEditor";
 import { HomeScreen } from "./HomeScreen";
@@ -160,6 +162,7 @@ export function AppShell() {
 
   return (
     <HubProvider>
+      <PrinterLiveProvider>
       <ShellContext.Provider value={shell}>
         <TooltipProvider>
           <div className="flex h-dvh flex-col overflow-hidden bg-background">
@@ -169,14 +172,14 @@ export function AppShell() {
                   background and animation frames are paused (macOS stops them). */}
               <AnimatePresence initial={false}>
                 <motion.div
-                  key={state.view === "home" ? "home" : state.view === "hub" ? "hub" : "workspace"}
+                  key={state.view === "home" || state.view === "hub" || state.view === "printer" ? state.view : "workspace"}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
                   transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
                   className="absolute inset-0"
                 >
-                  {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : <Workspace />}
+                  {state.view === "home" ? <HomeScreen /> : state.view === "hub" ? <HubScreen /> : state.view === "printer" ? <PrinterPanel /> : <Workspace />}
                 </motion.div>
               </AnimatePresence>
 
@@ -208,6 +211,7 @@ export function AppShell() {
         <Toaster />
         </TooltipProvider>
       </ShellContext.Provider>
+      </PrinterLiveProvider>
     </HubProvider>
   );
 }

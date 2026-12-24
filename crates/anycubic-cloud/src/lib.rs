@@ -16,14 +16,23 @@
 //! 4. [`CloudClient::start_print`] tells the printer to print that file with
 //!    the chosen ACE slots;
 //! 5. [`CloudClient::current_job`] and [`CloudClient::control`] follow and
-//!    control the job.
+//!    control the job;
+//! 6. [`CloudClient::live`] reads everything the printer panel shows and
+//!    [`CloudClient::act`] sends its orders (temperatures, fan, light, speed,
+//!    axes, ACE drying and feeding).
 
+mod actions;
 mod client;
+mod live;
 mod model;
 mod prepare;
 mod sign;
 
+pub use actions::{Axis, HomeAxis, PrinterAction};
 pub use client::{CloudClient, DEFAULT_BASE_URL, LOGIN_URL};
+pub use live::{
+    AceUnit, DeviceInfo, Drying, JobMaterial, LiveJob, LiveStatus, SpeedMode, Stage, Temps,
+};
 pub use model::{
     AceBox, AceSlot, CloudJob, CloudPrinter, CloudUser, JobControl, JobState, PrinterDetail,
     SlotMapping,
@@ -74,6 +83,12 @@ pub enum Problem {
     FileNotRead,
     #[error("bad address: {0}")]
     BadAddress(String),
+    #[error("value outside what the printer accepts")]
+    OutOfRange,
+    #[error("the printer is printing; the axes cannot move now")]
+    PrintingNow,
+    #[error("image address not allowed")]
+    BadImage,
 }
 
 impl Problem {
@@ -91,6 +106,9 @@ impl Problem {
             Self::FileTooBig => "fileTooBig".into(),
             Self::FileNotRead => "fileNotRead".into(),
             Self::BadAddress(_) => "badAddress".into(),
+            Self::OutOfRange => "outOfRange".into(),
+            Self::PrintingNow => "printingNow".into(),
+            Self::BadImage => "badImage".into(),
         }
     }
 }

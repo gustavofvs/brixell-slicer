@@ -4,6 +4,7 @@ import {
   BoxSelect,
   Boxes,
   Compass,
+  Gauge,
   Copy,
   Eraser,
   FileOutput,
@@ -327,7 +328,7 @@ function useActions(): LauncherAction[] {
         icon,
         keys,
         keywords: ["câmera", "camera"],
-        disabled: state.view === "home" || state.view === "hub",
+        disabled: state.view === "home" || state.view === "hub" || state.view === "printer",
         run: () => shell.requestView(kind),
       })),
       {
@@ -359,6 +360,14 @@ function useActions(): LauncherAction[] {
         icon: Layers,
         disabled: !sliced,
         run: () => dispatch({ type: "setView", view: "preview" }),
+      },
+      {
+        id: "go:printer",
+        group: "go",
+        label: t.nav.printer,
+        icon: Gauge,
+        keywords: ["kobra", "bancada", "temperatura", "ace", "secagem", "progresso", "eixos"],
+        run: () => dispatch({ type: "setView", view: "printer" }),
       },
       {
         id: "settings",

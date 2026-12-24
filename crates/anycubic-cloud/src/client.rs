@@ -1,5 +1,7 @@
 //! HTTP calls to the Anycubic Cloud.
 
+use crate::actions::{self, PrinterAction};
+use crate::live::{self, LiveStatus};
 use crate::model::{
     self, CloudJob, CloudPrinter, CloudUser, JobControl, PrinterDetail, SlotMapping,
 };
@@ -302,8 +304,8 @@ impl CloudClient {
             .await
     }
 
-    /// Most recent job of this printer, if any.
-    pub async fn current_job(&self, printer_id: i64) -> Result<Option<CloudJob>, CloudError> {
+    /// Recent jobs of this printer, newest first, as the cloud sends them.
+    async fn projects(&self, printer_id: i64) -> Result<Vec<Value>, CloudError> {
         let data = self
             .call(
                 Method::GET,
@@ -320,8 +322,114 @@ impl CloudClient {
             .as_array()
             .into_iter()
             .flatten()
+            .filter(|p| {
+                let id = model::int(&p["printer_id"]).unwrap_or_default();
+                id == printer_id || id == 0
+            })
+            .cloned()
+            .collect())
+    }
+
+    /// Most recent job of this printer, if any.
+    pub async fn current_job(&self, printer_id: i64) -> Result<Option<CloudJob>, CloudError> {
+        Ok(self
+            .projects(printer_id)
+            .await?
+            .iter()
+            .find_map(model::parse_job))
+    }
+
+    /// Everything the printer panel shows, in three calls: the printer, its
+    /// recent jobs and the details of the newest job.
+    pub async fn live(&self, printer_id: i64) -> Result<LiveStatus, CloudError> {
+        let info = self
+            .call(
+                Method::GET,
+                "/v2/printer/info",
+                &[("id", printer_id.to_string())],
+                None,
+            )
+            .await?;
+        let printer = model::parse_printer(&info)
+            .ok_or_else(|| CloudError::Parse("printer without id".into()))?;
+        let mut temps = live::parse_temps(&info);
+        let projects = self.projects(printer_id).await?;
+        let newest = projects.iter().find(|p| model::parse_job(p).is_some());
+        let job = match newest {
+            Some(p) => {
+                let id = model::int(&p["id"]).unwrap_or_default();
+                // Limits, speed modes and targets; the panel still works without them.
+                let extra = self
+                    .call(
+                        Method::GET,
+                        "/v2/project/info",
+                        &[("id", id.to_string())],
+                        None,
+                    )
+                    .await
+                    .unwrap_or(Value::Null);
+                live::merge_job_temps(&mut temps, &extra, &live::job_settings(p));
+                live::parse_live_job(p, &extra)
+            }
+            None => None,
+        };
+        let recent = projects
+            .iter()
             .filter_map(model::parse_job)
-            .find(|j| j.printer_id == printer_id || j.printer_id == 0))
+            .filter(|j| {
+                job.as_ref()
+                    .is_none_or(|cur| cur.job.project_id != j.project_id)
+            })
+            .take(10)
+            .collect();
+        Ok(LiveStatus {
+            device: live::parse_device(&info),
+            ace: live::parse_ace_units(&info),
+            printer,
+            temps,
+            job,
+            recent,
+        })
+    }
+
+    /// Sends one order of the printer panel. Moves are refused while printing.
+    pub async fn act(&self, printer_id: i64, action: &PrinterAction) -> Result<(), CloudError> {
+        let body = actions::action_order(printer_id, action)?;
+        if action.moves() {
+            let detail = self.printer_detail(printer_id).await?;
+            if detail.printer.busy {
+                return Err(CloudError::Invalid(Problem::PrintingNow));
+            }
+        }
+        self.call(Method::POST, "/work/operation/sendOrder", &[], Some(body))
+            .await
+            .map(|_| ())
+    }
+
+    /// Thumbnail of a job as a `data:` address, only from the cloud's own storage.
+    pub async fn image(&self, url: &str) -> Result<String, CloudError> {
+        if !image_address_ok(url) {
+            return Err(CloudError::Invalid(Problem::BadImage));
+        }
+        let resp = self.http.get(url).send().await.map_err(net_error)?;
+        if !resp.status().is_success() {
+            return Err(CloudError::Refused(format!(
+                "HTTP {}",
+                resp.status().as_u16()
+            )));
+        }
+        let kind = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .filter(|v| v.starts_with("image/"))
+            .unwrap_or("image/png")
+            .to_owned();
+        let bytes = resp.bytes().await.map_err(net_error)?;
+        if bytes.len() > MAX_IMAGE_BYTES {
+            return Err(CloudError::Invalid(Problem::BadImage));
+        }
+        Ok(format!("data:{kind};base64,{}", base64(&bytes)))
     }
 
     pub async fn control(
@@ -355,6 +463,38 @@ fn is_auth_failure(code: Option<i64>, msg: &str) -> bool {
         || m.contains("unauthor")
 }
 
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Thumbnails come from Anycubic's storage on Amazon S3 or its own domains.
+fn image_address_ok(u: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(u) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or_default();
+    url.scheme() == "https"
+        && (host.ends_with(".amazonaws.com")
+            || host == "anycubic.com"
+            || host.ends_with(".anycubic.com"))
+}
+
 /// Only HTTPS storage addresses (plain HTTP on loopback, for tests).
 fn upload_address_ok(u: &str) -> bool {
     u.starts_with("https://")
@@ -369,4 +509,31 @@ fn net_error(e: reqwest::Error) -> CloudError {
 
 fn short(s: &str) -> String {
     s.chars().take(120).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_is_standard() {
+        assert_eq!(base64(b"Man"), "TWFu");
+        assert_eq!(base64(b"Ma"), "TWE=");
+        assert_eq!(base64(b"M"), "TQ==");
+        assert_eq!(base64(b""), "");
+    }
+
+    #[test]
+    fn images_only_from_anycubic_storage() {
+        assert!(image_address_ok(
+            "https://workbentch.s3.us-east-2.amazonaws.com/file/a.png"
+        ));
+        assert!(image_address_ok("https://cdn.anycubic.com/a.png"));
+        assert!(!image_address_ok(
+            "http://workbentch.s3.us-east-2.amazonaws.com/a.png"
+        ));
+        assert!(!image_address_ok("https://evil.example/a.png"));
+        assert!(!image_address_ok("https://anycubic.com.evil.example/a.png"));
+        assert!(!image_address_ok("not a url"));
+    }
 }

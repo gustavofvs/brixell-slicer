@@ -138,7 +138,16 @@ pub(crate) fn int(v: &Value) -> Option<i64> {
     }
 }
 
-fn text(v: &Value) -> Option<String> {
+pub(crate) fn float(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+    .filter(|f: &f64| f.is_finite())
+}
+
+pub(crate) fn text(v: &Value) -> Option<String> {
     match v {
         Value::String(s) if !s.is_empty() => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),
@@ -146,7 +155,7 @@ fn text(v: &Value) -> Option<String> {
     }
 }
 
-fn color(v: &Value) -> [u8; 3] {
+pub(crate) fn color(v: &Value) -> [u8; 3] {
     let part = |i: usize| v.get(i).and_then(int).map_or(0, |n| n.clamp(0, 255) as u8);
     [part(0), part(1), part(2)]
 }

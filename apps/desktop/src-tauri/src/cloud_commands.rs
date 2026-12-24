@@ -10,8 +10,8 @@
 use crate::commands::AppState;
 use crate::workspace::AppError;
 use brixell_anycubic_cloud::{
-    CloudClient, CloudError, CloudJob, CloudPrinter, CloudUser, JobControl, LOGIN_URL,
-    PrinterDetail, SlotMapping,
+    CloudClient, CloudError, CloudJob, CloudPrinter, CloudUser, JobControl, LOGIN_URL, LiveStatus,
+    PrinterAction, PrinterDetail, SlotMapping,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -288,6 +288,34 @@ pub async fn cloud_control(
 ) -> Result<(), AppError> {
     let client = state.client()?;
     state.check(client.control(printer_id, project_id, control).await)
+}
+
+/// Everything the printer panel shows for one printer.
+#[tauri::command]
+pub async fn cloud_live(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+) -> Result<LiveStatus, AppError> {
+    let client = state.client()?;
+    state.check(client.live(printer_id).await)
+}
+
+/// One order from the printer panel (temperature, fan, light, axes, ACE).
+#[tauri::command]
+pub async fn cloud_action(
+    state: State<'_, CloudState>,
+    printer_id: i64,
+    action: PrinterAction,
+) -> Result<(), AppError> {
+    let client = state.client()?;
+    state.check(client.act(printer_id, &action).await)
+}
+
+/// Job thumbnail as a `data:` address: the window only loads its own images.
+#[tauri::command]
+pub async fn cloud_image(state: State<'_, CloudState>, url: String) -> Result<String, AppError> {
+    let client = state.client()?;
+    state.check(client.image(&url).await)
 }
 
 #[cfg(test)]

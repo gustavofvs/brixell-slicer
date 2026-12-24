@@ -1,4 +1,4 @@
-import { Box, Compass, Download, House, Layers, Layers2, Loader2, Printer, RefreshCw, Search, Settings } from "lucide-react";
+import { Box, Compass, Download, Gauge, House, Layers, Layers2, Loader2, Printer, RefreshCw, Search, Settings } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,8 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { isMac, modKeyLabel } from "@/lib/platform";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
+import { isRunning } from "../../printer/panel/live";
+import { usePrinterLive } from "../../printer/panel/PrinterLiveContext";
 import { SendToPrinterDialog } from "../../printer/SendToPrinterDialog";
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
@@ -20,6 +22,7 @@ const TABS: { view: View; Icon: typeof House }[] = [
   { view: "hub", Icon: Compass },
   { view: "prepare", Icon: Box },
   { view: "preview", Icon: Layers },
+  { view: "printer", Icon: Gauge },
 ];
 
 const swap = {
@@ -36,6 +39,8 @@ export function TopBar() {
   const sliced = state.slice.status === "done";
   const mod = modKeyLabel();
   const [sendOpen, setSendOpen] = useState(false);
+  const live = usePrinterLive();
+  const liveJob = isRunning(live.status?.job) ? live.status?.job : null;
 
   const exportGcode = () =>
     void actions.saveGcode().then((ok) => {
@@ -43,7 +48,7 @@ export function TopBar() {
     });
 
   const mode =
-    state.view === "home" || state.view === "hub"
+    state.view === "home" || state.view === "hub" || state.view === "printer"
       ? null
       : state.slice.status === "slicing"
         ? "slicing"
@@ -69,6 +74,14 @@ export function TopBar() {
                 <TabsTrigger key={view} value={view} disabled={disabled} className="px-0.5">
                   <Icon />
                   {t.nav[view]}
+                  {view === "printer" && liveJob && (
+                    <span
+                      className={`rounded-full px-1.5 py-px text-[10px] font-semibold tabular-nums ${liveJob.stage === "paused" ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-primary/15 text-primary"}`}
+                      aria-label={`${t.panel.stage[liveJob.stage]} ${liveJob.progress}%`}
+                    >
+                      {liveJob.progress}%
+                    </span>
+                  )}
                 </TabsTrigger>
               );
               return disabled ? (
