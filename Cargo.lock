@@ -513,6 +513,7 @@ dependencies = [
  "brixell-catalog",
  "brixell-core",
  "brixell-engine",
+ "brixell-mac-quit",
  "brixell-mesh",
  "brixell-orca-bridge",
  "brixell-plugins",
@@ -549,6 +550,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "brixell-mac-quit"
+version = "0.3.1"
+dependencies = [
+ "objc2",
+]
+
+[[package]]
 name = "brixell-mesh"
 version = "0.3.1"
 dependencies = [
@@ -556,6 +564,7 @@ dependencies = [
  "boolmesh",
  "earcutr",
  "i_overlay",
+ "lzma-sys",
  "memchr 2.8.4",
  "quick-xml 0.42.0",
  "rayon",

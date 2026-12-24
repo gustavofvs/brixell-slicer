@@ -19,6 +19,7 @@ brixell-anycubic-cloud = { path = "crates/anycubic-cloud" }
 brixell-account = { path = "crates/account" }
 brixell-plugins = { path = "crates/plugins" }
 brixell-bed-check = { path = "crates/bed-check" }
+brixell-mac-quit = { path = "crates/mac-quit" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
@@ -27,6 +28,7 @@ quick-xml = "0.42"
 memchr = "2"
 rayon = "1.12"
 smallvec = "1.15"
+objc2 = "0.6"
 miniz_oxide = "0.8"
 boolmesh = "0.2.3"
 earcutr = "0.5"
@@ -35,6 +37,7 @@ spade = "2.15"
 usvg = { version = "0.51", default-features = false, features = ["text", "system-fonts"] }
 tempfile = "3.27"
 truck-meshalgo = "0.4"
+lzma-sys = { version = "0.1.20", features = ["static"] }
 truck-stepio = "0.3"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }

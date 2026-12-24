@@ -149,5 +149,12 @@ describe("Launcher hybrid Hub search", () => {
 
     // Remote Thingiverse match appears after the 280ms debounce.
     await waitFor(() => expect(screen.getByText("Suporte Remoto Kobra")).toBeInTheDocument(), { timeout: 2000 });
+
+    // Coming later, it goes below what was already there to click.
+    await user.clear(input);
+    await user.type(input, "cubo");
+    const cube = screen.getByText(t.launcher.addShape(t.shapes.cube ?? ""));
+    const remote = await waitFor(() => screen.getByText("Suporte Remoto Kobra"), { timeout: 2000 });
+    expect(cube.compareDocumentPosition(remote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
