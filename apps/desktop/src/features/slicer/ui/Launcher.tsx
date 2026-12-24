@@ -723,7 +723,9 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
       onKeyDown={(e) => {
         shiftHeld.current = e.shiftKey;
       }}
-      filter={(_value, search, keywords) => {
+      filter={(value, search, keywords) => {
+        // The hub already matched these. The lowest score keeps them below the rest.
+        if (value.startsWith("remote:")) return 0.01;
         // Match on the visible label and keywords, not the internal id.
         const label = fold(keywords?.[0] ?? "");
         const hay = fold((keywords ?? []).join(" "));
@@ -745,6 +747,16 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
         {localMatches.length > 0 && (
           <CommandGroup heading={t.hub.launcherLocalGroup}>{localMatches.map((m) => modelItem(m, "local"))}</CommandGroup>
         )}
+        {groups.map((g) => {
+          const items = all.filter((a) => a.group === g && (!a.onSearch || trimmed !== ""));
+          if (items.length === 0) return null;
+          return (
+            <CommandGroup key={g} heading={t.launcher.groups[g]}>
+              {items.map((a) => item(a))}
+            </CommandGroup>
+          );
+        })}
+        {/* They arrive after the rest, so they go last: above, they would push what is being clicked. */}
         {(remoteMatches.length > 0 || (remoteState.loading && remoteState.query === trimmed)) && (
           <CommandGroup
             heading={
@@ -757,15 +769,6 @@ function LauncherBody({ onDone }: { onDone: () => void }) {
             {remoteMatches.map((m) => modelItem(m, "remote"))}
           </CommandGroup>
         )}
-        {groups.map((g) => {
-          const items = all.filter((a) => a.group === g && (!a.onSearch || trimmed !== ""));
-          if (items.length === 0) return null;
-          return (
-            <CommandGroup key={g} heading={t.launcher.groups[g]}>
-              {items.map((a) => item(a))}
-            </CommandGroup>
-          );
-        })}
       </CommandList>
       <div className="flex h-10 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
