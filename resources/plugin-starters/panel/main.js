@@ -14,7 +14,7 @@ brixell.register({
         if (!last) return [{ type: "text", tone: "muted", text: "Fatie a placa para ver os números." }];
         const grams = last.gramsPerFilament.reduce((a, b) => a + b, 0);
         return [
-          { type: "value", label: "Tempo", value: `${Math.round(last.printSeconds / 60)} min` },
+          { type: "value", label: "Tempo", value: `${Math.ceil(last.printSeconds / 60)} min` },
           { type: "value", label: "Plástico", value: `${grams.toFixed(1)} g` },
         ];
       },

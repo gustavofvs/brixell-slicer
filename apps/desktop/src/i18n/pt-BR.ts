@@ -1441,7 +1441,7 @@ export const ptBR = {
     after: {
       countTitle: "Contar para quem fez?",
       countText: (preset: string) =>
-        `Você usou “${preset}”, da Comunidade. Se deixar, suas impressões contam no perfil de quem publicou. Vão só a configuração, o dia e se ficou boa. A peça e o seu nome não vão.`,
+        `Você usou “${preset}”, da Comunidade. Se deixar, suas impressões contam no perfil de quem publicou. Vão só a configuração, o dia e se ficou boa, ligados à sua conta para não contar duas vezes. Ninguém vê que foi você, e a peça não vai.`,
       countSignIn: "Para contar uma vez só por pessoa, precisa entrar na conta Brixell.",
       count: "Contar as minhas",
       dontCount: "Não contar",
@@ -1563,7 +1563,7 @@ export const ptBR = {
     },
     counting: {
       title: "Contar o que eu uso para quem fez",
-      hint: "Configurações e plugins da Comunidade. Vão só qual foi, o dia e se a impressão ficou boa.",
+      hint: "Configurações e plugins da Comunidade. Vão só qual foi, o dia e se a impressão ficou boa, ligados à sua conta. Ninguém vê que foi você.",
       offTitle: "Parar de contar?",
       offText: "Você também pode apagar o que já contou. Aí esses números somem do perfil de quem fez.",
       keep: "Continuar contando",

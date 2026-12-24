@@ -396,6 +396,7 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
         printSeconds: result.summary.printSeconds,
       },
       { machine: s.setup.machine.name, process: s.process, overrides, filament: filaments[0] ?? null },
+      s.level === "advanced" || s.setup.processes.some((p) => p.name === s.process && p.user),
     );
   }
   return result;

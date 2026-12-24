@@ -129,10 +129,12 @@ export function noteChoice(gcode: string, made: PrintMade) {
 }
 
 /** What each G-code of this session was sliced with. */
-const sliced = new Map<string, { made: PrintMade; source: Source }>();
+const sliced = new Map<string, { made: PrintMade; source: Source; tuned: boolean }>();
 
-export function noteSliced(gcode: string, made: Pick<PrintMade, "name" | "machine" | "materials" | "printSeconds">, source: Source) {
-  sliced.set(gcode, { made: { ...made, own: true, purpose: "use", taste: "balanced", lowAdhesion: false, learned: {} }, source });
+/** `tuned`: the person worked on the settings, instead of picking one of the ready choices everyone has. */
+export function noteSliced(gcode: string, made: Pick<PrintMade, "name" | "machine" | "materials" | "printSeconds">, source: Source, tuned: boolean) {
+  sliced.set(gcode, {
+    tuned, made: { ...made, own: true, purpose: "use", taste: "balanced", lowAdhesion: false, learned: {} }, source });
 }
 
 const sameChanges = (a: Origin, b: Origin) => JSON.stringify(a.changes) === JSON.stringify(b.changes);
@@ -166,7 +168,7 @@ export function notePrint(gcode: string | undefined, printerId: number | null, j
       const origin = { ...found, preset: from.source.process };
       if (id) change(id, () => ({ origin }));
       // Settings the person chose: worth a question only when the answer goes somewhere.
-      else if (helps("learn") && (origin.shared ? origin.exact && counting() !== false : helps("share") && canOffer(origin, allPrints(), now)))
+      else if (helps("learn") && (origin.shared ? origin.exact && counting() !== false : from.tuned && helps("share") && canOffer(origin, allPrints(), now)))
         add(from.made, printerId, jobBefore, now, { origin });
     },
     () => undefined,

@@ -15,7 +15,9 @@ export type AfterStep =
 /** A name and a text to start from, saying only what this print showed. */
 export function draftOf(r: PrintRecord, origin: Origin): { name: string; description: string } {
   const material = r.materials.join(" + ");
-  const name = [material, r.own ? null : t.guide.tastes[r.taste].label.toLocaleLowerCase("pt-BR")].filter(Boolean).join(" ");
+  const layer = Number(origin.changes.process.values.layer_height ?? parseFloat(origin.changes.process.base));
+  const kind = r.own ? layer > 0 && `${layer.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} mm` : t.guide.tastes[r.taste].label.toLocaleLowerCase("pt-BR");
+  const name = [material, kind].filter(Boolean).join(" ");
   return {
     name: name.slice(0, 50),
     description: t.learn.after.draft(printerName(origin.changes.printer), material, Math.max(1, Math.round(r.printSeconds / 60))),

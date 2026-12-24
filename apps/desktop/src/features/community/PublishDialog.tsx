@@ -83,7 +83,7 @@ export function PublishDialog({ from, onClose, onPublished }: Props) {
       if (needsName) await setUsername(username);
       await communityApi.publish(changes, name, description, replace);
       const me = (signedIn && account.username) || username;
-      toast.success(t.community.published, { action: { label: t.community.myPage, onClick: () => openCreator(me) } });
+      toast.success(t.community.published, { duration: 10_000, action: { label: t.community.myPage, onClick: () => openCreator(me) } });
       onPublished();
       onClose();
     } catch (e) {

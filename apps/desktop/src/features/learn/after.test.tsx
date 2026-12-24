@@ -34,12 +34,13 @@ const theirs: Origin = { ...mine, shared: "s1", exact: true };
 const signedIn = { available: true, signedIn: true, username: "bia", role: "user" };
 
 /** Slices with the person's own settings and saves the file, long enough ago to be over. */
-const print = async (origin: Origin, gcode = "/a.gcode", hoursAgo = 10) => {
+const print = async (origin: Origin, gcode = "/a.gcode", { hoursAgo = 10, tuned = true } = {}) => {
   answers.community_origin = () => origin;
   noteSliced(
     gcode,
     { name: "vaso", machine: "Test printer", materials: ["PLA"], printSeconds: 1800 },
     { machine: "Test printer", process: "PLA forte", overrides: {}, filament: "PLA Basic" },
+    tuned,
   );
   notePrint(gcode, null, null, Date.now() - hoursAgo * HOUR);
   await new Promise((r) => setTimeout(r));
@@ -131,7 +132,7 @@ describe("after a good print with the person's own settings", () => {
     await waitFor(() =>
       expect(calls).toHaveBeenCalledWith("community_publish", {
         changes: mine.changes,
-        name: "PLA",
+        name: "PLA 0,20 mm",
         description: expect.stringContaining("30 min") as string,
         replace: false,
       }),
@@ -169,6 +170,11 @@ describe("after a good print with the person's own settings", () => {
     forgetAll();
     setHelp("share", false);
     await print(other, "/d.gcode");
+    expect(allPrints()).toEqual([]);
+  });
+
+  it("offers nothing for the ready choices of the simple mode, which everyone has", async () => {
+    await print(mine, "/a.gcode", { tuned: false });
     expect(allPrints()).toEqual([]);
   });
 
