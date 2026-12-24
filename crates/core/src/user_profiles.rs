@@ -251,6 +251,29 @@ pub(crate) fn nozzle_variants(values: &Map<String, Value>, key: &str) -> Vec<Str
     found
 }
 
+/// A profile's values as the editor shows them: each key once, with the copy
+/// of the nozzle in use, and without this app's own notes.
+pub fn shown_values(values: &Map<String, Value>) -> Map<String, Value> {
+    let mut shown = values.clone();
+    shown.remove(BASE_KEY);
+    for key in values.keys() {
+        let Some((plain, tag)) = key.rsplit_once('_') else {
+            continue;
+        };
+        if tag.is_empty() || !tag.chars().all(|c| c.is_ascii_uppercase()) {
+            continue;
+        }
+        shown.remove(key);
+        if let Some(v) = nozzle_variants(values, plain)
+            .first()
+            .and_then(|k| values.get(k))
+        {
+            shown.insert(plain.to_owned(), v.clone());
+        }
+    }
+    shown
+}
+
 fn number(n: f64) -> Value {
     serde_json::Number::from_f64(n).map_or(Value::Null, Value::Number)
 }

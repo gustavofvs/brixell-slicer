@@ -81,14 +81,17 @@ impl Workspace {
                 .join(", "),
             other => other.to_string(),
         };
-        let (pa, pb) = (self.library.get(kind, a)?, self.library.get(kind, b)?);
-        let keys: std::collections::BTreeSet<&String> =
-            pa.values.keys().chain(pb.values.keys()).collect();
+        let values = |name: &str| {
+            let p = self.library.get(kind, name)?;
+            Ok::<_, AppError>(user_profiles::shown_values(&p.values))
+        };
+        let (pa, pb) = (values(a)?, values(b)?);
+        let keys: std::collections::BTreeSet<&String> = pa.keys().chain(pb.keys()).collect();
         Ok(keys
             .into_iter()
             .filter(|k| !META.contains(&k.as_str()))
             .filter_map(|k| {
-                let (va, vb) = (pa.values.get(k).map(text), pb.values.get(k).map(text));
+                let (va, vb) = (pa.get(k).map(text), pb.get(k).map(text));
                 (va != vb).then(|| ProfileDiff {
                     key: k.clone(),
                     a: va,
