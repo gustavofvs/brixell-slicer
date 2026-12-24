@@ -56,6 +56,11 @@ description.
 A listed plugin found to do harm goes into `blocked`, and the app turns it off for everyone. If you find one, open an issue; if telling the details
 in public would put people at risk, ask only for a private contact.
 
+## Translations
+
+The app speaks eight languages, and seven of them were translated with AI and still need a native speaker's eye. If a sentence sounds wrong in yours,
+[Translations](docs/translating.md) says how to report or correct it, in the browser and without setting anything up.
+
 ## Change the app
 
 You need [Node.js 22](https://nodejs.org), [pnpm](https://pnpm.io), [Rust](https://rustup.rs) (stable) and the

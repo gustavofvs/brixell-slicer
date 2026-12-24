@@ -10,7 +10,7 @@ A fast, lightweight 3D slicer with live printer control, a built-in 3D model hub
 
 ![Opening a project with four models, slicing it while Brix prints them on the plate, and the finished layer preview](docs/assets/demo-slicing.webp)
 
-*Four models with 2.7 million triangles in total, sliced in under 5 seconds. Recorded frame by frame on a 4-core Linux machine and played at real speed. The interface is in Brazilian Portuguese for now.*
+*Four models with 2.7 million triangles in total, sliced in under 5 seconds. Recorded frame by frame on a 4-core Linux machine and played at real speed. The interface in the recording is in Brazilian Portuguese; the app speaks eight languages.*
 
 ## Printer support
 
@@ -79,6 +79,9 @@ Every version is documented in full on the [Releases page](https://github.com/gu
 ## Contributing
 
 Bug reports, ideas, code and printer integrations are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The app comes in eight languages, translated with AI from the Portuguese original. Native speakers are very welcome to
+[correct them](docs/translating.md).
 
 ## Privacy
 
