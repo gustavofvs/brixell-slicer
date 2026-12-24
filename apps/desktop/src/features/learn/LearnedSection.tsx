@@ -97,6 +97,7 @@ const day = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" })
 
 function Print({ record }: { record: PrintRecord }) {
   const [answering, setAnswering] = useState(false);
+  const [held, setHeld] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
   const canAnswer = !record.answer && !(record.state === "printing" && record.printerId !== null);
@@ -120,10 +121,18 @@ function Print({ record }: { record: PrintRecord }) {
     };
   }, [record.id, record.photo]);
 
-  if (answering && canAnswer) {
+  if (answering && (canAnswer || held)) {
     return (
       <li className="p-4">
-        <AnswerPrint record={record} focus onDone={() => setAnswering(false)} />
+        <AnswerPrint
+          record={record}
+          focus
+          onHold={() => setHeld(true)}
+          onDone={() => {
+            setHeld(false);
+            setAnswering(false);
+          }}
+        />
       </li>
     );
   }

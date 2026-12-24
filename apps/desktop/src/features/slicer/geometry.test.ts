@@ -14,6 +14,7 @@ import {
   fitScale,
   footprint,
   layOnFace,
+  stretchedNormal,
   orientMatrix,
   packMaxCopies,
   packSpots,
@@ -133,6 +134,14 @@ describe("placement geometry", () => {
 });
 
 describe("layOnFace", () => {
+  it("lays the slope of a stretched and mirrored part flat", () => {
+    // A 45° face once the part is twice as wide and mirrored: two of its edges, as they stand.
+    const n = stretchedNormal({ x: 1, y: 0, z: 1 }, [-2, 1, 1]);
+    expect(n.x * -2 * 1 + n.z * -1).toBeCloseTo(0, 6);
+    expect(n.x).toBeLessThan(0);
+    expect(n.z).toBeGreaterThan(0);
+  });
+
   it("turns a side face down", () => {
     // Face pointing +X lies down after -90° (or equivalent) around Y.
     const r = layOnFace([0, 0, 0], new Vector3(1, 0, 0));

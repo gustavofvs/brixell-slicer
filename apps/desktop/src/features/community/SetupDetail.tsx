@@ -13,7 +13,7 @@ import { errorMessage } from "../slicer/errors";
 import type { SettingDef } from "../slicer/types";
 import { communityApi, type SharedItem, type SharedView } from "./api";
 import { labelOf, printerName, shortName, valueOf } from "./format";
-import { LikeButton, Summary } from "./SetupCard";
+import { LikeButton, Summary, Uses } from "./SetupCard";
 import { useApplySetup } from "./useApplySetup";
 
 interface Props {
@@ -23,6 +23,7 @@ interface Props {
   defs: readonly SettingDef[];
   staff: boolean;
   onLike: () => void;
+  onAuthor: (name: string) => void;
   /** Runs a step that needs an account, after signing in when needed. */
   withAccount: (run: () => Promise<void>) => Promise<void>;
   /** Something about it changed on the server or here. */
@@ -30,7 +31,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function SetupDetail({ item, view, defs, staff, onLike, withAccount, onChanged, onClose }: Props) {
+export function SetupDetail({ item, view, defs, staff, onLike, onAuthor, withAccount, onChanged, onClose }: Props) {
   const { setup } = view;
   const apply = useApplySetup();
   const [busy, setBusy] = useState(false);
@@ -87,7 +88,14 @@ export function SetupDetail({ item, view, defs, staff, onLike, withAccount, onCh
         <DialogHeader>
           <DialogTitle className="break-words">{setup.name}</DialogTitle>
           <DialogDescription>
-            {t.community.by(item?.author ?? setup.author)} · {printerName(setup.printer)}
+            {item ? (
+              <button type="button" onClick={() => onAuthor(item.author)} className="rounded underline underline-offset-2 outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                {t.community.by(item.author)}
+              </button>
+            ) : (
+              t.community.by(setup.author)
+            )}{" "}
+            · {printerName(setup.printer)}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-5">
@@ -111,6 +119,9 @@ export function SetupDetail({ item, view, defs, staff, onLike, withAccount, onCh
           {item && (
             <div className="flex flex-wrap items-center gap-1 border-t border-border pt-3">
               <LikeButton item={item} onLike={onLike} />
+              <span className="mr-2 text-xs text-muted-foreground">
+                <Uses item={item} />
+              </span>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void saveFile()}>
                 <Download />
                 {t.community.saveFile}

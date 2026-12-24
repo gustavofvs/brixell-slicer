@@ -106,6 +106,8 @@ export interface Listed {
   name: string;
   description: string;
   author: string;
+  /** The author's public name in the community. */
+  creator?: string;
   version: string;
   repository: string;
   path: string | null;

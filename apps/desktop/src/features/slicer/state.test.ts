@@ -207,6 +207,18 @@ describe("undo and redo", () => {
     expect(s.overrides).toEqual({});
   });
 
+  it("undoes copies and the part that made room for them together", () => {
+    let s = reducer(base(), { type: "objectsAdded", objects: [obj(1)] });
+    const before = s.objects[0]!;
+    const placement = { ...before.placement, x: before.placement.x + 30 };
+    s.history.last = null;
+    s = reducer(s, { type: "objectsAdded", objects: [obj(2), obj(3)], moved: { id: 1, placement, footprint: before.footprint } });
+    expect(s.objects.map((o) => o.id)).toEqual([1, 2, 3]);
+    expect(s.objects[0]!.placement).toEqual(placement);
+    s = reducer(s, { type: "undo" });
+    expect(s.objects).toEqual([before]);
+  });
+
   it("ignores selection and view changes, and a new change clears redo", () => {
     let s = reducer(base(), { type: "objectsAdded", objects: [obj(1)] });
     s = reducer(s, { type: "select", id: null });

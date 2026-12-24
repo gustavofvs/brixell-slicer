@@ -4,6 +4,17 @@ import type { Broken, Catalog, Installed, Offer, PluginJob, PluginMesh } from ".
 
 export type Place = { type: "file"; path: string } | { type: "folder"; path: string } | { type: "link"; link: string };
 
+/** `printer` has no starter: it takes research before the first line. */
+export const STARTERS = ["printMode", "command", "panel", "importer", "hook"] as const;
+
+export interface Starter {
+  kind: (typeof STARTERS)[number];
+  name: string;
+  /** What it should do, in the person's words. */
+  idea: string;
+  author: string;
+}
+
 export interface HttpAnswer {
   status: number;
   contentType: string;
@@ -27,6 +38,8 @@ export function packMesh({ positions, triangles }: PluginMesh): Uint8Array {
 export const pluginApi = {
   list: (reload = false) => invoke<{ plugins: Installed[]; broken: Broken[] }>("plugins_list", { reload }),
   catalog: () => invoke<Catalog>("plugins_catalog"),
+  /** Writes a small working plugin in a new folder inside `parent`; gives the folder. */
+  starter: (parent: string, starter: Starter) => invoke<string>("plugin_starter", { parent, starter }),
   /** Reads a plugin without installing it. */
   inspect: (from: Place) => invoke<Offer>("plugin_inspect", { from }),
   install: (id: string, accepted: string[]) => invoke<Installed>("plugin_install", { id, accepted }),

@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Check, FileInput, Search, Upload, X } from "lucide-react";
+import { Check, FileInput, Search, Upload, UserRound, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,8 @@ import { errorMessage } from "../slicer/errors";
 import { useSlicer } from "../slicer/SlicerContext";
 import type { AppError } from "../slicer/types";
 import { communityApi, type GalleryPage, type SharedItem, type SharedView, type Sort } from "./api";
+import { CreatorHeader, CreatorPlugins } from "./CreatorPage";
+import { showCreator, useCreatorShown } from "./shownCreator";
 import { PublishDialog } from "./PublishDialog";
 import { SetupCard } from "./SetupCard";
 import { SetupDetail } from "./SetupDetail";
@@ -31,13 +33,18 @@ export function CommunityScreen() {
   const staff = account.kind === "signedIn" && account.staff;
   const signedIn = account.kind === "signedIn";
   const off = account.kind === "off";
+  const me = signedIn ? account.username : null;
+  const creator = useCreatorShown();
+  const own = creator !== null && creator === me;
 
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("top");
   const [mine, setMine] = useState(false);
   const [onlyPrinter, setOnlyPrinter] = useState(true);
-  const [page, setPage] = useState<GalleryPage | null>(null);
+  const [found, setPage] = useState<(GalleryPage & { of: string | null }) | null>(null);
+  // What was found for the gallery is not what this creator shared.
+  const page = found?.of === creator ? found : null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<AppError | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -52,12 +59,16 @@ export function CommunityScreen() {
       setLoading(true);
       setError(null);
       try {
-        const next = await communityApi.gallery({ printer: onlyPrinter && !mine ? machine : null, query, sort, mine: mine && signedIn, offset });
+        const next = await communityApi.gallery(
+          creator !== null
+            ? { printer: null, query: "", sort: "top", mine: false, author: creator, offset }
+            : { printer: onlyPrinter && !mine ? machine : null, query, sort, mine: mine && signedIn, offset },
+        );
         if (turn !== asked.current) return;
         setPage((old) => {
-          if (offset === 0 || !old) return next;
+          if (offset === 0 || old?.of !== creator) return { ...next, of: creator };
           const known = new Set(old.items.map((i) => i.id));
-          return { ...next, items: [...old.items, ...next.items.filter((i) => !known.has(i.id))], skipped: old.skipped + next.skipped };
+          return { ...next, of: creator, items: [...old.items, ...next.items.filter((i) => !known.has(i.id))], skipped: old.skipped + next.skipped };
         });
       } catch (e) {
         if (turn === asked.current) setError(asAppError(e));
@@ -65,7 +76,7 @@ export function CommunityScreen() {
         if (turn === asked.current) setLoading(false);
       }
     },
-    [machine, onlyPrinter, mine, query, sort, signedIn],
+    [creator, machine, onlyPrinter, mine, query, sort, signedIn],
   );
 
   useEffect(() => {
@@ -120,6 +131,9 @@ export function CommunityScreen() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {creator !== null ? (
+        <CreatorHeader key={creator} name={creator} own={own} onPublish={() => setPublishing(true)} onBack={() => showCreator(null)} />
+      ) : (
       <div className="flex flex-col gap-4 px-8 pt-6 pb-4">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
@@ -131,6 +145,12 @@ export function CommunityScreen() {
               <FileInput />
               {t.community.openFile}
             </Button>
+            {me && (
+              <Button variant="outline" className="rounded-full" onClick={() => showCreator(me)}>
+                <UserRound />
+                {t.community.myPage}
+              </Button>
+            )}
             {!off && (
               <Button className="rounded-full" disabled={!state.setup} onClick={() => setPublishing(true)}>
                 <Upload />
@@ -166,6 +186,7 @@ export function CommunityScreen() {
           </div>
         )}
       </div>
+      )}
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-8 pt-2 pb-16">
@@ -181,16 +202,23 @@ export function CommunityScreen() {
               ))}
             </div>
           ) : items.length === 0 ? (
-            filtered ? (
+            creator !== null ? (
+              own ? (
+                <Notice title={t.community.creator.emptyOwn} body={t.community.creator.emptyOwnText} action={t.community.publish} onAction={() => setPublishing(true)} />
+              ) : (
+                <p className="text-sm text-muted-foreground">{t.community.creator.empty}</p>
+              )
+            ) : filtered ? (
               <Notice title={t.community.noMatchTitle} body={t.community.noMatchText} action={t.community.clearFilters} onAction={clear} />
             ) : (
               <Notice title={t.community.emptyTitle} body={t.community.emptyText} action={t.community.publish} onAction={() => setPublishing(true)} />
             )
           ) : (
             <div aria-busy={loading} className={cn("transition-opacity duration-150", loading && "opacity-60")}>
+              {creator !== null && <h2 className="mb-4 text-lg font-medium tracking-tight">{t.community.creator.settings}</h2>}
               <div className={GRID}>
                 {items.map((item) => (
-                  <SetupCard key={item.id} item={item} defs={defs} onOpen={() => setOpenId(item.id)} onLike={() => like(item)} />
+                  <SetupCard key={item.id} item={item} defs={defs} onOpen={() => setOpenId(item.id)} onLike={() => like(item)} onAuthor={creator === null ? () => showCreator(item.author) : undefined} />
                 ))}
               </div>
               {page.next !== null && (
@@ -211,6 +239,7 @@ export function CommunityScreen() {
               {errorMessage(error)}
             </p>
           )}
+          {creator !== null && <CreatorPlugins name={creator} />}
           {!off && page && page.skipped > 0 && <p className="mt-4 text-center text-xs text-muted-foreground">{t.community.skipped(page.skipped)}</p>}
         </div>
       </ScrollArea>
@@ -223,6 +252,10 @@ export function CommunityScreen() {
           defs={defs}
           staff={staff}
           onLike={() => opened && like(opened)}
+          onAuthor={(name) => {
+            setOpenId(null);
+            showCreator(name);
+          }}
           withAccount={withAccount}
           onChanged={() => {
             if (opened) void load(0);

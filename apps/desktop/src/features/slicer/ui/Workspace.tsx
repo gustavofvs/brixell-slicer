@@ -84,7 +84,7 @@ export function Workspace() {
     () => [
       { id: "slice", label: t.slice.button, icon: Layers, primary: true, disabled: !has, onClick: () => void actions.slice() },
       { id: "add", label: t.toolbar.addFile, icon: Plus, onClick: () => void actions.openFiles() },
-      { id: "arrange", label: t.toolbar.arrange, keys: "A", icon: LayoutGrid, disabled: !has, onClick: actions.arrangeAll },
+      { id: "arrange", label: t.toolbar.arrange, keys: "A", icon: LayoutGrid, disabled: !has, onClick: () => actions.arrangeAll() },
       {
         id: "orient",
         label: t.toolbar.autoOrient,
@@ -240,6 +240,7 @@ export function Workspace() {
             {previewing && result && preview.layers && preview.layers.length > 0 && (
               <PreviewOverlay
                 layers={preview.layers}
+                paths={preview.paths!}
                 upTo={preview.upTo}
                 onUpTo={preview.setUpTo}
                 moves={preview.moves}
@@ -265,7 +266,7 @@ export function Workspace() {
               </div>
             )}
             {/* There is one Brix: while he teaches, or suggests colours in the paint panel, he is not in his corner. */}
-            {!teaching && !painting.painter && <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
+            {!teaching && !painting.painter && <Assistant quiet={Boolean(cutting)} className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
           </div>
         </main>
       </div>

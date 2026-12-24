@@ -11,6 +11,7 @@ use brixell_plugins::endpoint::Endpoint;
 use brixell_plugins::github::{self, Link};
 use brixell_plugins::manifest::{JobFormat, Manifest, SettingKind};
 use brixell_plugins::package::{self, Package};
+use brixell_plugins::starter::{self, Starter};
 use brixell_plugins::store::{Broken, Installed, Source, Store};
 use brixell_plugins::{PluginError, ftps, http, job, mqtt};
 use serde::{Deserialize, Serialize};
@@ -157,6 +158,16 @@ pub struct Offer {
     added: BTreeSet<String>,
     /// Version already installed.
     installed: Option<String>,
+}
+
+/// Writes a small working plugin in a new folder inside `parent`.
+#[tauri::command]
+pub async fn plugin_starter(parent: String, starter: Starter) -> Result<String, AppError> {
+    blocking(move || {
+        let folder = starter::create(std::path::Path::new(&parent), &starter)?;
+        Ok(folder.to_string_lossy().into_owned())
+    })
+    .await
 }
 
 #[tauri::command]

@@ -100,6 +100,14 @@ export interface Box {
   maxY: number;
 }
 
+/** The space a part takes on the plate. */
+export const boxOf = ({ placement: p, footprint: f }: { placement: Placement; footprint: Footprint }): Box => ({
+  minX: p.x + f.minX,
+  maxX: p.x + f.maxX,
+  minY: p.y + f.minY,
+  maxY: p.y + f.maxY,
+});
+
 /** Width, depth and the boxes inside them where the printer cannot print. */
 export type BedArea = [width: number, depth: number, blocked?: Box[]];
 
@@ -386,9 +394,14 @@ export function fitScale(placement: Placement, fp: Footprint, bed: BedArea, maxH
   return placement.scale * k * 0.999;
 }
 
+/** A face's normal once the part is stretched or mirrored along its axes. */
+export function stretchedNormal(n: Vec3Like, axes: Placement["axes"]): Vec3Like {
+  const [x, y, z] = axes ?? [1, 1, 1];
+  return { x: n.x / x, y: n.y / y, z: n.z / z };
+}
+
 /**
- * New rotation that turns the clicked face (normal in the model's own
- * coordinates) to face straight down, so the part lies flat on it.
+ * New rotation that turns the clicked face (its normal before the turn) to face straight down, so the part lies flat on it.
  */
 export function layOnFace(rotation: Placement["rotation"], localNormal: Vec3Like): Placement["rotation"] {
   const current = Quat.fromEulerXYZ(rotation[0] * DEG, rotation[1] * DEG, rotation[2] * DEG);
@@ -878,6 +891,8 @@ export function bestBaseNormal(
   const triCount = Math.floor(indices.length / 3);
   if (triCount === 0 || positions.length < 9) return null;
 
+  // Normals of the part as it stands: stretched and mirrored.
+  const scaleVec: [number, number, number] = ctx?.scale ?? [1, 1, 1];
   const groups = new Map<string, { area: number; nx: number; ny: number; nz: number }>();
   const step = triCount > 4000 ? Math.ceil(triCount / 4000) : 1;
 
@@ -895,9 +910,9 @@ export function bestBaseNormal(
     const acx = positions[i2]! - ax;
     const acy = positions[i2 + 1]! - ay;
     const acz = positions[i2 + 2]! - az;
-    const cx = aby * acz - abz * acy;
-    const cy = abz * acx - abx * acz;
-    const cz = abx * acy - aby * acx;
+    const cx = (aby * acz - abz * acy) / scaleVec[0];
+    const cy = (abz * acx - abx * acz) / scaleVec[1];
+    const cz = (abx * acy - aby * acx) / scaleVec[2];
     const len = Math.hypot(cx, cy, cz);
     const area = (len * 0.5) * step;
     if (area < 1e-9 || len < 1e-12) continue;
@@ -954,7 +969,6 @@ export function bestBaseNormal(
     }
   }
 
-  const scaleVec: [number, number, number] = ctx?.scale ?? [1, 1, 1];
   const baseFilament = ctx?.baseFilament ?? 1;
   const hasPaintedExtras = Boolean(ctx?.paintedColors?.some(([, s]) => s !== baseFilament));
   let bestDir = candidates[0]!;
