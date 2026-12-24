@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { decodeMesh, type MeshData } from "../slicer/api";
 import type { CostInputs, SettingValue } from "../slicer/types";
+import { trimPhoto } from "./trimPhoto";
 import type {
   CacheStats,
   CatalogDetailResponse,
@@ -120,7 +121,7 @@ export const hubApi = {
           buffer = await invoke<ArrayBuffer>("catalog_thumbnail", { thingId, url });
         }
         if (controller.signal.aborted || !buffer || buffer.byteLength === 0) return null;
-        const objectUrl = URL.createObjectURL(new Blob([buffer]));
+        const objectUrl = URL.createObjectURL(await trimPhoto(new Blob([buffer])));
         if (thumbUrlCache.size >= MAX_THUMB_CACHE) {
           const oldest = thumbUrlCache.keys().next().value;
           if (oldest) {
