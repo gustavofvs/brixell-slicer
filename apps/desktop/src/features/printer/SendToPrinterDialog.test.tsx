@@ -261,6 +261,26 @@ describe("send to printer", () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("cloud_send_print", { args: expect.objectContaining({ bed: "person" }) }));
   });
 
+  it("lets the person pick another spool by looking at them", async () => {
+    cloud(true);
+    open();
+    const white = await screen.findByRole("radio", { name: t.printer.slotN(1, "PLA") });
+    expect(screen.getByRole("radio", { name: t.printer.slotN(2, "PETG") })).toBeChecked();
+    await userEvent.click(white);
+    expect(white).toBeChecked();
+    // Looking at the ACE again does not throw the choice away.
+    await userEvent.click(screen.getByRole("button", { name: t.printer.refresh }));
+    await waitFor(() => expect(invokeMock.mock.calls.filter(([c]) => c === "cloud_printer_detail").length).toBeGreaterThan(1));
+    expect(screen.getByRole("radio", { name: t.printer.slotN(1, "PLA") })).toBeChecked();
+    expect(screen.getByText(t.printer.otherMaterial(2, "PETG", "PLA"))).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: t.printer.sendNow }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cloud_send_print", { args: expect.objectContaining({ mapping: [expect.objectContaining({ filament: 1, slot: 0 })] }) }),
+    );
+    // A second tap before the printer says that it is busy would print twice.
+    await waitFor(() => expect(screen.queryByRole("button", { name: t.printer.sendNow })).toBeNull());
+  });
+
   it("does not send an outdated slice", async () => {
     cloud(true);
     open(true);

@@ -22,16 +22,38 @@ export function materialOf(profile: string): string {
   return m?.[1] ? m[1].toUpperCase() : "";
 }
 
+/** "#1fa2ff" → [31, 162, 255]; null for anything else. */
+export function hexRgb(hex: string | undefined): [number, number, number] | null {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? "");
+  return m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : null;
+}
+
+/** Close enough to be the same spool: the plate's color came from the ACE, or was picked by eye. */
+const SAME_COLOR = 40;
+const sameColor = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!) <= SAME_COLOR;
+
 /**
- * First guess for each filament: the slot with the same number when it is
- * loaded (the plate's slot 1 is the ACE's slot 1), otherwise a loaded slot
- * with the same material, otherwise any free loaded slot.
+ * First guess for each filament: the loaded slot with its material and color,
+ * the same number first (the plate's slot 1 is the ACE's slot 1); then the one
+ * with the same number, one with the same material, or any free loaded slot.
  */
-export function suggestSlots(used: UsedFilament[], slots: CloudAceSlot[], plateMaterials: string[]): Record<number, number> {
+export function suggestSlots(used: UsedFilament[], slots: CloudAceSlot[], plateMaterials: string[], plateColors: string[] = []): Record<number, number> {
   const taken = new Set<number>();
   const pick: Record<number, number> = {};
   const free = (s: CloudAceSlot) => !taken.has(s.index);
+  // Sure matches first, so a guess never takes the spool another filament is waiting for.
   for (const { filament } of used) {
+    const color = hexRgb(plateColors[filament]);
+    const want = plateMaterials[filament] ?? "";
+    const same = color ? slots.filter((s) => free(s) && s.material.toUpperCase() === want && sameColor(s.color, color)) : [];
+    const slot = same.find((s) => s.index === filament) ?? same[0];
+    if (slot) {
+      pick[filament] = slot.index;
+      taken.add(slot.index);
+    }
+  }
+  for (const { filament } of used) {
+    if (pick[filament] !== undefined) continue;
     const want = plateMaterials[filament] ?? "";
     const slot =
       slots.find((s) => s.index === filament && free(s)) ?? slots.find((s) => free(s) && want !== "" && s.material.toUpperCase() === want) ?? slots.find(free);
