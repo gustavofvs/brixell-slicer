@@ -63,7 +63,7 @@ export function Orders({ lang }: { lang: Lang }) {
           if (s.layers < LAYERS) return { ...s, layers: fast ? LAYERS : s.layers + 1 };
           return { ...s, now: null, layers: 0, done: [s.now, ...s.done].slice(0, 3) };
         }),
-      fast ? 700 : 95,
+      fast ? 700 : 190,
     );
     return () => clearInterval(timer);
   }, [seen, busy]);

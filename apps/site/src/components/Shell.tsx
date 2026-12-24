@@ -4,6 +4,7 @@ import { LOCALE, PRODUCT, REPO, ROUTES, SITE_URL, type Lang } from "@/lib/site";
 import { say } from "@/lib/format";
 import { latestRelease } from "@/lib/release";
 import { Traveler } from "./brix/Traveler";
+import { Motion } from "./Motion";
 import { Mark } from "./Mark";
 import { Nav } from "./Nav";
 import { SPOOL_SCRIPT } from "./spool";
@@ -103,6 +104,7 @@ export async function Shell({ lang, children }: { lang: Lang; children: ReactNod
           </p>
         </footer>
         <Traveler />
+        <Motion />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(app).replace(/</g, "\\u003c") }} />
       </body>
     </html>

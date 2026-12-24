@@ -6,8 +6,8 @@ import { BRIX_OVERSCAN, BrixMotion, idleGesture, type BrixGesture, type BrixMood
 import { threadColor, onThread } from "../spool";
 
 /** Seconds he takes to fly from one place to the next. */
-const FLIGHT = 0.95;
-const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+const FLIGHT = 1.7;
+const ease = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 
 interface Box {
   x: number;
