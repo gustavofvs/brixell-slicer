@@ -11,6 +11,7 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Wrench,
   Zap,
 } from "lucide-react";
@@ -34,11 +35,12 @@ import { foldText } from "@/lib/text";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
-import { ADHESION_CHOICES, isExtreme, isHighQuality, isRecommended, matchChoice, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { ADHESION_CHOICES, isRecommended, matchChoice, presetKind, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
 import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
 import { changedOverrides, currentStrength, effectiveValues } from "../../state";
 import type { SettingDef, SettingValue } from "../../types";
+import { deleteProfile, saveProfile } from "../profiles";
 import { Section } from "./Section";
 import { SettingRow } from "./SettingRow";
 
@@ -83,7 +85,7 @@ function SimpleProcess() {
   const setup = state.setup!;
   const brixHelps = useHelpSwitches().all;
   const values = effectiveValues(state);
-  const levels = qualityLevels(setup.processes);
+  const levels = qualityLevels(setup.processes, setup.machine.nozzleDiameter, setup.defaultProcess);
   const current = levels.findIndex((l) => l.process.name === state.process);
   const strength = currentStrength(values, setup.strengths);
   const strengthIds = Object.keys(setup.strengths[0]?.values ?? {});
@@ -94,7 +96,7 @@ function SimpleProcess() {
   const ownPreset = setup.processes.find((p) => p.name === state.process)?.user ?? false;
   const touched = (ids: string[]) => ownPreset || ids.some((id) => id in changed);
 
-  const layerMm = current >= 0 ? levels[current]!.process.layerHeight : Number(values.layer_height ?? 0.2);
+  const layerMm = Number(values.layer_height ?? 0.2);
   const wallLoops = values.wall_loops ?? 2;
   const infillPct = values.sparse_infill_density ?? 15;
 
@@ -139,7 +141,7 @@ function SimpleProcess() {
           <RadioGroup
             aria-label={t.simple.quality}
             value={current >= 0 ? levels[current]!.process.name : ""}
-            onValueChange={(process) => dispatch({ type: "setProcess", process })}
+            onValueChange={(process) => dispatch({ type: "setProcess", process, level: true })}
             className="grid-cols-3 gap-1 rounded-[20px] bg-foreground/[0.045] p-1"
           >
             {levels.map(({ level, process }, i) => (
@@ -167,7 +169,7 @@ function SimpleProcess() {
         </LayoutGroup>
         <p className="text-xs text-pretty text-muted-foreground">
           {current >= 0
-            ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${t.simple.perLayer(formatNumber(levels[current]!.process.layerHeight, 2))}`
+            ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${t.simple.perLayer(formatNumber(layerMm, 2))}`
             : t.simple.qualityHint}
         </p>
       </div>
@@ -347,15 +349,17 @@ function AdvancedProcess() {
           <SelectContent>
             {processes.map((p) => (
               <SelectItem key={p.name} value={p.name}>
-                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${isExtreme(p) ? t.sidebar.presetKinds.extreme : isRecommended(p) ? t.sidebar.presetKinds.recommended : isHighQuality(p) ? t.sidebar.presetKinds.highQuality : t.sidebar.presetKinds.standard}`}
+                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${t.profiles.presetKinds[presetKind(p)] ?? presetKind(p)}`}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {changed > 0 && (
+        {(changed > 0 || preset?.user) && (
           <div className="flex min-h-6 items-center justify-between gap-2">
-            <span className="text-xs text-primary dark:text-ring">{`${changed} ${changed === 1 ? "ajuste alterado" : "ajustes alterados"}`}</span>
-            <SavePreset />
+            <span className="text-xs text-primary dark:text-ring">
+              {changed > 0 && `${changed} ${changed === 1 ? "ajuste alterado" : "ajustes alterados"}`}
+            </span>
+            {changed > 0 ? <SavePreset /> : <DeletePreset name={state.process} />}
           </div>
         )}
       </div>
@@ -441,6 +445,28 @@ export function searchSettings(defs: SettingDef[], query: string): SettingDef[] 
   });
 }
 
+function DeletePreset({ name }: { name: string }) {
+  const { actions, dispatch } = useSlicer();
+  const remove = async () => {
+    try {
+      const { base } = await api.profile("process", name);
+      if (!(await deleteProfile("process", name))) return;
+      // Back to the one it was made from, not to the printer's usual one.
+      if (base) dispatch({ type: "setProcess", process: base });
+      await actions.profilesChanged();
+      toast.success(t.profiles.deleted(name));
+    } catch (err) {
+      toast.error(errorMessage(asAppError(err)));
+    }
+  };
+  return (
+    <Button variant="ghost" size="xs" onClick={() => void remove()}>
+      <Trash2 />
+      {t.profiles.deletePreset}
+    </Button>
+  );
+}
+
 /** Keeps the current settings as the user's own preset, to reuse in other projects. */
 function SavePreset() {
   const { state, actions, dispatch } = useSlicer();
@@ -450,8 +476,9 @@ function SavePreset() {
   const save = async () => {
     setBusy(true);
     try {
-      const saved = await api.saveUserProfile("process", state.process, name, state.overrides);
-      await actions.profilesChanged();
+      const saved = await saveProfile("process", state.process, name, state.overrides);
+      if (!saved) return;
+      await actions.profilesChanged(undefined, saved.name);
       dispatch({ type: "setProcess", process: saved.name });
       toast.success(t.profiles.presetSaved(saved.name));
       setOpen(false);
@@ -466,7 +493,10 @@ function SavePreset() {
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
-        if (o) setName(t.profiles.defaultName(state.process));
+        if (!o) return;
+        const processes = state.setup?.processes ?? [];
+        const own = processes.some((p) => p.user && p.name === state.process);
+        setName(own ? state.process : t.profiles.defaultName(state.process, processes.map((p) => p.name)));
       }}
     >
       <PopoverTrigger asChild>

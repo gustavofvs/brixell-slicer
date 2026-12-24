@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop/src-tauri", "crates/*"]
+members = ["apps/desktop/src-tauri", "apps/setup", "crates/*"]
 
 [workspace.package]
 version = "0.3.3"
@@ -60,6 +60,7 @@ tauri-plugin-updater = "2.14"
 tauri-plugin-process = "2.4"
 tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -85,6 +86,11 @@ boolmesh = { opt-level = 3 }
 miniz_oxide = { opt-level = 3 }
 rayon = { opt-level = 3 }
 rayon-core = { opt-level = 3 }
+# The setup draws its window itself, 60 times a second.
+brixell-setup = { opt-level = 2 }
+image-webp = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+tiny-skia-path = { opt-level = 3 }
 
 [profile.release]
 codegen-units = 1
@@ -106,3 +112,7 @@ spade = { opt-level = 3 }
 i_shape = { opt-level = 3 }
 i_tree = { opt-level = 3 }
 boolmesh = { opt-level = 3 }
+brixell-setup = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+tiny-skia-path = { opt-level = 3 }

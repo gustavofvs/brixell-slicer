@@ -3,6 +3,9 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.png binary
+*.tiff binary
+*.ttf binary
+*.bin binary
 *.jpg binary
 *.ico binary
 *.icns binary

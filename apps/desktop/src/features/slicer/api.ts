@@ -57,9 +57,9 @@ export const api = {
   replaceModel: (path: string) => invoke<ModelInfo>("replace_model", { path }),
   listPrinters: () => invoke<MachineInfo[]>("list_printers"),
   profile: (kind: ProfileKind, name: string) => invoke<ProfileDetail>("get_profile", { kind, name }),
-  /** Saves `base` plus `changes` as the user's profile `name` (same name as one of theirs updates it). */
-  saveUserProfile: (kind: ProfileKind, base: string, name: string, changes: Record<string, unknown>) =>
-    invoke<ProfileDetail>("save_user_profile", { kind, base, name, changes }),
+  /** Saves `base` plus `changes` as the user's profile `name` (its own name updates it; another of theirs needs `replace`). */
+  saveUserProfile: (kind: ProfileKind, base: string, name: string, changes: Record<string, unknown>, replace = false) =>
+    invoke<ProfileDetail>("save_user_profile", { kind, base, name, changes, replace }),
   importProfiles: (path: string, machine: string) =>
     invoke<{ kind: ProfileKind; name: string; base: string; settings: number }[]>("import_profiles", { path, machine }),
   /** Settings where two profiles of the same kind differ (null: not set in that one). */

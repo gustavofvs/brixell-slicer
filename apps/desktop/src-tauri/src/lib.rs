@@ -8,6 +8,7 @@ mod commands;
 mod community_commands;
 #[cfg(test)]
 mod flow_tests;
+mod open_files;
 mod plugin_commands;
 mod plugin_hooks;
 mod secrets;
@@ -64,6 +65,10 @@ fn hold_quit(app: &tauri::AppHandle) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First, so a second launch ends before it loads anything.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            open_files::second_launch(app, args, &cwd);
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -79,11 +84,13 @@ pub fn run() {
             app.manage(account_commands::AccountState::default());
             app.manage(plugin_commands::PluginState::load(app.handle()));
             app.manage(UnsavedChanges::default());
+            app.manage(open_files::OpenFiles::from_launch());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             set_unsaved_changes,
+            open_files::take_open_files,
             commands::get_printer_setup,
             commands::get_profile,
             commands::save_user_profile,
@@ -239,6 +246,11 @@ pub fn run() {
             tauri::RunEvent::Ready => {
                 let handle = app.clone();
                 brixell_mac_quit::ask_before_quit(move || !hold_quit(&handle));
+            }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => {
+                let files = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
+                open_files::add(app, files);
             }
             // A quit the user started (no exit code); the app's own exit(0) goes through.
             tauri::RunEvent::ExitRequested {

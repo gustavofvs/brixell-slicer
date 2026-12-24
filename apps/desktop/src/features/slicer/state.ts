@@ -133,6 +133,7 @@ export interface Snapshot {
   overrides: Record<string, SettingValue>;
   tuning: Tuning;
   slots: AceSlot[];
+  flush: FlushSettings;
 }
 
 export interface History {
@@ -216,7 +217,8 @@ export type Action =
   /** Paint of one or more parts at once (one undo step), with their filament when a painting idea picks it. */
   | { type: "setPaints"; items: { id: number; paint: ObjectPaint | undefined; filament?: number }[] }
   | { type: "remove"; id: number }
-  | { type: "setProcess"; process: string }
+  /** `level`: picked for its layer height, so a layer height set by hand goes. */
+  | { type: "setProcess"; process: string; level?: boolean }
   | { type: "setOverride"; id: string; value: SettingValue }
   | { type: "setOverrides"; values: Record<string, SettingValue> }
   | { type: "clearOverride"; id: string }
@@ -399,6 +401,7 @@ function snapshot(s: SlicerState): Snapshot {
     overrides: s.overrides,
     tuning: s.tuning,
     slots: s.slots,
+    flush: s.flush,
   };
 }
 
@@ -450,6 +453,7 @@ function undoKey(action: Action): string | null {
     case "setProcess":
     case "setOverrides":
     case "useSetup":
+    case "setFlush":
       // Quick repeats merge, so clearing the plate is one undo step.
       return `${action.type}:once`;
     case "place":
@@ -553,7 +557,8 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
     next.plates !== state.plates ||
     next.process !== state.process ||
     next.overrides !== state.overrides ||
-    next.slots !== state.slots;
+    next.slots !== state.slots ||
+    next.flush !== state.flush;
   if (!changed) return next;
   const now = Date.now();
   const merge = state.history.last !== null && state.history.last.key === key && now - state.history.last.at < MERGE_MS;
@@ -561,7 +566,6 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
   return { ...next, history: { past, future: [], last: { key, at: now } } };
 }
 
-/** The state on another printer, or on this one after its profiles changed. */
 /** `name`, when the printer has it. */
 const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
 
@@ -591,6 +595,7 @@ function slotsOn(slots: AceSlot[], setup: PrinterSetup | null): AceSlot[] {
   return next.every((s, i) => s === slots[i]) ? slots : next;
 }
 
+/** The state on another printer, or on this one after its profiles changed. */
 function withSetup(state: SlicerState, setup: PrinterSetup, edited?: string): SlicerState {
   const material = (name?: string) => state.setup?.filaments.find((f) => f.name === name)?.material;
   // A filament or preset the user deleted, or one the new printer lacks, gives its place to another.
@@ -613,6 +618,10 @@ function withSetup(state: SlicerState, setup: PrinterSetup, edited?: string): Sl
   }
   // What a filament takes depends on the printer's nozzle and bed.
   next.tuning = {};
+  // Heights and widths were chosen for a nozzle of that size.
+  if (before.nozzleDiameter !== setup.machine.nozzleDiameter) {
+    next.overrides = Object.fromEntries(Object.entries(state.overrides).filter(([id]) => !/(^|_)(layer_height|layer_print_height|line_width)$/.test(id)));
+  }
   // Another printer: what was sliced is not for it, and the parts keep their place from the middle of the bed.
   const dx = (setup.machine.bedSize[0] - before.bedSize[0]) / 2;
   const dy = (setup.machine.bedSize[1] - before.bedSize[1]) / 2;
@@ -714,9 +723,12 @@ function apply(state: SlicerState, action: Action): SlicerState {
         slice: stale(state),
       };
     }
-    case "setProcess":
+    case "setProcess": {
       // A new quality preset keeps the user's own changes.
-      return { ...state, process: action.process, ...staleAll(state) };
+      const { layer_height, ...others } = state.overrides;
+      const overrides = action.level && layer_height !== undefined ? others : state.overrides;
+      return { ...state, process: action.process, overrides, ...staleAll(state) };
+    }
     case "setOverride":
       return {
         ...state,

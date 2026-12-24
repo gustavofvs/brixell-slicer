@@ -1,9 +1,8 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { Disc3, FileDown, GitCompareArrows, Printer, Trash2, UserRound } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { confirm } from "@/components/ui/confirm";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input, inputClass } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -16,6 +15,7 @@ import { useSlicer } from "../SlicerContext";
 import type { ProfileDetail, ProfileField } from "../types";
 import { CompareProfiles } from "./CompareProfiles";
 import { NumberField } from "./NumberField";
+import { deleteProfile, saveProfile } from "./profiles";
 
 export type EditableKind = "machine" | "filament";
 export interface ProfileTarget {
@@ -55,6 +55,11 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
     return { mine: all.filter((p) => p.user), vendor: all.filter((p) => !p.user) };
   }, [target.kind, printers, state.setup]);
 
+  const mine = useRef<string[]>([]);
+  useEffect(() => {
+    mine.current = list.mine.map((p) => p.name);
+  }, [list]);
+
   useEffect(() => {
     let live = true;
     api
@@ -63,7 +68,7 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
         if (!live) return;
         setDetail(d);
         setDraft({});
-        setName(d.user ? d.name : t.profiles.defaultName(d.name));
+        setName(d.user ? d.name : t.profiles.defaultName(d.name, mine.current));
       })
       .catch((err) => toast.error(errorMessage(asAppError(err))));
     return () => {
@@ -79,9 +84,10 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
     setBusy(true);
     try {
       const changes = Object.fromEntries(changed.map((id) => [id, draft[id]]));
-      const saved = await api.saveUserProfile(detail.kind, detail.name, name, changes);
+      const saved = await saveProfile(detail.kind, detail.name, name, changes);
+      if (!saved) return;
       const usedPrinter = target.kind === "machine" && state.setup?.machine.name === detail.name;
-      await actions.profilesChanged(usedPrinter ? saved.name : undefined, saved.name === detail.name ? saved.name : undefined);
+      await actions.profilesChanged(usedPrinter ? saved.name : undefined, saved.name);
       // The slot it was opened from now uses the copy; the other slots keep theirs.
       if (target.kind === "filament" && target.slot !== undefined && saved.name !== detail.name) {
         dispatch({ type: "setSlot", slot: target.slot, patch: { filament: saved.name } });
@@ -102,19 +108,9 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
 
   const remove = async () => {
     if (!detail?.user) return;
-    const choice = await confirm({
-      tone: "danger",
-      title: t.warnings.deleteProfileTitle(detail.name),
-      description: t.warnings.deleteProfileDesc,
-      choices: [
-        { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
-        { id: "delete", label: t.warnings.deleteProfileConfirm, variant: "destructive" },
-      ],
-    });
-    if (choice !== "delete") return;
     setBusy(true);
     try {
-      await api.deleteUserProfile(detail.kind, detail.name);
+      if (!(await deleteProfile(detail.kind, detail.name))) return;
       await actions.profilesChanged();
       toast.success(t.profiles.deleted(detail.name));
       const next = detail.base ?? list.vendor[0]?.name;

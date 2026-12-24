@@ -1,5 +1,5 @@
 import { t } from "@/i18n";
-import { formatList } from "@/lib/format";
+import { formatList, formatPlain } from "@/lib/format";
 import type { AppError } from "./types";
 
 /** "a\nb" from Rust → “a” e “b”; copies with the same name are listed once. */
@@ -40,6 +40,8 @@ export function errorMessage(error: AppError): string {
       return e.tooTallInTurns(partNames(error.detail));
     case "emptyPlate":
       return e.emptyPlate;
+    case "layerTooThick":
+      return e.layerTooThick(formatPlain(Number(error.detail)));
     case "invalidSetting":
       return e.invalidSetting;
     case "saveFailed":
@@ -143,6 +145,7 @@ export function errorMessage(error: AppError): string {
 export const SELF_EXPLAINING = new Set([
   "outsideBed",
   "tooTall",
+  "layerTooThick",
   "nothingPrinted",
   "tooCloseInTurns",
   "tooTallInTurns",

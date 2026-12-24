@@ -10,7 +10,7 @@ import { errorMessage } from "../errors";
 import { orientMatrix, placementMatrix } from "../geometry";
 import { brush, layerCount, samples, smooth, toProfile, type Sample } from "../layerProfile";
 import { useSlicer } from "../SlicerContext";
-import type { PlateObject } from "../state";
+import { effectiveValues, type PlateObject } from "../state";
 import { NumberField } from "./NumberField";
 
 const W = 280;
@@ -25,7 +25,9 @@ const PAD = 28;
 export function LayerHeights({ object }: { object: PlateObject }) {
   const { state, dispatch } = useSlicer();
   const machine = state.setup?.machine;
-  const base = state.setup?.processes.find((p) => p.name === state.process)?.layerHeight ?? 0.2;
+  const values = effectiveValues(state);
+  const base = Number(values.layer_height) || 0.2;
+  const first = Number(values.initial_layer_print_height) || base;
   const limits: [number, number] = [machine?.minLayerHeight ?? 0.07, machine?.maxLayerHeight ?? Math.max(0.3, base)];
   const top = Math.max(0.1, object.footprint.height);
   const [quality, setQuality] = useState(0.5);
@@ -66,8 +68,8 @@ export function LayerHeights({ object }: { object: PlateObject }) {
   };
 
   const path = list.map((s, i) => `${i === 0 ? "M" : "L"}${x(s.h).toFixed(1)},${y(s.z).toFixed(1)}`).join(" ");
-  const layers = layerCount(toProfile(list, base) ?? [], base, base, top);
-  const flatLayers = layerCount([], base, base, top);
+  const layers = layerCount(toProfile(list, base) ?? [], base, first, top);
+  const flatLayers = layerCount([], base, first, top);
 
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-5">

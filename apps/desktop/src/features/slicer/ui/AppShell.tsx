@@ -19,7 +19,7 @@ import { BRIXELL_EASE, panelUnveil, screenTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
-import { allSlices, type Tool, type View } from "../state";
+import { allSlices, type PlateObject, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { HowItWent } from "../../learn/HowItWent";
 import { HubProvider } from "../../hub/HubContext";
@@ -168,6 +168,24 @@ export function AppShell() {
     dismissOpenErrors();
   }, [openErrors, dismissOpenErrors]);
 
+  // Files opened with a double click in Explorer or Finder, before or after the app started.
+  const openFilesRef = useRef(actions.openFiles);
+  useEffect(() => {
+    openFilesRef.current = actions.openFiles;
+  }, [actions.openFiles]);
+  useEffect(() => {
+    if (!desktop) return;
+    const take = async () => {
+      const files = await invoke<string[]>("take_open_files");
+      if (files.length === 0) return;
+      dispatch({ type: "setView", view: "prepare" });
+      await openFilesRef.current(files);
+    };
+    const stop = listen("brixell://open-files", () => void take());
+    void stop.then(take);
+    return () => void stop.then((end) => end());
+  }, [desktop, dispatch]);
+
   // Files dropped anywhere on the window go to the plate.
   useEffect(() => {
     if (!desktop) return;
@@ -187,7 +205,7 @@ export function AppShell() {
   }, [desktop, actions, dispatch, state.view]);
 
   // Parts copied with Cmd/Ctrl+C; paste adds copies of them.
-  const copied = useRef<number[]>([]);
+  const copied = useRef<PlateObject[]>([]);
 
   // Keyboard shortcuts, the same keys Orca uses where it has them.
   useEffect(() => {
@@ -206,7 +224,15 @@ export function AppShell() {
         return;
       }
       // The search loads on demand: until its field has the focus, letters are still for it.
-      if (typing || launcher || settings !== null) return;
+      if (typing || launcher || settings !== null) {
+        // In a number box: what was typed counts, then the shortcut runs.
+        const box = !launcher && settings === null && mod && "sonr".includes(key) && typing instanceof HTMLInputElement;
+        if (!box || typing.closest("[role=dialog], [role=alertdialog]")) return;
+        e.preventDefault();
+        typing.blur();
+        window.setTimeout(() => document.body.dispatchEvent(new KeyboardEvent("keydown", e)));
+        return;
+      }
       if (mod && key === "n") {
         e.preventDefault();
         actions.newProjectTab();
@@ -245,7 +271,7 @@ export function AppShell() {
         e.preventDefault();
         dispatch({ type: "selectAll" });
       } else if (mod && key === "c" && any) {
-        copied.current = state.selection;
+        copied.current = state.objects.filter((o) => state.selection.includes(o.id));
       } else if (mod && key === "v" && copied.current.length > 0) {
         e.preventDefault();
         void actions.duplicateMany(copied.current);
@@ -265,12 +291,14 @@ export function AppShell() {
         e.preventDefault();
         actions.removeSelected();
       } else if (e.key === "Escape") {
-        dispatch({ type: "select", id: null });
+        // First out of the tool, then out of the selection.
+        if (state.tool === "select" || state.tool === "move") dispatch({ type: "select", id: null });
+        else dispatch({ type: "setTool", tool: "move" });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.view, state.selection, state.objects.length, actions, dispatch, isWorkspace, projectTabs.length, activeProjectTabId, launcher, settings]);
+  }, [state.view, state.selection, state.objects, state.tool, actions, dispatch, isWorkspace, projectTabs.length, activeProjectTabId, launcher, settings]);
 
   return (
     <HubProvider>

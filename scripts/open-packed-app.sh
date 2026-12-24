@@ -55,6 +55,9 @@ case "$(uname -s)" in
   Linux)
     sudo apt-get install -y "$(realpath "$(find "$bundle/deb" -name '*.deb' | head -1)")"
     stays_open "the .deb" xvfb-run -a brixell-desktop
+    # Ending xvfb-run leaves the app behind, and a second one would hand over to it and close.
+    pkill -x brixell-desktop || true
+    while pgrep -x brixell-desktop >/dev/null; do sleep 0.2; done
     # By name: the packing tools are AppImages too, and can be left in the same folder.
     image=$(realpath "$(find "$bundle/appimage" -name 'Brixell*.AppImage' | head -1)")
     chmod +x "$image"
@@ -64,7 +67,7 @@ case "$(uname -s)" in
     setup=$(find "$bundle/nsis" -name '*-setup.exe' | head -1)
     # Git Bash would turn /S into a path.
     MSYS_NO_PATHCONV=1 "$setup" /S
-    exe=$(find "$(cygpath "$LOCALAPPDATA")/Brixell Slicer" -maxdepth 1 -iname 'brixell*.exe' | head -1)
+    exe=$(find "$(cygpath "$LOCALAPPDATA")/Brixell Slicer" -maxdepth 1 -name 'brixell-desktop.exe' | head -1)
     stays_open "the Windows app" "$exe"
     ;;
 esac

@@ -23,9 +23,37 @@ xattr -dr com.apple.quarantine "/Applications/Brixell Slicer.app"
 
 ## Windows 10 and 11
 
-1. Download the `-setup.exe` file.
+1. Download `Brixell-Slicer-Setup.exe`.
 2. Open it. If you see "Windows protected your PC", click **More info › Run anyway**.
-3. Follow the installer. It installs for your user only and does not ask for administrator rights.
+3. Click **Install**. Brixell opens by itself when it is ready.
+
+It installs for your user only and does not ask for administrator rights. Under **Options** you can
+leave out the desktop shortcut, keep 3D files with another program, not open the app at the end, or
+pick another folder. If another program already opens your STL files, Windows keeps it that way:
+right-click a file and use **Open with** to change it.
+
+To remove it, use **Settings › Apps › Installed apps**. Your settings and library stay unless you
+turn on **Also delete settings and library**.
+
+## Linux (64-bit)
+
+1. Download `Brixell-Slicer-Setup-Linux.run`.
+2. Allow it to run: right-click it, open **Properties** and turn on **Executable as Program** (the
+   name changes a little between systems). Or, in a terminal:
+
+   ```sh
+   chmod +x Brixell-Slicer-Setup-Linux.run && ./Brixell-Slicer-Setup-Linux.run
+   ```
+3. Click **Install**. It goes in your home folder, with no password.
+
+To remove it, right-click Brixell Slicer in the applications menu and choose **Remove**, or run
+`~/.local/share/brixell-slicer/uninstall`. The `.deb` and `.AppImage` files are still on the
+Releases page if you prefer them.
+
+## Install without a window
+
+For scripts and for many computers at once, `--silent` installs with the usual choices:
+`Brixell-Slicer-Setup.exe --silent` or `./Brixell-Slicer-Setup-Linux.run --silent`.
 
 ## Updates
 

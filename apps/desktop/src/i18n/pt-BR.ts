@@ -733,9 +733,37 @@ export const ptBR = {
     editPrinter: "Editar impressora",
     editFilament: "Editar filamento",
     savePreset: "Salvar como predefinição",
+    /** What makers call their presets; a name not here is shown as it is. */
+    presetKinds: {
+      Standard: "Padrão",
+      Recommended: "Recomendado",
+      Extreme: "Extremo",
+      "High Quality": "Alta qualidade",
+      "Balanced Quality": "Equilibrado, mais qualidade",
+      "Balanced Strength": "Equilibrado, mais resistência",
+      Strength: "Resistente",
+      Steady: "Estável",
+      Optimal: "Ideal",
+      Fine: "Fino",
+      "Extra Fine": "Extrafino",
+      Detail: "Detalhe",
+      HighDetail: "Muito detalhe",
+      Draft: "Rascunho",
+      "Extra Draft": "Rascunho rápido",
+      SuperDraft: "Rascunho muito rápido",
+    } as Record<string, string>,
     savePresetHint: "Guarda os ajustes atuais com um nome, para usar em outros projetos.",
+    deletePreset: "Excluir predefinição",
     presetSaved: (name: string) => `Predefinição “${name}” salva.`,
-    defaultName: (name: string) => `${name.replace(/ @.*$/, "")} (meu)`,
+    /** A name not used yet for a copy of `name`. */
+    defaultName: (name: string, taken: readonly string[] = []) => {
+      const plain = name.replace(/ @.*$/, "").replace(/ \(meu(?: \d+)?\)$/, "");
+      const used = new Set(taken.map((n) => n.toLowerCase()));
+      for (let n = 1; ; n++) {
+        const copy = n === 1 ? `${plain} (meu)` : `${plain} (meu ${n})`;
+        if (!used.has(copy.toLowerCase())) return copy;
+      }
+    },
     groups: {
       bed: "Mesa",
       extruder: "Bico e retração",
@@ -816,6 +844,9 @@ export const ptBR = {
     deleteProfileTitle: (name: string) => `Excluir perfil “${name}”?`,
     deleteProfileDesc: "Este perfil personalizado será removido permanentemente do computador.",
     deleteProfileConfirm: "Excluir perfil",
+    replaceProfileTitle: (name: string) => `Trocar o perfil “${name}”?`,
+    replaceProfileDesc: "Você já tem um perfil com esse nome. Os valores dele serão trocados pelos de agora.",
+    replaceProfileConfirm: "Trocar",
     deleteCollectionTitle: (name: string) => `Excluir coleção “${name}”?`,
     deleteCollectionDesc: "A coleção será removida da sua biblioteca. Os modelos salvos continuam disponíveis.",
     deleteCollectionConfirm: "Excluir coleção",
@@ -1128,7 +1159,7 @@ export const ptBR = {
     changes: "Trocas de cor",
     purge: "Gasto nas trocas",
     aceChanges: "Trocas de filamento",
-    aceChangesValue: (count: number, purge?: string) => (purge ? `${count}× · ${purge} purga` : `${count}×`),
+    aceChangesValue: (count: number, purge?: string) => (purge ? `${count}× · ${purge} gastos` : `${count}×`),
     cost: "Custo real",
     costFilament: "Filamento",
     costEnergy: "Energia",
@@ -2222,6 +2253,7 @@ export const ptBR = {
     invalidModel: "O arquivo está corrompido ou num formato que não reconhecemos.",
     outsideBed: (name: string) => `A peça “${name}” está fora da mesa. Arraste para dentro e fatie de novo.`,
     tooTall: (name: string) => `A peça “${name}” é mais alta que a impressora. Diminua o tamanho ou deite a peça.`,
+    layerTooThick: (nozzle: string) => `A camada está mais alta que o bico de ${nozzle} mm, e assim uma linha não gruda na outra. Diminua a altura da camada em Impressão.`,
     nothingPrinted: (names: string) => `Nada de ${names} seria impresso: as paredes são mais finas que uma linha do bico. Ligue “Detectar paredes finas” ou aumente a peça.`,
     tooCloseInTurns: (names: string) => `Para imprimir uma peça de cada vez, ${names} precisam ficar mais longe uma da outra, senão o cabeçote bate. Afaste as peças ou volte a “Camada por camada”.`,
     tooTallInTurns: (names: string) => `Para imprimir uma peça de cada vez, ${names} é alta demais: o cabeçote bateria nela ao fazer a próxima. Volte a “Camada por camada” ou deixe só uma peça alta.`,

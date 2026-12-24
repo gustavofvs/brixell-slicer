@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADHESION_CHOICES, matchChoice, qualityLevels, SUPPORT_CHOICES } from "./simple";
+import { ADHESION_CHOICES, matchChoice, presetKind, qualityLevels, SUPPORT_CHOICES } from "./simple";
 import type { ProcessInfo } from "./types";
 
 const p = (name: string, layerHeight: number, user = false): ProcessInfo => ({ name, layerHeight, values: {}, user });
@@ -37,6 +37,25 @@ describe("simple mode", () => {
       ["extreme", "0.20mm Extreme"],
       ["standard", "0.20mm Standard"],
     ]);
+  });
+
+  it("reads the level from the nozzle, with the printer's own preset among them", () => {
+    const wide = [0.24, 0.32, 0.4, 0.48, 0.56].map((h) => p(`${h.toFixed(2)}mm Standard @BBL A1 0.8 nozzle`, h));
+    expect(qualityLevels(wide, 0.8).map((l) => [l.level, l.process.layerHeight])).toEqual([
+      ["draft", 0.56],
+      ["fast", 0.48],
+      ["standard", 0.4],
+      ["fine", 0.32],
+      ["detailed", 0.24],
+    ]);
+    const pair = [p("0.20mm Balanced Strength @BBL H2D", 0.2), p("0.20mm Standard @BBL H2D", 0.2)];
+    expect(qualityLevels(pair).map((l) => l.process.name)).toEqual(["0.20mm Standard @BBL H2D"]);
+    expect(qualityLevels(pair, 0.4, pair[0]!.name).map((l) => l.process)).toEqual([pair[0]]);
+  });
+
+  it("tells presets of the same layer height apart", () => {
+    const names = ["0.20mm Standard @BBL A1", "0.20mm Strength @BBL A1", "0.08mm Extra Fine @BBL A1"];
+    expect(names.map((n) => presetKind(p(n, 0.2)))).toEqual(["Standard", "Strength", "Extra Fine"]);
   });
 
   it("recognizes a choice only when all its values match", () => {

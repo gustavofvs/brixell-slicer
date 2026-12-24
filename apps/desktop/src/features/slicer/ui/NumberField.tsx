@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { formatPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,7 @@ interface Props {
   hideLabel?: boolean;
   /** Compact OrcaSlicer-style right-aligned inline box. */
   compact?: boolean;
+  disabled?: boolean;
 }
 
 /**
@@ -26,18 +27,21 @@ interface Props {
  * Built here because Radix and shadcn/ui have no number field; it reuses the
  * shadcn Input look.
  */
-export function NumberField(props: Props) {
-  // Re-mount when the outside value changes, so the draft never goes stale.
-  return <Field key={props.value} {...props} />;
-}
-
-function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, className = "", hideLabel = false, compact = false }: Props) {
+export function NumberField({ label, value, onCommit, min, max, step = 1, unit, digits = 2, className = "", hideLabel = false, compact = false, disabled = false }: Props) {
   const id = useId();
   const stepDigits = String(step).split(".")[1]?.length ?? 0;
   const places = Math.max(digits, stepDigits);
   // `+ 0` turns -0 into 0.
   const shown = formatPlain(Number(value.toFixed(places)) + 0, places);
   const [draft, setDraft] = useState(shown);
+  // The value changed outside: the draft follows it, and the box keeps the focus.
+  const [last, setLast] = useState(shown);
+  if (last !== shown) {
+    setLast(shown);
+    setDraft(shown);
+  }
+  // Escape leaves the box too, and leaving applies what was typed.
+  const dropped = useRef(false);
 
   const clamp = (n: number) => {
     let next = n;
@@ -46,17 +50,18 @@ function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, c
     return next;
   };
 
+  const parse = (text: string) => (text.trim() === "" ? NaN : Number(text.replace(",", ".")));
+
   const commit = () => {
+    const cancelled = dropped.current;
+    dropped.current = false;
     // Untouched: a value with more digits than the box shows stays as it is.
     if (draft === shown) return;
-    const parsed = Number(draft.replace(",", "."));
-    if (draft.trim() === "" || !Number.isFinite(parsed)) {
-      setDraft(shown);
-      return;
-    }
+    setDraft(shown);
+    const parsed = parse(draft);
+    if (cancelled || !Number.isFinite(parsed)) return;
     const next = clamp(parsed);
     if (next !== value) onCommit(next);
-    else setDraft(shown);
   };
 
   return (
@@ -66,11 +71,13 @@ function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, c
         className={cn(
           "flex items-center border border-input bg-card shadow-card transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20 hover:border-border-strong dark:bg-white/[0.03]",
           compact ? "h-7 rounded-md px-2" : "h-8 rounded-lg px-2.5",
+          disabled && "opacity-50",
         )}
       >
         <input
           id={id}
           inputMode="decimal"
+          disabled={disabled}
           className={cn(
             "w-full min-w-0 bg-transparent text-foreground tabular-nums outline-none",
             compact ? "text-right text-xs font-medium" : "text-sm",
@@ -81,12 +88,14 @@ function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, c
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur();
             else if (e.key === "Escape") {
-              setDraft(shown);
+              dropped.current = true;
               e.currentTarget.blur();
             } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
               e.preventDefault();
               const by = (e.key === "ArrowUp" ? 1 : -1) * step * (e.shiftKey ? 10 : 1);
-              const next = clamp(Math.round((value + by) / step) * step);
+              const typed = draft === shown ? value : parse(draft);
+              const next = clamp(Math.round(((Number.isFinite(typed) ? typed : value) + by) / step) * step);
+              setDraft(shown);
               if (next !== value) onCommit(Number(next.toFixed(6)));
             }
           }}

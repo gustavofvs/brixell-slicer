@@ -352,6 +352,28 @@ fn refuses_bad_settings_and_unknown_models() {
 }
 
 #[test]
+fn refuses_layers_thicker_than_the_nozzle() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.open(&write_cube(dir.path(), "a.stl", 20.0)).unwrap()[0].id;
+    let mut req = request(vec![PlacedRequest {
+        id,
+        matrix: translate(120.0, 120.0, 0.0),
+        filament: 1,
+        extras: Default::default(),
+    }]);
+    for (height, ok) in [(0.4, true), (0.41, false)] {
+        req.overrides
+            .insert("layer_height".into(), SettingValue::Number(height));
+        let job = ws.build_job(&req, dir.path().join("w"));
+        assert_eq!(
+            job.map(|_| ()).map_err(|e| e.code),
+            if ok { Ok(()) } else { Err("layerTooThick") }
+        );
+    }
+}
+
+#[test]
 fn imports_orca_presets_onto_the_closest_profile() {
     let dir = tempfile::tempdir().unwrap();
     let (mut ws, _) = Workspace::new(library()).with_user_profiles(dir.path().join("profiles"));
@@ -423,6 +445,12 @@ fn saves_edits_and_deletes_user_profiles() {
         )
         .unwrap();
     assert_eq!(again.values["nozzle_temperature"], json!(215.0));
+    // Another spelling is the same file on macOS and Windows: still one profile.
+    let spelled = ws
+        .save_user_profile(ProfileKind::Filament, "Meu PLA", "meu pla", &Map::new())
+        .unwrap();
+    assert_eq!(spelled.name, "Meu PLA");
+    assert_eq!(ws.own_profile(ProfileKind::Process, "Meu PLA"), None);
     assert_eq!(again.base.as_deref(), Some(DEFAULT_FILAMENT));
 
     // The settings panel's values become a process preset.

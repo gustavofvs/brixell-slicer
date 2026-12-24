@@ -643,6 +643,33 @@ describe("ACE slots", () => {
     expect(s.slots).toEqual([{ filament: "PETG", color: "#000000" }]);
   });
 
+  it("brings the purge matrix back with the slot it belongs to", () => {
+    let s = ready();
+    const flush = { volumes: [[0, 1], [2, 0]], multiplier: 2 };
+    s = reducer(s, { type: "setFlush", flush });
+    const edited = s;
+    s = reducer(s, { type: "removeSlot", slot: 0 });
+    s = reducer(s, { type: "undo" });
+    expect([s.flush, s.slots]).toEqual([flush, edited.slots]);
+    s = reducer(s, { type: "undo" });
+    expect(s.flush.volumes).toBeNull();
+  });
+
+  it("drops heights and widths of another nozzle, and only those", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup });
+    s = reducer(s, { type: "setOverrides", values: { layer_height: 0.18, initial_layer_line_width: 0.5, wall_loops: 4 } });
+    const other = (nozzleDiameter: number): PrinterSetup => ({ ...setup, machine: { ...setup.machine, name: "Other", nozzleDiameter } });
+    expect(reducer(s, { type: "setupLoaded", setup: other(setup.machine.nozzleDiameter) }).overrides).toEqual(s.overrides);
+    expect(reducer(s, { type: "setupLoaded", setup: other(0.8) }).overrides).toEqual({ wall_loops: 4 });
+  });
+
+  it("drops a layer height set by hand when a level is picked for its layer height", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup });
+    s = reducer(s, { type: "setOverrides", values: { layer_height: 0.18, wall_loops: 4 } });
+    expect(reducer(s, { type: "setProcess", process: "0.12" }).overrides).toEqual({ layer_height: 0.18, wall_loops: 4 });
+    expect(reducer(s, { type: "setProcess", process: "0.12", level: true }).overrides).toEqual({ wall_loops: 4 });
+  });
+
   it("uses a whole setup in one undo step, changing only the slots of its material", () => {
     let s = ready();
     const filaments = [
