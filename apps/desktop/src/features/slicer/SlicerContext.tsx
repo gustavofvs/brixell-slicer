@@ -1052,10 +1052,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       ],
     });
     if (!path) return false;
-    const objects = parts.map((o) => ({ id: o.id, matrix: placedMatrix(o) }));
-    await api.exportPlate(path, objects);
+    // As they print: attached parts joined, negative ones taken out.
+    const write = (rest: PlateObject[], done: { id: number; matrix: number[] }[]): Promise<void> => {
+      const [next, ...later] = rest;
+      return next ? withSolid(next, (id, matrix) => write(later, [...done, { id, matrix }])) : api.exportPlate(path, done);
+    };
+    await write(parts, []);
     return true;
-  }, []);
+  }, [withSolid]);
 
   const openFiles = useCallback(
     async (paths?: string[]) => {
