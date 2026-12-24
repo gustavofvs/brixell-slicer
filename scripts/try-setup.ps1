@@ -13,6 +13,21 @@ Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class Mouse {
+  delegate bool Each(IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+  // The real window: winit also has a visible one without any size, which
+  // Get-Process may take for the main one.
+  public static IntPtr Big(uint pid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((w, l) => {
+      uint p; Rect r; GetWindowThreadProcessId(w, out p);
+      if (p == pid && IsWindowVisible(w) && GetWindowRect(w, out r) && r.R - r.L > 400) { found = w; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
@@ -28,17 +43,26 @@ function Shot($name) {
   try { [Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $p.Save("$shots/windows-$name.png") }
   catch { Write-Host "::warning::no picture of $name`: $_" }
 }
+# The pictures tell more, but the log is at hand.
+function State {
+  Get-Process | Where-Object Name -match "brixell" | Select-Object Id, Name, StartTime, MainWindowTitle | Format-Table | Out-String | Write-Host
+  Get-ChildItem $dir, $env:TEMP -Filter "*brixell*" -Recurse -ErrorAction Ignore | Select-Object Length, FullName | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+}
 function Wait-For($what, [scriptblock]$ready, $seconds = 60) {
   $until = (Get-Date).AddSeconds($seconds)
-  while (-not (& $ready)) { if ((Get-Date) -gt $until) { Shot "stuck"; Fail "waited too long: $what" }; Start-Sleep -Milliseconds 50 }
+  while (-not (& $ready)) { if ((Get-Date) -gt $until) { Shot "stuck"; State; Fail "waited too long: $what" }; Start-Sleep -Milliseconds 50 }
 }
 function Window($name) {
-  Wait-For "window of $name" { $script:p = Get-Process $name -ErrorAction Ignore | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1; $script:p } 30
-  $script:p
+  Wait-For "window of $name" {
+    $script:w = [IntPtr]::Zero
+    foreach ($p in @(Get-Process $name -ErrorAction Ignore)) { $w = [Mouse]::Big($p.Id); if ($w -ne [IntPtr]::Zero) { $script:w = $w } }
+    $script:w -ne [IntPtr]::Zero
+  } 30
+  $script:w
 }
 # Clicks a point of the window, which is 880 by 540 before the system's scale.
-function Click($p, $x, $y) {
-  $r = New-Object Mouse+Rect; [void][Mouse]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+function Click($w, $x, $y) {
+  $r = New-Object Mouse+Rect; [void][Mouse]::GetWindowRect($w, [ref]$r)
   $k = ($r.R - $r.L) / 880
   [void][Mouse]::SetCursorPos($r.L + $x * $k, $r.T + $y * $k); Start-Sleep -Milliseconds 200
   [Mouse]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 60; [Mouse]::mouse_event(4, 0, 0, 0, 0)
