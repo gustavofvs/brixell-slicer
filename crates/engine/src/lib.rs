@@ -637,7 +637,7 @@ fn per_tool_mm(tools: &gcode::Tools, layers: &[gcode::LayerMoves]) -> Vec<f64> {
     out
 }
 
-/// Net purge filament per slot over the whole print.
+/// Filament spent only on the changes, per slot, over the whole print.
 fn purge_per_tool_mm(tools: &gcode::Tools, layers: &[gcode::LayerMoves]) -> Vec<f64> {
     let mut out = vec![0.0; tools.cfgs.len()];
     for l in layers {
@@ -1529,6 +1529,16 @@ mod tests {
         assert_eq!(summary.grams_per_filament.len(), 2);
         assert!(summary.grams_per_filament.iter().all(|&g| g > 1.0));
         assert!((summary.total_grams() - stats.grams).abs() < 0.05);
+        // What the changes cost has the tower in it.
+        let mut bare = j.clone();
+        bare.process
+            .insert("enable_prime_tower".into(), Value::String("0".into()));
+        let (bare, less) = BrixellEngine::new()
+            .slice_to_string(&bare, &CancelToken::default())
+            .unwrap();
+        let bare = brixell_core::gcode::summarize(&bare);
+        let tower = stats.grams - less.grams;
+        assert!(tower > 1.0 && (summary.purge_grams - bare.purge_grams - tower).abs() < 0.05);
         // The ACE purge takes over a minute per change on the Kobra.
         assert!(stats.print_seconds > 50.0 * 60.0, "{}", stats.print_seconds);
         // The preview sees both slots.

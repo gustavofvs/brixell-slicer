@@ -1106,7 +1106,7 @@ export const ptBR = {
     changes: "Trocas de cor",
     purge: "Gasto nas trocas",
     aceChanges: "Trocas de filamento",
-    aceChangesValue: (count: number, purge?: string) => (purge ? `${count}× · ${purge} purga` : `${count}×`),
+    aceChangesValue: (count: number, purge?: string) => (purge ? `${count}× · ${purge} gastos` : `${count}×`),
     cost: "Custo real",
     costFilament: "Filamento",
     costEnergy: "Energia",

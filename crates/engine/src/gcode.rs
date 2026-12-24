@@ -63,7 +63,7 @@ pub struct LayerMoves {
     pub filament_mm: f64,
     /// The same, per filament (ACE slot from 0).
     pub per_tool: Vec<f64>,
-    /// Net purge filament per slot (ACE slot from 0), mm.
+    /// Spent only on the changes: purges and the prime tower, per slot (from 0), mm.
     pub purge_per_tool: Vec<f64>,
 }
 
@@ -722,6 +722,11 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             let e = len * e_per_mm * scarf_mult;
             filament += e;
             if let Some(slot) = per_tool.get_mut(usize::from(tool)) {
+                *slot += e;
+            }
+            if path.role == Role::PrimeTower
+                && let Some(slot) = purge_per_tool.get_mut(usize::from(tool))
+            {
                 *slot += e;
             }
             walked += len;
