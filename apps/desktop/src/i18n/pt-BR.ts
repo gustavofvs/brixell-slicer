@@ -2080,6 +2080,7 @@ export const ptBR = {
     invalidModel: "O arquivo está corrompido ou num formato que não reconhecemos.",
     outsideBed: (name: string) => `A peça “${name}” está fora da mesa. Arraste para dentro e fatie de novo.`,
     tooTall: (name: string) => `A peça “${name}” é mais alta que a impressora. Diminua o tamanho ou deite a peça.`,
+    layerTooThick: (nozzle: string) => `A camada está mais alta que o bico de ${nozzle} mm, e assim uma linha não gruda na outra. Diminua a altura da camada em Impressão.`,
     nothingPrinted: (names: string) => `Nada de ${names} seria impresso: as paredes são mais finas que uma linha do bico. Ligue “Detectar paredes finas” ou aumente a peça.`,
     tooCloseInTurns: (names: string) => `Para imprimir uma peça de cada vez, ${names} precisam ficar mais longe uma da outra, senão o cabeçote bate. Afaste as peças ou volte a “Camada por camada”.`,
     tooTallInTurns: (names: string) => `Para imprimir uma peça de cada vez, ${names} é alta demais: o cabeçote bateria nela ao fazer a próxima. Volte a “Camada por camada” ou deixe só uma peça alta.`,

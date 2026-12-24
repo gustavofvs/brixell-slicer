@@ -609,6 +609,10 @@ function withSetup(state: SlicerState, setup: PrinterSetup, edited?: string): Sl
   }
   // What a filament takes depends on the printer's nozzle and bed.
   next.tuning = {};
+  // Heights and widths were chosen for a nozzle of that size.
+  if (before.nozzleDiameter !== setup.machine.nozzleDiameter) {
+    next.overrides = Object.fromEntries(Object.entries(state.overrides).filter(([id]) => !/(^|_)(layer_height|layer_print_height|line_width)$/.test(id)));
+  }
   // Another printer: what was sliced is not for it, and the parts keep their place from the middle of the bed.
   const dx = (setup.machine.bedSize[0] - before.bedSize[0]) / 2;
   const dy = (setup.machine.bedSize[1] - before.bedSize[1]) / 2;

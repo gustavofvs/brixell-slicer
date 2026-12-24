@@ -39,6 +39,8 @@ export function errorMessage(error: AppError): string {
       return e.tooTallInTurns(partNames(error.detail));
     case "emptyPlate":
       return e.emptyPlate;
+    case "layerTooThick":
+      return e.layerTooThick(error.detail.replace(".", ","));
     case "invalidSetting":
       return e.invalidSetting;
     case "saveFailed":
@@ -142,6 +144,7 @@ export function errorMessage(error: AppError): string {
 export const SELF_EXPLAINING = new Set([
   "outsideBed",
   "tooTall",
+  "layerTooThick",
   "nothingPrinted",
   "tooCloseInTurns",
   "tooTallInTurns",

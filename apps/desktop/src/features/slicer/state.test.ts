@@ -655,6 +655,14 @@ describe("ACE slots", () => {
     expect(s.flush.volumes).toBeNull();
   });
 
+  it("drops heights and widths of another nozzle, and only those", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup });
+    s = reducer(s, { type: "setOverrides", values: { layer_height: 0.18, initial_layer_line_width: 0.5, wall_loops: 4 } });
+    const other = (nozzleDiameter: number): PrinterSetup => ({ ...setup, machine: { ...setup.machine, name: "Other", nozzleDiameter } });
+    expect(reducer(s, { type: "setupLoaded", setup: other(setup.machine.nozzleDiameter) }).overrides).toEqual(s.overrides);
+    expect(reducer(s, { type: "setupLoaded", setup: other(0.8) }).overrides).toEqual({ wall_loops: 4 });
+  });
+
   it("drops a layer height set by hand when a level is picked for its layer height", () => {
     let s = reducer(initialState(), { type: "setupLoaded", setup });
     s = reducer(s, { type: "setOverrides", values: { layer_height: 0.18, wall_loops: 4 } });

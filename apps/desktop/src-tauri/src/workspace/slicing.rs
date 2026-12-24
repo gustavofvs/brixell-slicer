@@ -120,6 +120,27 @@ pub fn calibration_inputs(job: &SliceJob) -> (String, f64) {
     (flavor, retraction)
 }
 
+/// A line thicker than the nozzle is wide does not stick to the one below.
+fn check_layers(
+    process: &Map<String, Value>,
+    machine: &Map<String, Value>,
+) -> Result<(), AppError> {
+    let number = |values: &Map<String, Value>, key: &str| -> Option<f64> {
+        let v = values.get(key)?;
+        let v = v.as_array().and_then(|a| a.first()).unwrap_or(v);
+        v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
+    };
+    let Some(nozzle) = number(machine, "nozzle_diameter") else {
+        return Ok(());
+    };
+    for key in ["layer_height", "initial_layer_print_height"] {
+        if number(process, key).is_some_and(|h| h > nozzle + 1e-6) {
+            return Err(AppError::new("layerTooThick", nozzle));
+        }
+    }
+    Ok(())
+}
+
 impl Workspace {
     /// Turns the interface's request into a job the engine can run.
     pub fn build_job(&self, req: &SliceRequest, work_dir: PathBuf) -> Result<SliceJob, AppError> {
@@ -128,6 +149,7 @@ impl Workspace {
         let process = self.library.get(ProfileKind::Process, &req.process)?;
         let mut process_values = settings::apply(process, &req.overrides)
             .map_err(|e| AppError::new("invalidSetting", e))?;
+        check_layers(&process_values, &machine_profile.values)?;
         allow_printer(&mut process_values, &req.machine);
         let mut process_values = as_system(process_values);
         if let Some(flush) = &req.flush {
