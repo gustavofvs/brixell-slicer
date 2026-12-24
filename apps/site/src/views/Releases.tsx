@@ -27,7 +27,7 @@ export async function Releases({ lang }: { lang: Lang }) {
             <div lang="en">
               <div className="prose" dangerouslySetInnerHTML={{ __html: n.summary }} />
               {n.notes && (
-                <details open={i === 0}>
+                <details>
                   <summary>{t("Tudo o que mudou nesta versão", "Everything that changed in this version")}</summary>
                   <div className="prose" dangerouslySetInnerHTML={{ __html: n.notes }} />
                 </details>
