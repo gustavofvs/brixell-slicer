@@ -9,7 +9,7 @@ interface Props {
   max?: number;
   step?: number;
   unit?: string;
-  /** Digits shown when not editing. */
+  /** Digits shown when not editing; a finer `step` shows its own. */
   digits?: number;
   className?: string;
   /** Keep the label for screen readers only, when it is already shown nearby. */
@@ -32,7 +32,9 @@ export function NumberField(props: Props) {
 
 function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, className = "", hideLabel = false, compact = false }: Props) {
   const id = useId();
-  const shown = Number.isInteger(value) ? String(value) : value.toFixed(digits).replace(/\.?0+$/, "").replace(".", ",");
+  const stepDigits = String(step).split(".")[1]?.length ?? 0;
+  // `+ 0` turns -0 into 0.
+  const shown = String(Number(value.toFixed(Math.max(digits, stepDigits))) + 0).replace(".", ",");
   const [draft, setDraft] = useState(shown);
 
   const clamp = (n: number) => {
@@ -43,6 +45,8 @@ function Field({ label, value, onCommit, min, max, step = 1, unit, digits = 2, c
   };
 
   const commit = () => {
+    // Untouched: a value with more digits than the box shows stays as it is.
+    if (draft === shown) return;
     const parsed = Number(draft.replace(",", "."));
     if (draft.trim() === "" || !Number.isFinite(parsed)) {
       setDraft(shown);

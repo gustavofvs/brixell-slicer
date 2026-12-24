@@ -199,7 +199,7 @@ export function AppShell() {
   // Keyboard shortcuts, the same keys Orca uses where it has them.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement).closest("input, textarea, [contenteditable], [role=dialog], [role=menu], [role=listbox]");
+      const typing = (e.target as HTMLElement).closest("input, textarea, [contenteditable], [role=dialog], [role=alertdialog], [role=menu], [role=listbox]");
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       if (mod && key === "k") {

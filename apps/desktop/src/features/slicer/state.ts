@@ -2,7 +2,7 @@ import type { CalibrationExtras } from "./calibration";
 import { moveSlots, paintedColors, type ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
 import { DEFAULT_FLUSH, dropSlot, type FlushSettings } from "./flush";
-import type { Footprint, Placement } from "./geometry";
+import { bedOf, boxOf, boxOverlaps, findFreeSpot, type Footprint, type Placement } from "./geometry";
 import type { Tuning } from "./guide/decide";
 import { GUIDED_SETTINGS } from "./guide/rules";
 import type { AppError, CostInputs, ModelInfo, ModelOrigin, PlateMarks, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
@@ -186,7 +186,8 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
 }
 
 export type Action =
-  | { type: "setupLoaded"; setup: PrinterSetup }
+  /** `edited`: a profile the user saved over, so what was sliced with it is out of date. */
+  | { type: "setupLoaded"; setup: PrinterSetup; edited?: string }
   | {
       type: "objectsAdded";
       objects: PlateObject[];
@@ -199,8 +200,8 @@ export type Action =
   | { type: "selectMany"; ids: number[]; additive?: boolean }
   | { type: "removeMany"; ids: number[] }
   | { type: "place"; id: number; placement: Placement; footprint: Footprint }
-  | { type: "setObjectFilament"; id: number; filament: number }
-  | { type: "setPrintable"; id: number; printable: boolean }
+  | { type: "setObjectFilament"; ids: number[]; filament: number }
+  | { type: "setPrintable"; ids: number[]; printable: boolean }
   /** A part's own settings, height ranges or attached volumes. */
   | { type: "setObjectExtras"; id: number; extras: ObjectExtras; footprint?: Footprint }
   /** Paint of one or more parts at once (one undo step), with their filament when a painting idea picks it. */
@@ -419,7 +420,7 @@ function restore(state: SlicerState, snap: Snapshot): SlicerState {
   return {
     ...back,
     process: known(back.process, setup.processes) ?? setup.defaultProcess,
-    slots: setup.filaments.length === 0 || back.slots.every((s) => known(s.filament, setup.filaments)) ? back.slots : back.slots.map((s) => (known(s.filament, setup.filaments) ? s : { ...s, filament: setup.defaultFilament })),
+    slots: slotsOn(back.slots, setup),
   };
 }
 
@@ -445,9 +446,9 @@ function undoKey(action: Action): string | null {
     case "place":
       return `place:${action.id}`;
     case "setObjectFilament":
-      return `filament:${action.id}`;
+      return `filament:${action.ids.join()}`;
     case "setPrintable":
-      return `printable:${action.id}:${action.printable}`;
+      return `printable:${action.ids.join()}:${action.printable}`;
     case "setObjectExtras":
       return `extras:${action.id}`;
     case "setOverride":
@@ -476,6 +477,22 @@ export function idsInHistory(state: SlicerState): Set<number> {
         for (const v of o.volumes ?? []) ids.add(v.id);
       }
   return ids;
+}
+
+/** A plate with more parts on it: each keeps its spot, or takes a free one where another part already is. */
+function joined(plate: PlateObject[], moving: PlateObject[], setup: PrinterSetup | null): PlateObject[] {
+  if (plate.length === 0 || !setup) return [...plate, ...moving];
+  const taken = plate.map(boxOf);
+  const fits = new Set(moving.filter((o) => !boxOverlaps(o.placement.x, o.placement.y, o.footprint, taken, 0)));
+  for (const o of fits) taken.push(boxOf(o));
+  const parts = moving.map((o) => {
+    if (fits.has(o)) return o;
+    const at = findFreeSpot(o.footprint, taken, bedOf(setup.machine));
+    const part = { ...o, placement: { ...o.placement, ...at } };
+    taken.push(boxOf(part));
+    return part;
+  });
+  return [...plate, ...parts];
 }
 
 export function reducer(state: SlicerState, action: Action): SlicerState {
@@ -539,10 +556,37 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
 /** `name`, when the printer has it. */
 const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
 
-function withSetup(state: SlicerState, setup: PrinterSetup): SlicerState {
-  // A filament or preset the user deleted, or one the new printer lacks, falls back to the default.
+/**
+ * This filament on a printer, or the one that stands in for it when the printer
+ * has none by that name: the same material first, so PETG never becomes PLA
+ * while there is another PETG.
+ */
+export function filamentOn(name: string | undefined, setup: PrinterSetup, material?: string): string {
+  if (!name) return setup.defaultFilament;
+  if (setup.filaments.length === 0 || known(name, setup.filaments)) return name;
+  const same = material && setup.filaments.find((f) => f.material === material);
+  if (same) return same.name;
+  // Only the name is left (another computer's profile): the longest material in it, so PLA-CF is not taken for PLA.
+  const words = ` ${name.toUpperCase().replace(/[^A-Z0-9-]+/g, " ")} `;
+  const [named] = setup.filaments.filter((f) => f.material && words.includes(` ${f.material.toUpperCase()} `)).sort((a, b) => b.material.length - a.material.length);
+  return named?.name ?? setup.defaultFilament;
+}
+
+/** The slots with filaments this printer has; the same list when it has them all. */
+function slotsOn(slots: AceSlot[], setup: PrinterSetup | null): AceSlot[] {
+  if (!setup) return slots;
+  const next = slots.map((s) => {
+    const filament = filamentOn(s.filament, setup);
+    return filament === s.filament ? s : { ...s, filament };
+  });
+  return next.every((s, i) => s === slots[i]) ? slots : next;
+}
+
+function withSetup(state: SlicerState, setup: PrinterSetup, edited?: string): SlicerState {
+  const material = (name?: string) => state.setup?.filaments.find((f) => f.name === name)?.material;
+  // A filament or preset the user deleted, or one the new printer lacks, gives its place to another.
   const slots = Array.from({ length: Math.min(MAX_SLOTS, Math.max(ACE_SLOTS, state.slots.length)) }, (_, i) => ({
-    filament: known(state.slots[i]?.filament, setup.filaments) ?? setup.defaultFilament,
+    filament: filamentOn(state.slots[i]?.filament, setup, material(state.slots[i]?.filament)),
     color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
   }));
   const next = {
@@ -552,7 +596,12 @@ function withSetup(state: SlicerState, setup: PrinterSetup): SlicerState {
     slots,
   };
   const before = state.setup?.machine;
-  if (!before || before.name === setup.machine.name) return next;
+  if (!before) return next;
+  if (before.name === setup.machine.name) {
+    const swapped = next.process !== state.process || state.slots.some((s, i) => s.filament !== slots[i]?.filament);
+    const inUse = edited !== undefined && [before.name, state.process, ...state.slots.map((s) => s.filament)].includes(edited);
+    return swapped || inUse ? { ...next, ...staleAll(state) } : next;
+  }
   // What a filament takes depends on the printer's nozzle and bed.
   next.tuning = {};
   // Another printer: what was sliced is not for it, and the parts keep their place from the middle of the bed.
@@ -568,7 +617,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setManualSwap":
       return action.on === state.manualSwap ? state : { ...state, manualSwap: action.on, ...staleAll(state) };
     case "setupLoaded":
-      return withSetup(state, action.setup);
+      return withSetup(state, action.setup, action.edited);
     case "objectsAdded":
       return {
         ...state,
@@ -620,7 +669,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setPrintable":
       return {
         ...state,
-        objects: state.objects.map((o) => (o.id === action.id ? { ...o, printable: action.printable } : o)),
+        objects: state.objects.map((o) => (action.ids.includes(o.id) ? { ...o, printable: action.printable } : o)),
         slice: stale(state),
       };
     case "setObjectExtras":
@@ -643,7 +692,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setObjectFilament":
       return {
         ...state,
-        objects: state.objects.map((o) => (o.id === action.id ? { ...o, filament: action.filament } : o)),
+        objects: state.objects.map((o) => (action.ids.includes(o.id) ? { ...o, filament: action.filament } : o)),
         slice: stale(state),
       };
     case "remove": {
@@ -707,22 +756,40 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const k = action.slot + 1;
       if (state.slots.length <= 1 || action.slot < 0 || action.slot >= state.slots.length) return state;
       const move = (f: number) => (f === k ? 1 : f > k ? f - 1 : f);
+      const settings = (v: Record<string, SettingValue>) => moveSettingSlots(v, move, k);
       const fix = (o: PlateObject): PlateObject => {
         const paint = o.paint && (paintedColors(o.paint) ?? []).length > 0 ? moveSlots(o.paint, move) : o.paint;
-        return o.filament === move(o.filament) && paint === o.paint ? o : { ...o, filament: move(o.filament), ...(paint ? { paint } : {}) };
+        return {
+          ...o,
+          filament: move(o.filament),
+          ...(paint ? { paint } : {}),
+          ...(o.settings ? { settings: settings(o.settings) } : {}),
+          ...(o.ranges ? { ranges: o.ranges.map((r) => ({ ...r, settings: settings(r.settings) })) } : {}),
+          ...(o.volumes ? { volumes: o.volumes.map((v) => ({ ...v, settings: settings(v.settings) })) } : {}),
+        };
       };
+      const colors = (sl: SliceState): SliceState => {
+        const list = colorsOf(sl);
+        return list.length === 0 ? sl : { ...sl, colors: list.map((c) => ({ ...c, slot: move(c.slot) })) };
+      };
+      const old = staleAll(state);
       return {
         ...state,
         slots: state.slots.filter((_, i) => i !== action.slot),
         objects: state.objects.map(fix),
         plates: state.plates.map((p) => p.map(fix)),
+        overrides: settings(state.overrides),
         flush: dropSlot(state.flush, action.slot),
-        ...staleAll(state),
+        slice: colors(old.slice),
+        plateSlices: old.plateSlices.map(colors),
       };
     }
     case "syncSlots": {
       if (action.slots.length === 0) return state;
-      const slots = action.slots.slice(0, MAX_SLOTS);
+      // Fewer spools than the project uses: the slots past them stay, for the parts that print with them.
+      const read = action.slots.slice(0, MAX_SLOTS);
+      const marks = allSlices(state).flatMap(colorsOf);
+      const slots = [...read, ...state.slots.slice(read.length, slotCount(state, allPlates(state).flat(), marks))];
       const changed = slots.length !== state.slots.length || slots.some((s, i) => s.filament !== state.slots[i]?.filament);
       return { ...state, slots, ...(changed ? staleAll(state) : {}) };
     }
@@ -809,7 +876,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const objects = state.objects.filter((o) => !ids.has(o.id));
       // plate === plates.length makes a new plate for them.
       const plates = [...allPlates(state), ...(action.plate === state.plates.length ? [[]] : [])].map((p, i) =>
-        i === action.plate ? [...p, ...moving] : i === state.plate ? objects : p,
+        i === action.plate ? joined(p, moving, state.setup) : i === state.plate ? objects : p,
       );
       const plateSlices = [...state.plateSlices, ...(action.plate === state.plates.length ? [IDLE] : [])].map((sl, i) =>
         i === action.plate ? outdated(sl) : sl,
@@ -833,10 +900,10 @@ function apply(state: SlicerState, action: Action): SlicerState {
         objects: plates[0] ?? [],
         selectedId: null,
         selection: [],
-        process: action.process || state.process,
+        process: known(action.process, state.setup?.processes ?? []) ?? (state.setup ? state.process : action.process || state.process),
         overrides: action.overrides,
         tuning: action.tuning ?? {},
-        slots: projectSlots(action.slots, state.slots, plates),
+        slots: slotsOn(projectSlots(action.slots, state.slots, plates), state.setup),
         flush: action.flush ?? DEFAULT_FLUSH,
         slice: slices[0]!,
         view: "prepare",
@@ -900,7 +967,7 @@ function projectSlots(saved: AceSlot[], current: AceSlot[], plates: PlateObject[
   if (saved.length === 0) return current;
   const need = Math.min(
     MAX_SLOTS,
-    plates.flat().reduce((max, o) => Math.max(max, o.filament), saved.length),
+    Math.max(saved.length, usedSlotCount(plates.flat())),
   );
   return Array.from({ length: need }, (_, i) => saved[i] ?? current[i] ?? { filament: saved[0]!.filament, color: SLOT_COLORS[i] ?? "#cccccc" });
 }
@@ -918,6 +985,27 @@ export function usedSlots(objects: PlateObject[], colors: ColorChange[] = []): n
 /** How many slots go to the slicer: every one up to the last used. */
 export function usedSlotCount(objects: PlateObject[], colors: ColorChange[] = []): number {
   return Math.max(1, ...usedSlots(objects, colors));
+}
+
+/** Settings that name a filament slot, from 1; 0 or nothing leaves it to the part. */
+const SUPPORT_SLOTS = ["support_filament", "support_interface_filament"];
+const PART_SLOTS = ["wall_filament", "sparse_infill_filament", "solid_infill_filament"];
+const SLOT_SETTINGS = [...SUPPORT_SLOTS, ...PART_SLOTS, "wipe_tower_filament"];
+
+/** Settings after slot `gone` was taken away: the ones that named it go back to the preset. */
+function moveSettingSlots(values: Record<string, SettingValue>, move: (slot: number) => number, gone: number): Record<string, SettingValue> {
+  if (!SLOT_SETTINGS.some((id) => Number(values[id]) >= gone)) return values;
+  return Object.fromEntries(
+    Object.entries(values).flatMap(([id, v]) => (!SLOT_SETTINGS.includes(id) || !(Number(v) > 0) ? [[id, v]] : Number(v) === gone ? [] : [[id, move(Number(v))]])),
+  );
+}
+
+/** How many slots a plate needs: its parts' and the ones its settings name for supports, walls or infill. */
+export function slotCount(state: SlicerState, objects: PlateObject[], colors: ColorChange[] = []): number {
+  const named = (ids: string[], v: Record<string, SettingValue>) => ids.map((id) => Number(v[id])).filter((n) => n > 0);
+  const own = objects.flatMap((o) => [o.settings ?? {}, ...(o.ranges ?? []).map((r) => r.settings), ...(o.volumes ?? []).map((v) => v.settings)]);
+  const wanted = [...named(SUPPORT_SLOTS, effectiveValues(state)), ...own.flatMap((v) => named([...PART_SLOTS, ...SUPPORT_SLOTS], v))];
+  return Math.min(state.slots.length, Math.max(usedSlotCount(objects, colors), ...wanted));
 }
 
 /** Adds a filament change at this height, or replaces the one there; `slot` null takes it away. */

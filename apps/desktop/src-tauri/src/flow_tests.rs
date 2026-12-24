@@ -636,3 +636,20 @@ fn kobra4_combo_multicolor_with_pauses_and_cloud_prepare_is_print_ready() {
         expected_filament_cost
     );
 }
+
+#[test]
+fn compares_what_filaments_print_with() {
+    let ws = workspace();
+    let diff = ws
+        .compare_profiles(
+            ProfileKind::Filament,
+            FILAMENT,
+            "Anycubic ABS @Anycubic Kobra 4 0.4 nozzle",
+        )
+        .unwrap();
+    // Anycubic leaves 205 °C in ABS's plain key and prints with the nozzle's copy.
+    let heat = diff.iter().find(|d| d.key == "nozzle_temperature").unwrap();
+    assert_eq!(heat.b.as_deref(), Some("270"));
+    assert!(!diff.iter().any(|d| d.key.ends_with("_HS")));
+    assert!(!diff.iter().any(|d| d.key.ends_with("_BRASS")));
+}

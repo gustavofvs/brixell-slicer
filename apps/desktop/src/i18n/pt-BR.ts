@@ -426,6 +426,7 @@ export const ptBR = {
   },
   partMenu: {
     label: (name: string) => `Ações de ${name}`,
+    several: (name: string, more: number) => `${name} e mais ${more}`,
     clone: "Clonar",
     fill: "Encher a mesa de cópias",
     filled: (n: number) => (n === 0 ? "Não cabe mais nenhuma cópia na mesa." : n === 1 ? "1 cópia adicionada." : `${n} cópias adicionadas.`),
@@ -2729,6 +2730,7 @@ export const ptBR = {
     },
   },
   projects: {
+    profilesGone: (names: string) => `Este projeto usa perfis que não estão neste computador: ${names}. Colocamos os mais parecidos no lugar. Confira antes de fatiar.`,
     untitled: (n: number) => `Projeto ${n}`,
     newTab: "Novo projeto",
     newTabHint: "Abrir um novo projeto em outra aba",

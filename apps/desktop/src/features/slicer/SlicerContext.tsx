@@ -69,7 +69,7 @@ import {
   initialState,
   keepsUpright,
   reducer,
-  usedSlotCount,
+  slotCount,
   usedSlots,
   withRecipe,
   VOLUME_KINDS,
@@ -213,7 +213,7 @@ export interface Actions {
   setCost: (cost: CostInputs) => void;
   choosePrinter: (name: string) => Promise<void>;
   /** Reloads printers, filaments and presets after the user saved or deleted a profile. */
-  profilesChanged: (printer?: string) => Promise<void>;
+  profilesChanged: (printer?: string, edited?: string) => Promise<void>;
   forgetRecent: (path: string) => void;
   undo: () => void;
   redo: () => void;
@@ -379,7 +379,7 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
   if (objects.length === 0) throw { code: "emptyPlate", detail: "" } satisfies AppError;
   const plugins = await pluginHost.beforeSlice(s, objects);
   const redraws = pluginHost.redraws();
-  const slots = usedSlotCount(objects, colors);
+  const slots = slotCount(s, objects, colors);
   const overrides = changedOverrides(s);
   const result = await api.slice(
     {
@@ -917,7 +917,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
     // Plates left empty have nothing in the file but their place.
     while (plates.length < (app.plates?.length ?? 0)) plates.push([]);
-    markSavedNext.current = true;
+    const { setup } = stateRef.current;
+    const gone = [...new Set((app.slots ?? []).map((s) => s.filament))].filter((name) => setup && setup.filaments.length > 0 && !setup.filaments.some((f) => f.name === name));
+    if (setup && app.process && !setup.processes.some((p) => p.name === app.process)) gone.push(app.process);
+    if (gone.length > 0) toast.warning(t.projects.profilesGone(gone.map((n) => n.replace(/ @.*$/, "")).join(", ")), { duration: 10_000 });
+    markSavedNext.current = gone.length === 0;
     dispatch({ type: "projectLoaded", plates, marks: app.plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], tuning: app.tuning, flush: app.flush });
     updateProjectPath(path);
     setRecent(rememberFiles([path]));
@@ -1052,10 +1056,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       ],
     });
     if (!path) return false;
-    const objects = parts.map((o) => ({ id: o.id, matrix: placedMatrix(o) }));
-    await api.exportPlate(path, objects);
+    // As they print: attached parts joined, negative ones taken out.
+    const write = (rest: PlateObject[], done: { id: number; matrix: number[] }[]): Promise<void> => {
+      const [next, ...later] = rest;
+      return next ? withSolid(next, (id, matrix) => write(later, [...done, { id, matrix }])) : api.exportPlate(path, done);
+    };
+    await write(parts, []);
     return true;
-  }, []);
+  }, [withSolid]);
 
   const openFiles = useCallback(
     async (paths?: string[]) => {
@@ -1670,27 +1678,33 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     dispatch({ type: "setCost", cost });
   }, [dispatch]);
 
-  const choosePrinter = useCallback(async (name: string) => {
+  const choosePrinter = useCallback(async (name: string, edited?: string) => {
     try {
       const s = await api.printerSetup(name);
       localStorage.setItem(PRINTER_KEY, name);
-      dispatch({ type: "setupLoaded", setup: s });
+      dispatch({ type: "setupLoaded", setup: s, edited });
+      // Projects open in other tabs keep a copy of the printer's profiles.
+      commitTabs(
+        tabsRef.current.map((tab) =>
+          tab.id !== activeTabIdRef.current && tab.state.setup?.machine.name === name ? { ...tab, state: reducer(tab.state, { type: "setupLoaded", setup: s, edited }) } : tab,
+        ),
+      );
       setSetupError(null);
     } catch (err) {
       setSetupError(asAppError(err));
     }
-  }, [dispatch]);
+  }, [commitTabs, dispatch]);
   useEffect(() => {
     choosePrinterRef.current = choosePrinter;
   }, [choosePrinter]);
 
   const profilesChanged = useCallback(
-    async (printer?: string) => {
+    async (printer?: string, edited?: string) => {
       const list = await api.listPrinters().catch(() => null);
       if (list) setPrinters(list);
       const current = printer ?? stateRef.current.setup?.machine.name;
       if (current && (!list || list.some((p) => p.name === current))) {
-        await choosePrinter(current);
+        await choosePrinter(current, edited);
         return;
       }
       // The printer in use was deleted: back to the default one.
