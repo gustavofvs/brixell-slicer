@@ -8,6 +8,7 @@ mod commands;
 mod community_commands;
 #[cfg(test)]
 mod flow_tests;
+mod open_files;
 mod plugin_commands;
 mod plugin_hooks;
 mod secrets;
@@ -55,6 +56,10 @@ fn set_unsaved_changes(unsaved: bool, flag: tauri::State<'_, UnsavedChanges>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First, so a second launch ends before it loads anything.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            open_files::second_launch(app, args, &cwd);
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -70,11 +75,13 @@ pub fn run() {
             app.manage(account_commands::AccountState::default());
             app.manage(plugin_commands::PluginState::load(app.handle()));
             app.manage(UnsavedChanges::default());
+            app.manage(open_files::OpenFiles::from_launch());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             set_unsaved_changes,
+            open_files::take_open_files,
             commands::get_printer_setup,
             commands::get_profile,
             commands::save_user_profile,
@@ -218,6 +225,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"))
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                let files = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
+                open_files::add(app, files);
+            }
             // A quit the user started (no exit code); the app's own exit(0) goes through.
             if let tauri::RunEvent::ExitRequested {
                 code: None, api, ..

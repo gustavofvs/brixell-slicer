@@ -157,6 +157,24 @@ export function AppShell() {
     dismissOpenErrors();
   }, [openErrors, dismissOpenErrors]);
 
+  // Files opened with a double click in Explorer or Finder, before or after the app started.
+  const openFilesRef = useRef(actions.openFiles);
+  useEffect(() => {
+    openFilesRef.current = actions.openFiles;
+  }, [actions.openFiles]);
+  useEffect(() => {
+    if (!desktop) return;
+    const take = async () => {
+      const files = await invoke<string[]>("take_open_files");
+      if (files.length === 0) return;
+      dispatch({ type: "setView", view: "prepare" });
+      await openFilesRef.current(files);
+    };
+    const stop = listen("brixell://open-files", () => void take());
+    void stop.then(take);
+    return () => void stop.then((end) => end());
+  }, [desktop, dispatch]);
+
   // Files dropped anywhere on the window go to the plate.
   useEffect(() => {
     if (!desktop) return;
