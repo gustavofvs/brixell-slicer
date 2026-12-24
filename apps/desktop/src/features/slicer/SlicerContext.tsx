@@ -69,7 +69,7 @@ import {
   initialState,
   keepsUpright,
   reducer,
-  usedSlotCount,
+  slotCount,
   usedSlots,
   withRecipe,
   VOLUME_KINDS,
@@ -379,7 +379,7 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
   if (objects.length === 0) throw { code: "emptyPlate", detail: "" } satisfies AppError;
   const plugins = await pluginHost.beforeSlice(s, objects);
   const redraws = pluginHost.redraws();
-  const slots = usedSlotCount(objects, colors);
+  const slots = slotCount(s, objects, colors);
   const overrides = changedOverrides(s);
   const result = await api.slice(
     {

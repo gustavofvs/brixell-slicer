@@ -3,11 +3,13 @@ import {
   allPlates,
   allSlices,
   changedOverrides,
+  colorsOf,
   currentStrength,
   effectiveValues,
   idsInHistory,
   initialState,
   reducer,
+  slotCount,
   usedSlotCount,
   type PlateObject,
 } from "./state";
@@ -274,6 +276,39 @@ describe("selecting several parts", () => {
     s = reducer(s, { type: "undo" });
     expect(s.objects.map((o) => o.id)).toEqual([1, 2, 3]);
     expect(s.selection).toEqual([1, 2]);
+  });
+});
+
+describe("slots named by settings", () => {
+  const four = () => reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1)] });
+
+  it("sends the slot chosen for supports or for a part's walls", () => {
+    let s = four();
+    expect(slotCount(s, s.objects)).toBe(1);
+    s = reducer(s, { type: "setOverride", id: "support_interface_filament", value: 3 });
+    expect(slotCount(s, s.objects)).toBe(3);
+    s = reducer(s, { type: "setObjectExtras", id: 1, extras: { settings: { wall_filament: 4 } } });
+    expect(slotCount(s, s.objects)).toBe(4);
+  });
+
+  it("follows the slots when one is taken away", () => {
+    let s = reducer(four(), { type: "setOverride", id: "support_filament", value: 4 });
+    s = reducer(s, { type: "setOverride", id: "support_interface_filament", value: 2 });
+    s = reducer(s, { type: "setObjectExtras", id: 1, extras: { settings: { wall_filament: 3, wall_loops: 5 } } });
+    s = reducer(s, { type: "sliceDone", result });
+    s = reducer(s, { type: "setColorChanges", colors: [{ z: 5, slot: 3 }] });
+    s = reducer(s, { type: "removeSlot", slot: 1 });
+    expect(s.overrides).toEqual({ support_filament: 3 });
+    expect(s.objects[0]!.settings).toEqual({ wall_filament: 2, wall_loops: 5 });
+    expect(colorsOf(s.slice)).toEqual([{ z: 5, slot: 2 }]);
+  });
+
+  it("keeps the slots parts print with when the printer reports fewer spools", () => {
+    let s = reducer(four(), { type: "addSlot" });
+    s = reducer(s, { type: "setObjectFilament", ids: [1], filament: 5 });
+    s = reducer(s, { type: "syncSlots", slots: [{ filament: "PETG", color: "#111111" }] });
+    expect(s.slots).toHaveLength(5);
+    expect(s.slots[0]!.filament).toBe("PETG");
   });
 });
 

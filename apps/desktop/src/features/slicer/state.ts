@@ -756,22 +756,40 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const k = action.slot + 1;
       if (state.slots.length <= 1 || action.slot < 0 || action.slot >= state.slots.length) return state;
       const move = (f: number) => (f === k ? 1 : f > k ? f - 1 : f);
+      const settings = (v: Record<string, SettingValue>) => moveSettingSlots(v, move, k);
       const fix = (o: PlateObject): PlateObject => {
         const paint = o.paint && (paintedColors(o.paint) ?? []).length > 0 ? moveSlots(o.paint, move) : o.paint;
-        return o.filament === move(o.filament) && paint === o.paint ? o : { ...o, filament: move(o.filament), ...(paint ? { paint } : {}) };
+        return {
+          ...o,
+          filament: move(o.filament),
+          ...(paint ? { paint } : {}),
+          ...(o.settings ? { settings: settings(o.settings) } : {}),
+          ...(o.ranges ? { ranges: o.ranges.map((r) => ({ ...r, settings: settings(r.settings) })) } : {}),
+          ...(o.volumes ? { volumes: o.volumes.map((v) => ({ ...v, settings: settings(v.settings) })) } : {}),
+        };
       };
+      const colors = (sl: SliceState): SliceState => {
+        const list = colorsOf(sl);
+        return list.length === 0 ? sl : { ...sl, colors: list.map((c) => ({ ...c, slot: move(c.slot) })) };
+      };
+      const old = staleAll(state);
       return {
         ...state,
         slots: state.slots.filter((_, i) => i !== action.slot),
         objects: state.objects.map(fix),
         plates: state.plates.map((p) => p.map(fix)),
+        overrides: settings(state.overrides),
         flush: dropSlot(state.flush, action.slot),
-        ...staleAll(state),
+        slice: colors(old.slice),
+        plateSlices: old.plateSlices.map(colors),
       };
     }
     case "syncSlots": {
       if (action.slots.length === 0) return state;
-      const slots = action.slots.slice(0, MAX_SLOTS);
+      // Fewer spools than the project uses: the slots past them stay, for the parts that print with them.
+      const read = action.slots.slice(0, MAX_SLOTS);
+      const marks = allSlices(state).flatMap(colorsOf);
+      const slots = [...read, ...state.slots.slice(read.length, slotCount(state, allPlates(state).flat(), marks))];
       const changed = slots.length !== state.slots.length || slots.some((s, i) => s.filament !== state.slots[i]?.filament);
       return { ...state, slots, ...(changed ? staleAll(state) : {}) };
     }
@@ -949,7 +967,7 @@ function projectSlots(saved: AceSlot[], current: AceSlot[], plates: PlateObject[
   if (saved.length === 0) return current;
   const need = Math.min(
     MAX_SLOTS,
-    plates.flat().reduce((max, o) => Math.max(max, o.filament), saved.length),
+    Math.max(saved.length, usedSlotCount(plates.flat())),
   );
   return Array.from({ length: need }, (_, i) => saved[i] ?? current[i] ?? { filament: saved[0]!.filament, color: SLOT_COLORS[i] ?? "#cccccc" });
 }
@@ -967,6 +985,27 @@ export function usedSlots(objects: PlateObject[], colors: ColorChange[] = []): n
 /** How many slots go to the slicer: every one up to the last used. */
 export function usedSlotCount(objects: PlateObject[], colors: ColorChange[] = []): number {
   return Math.max(1, ...usedSlots(objects, colors));
+}
+
+/** Settings that name a filament slot, from 1; 0 or nothing leaves it to the part. */
+const SUPPORT_SLOTS = ["support_filament", "support_interface_filament"];
+const PART_SLOTS = ["wall_filament", "sparse_infill_filament", "solid_infill_filament"];
+const SLOT_SETTINGS = [...SUPPORT_SLOTS, ...PART_SLOTS, "wipe_tower_filament"];
+
+/** Settings after slot `gone` was taken away: the ones that named it go back to the preset. */
+function moveSettingSlots(values: Record<string, SettingValue>, move: (slot: number) => number, gone: number): Record<string, SettingValue> {
+  if (!SLOT_SETTINGS.some((id) => Number(values[id]) >= gone)) return values;
+  return Object.fromEntries(
+    Object.entries(values).flatMap(([id, v]) => (!SLOT_SETTINGS.includes(id) || !(Number(v) > 0) ? [[id, v]] : Number(v) === gone ? [] : [[id, move(Number(v))]])),
+  );
+}
+
+/** How many slots a plate needs: its parts' and the ones its settings name for supports, walls or infill. */
+export function slotCount(state: SlicerState, objects: PlateObject[], colors: ColorChange[] = []): number {
+  const named = (ids: string[], v: Record<string, SettingValue>) => ids.map((id) => Number(v[id])).filter((n) => n > 0);
+  const own = objects.flatMap((o) => [o.settings ?? {}, ...(o.ranges ?? []).map((r) => r.settings), ...(o.volumes ?? []).map((v) => v.settings)]);
+  const wanted = [...named(SUPPORT_SLOTS, effectiveValues(state)), ...own.flatMap((v) => named([...PART_SLOTS, ...SUPPORT_SLOTS], v))];
+  return Math.min(state.slots.length, Math.max(usedSlotCount(objects, colors), ...wanted));
 }
 
 /** Adds a filament change at this height, or replaces the one there; `slot` null takes it away. */
