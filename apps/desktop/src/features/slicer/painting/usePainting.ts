@@ -132,7 +132,7 @@ export function usePainting(on: boolean) {
   useEffect(() => {
     if (!on) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=alertdialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
       const o = painter.options;
       const color = Number(e.key);
       if (Number.isInteger(color) && color >= 1 && color <= colors && colors > 1) change({ mode: { color }, erase: false });

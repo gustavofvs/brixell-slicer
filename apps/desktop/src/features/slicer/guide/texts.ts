@@ -1,5 +1,8 @@
-import { t } from "@/i18n";
+import { because, guideLabels, guideUnits, t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
+import { perLocale } from "@/lib/locale";
+import { labelOf, valueOf } from "../../community/format";
+import type { SettingDef, SettingValue } from "../types";
 import type { Caution, Learned, Reason } from "./recipe";
 
 const mm = (n: number) => `${formatNumber(n, 2)}\u00a0mm`;
@@ -22,7 +25,7 @@ function learnedText(r: Learned): string {
   }
 }
 
-export const reasonKey = (r: Reason) => (r.id === "learned" ? `learned-${r.axis}` : r.id);
+export const reasonKey = (r: Reason) => (r.id === "learned" ? `learned-${r.axis}` : r.id === "because" ? `because-${r.why}` : r.id);
 
 /** A choice of Brix in one sentence. */
 export function reasonText(r: Reason): string {
@@ -53,6 +56,8 @@ export function reasonText(r: Reason): string {
       return tx.slowWall(r.speed);
     case "thinWalls":
       return tx.thinWalls(mm(r.mm));
+    case "because":
+      return because[r.why];
     case "learned":
       return learnedText(r);
   }
@@ -60,4 +65,15 @@ export function reasonText(r: Reason): string {
 
 export function cautionText(c: Caution): string {
   return c.id === "heat" ? t.guide.cautions.heat(c.material) : t.guide.cautions.tooThin(mm(c.mm), mm(c.nozzle));
+}
+
+/** Only the decimals there are: 225, not 225,000. */
+const short = perLocale("short", (l) => new Intl.NumberFormat(l, { maximumFractionDigits: 3 }));
+
+export const decisionLabel = (id: string) => guideLabels[id] ?? labelOf(id);
+
+/** A value with its unit, for settings, filaments and the printer alike. */
+export function decisionValue(id: string, value: SettingValue, defs?: readonly SettingDef[]): string {
+  const unit = guideUnits[id];
+  return unit !== undefined && typeof value === "number" ? `${short().format(value)}${unit}` : valueOf(id, value, defs);
 }

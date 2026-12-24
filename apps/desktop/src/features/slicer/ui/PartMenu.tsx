@@ -107,6 +107,8 @@ export function PartMenu({
 
   // The part clicked first, then the rest of the selection.
   const group = object ? [object.id, ...state.selection.filter((id) => id !== object.id)] : [];
+  // Clicked inside a selection, what works on many parts works on all of it.
+  const ids = object && !state.selection.includes(object.id) ? [object.id] : state.selection;
   const solidVolumes = (object?.volumes ?? []).some((v) => v.kind === "part" || v.kind === "negative");
   const fail = (e: unknown) => toast.error(errorMessage(asAppError(e)));
   const runBoolean = (op: BoolOp) =>
@@ -140,8 +142,8 @@ export function PartMenu({
           aria-label={t.partMenu.label(object.name)}
           className="max-h-(--radix-dropdown-menu-content-available-height) w-72 overflow-y-auto"
         >
-          <DropdownMenuLabel className="truncate">{object.name}</DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => void actions.duplicateMany([object.id])}>
+          <DropdownMenuLabel className="truncate">{ids.length > 1 ? t.partMenu.several(object.name, ids.length - 1) : object.name}</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => void actions.duplicateMany(ids)}>
             <Copy />
             {t.partMenu.clone}
             <DropdownMenuShortcut>{mod}D</DropdownMenuShortcut>
@@ -165,7 +167,7 @@ export function PartMenu({
             <Crosshair />
             {t.partMenu.center}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => toast.success(t.assistant.toasts.oriented(actions.autoOrient([object.id])))}>
+          <DropdownMenuItem onSelect={() => toast.success(t.assistant.toasts.oriented(actions.autoOrient(ids)))}>
             <Wand2 />
             {t.partMenu.orient}
           </DropdownMenuItem>
@@ -238,7 +240,7 @@ export function PartMenu({
               ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          <DropdownMenuItem onSelect={() => actions.remove(object.id)}>
+          <DropdownMenuItem onSelect={() => dispatch({ type: "removeMany", ids })}>
             <Trash2 />
             {t.partMenu.delete}
             <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
@@ -247,7 +249,7 @@ export function PartMenu({
           <DropdownMenuSeparator />
           <DropdownMenuCheckboxItem
             checked={object.printable !== false}
-            onCheckedChange={(on) => dispatch({ type: "setPrintable", id: object.id, printable: on === true })}
+            onCheckedChange={(on) => dispatch({ type: "setPrintable", ids, printable: on === true })}
           >
             {t.partMenu.printable}
           </DropdownMenuCheckboxItem>
@@ -258,7 +260,7 @@ export function PartMenu({
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
               {(severalFilaments(state) ? state.slots : state.slots.slice(0, 1)).map((slot, i) => (
-                <DropdownMenuItem key={i} onSelect={() => dispatch({ type: "setObjectFilament", id: object.id, filament: i + 1 })}>
+                <DropdownMenuItem key={i} onSelect={() => dispatch({ type: "setObjectFilament", ids, filament: i + 1 })}>
                   <span aria-hidden="true" className="size-3 rounded-full ring-1 ring-border-strong" style={{ background: slot.color }} />
                   {t.partMenu.slot(i + 1, slot.filament.replace(/ @.*$/, ""))}
                 </DropdownMenuItem>
@@ -272,11 +274,11 @@ export function PartMenu({
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
               {Array.from({ length: plates }, (_, i) => (
-                <DropdownMenuItem key={i} disabled={i === state.plate} onSelect={() => dispatch({ type: "moveToPlate", ids: [object.id], plate: i })}>
+                <DropdownMenuItem key={i} disabled={i === state.plate} onSelect={() => dispatch({ type: "moveToPlate", ids, plate: i })}>
                   {t.partMenu.plateN(i + 1)}
                 </DropdownMenuItem>
               ))}
-              <DropdownMenuItem onSelect={() => dispatch({ type: "moveToPlate", ids: [object.id], plate: plates })}>{t.partMenu.newPlate}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => dispatch({ type: "moveToPlate", ids, plate: plates })}>{t.partMenu.newPlate}</DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
 
@@ -289,7 +291,7 @@ export function PartMenu({
             <Ruler />
             {t.partMenu.meters}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void saveWithToast(() => actions.exportPlate([object.id]), t.partMenu.exported)}>
+          <DropdownMenuItem onSelect={() => void saveWithToast(() => actions.exportPlate(ids), t.partMenu.exported)}>
             <FileDown />
             {t.partMenu.exportStl}
           </DropdownMenuItem>

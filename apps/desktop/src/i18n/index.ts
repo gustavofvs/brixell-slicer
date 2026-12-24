@@ -5,27 +5,29 @@
  * in a constant at the top of a file (`moduleLevel.test.ts` finds the ones that do).
  */
 import type { LocaleId } from "@/lib/locale";
+import * as guidePtBR from "./guide.pt-BR";
 import { ptBR } from "./pt-BR";
 import * as settingsPtBR from "./settings.pt-BR";
-import type { Messages, SettingsMessages } from "./types";
+import type { GuideMessages, Messages, SettingsMessages } from "./types";
 
-export type { Messages, SettingsMessages, SettingText } from "./types";
+export type { GuideMessages, Messages, SettingsMessages, SettingText, Why } from "./types";
 
 export interface Language {
   messages: Messages;
   settings: SettingsMessages;
+  guide: GuideMessages;
 }
 
 /** Only the language in use is loaded; Portuguese ships with the app because it is the source of the others. */
 export const LANGUAGES: Record<LocaleId, () => Promise<Language>> = {
-  "pt-BR": () => Promise.resolve({ messages: ptBR, settings: settingsPtBR }),
-  "en-US": async () => ({ messages: (await import("./en-US")).enUS, settings: await import("./settings.en-US") }),
-  es: async () => ({ messages: (await import("./es")).es, settings: await import("./settings.es") }),
-  de: async () => ({ messages: (await import("./de")).de, settings: await import("./settings.de") }),
-  fr: async () => ({ messages: (await import("./fr")).fr, settings: await import("./settings.fr") }),
-  it: async () => ({ messages: (await import("./it")).it, settings: await import("./settings.it") }),
-  ja: async () => ({ messages: (await import("./ja")).ja, settings: await import("./settings.ja") }),
-  "zh-CN": async () => ({ messages: (await import("./zh-CN")).zhCN, settings: await import("./settings.zh-CN") }),
+  "pt-BR": () => Promise.resolve({ messages: ptBR, settings: settingsPtBR, guide: guidePtBR }),
+  "en-US": async () => ({ messages: (await import("./en-US")).enUS, settings: await import("./settings.en-US"), guide: await import("./guide.en-US") }),
+  es: async () => ({ messages: (await import("./es")).es, settings: await import("./settings.es"), guide: await import("./guide.es") }),
+  de: async () => ({ messages: (await import("./de")).de, settings: await import("./settings.de"), guide: await import("./guide.de") }),
+  fr: async () => ({ messages: (await import("./fr")).fr, settings: await import("./settings.fr"), guide: await import("./guide.fr") }),
+  it: async () => ({ messages: (await import("./it")).it, settings: await import("./settings.it"), guide: await import("./guide.it") }),
+  ja: async () => ({ messages: (await import("./ja")).ja, settings: await import("./settings.ja"), guide: await import("./guide.ja") }),
+  "zh-CN": async () => ({ messages: (await import("./zh-CN")).zhCN, settings: await import("./settings.zh-CN"), guide: await import("./guide.zh-CN") }),
 };
 
 export let t: Messages = ptBR;
@@ -34,8 +36,12 @@ export let orcaPageLabels: SettingsMessages["orcaPageLabels"] = settingsPtBR.orc
 export let orcaPageShort: SettingsMessages["orcaPageShort"] = settingsPtBR.orcaPageShort;
 export let orcaGroupLabels: SettingsMessages["orcaGroupLabels"] = settingsPtBR.orcaGroupLabels;
 export let strengthLabels: SettingsMessages["strengthLabels"] = settingsPtBR.strengthLabels;
+export let because: GuideMessages["because"] = guidePtBR.because;
+export let guideLabels: GuideMessages["guideLabels"] = guidePtBR.guideLabels;
+export let guideUnits: GuideMessages["guideUnits"] = guidePtBR.guideUnits;
 
-export function applyLanguage({ messages, settings }: Language): void {
+export function applyLanguage({ messages, settings, guide }: Language): void {
   t = messages;
   ({ settingTexts, orcaPageLabels, orcaPageShort, orcaGroupLabels, strengthLabels } = settings);
+  ({ because, guideLabels, guideUnits } = guide);
 }

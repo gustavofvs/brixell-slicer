@@ -7,6 +7,7 @@ import { inputClass } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { defaultFont, loadFonts } from "../fonts";
@@ -39,6 +40,7 @@ export function TextDialog({ target, onClose }: { target: TextTarget | null; onC
     });
   }, [target]);
 
+  const lines = opts.text.trim().split("\n");
   const effective: Mode = object ? mode : "new";
   const run = async () => {
     setBusy(true);
@@ -64,7 +66,7 @@ export function TextDialog({ target, onClose }: { target: TextTarget | null; onC
         <DialogBody className="flex flex-col gap-4">
           <div aria-hidden="true" className="stage flex h-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl px-5">
             <span
-              className="max-h-full max-w-full truncate text-4xl text-white"
+              className={cn("max-h-full max-w-full overflow-hidden text-center whitespace-pre text-ellipsis text-white", lines.length > 1 ? "text-2xl leading-tight" : "text-4xl")}
               style={{
                 fontFamily: opts.font || undefined,
                 fontWeight: opts.bold ? 700 : 400,
@@ -72,7 +74,7 @@ export function TextDialog({ target, onClose }: { target: TextTarget | null; onC
                 textShadow: "0 1px 0 #c9ccd6, 0 2px 0 #b4b8c4, 0 3px 0 #9fa4b2, 0 4px 0 #8a90a0, 0 10px 14px rgb(0 0 0 / 0.35)",
               }}
             >
-              {opts.text.trim().split("\n")[0] || t.text.text}
+              {lines.slice(0, 3).join("\n") || t.text.text}
             </span>
           </div>
 

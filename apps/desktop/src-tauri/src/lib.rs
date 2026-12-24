@@ -52,6 +52,15 @@ fn set_unsaved_changes(unsaved: bool, flag: tauri::State<'_, UnsavedChanges>) {
     flag.0.store(unsaved, Ordering::Relaxed);
 }
 
+/// Holds a quit while there is unsaved work, and has the window ask about it.
+fn hold_quit(app: &tauri::AppHandle) -> bool {
+    let unsaved = app.state::<UnsavedChanges>().0.load(Ordering::Relaxed);
+    if unsaved {
+        let _ = app.emit("brixell://quit-requested", ());
+    }
+    unsaved
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -178,6 +187,12 @@ pub fn run() {
             account_commands::account_delete,
             community_commands::community_gallery,
             community_commands::community_changes,
+            community_commands::community_origin,
+            community_commands::community_creator,
+            community_commands::community_count_print,
+            community_commands::community_use_plugin,
+            community_commands::community_plugin_people,
+            community_commands::community_forget_uses,
             community_commands::community_publish,
             community_commands::community_unpublish,
             community_commands::community_like,
@@ -188,6 +203,7 @@ pub fn run() {
             community_commands::community_save_file,
             plugin_commands::plugins_list,
             plugin_commands::plugins_catalog,
+            plugin_commands::plugin_starter,
             plugin_commands::plugin_inspect,
             plugin_commands::plugin_install,
             plugin_commands::plugin_remove,
@@ -218,16 +234,17 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"))
-        .run(|app, event| {
-            // A quit the user started (no exit code); the app's own exit(0) goes through.
-            if let tauri::RunEvent::ExitRequested {
-                code: None, api, ..
-            } = event
-                && app.state::<UnsavedChanges>().0.load(Ordering::Relaxed)
-            {
-                api.prevent_exit();
-                let _ = app.emit("brixell://quit-requested", ());
+        .run(|app, event| match event {
+            // macOS does not send ExitRequested for Cmd+Q, the Dock or logging out.
+            tauri::RunEvent::Ready => {
+                let handle = app.clone();
+                brixell_mac_quit::ask_before_quit(move || !hold_quit(&handle));
             }
+            // A quit the user started (no exit code); the app's own exit(0) goes through.
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } if hold_quit(app) => api.prevent_exit(),
+            _ => {}
         });
 }
 

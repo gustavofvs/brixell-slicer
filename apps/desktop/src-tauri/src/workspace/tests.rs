@@ -57,6 +57,7 @@ fn translate(x: f32, y: f32, z: f32) -> [f32; 16] {
 
 fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
     SliceRequest {
+        tuning: Vec::new(),
         colors: Vec::new(),
         machine: DEFAULT_MACHINE.into(),
         process: DEFAULT_PROCESS.into(),
@@ -123,6 +124,48 @@ fn abs_is_sliced_hot_and_with_little_fan() {
     let job = ws.build_job(&req, dir.path().to_owned()).unwrap();
     assert_eq!(job.filaments[0]["nozzle_temperature"][0], "270");
     assert_eq!(job.filaments[0]["fan_max_speed"][0], "40");
+}
+
+#[test]
+fn a_print_changes_its_filament_a_little_and_the_profile_not_at_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.open(&write_cube(dir.path(), "cubo.stl", 20.0)).unwrap()[0].id;
+    let mut req = request(vec![PlacedRequest {
+        id,
+        matrix: translate(120.0, 120.0, 0.0),
+        filament: 1,
+        extras: Default::default(),
+    }]);
+    req.tuning = vec![[("nozzle_temperature".to_owned(), 225.0)].into()];
+    let job = ws.build_job(&req, dir.path().to_owned()).unwrap();
+    assert_eq!(job.filaments[0]["nozzle_temperature"][0], "225");
+    // More than the filament takes stops at its limit.
+    req.tuning[0].insert("nozzle_temperature".into(), 280.0);
+    let job = ws.build_job(&req, dir.path().to_owned()).unwrap();
+    assert_eq!(job.filaments[0]["nozzle_temperature"][0], "230");
+
+    let setup = ws.printer_setup(DEFAULT_MACHINE).unwrap();
+    let pla = setup
+        .filaments
+        .iter()
+        .find(|f| f.name == DEFAULT_FILAMENT)
+        .unwrap();
+    assert_eq!(pla.tunables["nozzle_temperature"].value, 220.0);
+
+    // Shared with the community, the setup takes the temperature along.
+    let changes = ws
+        .setup_changes(
+            DEFAULT_MACHINE,
+            &setup.default_process,
+            &Default::default(),
+            Some(DEFAULT_FILAMENT),
+            &req.tuning[0],
+        )
+        .unwrap();
+    let shared = changes.filament.unwrap().values;
+    assert_eq!(shared["nozzle_temperature"], 230.0);
+    assert_eq!(shared.len(), 1);
 }
 
 #[test]
@@ -402,6 +445,7 @@ fn saves_edits_and_deletes_user_profiles() {
 
     // Orca must accept the bundled process for the user's printer.
     let req = SliceRequest {
+        tuning: Vec::new(),
         colors: Vec::new(),
         machine: "Minha Kobra".into(),
         process: DEFAULT_PROCESS.into(),

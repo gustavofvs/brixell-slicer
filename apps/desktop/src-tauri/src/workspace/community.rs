@@ -2,8 +2,9 @@
 
 use super::{AppError, Workspace};
 use brixell_core::community::{self, Card, Changes, CommunityError, SharedSetup};
-use brixell_core::profiles::{FilamentInfo, ProfileKind};
+use brixell_core::profiles::{FilamentInfo, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides, SettingValue};
+use brixell_core::tuning::{Tuning, changed};
 use brixell_core::user_profiles::{self, COMMUNITY_KEY};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -115,12 +116,34 @@ impl Workspace {
         process: &str,
         overrides: &Overrides,
         filament: Option<&str>,
+        tuning: &Tuning,
     ) -> Result<Changes, AppError> {
-        community::changes(&self.library, machine, process, overrides, filament).map_err(refuse)
+        let mut changes = community::changes(&self.library, machine, process, overrides, filament)
+            .map_err(refuse)?;
+        // What this print alone changed in the filament is part of how it came out.
+        if let (Some(name), Some(shared)) = (filament, &mut changes.filament) {
+            let printer = &self.library.get(ProfileKind::Machine, machine)?.values;
+            let profile = self.library.get(ProfileKind::Filament, name)?;
+            let shown = user_profiles::read_fields(profile);
+            let mut values = profile.values.clone();
+            use_nozzle_values(&mut values, printer);
+            for (id, value) in changed(&values, printer, tuning) {
+                if shown.contains_key(&id) {
+                    shared.values.insert(id, value.into());
+                }
+            }
+        }
+        Ok(changes)
     }
 
     pub fn share_setup(&self, card: &Card, changes: Changes) -> Result<SharedSetup, AppError> {
         community::share(&self.library, card, changes).map_err(refuse)
+    }
+
+    /// Id of the shared setup behind a preset, when it is one.
+    pub fn shared_from(&self, process: &str) -> Option<String> {
+        let p = self.library.get(ProfileKind::Process, process).ok()?;
+        p.get_str(COMMUNITY_KEY).map(str::to_owned)
     }
 
     /// Ids of the shared setups installed here (as they came, not edited since).
@@ -249,6 +272,8 @@ mod tests {
         assert_eq!(names.process, "Forte");
         assert_eq!(names.filament.as_deref(), Some("Forte"));
         assert!(w.installed_setups().contains("id-1"));
+        assert_eq!(w.shared_from("Forte").as_deref(), Some("id-1"));
+        assert_eq!(w.shared_from(DEFAULT_PROCESS), None);
         let setup = w.printer_setup(DEFAULT_MACHINE).unwrap();
         let mine = setup.processes.iter().find(|p| p.name == "Forte").unwrap();
         assert_eq!(mine.values["wall_loops"], SettingValue::Number(4.0));

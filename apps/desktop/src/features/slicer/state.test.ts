@@ -3,11 +3,13 @@ import {
   allPlates,
   allSlices,
   changedOverrides,
+  colorsOf,
   currentStrength,
   effectiveValues,
   idsInHistory,
   initialState,
   reducer,
+  slotCount,
   usedSlotCount,
   type PlateObject,
 } from "./state";
@@ -207,6 +209,18 @@ describe("undo and redo", () => {
     expect(s.overrides).toEqual({});
   });
 
+  it("undoes copies and the part that made room for them together", () => {
+    let s = reducer(base(), { type: "objectsAdded", objects: [obj(1)] });
+    const before = s.objects[0]!;
+    const placement = { ...before.placement, x: before.placement.x + 30 };
+    s.history.last = null;
+    s = reducer(s, { type: "objectsAdded", objects: [obj(2), obj(3)], moved: { id: 1, placement, footprint: before.footprint } });
+    expect(s.objects.map((o) => o.id)).toEqual([1, 2, 3]);
+    expect(s.objects[0]!.placement).toEqual(placement);
+    s = reducer(s, { type: "undo" });
+    expect(s.objects).toEqual([before]);
+  });
+
   it("ignores selection and view changes, and a new change clears redo", () => {
     let s = reducer(base(), { type: "objectsAdded", objects: [obj(1)] });
     s = reducer(s, { type: "select", id: null });
@@ -215,7 +229,7 @@ describe("undo and redo", () => {
     s = reducer(s, { type: "undo" });
     expect(s.objects).toEqual([]);
     expect(s.selectedId).toBeNull();
-    s = reducer(s, { type: "setObjectFilament", id: 1, filament: 2 });
+    s = reducer(s, { type: "setObjectFilament", ids: [1], filament: 2 });
     s = reducer(s, { type: "objectsAdded", objects: [obj(3)] });
     expect(s.history.future).toEqual([]);
     expect(reducer(s, { type: "redo" })).toBe(s);
@@ -265,6 +279,72 @@ describe("selecting several parts", () => {
   });
 });
 
+describe("slots named by settings", () => {
+  const four = () => reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1)] });
+
+  it("sends the slot chosen for supports or for a part's walls", () => {
+    let s = four();
+    expect(slotCount(s, s.objects)).toBe(1);
+    s = reducer(s, { type: "setOverride", id: "support_interface_filament", value: 3 });
+    expect(slotCount(s, s.objects)).toBe(3);
+    s = reducer(s, { type: "setObjectExtras", id: 1, extras: { settings: { wall_filament: 4 } } });
+    expect(slotCount(s, s.objects)).toBe(4);
+  });
+
+  it("follows the slots when one is taken away", () => {
+    let s = reducer(four(), { type: "setOverride", id: "support_filament", value: 4 });
+    s = reducer(s, { type: "setOverride", id: "support_interface_filament", value: 2 });
+    s = reducer(s, { type: "setObjectExtras", id: 1, extras: { settings: { wall_filament: 3, wall_loops: 5 } } });
+    s = reducer(s, { type: "sliceDone", result });
+    s = reducer(s, { type: "setColorChanges", colors: [{ z: 5, slot: 3 }] });
+    s = reducer(s, { type: "removeSlot", slot: 1 });
+    expect(s.overrides).toEqual({ support_filament: 3 });
+    expect(s.objects[0]!.settings).toEqual({ wall_filament: 2, wall_loops: 5 });
+    expect(colorsOf(s.slice)).toEqual([{ z: 5, slot: 2 }]);
+  });
+
+  it("keeps the slots parts print with when the printer reports fewer spools", () => {
+    let s = reducer(four(), { type: "addSlot" });
+    s = reducer(s, { type: "setObjectFilament", ids: [1], filament: 5 });
+    s = reducer(s, { type: "syncSlots", slots: [{ filament: "PETG", color: "#111111" }] });
+    expect(s.slots).toHaveLength(5);
+    expect(s.slots[0]!.filament).toBe("PETG");
+  });
+});
+
+describe("filaments and presets that are gone", () => {
+  const list = (names: [string, string][]) => ({ ...setup, defaultFilament: "PLA", filaments: names.map(([name, material]) => ({ name, material })) }) as unknown as PrinterSetup;
+  const vendor: [string, string][] = [["PLA", "PLA"], ["Generic PETG", "PETG"], ["Generic PLA-CF", "PLA-CF"]];
+
+  it("puts the same material in the slot, never another one while it has it", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup: list([...vendor, ["Meu azul", "PETG"]]) });
+    s = reducer(s, { type: "setSlot", slot: 1, patch: { filament: "Meu azul" } });
+    s = reducer(s, { type: "sliceDone", result });
+    s = reducer(s, { type: "setupLoaded", setup: list(vendor) });
+    expect(s.slots[1]!.filament).toBe("Generic PETG");
+    expect(s.slice).toMatchObject({ stale: true });
+  });
+
+  it("opens a project from another computer with a filament it has", () => {
+    const opened = reducer(reducer(initialState(), { type: "setupLoaded", setup: list(vendor) }), {
+      type: "projectLoaded",
+      plates: [[obj(7)]],
+      process: "Preset de outro computador",
+      overrides: {},
+      slots: ["PETG do João @Outra", "Fibra PLA-CF", "Azul"].map((filament) => ({ filament, color: "#000000" })),
+    });
+    expect(opened.slots.map((slot) => slot.filament)).toEqual(["Generic PETG", "Generic PLA-CF", "PLA"]);
+    expect(opened.process).toBe("0.20");
+  });
+
+  it("asks to slice again when a profile in use is saved over", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup: list(vendor) });
+    s = reducer(s, { type: "sliceDone", result });
+    expect(reducer(s, { type: "setupLoaded", setup: list(vendor), edited: "Generic PETG" }).slice).toMatchObject({ stale: false });
+    expect(reducer(s, { type: "setupLoaded", setup: list(vendor), edited: "PLA" }).slice).toMatchObject({ stale: true });
+  });
+});
+
 describe("opening a project", () => {
   it("replaces the plate and settings, and undo brings the old plate back", () => {
     let s = reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1)] });
@@ -291,17 +371,19 @@ describe("a recipe of Brix", () => {
 
   it("goes in as one step with its slice, over what he decides and nothing else", () => {
     let s = reducer({ ...initialState(), objects: [obj(1)] }, { type: "setupLoaded", setup });
-    s = reducer(s, { type: "setOverrides", values: { wall_loops: 6, travel_speed: 300 } });
-    const next = reducer(s, { type: "useRecipe", process: "0.12", values: { ironing_type: "top" }, places, result });
+    s = reducer(s, { type: "setOverrides", values: { wall_loops: 6, fuzzy_skin: "external" } });
+    const next = reducer(s, { type: "useRecipe", process: "0.12", values: { ironing_type: "top" }, tuning: { PETG: { nozzle_temperature: 245 } }, places, result });
     expect(next.process).toBe("0.12");
-    expect(next.overrides).toEqual({ travel_speed: 300, ironing_type: "top" });
+    expect(next.overrides).toEqual({ fuzzy_skin: "external", ironing_type: "top" });
+    expect(next.tuning).toEqual({ PETG: { nozzle_temperature: 245 } });
     expect(next.objects[0]!.placement.x).toBe(9);
     expect(next.slice).toMatchObject({ status: "done", stale: false });
     expect(next.view).toBe("preview");
 
     const undone = reducer(next, { type: "undo" });
     expect(undone.process).toBe("0.20");
-    expect(undone.overrides).toEqual({ wall_loops: 6, travel_speed: 300 });
+    expect(undone.overrides).toEqual({ wall_loops: 6, fuzzy_skin: "external" });
+    expect(undone.tuning).toEqual({});
     expect(undone.objects[0]!.placement.x).toBe(0);
   });
 });
@@ -344,6 +426,18 @@ describe("several plates", () => {
     expect(idsInHistory(s)).toEqual(new Set([1, 2]));
     s = reducer(s, { type: "undo" });
     expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[1], [2]]);
+  });
+
+  it("finds a free spot for a moved part where another one already is", () => {
+    const machine = { bedSize: [200, 200] } as unknown as PrinterSetup["machine"];
+    const footprint = { minX: -10, maxX: 10, minY: -10, maxY: 10, lift: 0, height: 20 };
+    const at = (id: number, x: number): PlateObject => ({ ...obj(id), footprint, placement: { x, y: 100, rotation: [0, 0, 0], scale: 1 } });
+    const s = { ...start(), setup: { machine } as PrinterSetup, objects: [at(1, 100), at(2, 40)] };
+    const [stays, there] = allPlates(reducer({ ...s, plates: [s.objects, [at(3, 100)]], plateSlices: [s.slice, s.slice] }, { type: "moveToPlate", ids: [1, 2], plate: 1 }));
+    expect(stays).toEqual([]);
+    const xs = there!.map((o) => o.placement);
+    expect(xs[2]).toMatchObject({ x: 40, y: 100 });
+    expect(Math.max(Math.abs(xs[1]!.x - 100), Math.abs(xs[1]!.y - 100))).toBeGreaterThanOrEqual(20);
   });
 
   it("moves parts to a new plate", () => {

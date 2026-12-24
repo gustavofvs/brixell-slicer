@@ -924,6 +924,7 @@ fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
     h.add_word(gf);
     h.add_word(u64::from(cfg.by_object));
     h.add_word(u64::from(cfg.color_blocks));
+    h.add_word(cfg.prime_in as u64);
     hash_f64(h, cfg.nozzle_height);
     hash_f64(h, cfg.clearance_radius);
     hash_f64(h, cfg.clearance_height);

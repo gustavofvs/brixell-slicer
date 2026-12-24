@@ -106,6 +106,9 @@ jobs:
           THINGIVERSE_APP_TOKEN: ${{ secrets.THINGIVERSE_APP_TOKEN }}
         run: pnpm tauri build --ci --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
+      - name: Open the packed app
+        run: scripts/open-packed-app.sh target/release/bundle
+
       - name: Upload test build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

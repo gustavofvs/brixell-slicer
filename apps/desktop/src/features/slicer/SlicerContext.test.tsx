@@ -111,7 +111,7 @@ describe("SlicerProvider", () => {
     const { slicer, add } = await start();
     await add();
     const plan = { answers: { purpose: "use", taste: "balanced" }, facts: { lowAdhesion: true }, materials: ["PLA"], places: [] } as unknown as GuidePlan;
-    const recipe = { taste: "beautiful", process: "0.20", values: {}, reasons: [], learned: { grip: 1 } } as Recipe;
+    const recipe = { taste: "beautiful", process: "0.20", values: {}, tuning: {}, decisions: [], reasons: [], learned: { grip: 1 } } as Recipe;
     const result = { gcodePath: "/tmp/slice.gcode", summary: { printSeconds: 60, gramsPerFilament: [1] }, cost: { total: 1 } } as unknown as SliceResult;
     act(() => slicer.current.actions.guideChoose(plan, recipe, result));
     expect(allPrints()).toEqual([]);

@@ -360,6 +360,13 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Lass ihn bei mehrfarbigen Teilen an, damit sich die Farben nicht mischen.",
     effect: "Saubere Farben; kostet Material bei jedem Wechsel.",
   },
+  brixell_prime_in: {
+    label: "Wo die neue Farbe beginnt",
+    what: "Was die Düse direkt nach jedem Wechsel druckt, damit der Kunststoff wieder gleichmäßig fließt, bevor sie sichtbare Stellen berührt.",
+    when: "Nimm Brix oder das Teil selbst, um weniger zu verbrauchen als mit dem Turm. Die Spülmenge, die der Drucker wegwirft, bleibt gleich.",
+    effect: "Im Teil beginnt der Wechsel in der Füllung, und der Turm wächst nur so hoch, wie sie nicht ausreicht. Mit „Weniger Farbwechsel“ und mehr als einem Teil gibt es weder Turm noch Brix.",
+    options: { tower: "Reinigungsturm", inside: "Im Teil", brix: "In einem Brix daneben" },
+  },
   prime_tower_width: {
     label: "Breite des Reinigungsturms",
     what: "Die Größe des Reinigungsturms.",

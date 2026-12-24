@@ -134,7 +134,7 @@ function Control({
           max={kind.max}
           step={kind.step}
           unit={kind.percent ? "%" : kind.unit}
-          digits={2}
+          digits={3}
           onCommit={onChange}
         />
       );

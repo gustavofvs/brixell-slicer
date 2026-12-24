@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { t } from "@/i18n";
+import { formatNumber } from "@/lib/format";
 import { api, asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { orientMatrix, placementMatrix } from "../geometry";
@@ -93,10 +94,10 @@ export function LayerHeights({ object }: { object: PlateObject }) {
         <line x1={PAD} x2={W - PAD} y1={H - PAD} y2={H - PAD} className="stroke-border" />
         <line x1={PAD} x2={PAD} y1={PAD} y2={H - PAD} className="stroke-border" />
         <text x={PAD} y={H - 8} className="fill-muted-foreground text-[10px]">
-          {limits[0].toFixed(2)}
+          {formatNumber(limits[0], 2)}
         </text>
         <text x={W - PAD} y={H - 8} textAnchor="end" className="fill-muted-foreground text-[10px]">
-          {limits[1].toFixed(2)} mm
+          {formatNumber(limits[1], 2)} mm
         </text>
         <text x={PAD - 4} y={PAD + 4} textAnchor="end" className="fill-muted-foreground text-[10px]">
           {Math.round(top)}

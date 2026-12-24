@@ -12,7 +12,8 @@ import { asAppError } from "../slicer/api";
 import { errorMessage } from "../slicer/errors";
 import { useSlicer } from "../slicer/SlicerContext";
 import type { AppError } from "../slicer/types";
-import { communityApi, type Changes, type Source } from "./api";
+import { communityApi, type Changes } from "./api";
+import { useOpenCreator } from "./shownCreator";
 import { labelOf, shortName, valueOf } from "./format";
 
 const NONE = "none";
@@ -20,40 +21,54 @@ const NONE = "none";
 const FIELD: Record<string, "username" | "name" | "description" | undefined> = {
   communityAuthor: "username",
   communityName: "name",
+  communityReplace: "name",
   communityDescription: "description",
 };
 
-/** Shares the settings now on the plate with everyone. */
-export function PublishDialog({ onClose, onPublished }: { onClose: () => void; onPublished: () => void }) {
+interface Props {
+  /** Settings of a print that came out well, instead of the ones on the plate. */
+  from?: { changes: Changes; name: string; description: string };
+  onClose: () => void;
+  onPublished: () => void;
+}
+
+/** Shares settings with everyone: the ones now on the plate, or the ones of a print. */
+export function PublishDialog({ from, onClose, onPublished }: Props) {
   const { account, setUsername } = useBrixellAccount();
   const { state } = useSlicer();
-  const { setup, process, overrides, slots } = state;
-  const filaments = [...new Set(slots.map((s) => s.filament))];
+  const { setup, process, overrides, slots, tuning } = state;
+  const openCreator = useOpenCreator();
+  const filaments = from ? (from.changes.filament ? [from.changes.filament.base] : []) : [...new Set(slots.map((s) => s.filament))];
   const [filament, setFilament] = useState(filaments[0] ?? NONE);
   const [found, setFound] = useState<{ changes: Changes | null; error: AppError | null } | null>(null);
   const [username, setName_] = useState("");
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
+  const [name, setName] = useState(from?.name ?? "");
+  const [description, setDescription] = useState(from?.description ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
+  /** The name the server said is already used, which publishing again would update. */
+  const [taken, setTaken] = useState<string | null>(null);
 
   const signedIn = account.kind === "signedIn";
   const needsName = signedIn && !account.username;
   const machine = setup?.machine.name;
 
   useEffect(() => {
-    if (!signedIn || !machine) return;
+    if (from || !signedIn || !machine) return;
     let live = true;
-    communityApi.changes({ machine, process, overrides, filament: filament === NONE ? null : filament }).then(
+    communityApi.changes({ machine, process, overrides, filament: filament === NONE ? null : filament, tuning: tuning[filament] }).then(
       (changes) => live && setFound({ changes, error: null }),
       (e: unknown) => live && setFound({ changes: null, error: asAppError(e) }),
     );
     return () => {
       live = false;
     };
-  }, [signedIn, machine, process, overrides, filament]);
+  }, [from, signedIn, machine, process, overrides, filament, tuning]);
 
-  const changed: [string, unknown][] = [...Object.entries(found?.changes?.process.values ?? {}), ...Object.entries(found?.changes?.filament?.values ?? {})];
+  const changes = from ? { ...from.changes, filament: filament === NONE ? null : from.changes.filament } : (found?.changes ?? null);
+  const replace = taken !== null && taken === name.trim();
+
+  const changed: [string, unknown][] = [...Object.entries(changes?.process.values ?? {}), ...Object.entries(changes?.filament?.values ?? {})];
   const failure = found?.error ?? error;
   const field = failure ? FIELD[failure.code] : undefined;
   // A taken name is about the public name while it is being picked.
@@ -61,18 +76,20 @@ export function PublishDialog({ onClose, onPublished }: { onClose: () => void; o
   const message = failure ? errorMessage(failure) : null;
 
   const publish = async () => {
-    if (!machine) return;
+    if (!changes) return;
     setBusy(true);
     setError(null);
     try {
       if (needsName) await setUsername(username);
-      const source: Source = { machine, process, overrides, filament: filament === NONE ? null : filament };
-      await communityApi.publish(source, name, description);
-      toast.success(t.community.published);
+      await communityApi.publish(changes, name, description, replace);
+      const me = (signedIn && account.username) || username;
+      toast.success(t.community.published, { duration: 10_000, action: { label: t.community.myPage, onClick: () => openCreator(me) } });
       onPublished();
       onClose();
     } catch (e) {
-      setError(asAppError(e));
+      const why = asAppError(e);
+      if (why.code === "communityReplace") setTaken(name.trim());
+      setError(why);
     } finally {
       setBusy(false);
     }
@@ -83,7 +100,7 @@ export function PublishDialog({ onClose, onPublished }: { onClose: () => void; o
       <DialogContent className="max-w-lg" closeLabel={t.community.close}>
         <DialogHeader>
           <DialogTitle>{t.community.publishTitle}</DialogTitle>
-          <DialogDescription>{signedIn ? t.community.publishText : t.community.signInText}</DialogDescription>
+          <DialogDescription>{!signedIn ? t.community.signInText : from ? t.community.publishPrintText : t.community.publishText}</DialogDescription>
         </DialogHeader>
         {!signedIn ? (
           <DialogBody className="pb-6">
@@ -105,7 +122,7 @@ export function PublishDialog({ onClose, onPublished }: { onClose: () => void; o
                   )}
                 </Field>
               )}
-              <Field id="publish-name" label={t.community.name} hint={t.community.updates} error={wrong === "name" ? message : null}>
+              <Field id="publish-name" label={t.community.name} error={wrong === "name" ? message : null}>
                 {(aria) => <Input {...aria} value={name} maxLength={50} placeholder={t.community.namePlaceholder} onChange={(e) => setName(e.target.value)} />}
               </Field>
               <Field id="publish-text" label={t.community.description} error={wrong === "description" ? message : null}>
@@ -139,7 +156,7 @@ export function PublishDialog({ onClose, onPublished }: { onClose: () => void; o
                   </SelectContent>
                 </Select>
               </div>
-              {found?.changes &&
+              {changes &&
                 (changed.length > 0 ? (
                   <details className="rounded-2xl bg-foreground/[0.04] px-4 py-3 text-sm">
                     <summary className="cursor-pointer font-medium">{t.community.changes(changed.length)}</summary>
@@ -168,7 +185,7 @@ export function PublishDialog({ onClose, onPublished }: { onClose: () => void; o
                 {t.community.cancel}
               </Button>
               <Button type="submit" disabled={busy || changed.length === 0 || name.trim() === "" || description.trim() === "" || (needsName && username === "")}>
-                {busy ? t.community.sending : t.community.send}
+                {busy ? t.community.sending : replace ? t.community.sendReplace : t.community.send}
               </Button>
             </DialogFooter>
           </form>

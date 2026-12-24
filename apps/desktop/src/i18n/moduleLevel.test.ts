@@ -4,7 +4,7 @@ import ts from "typescript";
 import { expect, it } from "vitest";
 
 const SRC = join(__dirname, "..");
-const LIVE = new Set(["t", "settingTexts", "orcaPageLabels", "orcaPageShort", "orcaGroupLabels", "strengthLabels"]);
+const LIVE = new Set(["t", "settingTexts", "orcaPageLabels", "orcaPageShort", "orcaGroupLabels", "strengthLabels", "because", "guideLabels", "guideUnits"]);
 
 /** Where a file reads a text once, while it loads: that text would stay in the first language forever. */
 function frozenTexts(path: string): string[] {

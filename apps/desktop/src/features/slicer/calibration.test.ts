@@ -24,8 +24,16 @@ describe("calibration", () => {
 
   it("raises the flow limit for the speed tower and joins bands per plate", () => {
     const [tower] = calibrationItems("maxSpeed", DEFAULT_SWEEPS.maxSpeed);
-    expect(tower?.ranges?.[0]?.settings).toEqual({ outer_wall_speed: 56 });
+    expect(tower?.ranges?.[0]?.settings).toEqual({ outer_wall_speed: 61 });
+    // The line the speeds are worked out for goes with the tower, whatever the profile prints.
+    expect(tower?.settings).toMatchObject({ outer_wall_line_width: 0.45 });
+    expect(tower?.layerHeights).toEqual([[0, 0.2], [31, 0.2]]);
     expect(plateCalibration([{}, { calibration: tower?.calibration }])?.maxVolumetricSpeed).toBe(21);
     expect(plateCalibration([{}])).toBeUndefined();
+  });
+
+  it("isn't slowed down to cool where that would hide the test", () => {
+    const time = (kind: "pressureAdvance" | "maxSpeed" | "temperature") => plateCalibration(calibrationItems(kind, DEFAULT_SWEEPS[kind]))?.layerTime;
+    expect([time("pressureAdvance"), time("maxSpeed"), time("temperature")]).toEqual([1, 0, undefined]);
   });
 });

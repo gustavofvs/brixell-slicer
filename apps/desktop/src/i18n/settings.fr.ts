@@ -360,6 +360,13 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Gardez-la activée pour les pièces multicolores, afin que les couleurs ne se mélangent pas.",
     effect: "Couleurs nettes ; coûte de la matière à chaque changement.",
   },
+  brixell_prime_in: {
+    label: "Où commence la nouvelle couleur",
+    what: "Ce que la buse imprime juste après chaque changement, pour que le plastique coule à nouveau régulièrement avant de toucher ce qui se voit.",
+    when: "Prenez Brix ou la pièce elle-même pour consommer moins que la tour. La purge jetée par l’imprimante reste la même.",
+    effect: "Dans la pièce, le changement commence par le remplissage, et la tour ne monte que là où il ne suffit pas. Avec « Moins de changements de couleur » et plus d’une pièce, il n’y a ni tour ni Brix.",
+    options: { tower: "Tour de purge", inside: "Dans la pièce", brix: "Dans un Brix à côté" },
+  },
   prime_tower_width: {
     label: "Largeur de la tour de purge",
     what: "La taille de la tour de purge.",

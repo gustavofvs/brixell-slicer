@@ -104,7 +104,7 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
       </Hint>
       <Divider />
       <Hint label={t.toolbar.arrangeHint} keys="A">
-        <ToolbarPrimitive.Button aria-label={t.toolbar.arrange} disabled={!has} onClick={actions.arrangeAll} className={item}>
+        <ToolbarPrimitive.Button aria-label={t.toolbar.arrange} disabled={!has} onClick={() => actions.arrangeAll()} className={item}>
           <LayoutGrid />
         </ToolbarPrimitive.Button>
       </Hint>

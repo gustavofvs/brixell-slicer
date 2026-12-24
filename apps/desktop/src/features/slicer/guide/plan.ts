@@ -3,7 +3,7 @@ import type { PrintRecord } from "../../learn/prints";
 import { bedOf, partsOnPlate } from "../geometry";
 import { planPerfectPlate, type MeshBuffers, type PreparePerfectOptions } from "../preparePerfect";
 import type { PlateObject } from "../state";
-import type { PrinterSetup, SettingValue } from "../types";
+import type { FilamentInfo, PrinterSetup, SettingValue } from "../types";
 import { readParts, type PartFacts } from "./facts";
 import { cautionsFor, recipesFor, type Answers, type Caution, type Recipe } from "./recipe";
 
@@ -29,7 +29,9 @@ export function planGuide(
   current: Record<string, SettingValue>,
   options: PreparePerfectOptions & {
     thinWalls?: ReadonlyMap<number, number>;
-    materials: readonly string[];
+    /** Filaments the parts use. */
+    filaments: readonly FilamentInfo[];
+    spools: number;
     repaired: number;
     /** Earlier prints, to learn from. */
     prints?: readonly PrintRecord[];
@@ -49,8 +51,12 @@ export function planGuide(
     turned: plate.report.oriented,
     overhangLess: plate.report.savings.overhangReductionPct,
     supportless: current.brixell_supportless === true,
+    current,
+    filaments: options.filaments,
+    spools: options.spools,
   };
-  const { prints = [], materials } = options;
+  const { prints = [], filaments } = options;
+  const materials = [...new Set(filaments.map((f) => f.material))];
   const learned = (a: Answers) => levelsFor(prints, { ...a, machine: setup.machine.name, materials, lowAdhesion: facts.lowAdhesion });
   return {
     answers,

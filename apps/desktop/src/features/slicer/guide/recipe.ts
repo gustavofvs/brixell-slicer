@@ -1,7 +1,12 @@
 import type { Axis, Levels } from "../../learn/adjust";
+import type { Why } from "@/i18n";
 import { isExtreme, qualityLevels } from "../simple";
-import type { PrinterSetup, ProcessInfo, SettingValue, StrengthId } from "../types";
+import type { FilamentInfo, PrinterSetup, ProcessInfo, SettingValue, StrengthId } from "../types";
+import { decide, type Decision, type Tuning } from "./decide";
 import type { PartFacts } from "./facts";
+import { soft } from "./rules";
+
+export { GUIDED_SETTINGS } from "./rules";
 
 /** The first question: what the part is for. */
 export const PURPOSES = ["display", "use", "sell"] as const;
@@ -29,6 +34,8 @@ export type Reason =
   | { id: "precise" }
   | { id: "slowWall"; speed: number }
   | { id: "thinWalls"; mm: number }
+  /** One of the rules changed something worth telling at once. */
+  | { id: "because"; why: Why }
   | Learned;
 
 /** A choice changed by how earlier prints came out; it takes the place of the usual reason. */
@@ -47,33 +54,15 @@ export interface Recipe {
   taste: Taste;
   process: string;
   values: Record<string, SettingValue>;
+  /** What changes in each filament, for this print only. */
+  tuning: Tuning;
+  /** The choices worth telling at once. */
   reasons: Reason[];
+  /** Every setting, with its reason. */
+  decisions: Decision[];
   /** What earlier prints changed in it, and by how many steps. */
   learned: Levels;
 }
-
-/** Settings Brix decides: whatever they were before, his answer takes their place. */
-export const GUIDED_SETTINGS = [
-  "layer_height",
-  "wall_loops",
-  "sparse_infill_density",
-  "sparse_infill_pattern",
-  "top_shell_layers",
-  "bottom_shell_layers",
-  "enable_support",
-  "support_type",
-  "support_on_build_plate_only",
-  "support_threshold_angle",
-  "support_top_z_distance",
-  "brim_type",
-  "brim_width",
-  "ironing_type",
-  "seam_slope_type",
-  "precise_outer_wall",
-  "outer_wall_speed",
-  "initial_layer_speed",
-  "wall_generator",
-] as const;
 
 /** Layer heights for a 0.4 mm nozzle; other nozzles in proportion. */
 const LAYER: Record<Taste, [normal: number, detailed: number]> = {
@@ -94,6 +83,7 @@ const FLAT_TOP_MM2 = 150;
 const TOP_MM = 0.8;
 const BOTTOM_MM = 0.6;
 const SLOW_WALL = 60;
+const CALM_WALL = 100;
 /** Slower than this gains nothing and leaves blobs. */
 const SLOWEST_WALL = 30;
 const SLOWEST_START = 20;
@@ -131,6 +121,11 @@ export interface PlateAdvice {
   overhangLess: number;
   /** The person chose to print without supports: the engine makes none, whatever the other settings say. */
   supportless?: boolean;
+  /** Settings as they are now, for the ones that stay the person's. */
+  current?: Record<string, SettingValue>;
+  filaments?: readonly FilamentInfo[];
+  /** Spools in use. */
+  spools?: number;
 }
 
 export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, plate: PlateAdvice, levels: Levels = {}): Recipe | null {
@@ -170,6 +165,11 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   const strength = strengthFor(answers);
   const inside = setup.strengths.find((s) => s.id === strength)?.values ?? {};
   Object.assign(values, inside);
+  const { filaments = [], current = {} } = plate;
+  // Slower to print, but it bends the same way everywhere, which is what a soft material is for.
+  if (soft({ filaments }) && values.sparse_infill_pattern !== "lightning") values.sparse_infill_pattern = "gyroid";
+  // Opens up in the middle of a large part: a tenth of the time and a sixth of the plastic of a 140 mm block.
+  else if (taste === "fast" && purpose === "sell" && facts.largestMm > BIG_MM) values.sparse_infill_pattern = "adaptivecubic";
   const stronger = step("strength", "wall_loops", "sparse_infill_density");
   let walls = Math.max(Number(inside.wall_loops ?? own("wall_loops")), purpose === "sell" || taste === "extreme" ? 3 : 0);
   if (stronger > 0) {
@@ -234,8 +234,9 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   values.precise_outer_wall = precise;
   if (precise) reasons.push({ id: "precise" });
 
-  if (taste === "extreme") {
-    const speed = Math.min(own("outer_wall_speed") || SLOW_WALL, SLOW_WALL);
+  if (pretty) {
+    const limit = taste === "extreme" ? SLOW_WALL : CALM_WALL;
+    const speed = Math.min(own("outer_wall_speed") || limit, limit);
     values.outer_wall_speed = speed;
     reasons.push({ id: "slowWall", speed });
   }
@@ -252,13 +253,29 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
     reasons.push({ id: "thinWalls", mm: facts.thinWallMm });
   }
 
+  const settled = decide({
+    answers,
+    facts,
+    setup,
+    process,
+    values: Object.fromEntries(Object.entries(values).filter(([id]) => known.has(id))),
+    lessons: new Set(Object.keys(learned).flatMap((axis) => LEARNED_SETTINGS[axis as Axis])),
+    current,
+    filaments,
+    spools: plate.spools ?? 1,
+  });
+  const told = new Set(settled.decisions.filter((d) => d.usual !== undefined && HEADLINES.has(d.why)).map((d) => d.why));
+  for (const why of told) reasons.push({ id: "because", why });
+
   // Only what differs from its preset.
-  const changed = Object.entries(values).filter(([id, v]) => known.has(id) && process.values[id] !== v);
+  const changed = Object.entries(settled.values).filter(([id, v]) => known.has(id) && process.values[id] !== v);
   const applied = (id: string) => known.has(id);
   return {
     taste,
     process: process.name,
     values: Object.fromEntries(changed),
+    tuning: settled.tuning,
+    decisions: settled.decisions,
     learned,
     reasons: [...lessons, ...reasons].filter((r) => {
       if (r.id in SAME_AS && learned[SAME_AS[r.id]!] !== undefined) return false;
@@ -271,6 +288,34 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
     }),
   };
 }
+
+/** Reasons of the rules that show without opening the whole list: they change what the person sees or waits for. */
+const HEADLINES: ReadonlySet<Why> = new Set<Why>([
+  "adaptive",
+  "seamBack",
+  "flatUnder",
+  "easyRelease",
+  "warpBrim",
+  "gentleStart",
+  "steady",
+  "holes",
+  "interlock",
+  "hotFlow",
+  "hotBond",
+  "coolDetail",
+  "lessFan",
+  "coolLayers",
+]);
+
+/** What each lesson changes. */
+const LEARNED_SETTINGS: Record<Axis, string[]> = {
+  grip: ["brim_type", "brim_width"],
+  layer: ["layer_height"],
+  wall: ["outer_wall_speed"],
+  gap: ["support_top_z_distance"],
+  top: ["top_shell_layers"],
+  strength: ["wall_loops", "sparse_infill_density"],
+};
 
 /** The usual reasons a lesson takes the place of. */
 const SAME_AS: Partial<Record<Reason["id"], Axis>> = { layer: "layer", strength: "strength", slowWall: "wall", brim: "grip", supports: "gap" };

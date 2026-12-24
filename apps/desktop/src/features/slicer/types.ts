@@ -36,6 +36,9 @@ export interface MachineInfo {
   /** Space around a part and height under the gantry when printing one part at a time (missing in old fixtures). */
   headRadius?: number;
   headHeight?: number;
+  /** Fastest it may go (mm/s) and speed up (mm/s²); 0 when unknown (missing in old fixtures). */
+  maxSpeed?: number;
+  maxAcceleration?: number;
   multiMaterial: boolean;
   /** Its filament changer ("AMS", "ACE Pro"). */
   changer?: string | null;
@@ -59,6 +62,8 @@ export interface FilamentInfo {
   costPerKg: number;
   nozzleTemp: number;
   bedTemp: number;
+  /** What a print may change in it on this printer, and how far (missing in old fixtures). */
+  tunables?: Record<string, { value: number; min: number; max: number }>;
   user: boolean;
 }
 
@@ -173,12 +178,20 @@ export interface GcodeSummary {
   purgeGrams?: number;
   /** Printing without supports: heights (mm) where a part starts in mid air. */
   floatingStarts?: number[];
+  /** The Brix that takes the prime tower's place, when asked, or why there is none. */
+  primeFigure?: "printed" | "no room" | "too tall";
   maxZ: number;
   /** Filament swaps the person makes by hand, in print order (missing in old fixtures). */
   swaps?: FilamentSwap[];
+  /** Every filament change in print order, by hand or by the ACE or AMS. */
+  changes?: FilamentSwap[];
+  /** Layers as the file counts them: parts printed in turns pass the same height more than once. */
+  fileLayers?: number;
+  /** What "change colour less" did: "used", or why not (see colorChanges.ts). */
+  colorBlocks?: string;
 }
 
-/** One stop of the print for a filament swap by hand. */
+/** One change of filament during the print. */
 export interface FilamentSwap {
   /** Layer where it happens, from 0. */
   layer: number;
@@ -223,6 +236,8 @@ export interface SliceRequest {
   process: string;
   overrides: Record<string, SettingValue>;
   filaments: string[];
+  /** What this print changes in each filament sent. */
+  tuning?: Record<string, number>[];
   /** Color of each filament sent, `#RRGGBB`. */
   colors?: string[];
   objects: PlacedRequest[];
@@ -313,6 +328,8 @@ export interface ProjectFile {
   process: string;
   overrides: Record<string, SettingValue>;
   slots: { filament: string; color: string }[];
+  /** Filament values changed for this project, by profile. */
+  tuning?: import("./guide/decide").Tuning;
   flush?: import("./flush").FlushSettings;
   /** Same order as the parts in the file. */
   objects: {
@@ -336,8 +353,18 @@ export interface ProjectFile {
       rotation: [number, number, number];
       scale: [number, number, number];
       settings: Record<string, SettingValue>;
+      /** Its place is in the part's own millimetres (turning with it); missing in files from before 0.3.2. */
+      onPart?: true;
     }[];
   }[];
+  /** What is set on the preview of each plate; missing in older files. */
+  plates?: PlateMarks[];
+}
+
+/** Pauses and filament changes by height set on a plate's preview. */
+export interface PlateMarks {
+  pauses?: number[];
+  colors?: import("./state").ColorChange[];
 }
 
 /** Pins that line the halves of a cut up (Orca's cut connectors). */

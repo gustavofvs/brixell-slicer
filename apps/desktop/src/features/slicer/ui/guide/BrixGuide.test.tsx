@@ -15,7 +15,7 @@ vi.mock("../../api", async (original) => ({ ...(await original<typeof import("..
 const success = vi.fn();
 vi.mock("sonner", () => ({ toast: { success, warning: vi.fn(), dismiss: vi.fn() } }));
 
-const recipe = (taste: Taste): Recipe => ({ taste, process: taste, values: {}, learned: {}, reasons: [{ id: "supports", on: false }] });
+const recipe = (taste: Taste): Recipe => ({ taste, process: taste, values: {}, tuning: {}, decisions: [], learned: {}, reasons: [{ id: "supports", on: false }] });
 const planFor = (answers: Answers): GuidePlan =>
   ({ answers, recipes: (["balanced", "beautiful", "extreme"] as const).map(recipe), places: [], cautions: [], misfits: [], repaired: 0 }) as unknown as GuidePlan;
 const resultOf = (r: Recipe) =>

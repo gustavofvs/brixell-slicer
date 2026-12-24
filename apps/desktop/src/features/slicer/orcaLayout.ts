@@ -280,6 +280,7 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
         id: "primeTower",
         settings: [
           "enable_prime_tower",
+          "brixell_prime_in",
           "prime_tower_width",
           "prime_volume",
           "prime_tower_brim_width",

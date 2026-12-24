@@ -360,6 +360,13 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Tienila attiva nei pezzi multicolore, perché i colori non si mescolino.",
     effect: "Colori puliti; consuma materiale a ogni cambio.",
   },
+  brixell_prime_in: {
+    label: "Dove inizia il nuovo colore",
+    what: "Ciò che l’ugello stampa subito dopo ogni cambio, perché la plastica torni a uscire regolare prima di toccare ciò che si vede.",
+    when: "Usa Brix o il pezzo stesso per consumare meno della torre. Lo spurgo che la stampante butta via resta uguale.",
+    effect: "Nel pezzo, il cambio inizia dal riempimento, e la torre sale solo fin dove questo non basta. Con \"Meno cambi colore\" e più di un pezzo, non c’è né torre né Brix.",
+    options: { tower: "Torre di spurgo", inside: "Dentro il pezzo", brix: "In un Brix accanto" },
+  },
   prime_tower_width: {
     label: "Larghezza della torre di spurgo",
     what: "La dimensione della torre di spurgo.",

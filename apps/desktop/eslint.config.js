@@ -10,4 +10,9 @@ export default tseslint.config(
     extends: [js.configs.recommended, ...tseslint.configs.recommended, reactHooks.configs.flat.recommended],
     languageOptions: { ecmaVersion: 2022, globals: globals.browser },
   },
+  {
+    // French keeps a no-break space before : ; ? ! %, also inside templates.
+    files: ["src/i18n/*.ts"],
+    rules: { "no-irregular-whitespace": ["error", { skipTemplates: true }] },
+  },
 );

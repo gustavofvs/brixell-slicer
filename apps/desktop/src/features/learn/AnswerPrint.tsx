@@ -3,10 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { helps } from "@/lib/helpPrefs";
 import { cn } from "@/lib/utils";
+import { useBrixellAccount } from "../accounts/BrixellAccount";
+import { counting, countPrint } from "../community/counting";
+import { AfterAnswer, type AfterStep } from "./AfterAnswer";
 import { atLimit } from "./adjust";
 import { savePhoto, shrinkPhoto } from "./photos";
-import { answerPrint, notePhoto, notPrintedYet, PROBLEMS, type PrintRecord, type Problem } from "./prints";
+import { allPrints, answerPrint, canOffer, noteOffered, notePhoto, notPrintedYet, PROBLEMS, type PrintRecord, type Problem } from "./prints";
 
 function subject(r: PrintRecord): string {
   if (r.printerId === null) return t.learn.saved(r.name);
@@ -18,8 +22,18 @@ export function outcomeOf(r: PrintRecord, problems: readonly Problem[]): string 
   return problems.map((p) => (atLimit(r, p) ? t.learn.limit[p] : t.learn.next[p])).join(" ");
 }
 
+interface Props {
+  record: PrintRecord;
+  focus?: boolean;
+  /** The answer is in, but there is one more thing to say: keep this on screen until `onDone`. */
+  onHold: () => void;
+  onDone: () => void;
+}
+
 /** "Did it come out well?", with what went wrong and a photo when the person wants. */
-export function AnswerPrint({ record, focus = false, onDone }: { record: PrintRecord; focus?: boolean; onDone: () => void }) {
+export function AnswerPrint({ record, focus = false, onHold, onDone }: Props) {
+  const { account } = useBrixellAccount();
+  const [after, setAfter] = useState<AfterStep | null>(null);
   const [asking, setAsking] = useState(false);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [photo, setPhoto] = useState<{ file: Blob; url: string } | null>(null);
@@ -52,10 +66,32 @@ export function AnswerPrint({ record, focus = false, onDone }: { record: PrintRe
         () => toast.error(t.learn.photoNotKept),
       );
     }
-    if (!ok) toast(t.learn.noted, { description: outcomeOf(record, problems), duration: 12_000 });
-    else if (!stopped) toast.success(t.learn.goodNoted);
-    onDone();
+    if (!ok) toast(t.learn.noted, record.own ? undefined : { description: outcomeOf(record, problems), duration: 12_000 });
+    else if (!stopped) toast.success(record.own ? t.learn.goodNotedOwn : t.learn.goodNoted);
+
+    const step = nextStep(ok);
+    if (!step) return onDone();
+    if (step.kind === "publish") noteOffered(record.id);
+    setAfter(step);
+    onHold();
   };
+
+  /** Counting it for who shared the settings, or sharing the person's own. */
+  const nextStep = (ok: boolean): AfterStep | null => {
+    const { origin } = record;
+    // Stopped halfway without a problem: it says nothing about the settings.
+    if (!origin || (ok && stopped) || account.kind === "off") return null;
+    if (origin.shared) {
+      if (!origin.exact || counting() === false) return null;
+      const use = { setting: origin.shared, print: record.id, good: ok };
+      if (counting() === null) return { kind: "count", use, preset: origin.preset };
+      countPrint(use);
+      return null;
+    }
+    return ok && helps("share") && canOffer(origin, allPrints()) ? { kind: "publish", origin } : null;
+  };
+
+  if (after) return <AfterAnswer step={after} record={record} onDone={onDone} />;
 
   return (
     <div>

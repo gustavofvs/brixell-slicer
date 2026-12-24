@@ -1,6 +1,12 @@
 import { t } from "@/i18n";
 import type { AppError } from "./types";
 
+/** "a\nb" from Rust → “a” e “b”; copies with the same name are listed once. */
+function partNames(detail: string): string {
+  const names = [...new Set(detail.split("\n"))].map((n) => `“${n}”`);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names.at(-1)}` : (names[0] ?? "");
+}
+
 /** Turns an error from Rust into a sentence for the user. */
 export function errorMessage(error: AppError): string {
   const e = t.errors;
@@ -25,6 +31,12 @@ export function errorMessage(error: AppError): string {
       return e.slicerNotFound;
     case "sliceFailed":
       return e.sliceFailed;
+    case "nothingPrinted":
+      return e.nothingPrinted(partNames(error.detail));
+    case "tooCloseInTurns":
+      return e.tooCloseInTurns(partNames(error.detail));
+    case "tooTallInTurns":
+      return e.tooTallInTurns(partNames(error.detail));
     case "emptyPlate":
       return e.emptyPlate;
     case "invalidSetting":
@@ -113,6 +125,8 @@ export function errorMessage(error: AppError): string {
       return e.communityPrinter;
     case "communityBase":
       return e.communityBase;
+    case "communityReplace":
+      return e.communityReplace;
     case "communityNothing":
       return e.communityNothing;
     case "communityValue":
@@ -128,6 +142,9 @@ export function errorMessage(error: AppError): string {
 export const SELF_EXPLAINING = new Set([
   "outsideBed",
   "tooTall",
+  "nothingPrinted",
+  "tooCloseInTurns",
+  "tooTallInTurns",
   "emptyPlate",
   "noFilament",
   "unsupportedFormat",

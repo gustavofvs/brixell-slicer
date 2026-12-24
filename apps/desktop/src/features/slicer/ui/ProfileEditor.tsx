@@ -81,7 +81,7 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
       const changes = Object.fromEntries(changed.map((id) => [id, draft[id]]));
       const saved = await api.saveUserProfile(detail.kind, detail.name, name, changes);
       const usedPrinter = target.kind === "machine" && state.setup?.machine.name === detail.name;
-      await actions.profilesChanged(usedPrinter ? saved.name : undefined);
+      await actions.profilesChanged(usedPrinter ? saved.name : undefined, saved.name === detail.name ? saved.name : undefined);
       // The slot it was opened from now uses the copy; the other slots keep theirs.
       if (target.kind === "filament" && target.slot !== undefined && saved.name !== detail.name) {
         dispatch({ type: "setSlot", slot: target.slot, patch: { filament: saved.name } });
@@ -360,7 +360,7 @@ function FieldRow({ field, value, changed, onChange }: { field: ProfileField; va
             max={k.max}
             step={k.type === "number" ? k.step : 1}
             unit={k.type === "number" ? k.unit : undefined}
-            digits={k.type === "number" && k.step < 0.1 ? 2 : 1}
+            digits={3}
             onCommit={(v) => onChange(k.type === "integer" ? Math.round(v) : v)}
           />
         )}

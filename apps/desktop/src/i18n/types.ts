@@ -1,6 +1,8 @@
 import type { ptBR } from "./pt-BR";
+import type * as guidePtBR from "./guide.pt-BR";
 import type * as settingsPtBR from "./settings.pt-BR";
 
+export type { Why } from "./guide.pt-BR";
 export type { SettingText } from "./settings.pt-BR";
 
 /** The same shape with any text in it: `as const` would ask a translation for the exact Portuguese words. */
@@ -17,3 +19,6 @@ export type Messages = AnyText<typeof ptBR>;
 
 /** Names and explanations of the print settings. */
 export type SettingsMessages = AnyText<typeof settingsPtBR>;
+
+/** Why Brix gave each setting its value. */
+export type GuideMessages = AnyText<typeof guidePtBR>;

@@ -47,7 +47,8 @@ const BADGE_STYLE = {
   error: "border-destructive/30 bg-destructive/12 text-destructive",
 } as const;
 
-export function Assistant({ className = "bottom-4 left-4" }: { className?: string }) {
+/** `quiet` keeps the tip away while a tool panel needs its room. */
+export function Assistant({ className = "bottom-4 left-4", quiet = false }: { className?: string; quiet?: boolean }) {
   const { state, dispatch, actions, activeProjectTabId } = useSlicer();
   const reduced = Boolean(useReducedMotion());
   const [open, setOpen] = useState(false);
@@ -85,7 +86,7 @@ export function Assistant({ className = "bottom-4 left-4" }: { className?: strin
   const mascot = useHelp("mascot");
   const tips = useHelp("tips");
   const asking = useGuideRequest() !== null;
-  const showWhisper = tips && !asking && !open && dismissedTip !== diagnosis.headline;
+  const showWhisper = tips && !quiet && !asking && !open && dismissedTip !== diagnosis.headline;
   const hasParts = state.objects.length > 0;
   const hasIssues =
     diagnosis.outOfBoundsIds.length > 0 ||

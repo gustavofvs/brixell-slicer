@@ -360,6 +360,13 @@ export const settingTexts: Record<string, SettingText> = {
     when: "多色零件请保持开启，以免颜色混杂。",
     effect: "颜色干净；每次换料都会消耗材料。",
   },
+  brixell_prime_in: {
+    label: "新颜色从哪里开始",
+    what: "每次换色后喷嘴首先打印的内容，让出料恢复稳定，再去打印看得见的部分。",
+    when: "用 Brix 或零件本身，可以比擦拭塔更省料。打印机丢弃的冲刷料不变。",
+    effect: "在零件内部时，换色从填充开始，擦拭塔只建到填充不够用的高度。使用“减少换色”且有多个零件时，既没有擦拭塔也没有 Brix。",
+    options: { tower: "擦拭塔", inside: "零件内部", brix: "旁边的 Brix 里" },
+  },
   prime_tower_width: {
     label: "擦拭塔宽度",
     what: "擦拭塔的大小。",

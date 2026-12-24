@@ -501,6 +501,13 @@ export class PluginHost {
     }
   }
 
+  /** Whether some plugin now on redraws the lines or rewrites the G-code, which no setting shows. */
+  redraws(): boolean {
+    return this.active().some(
+      (p) => p.manifest.contributes.hooks.includes("gcode") || p.manifest.contributes.printModes.some((m) => m.layers && p.modes.includes(m.id)),
+    );
+  }
+
   afterSlice(result: SliceResult) {
     for (const p of this.active()) {
       if (p.manifest.contributes.hooks.includes("afterSlice")) void this.tell(p.manifest.id, () => this.ask(p.manifest.id, "afterSlice", [sliceFacts(result)]));

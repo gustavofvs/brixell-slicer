@@ -288,6 +288,10 @@ export function TopBar() {
             gcode={state.slice.result.gcodePath}
             gramsPerFilament={state.slice.result.summary.gramsPerFilament}
             plateMaterials={state.slots.map((s) => s.filament)}
+            plateColors={state.slots.map((s) => s.color)}
+            printSeconds={state.slice.result.summary.printSeconds}
+            changes={state.slice.result.summary.changes}
+            fileLayers={state.slice.result.summary.fileLayers}
             objectNames={state.objects.map((o) => o.name)}
             stale={state.slice.stale}
             pauses={pausesOf(state.slice)}

@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +9,7 @@ import { SlicerProvider } from "../../slicer/SlicerContext";
 import { testSetup } from "../../slicer/ui/fixtures";
 import { pluginHost } from "../runtime/host";
 import type { Installed, Manifest, Offer } from "../types";
+import { aiRequest } from "./CreatePlugin";
 import { PluginsScreen } from "./PluginsScreen";
 
 type Answer = (args: Record<string, unknown>) => unknown;
@@ -21,6 +24,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     return answers[cmd]?.(args);
   },
 }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: async () => "/p" }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 
 const manifest = (id: string, name: string, more: Partial<Manifest> = {}): Manifest => ({
@@ -104,6 +108,36 @@ beforeEach(() => {
     get_printer_setup: () => testSetup,
     list_printers: () => [testSetup.machine],
   };
+});
+
+describe("CreatePlugin", () => {
+  it("makes a starter from the idea and shows what it may do", async () => {
+    const user = userEvent.setup();
+    answers.plugin_starter = () => "/p/meu-painel";
+    await show();
+    await user.click(screen.getByRole("tab", { name: t.plugins.tabs.create }));
+    const make = screen.getByRole("button", { name: t.plugins.create.make });
+    expect(make).toBeDisabled();
+    await user.type(screen.getByLabelText(t.plugins.create.idea), "Mostra o custo de luz.");
+    await user.click(screen.getByRole("radio", { name: new RegExp(t.plugins.create.kinds.panel) }));
+    await user.type(screen.getByLabelText(t.plugins.create.name), "Meu painel");
+    await user.click(make);
+    await waitFor(() =>
+      expect(calls).toHaveBeenCalledWith("plugin_starter", {
+        parent: "/p",
+        starter: { kind: "panel", name: "Meu painel", idea: "Mostra o custo de luz.", author: t.plugins.create.someone },
+      }),
+    );
+    expect(calls).toHaveBeenCalledWith("plugin_inspect", { from: { type: "folder", path: "/p/meu-painel" } });
+  });
+
+  it("asks an AI with the idea and documents that exist here", () => {
+    const text = aiRequest("printer", "Luz", "Liga a minha impressora.");
+    expect(text).toContain("Liga a minha impressora.");
+    const files = [...text.matchAll(/\/main\/(docs\S+)/g)].map((m) => m[1]!);
+    expect(files.length).toBeGreaterThan(5);
+    for (const f of files) expect(existsSync(resolve(import.meta.dirname, "../../../../../..", f)), f).toBe(true);
+  });
 });
 
 describe("PluginsScreen", () => {

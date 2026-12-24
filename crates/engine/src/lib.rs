@@ -33,6 +33,7 @@ mod order;
 mod overhang;
 mod paint;
 pub mod picture;
+mod prime;
 mod regions;
 mod sequence;
 mod skeleton;
@@ -74,7 +75,7 @@ fn own_feature_tools(
 mod testing;
 
 use brixell_core::engine::{
-    CancelToken, EngineInfo, SliceError, SliceJob, SliceOutput, SlicerEngine,
+    CancelToken, EngineInfo, PlacedObject, SliceError, SliceJob, SliceOutput, SlicerEngine,
 };
 use config::Config;
 use rayon::prelude::*;
@@ -127,6 +128,37 @@ impl BrixellEngine {
         job: &SliceJob,
         cancel: &CancelToken,
     ) -> Result<(String, Stats), SliceError> {
+        let with = |brix| {
+            let mut job = job.clone();
+            job.objects.push(brix);
+            job
+        };
+        let figure = match prime::figure(job, false) {
+            Ok(brix) => with(brix),
+            Err(why) => {
+                let done = self.slice_plate(job, cancel, Err(why), false)?;
+                return done.ok_or_else(|| SliceError::Engine("no G-code".into()));
+            }
+        };
+        let last = Ok(job.objects.len());
+        let taller = prime::figure(job, true).ok();
+        if let Some(done) = self.slice_plate(&figure, cancel, last, taller.is_some())? {
+            return Ok(done);
+        }
+        let figure = taller.map_or(figure, with);
+        let done = self.slice_plate(&figure, cancel, last, false)?;
+        done.ok_or_else(|| SliceError::Engine("no G-code".into()))
+    }
+
+    /// `figure`: the object that stands in for the prime tower. With
+    /// `picky`, `None` when he is too thin for too many changes.
+    fn slice_plate(
+        &self,
+        job: &SliceJob,
+        cancel: &CancelToken,
+        figure: Result<usize, prime::NoFigure>,
+        picky: bool,
+    ) -> Result<Option<(String, Stats)>, SliceError> {
         job.validate()?;
         // Each object's filament, as an ACE slot from 0.
         let object_tool: Vec<u8> = job
@@ -153,12 +185,7 @@ impl BrixellEngine {
         let cfgs: Vec<Config> = job
             .filaments
             .iter()
-            .map(|f| {
-                let mut one = job.clone();
-                one.objects.clear();
-                one.filaments = vec![f.clone()];
-                Config::from_job(&one)
-            })
+            .map(|f| Config::from_job(&objects::settings_only(job, f)))
             .collect();
         let manual = job.plate.manual_changes;
         let mut cfgs = cfgs;
@@ -252,19 +279,23 @@ impl BrixellEngine {
                 "a part is painted with filament {s}, which is not loaded"
             )));
         }
-        // Every object shares the plate's layers: a variable layer height
-        // is followed when the parts that have one agree on it.
-        let mut profiles = job
+        // Every object shares the plate's layers: where parts ask for
+        // different heights, the finest wins, so none prints coarser.
+        let mut profiles: Vec<&[(f64, f64)]> = job
             .objects
             .iter()
-            .map(|o| &o.extras.layer_heights)
-            .filter(|p| !p.is_empty());
-        let profile: Vec<(f64, f64)> = profiles.next().cloned().unwrap_or_default();
-        if profiles.any(|p| *p != profile) {
-            return Err(SliceError::Engine(
-                "parts with different variable layer heights on one plate are not sliced by this engine yet".into(),
-            ));
-        }
+            .map(|o| o.extras.layer_heights.as_slice())
+            .filter(|p| !p.is_empty())
+            .collect();
+        profiles.dedup();
+        let profile = slicer::finest(&profiles);
+        let refuse = |code: &'static str, parts: &[usize]| {
+            let names: Vec<&str> = parts
+                .iter()
+                .map(|&i| job.objects[i].name.as_str())
+                .collect();
+            SliceError::Plate(code, names.join("\n"))
+        };
         if let Some(setting) = config::not_followed(job) {
             return Err(SliceError::Engine(format!(
                 "this engine does not follow {setting} yet"
@@ -415,40 +446,65 @@ impl BrixellEngine {
                 &supports,
             );
             toolpath::smooth_spiral(&cfg, &mut paths);
-            if job.objects.len() > 1 && (cfg.by_object || cfg.color_blocks) {
-                // Supports and rafts belong to every object at once.
-                if cfg.by_object {
-                    if cfg.support.is_some() || cfg.raft.is_some() {
-                        return Err(SliceError::Engine(
-                            "printing one object at a time with supports or a raft is not done by this engine yet"
-                                .into(),
-                        ));
-                    }
-                    paths = sequence::by_object(&cfg, paths, job.objects.len())
-                        .map_err(SliceError::Engine)?;
-                    // A tower would have to grow with every object at once.
-                    cfg.prime_tower = None;
-                } else if several
-                    && cfg.raft.is_none()
-                    && !cfg.timelapse_smooth
-                    && color_changes.is_empty()
-                {
-                    let blocks =
-                        sequence::color_blocks(&cfg, &paths, &object_tool, &colors::costs(&cfg));
-                    if let Some(blocks) = blocks {
-                        paths = blocks;
-                        cfg.prime_tower = None;
-                    }
+            let mut came_of = None;
+            // A part too thin for the nozzle leaves no line at all: say so
+            // instead of printing the plate without it.
+            let mut drawn = vec![false; job.objects.len()];
+            for p in paths.iter().flat_map(|lp| &lp.paths) {
+                if let Some(d) = drawn.get_mut(p.object).filter(|_| !p.points.is_empty()) {
+                    *d = true;
                 }
             }
-            let plan = if several {
-                colors::assign(&cfg, &mut paths, &object_tool, &color_changes)
+            // Parts of one filament that touch are printed as one, and the
+            // lines carry the name of one of them.
+            let joined = |i: usize| {
+                (0..drawn.len()).any(|k| drawn[k] && touching(&job.objects[i], &job.objects[k]))
+            };
+            let missing: Vec<usize> = (0..drawn.len())
+                .filter(|&i| !drawn[i] && !joined(i))
+                .collect();
+            if !missing.is_empty() {
+                return Err(refuse("nothingPrinted", &missing));
+            }
+            if figure.is_err() && job.objects.len() > 1 && (cfg.by_object || cfg.color_blocks) {
+                if cfg.by_object {
+                    paths = sequence::by_object(&cfg, paths, job.objects.len())
+                        .map_err(|(code, parts)| refuse(code, &parts))?;
+                    // A tower would have to grow with every object at once.
+                    cfg.prime_tower = None;
+                } else {
+                    let blocks = if !several {
+                        Err("one color")
+                    } else if cfg.raft.is_some() {
+                        Err("raft")
+                    } else if cfg.timelapse_smooth {
+                        Err("timelapse")
+                    } else if !color_changes.is_empty() {
+                        Err("height changes")
+                    } else {
+                        sequence::color_blocks(&cfg, &paths, &object_tool, &colors::costs(&cfg))
+                    };
+                    came_of = Some(match blocks {
+                        Ok(blocks) => {
+                            paths = blocks;
+                            cfg.prime_tower = None;
+                            "used"
+                        }
+                        Err(why) => why,
+                    });
+                }
+            } else if cfg.color_blocks {
+                came_of = Some(if several { "single" } else { "one color" });
+            }
+            let mut plan = if several {
+                colors::assign(&cfg, &mut paths, &object_tool, &color_changes, figure.ok())
             } else {
                 colors::Plan {
                     first_tool: object_tool[0],
                     ..Default::default()
                 }
             };
+            plan.blocks = came_of;
             let paths = Arc::new(paths);
             self.cache
                 .lock()
@@ -456,6 +512,9 @@ impl BrixellEngine {
                 .insert_toolpaths(tp_key, Arc::clone(&paths), plan.clone());
             (paths, plan)
         };
+        if picky && prime::too_thin(&plan) {
+            return Ok(None);
+        }
         let support = cfg.support.clone();
         cfg = cfgs[usize::from(plan.first_tool)].clone();
         cfg.support = support.clone();
@@ -540,10 +599,14 @@ impl BrixellEngine {
         } else {
             Vec::new()
         };
+        let note = match figure {
+            Ok(_) => Some("printed"),
+            Err(why) => why.note(),
+        };
         let (text, layers) = write_gcode(
             &cfg,
             job,
-            (&slices, &floating),
+            (&slices, &floating, note),
             &paths,
             &starts,
             &tools,
@@ -559,7 +622,7 @@ impl BrixellEngine {
             .zip(&tools.cfgs)
             .map(|(&mm, c)| grams(c, mm))
             .sum();
-        Ok((text, stats))
+        Ok(Some((text, stats)))
     }
 }
 
@@ -678,6 +741,32 @@ fn bambu_header(cfgs: &[Config], used: &[u8], seconds: f64) -> String {
     )
 }
 
+/// Whether two parts, with what is added to them, may touch.
+fn touching(a: &PlacedObject, b: &PlacedObject) -> bool {
+    use brixell_core::engine::VolumeKind;
+    const NEAR: f32 = 0.05;
+    let reaches = |lo: brixell_mesh::Vec3, hi: brixell_mesh::Vec3| {
+        lo.x <= hi.x + NEAR && lo.y <= hi.y + NEAR && lo.z <= hi.z + NEAR
+    };
+    let boxes = |o: &PlacedObject| -> Vec<_> {
+        let added = o.extras.volumes.iter();
+        std::iter::once(&o.mesh)
+            .chain(
+                added
+                    .filter(|v| v.kind == VolumeKind::Part)
+                    .map(|v| &v.mesh),
+            )
+            .filter_map(brixell_mesh::Mesh::bounds)
+            .collect()
+    };
+    let theirs = boxes(b);
+    boxes(a).iter().any(|m| {
+        theirs
+            .iter()
+            .any(|t| reaches(m.min, t.max) && reaches(t.min, m.max))
+    })
+}
+
 /// Klipper object names: letters, digits and `_`, unique on the plate.
 fn object_labels(job: &SliceJob) -> Vec<String> {
     job.objects
@@ -760,7 +849,7 @@ fn grams(cfg: &Config, filament_mm: f64) -> f64 {
 fn write_gcode(
     cfg: &Config,
     job: &SliceJob,
-    (slices, floating): (&[geom::Shapes], &[f64]),
+    (slices, floating, figure): (&[geom::Shapes], &[f64], Option<&str>),
     paths: &[toolpath::LayerPaths],
     starts: &[gcode::Start],
     tools: &gcode::Tools,
@@ -982,8 +1071,14 @@ fn write_gcode(
          ; estimated printing time (normal mode) = {time}\n\
          {bambu}\
          {floating}\
+         {blocks}\
+         {figure}\
          ; HEADER_BLOCK_END\n\n",
         version = env!("CARGO_PKG_VERSION"),
+        blocks = plan
+            .blocks
+            .map_or_else(String::new, |b| format!("; color blocks = {b}\n")),
+        figure = figure.map_or_else(String::new, |f| format!("; prime figure = {f}\n")),
         floating = if floating.is_empty() {
             String::new()
         } else {
@@ -1106,14 +1201,14 @@ fn write_gcode(
             out,
             "G1 E-{} F{}",
             gcode::trim(cfg.retract_length, 3),
-            (cfg.retract_speed * 60.0).round()
+            gcode::feed_rate(cfg.retract_speed)
         );
     }
     let _ = writeln!(
         out,
         "G1 Z{} F{}",
         gcode::trim(lift, 3),
-        (cfg.z_speed * 60.0).round()
+        gcode::feed_rate(cfg.z_speed)
     );
     let travels = |l: &str| {
         let code = l.split(';').next().unwrap_or("");
@@ -1130,14 +1225,14 @@ fn write_gcode(
         let x = inset(far(x0, x1, (cfg.bed_min.0, cfg.bed_max.0)), cfg.bed_max.0);
         let y = inset(far(y0, y1, (cfg.bed_min.1, cfg.bed_max.1)), cfg.bed_max.1);
         if cfg.retract_length > 0.0 {
-            let _ = writeln!(out, "G1 E-2 F{}", (cfg.retract_speed * 60.0).round());
+            let _ = writeln!(out, "G1 E-2 F{}", gcode::feed_rate(cfg.retract_speed));
         }
         let _ = writeln!(
             out,
             "G1 X{:.3} Y{:.3} F{} ; away from the print",
             x + cfg.origin.0,
             y + cfg.origin.1,
-            (cfg.travel_speed * 60.0).round()
+            gcode::feed_rate(cfg.travel_speed)
         );
     }
     out.push_str("M106 S0\n");
@@ -1356,7 +1451,7 @@ mod tests {
         assert!(text.contains("N1 ") && text.contains("SQUARE_CORNER_VELOCITY=3"));
         // Wipes at half the travel speed.
         let travel = Config::from_job(&j).travel_speed;
-        let wipe_feed = format!(" F{}", (travel * 0.5 * 60.0).round());
+        let wipe_feed = format!(" F{}", gcode::feed_rate(travel * 0.5));
         let mut in_wipe = false;
         let mut seen = false;
         for l in text.lines() {
@@ -2414,7 +2509,14 @@ mod tests {
         tight.objects = parts(3.0).to_vec();
         let on = run(&tight).0;
         tight.process.remove("brixell_color_blocks");
-        assert_eq!(run(&tight).0, on);
+        let said = |text: &str| brixell_core::gcode::summarize(text).color_blocks;
+        assert_eq!(said(&on).as_deref(), Some("near"));
+        assert_eq!(run(&tight).0, on.replace("; color blocks = near\n", ""));
+        assert_eq!(said(&blocks.0).as_deref(), Some("used"));
+        assert_eq!(said(&by_layer.0), None);
+        let mut alone = painted.clone();
+        alone.objects = vec![painted.objects[1].clone()];
+        assert_eq!(said(&run(&alone).0).as_deref(), Some("single"));
 
         // Supports belong to the whole plate, so they need every layer whole;
         // turned on without anything to hold, they change nothing.
@@ -2502,6 +2604,95 @@ mod tests {
             Value::String("G1 X5 Y200 F9000\nM84".into()),
         );
         assert!(!run(&j).0.contains(away));
+    }
+
+    /// Two cubes in two colours, primed in `place`.
+    fn primed(dir: &std::path::Path, place: &str, height: f32) -> SliceJob {
+        let cubes = [1u8, 2].map(|f| PlacedObject {
+            name: format!("cubo {f}"),
+            mesh: cube(60.0 + f32::from(f) * 40.0, 120.0, 20.0, height),
+            filament: f,
+            extras: Default::default(),
+        });
+        let mut j = job(cubes.to_vec(), dir.to_owned());
+        j.filaments.push(j.filaments[0].clone());
+        j.process
+            .insert("brixell_prime_in".into(), Value::String(place.into()));
+        j
+    }
+
+    #[test]
+    fn a_brix_primes_every_colour_for_less_than_the_tower() {
+        let dir = tempfile::tempdir().unwrap();
+        let tower = run(&primed(dir.path(), "tower", 20.0));
+        let (text, stats) = run(&primed(dir.path(), "brix", 20.0));
+        assert!(text.contains("; prime figure = printed"));
+        assert!(!text.contains(";TYPE:Prime tower"));
+        assert!(stats.grams < tower.1.grams - 1.5);
+        let (changes, near, any) = nozzle_check(&text);
+        assert_eq!(changes, nozzle_check(&tower.0).0, "he adds no change");
+        assert!(near < 0.01 && any < 0.01);
+        // After every change he is what prints first.
+        let mut after_change = false;
+        for l in text.split_once(";LAYER_CHANGE").unwrap().1.lines() {
+            if l == "T0" || l == "T1" {
+                after_change = true;
+            } else if let Some(name) = l.strip_prefix("EXCLUDE_OBJECT_START NAME=")
+                && std::mem::take(&mut after_change)
+            {
+                assert!(name.starts_with("Brix"), "{name}");
+            }
+        }
+        // No support, even when the plate asks for it.
+        let mut held = primed(dir.path(), "brix", 20.0);
+        held.process
+            .insert("enable_support".into(), Value::String("1".into()));
+        assert!(!run(&held).0.contains(";TYPE:Support"));
+    }
+
+    #[test]
+    fn no_brix_where_he_does_not_fit_or_pay_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let tall = run(&primed(dir.path(), "brix", 90.0)).0;
+        assert!(tall.contains("; prime figure = too tall"));
+        let mut full = primed(dir.path(), "brix", 20.0);
+        full.objects[0].mesh = cube(8.0, 8.0, 240.0, 20.0);
+        full.objects.truncate(1);
+        full.objects[0].extras.paint.colors = vec![(4, 2), (5, 2)];
+        assert!(run(&full).0.contains("; prime figure = no room"));
+        // A lone painted part has no turns to take: he still helps.
+        for mode in [
+            ("print_sequence", "by object"),
+            ("brixell_color_blocks", "1"),
+        ] {
+            let mut lone = primed(dir.path(), "brix", 20.0);
+            lone.objects.truncate(1);
+            lone.objects[0].extras.paint.colors = vec![(4, 2), (5, 2)];
+            lone.process
+                .insert(mode.0.into(), Value::String(mode.1.into()));
+            let text = run(&lone).0;
+            assert!(text.contains("; prime figure = printed"), "{mode:?}");
+            assert!(nozzle_check(&text).0 > 50);
+        }
+        // One colour needs no priming at all.
+        let mut one = primed(dir.path(), "brix", 20.0);
+        one.objects.truncate(1);
+        assert!(!run(&one).0.contains("prime figure"));
+    }
+
+    #[test]
+    fn hidden_lines_prime_and_the_tower_shrinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let grams = |place| run(&primed(dir.path(), place, 20.0)).1.grams;
+        assert!(grams("inside") < grams("tower") - 1.0);
+        // Nothing gets lost: without a tower the parts weigh the same.
+        let bare = |place| {
+            let mut j = primed(dir.path(), place, 20.0);
+            j.process
+                .insert("enable_prime_tower".into(), Value::String("0".into()));
+            run(&j).1.grams
+        };
+        assert!((bare("inside") - bare("tower")).abs() < 0.01);
     }
 
     #[test]
@@ -2682,6 +2873,20 @@ mod tests {
     }
 
     #[test]
+    fn the_finest_of_two_variable_layer_heights_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.objects[0].extras.layer_heights = vec![(0.0, 0.28), (20.0, 0.28)];
+        let mut low = j.objects[0].clone();
+        low.mesh = cube(50.0, 50.0, 10.0, 5.0);
+        low.extras.layer_heights = vec![(0.0, 0.1), (5.0, 0.1)];
+        j.objects.push(low);
+        let (_, stats) = run(&j);
+        // 5 mm at 0.1, then 15 mm at 0.28.
+        assert!((98..=108).contains(&stats.layers), "{}", stats.layers);
+    }
+
+    #[test]
     fn follows_a_variable_layer_height() {
         let dir = tempfile::tempdir().unwrap();
         let mut j = one_cube(dir.path());
@@ -2706,6 +2911,21 @@ mod tests {
         assert!(
             summary.filament_changes > 50,
             "the side prints in slot 2 on every layer"
+        );
+        // A height range of its own keeps the colours.
+        let mut ranged = j.clone();
+        let mut settings = serde_json::Map::new();
+        settings.insert("wall_loops".into(), Value::String("5".into()));
+        ranged.objects[0].extras.ranges = vec![brixell_core::engine::HeightRange {
+            from_z: 5.0,
+            to_z: 10.0,
+            settings,
+        }];
+        let (both, _) = run(&ranged);
+        assert_ne!(both, text);
+        assert_eq!(
+            brixell_core::gcode::summarize(&both).filament_changes,
+            summary.filament_changes
         );
 
         let mut seam = one_cube(dir.path());
@@ -2908,10 +3128,63 @@ mod tests {
         let mut near = job(objects(55.0), dir.path().to_owned());
         near.process
             .insert("print_sequence".into(), Value::String("by object".into()));
+        let refused = BrixellEngine::new().slice_to_string(&near, &CancelToken::default());
         assert!(
-            BrixellEngine::new()
-                .slice_to_string(&near, &CancelToken::default())
-                .is_err()
+            matches!(&refused, Err(SliceError::Plate("tooCloseInTurns", parts)) if parts.contains("tall") && parts.contains("low")),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn each_part_brings_its_own_supports_when_printing_in_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        // Two slabs in the air, far apart.
+        let slab = |name: &str, at: f32, h: f32| PlacedObject {
+            name: name.into(),
+            mesh: lifted(cube(at, at, 20.0, 3.0), h),
+            filament: 1,
+            extras: Default::default(),
+        };
+        let post = |at: f32, h: f32| brixell_core::engine::Volume {
+            kind: brixell_core::engine::VolumeKind::Part,
+            mesh: cube(at, at, 4.0, h + 1.0),
+            settings: Default::default(),
+        };
+        let mut objects = vec![slab("a", 30.0, 10.0), slab("b", 150.0, 8.0)];
+        objects[0].extras.volumes.push(post(30.0, 10.0));
+        objects[1].extras.volumes.push(post(150.0, 8.0));
+        let mut j = job(objects, dir.path().to_owned());
+        for (k, v) in [("print_sequence", "by object"), ("enable_support", "1")] {
+            j.process.insert(k.into(), Value::String(v.into()));
+        }
+        let (text, _) = run(&j);
+        // Where each support line starts, in order: all of one part's
+        // supports come before any of the other's.
+        let (mut support, mut sides) = (false, Vec::new());
+        for l in text.lines() {
+            if let Some(t) = l.strip_prefix(";TYPE:") {
+                support = t.starts_with("Support");
+            } else if support && l.starts_with("G1 X") && l.contains(" E") {
+                let x: f64 = l[4..].split(' ').next().unwrap().parse().unwrap();
+                sides.push(x < 100.0);
+            }
+        }
+        assert!(sides.contains(&true) && sides.contains(&false));
+        assert_eq!(sides.windows(2).filter(|w| w[0] != w[1]).count(), 1);
+    }
+
+    #[test]
+    fn a_part_too_thin_to_print_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        let mut thin = j.objects[0].clone();
+        thin.name = "fio".into();
+        thin.mesh = cube(50.0, 50.0, 0.1, 10.0);
+        j.objects.push(thin);
+        let refused = BrixellEngine::new().slice_to_string(&j, &CancelToken::default());
+        assert!(
+            matches!(&refused, Err(SliceError::Plate("nothingPrinted", parts)) if parts == "fio"),
+            "{refused:?}"
         );
     }
 

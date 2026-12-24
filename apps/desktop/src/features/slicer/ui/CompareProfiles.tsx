@@ -29,7 +29,8 @@ export function CompareProfiles({
 }) {
   const [second, setSecond] = useState<string>("");
   const [diff, setDiff] = useState<Diff[] | null>(null);
-  const other = second || names.find((n) => n !== first) || "";
+  // The one picked before may be the profile now on the left, or of another kind.
+  const other = (second !== first && names.includes(second) && second) || names.find((n) => n !== first) || "";
 
   useEffect(() => {
     if (!open || !other) return;

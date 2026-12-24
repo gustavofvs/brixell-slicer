@@ -6,11 +6,11 @@ import type { ObjectVolume, PlateObject } from "../state";
 import { VOLUME_COLORS } from "../volumes";
 import { meshGeometry } from "./meshGeometry";
 
-/** The volumes attached to a part, see-through in their kind's color, as Orca draws them. Clicks go through to the part. */
-export function VolumeMeshes({ object }: { object: PlateObject }) {
+/** The volumes attached to a part, see-through in their kind's color, as Orca draws them. Clicks go through to the part. `only` picks one kind. */
+export function VolumeMeshes({ object, only }: { object: PlateObject; only?: ObjectVolume["kind"] }) {
   return (
     <>
-      {(object.volumes ?? []).map((v) => (
+      {(object.volumes ?? []).filter((v) => !only || v.kind === only).map((v) => (
         <VolumeMesh key={v.id} object={object} volume={v} />
       ))}
     </>

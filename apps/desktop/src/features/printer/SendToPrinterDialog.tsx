@@ -1,17 +1,20 @@
-import { AlertTriangle, ExternalLink, Hand, Loader2, LogIn, Pause, Play, RefreshCw, Send, Square, Tag } from "lucide-react";
+import { ExternalLink, Hand, Loader2, LogIn, Pause, Play, Send, Square } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n";
 import { setHelp, useHelpSwitches } from "@/lib/helpPrefs";
+import { formatDuration, formatNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { asAppError } from "../slicer/api";
 import { swapLoad } from "../slicer/swaps";
+import type { FilamentSwap } from "../slicer/types";
 import { FloatingNotice } from "../slicer/ui/FloatingNotice";
+import { printerPhoto } from "../slicer/ui/printerPhoto";
 import { PrintChecks, type FilamentCheck } from "./PrintChecks";
 import { errorText, problemText, refusedText } from "./cloudErrorText";
 
@@ -29,6 +32,8 @@ import {
   type PrinterDetail,
   type PrintOptions,
 } from "./cloudApi";
+import { keepColorPlan } from "./colorPlan";
+import { FilamentPicker } from "./send/FilamentPicker";
 import { buildMapping, isOtherModel, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
 import { notePrint } from "../learn/prints";
 import { bedApi, type BedCalibration } from "./workbench/bedApi";
@@ -49,6 +54,12 @@ export interface SendToPrinterProps {
   gramsPerFilament: number[];
   /** Filament profile of each plate slot, to guess the ACE slot. */
   plateMaterials: string[];
+  /** Color of each plate slot, to find the spool that matches. */
+  plateColors?: string[];
+  printSeconds?: number;
+  /** Every filament change of the print, and the layers of its file, to follow them while it prints. */
+  changes?: FilamentSwap[];
+  fileLayers?: number;
   objectNames: string[];
   stale: boolean;
   /** Heights (mm) where the print pauses, set on the preview. */
@@ -129,7 +140,7 @@ function Body(props: SendToPrinterProps) {
   };
 
   return (
-    <DialogContent className="max-w-xl" closeLabel={t.printer.close}>
+    <DialogContent className={phase.kind === "ready" ? "max-w-[56rem]" : "max-w-xl"} closeLabel={t.printer.close}>
       <DialogHeader>
         <DialogTitle>{props.guided ? t.printer.guided.title : t.printer.title}</DialogTitle>
         <DialogDescription>{props.guided ? t.printer.guided.subtitle : t.printer.subtitle}</DialogDescription>
@@ -176,7 +187,8 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const [printers, setPrinters] = useState<CloudPrinter[] | null>(null);
   const [printerId, setPrinterId] = useState<number | null>(null);
   const [loaded, setDetail] = useState<PrinterDetail | null>(null);
-  const [chosen, setChosen] = useState<Record<number, number>>({});
+  /** The slots the person picked, for one printer; until then the app suggests them. */
+  const [picked, setPicked] = useState<{ printerId: number; slots: Record<number, number> } | null>(null);
   const [job, setJob] = useState<CloudJob | null>(null);
   const [prep, setPrep] = useState<PrepView | null>(null);
   const [sending, setSending] = useState(false);
@@ -220,6 +232,10 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const used = useMemo(() => usedFilaments(props.gramsPerFilament), [props.gramsPerFilament]);
   const plateMaterials = useMemo(() => props.plateMaterials.map(materialOf), [props.plateMaterials]);
 
+  // The caller builds the list on every render; its words are what counts.
+  const colorKey = (props.plateColors ?? []).join();
+  const plateColors = useMemo(() => (colorKey ? colorKey.split(",") : []), [colorKey]);
+
   const loadDetail = useCallback(
     (id: number) =>
       Promise.all([cloudApi.printerDetail(id), cloudApi.job(id)]).then(([d, raw]) => {
@@ -228,9 +244,8 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         setDetail(d);
         setJob(j);
         setPrep(trackPrep(j, d, Date.now()));
-        setChosen(suggestSlots(used, loadedSlots(d), plateMaterials));
       }, fail),
-    [fail, used, plateMaterials],
+    [fail],
   );
 
   useEffect(() => {
@@ -280,7 +295,12 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     return () => clearInterval(timer);
   }, [printerId, running]);
 
-  const slots = detail ? loadedSlots(detail) : [];
+  const slots = useMemo(() => (detail ? loadedSlots(detail) : []), [detail]);
+  // Looking at the printer again keeps what the person picked, unless a spool of it is gone.
+  const chosen = useMemo(() => {
+    const own = picked?.printerId === printerId ? picked.slots : null;
+    return own && buildMapping(used, slots, own) ? own : suggestSlots(used, slots, plateMaterials, plateColors);
+  }, [picked, printerId, used, slots, plateMaterials, plateColors]);
   const spools = useMemo(() => (printerId !== null && detail ? loadSpoolInventory(printerId) : {}), [printerId, detail]);
   const lowSlotWarnings = useMemo(() => {
     if (!detail || !checkFilament || used.length === 0) return [];
@@ -354,7 +374,22 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         bed: approvedBy,
       });
       setSentOnce(true);
-      notePrint(props.gcode, printerId, job?.printerId === printerId ? job.projectId : null);
+      const jobBefore = job?.printerId === printerId ? job.projectId : null;
+      notePrint(props.gcode, printerId, jobBefore);
+      keepColorPlan(printerId, {
+        name: jobName(props.objectNames),
+        jobBefore,
+        byHand: !!byHand,
+        layers: props.fileLayers ?? 0,
+        seconds: props.printSeconds ?? 0,
+        changes: (props.changes ?? []).map(({ layer, to, seconds }) => ({ layer, to, seconds })),
+        colors: Object.fromEntries(
+          props.plateMaterials.map((_, i) => {
+            const fed = mapping.find((m) => m.filament === i);
+            return [i + 1, { color: fed ? rgbCss(fed.color) : (plateColors[i] ?? "transparent"), slot: fed?.slot ?? null }];
+          }),
+        ),
+      });
       toast.success(t.printer.sentToast);
       await loadDetail(printerId);
     } catch (e) {
@@ -377,35 +412,80 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
 
   const who = status.user?.nickname ?? status.user?.email ?? "";
   const active = running ? shownJob : null;
+  const photo = printerPhoto(printer?.model ?? props.model);
+  const grams = used.reduce((sum, u) => sum + u.grams, 0);
+  const facts = [
+    props.printSeconds && [t.printer.printTime, formatDuration(props.printSeconds)],
+    grams > 0 && [t.printer.weight, formatGrams(grams)],
+    props.changes && props.changes.length > 0 && [t.colorChanges.short, formatNumber(props.changes.length)],
+  ].filter((f): f is [string, string] => !!f);
 
   return (
     <>
-      <DialogBody className="flex flex-col gap-4 pb-4">
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span className="truncate">{who && t.printer.signedAs(who)}</span>
-          <Button variant="ghost" size="sm" onClick={onSignOut}>
-            {t.printer.signOut}
-          </Button>
+      <DialogBody className="grid grid-cols-[minmax(0,17rem)_minmax(0,1fr)] items-start gap-4 pb-4 max-[760px]:grid-cols-1">
+        <div className="flex min-w-0 flex-col gap-4">
+          {printers === null && !error && <Busy label={t.printer.loadingPrinters} />}
+          {printers?.length === 0 && <p className="text-sm text-muted-foreground">{t.printer.noPrinters}</p>}
+          {printer && (
+            <section className="overflow-hidden rounded-3xl bg-foreground/[0.04]">
+              <div className="stage relative flex h-40 items-center justify-center p-4 max-[760px]:h-28">
+                {photo && <img src={photo.src} alt="" draggable={false} className="max-h-full object-contain drop-shadow-xl" />}
+                <StatusPill className="absolute top-3 right-3" printer={detail ? { ...printer, online: detail.printer.online, busy: busyNow } : printer} />
+              </div>
+              {printers?.length === 1 && (
+                <div className="px-4 pt-3 pb-3.5">
+                  <p className="truncate text-sm font-semibold">{printer.name}</p>
+                  {printer.model !== printer.name && <p className="truncate text-xs text-muted-foreground">{printer.model}</p>}
+                </div>
+              )}
+              {printers && printers.length > 1 && (
+                <RadioGroup className="gap-1 p-2" value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
+                  {printers.map((p) => (
+                    <RadioCard key={p.id} value={String(p.id)} className="flex-row items-center gap-3 bg-transparent py-2">
+                      <RadioDot />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{p.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{p.model}</span>
+                      </span>
+                    </RadioCard>
+                  ))}
+                </RadioGroup>
+              )}
+            </section>
+          )}
+
+          {!active && facts.length > 0 && (
+            <dl className="flex gap-3 rounded-3xl bg-foreground/[0.04] px-4 py-3.5">
+              {facts.map(([label, value]) => (
+                <div key={label} className="min-w-0 flex-1">
+                  <dt className="truncate text-xs text-muted-foreground">{label}</dt>
+                  <dd className="mt-0.5 text-sm font-semibold whitespace-nowrap tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+
+          {guided && printer && detail && !active && !sentOnce && (
+            <PrintChecks
+              printer={printer.name}
+              printerReady={detail.printer.online && !busyNow}
+              filament={filamentCheck}
+              needed={formatGrams(used.reduce((sum, u) => sum + u.grams, 0))}
+              byCamera={byCamera}
+            />
+          )}
+
+          <div className="flex items-center justify-between gap-2 pl-1 text-xs text-muted-foreground">
+            <span className="min-w-0 truncate" title={who}>
+              {who && t.printer.signedAs(who)}
+            </span>
+            <Button variant="ghost" size="xs" className="shrink-0" onClick={onSignOut}>
+              {t.printer.signOut}
+            </Button>
+          </div>
         </div>
 
-        {printers === null && !error && <Busy label={t.printer.loadingPrinters} />}
-        {printers?.length === 0 && <p className="text-sm text-muted-foreground">{t.printer.noPrinters}</p>}
-
-        {printers && printers.length > 0 && (
-          <RadioGroup value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
-            {printers.map((p) => (
-              <RadioCard key={p.id} value={String(p.id)} className="flex-row items-center gap-3 py-2.5">
-                <RadioDot />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{p.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{p.model}</span>
-                </span>
-                <StatusPill printer={detail?.printer.id === p.id ? { ...p, online: detail.printer.online, busy: busyNow } : p} />
-              </RadioCard>
-            ))}
-          </RadioGroup>
-        )}
-
+        <div className="flex min-w-0 flex-col gap-4">
         {printer && !detail && !error && <Busy label={t.printer.loadingPrinters} />}
 
         {active && (
@@ -484,75 +564,25 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
-        {guided && printer && detail && !active && !sentOnce && (
-          <PrintChecks
-            printer={printer.name}
-            printerReady={detail.printer.online && !busyNow}
-            filament={filamentCheck}
-            needed={formatGrams(used.reduce((sum, u) => sum + u.grams, 0))}
-            byCamera={byCamera}
-          />
-        )}
-
         {detail && hasAce && !byHand && !active && (
-          <section className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium">{t.printer.chooseSlots}</p>
-              <Button variant="ghost" size="sm" onClick={() => printerId !== null && void loadDetail(printerId)}>
-                <RefreshCw />
-                {t.printer.refresh}
-              </Button>
-            </div>
-            {slots.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t.printer.noLoadedSlots}</p>
-            ) : (
-              used.map(({ filament, grams }) => (
-                <div key={filament} className="flex items-center gap-3">
-                  <span className="min-w-0 flex-1 truncate text-sm">{t.printer.filamentN(filament + 1, formatGrams(grams))}</span>
-                  <Select
-                    value={chosen[filament] === undefined ? undefined : String(chosen[filament])}
-                    onValueChange={(v) => setChosen((c) => ({ ...c, [filament]: Number(v) }))}
-                  >
-                    <SelectTrigger size="sm" className="w-48">
-                      <SelectValue placeholder="—" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {slots.map((s) => {
-                        const tracked = spools[String(s.index)];
-                        return (
-                          <SelectItem key={s.index} value={String(s.index)}>
-                            <span className="flex items-center gap-2 whitespace-nowrap">
-                              <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: rgbCss(s.color) }} aria-hidden="true" />
-                              {t.printer.slotN(s.index + 1, s.material)}
-                              {tracked && <span className="font-num text-2xs text-muted-foreground">· {formatGrams(tracked.remainingGrams)}</span>}
-                              {s.rfid && <Tag className="size-3 text-muted-foreground" aria-label={t.printer.rfid} />}
-                            </span>
-                          </SelectItem>
-                        );
-                      })}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ))
-            )}
-            {slots.length > 0 && mapping === null && <p className="text-xs text-destructive">{t.printer.duplicateSlot}</p>}
-            {lowSlotWarnings.map((w) => (
-              <p
-                key={w.slotIndex}
-                role="status"
-                className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/8 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300"
-              >
-                <AlertTriangle className="size-3.5 shrink-0" />
-                {t.printer.lowFilamentWarning(w.slotIndex + 1, formatGrams(w.remaining), formatGrams(w.needed))}
-              </p>
-            ))}
-          </section>
+          <FilamentPicker
+            used={used}
+            slots={detail.ace.flatMap((b) => b.slots)}
+            chosen={chosen}
+            onChosen={(next) => printerId !== null && setPicked({ printerId, slots: next })}
+            spools={spools}
+            plateMaterials={plateMaterials}
+            plateColors={plateColors}
+            low={lowSlotWarnings}
+            complete={mapping !== null}
+            onRefresh={() => printerId !== null && void loadDetail(printerId)}
+          />
         )}
 
         {detail && !active && (
           <section className="flex flex-col gap-2 rounded-3xl bg-foreground/[0.04] p-4">
-            <p className="text-sm font-medium">{t.printer.options.title}</p>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 max-[520px]:grid-cols-1">
+            <h3 className="text-sm font-semibold">{t.printer.options.title}</h3>
+            <div className="grid grid-cols-2 gap-x-6 gap-y-3 max-[520px]:grid-cols-1">
               {(
                 [
                   ["autoLeveling", t.printer.options.autoLeveling, t.printer.options.autoLevelingHint],
@@ -566,10 +596,10 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
                 return (
                   <div key={key} className="flex items-start justify-between gap-2.5">
                     <div className="min-w-0">
-                      <label htmlFor={id} className={`block text-xs font-medium ${supported ? "" : "text-muted-foreground"}`}>
+                      <label htmlFor={id} className={cn("block text-sm font-medium", !supported && "text-muted-foreground")}>
                         {label}
                       </label>
-                      <p className="text-2xs leading-tight text-muted-foreground">{supported ? hint : t.printer.options.unsupported}</p>
+                      <p className="text-xs leading-snug text-pretty text-muted-foreground">{supported ? hint : t.printer.options.unsupported}</p>
                     </div>
                     <Switch id={id} checked={supported && options[key]} disabled={!supported} onCheckedChange={(checked) => toggleOption(key, checked)} />
                   </div>
@@ -629,6 +659,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             {error}
           </p>
         )}
+        </div>
       </DialogBody>
       {active && props.onOpenWorkbench && (
         <DialogFooter>
@@ -650,7 +681,6 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         <DialogFooter>
           {sentOnce && props.onOpenWorkbench && (
             <Button
-              variant="outline"
               onClick={() => {
                 props.onOpenChange(false);
                 props.onOpenWorkbench?.();
@@ -660,18 +690,21 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
               {t.printer.openWorkbench}
             </Button>
           )}
-          <Button disabled={!canSend} onClick={() => (byCamera ? setBedDialog("print") : void send("person"))}>
-            {sending ? <Loader2 className="animate-spin" /> : <Send />}
-            {sending
-              ? t.printer.sending
-              : filamentCheck === "low"
-                ? t.printer.printAnyway
-                : byCamera
-                  ? t.printer.bed.send.check
-                  : guided
-                    ? t.printer.guided.bedEmpty
-                    : t.printer.sendNow}
-          </Button>
+          {/* Once per window: the printer takes a while to say that it is busy, and a second tap would print twice. */}
+          {!sentOnce && (
+            <Button disabled={!canSend} onClick={() => (byCamera ? setBedDialog("print") : void send("person"))}>
+              {sending ? <Loader2 className="animate-spin" /> : <Send />}
+              {sending
+                ? t.printer.sending
+                : filamentCheck === "low"
+                  ? t.printer.printAnyway
+                  : byCamera
+                    ? t.printer.bed.send.check
+                    : guided
+                      ? t.printer.guided.bedEmpty
+                      : t.printer.sendNow}
+            </Button>
+          )}
         </DialogFooter>
       )}
 
@@ -691,11 +724,11 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   );
 }
 
-function StatusPill({ printer }: { printer: CloudPrinter }) {
+function StatusPill({ printer, className }: { printer: CloudPrinter; className?: string }) {
   const [label, tone] = !printer.online
     ? [t.printer.offline, "bg-muted text-muted-foreground"]
     : printer.busy
       ? [t.printer.busy, "bg-amber-500/15 text-amber-700 dark:text-amber-300"]
       : [t.printer.online, "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"];
-  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{label}</span>;
+  return <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-xs font-medium", tone, className)}>{label}</span>;
 }

@@ -84,7 +84,7 @@ export function Workspace() {
     () => [
       { id: "slice", label: t.slice.button, icon: Layers, primary: true, disabled: !has, onClick: () => void actions.slice() },
       { id: "add", label: t.toolbar.addFile, icon: Plus, onClick: () => void actions.openFiles() },
-      { id: "arrange", label: t.toolbar.arrange, keys: "A", icon: LayoutGrid, disabled: !has, onClick: actions.arrangeAll },
+      { id: "arrange", label: t.toolbar.arrange, keys: "A", icon: LayoutGrid, disabled: !has, onClick: () => actions.arrangeAll() },
       {
         id: "orient",
         label: t.toolbar.autoOrient,
@@ -102,7 +102,7 @@ export function Workspace() {
   useEffect(() => {
     if (state.view !== "prepare" && state.view !== "preview") return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=alertdialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
       const kind = ({ "0": "iso", "1": "top", "3": "front", z: "fit", Z: "fit" } as Record<string, ViewKind>)[e.key];
       if (kind) requestView(kind);
       // T: 3D text, as in Orca (on the selected part, if there is one).
@@ -124,7 +124,7 @@ export function Workspace() {
           <ScrollArea className="h-full">
             <PrinterSection />
             <FilamentSection />
-            <ObjectsSection onExtras={setExtras} />
+            <ObjectsSection onExtras={setExtras} onMenu={(id, x, y) => state.view === "prepare" && setMenu({ id, x, y })} />
             <PrintModesSection />
             <ProcessSection />
           </ScrollArea>
@@ -240,6 +240,7 @@ export function Workspace() {
             {previewing && result && preview.layers && preview.layers.length > 0 && (
               <PreviewOverlay
                 layers={preview.layers}
+                paths={preview.paths!}
                 upTo={preview.upTo}
                 onUpTo={preview.setUpTo}
                 moves={preview.moves}
@@ -265,7 +266,7 @@ export function Workspace() {
               </div>
             )}
             {/* There is one Brix: while he teaches, or suggests colours in the paint panel, he is not in his corner. */}
-            {!teaching && !painting.painter && <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
+            {!teaching && !painting.painter && <Assistant quiet={Boolean(cutting)} className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
           </div>
         </main>
       </div>

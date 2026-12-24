@@ -31,10 +31,11 @@ export function PrinterPicker({ printers, value, onChange, className }: Props) {
   const models = useMemo(() => groupPrinters(printers), [printers]);
   const vendors = useMemo(() => [...new Set(models.map((m) => m.vendor))], [models]);
   const machine = printers.find((m) => m.name === value);
-  const chosen = machine && models.find((m) => m.model === machine.model && m.vendor === vendorOf(machine));
+  // A copy the user saved is not the model itself, so the model can still be picked.
+  const chosen = machine && !machine.user && models.find((m) => m.model === machine.model && m.vendor === vendorOf(machine));
   const [picked, setPicked] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const vendor = picked ?? chosen?.vendor ?? vendors[0];
+  const vendor = picked ?? ((machine && vendorOf(machine)) || vendors[0]);
   const searching = query.trim() !== "";
   const shown = searching ? searchPrinters(models, query) : models.filter((m) => m.vendor === vendor);
 

@@ -7,13 +7,18 @@
 //! parts come out clean; layers without a change still get a light tower
 //! layer so it keeps growing straight up to the last change.
 
-use crate::config::{Config, PrimeTower};
+use crate::config::{Config, PrimeIn, PrimeTower};
 use crate::geom::{self, Point, Shapes, point_mm, to_units};
 use crate::order;
+use crate::prime;
 use crate::regions::Widths;
 use crate::skirt::NO_OBJECT;
 use crate::toolpath::{LayerPaths, Path, Role};
 use rayon::prelude::*;
+
+/// Plastic a new colour starts with out of sight when no tower says how
+/// much, mm³ (the tower's own value on the Kobra 4).
+const PRIME: f64 = 20.0;
 
 /// What the colour pass decided, for the G-code writer.
 #[derive(Debug, Clone, Default)]
@@ -21,8 +26,13 @@ pub struct Plan {
     /// Filament loaded for the first layer.
     pub first_tool: u8,
     pub changes: usize,
+    /// Changes that found too little out of sight to prime with.
+    pub poor: usize,
     /// Front-left and back-right corners of the tower, mm.
     pub tower: Option<((f64, f64), (f64, f64))>,
+    /// What came of the colour blocks when they are on: `used`, or why the
+    /// plate goes layer by layer.
+    pub blocks: Option<&'static str>,
 }
 
 /// What changing between the plate's filaments costs, to compare orders.
@@ -37,12 +47,14 @@ pub fn costs(cfg: &Config) -> order::Costs<'_> {
 /// Gives every path its filament, puts each layer in colour order and adds
 /// the prime tower. `object_tool[o]` is the filament of object `o`;
 /// `changes` are (height, filament) pairs going up: from the layer at that
-/// height on, every object prints with that filament.
+/// height on, every object prints with that filament. `figure` is the object
+/// that stands in for the prime tower and takes whatever colour comes.
 pub fn assign(
     cfg: &Config,
     paths: &mut [LayerPaths],
     object_tool: &[u8],
     changes: &[(f64, u8)],
+    figure: Option<usize>,
 ) -> Plan {
     paths.par_iter_mut().for_each(|lp| {
         let z = lp.layer.print_z;
@@ -52,7 +64,10 @@ pub fn assign(
             .find(|&&(at, _)| z + 0.005 >= at)
             .map(|&(_, t)| t);
         for p in &mut lp.paths {
-            if p.object != NO_OBJECT {
+            if Some(p.object) == figure {
+                p.tool = None;
+            }
+            if p.object != NO_OBJECT && Some(p.object) != figure {
                 // Painted colours come set; a change by height wins over them.
                 p.tool = forced
                     .or(p.tool)
@@ -96,6 +111,7 @@ pub fn assign(
     let mut current: Option<u8> = None;
     let mut starts: Vec<Option<u8>> = Vec::with_capacity(paths.len());
     for (lp, used) in paths.iter_mut().zip(&orders) {
+        // The figure has no colour yet, so it stays with the first one.
         let rank = |t: Option<u8>| {
             t.and_then(|t| used.iter().position(|&u| u == t))
                 .unwrap_or(0)
@@ -126,11 +142,36 @@ pub fn assign(
     let mut plan = Plan {
         first_tool,
         changes: total,
+        poor: 0,
         tower: None,
+        blocks: None,
     };
 
+    if let Some(figure) = figure {
+        let mut loaded = first_tool;
+        for (i, lp) in paths.iter_mut().enumerate() {
+            loaded = starts[i].unwrap_or(loaded);
+            prime::share_figure(lp, figure, &changes[i], loaded);
+        }
+    }
+    // Without a tower on every layer, the new colour starts out of sight.
+    // The tower comes back only up to the last layer with too little inside.
+    let hide = cfg.prime_in != PrimeIn::Tower || cfg.prime_tower.is_none();
+    let changes: Vec<Vec<u8>> = if hide {
+        let volume = cfg.prime_tower.as_ref().map_or(PRIME, |t| t.volume);
+        paths
+            .par_iter_mut()
+            .zip(changes.par_iter())
+            .map(|(lp, c)| prime::start_hidden(lp, c, volume, figure))
+            .collect()
+    } else {
+        changes
+    };
+    if hide {
+        plan.poor = changes.iter().map(Vec::len).sum();
+    }
     if let (Some(tower), Some(last)) = (
-        cfg.prime_tower.as_ref(),
+        cfg.prime_tower.as_ref().filter(|_| figure.is_none()),
         changes.iter().rposition(|c| !c.is_empty()),
     ) {
         let most = changes.iter().map(Vec::len).max().unwrap_or(1).max(1);
@@ -586,7 +627,7 @@ mod tests {
         let mut cfg = config();
         cfg.prime_tower = None;
         let mut paths = layers(3);
-        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[], None);
         assert_eq!(plan.first_tool, 0);
         let tools = |lp: &LayerPaths| lp.paths.iter().map(|p| p.tool.unwrap()).collect::<Vec<_>>();
         assert_eq!(tools(&paths[0]), vec![0, 0, 1]);
@@ -602,7 +643,7 @@ mod tests {
         let mut paths = layers(2);
         // The second layer only has the object of filament 0.
         paths[1].paths.retain(|p| p.object == 0);
-        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[], None);
         assert_eq!((plan.first_tool, plan.changes), (1, 1));
     }
 
@@ -612,7 +653,7 @@ mod tests {
         cfg.prime_tower = None;
         let mut paths = layers(4);
         // Both objects use filament 0; from 0.6 mm (third layer) on, filament 2.
-        let plan = assign(&cfg, &mut paths, &[0, 0], &[(0.6, 2)]);
+        let plan = assign(&cfg, &mut paths, &[0, 0], &[(0.6, 2)], None);
         let tools = |lp: &LayerPaths| lp.paths.iter().map(|p| p.tool.unwrap()).collect::<Vec<_>>();
         assert_eq!(tools(&paths[1]), vec![0, 0, 0]);
         assert_eq!(tools(&paths[2]), vec![2, 2, 2]);
@@ -637,7 +678,7 @@ mod tests {
             rib: None,
         });
         let mut paths = layers(2);
-        let plan = assign(&cfg, &mut paths, &[0, 1], &[]);
+        let plan = assign(&cfg, &mut paths, &[0, 1], &[], None);
         let ((x0, y0), (x1, y1)) = plan.tower.unwrap();
         assert!((x1 - x0 - 30.0).abs() < 1e-9 && y1 - y0 >= MIN_DEPTH);
         for lp in &paths {

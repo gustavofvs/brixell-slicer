@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { asAppError } from "../../slicer/api";
 import { cloudApi, type PrinterDetail } from "../cloudApi";
 import { errorText } from "../cloudErrorText";
+import { forgetPlace } from "./headPosition";
 import {
   areaLabel,
   bedApi,
@@ -88,7 +89,11 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
           startCamera,
           capture: () => capture(FRAME_WIDTH, FRAME_HEIGHT),
           lightOn: () => cloudApi.setLight(printerId, null, true),
-          move: (axis, direction, mm) => cloudApi.moveAxis(printerId, axis, direction, mm),
+          move: (axis, direction, mm) => {
+            // These moves are not followed on the axis tab.
+            forgetPlace(printerId);
+            return cloudApi.moveAxis(printerId, axis, direction, mm);
+          },
           alwaysConfirmLift: learning,
           confirmLift: () =>
             new Promise<boolean>((resolve) => {

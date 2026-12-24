@@ -71,14 +71,17 @@ jobs:
       matrix:
         include:
           - name: macOS universal
+            bundle: target/universal-apple-darwin/release/bundle
             os: macos-latest
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
             args: --target universal-apple-darwin --bundles app,dmg
           - name: Windows
+            bundle: target/release/bundle
             os: windows-latest
             rust-targets: ""
             args: --bundles nsis
           - name: Linux
+            bundle: target/release/bundle
             os: ubuntu-24.04
             rust-targets: ""
             args: --bundles deb,appimage
@@ -169,6 +172,14 @@ jobs:
 
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
+
+      # The next step builds and publishes in one go, so the app has to prove that it opens before it.
+      - name: Build and open the packed app
+        env:
+          THINGIVERSE_APP_TOKEN: ${{ secrets.THINGIVERSE_APP_TOKEN }}
+        run: |
+          (cd apps/desktop && pnpm tauri build --ci ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":false}}')
+          scripts/open-packed-app.sh "${{ matrix.bundle }}"
 
       - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:

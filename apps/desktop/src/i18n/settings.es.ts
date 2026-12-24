@@ -360,6 +360,13 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Mantenla activada en piezas de varios colores, para que no se mezclen.",
     effect: "Colores limpios; gasta material en cada cambio.",
   },
+  brixell_prime_in: {
+    label: "Dónde empieza el color nuevo",
+    what: "Lo que imprime la boquilla justo después de cada cambio, para que el plástico vuelva a salir firme antes de tocar lo que se ve.",
+    when: "Usa Brix o la propia pieza para gastar menos que la torre. La purga que la impresora tira sigue igual.",
+    effect: "En la pieza, el cambio empieza por el relleno, y la torre solo sube hasta donde este no basta. Con \"Cambiar menos de color\" y más de una pieza, no hay torre ni Brix.",
+    options: { tower: "Torre de purga", inside: "Dentro de la pieza", brix: "En un Brix al lado" },
+  },
   prime_tower_width: {
     label: "Ancho de la torre de purga",
     what: "El tamaño de la torre de purga.",

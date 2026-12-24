@@ -360,6 +360,13 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Keep it on for parts in several colors, so the colors don't mix.",
     effect: "Clean colors; uses material at every change.",
   },
+  brixell_prime_in: {
+    label: "Where the new color starts",
+    what: "What the nozzle prints right after each change, so the plastic flows steadily again before it touches anything visible.",
+    when: "Use Brix or the part itself to waste less than the tower. The purge the printer throws away stays the same.",
+    effect: "Inside the part, the change starts in the infill, and the tower only goes as high as the infill isn't enough. With \"Fewer color changes\" and more than one part, there is no tower and no Brix.",
+    options: { tower: "Prime tower", inside: "Inside the part", brix: "In a Brix next to it" },
+  },
   prime_tower_width: {
     label: "Prime tower width",
     what: "The size of the prime tower.",

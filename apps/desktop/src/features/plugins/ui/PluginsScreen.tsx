@@ -15,17 +15,19 @@ import { Notice } from "../../hub/ui/Notice";
 import { asAppError } from "../../slicer/api";
 import { errorMessage } from "../../slicer/errors";
 import type { AppError } from "../../slicer/types";
+import { showCreator } from "../../community/shownCreator";
+import { communityApi } from "../../community/api";
+import { useSlicer } from "../../slicer/SlicerContext";
 import { pluginApi, type Place } from "../api";
 import { pluginHost } from "../runtime/host";
 import type { Installed, Listed, Offer } from "../types";
 import { usePlugins } from "../usePlugins";
 import { attempt } from "./attempt";
+import { CreatePlugin } from "./CreatePlugin";
 import { KINDS, kindsOf, type Kind } from "./describe";
 import { InstallDialog } from "./InstallDialog";
 import { CardFrame, GRID, PluginCard } from "./PluginCard";
 import { PluginDetail } from "./PluginDetail";
-
-const DOCS = "https://github.com/gustavofvs/brixell-slicer/blob/main/docs/plugins";
 
 type Tab = "installed" | "catalog" | "create";
 
@@ -177,7 +179,7 @@ export function PluginsScreen() {
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-8 pt-2 pb-16">
           {tab === "create" ? (
-            <Create onFolder={() => void fromFolder()} />
+            <CreatePlugin onFolder={() => void fromFolder()} onMade={(path) => inspect({ type: "folder", path })} />
           ) : tab === "catalog" ? (
             <CatalogList
               query={query}
@@ -305,12 +307,16 @@ function CatalogList({
   onOpen: (id: string) => void;
 }) {
   const [list, setList] = useState<Listed[] | null>(null);
+  const [people, setPeople] = useState<Record<string, number>>({});
   const [error, setError] = useState<AppError | null>(null);
+  const { dispatch } = useSlicer();
   const load = useCallback(async () => {
     setError(null);
     try {
       const { plugins, blocked } = await pluginApi.catalog();
       setList(plugins);
+      // Only a nice thing to know: the list works without it.
+      if (plugins.length > 0) communityApi.pluginPeople(plugins.map((p) => p.id)).then((n) => setPeople(n ?? {}), () => undefined);
       // Rust turned off what was found to do harm: show it.
       if (Object.keys(blocked).length > 0) void pluginHost.load();
     } catch (e) {
@@ -338,6 +344,15 @@ function CatalogList({
             key={l.id}
             name={l.name}
             author={t.plugins.by(l.author)}
+            onAuthor={
+              l.creator
+                ? () => {
+                    showCreator(l.creator!);
+                    dispatch({ type: "setView", view: "community" });
+                  }
+                : undefined
+            }
+            note={people[l.id] ? <p className="text-xs text-muted-foreground tabular-nums">{t.plugins.people(people[l.id]!)}</p> : undefined}
             description={l.description}
             kinds={KINDS.filter((k) => l.adds.includes(k))}
             onOpen={() => (have && current ? onOpen(l.id) : onInstall(l))}
@@ -356,43 +371,6 @@ function CatalogList({
           />
         );
       })}
-    </div>
-  );
-}
-
-function Create({ onFolder }: { onFolder: () => void }) {
-  return (
-    <div className="flex max-w-[68ch] flex-col gap-8">
-      <p className="text-base text-pretty">{t.plugins.create.intro}</p>
-      <ol className="flex flex-col gap-6">
-        {t.plugins.create.steps.map((s, i) => (
-          <li key={s.title} className="flex gap-4">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/[0.07] text-sm font-semibold tabular-nums">
-              {i + 1}
-            </span>
-            <div>
-              <h2 className="text-base font-medium">{s.title}</h2>
-              <p className="mt-1 text-sm text-pretty text-muted-foreground">{s.text}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-      <div className="flex flex-wrap gap-2">
-        <Button asChild>
-          <a href={`${DOCS}/README.md`} target="_blank" rel="noopener noreferrer">
-            {t.plugins.create.docs}
-          </a>
-        </Button>
-        <Button variant="outline" asChild>
-          <a href={`${DOCS}/brixell-integration/SKILL.md`} target="_blank" rel="noopener noreferrer">
-            {t.plugins.create.skill}
-          </a>
-        </Button>
-        <Button variant="outline" disabled={!inDesktopApp()} onClick={onFolder}>
-          <FolderCode />
-          {t.plugins.fromFolder}
-        </Button>
-      </div>
     </div>
   );
 }

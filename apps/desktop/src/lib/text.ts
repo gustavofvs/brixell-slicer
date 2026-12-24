@@ -7,9 +7,9 @@ export function foldText(text: string): string {
 }
 
 /**
- * Whether a question touches a topic. Each entry is a piece of a word, already without accents;
+ * Whether a question touches a topic. Each entry is a piece of a word;
  * "turn off nozzle" needs all of its pieces somewhere in the question.
  */
 export function mentions(question: string, topic: readonly string[]): boolean {
-  return topic.some((entry) => entry.split(" ").every((piece) => question.includes(piece)));
+  return topic.some((entry) => entry.split(" ").every((piece) => question.includes(foldText(piece))));
 }
