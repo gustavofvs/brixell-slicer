@@ -562,7 +562,7 @@ function usePreviewKeys({
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (el?.closest("input, textarea, select, [role=slider], [role=dialog], [role=menu], [role=listbox]")) return;
+      if (el?.closest("input, textarea, select, [role=slider], [role=dialog], [role=alertdialog], [role=menu], [role=listbox]")) return;
       if (e.key === " " && !el?.closest("button, a")) {
         e.preventDefault();
         onPlay();

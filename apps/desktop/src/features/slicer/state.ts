@@ -186,7 +186,8 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
 }
 
 export type Action =
-  | { type: "setupLoaded"; setup: PrinterSetup }
+  /** `edited`: a profile the user saved over, so what was sliced with it is out of date. */
+  | { type: "setupLoaded"; setup: PrinterSetup; edited?: string }
   | {
       type: "objectsAdded";
       objects: PlateObject[];
@@ -419,7 +420,7 @@ function restore(state: SlicerState, snap: Snapshot): SlicerState {
   return {
     ...back,
     process: known(back.process, setup.processes) ?? setup.defaultProcess,
-    slots: setup.filaments.length === 0 || back.slots.every((s) => known(s.filament, setup.filaments)) ? back.slots : back.slots.map((s) => (known(s.filament, setup.filaments) ? s : { ...s, filament: setup.defaultFilament })),
+    slots: slotsOn(back.slots, setup),
   };
 }
 
@@ -555,10 +556,37 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
 /** `name`, when the printer has it. */
 const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
 
-function withSetup(state: SlicerState, setup: PrinterSetup): SlicerState {
-  // A filament or preset the user deleted, or one the new printer lacks, falls back to the default.
+/**
+ * This filament on a printer, or the one that stands in for it when the printer
+ * has none by that name: the same material first, so PETG never becomes PLA
+ * while there is another PETG.
+ */
+export function filamentOn(name: string | undefined, setup: PrinterSetup, material?: string): string {
+  if (!name) return setup.defaultFilament;
+  if (setup.filaments.length === 0 || known(name, setup.filaments)) return name;
+  const same = material && setup.filaments.find((f) => f.material === material);
+  if (same) return same.name;
+  // Only the name is left (another computer's profile): the longest material in it, so PLA-CF is not taken for PLA.
+  const words = ` ${name.toUpperCase().replace(/[^A-Z0-9-]+/g, " ")} `;
+  const [named] = setup.filaments.filter((f) => f.material && words.includes(` ${f.material.toUpperCase()} `)).sort((a, b) => b.material.length - a.material.length);
+  return named?.name ?? setup.defaultFilament;
+}
+
+/** The slots with filaments this printer has; the same list when it has them all. */
+function slotsOn(slots: AceSlot[], setup: PrinterSetup | null): AceSlot[] {
+  if (!setup) return slots;
+  const next = slots.map((s) => {
+    const filament = filamentOn(s.filament, setup);
+    return filament === s.filament ? s : { ...s, filament };
+  });
+  return next.every((s, i) => s === slots[i]) ? slots : next;
+}
+
+function withSetup(state: SlicerState, setup: PrinterSetup, edited?: string): SlicerState {
+  const material = (name?: string) => state.setup?.filaments.find((f) => f.name === name)?.material;
+  // A filament or preset the user deleted, or one the new printer lacks, gives its place to another.
   const slots = Array.from({ length: Math.min(MAX_SLOTS, Math.max(ACE_SLOTS, state.slots.length)) }, (_, i) => ({
-    filament: known(state.slots[i]?.filament, setup.filaments) ?? setup.defaultFilament,
+    filament: filamentOn(state.slots[i]?.filament, setup, material(state.slots[i]?.filament)),
     color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
   }));
   const next = {
@@ -568,7 +596,12 @@ function withSetup(state: SlicerState, setup: PrinterSetup): SlicerState {
     slots,
   };
   const before = state.setup?.machine;
-  if (!before || before.name === setup.machine.name) return next;
+  if (!before) return next;
+  if (before.name === setup.machine.name) {
+    const swapped = next.process !== state.process || state.slots.some((s, i) => s.filament !== slots[i]?.filament);
+    const inUse = edited !== undefined && [before.name, state.process, ...state.slots.map((s) => s.filament)].includes(edited);
+    return swapped || inUse ? { ...next, ...staleAll(state) } : next;
+  }
   // What a filament takes depends on the printer's nozzle and bed.
   next.tuning = {};
   // Another printer: what was sliced is not for it, and the parts keep their place from the middle of the bed.
@@ -584,7 +617,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setManualSwap":
       return action.on === state.manualSwap ? state : { ...state, manualSwap: action.on, ...staleAll(state) };
     case "setupLoaded":
-      return withSetup(state, action.setup);
+      return withSetup(state, action.setup, action.edited);
     case "objectsAdded":
       return {
         ...state,
@@ -849,10 +882,10 @@ function apply(state: SlicerState, action: Action): SlicerState {
         objects: plates[0] ?? [],
         selectedId: null,
         selection: [],
-        process: action.process || state.process,
+        process: known(action.process, state.setup?.processes ?? []) ?? (state.setup ? state.process : action.process || state.process),
         overrides: action.overrides,
         tuning: action.tuning ?? {},
-        slots: projectSlots(action.slots, state.slots, plates),
+        slots: slotsOn(projectSlots(action.slots, state.slots, plates), state.setup),
         flush: action.flush ?? DEFAULT_FLUSH,
         slice: slices[0]!,
         view: "prepare",

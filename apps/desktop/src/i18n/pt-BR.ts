@@ -2730,6 +2730,7 @@ export const ptBR = {
     },
   },
   projects: {
+    profilesGone: (names: string) => `Este projeto usa perfis que não estão neste computador: ${names}. Colocamos os mais parecidos no lugar. Confira antes de fatiar.`,
     untitled: (n: number) => `Projeto ${n}`,
     newTab: "Novo projeto",
     newTabHint: "Abrir um novo projeto em outra aba",

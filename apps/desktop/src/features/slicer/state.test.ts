@@ -277,6 +277,39 @@ describe("selecting several parts", () => {
   });
 });
 
+describe("filaments and presets that are gone", () => {
+  const list = (names: [string, string][]) => ({ ...setup, defaultFilament: "PLA", filaments: names.map(([name, material]) => ({ name, material })) }) as unknown as PrinterSetup;
+  const vendor: [string, string][] = [["PLA", "PLA"], ["Generic PETG", "PETG"], ["Generic PLA-CF", "PLA-CF"]];
+
+  it("puts the same material in the slot, never another one while it has it", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup: list([...vendor, ["Meu azul", "PETG"]]) });
+    s = reducer(s, { type: "setSlot", slot: 1, patch: { filament: "Meu azul" } });
+    s = reducer(s, { type: "sliceDone", result });
+    s = reducer(s, { type: "setupLoaded", setup: list(vendor) });
+    expect(s.slots[1]!.filament).toBe("Generic PETG");
+    expect(s.slice).toMatchObject({ stale: true });
+  });
+
+  it("opens a project from another computer with a filament it has", () => {
+    const opened = reducer(reducer(initialState(), { type: "setupLoaded", setup: list(vendor) }), {
+      type: "projectLoaded",
+      plates: [[obj(7)]],
+      process: "Preset de outro computador",
+      overrides: {},
+      slots: ["PETG do João @Outra", "Fibra PLA-CF", "Azul"].map((filament) => ({ filament, color: "#000000" })),
+    });
+    expect(opened.slots.map((slot) => slot.filament)).toEqual(["Generic PETG", "Generic PLA-CF", "PLA"]);
+    expect(opened.process).toBe("0.20");
+  });
+
+  it("asks to slice again when a profile in use is saved over", () => {
+    let s = reducer(initialState(), { type: "setupLoaded", setup: list(vendor) });
+    s = reducer(s, { type: "sliceDone", result });
+    expect(reducer(s, { type: "setupLoaded", setup: list(vendor), edited: "Generic PETG" }).slice).toMatchObject({ stale: false });
+    expect(reducer(s, { type: "setupLoaded", setup: list(vendor), edited: "PLA" }).slice).toMatchObject({ stale: true });
+  });
+});
+
 describe("opening a project", () => {
   it("replaces the plate and settings, and undo brings the old plate back", () => {
     let s = reducer(reducer(initialState(), { type: "setupLoaded", setup }), { type: "objectsAdded", objects: [obj(1)] });
