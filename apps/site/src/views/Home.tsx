@@ -2,6 +2,7 @@ import Link from "next/link";
 import print from "@/content/brix.print.json";
 import printers from "@/generated/printers.json";
 import { BrixPlace } from "@/components/brix/Traveler";
+import { Strand } from "@/components/brix/Strand";
 import { DownloadButton } from "@/components/Download";
 import { Film, Shot } from "@/components/Film";
 import { OsLogo } from "@/components/OsLogo";
@@ -74,10 +75,15 @@ export async function Home({ lang }: { lang: Lang }) {
   return (
     <>
       <section className="hero ground">
+        <Strand />
         <div className="wrap hero-in">
           <h1>
-            {t("Você traz a peça.", "You bring the part.")} <br />
-            {t("O Brix imprime.", "Brix prints it.")}
+            <span>
+              <b>{t("Você traz a peça.", "You bring the part.")}</b>
+            </span>{" "}
+            <span>
+              <b>{t("O Brix imprime.", "Brix prints it.")}</b>
+            </span>
           </h1>
           <BrixPlace className="hero-brix" greet="wave" label={t("Brix, o robô do Brixell, acena", "Brix, Brixell's robot, waves")} />
           <div className="hero-act">
@@ -94,8 +100,8 @@ export async function Home({ lang }: { lang: Lang }) {
               </a>
             </div>
             {systems}
+            <Spools lang={lang} />
           </div>
-          <Spools lang={lang} />
         </div>
       </section>
 
