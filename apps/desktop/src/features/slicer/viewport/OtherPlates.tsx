@@ -105,9 +105,10 @@ function StaticPart({ object, color }: { object: PlateObject; color: string }) {
   const geometry = useMemo(() => sharedFlatGeometry(object.id), [object.id]);
   const { placement: p, footprint: fp } = object;
   const { min, max } = object.report.bounds;
+  const axes = p.axes ?? [1, 1, 1];
   return (
     <group position={[p.x, p.y, fp.lift]} rotation={[p.rotation[0] * DEG, p.rotation[1] * DEG, p.rotation[2] * DEG]} scale={p.scale}>
-      <mesh geometry={geometry} position={[-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2]} raycast={() => null}>
+      <mesh geometry={geometry} scale={axes} position={[(-axes[0] * (min.x + max.x)) / 2, (-axes[1] * (min.y + max.y)) / 2, (-axes[2] * (min.z + max.z)) / 2]} raycast={() => null}>
         <meshStandardMaterial color={color} roughness={0.72} metalness={0} envMapIntensity={0.45} />
       </mesh>
     </group>

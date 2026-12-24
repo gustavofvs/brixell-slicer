@@ -17,6 +17,7 @@ import {
   fitScale,
   footprint,
   layOnFace,
+  stretchedNormal,
   orientMatrix,
   packMaxCopies,
   partsOnPlate,
@@ -1132,7 +1133,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const object = stateRef.current.objects.find((o) => o.id === id);
     const mesh = meshCache.getAny(id);
     if (!object || !mesh) return;
-    const sameOrientation = object.placement.scale === placement.scale && object.placement.rotation.every((r, i) => r === placement.rotation[i]);
+    const from = object.placement;
+    const sameOrientation =
+      from.scale === placement.scale &&
+      from.rotation.every((r, i) => r === placement.rotation[i]) &&
+      [0, 1, 2].every((i) => (from.axes?.[i] ?? 1) === (placement.axes?.[i] ?? 1));
     // Moving keeps the footprint; turning or resizing needs a new one.
     const fp = sameOrientation ? object.footprint : footprint(mesh.positions, orientMatrix(object.report, placement));
     dispatch({ type: "place", id, placement, footprint: fp });
@@ -1144,7 +1149,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (!object) return;
       place(id, {
         ...object.placement,
-        rotation: layOnFace(object.placement.rotation, localNormal),
+        rotation: layOnFace(object.placement.rotation, stretchedNormal(localNormal, object.placement.axes)),
       });
     },
     [place],
