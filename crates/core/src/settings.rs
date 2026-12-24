@@ -1778,8 +1778,8 @@ impl Strength {
         let (walls, infill, pattern, shells) = match self {
             Self::Light => (2.0, 10.0, "lightning", 4.0),
             Self::Standard => (2.0, 15.0, "cubic", 5.0),
-            Self::Strong => (4.0, 30.0, "gyroid", 6.0),
-            Self::Maximum => (6.0, 60.0, "gyroid", 8.0),
+            Self::Strong => (4.0, 30.0, "cubic", 6.0),
+            Self::Maximum => (6.0, 60.0, "cubic", 8.0),
         };
         BTreeMap::from([
             ("wall_loops".into(), SettingValue::Number(walls)),
