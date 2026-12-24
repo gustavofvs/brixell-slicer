@@ -1,7 +1,7 @@
 """Renders the site's photos and film (Blender Cycles) from the real tool paths of the printed Brix.
 
     pip install bpy pillow numpy
-    python scripts/render.py family|film|cover --out /tmp/site [--scale 0.5] [--samples 128] [--frames 1:96]
+    python scripts/render.py family|film|cover --out /tmp/site [--scale 0.5] [--samples 128] [--frames 0:288:2]
 
 Every line of plastic in these pictures is a line of the G-code in src/content/brix.print.gz.
 Units: 1 = 10 mm. Z up.
@@ -25,7 +25,7 @@ parser.add_argument("scene", choices=["family", "film", "cover"])
 parser.add_argument("--out", required=True)
 parser.add_argument("--scale", type=float, default=1.0)
 parser.add_argument("--samples", type=int, default=128)
-parser.add_argument("--frames", default="1:96")
+parser.add_argument("--frames", default="0:288")
 args = parser.parse_args()
 
 YELLOW, MINT, CORAL, SKY, BLUE, INK = "#ffb800", "#35cdb4", "#ff6444", "#4f97ff", "#1450e0", "#011627"
@@ -293,47 +293,57 @@ if args.scene == "cover":
     shoot("cover.png", (2400, 1260))
 
 if args.scene == "film":
-    # The nozzle lays the 118th layer of Brix, close enough to see each line go down.
-    first, last = (int(v) for v in args.frames.split(":"))
-    LAYER, FRAMES = 118, 96
+    # The nozzle goes once around the outer wall of the 118th layer, about as slowly as a careful
+    # printer does, and ends where it began: the film loops.
+    LAYER, FRAMES = 118, 288
     place("Below", bead_mesh("Below", beads[(layers < LAYER) & ((layers > LAYER - 9) | (kinds == 0))]), pla(CORAL))
-    now = beads[layers == LAYER]
+    now, kind = beads[layers == LAYER], kinds[layers == LAYER]
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], (kind == 0).astype(int), [0]))))
+    start, end = max(zip(edges[::2], edges[1::2]), key=lambda run: run[1] - run[0])
+    if start:
+        place("Before", bead_mesh("Before", now[:start]), pla(CORAL))
+    now = now[start:end]
     length = np.hypot(now[:, 2] - now[:, 0], now[:, 3] - now[:, 1])
     reached = np.cumsum(length)
+    print("wall", reached[-1] * 10, "mm")
     world("#0a1a33", 0.5)
-    plate = sweep("#0b1626", back=60, roughness=0.5)
+    sweep("#0b1626", back=60, roughness=0.5)
     brass, steel = material("Brass", "#d99a2b", Metallic=1.0, Roughness=0.24), material("Steel", "#c3c8d0", Metallic=1.0, Roughness=0.32)
     head = nozzle(brass, steel)
-    hot = material("Hot", "#ff7a3c", Emission_Color=linear("#ff6a1f"), Emission_Strength=2.6)
+    hot = material("Hot", "#ff7a3c", Emission_Color=linear("#ff6a1f"), Emission_Strength=1.6)
     top = float(now[0, 4])
     lamp((-9, -8, 13), (0, 0, top), (5, 4), 5200, "#fff0de")
     lamp((9, 6, 8), (0, 0, top), (2, 8), 4200, "#7fb0ff")
     lamp((0, 12, 6), (0, 0, top), (10, 1.5), 2600, "#ff9d6b")
-    fresh = None
-    cam = camera((0, -1, 1), (0, 0, 0), 60, 0.075)
-    smooth = None
-    for frame in range(1, last + 1):
-        f = (frame - 1) / FRAMES
-        goal = reached[-1] * (0.02 + 0.9 * f)
-        i = int(np.searchsorted(reached, goal))
+
+    def spot(goal):
+        i = min(int(np.searchsorted(reached, goal)), len(now) - 1)
         part = 1 - (reached[i] - goal) / max(length[i], 1e-6)
-        x, y = now[i, 0] + (now[i, 2] - now[i, 0]) * part, now[i, 1] + (now[i, 3] - now[i, 1]) * part
-        smooth = Vector((x, y, top)) if smooth is None else smooth.lerp(Vector((x, y, top)), 0.06)
-        if frame < first:
-            continue
-        for obj in fresh or []:
+        return i, now[i, :2] + (now[i, 2:4] - now[i, :2]) * part
+
+    # The camera follows a very calm version of the way: each point is the mean of two seconds around it.
+    way = np.array([spot(reached[-1] * f / FRAMES)[1] for f in range(FRAMES)])
+    calm = np.array([way[(np.arange(f - 40, f + 41)) % FRAMES].mean(0) for f in range(FRAMES)])
+    cam = camera((0, -1, 1), (0, 0, 0), 60, 0.075)
+    fresh = []
+    for frame in range(*(int(v) for v in args.frames.split(":"))):
+        f = frame / FRAMES
+        for obj in fresh:
             mesh = obj.data
             bpy.data.objects.remove(obj)
             bpy.data.meshes.remove(mesh)
+        goal = reached[-1] * max(f, 0.001)
+        i, (x, y) = spot(goal)
         cut = now[i].copy()
         cut[2:4] = x, y
-        warm = int(np.searchsorted(reached, goal - 0.45))
-        fresh = [place("Done", bead_mesh("Done", now[: max(1, warm)]), pla(CORAL)), place("Hot", bead_mesh("Hot", np.vstack([now[warm:i], cut[None]])), hot)]
-        z = top + float(now[i, 6]) * 0.5
-        head.location = (x, y, z)
-        around = -0.9 + f * 0.75
-        aim = Vector((smooth.x * 0.45, smooth.y * 0.45, top - 0.35))
-        cam.location = aim + Vector((math.sin(around) * 9.4, -math.cos(around) * 9.4, 4.6 - f * 0.9))
+        warm = int(np.searchsorted(reached, goal - 0.3))
+        fresh = [place("Hot", bead_mesh("Hot", np.vstack([now[warm:i], cut[None]])), hot)]
+        if warm:
+            fresh.append(place("Done", bead_mesh("Done", now[:warm]), pla(CORAL)))
+        head.location = (x, y, top + float(now[i, 6]) * 0.5)
+        around = -0.42 + 0.2 * math.sin(f * 2 * math.pi)
+        aim = Vector((*(calm[frame] * 0.45), top - 0.35))
+        cam.location = aim + Vector((math.sin(around) * 9.4, -math.cos(around) * 9.4, 4.2 + 0.4 * math.cos(f * 2 * math.pi)))
         cam.rotation_euler = (aim - cam.location).to_track_quat("-Z", "Y").to_euler()
         cam.data.dof.focus_distance = (Vector((x, y, top)) - cam.location).length
         shoot(f"film/{frame:04d}.png", (1152, 648))

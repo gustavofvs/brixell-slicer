@@ -18,7 +18,7 @@ export function Story({ lang }: { lang: Lang }) {
   const layerText = useRef<HTMLSpanElement>(null);
   const timeText = useRef<HTMLSpanElement>(null);
   const gramsText = useRef<HTMLSpanElement>(null);
-  const shown = useRef({ progress: -1, yaw: -2.5, color: "" });
+  const shown = useRef({ progress: -1, color: "" });
   const [step, setStep] = useState(0);
 
   const steps = [
@@ -52,35 +52,37 @@ export function Story({ lang }: { lang: Lang }) {
       const el = root.current;
       if (!p || !el) return false;
       const box = el.getBoundingClientRect();
-      const progress = Math.min(1, Math.max(0, -box.top / (box.height - innerHeight)));
+      const wanted = Math.min(1, Math.max(0, -box.top / (box.height - innerHeight)));
       const s = shown.current;
-      let changed = false;
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const first = s.progress === -1;
+      // Follows the page a little behind it, so nothing here starts or stops at once.
+      const progress = first || calm ? wanted : s.progress + (wanted - s.progress) * (1 - Math.exp(-dt * 4.5));
+      let changed = !calm && progress < 0.86;
       const wantedStep = progress < 0.27 ? 0 : progress < 0.52 ? 1 : progress < 0.86 ? 2 : 3;
       if (wantedStep !== step) setStep(wantedStep);
       const color = `${threadColor()}${wantedStep === 1 || wantedStep === 2 ? "t" : ""}`;
-      if (s.progress === -1) scene.setPaths(p);
+      if (first) scene.setPaths(p);
       if (color !== s.color) {
         s.color = color;
         scene.setPaint(color.endsWith("t") ? "type" : "filament", threadColor());
         changed = true;
       }
+      // Starts with a few layers down, ends whole a little before the section does.
+      const done = Math.min(1, 0.02 + (progress / 0.86) * 0.98);
+      const layer = done * print.layers;
+      if (calm) scene.setProgress(movesAt(p, layer));
+      else scene.follow(layer, dt);
       if (Math.abs(progress - s.progress) > 1e-5) {
         s.progress = progress;
-        // Starts with a few layers down, ends whole a little before the section does.
-        const done = Math.min(1, 0.02 + (progress / 0.86) * 0.98);
-        const layer = done * print.layers;
-        scene.setProgress(movesAt(p, layer));
         if (layerText.current) layerText.current.textContent = `${Math.round(layer)} / ${print.layers}`;
         if (timeText.current) timeText.current.textContent = duration(print.seconds * done);
         if (gramsText.current) gramsText.current.textContent = `${number(lang, print.grams * done, 1)} g`;
-        changed = true;
-      }
-      // Goes around the part and stops in front of its face.
-      const yaw = -2.5 + Math.min(1, progress / 0.88) * 2.02;
-      if (Math.abs(yaw - s.yaw) > 1e-4) {
-        s.yaw += (yaw - s.yaw) * Math.min(1, dt * 8);
-        scene.yaw = s.yaw;
-        scene.lift = 0.5 - progress * 0.2;
+        // Starts beside the nozzle, draws back around the part and stops in front of its face.
+        const turn = Math.min(1, progress / 0.9);
+        scene.yaw = -2.3 + (turn * turn * (3 - 2 * turn)) * 1.82;
+        scene.lift = 0.42 - progress * 0.12;
+        scene.close = Math.max(0, 1 - progress / 0.5);
         changed = true;
       }
       return changed;

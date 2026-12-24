@@ -139,15 +139,21 @@ export function TryIt({ lang }: { lang: Lang }) {
       changed = true;
     }
     const layers = p.ends.length;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (v.playing) {
-      v.layer = Math.min(layers, v.layer + (dt * layers) / 4.5);
+      // Slow at both ends: it starts and lands softly.
+      const at = v.layer / layers;
+      v.layer = Math.min(layers, v.layer + dt * layers * 0.17 * (0.12 + Math.sin(Math.PI * Math.min(1, at + 0.02)) * 0.95));
       if (v.layer >= layers) v.playing = false;
       setLayer(Math.round(v.layer));
       changed = true;
     }
-    if (changed) scene.setProgress(movesAt(p, v.layer));
+    if (v.layer < layers && !still) {
+      scene.follow(v.layer, dt);
+      changed = true;
+    } else if (changed) scene.setProgress(movesAt(p, v.layer));
     v.resting += dt;
-    if (!v.drag && v.resting > 2.5 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!v.drag && v.resting > 2.5 && !still) {
       v.yaw += dt * 0.12;
       changed = true;
     }

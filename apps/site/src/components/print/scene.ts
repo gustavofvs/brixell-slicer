@@ -3,6 +3,7 @@ import {
   CylinderGeometry,
   DirectionalLight,
   DoubleSide,
+  Fog,
   Group,
   HemisphereLight,
   InstancedBufferGeometry,
@@ -16,6 +17,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
+  PMREMGenerator,
   Scene,
   ShaderMaterial,
   Shape,
@@ -24,6 +26,8 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { FEATURE_COLORS } from "@app/features/slicer/viewport/colors";
 import { BEAD, KINDS, type Paths } from "@/lib/engine/paths";
 
@@ -39,6 +43,7 @@ uniform vec3 origin;
 uniform vec3 stride;
 uniform float count;
 uniform float whole;
+uniform float part;
 varying vec3 vNormal2;
 varying vec3 vPlace;
 varying float vKind;
@@ -46,6 +51,8 @@ varying float vFresh;
 void main() {
   vec2 a = origin.xy + line.xy * stride.xy;
   vec2 b = origin.xy + line.zw * stride.xy;
+  // The line being laid grows with the nozzle.
+  if (gl_InstanceID == int(count) - 1) b = mix(a, b, part);
   vec2 d = b - a;
   float len = max(length(d), 1e-4);
   d /= len;
@@ -97,6 +104,7 @@ export class PrintScene {
   private readonly renderer: WebGLRenderer;
   private readonly beads: Mesh<InstancedBufferGeometry, ShaderMaterial>;
   private readonly nozzle = new Group();
+  private readonly fog = new Fog(0x0b1c36, 1, 1000);
   private readonly unit: BufferGeometry;
   private paths: Paths | null = null;
   private shown = 0;
@@ -105,6 +113,14 @@ export class PrintScene {
   /** Turned by hand, in radians; `lift` is how high the eye is. */
   yaw = -0.62;
   lift = 0.42;
+  /** 1 brings the eye right up to the nozzle, 0 shows the whole part. */
+  close = 0;
+  private layer = -1;
+  /** Way of the nozzle in the layer being printed, in mm, gaps included. */
+  private way = new Float32Array(0);
+  private along = 0;
+  private readonly drift = new Vector3();
+  private readonly spot = new Vector3();
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -119,6 +135,7 @@ export class PrintScene {
         stride: { value: new Vector3() },
         count: { value: 0 },
         whole: { value: 0 },
+        part: { value: 1 },
         kinds: { value: kindColors },
         filament: { value: new Color("#2f6df6") },
         byKind: { value: 0 },
@@ -131,6 +148,13 @@ export class PrintScene {
     this.scene.add(this.beads, plate(), this.nozzle);
     this.nozzle.add(...brass());
     this.nozzle.visible = false;
+    const room = new PMREMGenerator(this.renderer);
+    const mirror = room.fromScene(new RoomEnvironment(), 0.03).texture;
+    room.dispose();
+    this.nozzle.traverse((n) => {
+      if (n instanceof Mesh) n.material.envMap = mirror;
+    });
+    this.scene.fog = this.fog;
     const key = new DirectionalLight(0xffffff, 2.4);
     key.position.set(-120, -200, 260);
     this.scene.add(key, new HemisphereLight(0xffffff, 0x33415f, 1.3));
@@ -138,6 +162,7 @@ export class PrintScene {
 
   setPaths(paths: Paths): void {
     this.paths = paths;
+    this.layer = -1;
     this.beads.geometry.dispose();
     const geometry = new InstancedBufferGeometry();
     geometry.setIndex(this.unit.index);
@@ -185,6 +210,7 @@ export class PrintScene {
     const u = this.beads.material.uniforms;
     u.count!.value = this.shown;
     u.whole!.value = this.shown === total ? 1 : 0;
+    u.part!.value = 1;
     const i = this.shown - 1;
     this.nozzle.visible = i >= 0 && this.shown < total;
     if (i >= 0) {
@@ -197,6 +223,68 @@ export class PrintScene {
     }
   }
 
+  /**
+   * Prints on at a calm, steady pace on top of `layer`. The layers under it follow the caller, however
+   * fast it goes; the nozzle never jumps: it glides over to the new height and carries on.
+   */
+  follow(layer: number, dt: number): void {
+    const { paths } = this;
+    if (!paths) return;
+    const layers = paths.ends.length;
+    if (layer >= layers) {
+      this.layer = -1;
+      return this.setProgress(paths.beads.length / BEAD);
+    }
+    const whole = Math.max(0, Math.floor(layer));
+    let next = whole > this.layer || this.layer - whole > 4 ? whole : this.layer;
+    let share = this.way.length ? this.along / Math.max(1e-3, this.way.at(-1)!) : 0;
+    if (next === this.layer && share >= 1 && this.layer < layers - 1) [next, share] = [this.layer + 1, 0];
+    const fresh = this.layer < 0;
+    const from = next ? paths.ends[next - 1]! : 0;
+    if (next !== this.layer) {
+      this.layer = next;
+      this.way = new Float32Array(paths.ends[next]! - from);
+      let sum = 0;
+      for (let i = 0; i < this.way.length; i++) this.way[i] = sum += this.span(from + i);
+      this.along = Math.min(share, 0.98) * sum;
+      if (!fresh) this.drift.copy(this.nozzle.position).sub(this.at(from, this.spot));
+    }
+    this.along += dt * Math.min(70, Math.max(18, this.radius * 0.9));
+    const lead = this.at(from, this.spot);
+    this.drift.multiplyScalar(Math.exp(-dt * 5));
+    this.nozzle.position.copy(lead).add(this.drift);
+    this.nozzle.visible = true;
+  }
+
+  private span(i: number): number {
+    const { beads, step } = this.paths!;
+    const b = i * BEAD;
+    return Math.max(0.01, Math.hypot((beads[b + 2]! - beads[b]!) * step[0], (beads[b + 3]! - beads[b + 1]!) * step[1]));
+  }
+
+  /** Lays the plastic up to `along` in the current layer and says where that is. */
+  private at(from: number, out: Vector3): Vector3 {
+    const { beads, origin, step } = this.paths!;
+    let lo = 0;
+    let hi = this.way.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.way[mid]! < this.along) lo = mid + 1;
+      else hi = mid;
+    }
+    const i = from + lo;
+    const part = Math.min(1, 1 - (this.way[lo]! - this.along) / this.span(i));
+    this.shown = i + 1;
+    this.beads.geometry.instanceCount = this.shown;
+    const u = this.beads.material.uniforms;
+    u.count!.value = this.shown;
+    u.whole!.value = 0;
+    u.part!.value = part;
+    const b = i * BEAD;
+    const mix = (axis: 0 | 1) => origin[axis] + (beads[b + axis]! + (beads[b + axis + 2]! - beads[b + axis]!) * part) * step[axis];
+    return out.set(mix(0), mix(1), origin[2] + beads[b + 4]! * step[2] + beads[b + 6]! * 0.0005);
+  }
+
   /** `shift` moves the part sideways, as a share of the width; `room` leaves space around it. */
   draw(width: number, height: number, dpr: number, shift = 0, room = 1): void {
     if (width === 0 || height === 0) return;
@@ -205,17 +293,22 @@ export class PrintScene {
     if (size.x !== width || size.y !== height) this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     const half = Math.tan((this.camera.fov * Math.PI) / 360) * Math.min(1, this.camera.aspect);
-    const far = (this.radius * 1.35 * room) / half;
+    const near = this.close * this.close * (3 - 2 * this.close);
+    const far = ((this.radius * 1.35 * room) / half) * (1 - near * 0.62);
+    // Its own height, not the nozzle's: that one hurries when the page does.
+    const eyeZ = this.middle.z + (this.nozzle.position.z * 0.5 + 2 - this.middle.z) * near;
     this.camera.position.set(
       this.middle.x + Math.sin(this.yaw) * Math.cos(this.lift) * far,
       this.middle.y - Math.cos(this.yaw) * Math.cos(this.lift) * far,
-      this.middle.z + Math.sin(this.lift) * far,
+      eyeZ + Math.sin(this.lift) * far,
     );
     this.camera.up.set(0, 0, 1);
-    this.camera.lookAt(this.middle);
+    this.camera.lookAt(this.middle.x, this.middle.y, eyeZ);
     this.camera.setViewOffset(width, height, -shift * width, 0, width, height);
     this.camera.updateProjectionMatrix();
-    this.nozzle.scale.setScalar(Math.max(0.6, Math.min(1.6, this.radius / 42)));
+    this.fog.near = far * 0.9;
+    this.fog.far = far + 330;
+    this.nozzle.scale.setScalar(Math.max(0.6, Math.min(1.6, this.radius / 42)) * (1 - near * 0.5));
     this.beads.material.uniforms.eye!.value.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
   }
@@ -268,16 +361,19 @@ function plate(): Group {
 
 /** A brass nozzle pointing down, its tip at the origin. */
 function brass(): Mesh[] {
-  const material = new MeshStandardMaterial({ color: 0xe0a63a, roughness: 0.34, metalness: 0.2, emissive: 0x6b3d00, emissiveIntensity: 0.4 });
+  const material = new MeshStandardMaterial({ color: 0xe0a63a, roughness: 0.27, metalness: 1, fog: false });
+  const steel = new MeshStandardMaterial({ color: 0x59616d, roughness: 0.42, metalness: 1, fog: false });
   const cone = new Mesh(new LatheGeometry([new Vector2(0, 0), new Vector2(0.7, 0), new Vector2(3.6, 4), new Vector2(3.6, 5.2), new Vector2(0, 5.2)], 24), material);
   const nut = new Mesh(new CylinderGeometry(4.6, 4.6, 3.6, 6), material);
   nut.position.y = 7;
   const neck = new Mesh(new CylinderGeometry(3, 3, 5, 24), material);
   neck.position.y = 11;
+  const block = new Mesh(new RoundedBoxGeometry(20, 11, 14, 3, 1.4), steel);
+  block.position.y = 18.5;
   // Three builds these along Y; the print grows along Z.
-  for (const m of [cone, nut, neck]) {
+  for (const m of [cone, nut, neck, block]) {
     m.rotation.x = Math.PI / 2;
     [m.position.y, m.position.z] = [0, m.position.y];
   }
-  return [cone, nut, neck];
+  return [cone, nut, neck, block];
 }
