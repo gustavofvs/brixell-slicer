@@ -75,7 +75,7 @@ export function HomeCatalogStrip() {
     <section aria-label={t.hub.title}>
       <div className="flex h-8 items-center justify-between gap-3">
         <div className="flex items-center gap-4">
-          <h2 className="text-lg font-semibold tracking-tight">{t.nav.hub}</h2>
+          <h2 className="font-display text-2xl font-semibold tracking-[-0.03em]">{t.nav.hub}</h2>
           <Tabs value={mode} onValueChange={(v) => setUserMode(v as "queue" | "trending")}>
             <TabsList aria-label={t.hub.title}>
               <TabsTrigger aria-controls={undefined} value="trending">{t.home.stripTrendingTab}</TabsTrigger>
@@ -97,7 +97,7 @@ export function HomeCatalogStrip() {
         ) : mode === "trending" && (!desktop || !tokenStatus.configured || (trendingError && items.length === 0)) ? (
           <StripNote text={t.home.stripTrendingUnavailable} action={t.home.stripOpenLibrary} onAction={() => openInHub("library")} />
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-x-4 gap-y-5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(max(188px,(100%-64px)/5),1fr))] gap-x-4 gap-y-5">
             {mode === "trending" && trending === null
               ? Array.from({ length: STRIP_COUNT }, (_, i) => <ModelCardSkeleton key={i} />)
               : items.map((item) => (
