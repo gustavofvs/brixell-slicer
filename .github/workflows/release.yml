@@ -1,7 +1,8 @@
 # Publishes a GitHub release, and with it an update for every installed app:
 #   macOS: universal .dmg (Apple Silicon + Intel), ad-hoc signed (no Apple account)
-#   Windows: NSIS installer, unsigned
-#   Linux: .deb and .AppImage packages (unsigned)
+#   Windows: Brixell-Slicer-Setup.exe, our own window (apps/setup) around the NSIS installer, unsigned
+#   Linux: Brixell-Slicer-Setup-Linux.run, the same window around the AppImage; also .deb and .AppImage
+#   The plain NSIS installer and AppImage stay in the release: the updater downloads those.
 #   latest.json + .sig files for the in-app updater, signed with our own minisign key
 # Two ways in:
 #   - Actions › Release › Run workflow with a version: bumps it, tags and builds.
@@ -170,12 +171,19 @@ jobs:
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
 
+      # First: the Windows bundle carries a copy, as the uninstaller.
+      - name: Build the setup
+        if: runner.os != 'macOS'
+        run: cargo build --release --locked -p brixell-setup
+
       - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           THINGIVERSE_APP_TOKEN: ${{ secrets.THINGIVERSE_APP_TOKEN }}
+          # Lays out the Mac's disk window, which Tauri skips on a CI.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         with:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
@@ -193,3 +201,13 @@ jobs:
           releaseDraft: false
           prerelease: ${{ contains(steps.release.outputs.tag, '-test.') }}
           uploadUpdaterJson: true
+
+      - name: Pack and upload the setup
+        if: runner.os != 'macOS'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          node scripts/pack-setup.mjs
+          gh release upload "$TAG" target/release/bundle/Brixell-Slicer-Setup* --clobber
