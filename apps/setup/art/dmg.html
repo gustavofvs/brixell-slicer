@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8" />
+<!-- Behind the icons of the Mac's disk window. The positions match tauri.macos.conf.json:
+     the app at 196,236 and Applications at 524,236, both 128 wide, names just below. -->
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  body { width: 720px; height: 460px; position: relative; overflow: hidden; font-family: "Inter Variable", sans-serif; color: #18181b; background: radial-gradient(70% 80% at 50% 108%, #bcd0ff, transparent 70%), #f4f4f6; }
+  h1 { position: absolute; top: 34px; width: 100%; text-align: center; font-size: 27px; font-weight: 500; letter-spacing: -0.035em; }
+  h1 + p { position: absolute; top: 72px; width: 100%; text-align: center; font-size: 13px; color: #5c5c66; }
+  /* Finder writes names in black or in white, by the system's theme: this blue reads well with both. */
+  .name { position: absolute; top: 305px; width: 132px; height: 25px; border-radius: 13px; background: #5583e8; }
+  img { position: absolute; width: 214px; left: 253px; top: 132px; }
+  svg { position: absolute; inset: 0; }
+  footer { position: absolute; bottom: 30px; width: 100%; text-align: center; font-size: 12.5px; line-height: 19px; color: #46464f; }
+  b { font-weight: 600; color: #18181b; }
+</style>
+<h1>Arraste o Brixell para Aplicativos</h1>
+<p>Drag Brixell to Applications</p>
+<div class="name" style="left: 130px"></div>
+<div class="name" style="left: 458px"></div>
+<img id="brix" alt="" />
+<svg viewBox="0 0 720 460" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g id="strand"><path /><path /><path /></g>
+</svg>
+<footer>Na primeira vez, o Mac pede: <b>Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim</b><br />First time only: System Settings › Privacy &amp; Security › Open Anyway</footer>
+<script type="module">
+  import "@fontsource-variable/inter";
+  // The strand from his nozzle ends in an arrow at Applications.
+  window.dress = async (png, [x, y]) => {
+    const img = document.querySelector("#brix");
+    img.src = png;
+    await img.decode();
+    const [tx, ty] = [253 + x * 214, 132 + y * 214];
+    const d = `M${tx} ${ty} C${tx + 6} ${ty - 62} ${tx + 44} ${ty - 54} 446 196 M432 196 L446 196 L446 182`;
+    [["#1f4fc4", 5], ["#5b91ff", 3.4], ["#c4d8ff", 1.1]].forEach(([color, width], i) => {
+      const p = document.querySelectorAll("#strand path")[i];
+      p.setAttribute("d", d);
+      p.setAttribute("stroke", color);
+      p.setAttribute("stroke-width", width);
+    });
+    await document.fonts.ready;
+  };
+</script>

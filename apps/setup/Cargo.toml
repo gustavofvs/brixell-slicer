@@ -1,0 +1,42 @@
+[package]
+name = "brixell-setup"
+description = "The window that installs and removes Brixell Slicer on Windows and Linux."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+brixell-core = { workspace = true }
+dirs = "6"
+image-webp = "0.2"
+rustybuzz = "0.20"
+softbuffer = "0.4"
+tiny-skia = "0.12"
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Winit loads it by itself and panics without it; this asks first.
+xkbcommon-dl = { version = "0.4", features = ["x11"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+accesskit = "0.25"
+accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06"] }
+rfd = { version = "0.18", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Threading", "Win32_Security_Credentials", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+winreg = "0.56"
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+# The rest of the workspace forbids `unsafe`. Only src/os/windows_api.rs uses it
+# here, for the few calls Windows offers no safe crate for.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

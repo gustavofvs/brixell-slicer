@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8" />
+<!-- The stage of the setup, drawn as in the app's welcome lesson (features/welcome/PlateStage.tsx). -->
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  html, body { background: transparent; }
+  body { font-family: "Inter Variable", sans-serif; }
+  /* Same numbers as the stage in src/ui/stage.rs. */
+  #plate { position: relative; width: 420px; height: 300px; display: flex; align-items: flex-end; justify-content: center; perspective: 1100px; padding-bottom: 46px; overflow: hidden; }
+  #bed { position: relative; width: 318px; height: 318px; border-radius: 10px; transform-style: preserve-3d; transform: rotateX(57deg); transform-origin: 50% 100%; }
+  #bed.sheet { background-color: #33353b;
+    background-image: radial-gradient(90% 70% at 50% 20%, rgb(255 255 255 / 0.16), transparent 70%), linear-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.07) 1px, transparent 1px);
+    background-size: 100% 100%, 12.2px 12.2px, 12.2px 12.2px; box-shadow: 0 9px 0 #1d1e22; }
+  #name { position: absolute; inset: auto 0 15%; display: flex; justify-content: center; font-size: 74px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; transform-style: preserve-3d; }
+  #word { position: relative; transform-style: preserve-3d; white-space: pre; }
+  #word span { position: absolute; inset: 0; }
+  #word .base { position: static; color: transparent; }
+  .mark { position: absolute !important; width: 0; height: 0; bottom: 26%; inset-inline: auto !important; top: auto !important; }
+</style>
+<div id="plate"><div id="bed"><div id="name"><div id="word"><span class="base">Brixell</span></div></div></div></div>
+<script type="module" src="./stage.ts"></script>
