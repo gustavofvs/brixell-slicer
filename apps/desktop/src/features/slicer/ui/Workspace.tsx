@@ -124,7 +124,7 @@ export function Workspace() {
           <ScrollArea className="h-full">
             <PrinterSection />
             <FilamentSection />
-            <ObjectsSection onExtras={setExtras} />
+            <ObjectsSection onExtras={setExtras} onMenu={(id, x, y) => state.view === "prepare" && setMenu({ id, x, y })} />
             <PrintModesSection />
             <ProcessSection />
           </ScrollArea>
@@ -266,7 +266,7 @@ export function Workspace() {
               </div>
             )}
             {/* There is one Brix: while he teaches, or suggests colours in the paint panel, he is not in his corner. */}
-            {!teaching && !painting.painter && <Assistant className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
+            {!teaching && !painting.painter && <Assistant quiet={Boolean(cutting)} className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
           </div>
         </main>
       </div>

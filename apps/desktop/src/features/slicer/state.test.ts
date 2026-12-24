@@ -207,6 +207,18 @@ describe("undo and redo", () => {
     expect(s.overrides).toEqual({});
   });
 
+  it("undoes copies and the part that made room for them together", () => {
+    let s = reducer(base(), { type: "objectsAdded", objects: [obj(1)] });
+    const before = s.objects[0]!;
+    const placement = { ...before.placement, x: before.placement.x + 30 };
+    s.history.last = null;
+    s = reducer(s, { type: "objectsAdded", objects: [obj(2), obj(3)], moved: { id: 1, placement, footprint: before.footprint } });
+    expect(s.objects.map((o) => o.id)).toEqual([1, 2, 3]);
+    expect(s.objects[0]!.placement).toEqual(placement);
+    s = reducer(s, { type: "undo" });
+    expect(s.objects).toEqual([before]);
+  });
+
   it("ignores selection and view changes, and a new change clears redo", () => {
     let s = reducer(base(), { type: "objectsAdded", objects: [obj(1)] });
     s = reducer(s, { type: "select", id: null });
@@ -291,17 +303,19 @@ describe("a recipe of Brix", () => {
 
   it("goes in as one step with its slice, over what he decides and nothing else", () => {
     let s = reducer({ ...initialState(), objects: [obj(1)] }, { type: "setupLoaded", setup });
-    s = reducer(s, { type: "setOverrides", values: { wall_loops: 6, travel_speed: 300 } });
-    const next = reducer(s, { type: "useRecipe", process: "0.12", values: { ironing_type: "top" }, places, result });
+    s = reducer(s, { type: "setOverrides", values: { wall_loops: 6, fuzzy_skin: "external" } });
+    const next = reducer(s, { type: "useRecipe", process: "0.12", values: { ironing_type: "top" }, tuning: { PETG: { nozzle_temperature: 245 } }, places, result });
     expect(next.process).toBe("0.12");
-    expect(next.overrides).toEqual({ travel_speed: 300, ironing_type: "top" });
+    expect(next.overrides).toEqual({ fuzzy_skin: "external", ironing_type: "top" });
+    expect(next.tuning).toEqual({ PETG: { nozzle_temperature: 245 } });
     expect(next.objects[0]!.placement.x).toBe(9);
     expect(next.slice).toMatchObject({ status: "done", stale: false });
     expect(next.view).toBe("preview");
 
     const undone = reducer(next, { type: "undo" });
     expect(undone.process).toBe("0.20");
-    expect(undone.overrides).toEqual({ wall_loops: 6, travel_speed: 300 });
+    expect(undone.overrides).toEqual({ wall_loops: 6, fuzzy_skin: "external" });
+    expect(undone.tuning).toEqual({});
     expect(undone.objects[0]!.placement.x).toBe(0);
   });
 });

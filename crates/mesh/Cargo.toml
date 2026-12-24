@@ -19,6 +19,9 @@ serde = { workspace = true }
 smallvec = { workspace = true }
 thiserror = { workspace = true }
 truck-meshalgo = { workspace = true }
+# Not used here. truck-meshalgo brings it in, and it links to the liblzma of the computer
+# that builds the app, which Macs without Homebrew do not have. "static" builds it in.
+lzma-sys = { workspace = true }
 truck-stepio = { workspace = true }
 zip = { workspace = true }
 

@@ -258,7 +258,8 @@ fn check_description(text: &str) -> Result<(), CommunityError> {
 }
 
 /// What of a person's settings would be shared.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Changes {
     pub printer: String,
     pub process: SharedProcess,

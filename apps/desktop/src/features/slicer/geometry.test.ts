@@ -14,13 +14,18 @@ import {
   fitScale,
   footprint,
   layOnFace,
+  stretchedNormal,
   orientMatrix,
   packMaxCopies,
   packSpots,
   placementMatrix,
   rotateFootprint90,
   scaleToFit,
+  attachTo,
+  detachFrom,
   volumeMatrix,
+  turnOnPlate,
+  withAttached,
   type Placement,
 } from "./geometry";
 import type { MeshReport } from "./types";
@@ -41,6 +46,48 @@ describe("placement geometry", () => {
     expect([center.x, center.y, center.z]).toEqual([105, 100, 3]);
     const corner = new Vector3(20, 10, 4).applyMatrix4(m);
     expect(corner.x).toBeCloseTo(110);
+  });
+
+  it("spins a part that lies on its side without tipping it over", () => {
+    const side = footprint(positions, orientMatrix(report, place({ rotation: [90, 0, 0] })));
+    const rotation = turnOnPlate([90, 0, 0], 2, 90);
+    const spun = footprint(positions, orientMatrix(report, place({ rotation })));
+    expect(spun.height).toBeCloseTo(side.height);
+    expect(spun.maxX - spun.minX).toBeCloseTo(side.maxY - side.minY);
+    expect(turnOnPlate([0, 0, 0], 2, 90)).toEqual([0, 0, 90]);
+  });
+
+  it("turns, grows and mirrors a volume with its part", () => {
+    const at = (p: Partial<Placement>) => {
+      const placement = place(p);
+      const fp = footprint(positions, orientMatrix(report, placement));
+      const m = new Matrix4().fromArray(volumeMatrix({ placement, footprint: fp }, { report, offset: [5, 0, 1], rotation: [0, 0, 0], scale: [1, 1, 1] }).elements);
+      const c = new Vector3(10, 5, 2).applyMatrix4(m);
+      return [c.x - 100, c.y - 100, c.z - fp.lift].map((n) => Math.round(n * 1e6) / 1e6 + 0);
+    };
+    expect(at({ rotation: [0, 0, 90] })).toEqual([0, 5, 1]);
+    expect(at({ scale: 2 })).toEqual([10, 0, 2]);
+    expect(at({ axes: [-1, 1, 1] })).toEqual([-5, 0, 1]);
+  });
+
+  it("attaches straight on the plate to a turned part, and takes it off again", () => {
+    const placement = place({ rotation: [30, -50, 70], scale: 2.5 });
+    const straight = { offset: [3, 4, 12], rotation: [0, 0, 0], scale: [1, 1, 1] } as const;
+    const attached = attachTo(placement, { offset: [3, 4, 12], rotation: [0, 0, 0], scale: [1, 1, 1] });
+    expect(attached.scale).toEqual([0.4, 0.4, 0.4]);
+    const back = detachFrom(placement, attached);
+    for (const k of ["offset", "rotation", "scale"] as const) back[k].forEach((n, i) => expect(n).toBeCloseTo(straight[k][i]!, 2));
+  });
+
+  it("counts attached parts in the room taken and in what rests on the bed", () => {
+    const whole = withAttached({ positions, indices: new Uint32Array([0, 1, 2]) }, report, [
+      { report, mesh: { positions, indices: new Uint32Array([0, 1, 2]) }, offset: [0, 0, 4], rotation: [0, 0, 0], scale: [1, 1, 1] },
+    ]);
+    expect([...whole.indices]).toEqual([0, 1, 2, 8, 9, 10]);
+    const up = footprint(whole.positions, orientMatrix(report, place()));
+    expect([up.lift, up.height]).toEqual([2, 8]);
+    // Turned over it rests on the attached one.
+    expect(footprint(whole.positions, orientMatrix(report, place({ rotation: [180, 0, 0] }))).lift).toBeCloseTo(6);
   });
 
   it("centers the footprint and rests on the bed", () => {
@@ -133,6 +180,14 @@ describe("placement geometry", () => {
 });
 
 describe("layOnFace", () => {
+  it("lays the slope of a stretched and mirrored part flat", () => {
+    // A 45° face once the part is twice as wide and mirrored: two of its edges, as they stand.
+    const n = stretchedNormal({ x: 1, y: 0, z: 1 }, [-2, 1, 1]);
+    expect(n.x * -2 * 1 + n.z * -1).toBeCloseTo(0, 6);
+    expect(n.x).toBeLessThan(0);
+    expect(n.z).toBeGreaterThan(0);
+  });
+
   it("turns a side face down", () => {
     // Face pointing +X lies down after -90° (or equivalent) around Y.
     const r = layOnFace([0, 0, 0], new Vector3(1, 0, 0));

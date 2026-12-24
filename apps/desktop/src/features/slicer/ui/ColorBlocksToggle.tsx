@@ -84,3 +84,27 @@ export function ColorBlocksToggle() {
     </div>
   );
 }
+
+/** Each new color starts on a small Brix, lighter than the prime tower and worth keeping. */
+export function BrixTowerToggle() {
+  const { state, dispatch } = useSlicer();
+  const id = useId();
+  return (
+    <div className="mt-3 flex items-start justify-between gap-3 border-t border-border pt-3">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-sm font-medium">
+          {t.brixTower.toggle}
+        </label>
+        <p id={`${id}-hint`} className="text-xs leading-snug text-pretty text-muted-foreground">
+          {t.brixTower.hint}
+        </p>
+      </div>
+      <Switch
+        id={id}
+        aria-describedby={`${id}-hint`}
+        checked={effectiveValues(state).brixell_prime_in === "brix"}
+        onCheckedChange={(on) => dispatch({ type: "setOverride", id: "brixell_prime_in", value: on ? "brix" : "tower" })}
+      />
+    </div>
+  );
+}

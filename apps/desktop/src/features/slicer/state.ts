@@ -3,8 +3,9 @@ import { moveSlots, paintedColors, type ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
 import { DEFAULT_FLUSH, dropSlot, type FlushSettings } from "./flush";
 import type { Footprint, Placement } from "./geometry";
-import { GUIDED_SETTINGS } from "./guide/recipe";
-import type { AppError, CostInputs, ModelInfo, ModelOrigin, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
+import type { Tuning } from "./guide/decide";
+import { GUIDED_SETTINGS } from "./guide/rules";
+import type { AppError, CostInputs, ModelInfo, ModelOrigin, PlateMarks, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
 
 export interface PlateObject extends ModelInfo {
   /** ACE slot that prints it, from 1. */
@@ -40,7 +41,7 @@ export const VOLUME_KINDS: VolumeKind[] = ["part", "negative", "modifier", "supp
 
 export interface ObjectVolume extends ModelInfo {
   kind: VolumeKind;
-  /** Its center from the part's center, in plate mm; it moves with the part. */
+  /** Its center from the part's center, in the part's own mm: it moves, turns and grows with the part. */
   offset: [number, number, number];
   /** Degrees around X, Y and Z. */
   rotation: [number, number, number];
@@ -105,6 +106,8 @@ export interface SlicerState {
   selection: number[];
   process: string;
   overrides: Record<string, SettingValue>;
+  /** Temperatures, fan and cooling Brix set for this print, by filament profile. */
+  tuning: Tuning;
   level: Level;
   slots: AceSlot[];
   /** Purge between slots (Orca's "Flushing volumes"). */
@@ -127,6 +130,7 @@ export interface Snapshot {
   selection: number[];
   process: string;
   overrides: Record<string, SettingValue>;
+  tuning: Tuning;
   slots: AceSlot[];
 }
 
@@ -168,6 +172,7 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
     selection: [],
     process: "",
     overrides: {},
+    tuning: {},
     level: "simple",
     slots: [],
     flush: DEFAULT_FLUSH,
@@ -182,7 +187,12 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
 
 export type Action =
   | { type: "setupLoaded"; setup: PrinterSetup }
-  | { type: "objectsAdded"; objects: PlateObject[] }
+  | {
+      type: "objectsAdded";
+      objects: PlateObject[];
+      /** A part that makes room for the new ones, in the same undo step. */
+      moved?: { id: number; placement: Placement; footprint: Footprint };
+    }
   | { type: "select"; id: number | null; additive?: boolean }
   | { type: "selectAll" }
   /** Box selection: replaces the selection, or adds to it when additive. */
@@ -192,7 +202,7 @@ export type Action =
   | { type: "setObjectFilament"; id: number; filament: number }
   | { type: "setPrintable"; id: number; printable: boolean }
   /** A part's own settings, height ranges or attached volumes. */
-  | { type: "setObjectExtras"; id: number; extras: ObjectExtras }
+  | { type: "setObjectExtras"; id: number; extras: ObjectExtras; footprint?: Footprint }
   /** Paint of one or more parts at once (one undo step), with their filament when a painting idea picks it. */
   | { type: "setPaints"; items: { id: number; paint: ObjectPaint | undefined; filament?: number }[] }
   | { type: "remove"; id: number }
@@ -200,6 +210,8 @@ export type Action =
   | { type: "setOverride"; id: string; value: SettingValue }
   | { type: "setOverrides"; values: Record<string, SettingValue> }
   | { type: "clearOverride"; id: string }
+  /** One filament goes back to its profile. */
+  | { type: "clearTuning"; filament: string }
   /** A whole preset in place of the current settings; its filament goes to the slots with the same material. */
   | { type: "useSetup"; process: string; filament?: string }
   | { type: "setLevel"; level: Level }
@@ -244,7 +256,8 @@ export type Action =
   | { type: "moveToPlate"; ids: number[]; plate: number }
   /** Slicing a plate that is not open ("Fatiar todas"); it ends with sliceDone, sliceFailed or sliceCancelled. */
   | { type: "plateSliceStarted"; plate: number; at: number }
-  | { type: "projectLoaded"; plates: PlateObject[][]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[]; flush?: FlushSettings }
+  /** `marks` are the pauses and filament changes of each plate. */
+  | { type: "projectLoaded"; plates: PlateObject[][]; marks?: PlateMarks[]; process: string; overrides: Record<string, SettingValue>; slots: AceSlot[]; tuning?: Tuning; flush?: FlushSettings }
   /** `plate` is the one left open; missing means the first. */
   | { type: "platesImported"; plates: PlateObject[][]; plate?: number }
   /** Part `id` got a new shape (repair, simplify, reload, replace); `model` has its own id, so undo finds the old shape. */
@@ -261,11 +274,12 @@ export function severalFilaments(s: Pick<SlicerState, "setup" | "manualSwap">): 
 export interface RecipeChoice {
   process: string;
   values: Record<string, SettingValue>;
+  tuning: Tuning;
   places: { id: number; placement: Placement; footprint: Footprint }[];
 }
 
 /** The project as it would be with a recipe. Settings Brix does not decide stay as the person left them. */
-export function withRecipe(state: SlicerState, { process, values, places }: RecipeChoice): SlicerState {
+export function withRecipe(state: SlicerState, { process, values, tuning, places }: RecipeChoice): SlicerState {
   const guided = new Set<string>(GUIDED_SETTINGS);
   const kept = Object.entries(state.overrides).filter(([id]) => !guided.has(id));
   const byId = new Map(places.map((p) => [p.id, p]));
@@ -273,6 +287,7 @@ export function withRecipe(state: SlicerState, { process, values, places }: Reci
     ...state,
     process,
     overrides: { ...Object.fromEntries(kept), ...values },
+    tuning,
     objects: state.objects.map((o) => {
       const p = byId.get(o.id);
       return p ? { ...o, placement: p.placement, footprint: p.footprint } : o;
@@ -293,6 +308,11 @@ export function colorsOf(slice: SliceState): ColorChange[] {
 /** The pauses and color change fields, left out when there are none. */
 function carry(pauses: number[], colors: ColorChange[] = []): { pauses?: number[]; colors?: ColorChange[] } {
   return { ...(pauses.length > 0 ? { pauses } : {}), ...(colors.length > 0 ? { colors } : {}) };
+}
+
+/** The pauses and filament changes of every plate, as a project file keeps them. */
+export function plateMarks(s: Pick<SlicerState, "slice" | "plateSlices" | "plate">): PlateMarks[] {
+  return allSlices(s).map((slice) => carry(pausesOf(slice), colorsOf(slice)));
 }
 
 /** Anything that changes what would be printed makes the slice out of date, also one still running. */
@@ -367,6 +387,7 @@ function snapshot(s: SlicerState): Snapshot {
     selection: s.selection,
     process: s.process,
     overrides: s.overrides,
+    tuning: s.tuning,
     slots: s.slots,
   };
 }
@@ -374,15 +395,23 @@ function snapshot(s: SlicerState): Snapshot {
 function restore(state: SlicerState, snap: Snapshot): SlicerState {
   const ids = new Set(snap.objects.map((o) => o.id));
   const selectedId = snap.selectedId !== null && ids.has(snap.selectedId) ? snap.selectedId : null;
-  // Same plates: every slice is just out of date. Plates added or removed: start the slices over.
+  // Same plates: every slice is just out of date. Plates added or removed: each
+  // plate that is still there keeps its own.
   const samePlates = snap.plates.length === state.plates.length && snap.plate === state.plate;
+  const now = allPlates(state);
+  const kept = (p: PlateObject[]): SliceState => {
+    const slice = allSlices(state)[p.length > 0 ? now.indexOf(p) : -1] ?? IDLE;
+    // A slice still running answers by plate number, which may be another plate now.
+    return slice.status === "slicing" ? { status: "idle", ...carry(pausesOf(slice), colorsOf(slice)) } : slice;
+  };
+  const slices = samePlates ? allSlices(state) : allPlates(snap).map(kept);
   const back = {
     ...state,
     ...snap,
     selectedId,
     selection: snap.selection.filter((id) => ids.has(id)),
-    slice: samePlates ? stale(state) : IDLE,
-    plateSlices: samePlates ? state.plateSlices.map(outdated) : snap.plates.map(() => IDLE),
+    slice: outdated(slices[snap.plate] ?? IDLE),
+    plateSlices: slices.map(outdated),
   };
   // Undone past a change of printer, the quality and the filaments are still this one's.
   const { setup } = state;
@@ -390,7 +419,7 @@ function restore(state: SlicerState, snap: Snapshot): SlicerState {
   return {
     ...back,
     process: known(back.process, setup.processes) ?? setup.defaultProcess,
-    slots: setup.filaments.length === 0 ? back.slots : back.slots.map((s) => (known(s.filament, setup.filaments) ? s : { ...s, filament: setup.defaultFilament })),
+    slots: setup.filaments.length === 0 || back.slots.every((s) => known(s.filament, setup.filaments)) ? back.slots : back.slots.map((s) => (known(s.filament, setup.filaments) ? s : { ...s, filament: setup.defaultFilament })),
   };
 }
 
@@ -524,6 +553,8 @@ function withSetup(state: SlicerState, setup: PrinterSetup): SlicerState {
   };
   const before = state.setup?.machine;
   if (!before || before.name === setup.machine.name) return next;
+  // What a filament takes depends on the printer's nozzle and bed.
+  next.tuning = {};
   // Another printer: what was sliced is not for it, and the parts keep their place from the middle of the bed.
   const dx = (setup.machine.bedSize[0] - before.bedSize[0]) / 2;
   const dy = (setup.machine.bedSize[1] - before.bedSize[1]) / 2;
@@ -541,7 +572,10 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "objectsAdded":
       return {
         ...state,
-        objects: [...state.objects, ...action.objects],
+        objects: [
+          ...state.objects.map((o) => (o.id === action.moved?.id ? { ...o, placement: action.moved.placement, footprint: action.moved.footprint } : o)),
+          ...action.objects,
+        ],
         selectedId: action.objects.at(-1)?.id ?? state.selectedId,
         selection: action.objects.length > 0 ? action.objects.map((o) => o.id) : state.selection,
         slice: stale(state),
@@ -592,7 +626,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setObjectExtras":
       return {
         ...state,
-        objects: state.objects.map((o) => (o.id === action.id ? { ...o, ...action.extras } : o)),
+        objects: state.objects.map((o) => (o.id === action.id ? { ...o, ...action.extras, footprint: action.footprint ?? o.footprint } : o)),
         slice: stale(state),
       };
     case "setPaints": {
@@ -642,12 +676,17 @@ function apply(state: SlicerState, action: Action): SlicerState {
       delete overrides[action.id];
       return { ...state, overrides, ...staleAll(state) };
     }
+    case "clearTuning": {
+      const tuning = { ...state.tuning };
+      delete tuning[action.filament];
+      return { ...state, tuning, ...staleAll(state) };
+    }
     case "useSetup": {
       const material = (name: string | undefined) => state.setup?.filaments.find((f) => f.name === name)?.material;
       const wanted = material(action.filament);
       const slots =
         action.filament && wanted ? state.slots.map((s) => (material(s.filament) === wanted ? { ...s, filament: action.filament! } : s)) : state.slots;
-      return { ...state, process: action.process, overrides: {}, slots, ...staleAll(state) };
+      return { ...state, process: action.process, overrides: {}, tuning: {}, slots, ...staleAll(state) };
     }
     case "setLevel":
       return { ...state, level: action.level };
@@ -785,19 +824,21 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "projectLoaded": {
       // Opening a project replaces the plates and the print settings (undo brings the old ones back).
       const plates = action.plates.length > 0 ? action.plates : [[]];
+      const slices = plates.map((_, i): SliceState => ({ ...IDLE, ...carry(action.marks?.[i]?.pauses ?? [], action.marks?.[i]?.colors) }));
       return {
         ...state,
         plates,
         plate: 0,
-        plateSlices: plates.map(() => IDLE),
+        plateSlices: slices,
         objects: plates[0] ?? [],
         selectedId: null,
         selection: [],
         process: action.process || state.process,
         overrides: action.overrides,
+        tuning: action.tuning ?? {},
         slots: projectSlots(action.slots, state.slots, plates),
         flush: action.flush ?? DEFAULT_FLUSH,
-        slice: { status: "idle" },
+        slice: slices[0]!,
         view: "prepare",
       };
     }
@@ -864,15 +905,19 @@ function projectSlots(saved: AceSlot[], current: AceSlot[], plates: PlateObject[
   return Array.from({ length: need }, (_, i) => saved[i] ?? current[i] ?? { filament: saved[0]!.filament, color: SLOT_COLORS[i] ?? "#cccccc" });
 }
 
-/** Slots used by objects on the plate (painted colours too), so the slicer only gets those filaments. */
-export function usedSlotCount(objects: PlateObject[], colors: ColorChange[] = []): number {
-  let max = 1;
-  for (const c of colors) max = Math.max(max, c.slot);
+/** Slots the parts print with, painted colours and filament changes too, from 1. */
+export function usedSlots(objects: PlateObject[], colors: ColorChange[] = []): number[] {
+  const used = new Set(colors.map((c) => c.slot));
   for (const o of objects) {
-    max = Math.max(max, o.filament);
-    for (const [, slot] of paintedColors(o.paint) ?? []) max = Math.max(max, slot);
+    used.add(o.filament);
+    for (const [, slot] of paintedColors(o.paint) ?? []) used.add(slot);
   }
-  return max;
+  return [...used].sort((a, b) => a - b);
+}
+
+/** How many slots go to the slicer: every one up to the last used. */
+export function usedSlotCount(objects: PlateObject[], colors: ColorChange[] = []): number {
+  return Math.max(1, ...usedSlots(objects, colors));
 }
 
 /** Adds a filament change at this height, or replaces the one there; `slot` null takes it away. */

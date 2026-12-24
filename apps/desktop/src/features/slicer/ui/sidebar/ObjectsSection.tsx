@@ -12,7 +12,14 @@ import { Section } from "./Section";
 const CHIP =
   "flex h-6 items-center gap-1 rounded-full bg-muted px-2 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 
-export function ObjectsSection({ onExtras }: { onExtras: (target: ExtrasTarget) => void }) {
+export function ObjectsSection({
+  onExtras,
+  onMenu,
+}: {
+  onExtras: (target: ExtrasTarget) => void;
+  /** Right click on a part: the same menu it has on the plate. */
+  onMenu: (id: number, x: number, y: number) => void;
+}) {
   const { state, dispatch, actions } = useSlicer();
   const bed = state.setup ? bedOf(state.setup.machine) : ([0, 0] as [number, number]);
   const maxHeight = state.setup?.machine.maxHeight ?? 0;
@@ -50,6 +57,11 @@ export function ObjectsSection({ onExtras }: { onExtras: (target: ExtrasTarget) 
                     type="button"
                     aria-pressed={selected}
                     onClick={(e) => dispatch({ type: "select", id: o.id, additive: e.shiftKey || e.metaKey || e.ctrlKey })}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      if (!selected) dispatch({ type: "select", id: o.id });
+                      onMenu(o.id, e.clientX, e.clientY);
+                    }}
                     className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left outline-none transition-colors duration-100 hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-accent/90 aria-pressed:text-foreground dark:aria-pressed:bg-white/[0.08]"
                   >
                     <span

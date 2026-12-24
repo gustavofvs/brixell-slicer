@@ -100,6 +100,14 @@ export interface Box {
   maxY: number;
 }
 
+/** The space a part takes on the plate. */
+export const boxOf = ({ placement: p, footprint: f }: { placement: Placement; footprint: Footprint }): Box => ({
+  minX: p.x + f.minX,
+  maxX: p.x + f.maxX,
+  minY: p.y + f.minY,
+  maxY: p.y + f.maxY,
+});
+
 /** Width, depth and the boxes inside them where the printer cannot print. */
 export type BedArea = [width: number, depth: number, blocked?: Box[]];
 
@@ -386,20 +394,34 @@ export function fitScale(placement: Placement, fp: Footprint, bed: BedArea, maxH
   return placement.scale * k * 0.999;
 }
 
+/** A face's normal once the part is stretched or mirrored along its axes. */
+export function stretchedNormal(n: Vec3Like, axes: Placement["axes"]): Vec3Like {
+  const [x, y, z] = axes ?? [1, 1, 1];
+  return { x: n.x / x, y: n.y / y, z: n.z / z };
+}
+
 /**
- * New rotation that turns the clicked face (normal in the model's own
- * coordinates) to face straight down, so the part lies flat on it.
+ * New rotation that turns the clicked face (its normal before the turn) to face straight down, so the part lies flat on it.
  */
 export function layOnFace(rotation: Placement["rotation"], localNormal: Vec3Like): Placement["rotation"] {
   const current = Quat.fromEulerXYZ(rotation[0] * DEG, rotation[1] * DEG, rotation[2] * DEG);
   const world = new Vec3(localNormal.x, localNormal.y, localNormal.z).normalize().applyQuat(current);
   const turn = Quat.betweenUnits(world, { x: 0, y: 0, z: -1 });
-  const [ex, ey, ez] = current.multiplyLeft(turn).toEulerXYZ();
-  const deg = (r: number) => {
-    const d = Math.round((r / DEG) * 100) / 100;
-    return Object.is(d, -0) ? 0 : d;
-  };
-  return [deg(ex), deg(ey), deg(ez)];
+  return toDegrees(current.multiplyLeft(turn));
+}
+
+function toDegrees(q: Quat): Placement["rotation"] {
+  return q.toEulerXYZ().map((r) => Math.round((r / DEG) * 100) / 100 + 0) as Placement["rotation"];
+}
+
+/**
+ * New rotation after turning the part around an axis of the plate (0 X, 1 Y, 2 Z). Adding to one of the
+ * three angles instead would tip over a part that is already turned: around Z it must only spin on the bed.
+ */
+export function turnOnPlate(rotation: Placement["rotation"], axis: number, degrees: number): Placement["rotation"] {
+  const turn = [0, 0, 0] as Placement["rotation"];
+  turn[axis] = degrees * DEG;
+  return toDegrees(Quat.fromEulerXYZ(rotation[0] * DEG, rotation[1] * DEG, rotation[2] * DEG).multiplyLeft(Quat.fromEulerXYZ(...turn)));
 }
 
 function centerPackedGroup(spots: PackedSpot[], fp0: Footprint, fp90: Footprint, bed: BedArea): PackedSpot[] {
@@ -878,6 +900,8 @@ export function bestBaseNormal(
   const triCount = Math.floor(indices.length / 3);
   if (triCount === 0 || positions.length < 9) return null;
 
+  // Normals of the part as it stands: stretched and mirrored.
+  const scaleVec: [number, number, number] = ctx?.scale ?? [1, 1, 1];
   const groups = new Map<string, { area: number; nx: number; ny: number; nz: number }>();
   const step = triCount > 4000 ? Math.ceil(triCount / 4000) : 1;
 
@@ -895,9 +919,9 @@ export function bestBaseNormal(
     const acx = positions[i2]! - ax;
     const acy = positions[i2 + 1]! - ay;
     const acz = positions[i2 + 2]! - az;
-    const cx = aby * acz - abz * acy;
-    const cy = abz * acx - abx * acz;
-    const cz = abx * acy - aby * acx;
+    const cx = (aby * acz - abz * acy) / scaleVec[0];
+    const cy = (abz * acx - abx * acz) / scaleVec[1];
+    const cz = (abx * acy - aby * acx) / scaleVec[2];
     const len = Math.hypot(cx, cy, cz);
     const area = (len * 0.5) * step;
     if (area < 1e-9 || len < 1e-12) continue;
@@ -954,7 +978,6 @@ export function bestBaseNormal(
     }
   }
 
-  const scaleVec: [number, number, number] = ctx?.scale ?? [1, 1, 1];
   const baseFilament = ctx?.baseFilament ?? 1;
   const hasPaintedExtras = Boolean(ctx?.paintedColors?.some(([, s]) => s !== baseFilament));
   let bestDir = candidates[0]!;
@@ -1221,16 +1244,97 @@ export function arrangeSmart<T extends { id: number; placement: Placement; footp
   return [...inBedPlaced, ...overflowPlaced];
 }
 
-/** Model-to-bed matrix of a volume attached to a part: it sits at the part's center plus its offset. */
-export function volumeMatrix(
-  parent: { placement: Placement; footprint: Footprint },
-  volume: { report: MeshReport; offset: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] },
-): Mat4 {
-  const { min, max } = volume.report.bounds;
-  const [rx, ry, rz] = volume.rotation;
-  const [ox, oy, oz] = volume.offset;
-  return Mat4.translation(parent.placement.x + ox, parent.placement.y + oy, parent.footprint.lift + oz)
+/** How a volume sits on its part, in the part's own millimetres: it turns and grows with the part. */
+export interface Attached {
+  /** Its center from the part's center. */
+  offset: [number, number, number];
+  /** Degrees around X, Y and Z. */
+  rotation: [number, number, number];
+  scale: [number, number, number];
+}
+
+/** Turn and size of a volume, around its own center. */
+function attachedMatrix({ offset, rotation: [rx, ry, rz], scale }: Attached): Mat4 {
+  return Mat4.translation(...offset)
     .multiply(Mat4.rotationEulerXYZ(rx * DEG, ry * DEG, rz * DEG))
-    .multiply(Mat4.scale(...volume.scale))
-    .multiply(Mat4.translation(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2));
+    .multiply(Mat4.scale(...scale));
+}
+
+/** Turn and size of a part, without its place. */
+function placementTurn({ rotation: [rx, ry, rz], scale, axes }: Placement): Mat4 {
+  const [ax, ay, az] = axes ?? [1, 1, 1];
+  return Mat4.rotationEulerXYZ(rx * DEG, ry * DEG, rz * DEG).multiply(Mat4.scale(scale * ax, scale * ay, scale * az));
+}
+
+const centering = ({ min, max }: MeshReport["bounds"]) => Mat4.translation(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2);
+
+/** Model-to-bed matrix of a volume attached to a part. */
+export function volumeMatrix(parent: { placement: Placement; footprint: Footprint }, volume: Attached & { report: MeshReport }): Mat4 {
+  return Mat4.translation(parent.placement.x, parent.placement.y, parent.footprint.lift)
+    .multiply(placementTurn(parent.placement))
+    .multiply(attachedMatrix(volume))
+    .multiply(centering(volume.report.bounds));
+}
+
+/** Reads a turn and size back from a matrix. A slant (a turned volume on a part stretched to one side) can't be kept. */
+function toAttached(m: Mat4): Attached {
+  const e = m.elements;
+  const clean = (n: number) => Math.round(n * 1e4) / 1e4 + 0;
+  const size = [0, 4, 8].map((c) => Math.hypot(e[c]!, e[c + 1]!, e[c + 2]!) || 1) as [number, number, number];
+  if (m.determinant() < 0) size[0] = -size[0];
+  const r = (row: number, col: number) => e[col * 4 + row]! / size[col]!;
+  const ry = Math.asin(Math.min(1, Math.max(-1, r(0, 2))));
+  const flat = Math.abs(r(0, 2)) < 0.9999999;
+  const rx = flat ? Math.atan2(-r(1, 2), r(2, 2)) : Math.atan2(r(2, 1), r(1, 1));
+  const rz = flat ? Math.atan2(-r(0, 1), r(0, 0)) : 0;
+  return {
+    offset: [clean(e[12]!), clean(e[13]!), clean(e[14]!)],
+    rotation: [clean(rx / DEG), clean(ry / DEG), clean(rz / DEG)],
+    scale: [clean(size[0]), clean(size[1]), clean(size[2])],
+  };
+}
+
+/** A volume given straight on the plate (its center from the part's center), as attached to a part placed so. */
+export function attachTo(placement: Placement, onPlate: Attached): Attached {
+  const { rotation: [rx, ry, rz], scale, axes } = placement;
+  const [ax, ay, az] = axes ?? [1, 1, 1];
+  // The part's turn and size, undone.
+  const back = Mat4.scale(1 / (scale * ax), 1 / (scale * ay), 1 / (scale * az))
+    .multiply(Mat4.rotationEulerXYZ(0, 0, -rz * DEG))
+    .multiply(Mat4.rotationEulerXYZ(0, -ry * DEG, 0))
+    .multiply(Mat4.rotationEulerXYZ(-rx * DEG, 0, 0));
+  return toAttached(back.multiply(attachedMatrix(onPlate)));
+}
+
+/** Where a volume attached to a part placed so is on the plate, from the part's center. */
+export function detachFrom(placement: Placement, attached: Attached): Attached {
+  return toAttached(placementTurn(placement).multiply(attachedMatrix(attached)));
+}
+
+interface Triangles {
+  positions: Float32Array;
+  indices: Uint32Array;
+}
+
+/** A part's mesh with the parts attached to it, in its own coordinates: what rests on the bed and takes up room. */
+export function withAttached(mesh: Triangles, report: MeshReport, attached: (Attached & { report: MeshReport; mesh: Triangles })[]): Triangles {
+  if (attached.length === 0) return mesh;
+  const all = [mesh, ...attached.map((a) => a.mesh)];
+  const positions = new Float32Array(all.reduce((n, m) => n + m.positions.length, 0));
+  const indices = new Uint32Array(all.reduce((n, m) => n + m.indices.length, 0));
+  positions.set(mesh.positions);
+  indices.set(mesh.indices);
+  const { min, max } = report.bounds;
+  let at = mesh.positions.length;
+  let tri = mesh.indices.length;
+  for (const a of attached) {
+    const e = Mat4.translation((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2)
+      .multiply(attachedMatrix(a))
+      .multiply(centering(a.report.bounds)).elements;
+    const p = a.mesh.positions;
+    for (let i = 0; i < a.mesh.indices.length; i++) indices[tri++] = a.mesh.indices[i]! + at / 3;
+    for (let i = 0; i < p.length; i += 3, at += 3)
+      for (let k = 0; k < 3; k++) positions[at + k] = e[k]! * p[i]! + e[4 + k]! * p[i + 1]! + e[8 + k]! * p[i + 2]! + e[12 + k]!;
+  }
+  return { positions, indices };
 }

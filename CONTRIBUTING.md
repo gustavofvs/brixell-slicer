@@ -37,13 +37,16 @@ Anyone can install your plugin with its GitHub address. To also be in the commun
      "repository": "you/brixell-gentle-start",
      "path": null,
      "commit": "0123456789abcdef0123456789abcdef01234567",
-     "adds": ["printMode"]
+     "adds": ["printMode"],
+     "creator": "your-public-name"
    }
    ```
 
    `id`, `name`, `description` and `version` are the same as in `plugin.json`. `path` is the folder of the plugin, or `null` when it is at the top.
    `commit` is the full 40-character commit: that exact version is what people get. `adds` has one or more of `printMode`, `command`, `panel`,
-   `importer`, `hook` and `printer`.
+   `importer`, `hook` and `printer`. `creator` is optional: it is your own public name in the app's Community tab, and puts the plugin on your page
+   there, with how many people use it. We ask for a sign that the name is yours, such as your GitHub address in the description of something you
+   published.
 3. Open a pull request to `dev` with only that change. For a new version, change `version` and `commit` in the same way.
 
 We read the code before accepting. It has to do what it says, ask only for the permissions it uses, be readable (no minified or hidden code; if you

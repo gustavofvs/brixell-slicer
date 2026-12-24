@@ -31,6 +31,7 @@ export function blankProjectState(base: SlicerState, view: View = "prepare"): Sl
     selectedId: null,
     selection: [],
     overrides: {},
+    tuning: {},
     flush: DEFAULT_FLUSH,
     slice: { status: "idle" },
     tool: "move",

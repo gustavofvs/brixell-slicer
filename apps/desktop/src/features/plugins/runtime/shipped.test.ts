@@ -156,6 +156,56 @@ describe("examples of the docs", () => {
   });
 });
 
+describe("starters for someone's idea", () => {
+  const STARTERS = "resources/plugin-starters";
+
+  it("print mode slows down the outer wall and nothing else", async () => {
+    const { rpc } = await runFolder(`${STARTERS}/print-mode`);
+    const paths = ["innerWall", "outerWall"].map((feature) => ({ feature, points: [0, 0, 9, 0], width: 0.4, speed: 200 }));
+    const layers = [0, 1].map((index) => ({ index, z: 0.2, paths }));
+    const [changed, ...rest] = JSON.parse(decode(await rpc.call<ArrayBuffer>("layers", ["mode", encode({ print: {}, layers })]))) as {
+      index: number;
+      paths: { speed: number }[];
+    }[];
+    expect(rest).toEqual([]);
+    expect(changed!.index).toBe(1);
+    expect(changed!.paths.map((p) => p.speed)).toEqual([200, 40]);
+  });
+
+  it("command puts a closed box of the size asked for on the plate, and nothing when given up", async () => {
+    let size: object | undefined = { width: 30, depth: 20, height: 10 };
+    const { rpc, calls } = await runFolder(`${STARTERS}/command`, { host: { ask: () => size } });
+    await rpc.call("command", ["run", {}]);
+    expect(volumeOf(calls.find(([c]) => c === "plate.add")![1])).toBeCloseTo(6000);
+    calls.length = 0;
+    size = undefined;
+    await rpc.call("command", ["run", {}]);
+    expect(calls.map(([c]) => c)).toEqual(["ask"]);
+  });
+
+  it("panel shows the time and the plastic of the last slice", async () => {
+    const { rpc, manifest } = await runFolder(`${STARTERS}/panel`);
+    expect(manifest.permissions).toBeUndefined();
+    expect(panelNodes(await rpc.call("panelRender", ["panel"]))).toHaveLength(1);
+    await rpc.call("afterSlice", [{ gramsPerFilament: [40, 10.04], printSeconds: 7200 }]);
+    expect(panelNodes(await rpc.call("panelRender", ["panel"])).map((n) => "value" in n && n.value)).toEqual(["120 min", "50.0 g"]);
+  });
+
+  it("importer reads its format and explains a wrong line", async () => {
+    const { rpc } = await runFolder(`${STARTERS}/importer`);
+    const read = (text: string) => rpc.call<unknown[]>("import", ["points", { name: "x", bytes: encode(text) }]);
+    expect(mesh((await read("0 0 0 1 0 0 0 1 0\n0 0 0 0 1 0 0 0 1\n"))[0]).triangles).toHaveLength(6);
+    await expect(read("0 0 0")).rejects.toThrow("9 números");
+  });
+
+  it("hook writes its message before the first layer only", async () => {
+    const { rpc } = await runFolder(`${STARTERS}/hook`, { settings: { message: "Oi" } });
+    const run = async (g: string) => decode(await rpc.call<ArrayBuffer>("gcode", [encode(g)]));
+    expect(await run("G28\n;LAYER_CHANGE\nG1 X1\n;LAYER_CHANGE\n")).toBe("G28\nM117 Oi\n;LAYER_CHANGE\nG1 X1\n;LAYER_CHANGE\n");
+    expect(await run("G28\n")).toBe("");
+  });
+});
+
 it("the plugin of the guide does what the guide says", async () => {
   const guide = readFileSync(resolve(import.meta.dirname, "../../../../../../docs/plugins/build-a-plugin.md"), "utf8");
   const code = /```js\n([^]*?)```/.exec(guide)![1]!;

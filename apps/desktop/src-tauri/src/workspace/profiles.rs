@@ -306,7 +306,7 @@ impl Workspace {
         let filaments: Vec<FilamentInfo> = self
             .library
             .compatible(ProfileKind::Filament, machine)
-            .map(FilamentInfo::from_profile)
+            .map(|p| FilamentInfo::for_machine(p, machine_profile))
             .collect();
         // Ours for the Kobra 4, else the one the printer's maker starts with.
         let pick = |list: Vec<&str>, ours: &str, makers: &str| {

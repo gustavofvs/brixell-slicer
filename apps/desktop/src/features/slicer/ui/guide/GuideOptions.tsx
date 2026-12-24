@@ -13,6 +13,7 @@ import { cautionText, reasonKey, reasonText } from "../../guide/texts";
 import { useSlicer } from "../../SlicerContext";
 import { FloatingNotice } from "../FloatingNotice";
 import { usePrintOut } from "../usePrintOut";
+import { AllDecisions } from "./AllDecisions";
 import { GuideTrouble, Looking } from "./GuideTrouble";
 import { runOf, useGuideRuns, type Run } from "./useGuideRuns";
 
@@ -102,6 +103,7 @@ export function GuideOptions({ answers, onChange, onClose }: { answers: Answers;
                   </ul>
                 </section>
               )}
+              {explain && recipe && <AllDecisions decisions={recipe.decisions} />}
             </>
           )}
         </DialogBody>

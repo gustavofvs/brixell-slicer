@@ -12,6 +12,7 @@ pub mod print_file;
 pub mod product;
 pub mod profiles;
 pub mod settings;
+pub mod tuning;
 pub mod user_profiles;
 pub mod vendor;
 mod vendor_defaults;

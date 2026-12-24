@@ -365,6 +365,13 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Mantenha ligada em peças com várias cores, para as cores não se misturarem.",
     effect: "Cores limpas; gasta material a cada troca.",
   },
+  brixell_prime_in: {
+    label: "Onde a cor nova começa",
+    what: "O que o bico imprime logo depois de cada troca, para o plástico voltar a sair firme antes de tocar no que aparece.",
+    when: "Use o Brix ou a própria peça para gastar menos que a torre. A purga que a impressora joga fora continua igual.",
+    effect: "Na peça, a troca começa pelo preenchimento, e a torre só sobe até onde ele não basta. Com \"Trocar menos de cor\" e mais de uma peça, não há torre nem Brix.",
+    options: { tower: "Torre de limpeza", inside: "Dentro da peça", brix: "Num Brix ao lado" },
+  },
   prime_tower_width: {
     label: "Largura da torre de limpeza",
     what: "O tamanho da torre de limpeza.",

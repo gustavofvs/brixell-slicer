@@ -7,7 +7,9 @@ import { useGuideRequest } from "../slicer/guide/ask";
 import { BrixFace } from "../slicer/ui/Brix";
 import { useLessonPhase } from "../welcome/lesson";
 import { AnswerPrint } from "./AnswerPrint";
-import { printToAsk, putOff, usePrints } from "./prints";
+import { useBrixellAccount } from "../accounts/BrixellAccount";
+import { useSendUses } from "../community/counting";
+import { printToAsk, putOff, usePrints, type PrintRecord } from "./prints";
 import { usePrintFollower } from "./usePrintFollower";
 
 /** Follows the prints Brix configured and asks about each one when it is over. */
@@ -19,14 +21,19 @@ export function HowItWent() {
   const asking = useGuideRequest() !== null;
   const teaching = useLessonPhase() !== "closed";
   const [now, setNow] = useState(Date.now);
+  // Answered, with one more thing to say about it.
+  const [held, setHeld] = useState<PrintRecord | null>(null);
   usePrintFollower(learn);
+  useSendUses(useBrixellAccount().account.kind === "signedIn");
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
   // A print that ended after the last tick is due at once.
-  const record = learn && !asking && !teaching ? printToAsk(prints, Math.max(now, ...prints.map((r) => r.endedAt ?? 0))) : null;
+  const due = learn && !asking && !teaching ? printToAsk(prints, Math.max(now, ...prints.map((r) => r.endedAt ?? 0))) : null;
+  const record = held ?? due;
+  const close = (r: PrintRecord) => (held ? setHeld(null) : putOff(r.id));
   return (
     <AnimatePresence>
       {record && (
@@ -38,21 +45,29 @@ export function HowItWent() {
           exit={{ opacity: 0, y: -6, transition: { duration: 0.12 } }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
           onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
+            // The publish window is a child of this card, but closes by itself.
+            if (e.key !== "Escape" || !e.currentTarget.contains(e.target as Node)) return;
             e.stopPropagation();
-            putOff(record.id);
+            close(record);
           }}
           className="glass-dense absolute inset-x-0 top-4 z-30 mx-auto flex w-[min(500px,calc(100%-2rem))] gap-3 rounded-3xl p-4"
         >
           {mascot && <BrixFace size={44} />}
           <div className="min-w-0 flex-1">
-            <AnswerPrint record={record} onDone={() => setNow(Date.now())} />
+            <AnswerPrint
+              record={record}
+              onHold={() => setHeld(record)}
+              onDone={() => {
+                setHeld(null);
+                setNow(Date.now());
+              }}
+            />
           </div>
           <button
             type="button"
             aria-label={t.learn.later}
             title={t.learn.later}
-            onClick={() => putOff(record.id)}
+            onClick={() => close(record)}
             className="absolute top-3 right-3 flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             <X className="size-4" />

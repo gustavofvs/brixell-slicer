@@ -29,7 +29,7 @@ import { errorText } from "../../../printer/cloudErrorText";
 import { useSlicer } from "../../SlicerContext";
 import { MAX_SLOTS, severalFilaments, type AceSlot } from "../../state";
 import { CalibrationDialog } from "../CalibrationDialog";
-import { ColorBlocksToggle } from "../ColorBlocksToggle";
+import { BrixTowerToggle, ColorBlocksToggle } from "../ColorBlocksToggle";
 import { FlushDialog } from "../FlushDialog";
 import { ManualSwapToggle } from "../ManualSwapToggle";
 import { useShell } from "../ShellContext";
@@ -134,6 +134,7 @@ export function FilamentSection() {
         ))}
       </ul>
       {multi && state.slots.length > 1 && <ColorBlocksToggle />}
+      {changer && state.slots.length > 1 && <BrixTowerToggle />}
       <ManualSwapToggle />
       <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => setCalibrating(true)}>
         <FlaskConical />
@@ -152,73 +153,86 @@ function SlotRow({ index: i, slot, canRemove, canCopy }: { index: number; slot: 
   const filaments = state.setup?.filaments ?? [];
   const f = t.filamentPanel;
   const name = t.sidebar.slot(i + 1);
+  // Said once, on the first spool of that filament.
+  const tuned = state.slots.findIndex((s) => s.filament === slot.filament) === i ? state.tuning[slot.filament] : undefined;
+  const nozzle = tuned?.nozzle_temperature;
   const editProfile = () => shell.openProfiles({ kind: "filament", name: slot.filament, slot: i });
 
   return (
-    <li className="flex items-center gap-2">
-      {/* Native color picker: the OS one is the best there is, no library needed. */}
-      <Hint label={`${t.sidebar.color} · ${name}`}>
-        <label
-          className="relative flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold shadow-card ring-1 ring-border-strong transition-transform duration-150 ring-inset focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:scale-105 active:scale-95"
-          style={{ background: slot.color, color: readableOn(slot.color) }}
-        >
-          {i + 1}
-          <input
-            ref={colorRef}
-            type="color"
-            aria-label={`${t.sidebar.color} · ${name}`}
-            value={slot.color}
-            onChange={(e) => dispatch({ type: "setSlot", slot: i, patch: { color: e.target.value } })}
-            className="absolute inset-0 cursor-default opacity-0"
-          />
-        </label>
-      </Hint>
-      <Select value={slot.filament} onValueChange={(v) => dispatch({ type: "setSlot", slot: i, patch: { filament: v } })}>
-        <SelectTrigger aria-label={`${t.object.filament} · ${name}`}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {filaments.map((fl) => (
-            <SelectItem key={fl.name} value={fl.name}>
-              {fl.name.replace(/ @.*$/, "")}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <DropdownMenu>
-        <Hint label={f.menu(i + 1)}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={f.menu(i + 1)}>
-              <Ellipsis />
-            </Button>
-          </DropdownMenuTrigger>
+    <li>
+      <div className="flex items-center gap-2">
+        {/* Native color picker: the OS one is the best there is, no library needed. */}
+        <Hint label={`${t.sidebar.color} · ${name}`}>
+          <label
+            className="relative flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold shadow-card ring-1 ring-border-strong transition-transform duration-150 ring-inset focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:scale-105 active:scale-95"
+            style={{ background: slot.color, color: readableOn(slot.color) }}
+          >
+            {i + 1}
+            <input
+              ref={colorRef}
+              type="color"
+              aria-label={`${t.sidebar.color} · ${name}`}
+              value={slot.color}
+              onChange={(e) => dispatch({ type: "setSlot", slot: i, patch: { color: e.target.value } })}
+              className="absolute inset-0 cursor-default opacity-0"
+            />
+          </label>
         </Hint>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={editProfile}>
-            <Pencil />
-            {t.profiles.editFilament}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => colorRef.current?.click()}>
-            <Palette />
-            {f.changeColor}
-          </DropdownMenuItem>
-          {canCopy && (
-            <DropdownMenuItem onSelect={() => dispatch({ type: "addSlot", copy: i })}>
-              <Copy />
-              {f.duplicate}
+        <Select value={slot.filament} onValueChange={(v) => dispatch({ type: "setSlot", slot: i, patch: { filament: v } })}>
+          <SelectTrigger aria-label={`${t.object.filament} · ${name}`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {filaments.map((fl) => (
+              <SelectItem key={fl.name} value={fl.name}>
+                {fl.name.replace(/ @.*$/, "")}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <DropdownMenu>
+          <Hint label={f.menu(i + 1)}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={f.menu(i + 1)}>
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+          </Hint>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={editProfile}>
+              <Pencil />
+              {t.profiles.editFilament}
             </DropdownMenuItem>
-          )}
-          {canRemove && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-destructive" onSelect={() => dispatch({ type: "removeSlot", slot: i })}>
-                <Trash2 />
-                {f.remove}
+            <DropdownMenuItem onSelect={() => colorRef.current?.click()}>
+              <Palette />
+              {f.changeColor}
+            </DropdownMenuItem>
+            {canCopy && (
+              <DropdownMenuItem onSelect={() => dispatch({ type: "addSlot", copy: i })}>
+                <Copy />
+                {f.duplicate}
               </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+            )}
+            {canRemove && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-destructive" onSelect={() => dispatch({ type: "removeSlot", slot: i })}>
+                  <Trash2 />
+                  {f.remove}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {tuned && (
+        <p className="mt-1 flex items-center gap-1 pl-10 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1">{t.guide.tuned.text(nozzle === undefined ? null : `${nozzle} °C`)}</span>
+          <Button variant="link" size="xs" className="h-auto shrink-0 px-0" onClick={() => dispatch({ type: "clearTuning", filament: slot.filament })}>
+            {t.guide.tuned.undo}
+          </Button>
+        </p>
+      )}
     </li>
   );
 }

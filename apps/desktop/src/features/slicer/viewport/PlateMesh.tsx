@@ -81,6 +81,9 @@ export function sharedFlatGeometry(id: number): BufferGeometry {
   return data ? geometryFromMeshData(data) : EMPTY_GEOMETRY;
 }
 
+/** No axis stretched or mirrored. */
+const EVEN: [number, number, number] = [1, 1, 1];
+
 /** Overshoots a little at the end, like a part settling on the plate. */
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
@@ -285,126 +288,129 @@ export function PlateMesh({
         rotation={[p.rotation[0] * DEG, p.rotation[1] * DEG, p.rotation[2] * DEG]}
         scale={p.scale}
       >
-        <mesh
-          geometry={geometry}
-          raycast={bvhRaycast}
-          position={center}
-          castShadow={!printed}
-          onPointerOver={(e) => {
-            e.stopPropagation();
-            setHovered(true);
-          }}
-          onPointerOut={() => {
-            setHovered(false);
-            if (tool === "paint" && !painting.current) painter?.hover(null);
-          }}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            if (e.nativeEvent.button === 2) {
-              // Right button orbits/pans the camera too, so the menu waits for the release.
-              rightDown.current = { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY };
-              return;
-            }
-            if (tool === "measure") {
-              onMeasure?.([e.point.x, e.point.y, e.point.z]);
-              return;
-            }
-            if (tool === "paint" && painter) {
-              const at = paintHit(e);
-              if (!at || e.nativeEvent.button !== 0) return;
-              // The stamp paints a part as the selected one, so that one stays selected.
-              if (!selected && painter.options.tool !== "stamp") onSelect(object.id, false);
-              painting.current = { pointer: e.pointer.clone(), at: at.at };
-              setOrbit(false);
-              // Shift or Alt erases what this brush painted, as in Orca.
-              painter.down(at, e.shiftKey || e.altKey);
-              return;
-            }
-            const additive = e.shiftKey || e.metaKey || e.ctrlKey;
-            onSelect(object.id, additive);
-            if (additive) return;
-            if (tool === "layFace") {
-              if (e.face) onLayFace(object.id, e.face.normal.clone());
-              return;
-            }
-            if (tool !== "move" && tool !== "select") return;
-            if (gizmoBusy.current) return;
-            const pt = hit(e);
-            if (!pt) return;
-            drag.current = { dx: pt.x - p.x, dy: pt.y - p.y };
-            (e.target as Element).setPointerCapture?.(e.pointerId);
-            setOrbit(false);
-          }}
-          onPointerMove={(e) => {
-            if (painting.current) {
+        {/* Mirroring and stretching one axis, kept apart so the handles only see the even scale. */}
+        <group scale={p.axes ?? EVEN}>
+          <mesh
+            geometry={geometry}
+            raycast={bvhRaycast}
+            position={center}
+            castShadow={!printed}
+            onPointerOver={(e) => {
               e.stopPropagation();
-              paintTo(e);
-              return;
-            }
-            if (tool === "paint" && painter && e.nativeEvent.buttons === 0) {
+              setHovered(true);
+            }}
+            onPointerOut={() => {
+              setHovered(false);
+              if (tool === "paint" && !painting.current) painter?.hover(null);
+            }}
+            onPointerDown={(e) => {
               e.stopPropagation();
-              painter.hover(paintHit(e), e.shiftKey || e.altKey);
-              return;
-            }
-            if (!drag.current || gizmoBusy.current) return;
-            const pt = hit(e);
-            if (!pt || !group.current) return;
-            group.current.position.x = pt.x - drag.current.dx;
-            group.current.position.y = pt.y - drag.current.dy;
-            getThree().invalidate();
-          }}
-          onPointerUp={(e) => {
-            if (e.nativeEvent.button === 2) {
-              const down = rightDown.current;
-              rightDown.current = null;
-              const { clientX: x, clientY: y } = e.nativeEvent;
-              if (down && Math.hypot(x - down.x, y - down.y) < 5) {
-                e.stopPropagation();
-                if (!selected) onSelect(object.id, false);
-                onMenu?.(object.id, x, y);
+              if (e.nativeEvent.button === 2) {
+                // Right button orbits/pans the camera too, so the menu waits for the release.
+                rightDown.current = { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY };
+                return;
               }
-              return;
-            }
-            // The window's own pointerup ends the stroke.
-            if (painting.current) return;
-            if (drag.current && !gizmoBusy.current) commitFromGroup();
-            drag.current = null;
-            (e.target as Element).releasePointerCapture?.(e.pointerId);
-            setOrbit(true);
-          }}
-        >
-          {printed ? (
-            // Slicing: the part is printed again, layer by layer (see SliceAnimation).
-            <primitive object={printed} attach="material" />
-          ) : (
-            <meshStandardMaterial
-              color={base}
-              // Matte plastic: no glossy highlights jumping from facet to facet.
-              roughness={0.72}
-              metalness={0}
-              envMapIntensity={0.45}
-              // Selection and hover brighten the part in its own color, as Orca does: the
-              // slot color never changes hue (a blue glow turned orange into pink).
-              // An outline shell (drei Outlines) poked through thin walls, so none.
-              emissive={base}
-              emissiveIntensity={selected ? 0.22 : hovered ? 0.12 : 0}
-              // Left out of the print: still on the plate, but see-through.
-              transparent={object.printable === false}
-              opacity={object.printable === false ? 0.35 : 1}
-            />
+              if (tool === "measure") {
+                onMeasure?.([e.point.x, e.point.y, e.point.z]);
+                return;
+              }
+              if (tool === "paint" && painter) {
+                const at = paintHit(e);
+                if (!at || e.nativeEvent.button !== 0) return;
+                // The stamp paints a part as the selected one, so that one stays selected.
+                if (!selected && painter.options.tool !== "stamp") onSelect(object.id, false);
+                painting.current = { pointer: e.pointer.clone(), at: at.at };
+                setOrbit(false);
+                // Shift or Alt erases what this brush painted, as in Orca.
+                painter.down(at, e.shiftKey || e.altKey);
+                return;
+              }
+              const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+              onSelect(object.id, additive);
+              if (additive) return;
+              if (tool === "layFace") {
+                if (e.face) onLayFace(object.id, e.face.normal.clone());
+                return;
+              }
+              if (tool !== "move" && tool !== "select") return;
+              if (gizmoBusy.current) return;
+              const pt = hit(e);
+              if (!pt) return;
+              drag.current = { dx: pt.x - p.x, dy: pt.y - p.y };
+              (e.target as Element).setPointerCapture?.(e.pointerId);
+              setOrbit(false);
+            }}
+            onPointerMove={(e) => {
+              if (painting.current) {
+                e.stopPropagation();
+                paintTo(e);
+                return;
+              }
+              if (tool === "paint" && painter && e.nativeEvent.buttons === 0) {
+                e.stopPropagation();
+                painter.hover(paintHit(e), e.shiftKey || e.altKey);
+                return;
+              }
+              if (!drag.current || gizmoBusy.current) return;
+              const pt = hit(e);
+              if (!pt || !group.current) return;
+              group.current.position.x = pt.x - drag.current.dx;
+              group.current.position.y = pt.y - drag.current.dy;
+              getThree().invalidate();
+            }}
+            onPointerUp={(e) => {
+              if (e.nativeEvent.button === 2) {
+                const down = rightDown.current;
+                rightDown.current = null;
+                const { clientX: x, clientY: y } = e.nativeEvent;
+                if (down && Math.hypot(x - down.x, y - down.y) < 5) {
+                  e.stopPropagation();
+                  if (!selected) onSelect(object.id, false);
+                  onMenu?.(object.id, x, y);
+                }
+                return;
+              }
+              // The window's own pointerup ends the stroke.
+              if (painting.current) return;
+              if (drag.current && !gizmoBusy.current) commitFromGroup();
+              drag.current = null;
+              (e.target as Element).releasePointerCapture?.(e.pointerId);
+              setOrbit(true);
+            }}
+          >
+            {printed ? (
+              // Slicing: the part is printed again, layer by layer (see SliceAnimation).
+              <primitive object={printed} attach="material" />
+            ) : (
+              <meshStandardMaterial
+                color={base}
+                // Matte plastic: no glossy highlights jumping from facet to facet.
+                roughness={0.72}
+                metalness={0}
+                envMapIntensity={0.45}
+                // Selection and hover brighten the part in its own color, as Orca does: the
+                // slot color never changes hue (a blue glow turned orange into pink).
+                // An outline shell (drei Outlines) poked through thin walls, so none.
+                emissive={base}
+                emissiveIntensity={selected ? 0.22 : hovered ? 0.12 : 0}
+                // Left out of the print: still on the plate, but see-through.
+                transparent={object.printable === false}
+                opacity={object.printable === false ? 0.35 : 1}
+              />
+            )}
+          </mesh>
+          {!printing && paint && !isEmptyPaint(paint) && meshCache.get(object.id) && (
+            <group position={center}>
+              <PaintOverlay mesh={meshCache.get(object.id)!} paint={paint} slotColors={slotColors} marks={tool === "paint"} />
+            </group>
           )}
-        </mesh>
-        {!printing && paint && !isEmptyPaint(paint) && meshCache.get(object.id) && (
-          <group position={center}>
-            <PaintOverlay mesh={meshCache.get(object.id)!} paint={paint} slotColors={slotColors} marks={tool === "paint"} />
-          </group>
-        )}
-        {!printing && tool === "paint" && (
-          <group position={center}>
-            <LivePaintOverlay id={object.id} />
-          </group>
-        )}
-        {printing && <mesh geometry={geometry} position={center} material={GHOST_MATERIAL} raycast={() => null} />}
+          {!printing && tool === "paint" && (
+            <group position={center}>
+              <LivePaintOverlay id={object.id} />
+            </group>
+          )}
+          {printing && <mesh geometry={geometry} position={center} material={GHOST_MATERIAL} raycast={() => null} />}
+        </group>
       </group>
 
       {selected && !printing && <CornerBrackets x={p.x} y={p.y} fp={fp} color={scene.foreground} />}

@@ -17,6 +17,7 @@ pub mod job;
 pub mod manifest;
 pub mod mqtt;
 pub mod package;
+pub mod starter;
 pub mod store;
 pub mod tls;
 
