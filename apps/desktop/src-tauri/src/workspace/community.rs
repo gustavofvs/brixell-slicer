@@ -202,14 +202,8 @@ impl Workspace {
                 .map(|p| p.name.clone())
         });
         // Never over a profile the person made: a taken name gets a number.
-        // File names ignore case on macOS and Windows, so the check does too.
         let taken = |name: &str| {
-            let lower = name.to_lowercase();
-            self.library.get(kind, name).is_ok_and(|p| !p.user)
-                || self
-                    .library
-                    .of_user()
-                    .any(|p| p.kind == kind && p.name.to_lowercase() == lower)
+            self.library.get(kind, name).is_ok() || self.own_profile(kind, name).is_some()
         };
         let name = before.unwrap_or_else(|| {
             std::iter::once(wanted.to_owned())

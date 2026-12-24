@@ -726,8 +726,17 @@ export const ptBR = {
       SuperDraft: "Rascunho muito rápido",
     } as Record<string, string>,
     savePresetHint: "Guarda os ajustes atuais com um nome, para usar em outros projetos.",
+    deletePreset: "Excluir predefinição",
     presetSaved: (name: string) => `Predefinição “${name}” salva.`,
-    defaultName: (name: string) => `${name.replace(/ @.*$/, "")} (meu)`,
+    /** A name not used yet for a copy of `name`. */
+    defaultName: (name: string, taken: readonly string[] = []) => {
+      const plain = name.replace(/ @.*$/, "").replace(/ \(meu(?: \d+)?\)$/, "");
+      const used = new Set(taken.map((n) => n.toLowerCase()));
+      for (let n = 1; ; n++) {
+        const copy = n === 1 ? `${plain} (meu)` : `${plain} (meu ${n})`;
+        if (!used.has(copy.toLowerCase())) return copy;
+      }
+    },
     groups: {
       bed: "Mesa",
       extruder: "Bico e retração",
@@ -808,6 +817,9 @@ export const ptBR = {
     deleteProfileTitle: (name: string) => `Excluir perfil “${name}”?`,
     deleteProfileDesc: "Este perfil personalizado será removido permanentemente do computador.",
     deleteProfileConfirm: "Excluir perfil",
+    replaceProfileTitle: (name: string) => `Trocar o perfil “${name}”?`,
+    replaceProfileDesc: "Você já tem um perfil com esse nome. Os valores dele serão trocados pelos de agora.",
+    replaceProfileConfirm: "Trocar",
     deleteCollectionTitle: (name: string) => `Excluir coleção “${name}”?`,
     deleteCollectionDesc: "A coleção será removida da sua biblioteca. Os modelos salvos continuam disponíveis.",
     deleteCollectionConfirm: "Excluir coleção",

@@ -557,7 +557,6 @@ export function reducer(state: SlicerState, action: Action): SlicerState {
   return { ...next, history: { past, future: [], last: { key, at: now } } };
 }
 
-/** The state on another printer, or on this one after its profiles changed. */
 /** `name`, when the printer has it. */
 const known = (name: string | undefined, list: { name: string }[]) => (name && list.some((x) => x.name === name) ? name : undefined);
 
@@ -587,6 +586,7 @@ function slotsOn(slots: AceSlot[], setup: PrinterSetup | null): AceSlot[] {
   return next.every((s, i) => s === slots[i]) ? slots : next;
 }
 
+/** The state on another printer, or on this one after its profiles changed. */
 function withSetup(state: SlicerState, setup: PrinterSetup, edited?: string): SlicerState {
   const material = (name?: string) => state.setup?.filaments.find((f) => f.name === name)?.material;
   // A filament or preset the user deleted, or one the new printer lacks, gives its place to another.

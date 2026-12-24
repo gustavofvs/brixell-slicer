@@ -11,6 +11,7 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Wrench,
   Zap,
 } from "lucide-react";
@@ -39,6 +40,7 @@ import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
 import { changedOverrides, currentStrength, effectiveValues } from "../../state";
 import type { SettingDef, SettingValue } from "../../types";
+import { deleteProfile, saveProfile } from "../profiles";
 import { Section } from "./Section";
 import { SettingRow } from "./SettingRow";
 
@@ -352,10 +354,12 @@ function AdvancedProcess() {
             ))}
           </SelectContent>
         </Select>
-        {changed > 0 && (
+        {(changed > 0 || preset?.user) && (
           <div className="flex min-h-6 items-center justify-between gap-2">
-            <span className="text-xs text-primary dark:text-ring">{`${changed} ${changed === 1 ? "ajuste alterado" : "ajustes alterados"}`}</span>
-            <SavePreset />
+            <span className="text-xs text-primary dark:text-ring">
+              {changed > 0 && `${changed} ${changed === 1 ? "ajuste alterado" : "ajustes alterados"}`}
+            </span>
+            {changed > 0 ? <SavePreset /> : <DeletePreset name={state.process} />}
           </div>
         )}
       </div>
@@ -441,6 +445,28 @@ export function searchSettings(defs: SettingDef[], query: string): SettingDef[] 
   });
 }
 
+function DeletePreset({ name }: { name: string }) {
+  const { actions, dispatch } = useSlicer();
+  const remove = async () => {
+    try {
+      const { base } = await api.profile("process", name);
+      if (!(await deleteProfile("process", name))) return;
+      // Back to the one it was made from, not to the printer's usual one.
+      if (base) dispatch({ type: "setProcess", process: base });
+      await actions.profilesChanged();
+      toast.success(t.profiles.deleted(name));
+    } catch (err) {
+      toast.error(errorMessage(asAppError(err)));
+    }
+  };
+  return (
+    <Button variant="ghost" size="xs" onClick={() => void remove()}>
+      <Trash2 />
+      {t.profiles.deletePreset}
+    </Button>
+  );
+}
+
 /** Keeps the current settings as the user's own preset, to reuse in other projects. */
 function SavePreset() {
   const { state, actions, dispatch } = useSlicer();
@@ -450,8 +476,9 @@ function SavePreset() {
   const save = async () => {
     setBusy(true);
     try {
-      const saved = await api.saveUserProfile("process", state.process, name, state.overrides);
-      await actions.profilesChanged();
+      const saved = await saveProfile("process", state.process, name, state.overrides);
+      if (!saved) return;
+      await actions.profilesChanged(undefined, saved.name);
       dispatch({ type: "setProcess", process: saved.name });
       toast.success(t.profiles.presetSaved(saved.name));
       setOpen(false);
@@ -466,7 +493,10 @@ function SavePreset() {
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
-        if (o) setName(t.profiles.defaultName(state.process));
+        if (!o) return;
+        const processes = state.setup?.processes ?? [];
+        const own = processes.some((p) => p.user && p.name === state.process);
+        setName(own ? state.process : t.profiles.defaultName(state.process, processes.map((p) => p.name)));
       }}
     >
       <PopoverTrigger asChild>

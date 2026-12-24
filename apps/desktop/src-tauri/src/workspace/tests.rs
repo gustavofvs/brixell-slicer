@@ -423,6 +423,12 @@ fn saves_edits_and_deletes_user_profiles() {
         )
         .unwrap();
     assert_eq!(again.values["nozzle_temperature"], json!(215.0));
+    // Another spelling is the same file on macOS and Windows: still one profile.
+    let spelled = ws
+        .save_user_profile(ProfileKind::Filament, "Meu PLA", "meu pla", &Map::new())
+        .unwrap();
+    assert_eq!(spelled.name, "Meu PLA");
+    assert_eq!(ws.own_profile(ProfileKind::Process, "Meu PLA"), None);
     assert_eq!(again.base.as_deref(), Some(DEFAULT_FILAMENT));
 
     // The settings panel's values become a process preset.

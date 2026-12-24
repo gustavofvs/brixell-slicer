@@ -208,8 +208,17 @@ pub fn save_user_profile(
     base: String,
     name: String,
     changes: serde_json::Map<String, serde_json::Value>,
+    replace: bool,
 ) -> Result<ProfileDetail, AppError> {
-    lock(&state.workspace).save_user_profile(kind, &base, &name, &changes)
+    let mut workspace = lock(&state.workspace);
+    // Another profile of theirs goes only when they say so.
+    if !replace
+        && let Some(own) = workspace.own_profile(kind, &name)
+        && own != base
+    {
+        return Err(AppError::new("profileExists", own));
+    }
+    workspace.save_user_profile(kind, &base, &name, &changes)
 }
 
 #[tauri::command(async)]

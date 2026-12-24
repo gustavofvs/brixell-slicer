@@ -105,6 +105,16 @@ impl Workspace {
     /// Saving under the name of one's own profile updates it; a bundled
     /// profile's name is refused. For a process, `changes` are the settings
     /// panel's values (as in a slice request).
+    /// The user's own profile of that name. File names ignore case on macOS
+    /// and Windows, so "meu pla" is "Meu PLA" too.
+    pub fn own_profile(&self, kind: ProfileKind, name: &str) -> Option<&str> {
+        let lower = name.trim().to_lowercase();
+        self.library
+            .of_user()
+            .find(|p| p.kind == kind && p.name.to_lowercase() == lower)
+            .map(|p| p.name.as_str())
+    }
+
     pub fn save_user_profile(
         &mut self,
         kind: ProfileKind,
@@ -120,6 +130,9 @@ impl Workspace {
         if self.library.get(kind, name).is_ok_and(|p| !p.user) {
             return Err(AppError::new("profileNameTaken", name));
         }
+        // One file for both spellings, so one profile too.
+        let own = self.own_profile(kind, name).map(str::to_owned);
+        let name = own.as_deref().unwrap_or(name);
         let base = self.library.get(kind, base)?.clone();
         let values = match kind {
             ProfileKind::Process => {
@@ -185,7 +198,7 @@ impl Workspace {
             let wanted = user_profiles::check_name(wanted).unwrap_or("Importado");
             let mut name = wanted.to_owned();
             let mut n = 1;
-            while self.library.get(kind, &name).is_ok() {
+            while self.library.get(kind, &name).is_ok() || self.own_profile(kind, &name).is_some() {
                 n += 1;
                 name = if n == 2 {
                     format!("{wanted} (importado)")
