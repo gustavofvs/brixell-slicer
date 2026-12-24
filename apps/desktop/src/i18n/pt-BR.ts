@@ -504,7 +504,7 @@ export const ptBR = {
     to: "Até",
     addRange: "Adicionar faixa de altura",
     remove: "Remover",
-    volumesHint: "Formas presas à peça. Andam junto quando a peça se move. O centro fica no centro da peça mais o deslocamento.",
+    volumesHint: "Formas presas à peça. Andam, giram e crescem junto com ela. O centro fica no centro da peça mais o deslocamento.",
     kindLabel: "Tipo de volume",
     kinds: {
       part: "Parte extra",

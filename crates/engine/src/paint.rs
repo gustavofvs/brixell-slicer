@@ -392,14 +392,16 @@ fn color_flats(
         if nz.abs() <= 0.97 * (nx * nx + ny * ny + nz * nz).sqrt() {
             continue;
         }
-        let z = f64::from(a.z + b.z + c.z) / 3.0;
-        let next = layers.partition_point(|l| l.slice_z < z);
-        let (l, side) = if nz > 0.0 {
-            (next.wrapping_sub(1), 0)
+        // A gentle slope closes one layer after another, each with its own strip of the face.
+        let next = |z: f32| layers.partition_point(|l| l.slice_z < f64::from(z));
+        let from = next(a.z.min(b.z).min(c.z));
+        let to = next(a.z.max(b.z).max(c.z));
+        let (closed, side) = if nz > 0.0 {
+            (from.saturating_sub(1)..to, 0)
         } else {
-            (next, 1)
+            (from..(to + 1).min(n), 1)
         };
-        if l >= n {
+        if closed.is_empty() {
             continue;
         }
         let mut ring: Vec<Point> = [a, b, c]
@@ -409,7 +411,9 @@ fn color_flats(
         if side == 1 {
             ring.reverse();
         }
-        faces[l][side].push((*slot, vec![ring]));
+        for l in closed {
+            faces[l][side].push((*slot, vec![ring.clone()]));
+        }
     }
     let nothing: Shapes = Vec::new();
     // What shows on each layer, by colour.
@@ -668,6 +672,36 @@ mod tests {
         assert!(area(&lid, last - 1, 2) > 300.0);
         assert_eq!(area(&lid, last - 5, 2), 0.0);
         assert_eq!(area(&lid, 0, 2), 0.0);
+    }
+
+    #[test]
+    fn a_gentle_slope_keeps_its_own_colour_on_every_step() {
+        // A block whose top climbs from 8 to 10 mm: ten layers close under one face.
+        let mut mesh = cube(0.0, 0.0, 20.0, 10.0);
+        for v in &mut mesh.vertices {
+            if v.z > 9.9 && v.x < 0.1 {
+                v.z = 8.0;
+            }
+        }
+        let layers = crate::slicer::plan_layers(&config(), 10.0);
+        let shape = crate::slicer::slice_mesh(&mesh, &layers, 10);
+        let walls: Vec<(u32, u8)> = (0..mesh.triangles.len() as u32)
+            .filter(|&t| {
+                let c = corners(&mesh, t).unwrap();
+                c.iter().any(|v| v.z > 7.9) && c.iter().any(|v| v.z < 0.1)
+            })
+            .map(|t| (t, 2))
+            .collect();
+        let parts = split_colors(&mesh, &walls, 1, &layers, &shape);
+        for l in 0..layers.len() - 1 {
+            let bare = geom::difference(&shape[l], &shape[l + 1]);
+            let stray: f64 = parts[l]
+                .iter()
+                .filter(|(s, _)| *s == 2)
+                .map(|(_, a)| geom::area_mm2(&geom::intersect(a, &bare)))
+                .sum();
+            assert!(stray < 0.5, "layer {l}: {stray} mm² of the side's colour");
+        }
     }
 
     #[test]

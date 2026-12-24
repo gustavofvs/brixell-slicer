@@ -124,7 +124,7 @@ export function Workspace() {
           <ScrollArea className="h-full">
             <PrinterSection />
             <FilamentSection />
-            <ObjectsSection onExtras={setExtras} />
+            <ObjectsSection onExtras={setExtras} onMenu={(id, x, y) => state.view === "prepare" && setMenu({ id, x, y })} />
             <PrintModesSection />
             <ProcessSection />
           </ScrollArea>

@@ -353,6 +353,8 @@ export interface ProjectFile {
       rotation: [number, number, number];
       scale: [number, number, number];
       settings: Record<string, SettingValue>;
+      /** Its place is in the part's own millimetres (turning with it); missing in files from before 0.3.2. */
+      onPart?: true;
     }[];
   }[];
   /** What is set on the preview of each plate; missing in older files. */

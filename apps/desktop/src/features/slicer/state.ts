@@ -41,7 +41,7 @@ export const VOLUME_KINDS: VolumeKind[] = ["part", "negative", "modifier", "supp
 
 export interface ObjectVolume extends ModelInfo {
   kind: VolumeKind;
-  /** Its center from the part's center, in plate mm; it moves with the part. */
+  /** Its center from the part's center, in the part's own mm: it moves, turns and grows with the part. */
   offset: [number, number, number];
   /** Degrees around X, Y and Z. */
   rotation: [number, number, number];
@@ -202,7 +202,7 @@ export type Action =
   | { type: "setObjectFilament"; id: number; filament: number }
   | { type: "setPrintable"; id: number; printable: boolean }
   /** A part's own settings, height ranges or attached volumes. */
-  | { type: "setObjectExtras"; id: number; extras: ObjectExtras }
+  | { type: "setObjectExtras"; id: number; extras: ObjectExtras; footprint?: Footprint }
   /** Paint of one or more parts at once (one undo step), with their filament when a painting idea picks it. */
   | { type: "setPaints"; items: { id: number; paint: ObjectPaint | undefined; filament?: number }[] }
   | { type: "remove"; id: number }
@@ -626,7 +626,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "setObjectExtras":
       return {
         ...state,
-        objects: state.objects.map((o) => (o.id === action.id ? { ...o, ...action.extras } : o)),
+        objects: state.objects.map((o) => (o.id === action.id ? { ...o, ...action.extras, footprint: action.footprint ?? o.footprint } : o)),
         slice: stale(state),
       };
     case "setPaints": {
