@@ -100,6 +100,14 @@ export interface Box {
   maxY: number;
 }
 
+/** The space a part takes on the plate. */
+export const boxOf = ({ placement: p, footprint: f }: { placement: Placement; footprint: Footprint }): Box => ({
+  minX: p.x + f.minX,
+  maxX: p.x + f.maxX,
+  minY: p.y + f.minY,
+  maxY: p.y + f.maxY,
+});
+
 /** Width, depth and the boxes inside them where the printer cannot print. */
 export type BedArea = [width: number, depth: number, blocked?: Box[]];
 

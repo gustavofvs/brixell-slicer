@@ -182,7 +182,12 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
 
 export type Action =
   | { type: "setupLoaded"; setup: PrinterSetup }
-  | { type: "objectsAdded"; objects: PlateObject[] }
+  | {
+      type: "objectsAdded";
+      objects: PlateObject[];
+      /** A part that makes room for the new ones, in the same undo step. */
+      moved?: { id: number; placement: Placement; footprint: Footprint };
+    }
   | { type: "select"; id: number | null; additive?: boolean }
   | { type: "selectAll" }
   /** Box selection: replaces the selection, or adds to it when additive. */
@@ -541,7 +546,10 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "objectsAdded":
       return {
         ...state,
-        objects: [...state.objects, ...action.objects],
+        objects: [
+          ...state.objects.map((o) => (o.id === action.moved?.id ? { ...o, placement: action.moved.placement, footprint: action.moved.footprint } : o)),
+          ...action.objects,
+        ],
         selectedId: action.objects.at(-1)?.id ?? state.selectedId,
         selection: action.objects.length > 0 ? action.objects.map((o) => o.id) : state.selection,
         slice: stale(state),
