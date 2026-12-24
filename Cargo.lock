@@ -556,6 +556,7 @@ dependencies = [
  "boolmesh",
  "earcutr",
  "i_overlay",
+ "lzma-sys",
  "memchr 2.8.4",
  "quick-xml 0.42.0",
  "rayon",
