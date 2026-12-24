@@ -361,6 +361,7 @@ export const RULES: Record<string, Rule> = {
   // Several filaments
   brixell_color_blocks: forColors(),
   enable_prime_tower: forColors(),
+  brixell_prime_in: forColors(),
   prime_tower_width: forColors("profile"),
   prime_tower_brim_width: forColors("profile"),
   prime_volume: forColors("spool"),
@@ -421,6 +422,7 @@ export const PERSONS = new Set<string>([
   "brixell_supportless",
   "brixell_color_blocks",
   "enable_prime_tower",
+  "brixell_prime_in",
   "flush_into_infill",
   "timelapse_type",
   "print_order",
