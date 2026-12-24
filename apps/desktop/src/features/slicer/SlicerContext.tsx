@@ -59,6 +59,7 @@ import {
   allSlices,
   pausesOf,
   colorsOf,
+  plateMarks,
   type ColorChange,
   changedOverrides,
   DEFAULT_COST,
@@ -852,8 +853,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(volumes.length > 0 ? { volumes } : {}),
       });
     }
+    // Plates left empty have nothing in the file but their place.
+    while (plates.length < (app.plates?.length ?? 0)) plates.push([]);
     markSavedNext.current = true;
-    dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], flush: app.flush });
+    dispatch({ type: "projectLoaded", plates, marks: app.plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], flush: app.flush });
     updateProjectPath(path);
     setRecent(rememberFiles([path]));
   }, [dispatch, updateProjectPath]);
@@ -879,6 +882,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         slots: s.slots,
         flush: s.flush,
         objects: [],
+        plates: plateMarks(s),
       };
       // Volumes go in the file after every part, each at its place on the plate.
       const volumeItems: { id: number; matrix: number[] }[] = [];
