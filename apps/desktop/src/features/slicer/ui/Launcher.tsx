@@ -20,11 +20,13 @@ import {
   Moon,
   MousePointer2,
   Move,
+  Paintbrush,
   PanelRight,
   Printer,
   Puzzle,
   Redo2,
   Rotate3d,
+  Ruler,
   Save,
   SaveAll,
   Scissors,
@@ -349,6 +351,8 @@ function useActions(): LauncherAction[] {
           ["scale", t.toolbar.scale, Scaling, "S"],
           ["layFace", t.toolbar.layFace, ArrowDownToLine, "F"],
           ["cut", t.toolbar.cut, Scissors, "C"],
+          ["measure", t.toolbar.measure, Ruler, "U"],
+          ["paint", t.toolbar.paint, Paintbrush, "P"],
         ] as const
       ).map<LauncherAction>(([tool, label, icon, keys]) => ({
         id: `tool:${tool}`,
