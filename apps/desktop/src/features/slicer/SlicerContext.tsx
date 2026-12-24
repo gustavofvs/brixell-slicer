@@ -64,6 +64,7 @@ import {
   keepsUpright,
   reducer,
   usedSlotCount,
+  usedSlots,
   withRecipe,
   VOLUME_KINDS,
   type Action,
@@ -366,6 +367,8 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
       process: s.process,
       overrides: { ...changedOverrides(s), ...plugins },
       filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
+      // A calibration print is for finding these values: it starts from the profile.
+      ...(plateCalibration(objects) ? {} : { tuning: s.slots.slice(0, slots).map((slot) => s.tuning[slot.filament] ?? {}) }),
       colors: s.slots.slice(0, slots).map((slot) => slot.color),
       objects: objects.map((o) => ({
         id: o.id,
@@ -859,7 +862,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       });
     }
     markSavedNext.current = true;
-    dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], flush: app.flush });
+    dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], tuning: app.tuning, flush: app.flush });
     updateProjectPath(path);
     setRecent(rememberFiles([path]));
   }, [dispatch, updateProjectPath]);
@@ -883,6 +886,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         process: s.process,
         overrides: s.overrides,
         slots: s.slots,
+        tuning: s.tuning,
         flush: s.flush,
         objects: [],
       };
@@ -1696,13 +1700,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const walls = await Promise.all(s.objects.map((o) => api.thinnestWall(o.id, limit).catch(() => null)));
     const latest = stateRef.current;
     if (!latest.setup) return null;
-    const material = (slot: number) => latest.setup!.filaments.find((f) => f.name === latest.slots[slot - 1]?.filament)?.material;
+    const used = usedSlots(latest.objects, colorsOf(latest.slice));
+    const names = new Set(used.map((slot) => latest.slots[slot - 1]?.filament));
     return planGuide(answers, latest.objects, meshCache.getLight, latest.setup, adviceValues(latest), {
       slotColors: latest.slots.map((x) => x.color),
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),
       thinWalls: new Map(s.objects.flatMap((o, i) => (typeof walls[i] === "number" ? [[o.id, walls[i]] as [number, number]] : []))),
-      materials: [...new Set(latest.objects.flatMap((o) => material(o.filament) ?? []))],
+      filaments: latest.setup.filaments.filter((f) => names.has(f.name)),
+      spools: used.length,
       repaired,
       prints: helps("learn") ? allPrints() : [],
     });
@@ -1714,7 +1720,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   }, []);
 
   const guideChoose = useCallback((plan: GuidePlan, recipe: Recipe, result: SliceResult) => {
-    dispatch({ type: "useRecipe", process: recipe.process, values: recipe.values, places: plan.places, result });
+    dispatch({ type: "useRecipe", process: recipe.process, values: recipe.values, tuning: recipe.tuning, places: plan.places, result });
     noteRecentSlice(stateRef.current, result);
     if (!helps("learn")) return;
     const s = stateRef.current;

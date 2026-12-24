@@ -291,17 +291,19 @@ describe("a recipe of Brix", () => {
 
   it("goes in as one step with its slice, over what he decides and nothing else", () => {
     let s = reducer({ ...initialState(), objects: [obj(1)] }, { type: "setupLoaded", setup });
-    s = reducer(s, { type: "setOverrides", values: { wall_loops: 6, travel_speed: 300 } });
-    const next = reducer(s, { type: "useRecipe", process: "0.12", values: { ironing_type: "top" }, places, result });
+    s = reducer(s, { type: "setOverrides", values: { wall_loops: 6, fuzzy_skin: "external" } });
+    const next = reducer(s, { type: "useRecipe", process: "0.12", values: { ironing_type: "top" }, tuning: { PETG: { nozzle_temperature: 245 } }, places, result });
     expect(next.process).toBe("0.12");
-    expect(next.overrides).toEqual({ travel_speed: 300, ironing_type: "top" });
+    expect(next.overrides).toEqual({ fuzzy_skin: "external", ironing_type: "top" });
+    expect(next.tuning).toEqual({ PETG: { nozzle_temperature: 245 } });
     expect(next.objects[0]!.placement.x).toBe(9);
     expect(next.slice).toMatchObject({ status: "done", stale: false });
     expect(next.view).toBe("preview");
 
     const undone = reducer(next, { type: "undo" });
     expect(undone.process).toBe("0.20");
-    expect(undone.overrides).toEqual({ wall_loops: 6, travel_speed: 300 });
+    expect(undone.overrides).toEqual({ wall_loops: 6, fuzzy_skin: "external" });
+    expect(undone.tuning).toEqual({});
     expect(undone.objects[0]!.placement.x).toBe(0);
   });
 });

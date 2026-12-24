@@ -11,6 +11,10 @@ export interface PartFacts {
   slopedShare: number;
   /** Flat surface facing up, mm²: what ironing smooths. */
   flatTopMm2: number;
+  /** Flat surface facing down in the air, mm²: what supports hold up. */
+  flatUnderMm2: number;
+  /** Tall on a small base: it sways while it prints. */
+  slender: boolean;
   /** Walls that go round with no corner to hide the seam in. */
   roundWalls: boolean;
   needsSupports: boolean;
@@ -20,6 +24,9 @@ export interface PartFacts {
 }
 
 const BINS = 36;
+const ON_PLATE_MM = 0.5;
+const SLENDER_MM = 60;
+const SLENDER_RATIO = 5;
 /** Triangles looked at per part: enough for shares, quick on dense ones. */
 const SAMPLES = 60_000;
 
@@ -27,6 +34,7 @@ interface Surface {
   total: number;
   sloped: number;
   flatTop: number;
+  flatUnder: number;
   /** Area of upright walls by the direction they face. */
   walls: Float64Array;
 }
@@ -35,11 +43,14 @@ interface Surface {
 function surfaceOf(mesh: MeshBuffers, report: MeshReport, placement: Placement): Surface {
   const m = orientMatrix(report, placement).elements;
   const { positions, indices } = mesh;
-  const out: Surface = { total: 0, sloped: 0, flatTop: 0, walls: new Float64Array(BINS) };
+  const out: Surface = { total: 0, sloped: 0, flatTop: 0, flatUnder: 0, walls: new Float64Array(BINS) };
   const count = Math.floor(indices.length / 3);
   const step = Math.max(1, Math.ceil(count / SAMPLES));
   const mirrored = (placement.axes?.[0] ?? 1) * (placement.axes?.[1] ?? 1) * (placement.axes?.[2] ?? 1) < 0 ? -1 : 1;
   const p = new Float64Array(9);
+  /** Flat undersides by height: the lowest ones are the base, known only at the end. */
+  const under: [z: number, area: number][] = [];
+  let floor = Infinity;
   for (let i = 0; i < count; i += step) {
     for (let k = 0; k < 3; k++) {
       const v = indices[i * 3 + k]! * 3;
@@ -48,6 +59,7 @@ function surfaceOf(mesh: MeshBuffers, report: MeshReport, placement: Placement):
       const z = positions[v + 2]!;
       for (let a = 0; a < 3; a++) p[k * 3 + a] = m[a]! * x + m[4 + a]! * y + m[8 + a]! * z;
     }
+    floor = Math.min(floor, p[2]!, p[5]!, p[8]!);
     const ux = p[3]! - p[0]!;
     const uy = p[4]! - p[1]!;
     const uz = p[5]! - p[2]!;
@@ -63,12 +75,14 @@ function surfaceOf(mesh: MeshBuffers, report: MeshReport, placement: Placement):
     const up = nz / len;
     out.total += area;
     if (up > 0.996) out.flatTop += area;
+    else if (up < -0.996) under.push([p[2]!, area]);
     else if (Math.abs(up) > 0.17 && Math.abs(up) < 0.985) out.sloped += area;
     else if (Math.abs(up) <= 0.17) {
       const bin = Math.floor(((Math.atan2(ny, nx) + Math.PI) / (2 * Math.PI)) * BINS) % BINS;
       out.walls[bin] = out.walls[bin]! + area;
     }
   }
+  for (const [z, area] of under) if (z > floor + ON_PLATE_MM) out.flatUnder += area;
   return out;
 }
 
@@ -102,6 +116,8 @@ export function readParts(
     heightMm: 0,
     slopedShare: 0,
     flatTopMm2: 0,
+    flatUnderMm2: 0,
+    slender: false,
     roundWalls: false,
     needsSupports: false,
     lowAdhesion: false,
@@ -113,6 +129,8 @@ export function readParts(
     const { footprint: fp, placement } = part;
     facts.heightMm = Math.max(facts.heightMm, fp.height);
     facts.largestMm = Math.max(facts.largestMm, fp.maxX - fp.minX, fp.maxY - fp.minY, fp.height);
+    const base = Math.min(fp.maxX - fp.minX, fp.maxY - fp.minY);
+    facts.slender ||= fp.height > SLENDER_MM && fp.height > base * SLENDER_RATIO;
     const thin = thinWalls.get(part.id);
     if (thin !== undefined) {
       const mm = thin * placement.scale * Math.min(...(placement.axes ?? [1, 1, 1]).map(Math.abs));
@@ -124,6 +142,7 @@ export function readParts(
     total += surface.total;
     sloped += surface.sloped;
     facts.flatTopMm2 += surface.flatTop;
+    facts.flatUnderMm2 = Math.max(facts.flatUnderMm2, surface.flatUnder);
     facts.roundWalls ||= isRound(surface);
     const print = analyzeMeshPrintability(mesh.positions, mesh.indices, placement, overhangDeg);
     facts.needsSupports ||= print.needsSupports;

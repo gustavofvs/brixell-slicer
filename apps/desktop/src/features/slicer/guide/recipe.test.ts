@@ -20,6 +20,8 @@ const part: PartFacts = {
   heightMm: 60,
   slopedShare: 0.1,
   flatTopMm2: 0,
+  flatUnderMm2: 0,
+  slender: false,
   roundWalls: false,
   needsSupports: false,
   lowAdhesion: false,

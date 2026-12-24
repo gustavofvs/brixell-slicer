@@ -1,4 +1,5 @@
 import { BoxGeometry, CylinderGeometry, SphereGeometry, type BufferGeometry } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { describe, expect, it } from "vitest";
 import { footprint, orientMatrix, type Placement } from "../geometry";
 import type { MeshReport } from "../types";
@@ -31,6 +32,16 @@ describe("what Brix sees in a part", () => {
   it("an upright cylinder is round; a sphere is mostly slopes", () => {
     expect(look(new CylinderGeometry(20, 20, 50, 72).rotateX(Math.PI / 2)).roundWalls).toBe(true);
     expect(look(new SphereGeometry(20, 48, 32)).slopedShare).toBeGreaterThan(0.6);
+  });
+
+  it("tells a flat face in the air from the base, and a tall thin part from a wide one", () => {
+    // A slab on a narrower foot: 60 × 40 over 20 × 40, seen from below.
+    const slab = new BoxGeometry(60, 40, 10).translate(0, 0, 25);
+    const table = mergeGeometries([slab, new BoxGeometry(20, 40, 20).translate(0, 0, 10)]);
+    expect(look(table).flatUnderMm2).toBeCloseTo(2400, 0);
+    expect(look(new BoxGeometry(40, 30, 20)).flatUnderMm2).toBe(0);
+    expect(look(new BoxGeometry(12, 12, 120)).slender).toBe(true);
+    expect(look(table).slender).toBe(false);
   });
 
   it("thin walls follow the size of the part", () => {

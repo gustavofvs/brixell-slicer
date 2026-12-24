@@ -36,6 +36,9 @@ export interface MachineInfo {
   /** Space around a part and height under the gantry when printing one part at a time (missing in old fixtures). */
   headRadius?: number;
   headHeight?: number;
+  /** Fastest it may go (mm/s) and speed up (mm/s²); 0 when unknown (missing in old fixtures). */
+  maxSpeed?: number;
+  maxAcceleration?: number;
   multiMaterial: boolean;
   /** Its filament changer ("AMS", "ACE Pro"). */
   changer?: string | null;
@@ -59,6 +62,8 @@ export interface FilamentInfo {
   costPerKg: number;
   nozzleTemp: number;
   bedTemp: number;
+  /** What a print may change in it on this printer, and how far (missing in old fixtures). */
+  tunables?: Record<string, { value: number; min: number; max: number }>;
   user: boolean;
 }
 
@@ -223,6 +228,8 @@ export interface SliceRequest {
   process: string;
   overrides: Record<string, SettingValue>;
   filaments: string[];
+  /** What this print changes in each filament sent. */
+  tuning?: Record<string, number>[];
   /** Color of each filament sent, `#RRGGBB`. */
   colors?: string[];
   objects: PlacedRequest[];
@@ -313,6 +320,8 @@ export interface ProjectFile {
   process: string;
   overrides: Record<string, SettingValue>;
   slots: { filament: string; color: string }[];
+  /** Filament values changed for this project, by profile. */
+  tuning?: import("./guide/decide").Tuning;
   flush?: import("./flush").FlushSettings;
   /** Same order as the parts in the file. */
   objects: {

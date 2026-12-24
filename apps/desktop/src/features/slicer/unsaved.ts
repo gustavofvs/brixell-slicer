@@ -9,21 +9,22 @@ export interface ProjectSnapshot {
   plates: unknown[][];
   process: string;
   overrides: unknown;
+  tuning: unknown;
   slots: unknown;
   flush: unknown;
 }
 
-type Saved = Pick<SlicerState, "objects" | "plates" | "plate" | "process" | "overrides" | "slots" | "flush">;
+type Saved = Pick<SlicerState, "objects" | "plates" | "plate" | "process" | "overrides" | "tuning" | "slots" | "flush">;
 
 export function projectSnapshot(s: Saved): ProjectSnapshot {
-  return { plates: allPlates(s), process: s.process, overrides: s.overrides, slots: s.slots, flush: s.flush };
+  return { plates: allPlates(s), process: s.process, overrides: s.overrides, tuning: s.tuning, slots: s.slots, flush: s.flush };
 }
 
 /** True when the project has parts that the last save doesn't have as they are now. */
 export function hasUnsavedChanges(s: Saved, saved: ProjectSnapshot): boolean {
   const plates = allPlates(s);
   if (plates.every((p) => p.length === 0)) return false;
-  if (s.process !== saved.process || s.overrides !== saved.overrides || s.slots !== saved.slots || s.flush !== saved.flush) return true;
+  if (s.process !== saved.process || s.overrides !== saved.overrides || s.tuning !== saved.tuning || s.slots !== saved.slots || s.flush !== saved.flush) return true;
   if (plates.length !== saved.plates.length) return true;
   return plates.some((p, i) => {
     const before = saved.plates[i]!;
