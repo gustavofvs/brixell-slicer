@@ -5,9 +5,11 @@
 //! app itself needs (bed size, layer height, filament density...) and finds
 //! which profiles belong together.
 
+use crate::tuning::{Tunable, tunables};
 use crate::vendor::{self, Vendor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -151,6 +153,10 @@ pub struct MachineInfo {
     /// to print whole parts one after the other.
     pub head_radius: f64,
     pub head_height: f64,
+    /// Fastest the head may go (mm/s) and speed up (mm/s²); 0 when the
+    /// profile does not say.
+    pub max_speed: f64,
+    pub max_acceleration: f64,
     /// Feeds several filaments through one nozzle (Anycubic ACE, Bambu AMS).
     pub multi_material: bool,
     /// Brand, as the printer picker groups them ("" for one we don't ship).
@@ -249,9 +255,17 @@ impl MachineInfo {
             head_height: p
                 .get_f64("extruder_clearance_height_to_rod")
                 .unwrap_or(40.0),
+            max_speed: slower_axis(p, "machine_max_speed"),
+            max_acceleration: slower_axis(p, "machine_max_acceleration"),
             user: p.user,
         })
     }
+}
+
+/// The limit both X and Y take.
+fn slower_axis(p: &Profile, key: &str) -> f64 {
+    let axis = |a: &str| p.get_f64(&format!("{key}_{a}")).unwrap_or(0.0);
+    axis("x").min(axis("y"))
 }
 
 /// A corner written "250x0". Some files have a space around it.
@@ -362,6 +376,9 @@ pub struct FilamentInfo {
     pub cost_per_kg: f64,
     pub nozzle_temp: f64,
     pub bed_temp: f64,
+    /// What a print may change in it, and how far. Depends on the printer:
+    /// empty until [`Self::for_machine`].
+    pub tunables: BTreeMap<String, Tunable>,
     /// One the user saved.
     pub user: bool,
 }
@@ -381,7 +398,18 @@ impl FilamentInfo {
                 .or_else(|| p.get_f64("nozzle_temperature"))
                 .unwrap_or(0.0),
             bed_temp: p.get_f64("hot_plate_temp").unwrap_or(0.0),
+            tunables: BTreeMap::new(),
             user: p.user,
+        }
+    }
+
+    /// The same, with what this printer lets a print change.
+    pub fn for_machine(p: &Profile, machine: &Profile) -> Self {
+        let mut values = p.values.clone();
+        use_nozzle_values(&mut values, &machine.values);
+        Self {
+            tunables: tunables(&values, &machine.values),
+            ..Self::from_profile(p)
         }
     }
 }

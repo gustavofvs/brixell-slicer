@@ -42,6 +42,7 @@ fn placed(id: u32, m: [f32; 16], extras: ExtrasRequest) -> PlacedRequest {
 
 fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
     SliceRequest {
+        tuning: Vec::new(),
         colors: Vec::new(),
         machine: DEFAULT_MACHINE.into(),
         process: PROCESS.into(),

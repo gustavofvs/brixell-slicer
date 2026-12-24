@@ -13,6 +13,7 @@ use brixell_core::engine::{
 use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{MachineInfo, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides};
+use brixell_core::tuning::tune;
 use brixell_mesh::Transform;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -148,6 +149,9 @@ impl Workspace {
                     .clone();
                 allow_printer(&mut values, &req.machine);
                 use_nozzle_values(&mut values, &machine_profile.values);
+                if let Some(tuning) = req.tuning.get(slot) {
+                    tune(&mut values, &machine_profile.values, tuning);
+                }
                 if let Some(colour) = req.colors.get(slot) {
                     let colour = Value::String(colour.clone());
                     values.insert("filament_colour".into(), Value::Array(vec![colour]));

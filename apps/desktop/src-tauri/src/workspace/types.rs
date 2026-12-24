@@ -4,6 +4,7 @@ use brixell_core::cost::{CostBreakdown, CostInputs};
 use brixell_core::gcode;
 use brixell_core::profiles::{FilamentInfo, MachineInfo, ProfileKind};
 use brixell_core::settings::{Overrides, SettingDef, SettingValue, Strength};
+use brixell_core::tuning::Tuning;
 use brixell_core::user_profiles::ProfileField;
 use brixell_mesh::MeshReport;
 use serde::{Deserialize, Serialize};
@@ -171,6 +172,9 @@ pub struct SliceRequest {
     pub overrides: Overrides,
     /// Filament profile per ACE slot, slot 1 first.
     pub filaments: Vec<String>,
+    /// What this print changes in each of those filaments: temperatures, fan.
+    #[serde(default)]
+    pub tuning: Vec<Tuning>,
     /// Colour of the filament in each slot, `#RRGGBB`, for the pictures of the
     /// plate and for printers that match slots by colour.
     #[serde(default)]
