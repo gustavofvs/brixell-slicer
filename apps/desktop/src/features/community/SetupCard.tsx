@@ -28,7 +28,26 @@ export function Summary({ view, defs, className }: { view: SharedView; defs: rea
   );
 }
 
-export function SetupCard({ item, defs, onOpen, onLike }: { item: SharedItem; defs: readonly SettingDef[]; onOpen: () => void; onLike: () => void }) {
+interface CardProps {
+  item: SharedItem;
+  defs: readonly SettingDef[];
+  onOpen: () => void;
+  onLike: () => void;
+  /** Opens the page of who made it; left out on that page. */
+  onAuthor?: () => void;
+}
+
+/** "12 impressões, 92% boas", or nothing before the first one. */
+export function Uses({ item }: { item: SharedItem }) {
+  if (item.prints === 0) return null;
+  return (
+    <span className="tabular-nums" title={t.community.byPeople(item.people)}>
+      {t.community.uses(item.prints, item.approval ?? 0)}
+    </span>
+  );
+}
+
+export function SetupCard({ item, defs, onOpen, onLike, onAuthor }: CardProps) {
   const { setup } = item;
   return (
     <article className="group relative flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-card transition-colors duration-150 hover:border-foreground/20">
@@ -41,7 +60,14 @@ export function SetupCard({ item, defs, onOpen, onLike }: { item: SharedItem; de
             </button>
           </h2>
           <p className="truncate text-xs text-muted-foreground">
-            {t.community.by(item.author)} · {printerName(setup.printer)}
+            {onAuthor ? (
+              <button type="button" onClick={onAuthor} className="relative z-10 rounded underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                {t.community.by(item.author)}
+              </button>
+            ) : (
+              t.community.by(item.author)
+            )}{" "}
+            · {printerName(setup.printer)}
           </p>
         </div>
         {item.material && <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2.5 py-1 text-xs">{item.material}</span>}
@@ -50,6 +76,7 @@ export function SetupCard({ item, defs, onOpen, onLike }: { item: SharedItem; de
       <Summary view={item} defs={defs} />
       <div className="mt-auto flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
         <LikeButton item={item} onLike={onLike} className="relative z-10 -ml-2" />
+        <Uses item={item} />
         <span className="ml-auto flex items-center gap-2">
           {item.reports > 0 && <span className="text-destructive">{t.community.reports(item.reports)}</span>}
           {item.hidden && <span>{t.community.hidden}</span>}

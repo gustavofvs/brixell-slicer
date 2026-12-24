@@ -34,7 +34,23 @@ export interface SharedItem extends SharedView {
   hidden: boolean;
   reports: number;
   createdAt: string;
+  /** Prints other people made with it and said how they came out. */
+  prints: number;
+  people: number;
+  /** Percent that came out well, each person weighing the same; null before the first print. */
+  approval: number | null;
   installed: boolean;
+}
+
+/** The public page of someone who shares. */
+export interface Creator {
+  username: string;
+  /** Day the public name was picked, as `2026-12-24`. */
+  since: string;
+  settings: number;
+  prints: number;
+  people: number;
+  approval: number | null;
 }
 
 export type Sort = "top" | "new" | "reported";
@@ -44,6 +60,8 @@ export interface GalleryQuery {
   query: string;
   sort: Sort;
   mine: boolean;
+  /** Only what this creator shared. */
+  author?: string;
   offset: number;
 }
 
@@ -67,10 +85,27 @@ export interface Changes {
   filament: { base: string; values: Record<string, unknown> } | null;
 }
 
+/** Where the settings of a print came from. */
+export interface Origin {
+  changes: Changes;
+  /** The shared setup the preset was installed from. */
+  shared: string | null;
+  /** Printed as it was shared, with nothing changed on top. */
+  exact: boolean;
+}
+
 export const communityApi = {
   gallery: (gallery: GalleryQuery) => invoke<GalleryPage>("community_gallery", { gallery }),
   changes: (source: Source) => invoke<Changes>("community_changes", { source }),
-  publish: (source: Source, name: string, description: string) => invoke<string>("community_publish", { source, name, description }),
+  origin: (source: Source) => invoke<Origin>("community_origin", { source }),
+  /** With a name already used, it is refused as `communityReplace` unless `replace` is set. */
+  publish: (changes: Changes, name: string, description: string, replace: boolean) =>
+    invoke<string>("community_publish", { changes, name, description, replace }),
+  creator: (name: string) => invoke<Creator | null>("community_creator", { name }),
+  countPrint: (setting: string, print: string, good: boolean) => invoke<boolean>("community_count_print", { setting, print, good }),
+  usePlugin: (plugin: string, on: boolean) => invoke<void>("community_use_plugin", { plugin, on }),
+  pluginPeople: (plugins: string[]) => invoke<Record<string, number>>("community_plugin_people", { plugins }),
+  forgetUses: () => invoke<void>("community_forget_uses"),
   unpublish: (id: string) => invoke<void>("community_unpublish", { id }),
   like: (id: string, on: boolean) => invoke<void>("community_like", { id, on }),
   report: (id: string, reason: string) => invoke<void>("community_report", { id, reason }),

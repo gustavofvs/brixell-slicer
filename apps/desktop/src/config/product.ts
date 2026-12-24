@@ -5,4 +5,6 @@
 export const PRODUCT = {
   name: "Brixell Slicer",
   identifier: "com.brixell.slicer",
+  /** The public site; `/u/<name>` is a creator's page there. */
+  site: "https://brixell.vercel.app",
 } as const;

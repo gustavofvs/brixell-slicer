@@ -125,6 +125,8 @@ export function errorMessage(error: AppError): string {
       return e.communityPrinter;
     case "communityBase":
       return e.communityBase;
+    case "communityReplace":
+      return e.communityReplace;
     case "communityNothing":
       return e.communityNothing;
     case "communityValue":

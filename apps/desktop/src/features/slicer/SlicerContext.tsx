@@ -47,7 +47,7 @@ import { askAboutNewParts } from "./guide/ask";
 import { adviceValues } from "./advice";
 import { planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
-import { allPrints, noteChoice, notePrint } from "../learn/prints";
+import { allPrints, noteChoice, notePrint, noteSliced } from "../learn/prints";
 import { helps } from "../../lib/helpPrefs";
 import { pluginHost } from "../plugins/runtime/host";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
@@ -360,12 +360,14 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
   );
   if (objects.length === 0) throw { code: "emptyPlate", detail: "" } satisfies AppError;
   const plugins = await pluginHost.beforeSlice(s, objects);
+  const redraws = pluginHost.redraws();
   const slots = usedSlotCount(objects, colors);
-  return api.slice(
+  const overrides = changedOverrides(s);
+  const result = await api.slice(
     {
       machine: s.setup.machine.name,
       process: s.process,
-      overrides: { ...changedOverrides(s), ...plugins },
+      overrides: { ...overrides, ...plugins },
       filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
       colors: s.slots.slice(0, slots).map((slot) => slot.color),
       objects: objects.map((o) => ({
@@ -382,6 +384,21 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
     },
     getSlicerPath(),
   );
+  // With something a plugin changed, how it comes out says little about the preset.
+  if (Object.keys(plugins).length === 0 && !redraws) {
+    const filaments = [...new Set(objects.map((o) => s.slots[o.filament - 1]?.filament).filter((f) => f !== undefined))];
+    noteSliced(
+      result.gcodePath,
+      {
+        name: jobName(objects.map((o) => o.name)),
+        machine: s.setup.machine.name,
+        materials: [...new Set(filaments.flatMap((f) => s.setup!.filaments.find((x) => x.name === f)?.material ?? []))],
+        printSeconds: result.summary.printSeconds,
+      },
+      { machine: s.setup.machine.name, process: s.process, overrides, filament: filaments[0] ?? null },
+    );
+  }
+  return result;
 }
 
 export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
