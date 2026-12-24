@@ -75,6 +75,7 @@ import {
   VOLUME_KINDS,
   type Action,
   type ObjectVolume,
+  idsInHistory,
   type PlateObject,
   type SlicerState,
   type VolumeKind,
@@ -217,8 +218,8 @@ export interface Actions {
   forgetRecent: (path: string) => void;
   undo: () => void;
   redo: () => void;
-  /** Copies every selected part (or the given ones). */
-  duplicateMany: (ids?: number[]) => Promise<void>;
+  /** Copies every selected part, or the given ones, onto the plate. */
+  duplicateMany: (which?: number[] | PlateObject[]) => Promise<void>;
   /** Takes away one copy of the selected part (the "−" of instances). */
   removeInstance: () => void;
   removeSelected: () => void;
@@ -1263,15 +1264,18 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
    * (instances, as Orca calls them), all in one undo step.
    */
   const duplicateMany = useCallback(
-    async (ids?: number[]) => {
+    async (which?: number[] | PlateObject[]) => {
       const s = stateRef.current;
       if (!s.setup) return;
       const bed = bedOf(s.setup.machine);
       const taken = s.objects.map(boxOf);
       const copies: PlateObject[] = [];
-      for (const id of ids ?? s.selection) {
-        const object = s.objects.find((o) => o.id === id);
+      // Parts copied before may be on another plate by now, or gone but still there to undo.
+      const alive = idsInHistory(s);
+      const parts = (which ?? s.selection).map((o) => (typeof o === "number" ? s.objects.find((x) => x.id === o) : alive.has(o.id) ? o : undefined));
+      for (const object of parts) {
         if (!object) continue;
+        const { id } = object;
         const copy = await api.duplicateModel(id);
         if (!meshCache.share(id, copy.id)) await fetchDisplayMesh(copy);
         const placed: PlateObject = {
