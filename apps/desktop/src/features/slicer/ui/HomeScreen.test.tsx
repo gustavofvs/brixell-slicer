@@ -64,10 +64,10 @@ function ViewProbe() {
   return <span data-testid="active-view">{state.view}</span>;
 }
 
-function renderHome(openProfiles = vi.fn(), printers: PrinterSetup = setup) {
+function renderHome(openProfiles = vi.fn(), printers: PrinterSetup | null = setup) {
   return render(
     <TooltipProvider>
-      <SlicerProvider setup={printers} initialView="home">
+      <SlicerProvider setup={printers ?? undefined} initialView="home">
         <HubProvider>
           <ShellContext.Provider
             value={{
@@ -266,5 +266,40 @@ describe("HomeScreen", () => {
     await user.click(await screen.findByRole("button", { name: t.home.aceSlotHint(1, "PETG") }));
     expect(screen.getByTestId("active-view")).toHaveTextContent("printer");
     vi.restoreAllMocks();
+  });
+
+  it("says so when the printer profiles cannot be read", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_printer_setup") throw { code: "profiles", detail: "no profiles here" };
+      if (cmd === "catalog_token_status") return { configured: false, source: "none" };
+      if (cmd === "catalog_library_get") return { version: 1, savedThings: [], collections: [], journal: [], variants: [] };
+      return null;
+    });
+    renderHome(vi.fn(), null);
+    expect(await screen.findByRole("alert")).toHaveTextContent(t.plate.setupError);
+    expect(screen.queryByText(t.plate.loading)).not.toBeInTheDocument();
+  });
+
+  it("builds the lighthouse with the running print, and only for a printer it can read", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "catalog_token_status") return { configured: false, source: "none" };
+      if (cmd === "catalog_library_get") return { version: 1, savedThings: [], collections: [], journal: [], variants: [] };
+      if (cmd === "list_printers") return [setup.machine];
+      return null;
+    });
+    const printer = { id: 7, name: "Kobra", model: "Anycubic Kobra 4", online: true, busy: true };
+    vi.spyOn(cloudApi, "status").mockResolvedValue({ signedIn: true } as Awaited<ReturnType<typeof cloudApi.status>>);
+    vi.spyOn(cloudApi, "printers").mockResolvedValue([printer]);
+    const job = { id: 1, name: "vaso", state: "printing", statusCode: null, progress: 52, remainingMinutes: 41 };
+    vi.spyOn(cloudApi, "job").mockResolvedValue(job as unknown as Awaited<ReturnType<typeof cloudApi.job>>);
+    const detail = { printer, device: {}, temperatures: {}, ace: [] };
+    vi.spyOn(cloudApi, "printerDetail").mockResolvedValue(detail as unknown as Awaited<ReturnType<typeof cloudApi.printerDetail>>);
+
+    const kobra = renderHome();
+    await waitFor(() => expect(kobra.container.querySelector("[data-stage]")).toHaveAttribute("data-stage", "7"));
+    kobra.unmount();
+
+    const other = renderHome(vi.fn(), { ...setup, machine: { ...setup.machine, name: "Bambu Lab A1 mini 0.4 nozzle", model: "A1 mini", cloud: false } });
+    expect(other.container.querySelector("[data-stage]")).toBeNull();
   });
 });

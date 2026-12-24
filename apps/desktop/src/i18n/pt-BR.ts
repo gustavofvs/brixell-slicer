@@ -49,6 +49,8 @@ export const ptBR = {
     nozzle: (n: string) => `Bico ${n}\u00a0mm`,
     ace: "ACE com 4 filamentos",
     openWorkbench: "Abrir painel ao vivo",
+    /** Over the lighthouse of the start screen while the printer works. */
+    lighthouse: (percent: number) => `O farol sobe junto com a sua impressão: ${percent}%`,
     reopen: "Abrir",
     /** "hoje", "ontem", "há 3 dias"; older than a week shows the date. */
     ago: (date: Date, now = new Date()) => {

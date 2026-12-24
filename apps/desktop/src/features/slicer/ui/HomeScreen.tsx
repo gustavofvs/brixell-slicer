@@ -1,15 +1,10 @@
 import emptyRecentDark from "@/assets/banners/empty-recent-dark.webp";
 import emptyRecentLight from "@/assets/banners/empty-recent-light.webp";
 import { ThemedArt } from "@/components/brand/ThemedArt";
-import heroDark from "@/assets/banners/home-dark.webp";
-import heroLight from "@/assets/banners/home-light.webp";
-import { useTheme } from "@/lib/theme";
-import { tiltHandlers } from "@/lib/tilt";
 import { Box, Compass, Droplets, FilePlus2, FolderOpen, Shapes, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { RevealWords } from "@/components/glass/Reveal";
-import { useLens } from "@/components/glass/useLens";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
@@ -26,9 +21,10 @@ import { useAccounts } from "../../accounts/AccountsContext";
 import { hubApi } from "../../hub/api";
 import { HomeCatalogStrip } from "../../hub/ui/HomeCatalogStrip";
 import { hexOf } from "../../printer/aceSync";
-import { runningJob, usePrinterGlance } from "../../printer/usePrinterGlance";
+import { runningJob, useLastGlance, usePrinterGlance } from "../../printer/usePrinterGlance";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
 import { useSlicer } from "../SlicerContext";
+import { HomeWorld } from "./HomeWorld";
 import { printerPhoto } from "./printerPhoto";
 import { severalFilaments } from "../state";
 import { ShapeMenu } from "./ShapeMenu";
@@ -36,43 +32,57 @@ import { PrinterDialog } from "./sidebar/PrinterDialog";
 import { useShell } from "./ShellContext";
 
 const PRINTER_REFRESH_MS = 20_000;
-/** One row on a common window; the rest opens with "Ver todos". */
-const RECENT_FIRST = 5;
+/** One row; the rest opens with "Ver todos". */
+const RECENT_FIRST = 6;
+/** Height of the window bar. */
+const BAR_PX = 56;
+/** How far the page starts over the landscape, for its rounded corners. */
+const SHEET_OVER_PX = 28;
 
-export function HomeScreen() {
+/** `onCovered` tells the bar above when the page has slid over the landscape and needs a ground of its own. */
+export function HomeScreen({ onCovered }: { onCovered?: (covered: boolean) => void }) {
+  const world = useRef<HTMLElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const scroller = sheet.current?.closest<HTMLElement>("[data-radix-scroll-area-viewport]");
+    if (!onCovered || !scroller) return;
+    const read = () => onCovered(scroller.scrollTop > (world.current?.offsetHeight ?? 0) - SHEET_OVER_PX - BAR_PX);
+    read();
+    scroller.addEventListener("scroll", read, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", read);
+      onCovered(false);
+    };
+  }, [onCovered]);
+
   return (
     <ScrollArea className="h-full">
-      <div className="mx-auto flex max-w-[1240px] flex-col gap-12 px-6 pt-3 pb-16">
-        {/* Brix and a glass benchy on the plate; the left side of the art melts into the page for the title. */}
-        <section className="hero relative grid min-h-[440px] grid-cols-[minmax(0,1fr)_minmax(0,340px)_288px] items-stretch overflow-hidden rounded-[32px] border border-border max-[1080px]:grid-cols-[minmax(0,1fr)_288px] max-[720px]:grid-cols-1">
-          <HeroArt />
+      {/* Stays in place while the page slides over it. */}
+      <section ref={world} className="sticky top-0 bg-[#b9dcff] dark:bg-[#2c3a78]">
+        <World />
+        <div className="mx-auto grid min-h-[max(488px,100dvh-max(248px,108px+9.8vw))] max-w-[max(1440px,84vw)] grid-cols-[minmax(0,1fr)_288px] items-center gap-6 px-10 pt-18 pb-12">
           <StartActions />
-          {/* The art's subject stands in this column. */}
-          <div aria-hidden="true" className="max-[1080px]:hidden" />
           <PrinterPanel />
-        </section>
+        </div>
+      </section>
 
-        <RecentFiles />
-        <HomeCatalogStrip />
+      <div ref={sheet} className="relative -mt-7 rounded-t-[28px] bg-background shadow-[0_-12px_40px_-12px_rgb(1_22_39/0.35)]">
+        <div className="mx-auto flex max-w-[max(1440px,84vw)] flex-col gap-11 px-10 pt-5 pb-16">
+          <RecentFiles />
+          <HomeCatalogStrip />
+        </div>
       </div>
     </ScrollArea>
   );
 }
 
-function HeroArt() {
-  const { resolved } = useTheme();
-  return (
-    <>
-      <img
-        src={resolved === "dark" ? heroDark : heroLight}
-        alt=""
-        draggable={false}
-        className="pointer-events-none absolute inset-0 size-full object-cover object-center max-[1080px]:object-left"
-      />
-      {/* In a narrow window the subject slides under the title, which then needs a veil to stay legible. */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden bg-linear-to-r from-background from-30% via-background/80 via-50% to-transparent max-[1080px]:block" />
-    </>
-  );
+/** The landscape, with the lighthouse as tall as the print that is running. */
+function World() {
+  const { state } = useSlicer();
+  const glance = useLastGlance();
+  const job = state.setup?.machine.cloud !== false ? runningJob(glance?.job) : null;
+  return <HomeWorld progress={job ? job.progress : null} />;
 }
 
 function StartActions() {
@@ -82,15 +92,16 @@ function StartActions() {
   const mod = modKeyLabel();
   const toPrepare = () => dispatch({ type: "setView", view: "prepare" });
   const onPlate = state.objects.length;
-  const quiet = "h-9 px-3 text-foreground/80 hover:text-foreground";
+  const main = "h-12 bg-[#d93d0c] bg-none px-6 text-base font-semibold text-white shadow-[0_10px_24px_-12px_rgb(120_30_0/0.7)] hover:bg-[#b93208] dark:from-transparent dark:to-transparent";
+  const quiet = "h-9 bg-popover/75 px-3.5 text-foreground hover:bg-popover dark:hover:bg-popover";
 
   return (
-    <div className="relative flex flex-col justify-center gap-7 py-10 pl-11 max-[720px]:px-7 max-[720px]:pb-4">
+    <div className="relative flex flex-col justify-center gap-6">
       <div>
-        <h1 className="max-w-[11ch] text-[clamp(2.75rem,4.6vw,3.75rem)] leading-[0.98] font-medium tracking-[-0.055em] text-balance">
+        <h1 className="max-w-[14ch] font-display text-[clamp(3rem,4.7vw,4.5rem)] leading-[0.96] font-semibold tracking-[-0.045em] text-balance">
           <RevealWords text={t.home.question} />
         </h1>
-        <p className={cn("mt-4 max-w-[36ch] text-base text-pretty", inDesktopApp() ? "text-foreground/80" : "font-medium")}>
+        <p className={cn("mt-4 max-w-[38ch] text-[15px] leading-snug text-pretty", !inDesktopApp() && "font-medium")}>
           {inDesktopApp() ? t.home.dropHint : t.plate.desktopOnly}
         </p>
       </div>
@@ -98,14 +109,14 @@ function StartActions() {
       <div className="flex flex-col items-start gap-2.5">
         <div className="flex flex-wrap gap-2.5">
           {onPlate > 0 ? (
-            <Button className="h-12 px-6 text-base font-semibold" onClick={toPrepare} onPointerEnter={() => shell.prefetchView("prepare")}>
+            <Button className={main} onClick={toPrepare} onPointerEnter={() => shell.prefetchView("prepare")}>
               <Box />
               {t.home.continue}
               <span className="font-normal opacity-85">{t.home.continueHint(onPlate)}</span>
             </Button>
           ) : (
             <Button
-              className="h-12 px-6 text-base font-semibold"
+              className={main}
               disabled={!ready}
               onClick={actions.newProject}
               onPointerEnter={() => shell.prefetchView("prepare")}
@@ -116,7 +127,7 @@ function StartActions() {
           )}
           <Button
             variant="ghost"
-            className="glass h-12 px-5 text-base text-foreground hover:bg-accent/60"
+            className="h-12 bg-popover px-5 text-base text-foreground hover:bg-accent dark:hover:bg-accent"
             disabled={!ready}
             onClick={() => void actions.openFiles().then(toPrepare)}
           >
@@ -147,12 +158,11 @@ function StartActions() {
   );
 }
 
-/** Glass panel over the stage: what the printer is doing now and what is loaded for the next print. */
+/** What the printer is doing now and what is loaded for the next print. */
 function PrinterPanel() {
-  const { state, dispatch, actions, printers } = useSlicer();
+  const { state, dispatch, actions, printers, setupError } = useSlicer();
   const shell = useShell();
   const accounts = useAccounts();
-  const lens = useLens({ bezel: 20, strength: 40, blur: 9 });
   const { glance } = usePrinterGlance(true, PRINTER_REFRESH_MS);
   const machine = state.setup?.machine;
   const project = severalFilaments(state) ? state.slots : state.slots.slice(0, 1);
@@ -169,12 +179,19 @@ function PrinterPanel() {
 
   return (
     <aside
-      ref={lens}
       aria-labelledby="home-printer"
-      className="glass relative m-4 flex flex-col rounded-3xl p-5 max-[720px]:mt-0"
+      // Solid on purpose: glass over a landscape that moves would be blurred again on every frame.
+      className="relative flex max-h-[430px] min-h-[340px] flex-col self-stretch rounded-[28px] bg-popover p-5 shadow-pop"
     >
       {!machine ? (
-        inDesktopApp() ? (
+        setupError ? (
+          <div role="alert" className="m-auto text-center text-sm text-pretty">
+            <h2 id="home-printer" className="font-medium">
+              {t.plate.setupError}
+            </h2>
+            <span className="selectable mt-1 block font-mono text-xs break-words opacity-70">{setupError.detail}</span>
+          </div>
+        ) : inDesktopApp() ? (
           <InlineLoader size="sm" label={t.plate.loading} className="m-auto" />
         ) : (
           <h2 id="home-printer" className="text-sm font-semibold">
@@ -335,7 +352,7 @@ function RecentFiles() {
   return (
     <section aria-labelledby="recent-title">
       <div className="flex h-8 items-center justify-between gap-3">
-        <h2 id="recent-title" className="text-2xl font-medium tracking-[-0.035em]">
+        <h2 id="recent-title" className="font-display text-2xl font-semibold tracking-[-0.03em]">
           {t.home.recent}
         </h2>
         {recent.length > RECENT_FIRST && (
@@ -345,12 +362,12 @@ function RecentFiles() {
         )}
       </div>
       {recent.length === 0 ? (
-        <div className="mt-3 flex flex-col items-center text-center">
-          <ThemedArt light={emptyRecentLight} dark={emptyRecentDark} className="h-44 w-auto" />
-          <p className="max-w-[60ch] text-sm text-pretty text-muted-foreground">{t.home.recentEmpty}</p>
+        <div className="mt-2 flex items-center justify-center gap-6">
+          <ThemedArt light={emptyRecentLight} dark={emptyRecentDark} className="h-40 w-auto" />
+          <p className="max-w-[34ch] text-base text-pretty text-muted-foreground">{t.home.recentEmpty}</p>
         </div>
       ) : (
-        <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-x-4 gap-y-6">
+        <ul className="mt-3 grid grid-cols-6 gap-x-4 gap-y-5">
           {shown.map((r) => (
             <RecentTile
               key={r.path}
@@ -370,29 +387,24 @@ function RecentTile({ file, disabled, onOpen, onForget }: { file: RecentFile; di
   const dot = file.name.lastIndexOf(".");
   const sliced = file.lastSliceSeconds !== undefined && file.lastSliceGrams !== undefined;
   return (
-    <li {...tiltHandlers} className="group relative min-w-0 [perspective:900px]">
+    <li className="group relative min-w-0">
       <button
         type="button"
         disabled={disabled}
         onClick={onOpen}
         title={file.path}
         aria-label={`${t.home.reopen} ${file.name}`}
-        className="block w-full rounded-[28px] text-left outline-offset-4 disabled:opacity-50"
+        className="block w-full rounded-[20px] text-left outline-offset-4 disabled:opacity-50"
       >
-        <span className="stage tilt relative block aspect-[4/5] overflow-hidden rounded-[28px]">
-          <RecentThumb file={file} extension={dot > 0 ? file.name.slice(dot + 1).toUpperCase() : ""} />
-          <span
-            aria-hidden="true"
-            className="absolute inset-0 rounded-[28px] border border-border transition-colors duration-150 group-hover:border-foreground/30"
-          />
-          <span className="absolute inset-x-0 bottom-0 block bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pt-12 pb-3.5 text-white">
-            <span className="block truncate text-[15px] font-semibold tracking-[-0.015em]">{file.name}</span>
-            <span className="block truncate text-xs text-white/75 tabular-nums">
-              {t.home.ago(new Date(file.openedAt))}
-              {sliced && `, ${formatDuration(file.lastSliceSeconds!)}, ${formatGrams(file.lastSliceGrams!)}`}
-            </span>
+        <span className="stage relative block aspect-[4/3] overflow-hidden rounded-[20px]">
+          <span className="block size-full transition-transform duration-300 ease-out group-hover:scale-[1.04]">
+            <RecentThumb file={file} extension={dot > 0 ? file.name.slice(dot + 1).toUpperCase() : ""} />
           </span>
-          <span aria-hidden="true" className="tilt-sheen pointer-events-none absolute inset-0" />
+        </span>
+        <span className="mt-2 block truncate px-1 text-sm font-semibold">{file.name}</span>
+        <span className="block truncate px-1 text-xs text-muted-foreground tabular-nums">
+          {t.home.ago(new Date(file.openedAt))}
+          {sliced && `, ${formatDuration(file.lastSliceSeconds!)}, ${formatGrams(file.lastSliceGrams!)}`}
         </span>
       </button>
       <Hint label={t.home.forget}>
