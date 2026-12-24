@@ -163,6 +163,10 @@ pub enum SliceError {
     Io(#[from] std::io::Error),
     #[error("the slicer failed: {0}")]
     Engine(String),
+    /// The plate cannot be printed like this whatever the slicer, and the
+    /// person can fix it: a code for the interface and the parts it is about.
+    #[error("{0}: {1}")]
+    Plate(&'static str, String),
     /// A way of printing from a plugin gave up or answered nonsense.
     #[error("{0}")]
     Hook(String),

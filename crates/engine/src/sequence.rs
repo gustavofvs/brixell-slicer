@@ -12,7 +12,7 @@ use crate::config::Config;
 use crate::geom::{self, Point, to_units};
 use crate::order;
 use crate::skirt::NO_OBJECT;
-use crate::toolpath::LayerPaths;
+use crate::toolpath::{LayerPaths, Path, Role};
 
 /// Object outlines on the plate (the hull of all their layers) and heights.
 fn footprints(paths: &[LayerPaths], objects: usize) -> (Vec<Vec<Point>>, Vec<f64>) {
@@ -27,14 +27,66 @@ fn footprints(paths: &[LayerPaths], objects: usize) -> (Vec<Vec<Point>>, Vec<f64
     (points.into_iter().map(geom::convex_hull).collect(), heights)
 }
 
+fn is_support(p: &Path) -> bool {
+    matches!(p.role, Role::Support | Role::SupportInterface)
+}
+
+/// The part each support line stands by: supports and rafts are drawn for the
+/// whole plate, but here they have to print with their own part.
+fn support_homes(paths: &[LayerPaths], hulls: &[Vec<Point>]) -> Vec<Vec<usize>> {
+    let boxes: Vec<Option<[i64; 4]>> = hulls
+        .iter()
+        .map(|h| {
+            let (x, y) = (h.iter().map(|p| p.x), h.iter().map(|p| p.y));
+            Some([x.clone().min()?, y.clone().min()?, x.max()?, y.max()?].map(i64::from))
+        })
+        .collect();
+    let nearest = |p: Point| {
+        let (x, y) = (i64::from(p.x), i64::from(p.y));
+        (0..boxes.len())
+            .filter_map(|o| {
+                let [x0, y0, x1, y1] = boxes[o]?;
+                let (dx, dy) = ((x0 - x).max(x - x1).max(0), (y0 - y).max(y - y1).max(0));
+                Some((dx * dx + dy * dy, o))
+            })
+            .min()
+            .map_or(NO_OBJECT, |(_, o)| o)
+    };
+    paths
+        .iter()
+        .map(|lp| {
+            lp.paths
+                .iter()
+                .map(|p| match p.points.first() {
+                    Some(&at) if is_support(p) => nearest(at),
+                    _ => p.object,
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// Re-orders the layers object by object, or says why the objects cannot
-/// be printed that way.
+/// be printed that way: a code and the parts, by index.
 pub fn by_object(
     cfg: &Config,
     paths: Vec<LayerPaths>,
     objects: usize,
-) -> Result<Vec<LayerPaths>, String> {
-    let (hulls, heights) = footprints(&paths, objects);
+) -> Result<Vec<LayerPaths>, (&'static str, Vec<usize>)> {
+    let (mut hulls, heights) = footprints(&paths, objects);
+    let homes = support_homes(&paths, &hulls);
+    if paths.iter().any(|lp| lp.paths.iter().any(is_support)) {
+        for (o, hull) in hulls.iter_mut().enumerate() {
+            let own = paths.iter().zip(&homes).flat_map(|(lp, homes)| {
+                lp.paths
+                    .iter()
+                    .zip(homes)
+                    .filter(|(p, home)| **home == o && is_support(p))
+                    .flat_map(|(p, _)| p.points.iter().copied())
+            });
+            *hull = geom::convex_hull(own.chain(hull.iter().copied()).collect::<Vec<_>>());
+        }
+    }
     let mut order: Vec<usize> = (0..objects).filter(|&o| hulls[o].len() >= 3).collect();
     order.sort_by(|&a, &b| heights[a].total_cmp(&heights[b]));
     if let Some((_, rest)) = order.split_last()
@@ -42,12 +94,7 @@ pub fn by_object(
             .iter()
             .find(|&&o| heights[o] > cfg.clearance_height + 1e-6)
     {
-        return Err(format!(
-            "object {} is {:.1} mm tall, above the {:.0} mm the print head clears when printing one object at a time",
-            tall + 1,
-            heights[tall],
-            cfg.clearance_height
-        ));
+        return Err(("tooTallInTurns", vec![tall]));
     }
     // Each footprint grown by half the head's radius must not touch another.
     let grown: Vec<_> = hulls
@@ -57,24 +104,20 @@ pub fn by_object(
     for (i, &a) in order.iter().enumerate() {
         for &b in &order[i + 1..] {
             if !geom::intersect(&grown[a], &grown[b]).is_empty() {
-                return Err(format!(
-                    "objects {} and {} are closer than the print head's {:.0} mm clearance",
-                    a + 1,
-                    b + 1,
-                    cfg.clearance_radius
-                ));
+                return Err(("tooCloseInTurns", vec![a, b]));
             }
         }
     }
     let mut out = Vec::new();
     for (k, &o) in order.iter().enumerate() {
-        for lp in &paths {
+        for (lp, homes) in paths.iter().zip(&homes) {
             // The skirt (shared, no object) prints with the first object.
             let mine: Vec<_> = lp
                 .paths
                 .iter()
-                .filter(|p| p.object == o || (k == 0 && p.object == NO_OBJECT))
-                .cloned()
+                .zip(homes)
+                .filter(|(_, home)| **home == o || (k == 0 && **home == NO_OBJECT))
+                .map(|(p, _)| p.clone())
                 .collect();
             if !mine.is_empty() {
                 out.push(LayerPaths {
