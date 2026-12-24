@@ -230,17 +230,22 @@ export class PaintStroke {
     });
   }
 
-  /** Everything between two heights, measured along `up` (`up`·p + `offset`). */
-  band(tris: Iterable<number>, up: V3, offset: number, from: number, to: number, finest: number, erase: boolean) {
+  /**
+   * Everything between two heights, measured along `up` (`up`·p + `offset`). The slicer looks once
+   * per layer, at its middle, so a piece that ends within half a layer of a border is not split:
+   * layers come out in one colour, and a flat step keeps the colour below it.
+   */
+  band(tris: Iterable<number>, up: V3, offset: number, from: number, to: number, layer: number, erase: boolean) {
+    const slack = layer * 0.45;
     const h = (p: V3) => dot(up, p) + offset;
     this.region(tris, erase, {
       side: ([a, b, c]) => {
         const lo = Math.min(h(a), h(b), h(c));
         const hi = Math.max(h(a), h(b), h(c));
-        return lo >= from && hi <= to ? 1 : hi <= from || lo >= to ? 0 : -1;
+        return hi <= from + slack ? 0 : lo >= from - slack && hi <= to + slack ? 1 : lo >= to - slack ? 0 : -1;
       },
       has: (p) => h(p) >= from && h(p) <= to,
-      finest,
+      finest: layer / 2 / (Math.hypot(...up) || 1),
     });
   }
 

@@ -38,14 +38,16 @@ export function PrintChecks({ printer, printerReady, filament, needed, byCamera 
     [tx.bed, byCamera ? "ok" : "look", byCamera ? tx.bedCamera : tx.bedPerson],
   ];
   return (
-    <ul aria-label={tx.checks} className="flex flex-col divide-y divide-border rounded-3xl bg-foreground/[0.04] px-4">
+    <ul aria-label={tx.checks} className="flex flex-col gap-2.5 rounded-3xl bg-foreground/[0.04] px-4 py-3.5">
       {rows.map(([name, mark, text]) => {
         const { Icon, tone } = MARKS[mark];
         return (
-          <li key={name} className="flex items-center gap-3 py-2.5 text-sm">
-            <Icon className={`size-4 shrink-0 ${tone}`} aria-hidden="true" />
-            <span className="w-20 shrink-0 font-medium">{name}</span>
-            <span className="min-w-0 text-pretty text-muted-foreground">{text}</span>
+          <li key={name} className="flex items-start gap-2.5 text-sm">
+            <Icon className={`mt-0.5 size-4 shrink-0 ${tone}`} aria-hidden="true" />
+            <span className="min-w-0">
+              <span className="block font-medium">{name}</span>
+              <span className="block text-xs text-pretty text-muted-foreground">{text}</span>
+            </span>
           </li>
         );
       })}

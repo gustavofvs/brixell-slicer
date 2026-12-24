@@ -46,6 +46,36 @@ pub fn height_at(profile: &[(f64, f64)], z: f64) -> Option<f64> {
     profile.last().map(|p| p.1)
 }
 
+/// One profile for parts with their own: the finest height asked for at each
+/// `z` by the parts that reach it.
+pub fn finest(profiles: &[&[(f64, f64)]]) -> Vec<(f64, f64)> {
+    if let [one] = profiles {
+        return one.to_vec();
+    }
+    // Just past a part's end only the taller ones count.
+    const PAST: f64 = 1e-3;
+    let mut zs: Vec<f64> = profiles
+        .iter()
+        .flat_map(|p| {
+            let end = p.last().map(|e| e.0 + PAST);
+            p.iter().map(|e| e.0).chain(end)
+        })
+        .collect();
+    zs.sort_by(f64::total_cmp);
+    zs.dedup();
+    let top = zs.last().map_or(0.0, |z| z - PAST);
+    zs.retain(|z| *z <= top);
+    zs.into_iter()
+        .filter_map(|z| {
+            let asked = profiles
+                .iter()
+                .filter(|p| p.last().is_some_and(|e| e.0 >= z))
+                .filter_map(|p| height_at(p, z));
+            asked.min_by(f64::total_cmp).map(|h| (z, h))
+        })
+        .collect()
+}
+
 /// [`plan_layers`] with the layer height following `profile` (empty: the
 /// process's layer height everywhere). The first layer keeps its height.
 pub fn plan_variable_layers(cfg: &Config, top: f64, profile: &[(f64, f64)]) -> Vec<Layer> {

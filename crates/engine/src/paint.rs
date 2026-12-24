@@ -14,6 +14,7 @@ use brixell_core::engine::Paint;
 use brixell_mesh::{Mesh, Vec3};
 use rayon::prelude::*;
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 /// A part split by painted colour: per layer, (slot from 1, area) pairs.
 pub type ColorLayers = Vec<Vec<(u8, Shapes)>>;
@@ -79,6 +80,71 @@ fn cut(a: Vec3, b: Vec3, c: Vec3, z: f32) -> Option<(Point, Point)> {
 fn corners(mesh: &Mesh, t: u32) -> Option<[Vec3; 3]> {
     let tri = mesh.triangles.get(t as usize)?;
     Some(tri.map(|i| mesh.vertices[i as usize]))
+}
+
+/// Joins cuts that go on straight from one another. The brush splits a
+/// triangle in thousands of pieces, and a band around each of their cuts
+/// takes minutes to unite.
+fn joined(cuts: &[(Point, Point)]) -> Vec<(Point, Point)> {
+    // Ends closer than this are one point, µm.
+    const SAME: i32 = 8;
+    let key = |p: Point| (p.x.div_euclid(SAME), p.y.div_euclid(SAME));
+    let mut at: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    for (i, &(p, q)) in cuts.iter().enumerate() {
+        at.entry(key(p)).or_default().push(i);
+        at.entry(key(q)).or_default().push(i);
+    }
+    let mut used = vec![false; cuts.len()];
+    let mut out = Vec::new();
+    for i in 0..cuts.len() {
+        if std::mem::replace(&mut used[i], true) {
+            continue;
+        }
+        let (mut p, mut q) = cuts[i];
+        for _ in 0..2 {
+            while let Some((next, end)) = at[&key(q)].iter().find_map(|&k| {
+                let (a, b) = cuts[k];
+                let end = if key(a) == key(q) { b } else { a };
+                (!used[k] && goes_on(p, q, end)).then_some((k, end))
+            }) {
+                used[next] = true;
+                q = end;
+            }
+            // The other way.
+            (p, q) = (q, p);
+        }
+        out.push((p, q));
+    }
+    out
+}
+
+/// Unites thousands of bands lying over one another a few at a time: all at
+/// once, every crossing between them counts and it takes seconds.
+fn union_bands(mut bands: Shapes) -> Shapes {
+    const FEW: usize = 32;
+    // Neighbours first, so that each bunch melts into few points.
+    bands.sort_unstable_by_key(|s| {
+        let p = s[0][0];
+        (p.x.div_euclid(to_units(4.0)), p.y)
+    });
+    let mut bunches: Vec<Shapes> = bands.chunks(FEW).map(geom::union_all).collect();
+    while bunches.len() > 1 {
+        bunches = bunches
+            .chunks(4)
+            .map(|c| geom::union_all(&c.concat()))
+            .collect();
+    }
+    bunches.pop().unwrap_or_default()
+}
+
+/// Whether `end` lies ahead on the line from `p` to `q`, give or take the
+/// rounding of a few µm.
+fn goes_on(p: Point, q: Point, end: Point) -> bool {
+    let (dx, dy) = (f64::from(end.x - p.x), f64::from(end.y - p.y));
+    let (ex, ey) = (f64::from(q.x - p.x), f64::from(q.y - p.y));
+    let len = dx.hypot(dy);
+    let along = (ex * dx + ey * dy) / len.max(1.0);
+    len > 0.0 && along >= 0.0 && along <= len && (ex * dy - ey * dx).abs() <= 6.0 * len
 }
 
 /// Thin band around a segment, `half` µm each side, as a shape.
@@ -186,7 +252,7 @@ pub fn split_colors(
     });
     let step = (size / 40.0).max(0.8);
     let seed = to_units(0.6);
-    layers
+    let mut out: ColorLayers = layers
         .par_iter()
         .zip(shape.par_iter())
         .map(|(l, area)| {
@@ -213,9 +279,11 @@ pub fn split_colors(
             let mut grown: Vec<(u8, Shapes)> = cuts
                 .iter()
                 .map(|(slot, segs)| {
-                    let bands: Shapes =
-                        segs.iter().filter_map(|&(p, q)| band(p, q, seed)).collect();
-                    (*slot, geom::intersect(&geom::union_all(&bands), area))
+                    let bands: Shapes = joined(segs)
+                        .iter()
+                        .filter_map(|&(p, q)| band(p, q, seed))
+                        .collect();
+                    (*slot, geom::intersect(&union_bands(bands), area))
                 })
                 .collect();
             let painted: Shapes = grown.iter().flat_map(|(_, s)| s.clone()).collect();
@@ -239,6 +307,11 @@ pub fn split_colors(
             match grown.iter_mut().find(|(s, _)| *s == default) {
                 Some((_, s)) => *s = geom::union(s, &own),
                 None => grown.push((default, own)),
+            }
+            // One colour all around: nothing to share out.
+            grown.retain(|(_, s)| !s.is_empty());
+            if let [(slot, _)] = grown[..] {
+                return vec![(slot, area.clone())];
             }
             // Wavefront: every colour grows a step at a time into what is left.
             let taken: Shapes = grown.iter().flat_map(|(_, s)| s.clone()).collect();
@@ -276,7 +349,178 @@ pub fn split_colors(
                 .filter(|(_, s)| !s.is_empty())
                 .collect()
         })
-        .collect()
+        .collect();
+    color_flats(mesh, colors, default, layers, shape, &mut out);
+    out
+}
+
+/// How deep the colour of a flat face goes, mm: enough to hide another below.
+const FLAT_DEPTH: f64 = 0.6;
+
+/// Flat tops and undersides are never cut by a layer, so the colours that grow
+/// in from the sides run over them. Here every flat face that shows gets its
+/// own colour, painted or not, for a few layers. Below the first of them the
+/// rim is left to the sides.
+fn color_flats(
+    mesh: &Mesh,
+    colors: &[(u32, u8)],
+    default: u8,
+    layers: &[Layer],
+    shape: &[Shapes],
+    out: &mut ColorLayers,
+) {
+    if colors.is_empty() {
+        return;
+    }
+    let n = layers.len();
+    let mut painted: Vec<Option<u8>> = vec![None; mesh.triangles.len()];
+    for &(t, slot) in colors {
+        if let Some(p) = painted.get_mut(t as usize) {
+            *p = Some(slot);
+        }
+    }
+    // Flat faces by the layer they close: tops first, undersides second.
+    let mut faces = vec![[Vec::<(Option<u8>, Shape)>::new(), Vec::new()]; n];
+    for (t, slot) in painted.iter().enumerate() {
+        let Some([a, b, c]) = corners(mesh, t as u32) else {
+            continue;
+        };
+        let (ux, uy, uz) = (b.x - a.x, b.y - a.y, b.z - a.z);
+        let (vx, vy, vz) = (c.x - a.x, c.y - a.y, c.z - a.z);
+        let (nx, ny, nz) = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+        // About 14 degrees: flatter than that, a step shows wider than a line.
+        if nz.abs() <= 0.97 * (nx * nx + ny * ny + nz * nz).sqrt() {
+            continue;
+        }
+        let z = f64::from(a.z + b.z + c.z) / 3.0;
+        let next = layers.partition_point(|l| l.slice_z < z);
+        let (l, side) = if nz > 0.0 {
+            (next.wrapping_sub(1), 0)
+        } else {
+            (next, 1)
+        };
+        if l >= n {
+            continue;
+        }
+        let mut ring: Vec<Point> = [a, b, c]
+            .iter()
+            .map(|v| geom::point_mm(f64::from(v.x), f64::from(v.y)))
+            .collect();
+        if side == 1 {
+            ring.reverse();
+        }
+        faces[l][side].push((*slot, vec![ring]));
+    }
+    let nothing: Shapes = Vec::new();
+    // What shows on each layer, by colour.
+    let shown: Vec<[Vec<(u8, Shapes)>; 2]> = faces
+        .into_par_iter()
+        .enumerate()
+        .map(|(l, sides)| {
+            let mut side = 0;
+            sides.map(|faces| {
+                let over = if side == 0 {
+                    l.checked_add(1)
+                } else {
+                    l.checked_sub(1)
+                };
+                side += 1;
+                if faces.is_empty() {
+                    return Vec::new();
+                }
+                let over = over.and_then(|o| shape.get(o)).unwrap_or(&nothing);
+                let bare = geom::open(&geom::difference(&shape[l], over), to_units(0.4));
+                if bare.is_empty() {
+                    return Vec::new();
+                }
+                let mut by_slot: Vec<(Option<u8>, Shapes)> = Vec::new();
+                for (slot, face) in faces {
+                    match by_slot.iter_mut().find(|(s, _)| *s == slot) {
+                        Some((_, v)) => v.push(face),
+                        None => by_slot.push((slot, vec![face])),
+                    }
+                }
+                // Painted pieces lie on their unpainted face and win over it.
+                by_slot.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
+                let mut taken: Shapes = Vec::new();
+                let mut found = Vec::new();
+                for (slot, faces) in by_slot {
+                    let area = geom::intersect(&union_bands(faces), &bare);
+                    let area = geom::open(&geom::difference(&area, &taken), to_units(0.2));
+                    if !area.is_empty() {
+                        taken = geom::union(&taken, &area);
+                        found.push((slot.unwrap_or(default), area));
+                    }
+                }
+                found
+            })
+        })
+        .collect();
+    out.par_iter_mut().enumerate().for_each(|(l, parts)| {
+        if parts.is_empty() {
+            return;
+        }
+        let deep = |from: usize| {
+            let (a, b) = (&layers[l.min(from)], &layers[l.max(from)]);
+            b.print_z - a.print_z < FLAT_DEPTH - 1e-6
+        };
+        let near = |up: bool| {
+            (0..n)
+                .map(move |k| {
+                    if up {
+                        l.checked_add(k)
+                    } else {
+                        l.checked_sub(k)
+                    }
+                })
+                .map_while(move |i| i.filter(|&i| i < n && deep(i)))
+        };
+        // The nearest face wins, so it goes last.
+        let mut marks: Vec<(usize, bool, u8, &Shapes)> = Vec::new();
+        for side in [0, 1] {
+            for i in near(side == 0) {
+                let plate = side == 1 && i == 0;
+                marks.extend(
+                    shown[i][side]
+                        .iter()
+                        .map(|(s, a)| (i.abs_diff(l), plate, *s, a)),
+                );
+            }
+        }
+        marks.sort_by_key(|m| std::cmp::Reverse(m.0));
+        let inner = if marks.iter().any(|m| m.0 > 0) {
+            geom::offset(&shape[l], -to_units(0.8))
+        } else {
+            Vec::new()
+        };
+        for (away, plate, slot, area) in marks {
+            // The side on the plate is hardly seen: when it is not painted, it
+            // is not worth a filament change that the layer does without.
+            if plate && slot == default && parts.iter().all(|(s, _)| *s != default) {
+                continue;
+            }
+            if let [(only, _)] = parts[..]
+                && only == slot
+            {
+                continue;
+            }
+            let area = geom::intersect(area, if away == 0 { &shape[l] } else { &inner });
+            if area.is_empty() {
+                continue;
+            }
+            for (s, own) in parts.iter_mut() {
+                if *s != slot {
+                    // What is left thinner than a line goes to the face.
+                    *own = geom::open(&geom::difference(own, &area), to_units(0.15));
+                }
+            }
+            match parts.iter_mut().find(|(s, _)| *s == slot) {
+                Some((_, own)) => *own = geom::union(own, &area),
+                None => parts.push((slot, area)),
+            }
+            parts.retain(|(_, a)| !a.is_empty());
+        }
+    });
 }
 
 /// Keeps painted colours within `width` mm of the outline (going `depth`
@@ -381,6 +625,78 @@ mod tests {
         // Below and above the spot the face keeps the part's colour.
         assert_eq!(at(2.0, 2), 0.0);
         assert_eq!(at(8.0, 2), 0.0);
+    }
+
+    #[test]
+    fn flat_faces_keep_their_own_colour() {
+        let mesh = cube(0.0, 0.0, 20.0, 10.0);
+        let layers = crate::slicer::plan_layers(&config(), 10.0);
+        let shape = crate::slicer::slice_mesh(&mesh, &layers, 10);
+        let area = |parts: &ColorLayers, l: usize, slot: u8| {
+            let found = parts[l].iter().find(|(s, _)| *s == slot);
+            found.map_or(0.0, |(_, a)| geom::area_mm2(a))
+        };
+        let up = |t: &u32| {
+            let c = corners(&mesh, *t).unwrap();
+            c.iter().all(|v| v.z > 9.9)
+        };
+        let top: Vec<u32> = (0..12).filter(up).collect();
+        let last = layers.len() - 1;
+        // A painted side stays off the bare top, but keeps its rim below it.
+        let side = split_colors(&mesh, &[(4, 2), (5, 2)], 1, &layers, &shape);
+        assert_eq!(area(&side, last, 2), 0.0);
+        assert!((area(&side, last, 1) - 400.0).abs() < 1.0);
+        assert!((5.0..40.0).contains(&area(&side, last - 1, 2)));
+        assert!(area(&side, last - 5, 2) > 50.0);
+        assert_eq!(area(&side, 0, 2), 0.0);
+        // Painted all around: the plate side is not worth a filament change.
+        let walls: Vec<(u32, u8)> = (0..12)
+            .filter(|&t| {
+                let c = corners(&mesh, t).unwrap();
+                c.iter().any(|v| v.z > 9.9) && c.iter().any(|v| v.z < 0.1)
+            })
+            .map(|t| (t, 2))
+            .collect();
+        assert_eq!(walls.len(), 8);
+        let around = split_colors(&mesh, &walls, 1, &layers, &shape);
+        assert_eq!(around[0].len(), 1);
+        assert_eq!(area(&around, last, 2), 0.0);
+        // A painted top is its colour, and only there.
+        let paint: Vec<(u32, u8)> = top.iter().map(|&t| (t, 2)).collect();
+        let lid = split_colors(&mesh, &paint, 1, &layers, &shape);
+        assert!((area(&lid, last, 2) - 400.0).abs() < 1.0);
+        assert!(area(&lid, last - 1, 2) > 300.0);
+        assert_eq!(area(&lid, last - 5, 2), 0.0);
+        assert_eq!(area(&lid, 0, 2), 0.0);
+    }
+
+    #[test]
+    fn cuts_that_go_on_become_one() {
+        let at = |x: i32, y: i32| Point::new(x, y);
+        // A straight cut in three pieces, one of them backwards, and a corner.
+        let cuts = [
+            (at(0, 0), at(1000, 0)),
+            (at(2000, 1), at(1000, 0)),
+            (at(2000, 1), at(3000, 0)),
+            (at(3000, 0), at(3000, 1000)),
+        ];
+        let mut out = joined(&cuts);
+        out.sort_by_key(|&(p, q)| (p.y + q.y).abs());
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert_eq!((out[0].0.x - out[0].1.x).abs(), 3000);
+    }
+
+    #[test]
+    fn bands_united_in_bunches_cover_the_same() {
+        let bands: Shapes = (0..500)
+            .filter_map(|i| {
+                let a = f64::from(i) / 500.0 * std::f64::consts::TAU;
+                let at = |a: f64| Point::new(to_units(9.0 * a.cos()), to_units(9.0 * a.sin()));
+                band(at(a), at(a + 0.02), to_units(0.6))
+            })
+            .collect();
+        let all = geom::area_mm2(&geom::union_all(&bands));
+        assert!((geom::area_mm2(&union_bands(bands)) - all).abs() < 0.01);
     }
 
     #[test]

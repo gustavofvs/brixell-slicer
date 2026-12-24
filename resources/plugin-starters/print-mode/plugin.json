@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "{{id}}",
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "description": "{{description}}",
+  "author": { "name": "{{author}}" },
+  "license": "MIT",
+  "minAppVersion": "0.3.0",
+  "permissions": ["toolpaths"],
+  "contributes": {
+    "printModes": [{ "id": "mode", "name": "{{name}}", "description": "{{description}}", "layers": true }]
+  },
+  "settings": [
+    { "key": "speed", "type": "number", "label": "Velocidade da parede de fora", "unit": "mm/s", "default": 40, "min": 5, "max": 200, "step": 5, "mode": "mode" }
+  ]
+}

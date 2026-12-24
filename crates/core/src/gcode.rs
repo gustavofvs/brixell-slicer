@@ -33,9 +33,19 @@ pub struct GcodeSummary {
     /// why there is none ("no room", "too tall").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prime_figure: Option<String>,
+    /// Every filament change in print order: the ones by hand and the ones
+    /// the ACE or AMS makes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<FilamentSwap>,
+    /// Layers as the file counts them: parts printed in turns pass the same
+    /// height more than once.
+    pub file_layers: u32,
+    /// What "change colour less" did with this plate: `used`, or why not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_blocks: Option<String>,
 }
 
-/// One stop of the print for a filament swap by hand.
+/// One change of filament during the print.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilamentSwap {
@@ -105,6 +115,9 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
     let mut heights = std::collections::HashSet::new();
     let mut current_tool: Option<u32> = None;
     let mut layer_z = 0.0;
+    // Minutes left at the start (`M73`), and how far the print is by them.
+    let mut minutes: Option<u64> = None;
+    let mut seconds = 0u64;
 
     for line in gcode.lines() {
         let line = line.trim();
@@ -120,13 +133,15 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
                 }
             } else if let Some((from, to, seconds)) = swap_mark(comment) {
                 s.filament_changes += 1;
-                s.swaps.push(FilamentSwap {
+                let swap = FilamentSwap {
                     layer: layers.saturating_sub(1),
                     z: layer_z,
                     from: from.saturating_add(1),
                     to: to.saturating_add(1),
                     seconds,
-                });
+                };
+                s.changes.push(swap.clone());
+                s.swaps.push(swap);
             } else if let Some((key, value)) = comment.split_once('=') {
                 let (key, value) = (key.trim(), value.trim());
                 match key {
@@ -138,6 +153,7 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
                     "filament used [g]" => s.grams_per_filament = list(value),
                     "supportless floating starts" => s.floating_starts = list(value),
                     "prime figure" => s.prime_figure = Some(value.to_owned()),
+                    "color blocks" => s.color_blocks = Some(value.to_owned()),
                     "filament used [mm]" => s.mm_per_filament = list(value),
                     "total purge used [g]" => {
                         if let Ok(g) = value.parse::<f64>()
@@ -157,12 +173,24 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
                 }
             }
         } else if let Some(t) = tool_change(line) {
-            if current_tool.is_some_and(|c| c != t) {
+            if let Some(from) = current_tool.filter(|&c| c != t) {
                 s.filament_changes += 1;
+                s.changes.push(FilamentSwap {
+                    layer: layers.saturating_sub(1),
+                    z: layer_z,
+                    // Below MAX_TOOLS, so they fit.
+                    from: from as u8 + 1,
+                    to: t as u8 + 1,
+                    seconds,
+                });
             }
             current_tool = Some(t);
+        } else if let Some(left) = minutes_left(line) {
+            let total = *minutes.get_or_insert(left);
+            seconds = total.saturating_sub(left) * 60;
         }
     }
+    s.file_layers = layers;
     s.layer_count = if heights.is_empty() {
         s.layer_count.max(layers)
     } else {
@@ -178,6 +206,13 @@ fn tool_change(line: &str) -> Option<u32> {
     let word = line.split([';', ' ']).next()?;
     let n = word.strip_prefix('T')?.parse().ok()?;
     (n < MAX_TOOLS).then_some(n)
+}
+
+/// `M73 P12 R34` → 34, the minutes the printer still shows.
+fn minutes_left(line: &str) -> Option<u64> {
+    line.strip_prefix("M73 ")?
+        .split_ascii_whitespace()
+        .find_map(|w| w.strip_prefix('R')?.parse().ok())
 }
 
 /// More filaments than any changer holds.
@@ -719,6 +754,8 @@ T0
         assert_eq!(s.mm_per_filament, vec![1000.50, 200.25]);
         assert_eq!(s.layer_count, 2);
         assert_eq!(s.filament_changes, 2);
+        assert_eq!(s.changes.len(), 2);
+        assert!(s.swaps.is_empty(), "the ACE makes them, not the person");
         assert!((s.total_grams() - 3.61).abs() < 1e-9);
         assert!((s.max_z - 0.4).abs() < 1e-9);
     }
@@ -859,6 +896,22 @@ G1 X20 Y10 E0.5
         // Second pause goes after G1 Z0.6 and before the XY travel + unretract.
         assert_eq!(lines[pause_positions[1] - 2], "G1 Z0.6 F600");
         assert_eq!(lines[pause_positions[1] + 1], "G1 X10 Y10 F12000");
+    }
+
+    #[test]
+    fn changes_say_when_they_happen() {
+        let s = summarize(
+            "; color blocks = near\nT0\nM73 P0 R30\n;LAYER_CHANGE\n;Z:0.2\nT2\nM73 P50 R12\n\
+             ;LAYER_CHANGE\n;Z:0.4\nT2\nT0 ; back\nM73 P100 R0\n",
+        );
+        let at: Vec<_> = s
+            .changes
+            .iter()
+            .map(|c| (c.layer, c.from, c.to, c.seconds))
+            .collect();
+        assert_eq!(at, vec![(0, 1, 3, 0), (1, 3, 1, 18 * 60)]);
+        assert_eq!((s.filament_changes, s.file_layers), (2, 2));
+        assert_eq!(s.color_blocks.as_deref(), Some("near"));
     }
 
     #[test]

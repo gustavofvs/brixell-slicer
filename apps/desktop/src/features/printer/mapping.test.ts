@@ -34,6 +34,14 @@ describe("ACE slot mapping", () => {
     expect(suggestSlots(used, slots, ["PLA", "PETG", "PLA"])).toEqual({ 0: 0, 1: 2, 2: 3 });
   });
 
+  it("finds the spool with the color of the plate before going by its number", () => {
+    const slots = [slot(0), { ...slot(1), color: [250, 250, 250] as [number, number, number] }, { ...slot(2), color: [220, 40, 30] as [number, number, number] }];
+    const used = usedFilaments([1, 1]);
+    expect(suggestSlots(used, slots, ["PLA", "PLA"], ["#e02a1e", "#ffffff"])).toEqual({ 0: 2, 1: 1 });
+    // A color nothing on the ACE has: by number, without taking the spool of the other filament.
+    expect(suggestSlots(used, slots, ["PLA", "PLA"], ["#00ff00", "#000000"])).toEqual({ 0: 1, 1: 0 });
+  });
+
   it("never gives two filaments the same slot", () => {
     const pick = suggestSlots(usedFilaments([1, 1]), [slot(0)], []);
     expect(pick).toEqual({ 0: 0 });

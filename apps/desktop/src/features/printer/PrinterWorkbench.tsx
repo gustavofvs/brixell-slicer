@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Button } from "@/components/ui/button";
@@ -56,6 +56,7 @@ import {
 } from "./cloudApi";
 import { errorText } from "./cloudErrorText";
 import { modelKey } from "./mapping";
+import { colorPlanOf, colorProgress } from "./colorPlan";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
@@ -254,6 +255,8 @@ export function PrinterWorkbench() {
   const shownDetail = detail && detail.printer.id === printerId ? detail : null;
   const shownJob = job && job.printerId === printerId ? job : null;
   const activeJob = shownJob && (shownJob.state === "printing" || shownJob.state === "paused" || shownJob.state === "preparing") ? shownJob : null;
+  const colorPlan = useMemo(() => (activeJob ? colorPlanOf(activeJob) : null), [activeJob]);
+  const colors = colorPlan && activeJob && shownDetail ? colorProgress(colorPlan, activeJob, shownDetail) : null;
   const dryingActive = !!shownDetail?.ace.some((b) => b.drying?.active);
   const pollMs = activeJob || dryingActive ? POLL_ACTIVE_MS : POLL_IDLE_MS;
 
@@ -995,6 +998,7 @@ export function PrinterWorkbench() {
                       <CurrentTaskCard
                         job={shownJob}
                         prep={prep}
+                        colors={colors}
                         online={online}
                         busy={busy}
                         onControl={onControl}

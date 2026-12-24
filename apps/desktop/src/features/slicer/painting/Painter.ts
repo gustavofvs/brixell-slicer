@@ -274,7 +274,7 @@ export class Painter {
       const lows = this.heightsOf(object, hit.mesh);
       const near: number[] = [];
       for (let t = 0; t < lows.low.length; t++) if (lows.high[t]! > low && lows.low[t]! < high) near.push(t);
-      stroke.band(near, up, offset, low, high, (o.layer * 2) / object.placement.scale, erase);
+      stroke.band(near, up, offset, low, high, o.layer, erase);
       return null;
     }
     const value = valueUnder(hit, stroke);

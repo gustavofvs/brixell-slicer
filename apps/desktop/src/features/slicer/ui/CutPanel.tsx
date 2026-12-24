@@ -74,7 +74,9 @@ export function CutPanel({
       aria-label={t.cut.title}
       className="glass pointer-events-auto absolute top-[4.25rem] right-3 z-20 flex max-h-[calc(100%-5rem)] w-72 flex-col gap-4 overflow-y-auto rounded-3xl p-3.5"
       onKeyDown={(e) => {
-        if (e.key === "Enter" && !busy) void run();
+        // In a field Enter applies the number, and on a button it presses it.
+        const on = (e.target as HTMLElement).tagName;
+        if (e.key === "Enter" && !busy && on !== "INPUT" && on !== "BUTTON") void run();
       }}
     >
       <div className="flex items-center gap-2">

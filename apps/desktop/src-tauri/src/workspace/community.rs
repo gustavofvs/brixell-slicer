@@ -123,6 +123,12 @@ impl Workspace {
         community::share(&self.library, card, changes).map_err(refuse)
     }
 
+    /// Id of the shared setup behind a preset, when it is one.
+    pub fn shared_from(&self, process: &str) -> Option<String> {
+        let p = self.library.get(ProfileKind::Process, process).ok()?;
+        p.get_str(COMMUNITY_KEY).map(str::to_owned)
+    }
+
     /// Ids of the shared setups installed here (as they came, not edited since).
     pub fn installed_setups(&self) -> std::collections::HashSet<String> {
         self.library
@@ -249,6 +255,8 @@ mod tests {
         assert_eq!(names.process, "Forte");
         assert_eq!(names.filament.as_deref(), Some("Forte"));
         assert!(w.installed_setups().contains("id-1"));
+        assert_eq!(w.shared_from("Forte").as_deref(), Some("id-1"));
+        assert_eq!(w.shared_from(DEFAULT_PROCESS), None);
         let setup = w.printer_setup(DEFAULT_MACHINE).unwrap();
         let mine = setup.processes.iter().find(|p| p.name == "Forte").unwrap();
         assert_eq!(mine.values["wall_loops"], SettingValue::Number(4.0));

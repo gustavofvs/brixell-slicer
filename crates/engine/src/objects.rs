@@ -370,12 +370,22 @@ fn changes(
     Ok(out)
 }
 
+/// The job's settings with one filament, without copying the meshes.
+pub fn settings_only(job: &SliceJob, filament: &Map<String, Value>) -> SliceJob {
+    SliceJob {
+        objects: Vec::new(),
+        machine: job.machine.clone(),
+        process: job.process.clone(),
+        filaments: vec![filament.clone()],
+        work_dir: job.work_dir.clone(),
+        plate: job.plate.clone(),
+    }
+}
+
 /// Settings with `over` on top of the plate's, with the object's filament.
 fn config_with(job: &SliceJob, filament: u8, over: &Map<String, Value>) -> Result<Config, String> {
-    let mut one = job.clone();
-    one.objects.clear();
     let slot = usize::from(filament.saturating_sub(1)).min(job.filaments.len() - 1);
-    one.filaments = vec![job.filaments[slot].clone()];
+    let mut one = settings_only(job, &job.filaments[slot]);
     for (k, v) in over {
         one.process.insert(k.clone(), v.clone());
     }
@@ -479,12 +489,6 @@ pub fn build_cached(
     for (i, o) in job.objects.iter().enumerate() {
         let mut plan = plan_object(job, o, &mut region).map_err(|k| format!("{}: {k}", o.name))?;
         plan.painted = cut.colors[i].is_some() || !cut.seams[i].is_empty();
-        if cut.colors[i].is_some() && (!plan.ranges.is_empty() || !plan.modifiers.is_empty()) {
-            return Err(format!(
-                "{}: painted colours together with height ranges or modifiers",
-                o.name
-            ));
-        }
         plans.push(plan);
     }
 
@@ -599,7 +603,8 @@ pub fn build_cached(
                 isl.seam_block.clone_from(&h.block);
             }
         };
-        if let Some(colors) = cut.colors[i].as_ref() {
+        // One set of walls and fill per painted colour.
+        let parts: Option<Vec<(u8, Vec<Shapes>)>> = cut.colors[i].as_ref().as_ref().map(|colors| {
             let limited;
             let colors = if cfg.paint_max_width > 0.0 {
                 limited = crate::paint::limit_depth(
@@ -612,15 +617,13 @@ pub fn build_cached(
             } else {
                 colors
             };
-            // One set of walls and fill per painted colour.
             let mut slots: Vec<u8> = colors.iter().flatten().map(|(s, _)| *s).collect();
             slots.sort_unstable();
             slots.dedup();
-            let cfg_base = &cfgs[usize::from(plan.base)];
-            let built: Vec<(u8, Vec<LayerRegions>)> = slots
+            slots
                 .par_iter()
                 .map(|&slot| {
-                    let part: Vec<Shapes> = colors
+                    let part = colors
                         .iter()
                         .map(|layer| {
                             layer
@@ -630,31 +633,21 @@ pub fn build_cached(
                                 .unwrap_or_default()
                         })
                         .collect();
-                    (slot, regions::build(cfg_base, layers, &part))
+                    (slot, part)
                 })
-                .collect();
-            for (slot, r) in built {
-                for (l, (layer, add)) in out.iter_mut().zip(r).enumerate() {
-                    layer.islands.extend(add.islands.into_iter().map(|mut isl| {
-                        isl.object = i;
-                        isl.region = plan.base;
-                        isl.tool = Some(slot.saturating_sub(1));
-                        hint(&mut isl, l);
-                        isl
-                    }));
-                }
-            }
-            continue;
-        }
+                .collect()
+        });
+        let build = |id: u16| match &parts {
+            Some(parts) => regions::build_colors(&cfgs[usize::from(id)], layers, shape, parts),
+            None => regions::build(&cfgs[usize::from(id)], layers, shape),
+        };
         let mut wanted: Vec<u16> = vec![plan.base];
         wanted.extend(plan.ranges.iter().map(|r| r.2));
         wanted.extend(plan.modifiers.iter().map(|m| m.1));
         wanted.sort_unstable();
         wanted.dedup();
-        let built: Vec<(u16, Vec<LayerRegions>)> = wanted
-            .par_iter()
-            .map(|&id| (id, regions::build(&cfgs[usize::from(id)], layers, shape)))
-            .collect();
+        let built: Vec<(u16, Vec<LayerRegions>)> =
+            wanted.par_iter().map(|&id| (id, build(id))).collect();
         let of = |id: u16| &built.iter().find(|(k, _)| *k == id).expect("built").1;
         let zones: Vec<(u16, Vec<Shapes>)> = plan
             .modifiers
@@ -815,6 +808,7 @@ fn clip(isl: &Island, zone: &Shapes, object: usize, region: u16) -> Island {
         overhang_anchor: isl.overhang_anchor.clone(),
         object,
         region,
+        tool: isl.tool,
         ..Default::default()
     }
 }

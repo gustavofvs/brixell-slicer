@@ -12,12 +12,13 @@ import { formatDuration, formatGrams, formatMoney, formatNumber, formatSpan } fr
 import { cn } from "@/lib/utils";
 import { api } from "../api";
 import { GRADIENT_MODES, GRADIENT_UNITS, isGradient, RAMP_CSS, valueRange, type ColorBy } from "../colorModes";
+import { changeMoves, changesUntil } from "../colorChanges";
 import { useSlicer } from "../SlicerContext";
 import { hasPause, pauseLayer, togglePause } from "../pauses";
 import { colorsOf, setColorChange, severalFilaments } from "../state";
 import { printTimes } from "../timing";
-import { usedKinds } from "../viewport/beads";
-import { FEATURES, type LayerPaths, type SliceResult } from "../types";
+import { BEAD, usedKinds } from "../viewport/beads";
+import { FEATURES, type LayerPaths, type PreviewPaths, type SliceResult } from "../types";
 import { FEATURE_COLORS } from "../viewport/colors";
 import { FloatingNotice } from "./FloatingNotice";
 import { PrimeNotice } from "./PrimeNotice";
@@ -28,6 +29,8 @@ const MAX_MARKS = 40;
 
 interface Props {
   layers: LayerPaths[];
+  /** The lines the layers point into, for the filament of each one. */
+  paths: PreviewPaths;
   upTo: number;
   onUpTo: (layer: number) => void;
   moves: number | null;
@@ -60,7 +63,7 @@ function RampLegend({ mode, layers }: { mode: Exclude<ColorBy, "feature" | "fila
 }
 
 /** Legend with the totals (top right) and the layer slider (right edge), as in Anycubic Slicer Next. */
-export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, onColorBy, hidden, onToggle, result, pauses, onPauses }: Props) {
+export function PreviewOverlay({ layers, paths, upTo, onUpTo, moves, onMoves, colorBy, onColorBy, hidden, onToggle, result, pauses, onPauses }: Props) {
   const { state, dispatch, actions } = useSlicer();
   const colors = colorsOf(state.slice);
   // A filament change needs a new slice: start it once the change is in the state.
@@ -95,7 +98,13 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
   const { present, tools } = useMemo(() => usedKinds(layers), [layers]);
   const slotColors = state.slots.map((s) => s.color);
   const { summary, cost, engine } = result;
-  const swaps = summary.swaps ?? [];
+  const swaps = summary.changes ?? summary.swaps ?? [];
+  const changes = summary.filamentChanges;
+  const moveOfChange = useMemo(() => changeMoves(paths), [paths]);
+  // Whole print shown: every change, also one that no line follows.
+  const changesDone =
+    current === total - 1 && moves === null ? changes : Math.min(changes, changesUntil(moveOfChange, (layers[current]?.start ?? 0) + Math.max(move, 0)));
+  const nowTool = (paths.beads[BEAD * ((layers[current]?.start ?? 0) + Math.max(move, 0) + 1) - 1] ?? 0) >> 8;
   const grams = summary.gramsPerFilament.reduce((a, b) => a + b, 0);
   const times = useMemo(() => printTimes(layers, summary.printSeconds), [layers, summary.printSeconds]);
   const share = (seconds: number) =>
@@ -176,6 +185,8 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
               <Stat label={t.slice.filament} value={formatGrams(grams)} />
               <Stat label={t.slice.layers} value={formatNumber(summary.layerCount)} />
               <Stat label={t.slice.costTotal} value={formatMoney(cost.total)} accent />
+              {changes > 0 && <Stat label={t.colorChanges.label} value={formatNumber(changes)} />}
+              {changes > 0 && summary.purgeGrams !== undefined && summary.purgeGrams > 0 && <Stat label={t.slice.purge} value={formatGrams(summary.purgeGrams)} />}
             </dl>
             <Collapsible className="border-t border-border">
               <CollapsibleTrigger className="group flex h-9 w-full items-center justify-between px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
@@ -190,7 +201,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
                   <Line label={t.slice.costFailures} value={formatMoney(cost.failures)} />
                   {summary.filamentChanges > 0 && (
                     <Line
-                      label={swaps.length > 0 ? t.manualSwap.costLine : t.slice.aceChanges}
+                      label={state.manualSwap ? t.manualSwap.costLine : t.slice.aceChanges}
                       value={t.slice.aceChangesValue(
                         summary.filamentChanges,
                         summary.purgeGrams && summary.purgeGrams > 0 ? formatGrams(summary.purgeGrams) : undefined,
@@ -211,7 +222,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
         {gcodeLine > 0 && <GcodePanel line={gcodeLine} gcode={result.gcodePath} />}
       </div>
 
-      <div className="glass pointer-events-auto absolute right-20 bottom-4 left-[300px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
+      <div className="glass @container pointer-events-auto absolute right-20 bottom-4 left-[300px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
         <Hint label={play.playing ? t.preview.pause : t.preview.play} keys="Espaço">
           <button
             type="button"
@@ -223,12 +234,25 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
             {play.playing ? <Pause /> : <Play className="translate-x-px" />}
           </button>
         </Hint>
-        <span className="shrink-0 text-xs text-muted-foreground">{t.preview.moves}</span>
+        <span className="hidden shrink-0 text-xs text-muted-foreground @2xl:inline">{t.preview.moves}</span>
         <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-2xs tabular-nums text-muted-foreground">
           {t.preview.layerTime(formatSpan(times.byLayer[current] ?? 0))}
         </span>
+        {changes > 0 && (
+          <Hint label={t.colorChanges.here(changesDone, changes)}>
+            <span
+              role="status"
+              aria-label={t.colorChanges.here(changesDone, changes)}
+              className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-2 py-0.5 text-2xs tabular-nums"
+            >
+              <span aria-hidden="true" className="size-2.5 rounded-full ring-1 ring-border-strong" style={{ background: slotColors[nowTool] }} />
+              {t.colorChanges.of(changesDone, changes)}
+              <ArrowRightLeft aria-hidden="true" className="size-3 text-muted-foreground" />
+            </span>
+          </Hint>
+        )}
         <Slider
-          className="flex-1"
+          className="min-w-20 flex-1"
           min={0}
           max={Math.max(0, layerMoves - 1)}
           value={[Math.max(move, 0)]}
@@ -281,7 +305,7 @@ export function PreviewOverlay({ layers, upTo, onUpTo, moves, onMoves, colorBy, 
               />
             );
           })}
-          {/* Stops for a swap by hand that no height change above already marks. */}
+          {/* Filament changes that no height change above already marks. */}
           {swaps.length <= MAX_MARKS &&
             swaps
               .filter((s) => !colors.some((c) => pauseLayer(layerZ, c.z) === s.layer))

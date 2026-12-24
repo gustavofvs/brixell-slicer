@@ -17,11 +17,14 @@ import {
   fitScale,
   footprint,
   layOnFace,
+  stretchedNormal,
   orientMatrix,
   packMaxCopies,
   partsOnPlate,
   placementMatrix,
+  boxOf,
   rotateFootprint90,
+  type Footprint,
   scaleToFit,
   volumeMatrix,
   type Placement,
@@ -47,7 +50,7 @@ import { askAboutNewParts } from "./guide/ask";
 import { adviceValues } from "./advice";
 import { planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
-import { allPrints, noteChoice, notePrint } from "../learn/prints";
+import { allPrints, noteChoice, notePrint, noteSliced } from "../learn/prints";
 import { helps } from "../../lib/helpPrefs";
 import { pluginHost } from "../plugins/runtime/host";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
@@ -56,6 +59,7 @@ import {
   allSlices,
   pausesOf,
   colorsOf,
+  plateMarks,
   type ColorChange,
   changedOverrides,
   DEFAULT_COST,
@@ -155,7 +159,8 @@ export interface Actions {
   addVolume: (id: number, kind: VolumeKind, shape: PrimitiveKind | "file") => Promise<ObjectVolume | null>;
   place: (id: number, placement: Placement) => void;
   layOnFace: (id: number, localNormal: Vec3Like) => void;
-  arrangeAll: () => void;
+  /** Packs the parts on the plate, `gap` mm apart. */
+  arrangeAll: (gap?: number) => void;
   duplicate: (id: number) => Promise<void>;
   remove: (id: number) => void;
   clearPlate: () => void;
@@ -359,12 +364,14 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
   );
   if (objects.length === 0) throw { code: "emptyPlate", detail: "" } satisfies AppError;
   const plugins = await pluginHost.beforeSlice(s, objects);
+  const redraws = pluginHost.redraws();
   const slots = usedSlotCount(objects, colors);
-  return api.slice(
+  const overrides = changedOverrides(s);
+  const result = await api.slice(
     {
       machine: s.setup.machine.name,
       process: s.process,
-      overrides: { ...changedOverrides(s), ...plugins },
+      overrides: { ...overrides, ...plugins },
       filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
       colors: s.slots.slice(0, slots).map((slot) => slot.color),
       objects: objects.map((o) => ({
@@ -381,6 +388,22 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
     },
     getSlicerPath(),
   );
+  // With something a plugin changed, how it comes out says little about the preset.
+  if (Object.keys(plugins).length === 0 && !redraws) {
+    const filaments = [...new Set(objects.map((o) => s.slots[o.filament - 1]?.filament).filter((f) => f !== undefined))];
+    noteSliced(
+      result.gcodePath,
+      {
+        name: jobName(objects.map((o) => o.name)),
+        machine: s.setup.machine.name,
+        materials: [...new Set(filaments.flatMap((f) => s.setup!.filaments.find((x) => x.name === f)?.material ?? []))],
+        printSeconds: result.summary.printSeconds,
+      },
+      { machine: s.setup.machine.name, process: s.process, overrides, filament: filaments[0] ?? null },
+      s.level === "advanced" || s.setup.processes.some((p) => p.name === s.process && p.user),
+    );
+  }
+  return result;
 }
 
 export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
@@ -436,12 +459,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const addModels = useCallback(async (models: ModelInfo[], filament = 1, paint?: ObjectPaint) => {
     const setup = stateRef.current.setup;
     if (!setup) return;
-    const taken = stateRef.current.objects.map((o) => ({
-      minX: o.placement.x + o.footprint.minX,
-      maxX: o.placement.x + o.footprint.maxX,
-      minY: o.placement.y + o.footprint.minY,
-      maxY: o.placement.y + o.footprint.maxY,
-    }));
+    const taken = stateRef.current.objects.map(boxOf);
     const added: PlateObject[] = [];
     for (let idx = 0; idx < models.length; idx++) {
       const model = models[idx]!;
@@ -476,12 +494,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!s.setup) return [];
     const taken = s.objects
       .filter((o) => !skip.includes(o.id))
-      .map((o) => ({
-        minX: o.placement.x + o.footprint.minX,
-        maxX: o.placement.x + o.footprint.maxX,
-        minY: o.placement.y + o.footprint.minY,
-        maxY: o.placement.y + o.footprint.maxY,
-      }));
+      .map(boxOf);
     const parts: PlateObject[] = [];
     for (const [i, model] of models.entries()) {
       const mesh = await fetchDisplayMesh(model);
@@ -858,8 +871,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(volumes.length > 0 ? { volumes } : {}),
       });
     }
+    // Plates left empty have nothing in the file but their place.
+    while (plates.length < (app.plates?.length ?? 0)) plates.push([]);
     markSavedNext.current = true;
-    dispatch({ type: "projectLoaded", plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], flush: app.flush });
+    dispatch({ type: "projectLoaded", plates, marks: app.plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], flush: app.flush });
     updateProjectPath(path);
     setRecent(rememberFiles([path]));
   }, [dispatch, updateProjectPath]);
@@ -885,6 +900,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         slots: s.slots,
         flush: s.flush,
         objects: [],
+        plates: plateMarks(s),
       };
       // Volumes go in the file after every part, each at its place on the plate.
       const volumeItems: { id: number; matrix: number[] }[] = [];
@@ -1113,7 +1129,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const object = stateRef.current.objects.find((o) => o.id === id);
     const mesh = meshCache.getAny(id);
     if (!object || !mesh) return;
-    const sameOrientation = object.placement.scale === placement.scale && object.placement.rotation.every((r, i) => r === placement.rotation[i]);
+    const from = object.placement;
+    const sameOrientation =
+      from.scale === placement.scale &&
+      from.rotation.every((r, i) => r === placement.rotation[i]) &&
+      [0, 1, 2].every((i) => (from.axes?.[i] ?? 1) === (placement.axes?.[i] ?? 1));
     // Moving keeps the footprint; turning or resizing needs a new one.
     const fp = sameOrientation ? object.footprint : footprint(mesh.positions, orientMatrix(object.report, placement));
     dispatch({ type: "place", id, placement, footprint: fp });
@@ -1125,7 +1145,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       if (!object) return;
       place(id, {
         ...object.placement,
-        rotation: layOnFace(object.placement.rotation, localNormal),
+        rotation: layOnFace(object.placement.rotation, stretchedNormal(localNormal, object.placement.axes)),
       });
     },
     [place],
@@ -1138,7 +1158,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const targets = ids ?? (s.selection.length > 0 ? s.selection : s.objects.map((o) => o.id));
       const [bedW, bedD] = s.setup.machine.bedSize;
       const margin = 2;
-      let changed = 0;
+      const places: { id: number; placement: Placement; footprint: Footprint }[] = [];
       for (const id of targets) {
         const object = stateRef.current.objects.find((o) => o.id === id);
         const mesh = meshCache.getAny(id);
@@ -1163,59 +1183,58 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         const clampedX = Math.min(maxX, Math.max(minX, object.placement.x));
         const clampedY = Math.min(maxY, Math.max(minY, object.placement.y));
         if (!sameRot || Math.abs(clampedX - object.placement.x) > 0.5 || Math.abs(clampedY - object.placement.y) > 0.5) {
-          changed += 1;
-          dispatch({
-            type: "place",
-            id,
-            placement: { ...object.placement, x: clampedX, y: clampedY, rotation: nextRot },
-            footprint: fp,
-          });
+          places.push({ id, placement: { ...object.placement, x: clampedX, y: clampedY, rotation: nextRot }, footprint: fp });
         }
       }
-      return changed;
+      if (places.length > 0) dispatch({ type: "placeMany", places });
+      return places.length;
     },
     [dispatch],
   );
 
-  const arrangeAll = useCallback(() => {
+  const arrangeAll = useCallback((gap = 5) => {
     const s = stateRef.current;
     if (!s.setup) return;
     const withAlt = s.objects.map((o) => {
       const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
       return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
     });
-    const packed = arrangeSmart(withAlt, bedOf(s.setup.machine), 5);
+    const packed = arrangeSmart(withAlt, bedOf(s.setup.machine), gap);
     const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
     dispatch({ type: "placeMany", places });
   }, [dispatch]);
 
-  /** A copy keeps the part's turn, size and filament and lands in a free spot (an instance, as Orca calls it). */
-  const duplicate = useCallback(async (id: number) => {
-    const s = stateRef.current;
-    const object = s.objects.find((o) => o.id === id);
-    if (!object || !s.setup) return;
-    const copy = await api.duplicateModel(id);
-    if (!meshCache.share(id, copy.id)) await fetchDisplayMesh(copy);
-    const taken = stateRef.current.objects.map((o) => ({
-      minX: o.placement.x + o.footprint.minX,
-      maxX: o.placement.x + o.footprint.maxX,
-      minY: o.placement.y + o.footprint.minY,
-      maxY: o.placement.y + o.footprint.maxY,
-    }));
-    const spot = findFreeSpot(object.footprint, taken, bedOf(s.setup.machine));
-    dispatch({
-      type: "objectsAdded",
-      objects: [
-        {
+  /**
+   * Copies keep the part's turn, size and filament and land in free spots
+   * (instances, as Orca calls them), all in one undo step.
+   */
+  const duplicateMany = useCallback(
+    async (ids?: number[]) => {
+      const s = stateRef.current;
+      if (!s.setup) return;
+      const bed = bedOf(s.setup.machine);
+      const taken = s.objects.map(boxOf);
+      const copies: PlateObject[] = [];
+      for (const id of ids ?? s.selection) {
+        const object = s.objects.find((o) => o.id === id);
+        if (!object) continue;
+        const copy = await api.duplicateModel(id);
+        if (!meshCache.share(id, copy.id)) await fetchDisplayMesh(copy);
+        const placed: PlateObject = {
           ...object,
           ...copy,
-          placement: { ...object.placement, ...spot },
+          placement: { ...object.placement, ...findFreeSpot(object.footprint, taken, bed) },
           addedAt: performance.now(),
           instanceOf: object.instanceOf ?? object.id,
-        },
-      ],
-    });
-  }, [dispatch]);
+        };
+        taken.push(boxOf(placed));
+        copies.push(placed);
+      }
+      if (copies.length > 0) dispatch({ type: "objectsAdded", objects: copies });
+    },
+    [dispatch],
+  );
+  const duplicate = useCallback((id: number) => duplicateMany([id]), [duplicateMany]);
 
   const fitToBed = useCallback(
     (id: number) => {
@@ -1249,30 +1268,17 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
     const otherTaken = s.objects
       .filter((o) => o.id !== id)
-      .map((o) => ({
-        minX: o.placement.x + o.footprint.minX,
-        maxX: o.placement.x + o.footprint.maxX,
-        minY: o.placement.y + o.footprint.minY,
-        maxY: o.placement.y + o.footprint.maxY,
-      }));
+      .map(boxOf);
 
     const packed = packMaxCopies(fp0, fp90, otherTaken, bedOf(s.setup.machine), 4);
     if (packed.copies.length === 0) return 0;
 
-    if (packed.original) {
-      const origFp = packed.original.deltaRz === 90 ? fp90 : fp0;
-      dispatch({
-        type: "place",
-        id,
-        placement: {
-          ...object.placement,
-          x: packed.original.x,
-          y: packed.original.y,
-          rotation: [rx, ry, rz + packed.original.deltaRz],
-        },
-        footprint: origFp,
-      });
-    }
+    const original = packed.original;
+    const moved = original && {
+      id,
+      placement: { ...object.placement, x: original.x, y: original.y, rotation: [rx, ry, rz + original.deltaRz] as Placement["rotation"] },
+      footprint: original.deltaRz === 90 ? fp90 : fp0,
+    };
 
     const copies: PlateObject[] = [];
     for (const spot of packed.copies) {
@@ -1293,7 +1299,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         instanceOf: object.instanceOf ?? object.id,
       });
     }
-    if (copies.length > 0) dispatch({ type: "objectsAdded", objects: copies });
+    if (copies.length > 0) dispatch({ type: "objectsAdded", objects: copies, ...(moved ? { moved } : {}) });
     return copies.length;
   }, [dispatch]);
 
@@ -1314,12 +1320,6 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const remove = useCallback((id: number) => dispatch({ type: "remove", id }), [dispatch]);
   const undo = useCallback(() => dispatch({ type: "undo" }), [dispatch]);
   const removeSelected = useCallback(() => dispatch({ type: "removeMany", ids: stateRef.current.selection }), [dispatch]);
-  const duplicateMany = useCallback(
-    async (ids?: number[]) => {
-      for (const id of ids ?? stateRef.current.selection) await duplicate(id);
-    },
-    [duplicate],
-  );
   const redo = useCallback(() => dispatch({ type: "redo" }), [dispatch]);
 
   // Frees Rust models that no open project tab (or its undo history) uses any more,
@@ -1844,12 +1844,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           const yieldToUi = () => new Promise<void>((r) => window.setTimeout(r, 0));
           const OPEN_BATCH_SIZE = 4;
           const byPath = new Map(items.map((item) => [item.path, item]));
-          const taken = stateRef.current.objects.map((o) => ({
-            minX: o.placement.x + o.footprint.minX,
-            maxX: o.placement.x + o.footprint.maxX,
-            minY: o.placement.y + o.footprint.minY,
-            maxY: o.placement.y + o.footprint.maxY,
-          }));
+          const taken = stateRef.current.objects.map(boxOf);
           const allErrors: ContextValue["openErrors"] = [];
           const prepared: PlateObject[] = [];
           let processed = 0;

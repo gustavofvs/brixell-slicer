@@ -241,7 +241,7 @@ function useActions(): LauncherAction[] {
         keys: "A",
         keywords: ["organizar", "auto"],
         disabled: !has,
-        run: actions.arrangeAll,
+        run: () => actions.arrangeAll(),
       },
       {
         id: "guide",

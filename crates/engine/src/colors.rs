@@ -30,6 +30,9 @@ pub struct Plan {
     pub poor: usize,
     /// Front-left and back-right corners of the tower, mm.
     pub tower: Option<((f64, f64), (f64, f64))>,
+    /// What came of the colour blocks when they are on: `used`, or why the
+    /// plate goes layer by layer.
+    pub blocks: Option<&'static str>,
 }
 
 /// What changing between the plate's filaments costs, to compare orders.
@@ -141,6 +144,7 @@ pub fn assign(
         changes: total,
         poor: 0,
         tower: None,
+        blocks: None,
     };
 
     if let Some(figure) = figure {

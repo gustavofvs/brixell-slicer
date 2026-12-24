@@ -1,4 +1,7 @@
 import { useSyncExternalStore } from "react";
+import { helps } from "@/lib/helpPrefs";
+import { communityApi, type Origin, type Source } from "../community/api";
+import { counting } from "../community/counting";
 import type { Purpose, Taste } from "../slicer/guide/recipe";
 import type { Levels } from "./adjust";
 import { deletePhoto } from "./photos";
@@ -19,6 +22,8 @@ export interface PrintMade {
   /** Adjustments learned before that were already in it. */
   learned: Levels;
   printSeconds: number;
+  /** The person chose the settings, not Brix: `purpose`, `taste` and the rest say nothing, and he learns nothing from it. */
+  own?: boolean;
 }
 
 export interface PrintRecord extends PrintMade {
@@ -37,6 +42,10 @@ export interface PrintRecord extends PrintMade {
   putOff: number;
   answer: { ok: boolean; problems: Problem[]; at: number } | null;
   photo: boolean;
+  /** Its settings, to count it for who shared them or to share them. `preset` is their name here. */
+  origin?: Origin & { preset: string };
+  /** Sharing these settings was already offered. */
+  offered?: boolean;
 }
 
 const KEY = "brixell.learn.prints";
@@ -119,10 +128,54 @@ export function noteChoice(gcode: string, made: PrintMade) {
   chosen.set(gcode, made);
 }
 
+/** What each G-code of this session was sliced with. */
+const sliced = new Map<string, { made: PrintMade; source: Source; tuned: boolean }>();
+
+/** `tuned`: the person worked on the settings, instead of picking one of the ready choices everyone has. */
+export function noteSliced(gcode: string, made: Pick<PrintMade, "name" | "machine" | "materials" | "printSeconds">, source: Source, tuned: boolean) {
+  sliced.set(gcode, {
+    tuned, made: { ...made, own: true, purpose: "use", taste: "balanced", lowAdhesion: false, learned: {} }, source });
+}
+
+const sameChanges = (a: Origin, b: Origin) => JSON.stringify(a.changes) === JSON.stringify(b.changes);
+
+/** Every print Brix configures differs a little: without a pause he would ask after each one. */
+const OFFER_EVERY = 7 * 24 * 3_600_000;
+
+/** Whether these settings are the person's own, never offered to be shared, and none was offered lately. */
+export function canOffer(origin: Origin | undefined, prints: readonly PrintRecord[], now = Date.now()): boolean {
+  if (!origin || origin.shared) return false;
+  if (prints.some((r) => r.offered && r.answer && now - r.answer.at < OFFER_EVERY)) return false;
+  const { process, filament } = origin.changes;
+  if (Object.keys(process.values).length + Object.keys(filament?.values ?? {}).length === 0) return false;
+  return !prints.some((r) => r.offered && r.origin && sameChanges(r.origin, origin));
+}
+
+export function noteOffered(id: string) {
+  change(id, () => ({ offered: true }));
+}
+
 /** A G-code went to a printer (`printerId`) or to a file (null). */
 export function notePrint(gcode: string | undefined, printerId: number | null, jobBefore: number | null = null, now = Date.now()) {
-  const made = gcode === undefined ? undefined : chosen.get(gcode);
-  if (!made) return;
+  if (gcode === undefined) return;
+  const made = chosen.get(gcode);
+  const from = sliced.get(gcode);
+  const id = made && add(made, printerId, jobBefore, now);
+  if (!from) return;
+  // Asked now: the preset may be another by the time the print ends.
+  communityApi.origin(from.source).then(
+    (found) => {
+      const origin = { ...found, preset: from.source.process };
+      if (id) change(id, () => ({ origin }));
+      // Settings the person chose: worth a question only when the answer goes somewhere.
+      else if (helps("learn") && (origin.shared ? origin.exact && counting() !== false : from.tuned && helps("share") && canOffer(origin, allPrints(), now)))
+        add(from.made, printerId, jobBefore, now, { origin });
+    },
+    () => undefined,
+  );
+}
+
+function add(made: PrintMade, printerId: number | null, jobBefore: number | null, now: number, extra: Partial<PrintRecord> = {}): string {
   const ends = now + made.printSeconds * 1000;
   const record: PrintRecord = {
     ...made,
@@ -138,6 +191,7 @@ export function notePrint(gcode: string | undefined, printerId: number | null, j
     putOff: 0,
     answer: null,
     photo: false,
+    ...extra,
   };
   const before = allPrints()
     // Saving the same file again is still the same print.
@@ -145,12 +199,14 @@ export function notePrint(gcode: string | undefined, printerId: number | null, j
     // A printer makes one thing at a time: what was on it is over.
     .map((r) => (printerId !== null && r.printerId === printerId && r.state === "printing" ? { ...r, state: "ended" as const, endedAt: now } : r));
   save([...before, record]);
+  return record.id;
 }
 
-/** The printer's names lose odd characters and long endings on the way. */
-const plain = (name: string) =>
+/** The printer's names lose odd characters and long endings on the way, and gain or lose `.gcode`. */
+export const plainName = (name: string) =>
   (name.split(/[\\/]/).pop() ?? "")
     .toLowerCase()
+    .replace(/(\.gcode|\.3mf)+$/, "")
     .replace(/[^\p{L}\p{N}]/gu, "")
     .slice(0, 40);
 
@@ -165,7 +221,7 @@ export function noteJob(printerId: number, job: JobSeen | null, now = Date.now()
   const r = allPrints().find((x) => x.printerId === printerId && x.state === "printing");
   if (!r) return;
   const over = (state: PrintRecord["state"], extra: Partial<PrintRecord> = {}) => change(r.id, () => ({ ...extra, state, endedAt: now }));
-  const isIt = job !== null && (r.job === null ? job.projectId !== r.jobBefore && plain(job.name) === plain(r.name) : job.projectId === r.job);
+  const isIt = job !== null && (r.job === null ? job.projectId !== r.jobBefore && plainName(job.name) === plainName(r.name) : job.projectId === r.job);
   if (isIt) {
     if (job.state === "finished" || job.state === "cancelled") over(job.state, { job: job.projectId });
     else if (r.job === null) change(r.id, () => ({ job: job.projectId }));

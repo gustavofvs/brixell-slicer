@@ -3,6 +3,9 @@
 This guide makes a plugin that prints the first layers slower, first with a setting and then by changing the lines themselves.
 You need the app and a text editor. The app's interface is in Portuguese for now, so the names on screen are given in both.
 
+To skip the typing, **Plugins › Criar um** (Make one) in the app writes the two files for you, with a small plugin of the kind you
+pick. This guide explains what is in them.
+
 ## 1. Two files in a folder
 
 `gentle-start/plugin.json` says what the plugin is and what it adds:

@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/i18n/pt-BR";
+import { useBrixellAccount } from "../../accounts/BrixellAccount";
+import { countPlugin, setCounting, useCounting } from "../../community/counting";
 import { pluginHost } from "../runtime/host";
 import type { Installed, Offer, PluginSource } from "../types";
 import { attempt } from "./attempt";
@@ -25,10 +28,15 @@ export function sourceText(source: PluginSource): string {
 export function InstallDialog({ offer, reviewed, onClose, onDone }: { offer: Offer; reviewed: boolean; onClose: () => void; onDone: (p: Installed) => void }) {
   const [busy, setBusy] = useState(false);
   const { manifest: m, installed, grants, added } = offer;
+  const signedIn = useBrixellAccount().account.kind === "signedIn";
+  const counted = useCounting();
+  // Asked here only until the first yes or no; after that it is in the settings.
+  const [ask] = useState(counted === null);
   const install = async () => {
     setBusy(true);
     await attempt(async () => {
       const p = await pluginHost.install(m.id, grants);
+      if (reviewed) countPlugin(m.id, true);
       toast.success(installed ? t.plugins.updated(m.name) : t.plugins.installedToast(m.name));
       onDone(p);
     });
@@ -55,6 +63,12 @@ export function InstallDialog({ offer, reviewed, onClose, onDone }: { offer: Off
             <h3 className="text-sm font-semibold">{t.plugins.mayDo}</h3>
             <Grants grants={grants} added={installed ? added : []} />
           </section>
+          {reviewed && signedIn && ask && (
+            <label className="flex items-center justify-between gap-4 rounded-2xl bg-foreground/[0.045] p-3 text-sm">
+              <span className="text-pretty">{t.plugins.countMe}</span>
+              <Switch checked={counted === true} onCheckedChange={setCounting} />
+            </label>
+          )}
         </DialogBody>
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={onClose}>

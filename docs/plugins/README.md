@@ -32,6 +32,9 @@ Plugins from an address or a file were not reviewed by anyone, so install only t
 
 ## Make one
 
+The quickest start is inside the app: open **Plugins › Criar um** (Make one), write what you want, and it makes a folder with a
+small plugin that already works, or a request ready to paste in a chat with an AI.
+
 | You want to | Read |
 |---|---|
 | Write your first plugin in ten minutes | [Build a plugin](build-a-plugin.md) |

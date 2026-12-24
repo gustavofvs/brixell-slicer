@@ -22,6 +22,7 @@ import { useTheme, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { AboutCard } from "../../about/AboutCard";
 import { BrixellCard } from "../../accounts/BrixellCard";
+import { CountingSwitch } from "../../community/CountingSwitch";
 import { AccountsList } from "../../accounts/AccountsList";
 import { hubApi } from "../../hub/api";
 import { useHub } from "../../hub/HubContext";
@@ -97,7 +98,8 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
               <TabsPrimitive.Content value="accounts" className="outline-none">
                 <motion.div {...tabPanelTransition}>
                   <PageTitle title={t.accounts.title} hint={t.accounts.subtitle} />
-                  <BrixellCard className="mb-4" />
+                  <BrixellCard className="mb-2" />
+                  <CountingSwitch className="mb-4" />
                   <AccountsList />
                   <p className="mt-3 text-xs text-muted-foreground">{t.accounts.privacy}</p>
                 </motion.div>

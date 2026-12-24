@@ -7,7 +7,9 @@ import { t } from "@/i18n/pt-BR";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CloudJob, JobControl } from "../cloudApi";
+import type { ColorProgress } from "../colorPlan";
 import type { PrepView } from "../prepStages";
+import { ColorChanges } from "./ColorChanges";
 import { primaryBtn } from "./pillStyles";
 import { PrepSteps } from "./PrepSteps";
 
@@ -15,6 +17,8 @@ interface CurrentTaskCardProps {
   job: CloudJob | null;
   /** Steps before the first layer, while the job is preparing. */
   prep: PrepView | null;
+  /** Filament changes of the job, when it was sent from here and has any. */
+  colors?: ColorProgress | null;
   online: boolean;
   busy: boolean;
   onControl: (control: JobControl) => Promise<void>;
@@ -35,7 +39,7 @@ function formatFilamentLength(mm: number): string {
   return `${formatNumber(meters, meters >= 10 ? 1 : 2)} m`;
 }
 
-export function CurrentTaskCard({ job, prep, online, busy, onControl, onSpeedMode, onGoPrepare }: CurrentTaskCardProps) {
+export function CurrentTaskCard({ job, prep, colors = null, online, busy, onControl, onSpeedMode, onGoPrepare }: CurrentTaskCardProps) {
   const [pending, setPending] = useState(false);
 
   const active = job && (job.state === "printing" || job.state === "paused" || job.state === "preparing");
@@ -155,6 +159,8 @@ export function CurrentTaskCard({ job, prep, online, busy, onControl, onSpeedMod
           </dl>
         </>
       )}
+
+      {colors && <ColorChanges progress={colors} />}
 
       {job.reason && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{t.printer.workbench.task.failureReason(job.reason)}</p>}
 

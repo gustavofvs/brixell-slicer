@@ -9,6 +9,7 @@ import { SlicerProvider, useSlicer } from "../slicer/SlicerContext";
 import { testSetup } from "../slicer/ui/fixtures";
 import type { GalleryPage, SharedItem } from "./api";
 import { CommunityScreen } from "./CommunityScreen";
+import { showCreator } from "./shownCreator";
 
 type Answer = (args: Record<string, unknown>) => unknown;
 const calls = vi.fn();
@@ -32,6 +33,9 @@ const item: SharedItem = {
   hidden: false,
   reports: 0,
   createdAt: "2026-12-22T00:00:00Z",
+  prints: 0,
+  people: 0,
+  approval: null,
   installed: false,
   setup: {
     format: 1,
@@ -77,6 +81,7 @@ function show() {
 beforeEach(() => {
   calls.mockReset();
   localStorage.clear();
+  showCreator(null);
   answers = {
     account_status: () => status(),
     community_gallery: () => page([item]),
@@ -142,12 +147,60 @@ describe("CommunityScreen", () => {
     await user.click(send);
     await waitFor(() =>
       expect(calls).toHaveBeenCalledWith("community_publish", {
-        source: { machine: "Test printer", process: "0.20mm Standard", overrides: {}, filament: "PLA Basic" },
+        changes: { printer: "Test printer", process: { base: "0.20mm Standard", values: { wall_loops: 4 } }, filament: null },
         name: "Minha",
         description: "Serve para peças grandes e fortes.",
+        replace: false,
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("asks before replacing one already published with the same name", async () => {
+    const user = userEvent.setup();
+    answers.account_status = () => status({ signedIn: true, username: "bia" });
+    answers.community_changes = () => ({ printer: "Test printer", process: { base: "0.20mm Standard", values: { wall_loops: 4 } }, filament: null });
+    answers.community_publish = refuse("communityReplace");
+    show();
+    await user.click(await screen.findByRole("button", { name: t.community.publish }));
+    await user.type(screen.getByLabelText(t.community.name), "Minha");
+    await user.type(screen.getByLabelText(t.community.description), "Serve para peças grandes e fortes.");
+    expect(await screen.findByText(t.community.changes(1))).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: t.community.send }));
+    expect(await screen.findByText(t.errors.communityReplace)).toBeInTheDocument();
+    // Another name is another setup again.
+    await user.type(screen.getByLabelText(t.community.name), " 2");
+    expect(screen.getByRole("button", { name: t.community.send })).toBeInTheDocument();
+    await user.type(screen.getByLabelText(t.community.name), "{Backspace}{Backspace}");
+    answers.community_publish = () => "a1";
+    await user.click(screen.getByRole("button", { name: t.community.sendReplace }));
+    await waitFor(() => expect(calls).toHaveBeenCalledWith("community_publish", expect.objectContaining({ name: "Minha", replace: true })));
+  });
+
+  it("shows a creator with their numbers, settings and plugins, and goes back to the gallery", async () => {
+    const user = userEvent.setup();
+    answers.community_creator = () => ({ username: "maria-3d", since: "2026-12-01", settings: 1, prints: 312, people: 41, approval: 96 });
+    answers.plugins_catalog = () => ({
+      plugins: [
+        { id: "arcs", name: "Arcos", description: "Imprime arcos.", author: "Maria", creator: "maria-3d", adds: ["printMode"] },
+        { id: "spy", name: "Espião", description: "Conta.", author: "maria-3d", adds: ["command"] },
+      ],
+      blocked: {},
+    });
+    answers.community_plugin_people = () => ({ arcs: 7 });
+    show();
+    await user.click(await screen.findByRole("button", { name: /maria-3d/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "maria-3d" })).toBeInTheDocument();
+    expect(await screen.findByText("312")).toBeInTheDocument();
+    expect(screen.getByText("96%")).toBeInTheDocument();
+    expect(await screen.findByText(t.plugins.people(7))).toBeInTheDocument();
+    // Only what the reviewed list says is theirs, not whoever wrote the same name.
+    expect(screen.queryByText("Espião")).not.toBeInTheDocument();
+    expect(calls).toHaveBeenCalledWith("community_gallery", {
+      gallery: { printer: null, query: "", sort: "top", mine: false, author: "maria-3d", offset: 0 },
+    });
+    await user.click(screen.getByRole("button", { name: t.community.creator.back }));
+    expect(await screen.findByRole("heading", { level: 1, name: t.community.title })).toBeInTheDocument();
   });
 
   it("only lets the owner take a setup down, after asking", async () => {
