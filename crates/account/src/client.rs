@@ -6,6 +6,7 @@ use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 /// Someone signed in. The access token lasts about an hour; the refresh token
@@ -64,6 +65,8 @@ pub struct Gallery {
     pub query: String,
     pub sort: Sort,
     pub mine: bool,
+    /// Only what this creator shared.
+    pub author: Option<String>,
     pub offset: u32,
 }
 
@@ -83,6 +86,26 @@ pub struct GalleryItem {
     pub liked: bool,
     pub reports: i64,
     pub created_at: String,
+    /// Prints other people made with it and said how they came out.
+    #[serde(default)]
+    pub prints: i64,
+    #[serde(default)]
+    pub people: i64,
+    /// Percent that came out well, where each person weighs the same.
+    #[serde(default)]
+    pub approval: Option<i64>,
+}
+
+/// The public page of someone who shares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Creator {
+    pub username: String,
+    /// Day the public name was picked, as `2026-12-24`.
+    pub since: String,
+    pub settings: i64,
+    pub prints: i64,
+    pub people: i64,
+    pub approval: Option<i64>,
 }
 
 pub struct Client {
@@ -209,7 +232,7 @@ impl Client {
         session: Option<&Session>,
         g: &Gallery,
     ) -> Result<Vec<GalleryItem>, AccountError> {
-        let body = json!({
+        let mut body = json!({
             "p_printer": g.printer,
             "p_query": g.query,
             "p_sort": g.sort,
@@ -217,6 +240,9 @@ impl Client {
             "p_limit": Gallery::PAGE,
             "p_offset": g.offset,
         });
+        if let Some(author) = &g.author {
+            body["p_author"] = json!(author);
+        }
         self.rows(Method::POST, "rpc/search_settings", session, &body)
             .await
     }
@@ -295,6 +321,72 @@ impl Client {
             Ok(_) | Err(AccountError::Taken) => Ok(()),
             Err(e) => Err(e),
         }
+    }
+
+    // ----------------------------------------------------------- creators
+
+    pub async fn creator(&self, name: &str) -> Result<Option<Creator>, AccountError> {
+        let body = json!({ "p_username": name });
+        let rows: Vec<Creator> = self
+            .rows(Method::POST, "rpc/creator_profile", None, &body)
+            .await?;
+        Ok(rows.into_iter().next())
+    }
+
+    /// Tells the server that a print made with `setting` came out well or not.
+    /// `print` is made up by the app, so sending it again changes nothing.
+    /// False when the server left it out: own setting, or past the daily limit.
+    pub async fn count_print(
+        &self,
+        session: &Session,
+        setting: uuid::Uuid,
+        print: uuid::Uuid,
+        good: bool,
+    ) -> Result<bool, AccountError> {
+        let body = json!({ "p_setting": setting, "p_print": print, "p_good": good });
+        self.rows(Method::POST, "rpc/count_print", Some(session), &body)
+            .await
+    }
+
+    pub async fn use_plugin(
+        &self,
+        session: &Session,
+        plugin: &str,
+        on: bool,
+    ) -> Result<(), AccountError> {
+        let body = json!({ "p_plugin": plugin, "p_on": on });
+        self.send(Method::POST, "rpc/use_plugin", Some(session), &body)
+            .await
+            .map(drop)
+    }
+
+    /// How many people use each plugin; the ones nobody uses are left out.
+    pub async fn plugin_people(
+        &self,
+        plugins: &[String],
+    ) -> Result<BTreeMap<String, i64>, AccountError> {
+        #[derive(Deserialize)]
+        struct Row {
+            plugin: String,
+            people: i64,
+        }
+        let body = json!({ "p_plugins": plugins });
+        let rows: Vec<Row> = self
+            .rows(Method::POST, "rpc/plugin_people", None, &body)
+            .await?;
+        Ok(rows.into_iter().map(|r| (r.plugin, r.people)).collect())
+    }
+
+    /// Erases every use this person let count.
+    pub async fn forget_uses(&self, session: &Session) -> Result<(), AccountError> {
+        self.send(
+            Method::POST,
+            "rpc/forget_my_uses",
+            Some(session),
+            &json!({}),
+        )
+        .await
+        .map(drop)
     }
 
     pub async fn moderate(

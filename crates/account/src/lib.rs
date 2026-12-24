@@ -7,7 +7,7 @@
 mod client;
 mod login;
 
-pub use client::{Client, Gallery, GalleryItem, Me, Role, Session, Sort};
+pub use client::{Client, Creator, Gallery, GalleryItem, Me, Role, Session, Sort};
 pub use login::{Login, Pkce};
 
 /// Where the account server is.
