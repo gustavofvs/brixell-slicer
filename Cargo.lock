@@ -513,6 +513,7 @@ dependencies = [
  "brixell-catalog",
  "brixell-core",
  "brixell-engine",
+ "brixell-mac-quit",
  "brixell-mesh",
  "brixell-orca-bridge",
  "brixell-plugins",
@@ -546,6 +547,13 @@ dependencies = [
  "serde_json",
  "spade",
  "tempfile",
+]
+
+[[package]]
+name = "brixell-mac-quit"
+version = "0.3.1"
+dependencies = [
+ "objc2",
 ]
 
 [[package]]

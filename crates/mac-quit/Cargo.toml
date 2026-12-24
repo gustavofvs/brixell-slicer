@@ -1,0 +1,21 @@
+[package]
+name = "brixell-mac-quit"
+description = "Lets the app ask before macOS quits it (Cmd+Q, the Dock, logging out)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+
+# The one crate that talks to macOS directly, which Rust can only do with `unsafe`.
+# Everything else keeps the workspace's ban on it.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
