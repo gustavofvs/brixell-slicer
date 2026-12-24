@@ -346,6 +346,7 @@ fn temperature_tower_sets_each_block() {
     req.calibration = Some(crate::workspace::CalibrationRequest {
         bands: bands.clone(),
         max_volumetric_speed: None,
+        layer_time: None,
     });
     let job = ws.build_job(&req, dir.join("w")).unwrap();
     let (flavor, retraction) = crate::workspace::calibration_inputs(&job);
