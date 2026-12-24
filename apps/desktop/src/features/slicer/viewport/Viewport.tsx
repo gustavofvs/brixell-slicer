@@ -324,7 +324,8 @@ export function Viewport(props: Props) {
           strokeColor={scene.muted}
           hoverColor={scene.accent}
           opacity={0.92}
-          font="600 18px ui-sans-serif, -apple-system, sans-serif"
+          // One Japanese or Chinese character says what takes a whole word elsewhere, and is unreadable at the size of one.
+          font={`600 ${Math.max(...cubeLabels.map((l) => l.length)) <= 2 ? 52 : 18}px ui-sans-serif, -apple-system, sans-serif`}
         />
       </GizmoHelper>
     </Canvas>

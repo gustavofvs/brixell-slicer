@@ -56,7 +56,7 @@ export const it = {
     stripOpenLibrary: "Apri libreria",
     changePrinter: "Cambia stampante",
     bed: (w: string, d: string, h: string) => `Piatto ${w} × ${d} × ${h} mm`,
-    nozzle: (n: string) => `Ugello ${n} mm`,
+    nozzle: (n: string) => `Ugello ${n}\u00a0mm`,
     ace: "ACE con 4 filamenti",
     openWorkbench: "Apri la schermata dal vivo",
     /** Over the lighthouse of the start screen while the printer works. */

@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { getCurrency } from "@/lib/currency";
-import { formatDuration, formatNumber, formatPlain } from "@/lib/format";
+import { formatDuration, formatList, formatNumber, formatPlain, midSentence } from "@/lib/format";
 import { markLocale, systemLocale } from "@/lib/locale";
 import { foldText, mentions } from "@/lib/text";
 import { applyLanguage, because, LANGUAGES, settingTexts, t } from "./index";
@@ -33,10 +33,14 @@ it("writes numbers and money the way the language does", () => {
   expect(formatNumber(1234.5, 1)).toBe("1.234,5");
   expect(formatPlain(0.2)).toBe("0,2");
   expect(getCurrency()).toBe("BRL");
+  expect(formatList(["a", "b", "c"])).toBe("a, b e c");
+  expect(midSentence("Bico")).toBe("bico");
   markLocale("en-US");
   expect(formatNumber(1234.5, 1)).toBe("1,234.5");
   expect(formatPlain(0.2)).toBe("0.2");
   expect(getCurrency()).toBe("USD");
+  markLocale("de");
+  expect(midSentence("0,4-mm-Düse")).toBe("0,4-mm-Düse");
   markLocale("ja");
   expect(getCurrency()).toBe("JPY");
   expect(formatDuration(3725)).toContain("1");

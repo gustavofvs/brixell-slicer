@@ -56,7 +56,7 @@ export const enUS = {
     stripOpenLibrary: "Open library",
     changePrinter: "Change printer",
     bed: (w: string, d: string, h: string) => `${w} × ${d} × ${h} mm bed`,
-    nozzle: (n: string) => `${n} mm nozzle`,
+    nozzle: (n: string) => `${n}\u00a0mm nozzle`,
     ace: "ACE with 4 filaments",
     openWorkbench: "Open live panel",
     /** Over the lighthouse of the start screen while the printer works. */

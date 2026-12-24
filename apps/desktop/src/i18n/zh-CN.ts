@@ -56,7 +56,7 @@ export const zhCN = {
     stripOpenLibrary: "打开库",
     changePrinter: "更换打印机",
     bed: (w: string, d: string, h: string) => `热床 ${w} × ${d} × ${h} mm`,
-    nozzle: (n: string) => `喷嘴 ${n} mm`,
+    nozzle: (n: string) => `喷嘴 ${n}\u00a0mm`,
     ace: "带 4 色耗材的 ACE",
     openWorkbench: "打开实时面板",
     /** Over the lighthouse of the start screen while the printer works. */

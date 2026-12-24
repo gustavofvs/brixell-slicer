@@ -56,7 +56,7 @@ export const es = {
     stripOpenLibrary: "Abrir biblioteca",
     changePrinter: "Cambiar impresora",
     bed: (w: string, d: string, h: string) => `Cama de ${w} × ${d} × ${h} mm`,
-    nozzle: (n: string) => `Boquilla de ${n} mm`,
+    nozzle: (n: string) => `Boquilla de ${n}\u00a0mm`,
     ace: "ACE con 4 filamentos",
     openWorkbench: "Abrir panel en vivo",
     /** Over the lighthouse of the start screen while the printer works. */

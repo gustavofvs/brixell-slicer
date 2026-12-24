@@ -12,7 +12,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
-import { formatDuration, formatGrams, formatNumber } from "@/lib/format";
+import { formatDuration, formatGrams, formatNumber, midSentence } from "@/lib/format";
 import { modKeyLabel } from "@/lib/platform";
 import type { RecentFile } from "@/lib/recent";
 import { inDesktopApp } from "@/lib/tauri";
@@ -199,7 +199,7 @@ function PrinterPanel() {
           <p className="text-xs text-muted-foreground tabular-nums">
             {t.home.bed(...(machine.bedSize.map((n) => formatNumber(n)) as [string, string]), formatNumber(machine.maxHeight))}
             {", "}
-            {t.home.nozzle(formatNumber(machine.nozzleDiameter, 1)).toLowerCase()}
+            {midSentence(t.home.nozzle(formatNumber(machine.nozzleDiameter, 1)))}
           </p>
 
           <div className="mt-4 flex min-h-[86px] flex-col justify-center" aria-live="polite">

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { midSentence } from "@/lib/format";
 import { getLocale } from "@/lib/locale";
 import { useBrixellAccount } from "../accounts/BrixellAccount";
 import type { Origin } from "../community/api";
@@ -17,7 +18,7 @@ export type AfterStep =
 export function draftOf(r: PrintRecord, origin: Origin): { name: string; description: string } {
   const material = r.materials.join(" + ");
   const layer = Number(origin.changes.process.values.layer_height ?? parseFloat(origin.changes.process.base));
-  const kind = r.own ? layer > 0 && `${layer.toLocaleString(getLocale(), { minimumFractionDigits: 2 })} mm` : t.guide.tastes[r.taste].label.toLocaleLowerCase(getLocale());
+  const kind = r.own ? layer > 0 && `${layer.toLocaleString(getLocale(), { minimumFractionDigits: 2 })} mm` : midSentence(t.guide.tastes[r.taste].label);
   const name = [material, kind].filter(Boolean).join(" ");
   return {
     name: name.slice(0, 50),

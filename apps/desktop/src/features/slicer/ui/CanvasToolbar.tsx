@@ -6,6 +6,7 @@ import {
   Copy,
   Ruler,
   Scissors,
+  Sparkles,
   LayoutGrid,
   MousePointer2,
   Move,
@@ -126,7 +127,9 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
           className="flex h-9 items-center gap-1.5 rounded-full border border-border-strong/80 bg-transparent px-3 text-xs font-medium whitespace-nowrap text-foreground outline-none transition-[color,border-color,background-color,transform] duration-150 ease-out-soft hover:border-foreground/30 hover:bg-accent/60 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
         >
           {optimizing && <Loader2 className="size-3.5 animate-spin" />}
-          <span>{optimizing ? t.toolbar.preparingPerfect : t.toolbar.preparePerfect}</span>
+          {/* In the smallest window the words would push the last tools off the screen. */}
+          {!optimizing && <Sparkles aria-hidden className="size-4 min-[1200px]:hidden" />}
+          <span className="max-[1199px]:hidden">{optimizing ? t.toolbar.preparingPerfect : t.toolbar.preparePerfect}</span>
         </ToolbarPrimitive.Button>
       </Hint>
       <Divider />

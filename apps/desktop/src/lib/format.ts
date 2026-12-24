@@ -1,6 +1,6 @@
 /** Numbers, money and time the way the language of the app writes them. */
 import { getCurrency } from "./currency";
-import { perLocale } from "./locale";
+import { getLocale, perLocale } from "./locale";
 
 const number = (digits: number) =>
   perLocale(`number ${digits}`, (l) => new Intl.NumberFormat(l, { minimumFractionDigits: digits, maximumFractionDigits: digits }))();
@@ -10,6 +10,12 @@ export const formatNumber = (n: number, digits = 0) => number(digits).format(n);
 /** For text boxes: "0,2" or "0.2", without zeros at the end or separators for thousands. */
 export const formatPlain = (n: number, digits = 2) =>
   perLocale(`plain ${digits}`, (l) => new Intl.NumberFormat(l, { maximumFractionDigits: digits, useGrouping: false }))().format(n);
+
+/** "a, b e c", "a, b, and c", "a、b、c". */
+export const formatList = (items: readonly string[]) => perLocale("list", (l) => new Intl.ListFormat(l, { type: "conjunction" }))().format(items);
+
+/** For a text that goes on in the middle of a sentence: "Bico 0,4 mm" → "bico 0,4 mm". German nouns keep their capital. */
+export const midSentence = (text: string) => (getLocale() === "de" ? text : text.toLocaleLowerCase(getLocale()));
 
 export const formatMm = (n: number) => `${formatNumber(n, 1)} mm`;
 

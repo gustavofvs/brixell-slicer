@@ -56,7 +56,7 @@ export const de = {
     stripOpenLibrary: "Bibliothek öffnen",
     changePrinter: "Drucker wechseln",
     bed: (w: string, d: string, h: string) => `Druckbett ${w} × ${d} × ${h} mm`,
-    nozzle: (n: string) => `${n}-mm-Düse`,
+    nozzle: (n: string) => `Düse ${n}\u00a0mm`,
     ace: "ACE mit 4 Filamenten",
     openWorkbench: "Live-Ansicht öffnen",
     /** Over the lighthouse of the start screen while the printer works. */

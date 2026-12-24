@@ -1,10 +1,11 @@
 import { t } from "@/i18n";
+import { formatList } from "@/lib/format";
 import type { AppError } from "./types";
 
 /** "a\nb" from Rust → “a” e “b”; copies with the same name are listed once. */
 function partNames(detail: string): string {
   const names = [...new Set(detail.split("\n"))].map((n) => `“${n}”`);
-  return names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names.at(-1)}` : (names[0] ?? "");
+  return formatList(names);
 }
 
 /** Turns an error from Rust into a sentence for the user. */

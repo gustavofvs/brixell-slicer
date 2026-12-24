@@ -26,7 +26,7 @@ export const ja = {
     untitled: "無題のプロジェクト",
   },
   home: {
-    question: "今日は何をプリントしますか？",
+    question: "今日は何を プリントしますか？",
     newProject: "新規プロジェクト",
     openFile: "ファイルを開く",
     dropHint: "ここから始めるか、STL、3MF、OBJ、AMF、SVG、STEP ファイルをウィンドウにドラッグしてください。",
@@ -56,7 +56,7 @@ export const ja = {
     stripOpenLibrary: "ライブラリを開く",
     changePrinter: "プリンターを変更",
     bed: (w: string, d: string, h: string) => `ベッド ${w} × ${d} × ${h} mm`,
-    nozzle: (n: string) => `ノズル ${n} mm`,
+    nozzle: (n: string) => `ノズル ${n}\u00a0mm`,
     ace: "フィラメント 4 本の ACE",
     openWorkbench: "ライブパネルを開く",
     /** Over the lighthouse of the start screen while the printer works. */
@@ -1790,7 +1790,7 @@ export const ja = {
     plateLabel: "あなたのプレート",
     plateSize: (w: string, d: string) => `${w} × ${d} mm`,
     hello: {
-      title: "こんにちは！Brix です。",
+      title: "こんにちは！ Brix\u00a0です。",
       text: "最初のパーツとして名前入りのキーホルダーを作りながら、アプリを案内します。3 分ほどです。",
       name: "何とお呼びしましょうか？",
       namePlaceholder: "あなたの名前",
@@ -1804,7 +1804,7 @@ export const ja = {
       inText: "このパソコンではサインインしたままになります。「設定」の「アカウント」でいつでもサインアウトできます。",
     },
     printer: {
-      title: "お使いのプリンターは？",
+      title: "お使いの プリンターは？",
       text: "ベッド、制限、設定も一緒に変わります。あとで変更できます。",
     },
     picker: {

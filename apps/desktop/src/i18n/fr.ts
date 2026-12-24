@@ -56,7 +56,7 @@ export const fr = {
     stripOpenLibrary: "Ouvrir la bibliothèque",
     changePrinter: "Changer d’imprimante",
     bed: (w: string, d: string, h: string) => `Plateau ${w} × ${d} × ${h} mm`,
-    nozzle: (n: string) => `Buse de ${n} mm`,
+    nozzle: (n: string) => `Buse de ${n}\u00a0mm`,
     ace: "ACE avec 4 filaments",
     openWorkbench: "Ouvrir l’écran en direct",
     /** Over the lighthouse of the start screen while the printer works. */
@@ -1295,7 +1295,7 @@ export const fr = {
       mesh: "Le maillage de cette pièce a des trous. Elle s’imprime presque toujours bien, mais regardez l’aperçu après le découpage.",
       ready: "Tout est prêt ! Cliquez sur Découper le plateau quand vous voulez.",
       slicing: "Découpage… vous allez bientôt voir la pièce couche par couche.",
-      done: (time: string, cost: string) => `C’est prêt : ${time} d’impression et ${cost} de coût réel. Glissez la barre de droite pour voir les couches.`,
+      done: (time: string, cost: string) => `C’est prêt : ${time} d’impression et ${cost} de coût réel. Faites glisser la barre de droite pour voir les couches.`,
       stale: "Vous avez changé quelque chose après le découpage. Découpez à nouveau pour que le temps et le coût soient justes.",
       error: "Le découpage a échoué. Les détails sont dans le panneau ; si vous ne les comprenez pas, envoyez-moi le texte.",
     },
