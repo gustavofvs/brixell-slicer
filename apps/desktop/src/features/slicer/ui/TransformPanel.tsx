@@ -8,7 +8,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n/pt-BR";
 import { readableOn } from "@/lib/color";
 import { formatMm, formatNumber } from "@/lib/format";
-import { bedOf, type Placement } from "../geometry";
+import { bedOf, turnOnPlate, type Placement } from "../geometry";
 import { useSlicer } from "../SlicerContext";
 import type { PlateObject } from "../state";
 import type { MeshReport } from "../types";
@@ -45,9 +45,7 @@ export function TransformPanel({ object }: { object: PlateObject }) {
     set({ axes: next });
   };
   const rotate = (axis: number, by: number) => {
-    const rotation = [...p.rotation] as Placement["rotation"];
-    rotation[axis] = ((((rotation[axis] ?? 0) + by) % 360) + 360) % 360;
-    set({ rotation });
+    set({ rotation: turnOnPlate(p.rotation, axis, by).map((r) => (r + 360) % 360) as Placement["rotation"] });
   };
 
   return (

@@ -21,6 +21,7 @@ import {
 } from "./geometry";
 import { keepsUpright, type ColorChange, type PlateObject } from "./state";
 import { paintedColors } from "./paint";
+import { wholeMesh } from "./volumes";
 import type { MachineInfo, SettingValue } from "./types";
 
 const FILAMENT_AREA_MM2 = Math.PI * 0.875 * 0.875;
@@ -272,7 +273,7 @@ export function planPerfectPlate(
   let scaledToFit = 0;
 
   const prepared = objects.map((obj) => {
-    const mesh = meshLookup(obj.id);
+    const mesh = wholeMesh(obj, meshLookup);
     if (!mesh || mesh.positions.length < 9 || mesh.indices.length < 3) {
       return { id: obj.id, report: obj.report, placement: obj.placement, footprint: obj.footprint, footprint90: undefined as Footprint | undefined };
     }
