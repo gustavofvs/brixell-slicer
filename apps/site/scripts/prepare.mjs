@@ -18,7 +18,8 @@ cpSync(join(assets, "brand/brix.glb"), join(out, "brix.glb"));
 cpSync(join(assets, "brand/brix-mascot.webp"), join(out, "brix.webp"));
 cpSync(join(repo, "crates/mesh/data/brix.3mf"), join(out, "brix.3mf"));
 cpSync(join(repo, "crates/mesh/data/brix-colors.3mf"), join(out, "brix-colors.3mf"));
-cpSync(join(assets, "printers/models"), join(out, "printers"), { recursive: true });
+// The app shows these photos small; the site has larger copies, made by scripts/photos.py.
+cpSync(join(site, "photos"), join(out, "printers"), { recursive: true });
 cpSync(join(assets, "printers/kobra-4.webp"), join(out, "printers/anycubic-kobra-4.webp"));
 
 // The engine and the print of the home page (engine/build.sh makes both). The host compresses the first again.
@@ -197,6 +198,7 @@ save("privacy.json", {
 
 /* Release notes, newest first. */
 const number = (v) => v.split(".").reduce((n, part) => n * 1000 + Number(part), 0);
+const dates = JSON.parse(read(join(site, "src/content/release-dates.json")));
 save(
   "releases.json",
   readdirSync(join(repo, "docs/releases"))
@@ -208,7 +210,7 @@ save(
       const clean = (text) => text.replace(/<!--[\s\S]*?-->/g, "").trim();
       // The page has its own download buttons and pictures.
       const notes = clean(rest).replace(/## (Install|See it)\n[\s\S]*?(?=\n## |\n\*\*Full changelog|$)/g, "");
-      return { version, summary: render(clean(summary)).html, notes: render(notes).html };
+      return { version, date: dates[version] ?? null, summary: render(clean(summary)).html, notes: render(notes).html };
     }),
 );
 console.log(`prepared ${printers.length} printers, ${docs.pt.length} + ${docs.en.length} doc pages, ${articles.guides.pt.length} guides, ${articles.compare.pt.length} comparisons`);
