@@ -952,7 +952,7 @@ export function PrinterWorkbench() {
 
       <div className="flex min-h-0 flex-col">
         <header className="flex min-h-16 max-w-[1240px] flex-wrap items-end justify-between gap-2.5 px-8 pt-6">
-          <h2 className="text-[clamp(1.75rem,2.6vw,2.25rem)] leading-none font-medium tracking-[-0.045em]">{t.printer.workbench.tabs[activeTab]}</h2>
+          <h2 className="text-2xl leading-none font-semibold tracking-[-0.03em]">{t.printer.workbench.tabs[activeTab]}</h2>
           <div className="flex flex-wrap items-center gap-1.5">
             {timeText && (
               <span className="mr-1.5 text-xs text-muted-foreground tabular-nums max-[720px]:hidden">{t.printer.workbench.updatedAt(timeText)}</span>
@@ -1019,97 +1019,12 @@ export function PrinterWorkbench() {
             {shownDetail && (
               <>
                 <TabsPrimitive.Content value="overview" className="outline-none">
-                  <motion.div {...tabPanelTransition} className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5 max-[1040px]:grid-cols-1">
-                    <div className="flex min-w-0 flex-col gap-6">
-                      {lubrication?.notify && (
-                        <LubricationNotice
-                          status={lubrication}
-                          printing={!!activeJob}
-                          onOpen={() => setActiveTab("device")}
-                          onSnooze={onSnoozeLubrication}
-                        />
-                      )}
+                  <motion.div {...tabPanelTransition} className="flex flex-col gap-4">
+                    {lubrication?.notify && (
+                      <LubricationNotice status={lubrication} printing={!!activeJob} onOpen={() => setActiveTab("device")} onSnooze={onSnoozeLubrication} />
+                    )}
 
-                      <CameraPanel
-                        printerId={shownDetail.printer.id}
-                        online={online}
-                        supported={shownDetail.features.camera}
-                        lightOn={lightOn}
-                        onToggleLight={toggleLight}
-                        onCheckBed={() => setBedOpen(true)}
-                        paused={bedOpen}
-                        openSignal={openSignal}
-                        jobBadge={jobBadge}
-                        poster={<PrinterFigure photo={activePhoto} colors={slotColors} className="max-h-full w-auto max-w-[70%]" />}
-                        canCheckBed={!local}
-                        unavailableText={local?.cameraOff ? t.bambu.camera.off : undefined}
-                      />
-
-                      {bedOpen && (
-                        <Suspense fallback={null}>
-                          <BedCheckDialog printer={shownDetail} onClose={() => setBedOpen(false)} onReport={setBedCheck} />
-                        </Suspense>
-                      )}
-
-                      {allSlots.length > 0 && (
-                        <section>
-                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                            <h3 className="text-xl font-medium tracking-[-0.03em]">{t.printer.workbench.ace.title}</h3>
-                            <Button size="sm" variant="ghost" onClick={() => setActiveTab("ace")}>
-                              {t.printer.workbench.ace.manage}
-                            </Button>
-                          </div>
-                          <div className={cn(panel, "grid grid-cols-4 gap-1 p-2 max-[560px]:grid-cols-2")}>
-                            {allSlots.slice(0, 8).map((slot) => {
-                              const tracked = activeSpools[String(slot.index)];
-                              const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
-                              const rem = tracked?.remainingGrams ?? cap;
-                              const status = spoolFillLevel(rem, cap).status;
-                              return (
-                                <button
-                                  key={slot.index}
-                                  type="button"
-                                  onClick={() => setActiveTab("ace")}
-                                  className="flex flex-col items-center gap-2 rounded-[20px] px-2 py-4 text-center transition-colors outline-none hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring"
-                                >
-                                  <FilamentSpool
-                                    color={slot.color}
-                                    material={slot.material}
-                                    loaded={slot.loaded}
-                                    remainingGrams={rem}
-                                    capacityGrams={cap}
-                                    size={76}
-                                  />
-                                  <span className="text-sm">
-                                    {slot.loaded ? (
-                                      <>
-                                        <span className="font-medium">{slot.material || (local ? "?" : "PLA")}</span>{" "}
-                                        <span
-                                          className={cn(
-                                            "font-num",
-                                            status === "critical" || status === "empty"
-                                              ? "text-destructive"
-                                              : status === "low"
-                                                ? "text-amber-700 dark:text-amber-300"
-                                                : "text-muted-foreground",
-                                          )}
-                                        >
-                                          {formatGrams(rem)}
-                                        </span>
-                                      </>
-                                    ) : (
-                                      <span className="text-muted-foreground">{t.printer.workbench.ace.empty}</span>
-                                    )}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </section>
-                      )}
-                    </div>
-
-                    <div className={cn(panel, "min-w-0 divide-y divide-border overflow-hidden", activeJob && "max-[1040px]:order-first")}>
+                    <div className={cn(panel, "min-w-0 overflow-hidden")}>
                       <CurrentTaskCard
                         job={shownJob}
                         prep={prep}
@@ -1122,60 +1037,152 @@ export function PrinterWorkbench() {
                         onSpeedMode={onSpeedMode}
                         onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
                       />
+                    </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("thermal")}
-                        className="grid w-full grid-cols-2 gap-px bg-border text-left transition-colors outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring *:bg-card hover:*:bg-accent/50"
-                      >
-                        {nozzles.length > 0 ? (
-                          nozzles.map((n) => (
-                            <Reading key={n.id} label={t.bambu.nozzle[n.id] ?? ""} current={n.temp} target={n.target} working={false} mark={n.active ? t.bambu.nozzleInUse : undefined} />
-                          ))
-                        ) : (
+                    <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4 max-[1040px]:grid-cols-1">
+                      <CameraPanel
+                        printerId={shownDetail.printer.id}
+                        online={online}
+                        supported={shownDetail.features.camera}
+                        lightOn={lightOn}
+                        onToggleLight={toggleLight}
+                        onCheckBed={() => setBedOpen(true)}
+                        paused={bedOpen}
+                        openSignal={openSignal}
+                        jobBadge={jobBadge}
+                        canCheckBed={!local}
+                        unavailableText={local?.cameraOff ? t.bambu.camera.off : undefined}
+                      />
+
+                      <div className="flex min-w-0 flex-col gap-4">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("thermal")}
+                          aria-label={t.printer.workbench.tabs.thermal}
+                          className={cn(
+                            panel,
+                            "flex w-full flex-col gap-4 p-5 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring",
+                          )}
+                        >
+                          <span className="text-sm font-medium">{t.printer.workbench.tabs.thermal}</span>
+                          {nozzles.length > 0 ? (
+                            nozzles.map((n) => (
+                              <Reading key={n.id} label={t.bambu.nozzle[n.id] ?? ""} current={n.temp} target={n.target} max={320} working={false} mark={n.active ? t.bambu.nozzleInUse : undefined} />
+                            ))
+                          ) : (
+                            <Reading
+                              label={t.printer.workbench.thermal.nozzle}
+                              current={shownDetail.temperatures.nozzle}
+                              target={
+                                preparing
+                                  ? shownDetail.temperatures.targetNozzle || activeJob.targetNozzleTemp
+                                  : (activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle)
+                              }
+                              max={320}
+                              working={!!activeJob}
+                            />
+                          )}
                           <Reading
-                            label={t.printer.workbench.thermal.nozzle}
-                            current={shownDetail.temperatures.nozzle}
-                            target={
-                              preparing
-                                ? shownDetail.temperatures.targetNozzle || activeJob.targetNozzleTemp
-                                : (activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle)
-                            }
+                            label={t.printer.workbench.thermal.bed}
+                            current={shownDetail.temperatures.bed}
+                            target={activeJob?.targetBedTemp || shownDetail.temperatures.targetBed}
+                            max={120}
                             working={!!activeJob}
                           />
-                        )}
-                        <Reading
-                          label={t.printer.workbench.thermal.bed}
-                          current={shownDetail.temperatures.bed}
-                          target={activeJob?.targetBedTemp || shownDetail.temperatures.targetBed}
-                          working={!!activeJob}
-                        />
-                        {shownDetail.temperatures.chamber != null && (
-                          <Reading
-                            label={t.bambu.chamber}
-                            current={shownDetail.temperatures.chamber}
-                            target={shownDetail.temperatures.targetChamber}
-                            passive={!shownDetail.temperatures.chamberLimit}
-                            working={false}
-                          />
-                        )}
-                      </button>
+                          {shownDetail.temperatures.chamber != null && (
+                            <Reading
+                              label={t.bambu.chamber}
+                              current={shownDetail.temperatures.chamber}
+                              target={shownDetail.temperatures.targetChamber}
+                              max={65}
+                              passive={!shownDetail.temperatures.chamberLimit}
+                              working={false}
+                            />
+                          )}
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("brix")}
-                        className="flex w-full items-center gap-3 px-5 py-3.5 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                      >
-                        <BrixFace size={36} live />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium">{t.printer.workbench.copilot.ask}</span>
-                          <span className="block text-xs text-pretty text-muted-foreground">
-                            {(bedCheck && bedReportText(bedCheck)) ?? t.printer.workbench.copilot.subtitle}
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("brix")}
+                          className={cn(
+                            panel,
+                            "flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring",
+                          )}
+                        >
+                          <BrixFace size={32} live />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium">{t.printer.workbench.copilot.ask}</span>
+                            <span className="block text-xs text-pretty text-muted-foreground">
+                              {(bedCheck && bedReportText(bedCheck)) ?? t.printer.workbench.copilot.subtitle}
+                            </span>
                           </span>
-                        </span>
-                        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                      </button>
+                          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                        </button>
+                      </div>
                     </div>
+
+                    {bedOpen && (
+                      <Suspense fallback={null}>
+                        <BedCheckDialog printer={shownDetail} onClose={() => setBedOpen(false)} onReport={setBedCheck} />
+                      </Suspense>
+                    )}
+
+                    {allSlots.length > 0 && (
+                      <section className={cn(panel, "p-5")}>
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                          <h3 className="text-sm font-medium">{t.printer.workbench.ace.title}</h3>
+                          <Button size="sm" variant="ghost" className="-my-1.5 -mr-2" onClick={() => setActiveTab("ace")}>
+                            {t.printer.workbench.ace.manage}
+                          </Button>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2 max-[720px]:grid-cols-2">
+                          {allSlots.slice(0, 8).map((slot) => {
+                            const feeding = !!activeJob && shownDetail.ace.some((box) => box.slots[box.loadedSlot ?? -1]?.index === slot.index);
+                            const tracked = activeSpools[String(slot.index)];
+                            const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
+                            const rem = tracked?.remainingGrams ?? cap;
+                            const fill = spoolFillLevel(rem, cap);
+                            const tone =
+                              fill.status === "critical" || fill.status === "empty"
+                                ? "text-destructive"
+                                : fill.status === "low"
+                                  ? "text-amber-700 dark:text-amber-300"
+                                  : "text-muted-foreground";
+                            return (
+                              <button
+                                key={slot.index}
+                                type="button"
+                                onClick={() => setActiveTab("ace")}
+                                className="flex items-center gap-3 rounded-2xl bg-muted/50 p-2.5 pr-3 text-left transition-colors outline-none hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring"
+                              >
+                                <FilamentSpool
+                                  color={slot.color}
+                                  material={slot.material}
+                                  loaded={slot.loaded}
+                                  feeding={feeding}
+                                  remainingGrams={rem}
+                                  capacityGrams={cap}
+                                  size={48}
+                                />
+                                <span className="min-w-0 flex-1 text-sm">
+                                  {slot.loaded ? (
+                                    <>
+                                      <span className="flex items-baseline justify-between gap-2">
+                                        <span className="truncate font-medium">{slot.material || (local ? "?" : "PLA")}</span>
+                                        {feeding && <span className="shrink-0 text-xs text-primary">{t.printer.workbench.ace.feeding}</span>}
+                                      </span>
+                                      <span className={cn("block font-num text-xs", tone)}>{formatGrams(rem)}</span>
+                                    </>
+                                  ) : (
+                                    <span className="text-muted-foreground">{t.printer.workbench.ace.empty}</span>
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
                   </motion.div>
                 </TabsPrimitive.Content>
 
@@ -1347,6 +1354,8 @@ interface ReadingProps {
   label: string;
   current: number | null;
   target: number | null | undefined;
+  /** Top of the bar, a bit above the highest the heater reaches. */
+  max: number;
   /** During a job a missing target means the cloud left it out, not that the heater is off. */
   working: boolean;
   /** Only measures, never heats. */
@@ -1355,16 +1364,30 @@ interface ReadingProps {
   mark?: string;
 }
 
-function Reading({ label, current, target, working, passive = false, mark }: ReadingProps) {
+/** One temperature: the number, its target, and a slim bar with a tick where the target is. */
+function Reading({ label, current, target, max, working, passive = false, mark }: ReadingProps) {
+  const pct = (v: number) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
+  const reached = !!target && current !== null && Math.abs(current - target) <= 3;
   return (
-    <span className="block px-5 py-4 transition-colors">
-      <span className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
-        {label}
-        {mark && <span className="font-medium text-foreground">{mark}</span>}
+    <span className="block">
+      <span className="flex items-baseline justify-between gap-3">
+        <span className="flex min-w-0 items-baseline gap-2 text-sm text-muted-foreground">
+          <span className="truncate">{label}</span>
+          {mark && <span className="shrink-0 text-xs font-medium text-primary">{mark}</span>}
+        </span>
+        <span className="shrink-0 font-num text-2xl leading-none font-medium tracking-[-0.03em]">{current === null ? "—" : `${current}°`}</span>
       </span>
-      <span className="mt-1 block font-num text-3xl leading-none font-medium tracking-[-0.04em]">{current === null ? "—" : `${current}°`}</span>
-      <span className="block text-xs text-muted-foreground tabular-nums">
-        {passive ? null : target ? t.printer.workbench.thermal.target(target) : working ? t.printer.workbench.thermal.noTarget : t.printer.workbench.thermal.off}
+      <span className="relative mt-2 block h-1.5 rounded-full bg-muted">
+        {current !== null && (
+          <span
+            className={cn("absolute inset-y-0 left-0 rounded-full transition-[width] duration-500", !target ? "bg-muted-foreground/40" : reached ? "bg-success" : "bg-primary")}
+            style={{ width: pct(current) }}
+          />
+        )}
+        {!!target && <span className="absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground/70" style={{ left: pct(target) }} />}
+      </span>
+      <span className="mt-1.5 block text-xs text-muted-foreground tabular-nums">
+        {passive ? "\u00a0" : target ? t.printer.workbench.thermal.target(target) : working ? t.printer.workbench.thermal.noTarget : t.printer.workbench.thermal.off}
       </span>
     </span>
   );

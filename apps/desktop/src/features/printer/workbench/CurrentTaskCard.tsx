@@ -44,7 +44,18 @@ function formatFilamentLength(mm: number): string {
   return `${formatNumber(meters, meters >= 10 ? 1 : 2)} m`;
 }
 
-export function CurrentTaskCard({ job, prep, colors = null, online, busy, canControl = true, stage, onControl, onSpeedMode, onGoPrepare }: CurrentTaskCardProps) {
+export function CurrentTaskCard({
+  job,
+  prep,
+  colors = null,
+  online,
+  busy,
+  canControl = true,
+  stage,
+  onControl,
+  onSpeedMode,
+  onGoPrepare,
+}: CurrentTaskCardProps) {
   const [pending, setPending] = useState(false);
 
   const active = job && (job.state === "printing" || job.state === "paused" || job.state === "preparing");
@@ -98,128 +109,138 @@ export function CurrentTaskCard({ job, prep, colors = null, online, busy, canCon
   const paused = job.state === "paused";
 
   return (
-    <section className="flex flex-col gap-4 p-5">
-      <div className="flex items-center gap-3">
-        {job.imageUrl && <img src={job.imageUrl} alt="" className="size-12 shrink-0 rounded-2xl bg-muted object-cover" draggable={false} />}
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-base font-semibold" title={job.name}>
-            {job.name || t.printer.workbench.task.title}
-          </h3>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            <StatusDot tone={paused ? "warn" : "ok"} />
-            {t.printer.jobState[job.state]}
-          </p>
-        </div>
-      </div>
-
-      {stage && job.state !== "preparing" && (
-        <p role="status" className={cn("rounded-xl px-3 py-2 text-sm text-pretty", paused ? "bg-warning/12" : "bg-muted")}>
-          {stage}
-        </p>
-      )}
-
-      {job.state === "preparing" ? (
-        <PrepSteps prep={prep} printMinutes={job.remainingMinutes} />
-      ) : (
-        <>
-          <div>
-            <div className="flex items-end justify-between gap-3">
-              <span className="font-num text-6xl leading-[0.9] font-medium tracking-[-0.06em]">
-                {job.progress}
-                <span className="text-3xl text-muted-foreground">%</span>
-              </span>
-              {job.remainingMinutes !== null && (
-                <p className="text-right text-sm leading-snug">
-                  {t.printer.workbench.task.left(t.printer.workbench.task.minutesShort(job.remainingMinutes))}
-                  <span className="block text-xs text-muted-foreground tabular-nums">{t.printer.workbench.task.endsAt(formatEta(job.remainingMinutes))}</span>
-                </p>
-              )}
-            </div>
-            <div
-              className="mt-4 h-2.5 overflow-hidden rounded-full bg-muted shadow-[inset_0_1px_2px_rgb(0_0_0/0.25)]"
-              role="progressbar"
-              aria-label={job.name || t.printer.workbench.task.title}
-              aria-valuenow={job.progress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <motion.div
-                className={cn(
-                  "h-full origin-left rounded-full",
-                  paused
-                    ? "bg-amber-500"
-                    : "bg-[linear-gradient(90deg,var(--primary),color-mix(in_oklab,var(--primary)_55%,white))] shadow-[0_0_14px_var(--primary)]",
-                )}
-                initial={false}
-                animate={{ scaleX: job.progress / 100 }}
-                transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
-              />
+    <section className="@container p-5">
+      <div className="grid gap-x-8 gap-y-4 @3xl:grid-cols-[minmax(0,1fr)_17rem]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className="flex items-center gap-3">
+            {job.imageUrl && <img src={job.imageUrl} alt="" className="size-12 shrink-0 rounded-2xl bg-muted object-cover" draggable={false} />}
+            <div className="min-w-0 flex-1">
+              <h3 className="truncate text-base font-semibold" title={job.name}>
+                {job.name || t.printer.workbench.task.title}
+              </h3>
+              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                <StatusDot tone={paused ? "warn" : "ok"} />
+                {t.printer.jobState[job.state]}
+              </p>
             </div>
           </div>
 
-          <dl className="grid grid-cols-3 gap-3">
-            <Stat
-              label={t.printer.workbench.task.layers}
-              value={job.currentLayer !== null && job.totalLayers !== null ? t.printer.workbench.task.layerValue(job.currentLayer, job.totalLayers) : "—"}
-            />
-            <Stat
-              label={t.printer.workbench.task.elapsed}
-              value={job.elapsedMinutes !== null ? t.printer.workbench.task.minutesShort(job.elapsedMinutes) : "—"}
-            />
-            <Stat label={t.printer.workbench.task.filament} value={job.filamentUsedMm !== null ? formatFilamentLength(job.filamentUsedMm) : "—"} />
-          </dl>
-        </>
-      )}
+          {stage && job.state !== "preparing" && (
+            <p role="status" className={cn("rounded-xl px-3 py-2 text-sm text-pretty", paused ? "bg-warning/12" : "bg-muted")}>
+              {stage}
+            </p>
+          )}
 
-      {colors && <ColorChanges progress={colors} />}
-
-      {job.reason && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{t.printer.workbench.task.failureReason(job.reason)}</p>}
-
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-        {paused ? (
-          <Button className={primaryBtn} disabled={pending || !canControl} onClick={() => void runControl("resume")}>
-            <Play />
-            {t.printer.resume}
-          </Button>
-        ) : (
-          <Button variant="outline" disabled={pending || !canControl || job.state !== "printing"} onClick={() => void runControl("pause")}>
-            <Pause />
-            {t.printer.pause}
-          </Button>
-        )}
-        <Button variant="destructive" disabled={pending || !canControl} onClick={() => void askStop()}>
-          <Square />
-          {t.printer.stop}
-        </Button>
-        {job.state === "preparing" && <p className="col-span-2 text-xs text-muted-foreground">{t.printer.workbench.task.pauseLater}</p>}
-      </div>
-
-      {job.speedModes.length > 0 && (
-        <div>
-          <p className="mb-1.5 text-xs text-muted-foreground">{t.printer.workbench.task.speedMode}</p>
-          <div role="group" aria-label={t.printer.workbench.task.speedMode} className="flex flex-wrap gap-0.5 rounded-[1.125rem] bg-muted p-0.5">
-            {job.speedModes.map((m) => {
-              const on = job.speedMode === m.mode;
-              return (
-                <button
-                  key={m.mode}
-                  type="button"
-                  aria-pressed={on}
-                  title={speedName(m.title)}
-                  disabled={!canControl}
-                  onClick={() => !on && void onSpeedMode(m.mode)}
-                  className={cn(
-                    "h-8 flex-auto rounded-full px-2 text-xs whitespace-nowrap font-medium transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default",
-                    on ? "bg-card text-foreground shadow-xs dark:bg-white/[0.12]" : "text-muted-foreground hover:text-foreground",
+          {job.state === "preparing" ? (
+            <PrepSteps prep={prep} printMinutes={job.remainingMinutes} />
+          ) : (
+            <>
+              <div>
+                <div className="flex items-end justify-between gap-3">
+                  <span className="font-num text-6xl leading-[0.9] font-medium tracking-[-0.06em]">
+                    {job.progress}
+                    <span className="text-3xl text-muted-foreground">%</span>
+                  </span>
+                  {job.remainingMinutes !== null && (
+                    <p className="text-right text-sm leading-snug">
+                      {t.printer.workbench.task.left(t.printer.workbench.task.minutesShort(job.remainingMinutes))}
+                      <span className="block text-xs text-muted-foreground tabular-nums">
+                        {t.printer.workbench.task.endsAt(formatEta(job.remainingMinutes))}
+                      </span>
+                    </p>
                   )}
+                </div>
+                <div
+                  className="mt-4 h-2.5 overflow-hidden rounded-full bg-muted shadow-[inset_0_1px_2px_rgb(0_0_0/0.25)]"
+                  role="progressbar"
+                  aria-label={job.name || t.printer.workbench.task.title}
+                  aria-valuenow={job.progress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
                 >
-                  {speedName(m.title)}
-                </button>
-              );
-            })}
-          </div>
+                  <motion.div
+                    className={cn(
+                      "h-full origin-left rounded-full",
+                      paused
+                        ? "bg-amber-500"
+                        : "bg-[linear-gradient(90deg,var(--primary),color-mix(in_oklab,var(--primary)_55%,white))] shadow-[0_0_14px_var(--primary)]",
+                    )}
+                    initial={false}
+                    animate={{ scaleX: job.progress / 100 }}
+                    transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
+                  />
+                </div>
+              </div>
+
+              <dl className="grid grid-cols-3 gap-3">
+                <Stat
+                  label={t.printer.workbench.task.layers}
+                  value={job.currentLayer !== null && job.totalLayers !== null ? t.printer.workbench.task.layerValue(job.currentLayer, job.totalLayers) : "—"}
+                />
+                <Stat
+                  label={t.printer.workbench.task.elapsed}
+                  value={job.elapsedMinutes !== null ? t.printer.workbench.task.minutesShort(job.elapsedMinutes) : "—"}
+                />
+                <Stat label={t.printer.workbench.task.filament} value={job.filamentUsedMm !== null ? formatFilamentLength(job.filamentUsedMm) : "—"} />
+              </dl>
+            </>
+          )}
+
+          {colors && <ColorChanges progress={colors} />}
+
+          {job.reason && (
+            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{t.printer.workbench.task.failureReason(job.reason)}</p>
+          )}
         </div>
-      )}
+
+        <div className="flex flex-col gap-4 @3xl:justify-center">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+            {paused ? (
+              <Button className={primaryBtn} disabled={pending || !canControl} onClick={() => void runControl("resume")}>
+                <Play />
+                {t.printer.resume}
+              </Button>
+            ) : (
+              <Button variant="outline" disabled={pending || !canControl || job.state !== "printing"} onClick={() => void runControl("pause")}>
+                <Pause />
+                {t.printer.pause}
+              </Button>
+            )}
+            <Button variant="destructive" disabled={pending || !canControl} onClick={() => void askStop()}>
+              <Square />
+              {t.printer.stop}
+            </Button>
+            {job.state === "preparing" && <p className="col-span-2 text-xs text-muted-foreground">{t.printer.workbench.task.pauseLater}</p>}
+          </div>
+
+          {job.speedModes.length > 0 && (
+            <div>
+              <p className="mb-1.5 text-xs text-muted-foreground">{t.printer.workbench.task.speedMode}</p>
+              <div role="group" aria-label={t.printer.workbench.task.speedMode} className="flex flex-wrap gap-0.5 rounded-[1.125rem] bg-muted p-0.5">
+                {job.speedModes.map((m) => {
+                  const on = job.speedMode === m.mode;
+                  return (
+                    <button
+                      key={m.mode}
+                      type="button"
+                      aria-pressed={on}
+                      title={speedName(m.title)}
+                      disabled={!canControl}
+                      onClick={() => !on && void onSpeedMode(m.mode)}
+                      className={cn(
+                        "h-8 flex-auto rounded-full px-2 text-xs whitespace-nowrap font-medium transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default",
+                        on ? "bg-card text-foreground shadow-xs dark:bg-white/[0.12]" : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {speedName(m.title)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

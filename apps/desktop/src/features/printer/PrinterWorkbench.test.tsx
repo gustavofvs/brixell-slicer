@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "@/components/ui/confirm";
@@ -480,7 +480,7 @@ describe("PrinterWorkbench", () => {
     });
   });
 
-  it("mounts interactive 3D spool mode while holding Shift and hovering", async () => {
+  it("draws flat 2D spools whose filament ring follows the grams left", async () => {
     const user = userEvent.setup();
     mockCloud(true);
     renderWorkbench();
@@ -489,24 +489,19 @@ describe("PrinterWorkbench", () => {
     await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.ace }));
     const spoolEl = document.querySelector("[data-spool-style]") as HTMLElement;
     expect(spoolEl).not.toBeNull();
-    expect(spoolEl).not.toHaveAttribute("data-interactive-3d");
-
-    fireEvent.keyDown(window, { key: "Shift" });
-    fireEvent.pointerEnter(spoolEl);
-    await waitFor(() => expect(spoolEl).toHaveAttribute("data-interactive-3d", "true"));
-
-    fireEvent.keyUp(window, { key: "Shift" });
-    await waitFor(() => expect(spoolEl).not.toHaveAttribute("data-interactive-3d"));
+    expect(spoolEl.querySelector("svg")).not.toBeNull();
+    expect(spoolEl.querySelector("img, canvas")).toBeNull();
   });
 
-  it("shows the printer on the stage and searches sub-features as sub-tabs", async () => {
+  it("keeps the camera stage plain and searches sub-features as sub-tabs", async () => {
     const user = userEvent.setup();
     mockCloud(true);
     renderWorkbench();
     await screen.findByText("suporte-vaso");
 
-    // With the camera closed the printer itself stands on the stage.
-    expect(screen.getByRole("img", { name: "Foto da Anycubic Kobra 4" })).toBeInTheDocument();
+    // With the camera closed the stage only offers to open it; no product photo.
+    expect(screen.queryByRole("img", { name: "Foto da Anycubic Kobra 4" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t.printer.workbench.camera.start })).toBeInTheDocument();
 
     const search = screen.getByRole("searchbox", { name: t.printer.workbench.searchPlaceholder });
     await user.type(search, "espaguete");

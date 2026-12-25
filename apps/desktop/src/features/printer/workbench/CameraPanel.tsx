@@ -66,13 +66,13 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
         expanded
           ? "fixed inset-0 z-50 rounded-none border-0 bg-black"
           : state === "live" || state === "connecting"
-            ? "rounded-[28px] bg-black"
-            : "hero rounded-[28px] border border-border"
+            ? "rounded-3xl bg-black"
+            : "rounded-3xl bg-muted/50 dark:bg-black/40"
       }`}
     >
       <div
         className={`relative w-full overflow-hidden ${
-          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : "aspect-video min-h-[340px]"
+          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : "aspect-[12/5] max-[1040px]:aspect-video"
         }`}
       >
         <div ref={containerRef} className={`h-full w-full ${night && state === "live" ? NIGHT_VISION : ""}`} />
@@ -161,11 +161,11 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
             ) : (
               <>
                 {poster && <div className="flex min-h-0 w-full flex-1 items-center justify-center">{poster}</div>}
-                <div className="glass flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-[26px] py-2 pr-2 pl-5 text-left">
-                  <p role={error ? "alert" : undefined} className="min-w-[14rem] flex-1 text-sm text-pretty">
+                <div className="flex max-w-sm flex-col items-center gap-4">
+                  <p role={error ? "alert" : undefined} className={`text-sm text-pretty ${error ? "text-destructive" : "text-muted-foreground"}`}>
                     {unavailableText ?? error ?? (unavailable ? t.printer.workbench.camera.unavailable : (canCheckBed ? t.printer.workbench.camera.idleHint : t.bambu.camera.idle))}
                   </p>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     {canCheckBed && (
                       <Button size="sm" variant="ghost" className={pillBtn()} disabled={!online || unavailable} onClick={onCheckBed}>
                         {t.printer.workbench.camera.checkBed}
