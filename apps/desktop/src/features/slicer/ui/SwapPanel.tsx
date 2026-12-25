@@ -1,4 +1,4 @@
-import { ArrowRight, Hand, LayoutGrid, TriangleAlert } from "@/components/icons";
+import { ArrowRight, Hand, TriangleAlert } from "@/components/icons";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -68,7 +68,6 @@ export function SwapPanel({ result, onLayer }: { result: SliceResult; onLayer: (
             disabled={working}
             onClick={() => void printOneByOne()}
           >
-            <LayoutGrid />
             <span>
               {m.oneByOne(plan.swaps)}
               {plan.places.length > 0 && <span className="block font-normal text-muted-foreground">{m.oneByOneSpreads}</span>}

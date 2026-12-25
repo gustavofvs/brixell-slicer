@@ -1,4 +1,3 @@
-import { RefreshCw } from "@/components/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -101,7 +100,6 @@ export function PaintIdeas({ object, painting }: { object: PlateObject; painting
         ))}
       </ul>
       <Button variant="ghost" size="sm" onClick={() => setTurn((n) => n + 1)}>
-        <RefreshCw />
         {p.other}
       </Button>
     </>

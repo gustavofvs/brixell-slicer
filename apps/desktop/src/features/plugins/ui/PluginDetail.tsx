@@ -1,4 +1,4 @@
-import { PanelRight, Play, RefreshCw, Trash2, TriangleAlert } from "@/components/icons";
+import { Play, TriangleAlert } from "@/components/icons";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -143,7 +143,6 @@ export function PluginDetail({ plugin, onClose }: { plugin: Installed; onClose: 
                       void pluginHost.openPanel(m.id, x.id);
                     }}
                   >
-                    <PanelRight />
                     {x.title}
                   </Button>
                 ))}
@@ -212,12 +211,10 @@ export function PluginDetail({ plugin, onClose }: { plugin: Installed; onClose: 
         {!official && (
           <DialogFooter className="justify-between">
             <Button variant="destructive" onClick={() => void remove()}>
-              <Trash2 />
               {t.plugins.remove}
             </Button>
             {author && (
               <Button variant="outline" onClick={() => void attempt(() => pluginHost.refresh(m.id))}>
-                <RefreshCw />
                 {t.plugins.reload}
               </Button>
             )}

@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Check, ChevronDown, FileArchive, FolderCode, Link2, Search, X } from "@/components/icons";
+import { Check, ChevronDown, Search, X } from "@/components/icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -110,15 +110,12 @@ export function PluginsScreen() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
                 <DropdownMenuItem onSelect={() => setLinking(true)}>
-                  <Link2 />
                   {t.plugins.fromLink}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void fromFile()}>
-                  <FileArchive />
                   {t.plugins.fromFile}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void fromFolder()}>
-                  <FolderCode />
                   {t.plugins.fromFolder}
                 </DropdownMenuItem>
               </DropdownMenuContent>

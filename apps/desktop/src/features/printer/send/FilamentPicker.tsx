@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, RefreshCw, Tag } from "@/components/icons";
+import { AlertTriangle, Check, Tag } from "@/components/icons";
 import { RadioGroup as RadioPrimitive } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -59,7 +59,6 @@ export function FilamentPicker({ used, slots, chosen, onChosen, spools, plateMat
       <div className="-my-1 flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{only ? tx.chooseSlot : tx.chooseSlots}</h3>
         <Button variant="ghost" size="sm" className="-mr-2 text-muted-foreground" onClick={onRefresh}>
-          <RefreshCw />
           {tx.refresh}
         </Button>
       </div>

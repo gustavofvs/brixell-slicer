@@ -1,5 +1,4 @@
 import { useEffects, type EffectsPreference } from "@/lib/effects";
-import { Calculator, Compass, GraduationCap, Info, Monitor, Moon, Palette, Sparkles, Sun, UserRound } from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
@@ -43,9 +42,9 @@ import type { CostInputs } from "../types";
 import { NumberField } from "./NumberField";
 import type { SettingsSection } from "./ShellContext";
 
-const NAV: { group: "groupApp" | "groupWorkshop"; items: { id: SettingsSection; Icon: typeof Palette }[] }[] = [
-  { group: "groupApp", items: [{ id: "appearance", Icon: Palette }, { id: "help", Icon: Sparkles }, { id: "accounts", Icon: UserRound }, { id: "about", Icon: Info }] },
-  { group: "groupWorkshop", items: [{ id: "costs", Icon: Calculator }, { id: "hub", Icon: Compass }] },
+const NAV: { group: "groupApp" | "groupWorkshop"; items: { id: SettingsSection }[] }[] = [
+  { group: "groupApp", items: [{ id: "appearance" }, { id: "help" }, { id: "accounts" }, { id: "about" }] },
+  { group: "groupWorkshop", items: [{ id: "costs" }, { id: "hub" }] },
 ];
 
 /** Settings window: left navigation, grouped rows on the right (OpenWork / OpenBot layout). */
@@ -66,7 +65,7 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
                 {NAV.map(({ group, items }) => (
                   <div key={group} className="flex flex-col gap-0.5">
                     <span className="px-2 pb-1 text-xs text-muted-foreground">{t.appSettings[group]}</span>
-                    {items.map(({ id, Icon }) => {
+                    {items.map(({ id }) => {
                       const active = (section ?? "appearance") === id;
                       return (
                         <TabsPrimitive.Trigger
@@ -76,7 +75,6 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
                         >
                           {active && <ActivePill layoutId="settings-nav-pill" variant="nav" />}
                           <span className="relative z-10 flex items-center gap-2">
-                            <Icon className="size-4" />
                             {t.appSettings.sections[id]}
                           </span>
                         </TabsPrimitive.Trigger>
@@ -131,7 +129,6 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
                       startLesson();
                     }}
                   >
-                    <GraduationCap />
                     {t.lesson.replay}
                   </Button>
                 </motion.div>
@@ -153,10 +150,10 @@ function PageTitle({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-const THEMES: { id: ThemePreference; Icon: typeof Sun }[] = [
-  { id: "system", Icon: Monitor },
-  { id: "light", Icon: Sun },
-  { id: "dark", Icon: Moon },
+const THEMES: { id: ThemePreference }[] = [
+  { id: "system" },
+  { id: "light" },
+  { id: "dark" },
 ];
 
 const SPOOL_STYLES: SpoolStyle[] = ["perforated", "classic"];
@@ -177,11 +174,10 @@ function Appearance() {
       <div>
         <PageTitle title={t.theme.title} hint={t.theme.hint} />
         <RadioGroup aria-label={t.theme.title} value={theme.preference} onValueChange={(v) => theme.setPreference(v as ThemePreference)} className="grid-cols-3 gap-3">
-          {THEMES.map(({ id, Icon }) => (
+          {THEMES.map(({ id }) => (
             <RadioCard key={id} value={id} className="gap-2 p-2">
               <ThemePreview kind={id} />
               <span className="flex items-center gap-1.5 px-1 pb-0.5 text-sm font-medium">
-                <Icon className="size-4 text-muted-foreground" />
                 {t.theme[id]}
               </span>
             </RadioCard>

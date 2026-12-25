@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Check, FileInput, Search, Upload, UserRound, X } from "@/components/icons";
+import { Check, Search, X } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -142,18 +142,15 @@ export function CommunityScreen() {
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" className="rounded-full" onClick={() => void openFile()}>
-              <FileInput />
               {t.community.openFile}
             </Button>
             {me && (
               <Button variant="outline" className="rounded-full" onClick={() => showCreator(me)}>
-                <UserRound />
                 {t.community.myPage}
               </Button>
             )}
             {!off && (
               <Button className="rounded-full" disabled={!state.setup} onClick={() => setPublishing(true)}>
-                <Upload />
                 {t.community.publish}
               </Button>
             )}

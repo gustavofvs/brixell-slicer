@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Crosshair, Home, Unplug } from "@/components/icons";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Home } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -164,7 +164,6 @@ export function AxisControlCard({ online, busy, volume, bed, place, onMove, onHo
             {atEdge ? tx.edge : tx.estimated}
           </p>
           <Button size="sm" variant="ghost" className={pillBtn(correcting ? "active" : "default")} disabled={locked || working} onClick={() => setPlacing(!correcting)}>
-            <Crosshair />
             {correcting ? tx.placeCancel : tx.place}
           </Button>
         </div>
@@ -189,11 +188,9 @@ export function AxisControlCard({ online, busy, volume, bed, place, onMove, onHo
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="ghost" className={pillBtn()} disabled={off} title={tx.disengageHint} onClick={() => void run(onDisengage)}>
-            <Unplug />
             {tx.disengage}
           </Button>
           <Button size="sm" variant="ghost" className={pillBtn()} disabled={off} onClick={() => void run(onHomeAll)}>
-            <Home />
             {tx.homeAll}
           </Button>
         </div>

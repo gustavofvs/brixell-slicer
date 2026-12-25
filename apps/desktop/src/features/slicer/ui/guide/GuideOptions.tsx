@@ -1,4 +1,4 @@
-import { Layers, Printer, TriangleAlert } from "@/components/icons";
+import { TriangleAlert } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -131,11 +131,9 @@ export function GuideOptions({
           {!trouble && (
             <>
               <Button variant="outline" disabled={run?.status !== "done"} onClick={() => choose(false)}>
-                <Layers />
                 {t.guide.layers}
               </Button>
               <Button disabled={run?.status !== "done"} onClick={() => choose(true)}>
-                <Printer />
                 {out.label}
               </Button>
             </>

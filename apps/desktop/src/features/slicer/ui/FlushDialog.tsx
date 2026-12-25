@@ -1,4 +1,3 @@
-import { Sparkles } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -101,7 +100,6 @@ function Body({ onClose }: { onClose: () => void }) {
             <NumberField label={f.multiplier} hideLabel min={0} max={3} step={0.1} className="w-20" value={multiplier} onCommit={setMultiplier} />
           </span>
           <Button variant="outline" size="sm" className="rounded-full" onClick={() => setAuto(true)} disabled={auto}>
-            <Sparkles />
             {f.auto}
           </Button>
           <span className="text-xs text-muted-foreground">{auto ? f.autoOn : f.manual}</span>

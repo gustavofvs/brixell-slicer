@@ -1,4 +1,3 @@
-import { FolderOpen, Type } from "@/components/icons";
 import type { ReactNode } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n";
@@ -72,7 +71,6 @@ export function ShapeMenu({ children, onPick, onOpenFile, onText, side = "bottom
         {onOpenFile && (
           <>
             <DropdownMenuItem onSelect={onOpenFile}>
-              <FolderOpen />
               {t.toolbar.addFile}
               <DropdownMenuShortcut>{modKeyLabel()}O</DropdownMenuShortcut>
             </DropdownMenuItem>
@@ -92,7 +90,6 @@ export function ShapeMenu({ children, onPick, onOpenFile, onText, side = "bottom
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onText} className="h-9">
-              <Type />
               {t.partMenu.text}
               <DropdownMenuShortcut>T</DropdownMenuShortcut>
             </DropdownMenuItem>

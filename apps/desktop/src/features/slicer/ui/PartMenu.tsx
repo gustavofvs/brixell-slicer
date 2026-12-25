@@ -1,30 +1,3 @@
-import {
-  ArrowDownToLine,
-  Blocks,
-  Combine,
-  Merge,
-  Type,
-  FileInput,
-  RefreshCw,
-  Triangle,
-  Copy,
-  Crosshair,
-  Disc3,
-  FileDown,
-  FlipHorizontal2,
-  Layers,
-  PackagePlus,
-  SlidersHorizontal,
-  Waves,
-  LayoutGrid,
-  LayoutPanelLeft,
-  Maximize2,
-  Ruler,
-  Scissors,
-  Shapes,
-  Trash2,
-  Wand2,
-} from "@/components/icons";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -144,16 +117,13 @@ export function PartMenu({
         >
           <DropdownMenuLabel className="truncate">{ids.length > 1 ? t.partMenu.several(object.name, ids.length - 1) : object.name}</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => void actions.duplicateMany(ids)}>
-            <Copy />
             {t.partMenu.clone}
             <DropdownMenuShortcut>{mod}D</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void actions.fillPlate(object.id).then((n) => toast(t.partMenu.filled(n)))}>
-            <LayoutGrid />
             {t.partMenu.fill}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => actions.fitToBed(object.id)}>
-            <Maximize2 />
             {t.partMenu.fit}
           </DropdownMenuItem>
 
@@ -164,25 +134,20 @@ export function PartMenu({
               actions.place(object.id, { ...object.placement, x: bed[0] / 2, y: bed[1] / 2 });
             }}
           >
-            <Crosshair />
             {t.partMenu.center}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => toast.success(t.assistant.toasts.oriented(actions.autoOrient(ids)))}>
-            <Wand2 />
             {t.partMenu.orient}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => dispatch({ type: "setTool", tool: "layFace" })}>
-            <ArrowDownToLine />
             {t.partMenu.layFace}
             <DropdownMenuShortcut>F</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => dispatch({ type: "setTool", tool: "cut" })}>
-            <Scissors />
             {t.partMenu.cut}
             <DropdownMenuShortcut>C</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void splitWithToast(object, actions.split)}>
-            <Shapes />
             {t.partMenu.split}
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -193,12 +158,10 @@ export function PartMenu({
                 .catch((e: unknown) => (asAppError(e).code === "splitOnePiece" ? toast(t.split.onePiece) : fail(e)))
             }
           >
-            <Shapes />
             {t.partMenu.splitParts}
           </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
-              <Combine />
               {t.partMenu.boolean}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-72">
@@ -223,13 +186,11 @@ export function PartMenu({
                   .catch(fail)
               }
             >
-              <Merge />
               {t.partMenu.applyVolumes}
             </DropdownMenuItem>
           )}
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
-              <FlipHorizontal2 />
               {t.partMenu.mirror}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
@@ -241,7 +202,6 @@ export function PartMenu({
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           <DropdownMenuItem onSelect={() => dispatch({ type: "removeMany", ids })}>
-            <Trash2 />
             {t.partMenu.delete}
             <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
           </DropdownMenuItem>
@@ -255,7 +215,6 @@ export function PartMenu({
           </DropdownMenuCheckboxItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
-              <Disc3 />
               {t.partMenu.filament}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
@@ -269,7 +228,6 @@ export function PartMenu({
           </DropdownMenuSub>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
-              <LayoutPanelLeft />
               {t.partMenu.plate}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
@@ -284,22 +242,18 @@ export function PartMenu({
 
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => actions.convertUnits(object.id, 25.4)}>
-            <Ruler />
             {t.partMenu.inches}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => actions.convertUnits(object.id, 1000)}>
-            <Ruler />
             {t.partMenu.meters}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void saveWithToast(() => actions.exportPlate(ids), t.partMenu.exported)}>
-            <FileDown />
             {t.partMenu.exportStl}
           </DropdownMenuItem>
 
           <DropdownMenuSeparator />
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
-              <Triangle />
               {t.partMenu.simplify}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
@@ -328,7 +282,6 @@ export function PartMenu({
                 .catch((e: unknown) => toast.error(errorMessage(asAppError(e))))
             }
           >
-            <RefreshCw />
             {t.partMenu.reload}
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -339,7 +292,6 @@ export function PartMenu({
                 .catch((e: unknown) => toast.error(errorMessage(asAppError(e))))
             }
           >
-            <FileInput />
             {t.partMenu.replace}
           </DropdownMenuItem>
 
@@ -347,7 +299,6 @@ export function PartMenu({
           {VOLUME_ENTRIES.map(({ label, kind }) => (
             <DropdownMenuSub key={kind}>
               <DropdownMenuSubTrigger>
-                <PackagePlus />
                 {t.partMenu[label]}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
@@ -361,20 +312,16 @@ export function PartMenu({
             </DropdownMenuSub>
           ))}
           <DropdownMenuItem onSelect={() => onText(object.id)}>
-            <Type />
             {t.partMenu.text}
             <DropdownMenuShortcut>T</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onExtras({ id: object.id, tab: "ranges" })}>
-            <Layers />
             {t.partMenu.heightRange}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onExtras({ id: object.id, tab: "layers" })}>
-            <Waves />
             {t.partMenu.variableLayer}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onExtras({ id: object.id, tab: "settings" })}>
-            <SlidersHorizontal />
             {t.partMenu.process}
           </DropdownMenuItem>
           <PluginEntries part={object.id} />
@@ -395,7 +342,6 @@ function PluginEntries({ part }: { part: number }) {
       <DropdownMenuSeparator />
       {entries.map(({ plugin, command }) => (
         <DropdownMenuItem key={`${plugin.id}:${command.id}`} onSelect={() => void pluginHost.runCommand(plugin.id, command.id, part)}>
-          <Blocks />
           {command.title}
         </DropdownMenuItem>
       ))}

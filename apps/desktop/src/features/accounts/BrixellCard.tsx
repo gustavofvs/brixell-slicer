@@ -1,4 +1,4 @@
-import { CloudOff, Loader2, LogOut, Trash2, UserRound } from "@/components/icons";
+import { CloudOff, Loader2, Trash2, UserRound } from "@/components/icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
@@ -72,7 +72,6 @@ export function BrixellCard({ className }: { className?: string }) {
       {a.kind === "signedIn" && (
         <div className="flex shrink-0 items-center gap-1">
           <Button size="sm" variant="outline" onClick={() => void signOut()}>
-            <LogOut />
             {t.accounts.brixellSignOut}
           </Button>
           <Button size="icon-sm" variant="ghost" aria-label={t.accounts.brixellDelete} onClick={() => void askAndDelete(deleteAccount)}>

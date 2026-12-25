@@ -61,7 +61,6 @@ export function PrintModesSection() {
   return (
     <Section
       title={t.plugins.modes}
-      icon="plugins"
       aside={on > 0 && <span className="rounded-full bg-primary/12 px-2 text-xs text-primary tabular-nums dark:text-ring">{t.plugins.modesOn(on)}</span>}
     >
       <div className="flex flex-col gap-5">

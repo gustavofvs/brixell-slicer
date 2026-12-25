@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, Eraser, Paintbrush, PaintBucket, Rows3, Sparkles, Stamp } from "@/components/icons";
+import { ArrowLeft, ArrowLeftRight, Eraser, Paintbrush, PaintBucket, Rows3 } from "@/components/icons";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -102,7 +102,6 @@ export function PaintPanel({ painting }: { painting: Painting }) {
               <Palette painting={painting} channel={channel} />
               {channel === "color" && (
                 <Button variant="secondary" size="sm" disabled={!selected} onClick={() => setIdeas(true)}>
-                  <Sparkles />
                   {p.ideas.open}
                 </Button>
               )}
@@ -298,7 +297,6 @@ function Repeat({ painting }: { painting: Painting }) {
             </Button>
           )}
           <Button variant="secondary" size="xs" disabled={!painted} onClick={() => change({ tool: "stamp" })}>
-            <Stamp />
             {r.stamp}
           </Button>
         </div>

@@ -2,7 +2,6 @@ import emptyLibraryDark from "@/assets/banners/empty-library-dark.webp";
 import emptyLibraryLight from "@/assets/banners/empty-library-light.webp";
 import emptyQueueDark from "@/assets/banners/empty-queue-dark.webp";
 import emptyQueueLight from "@/assets/banners/empty-queue-light.webp";
-import { Plus, Trash2 } from "@/components/icons";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
@@ -81,7 +80,6 @@ export function LibraryView({ queueOnly, filter, importingId, onImport, onExplor
           <Popover open={creating} onOpenChange={setCreating}>
             <PopoverTrigger asChild>
               <Button variant="ghost" size="sm">
-                <Plus />
                 {t.hub.collections.new}
               </Button>
             </PopoverTrigger>
@@ -114,7 +112,6 @@ export function LibraryView({ queueOnly, filter, importingId, onImport, onExplor
           </Popover>
           {active && (
             <Button variant="ghost" size="sm" className="ml-auto" onClick={() => void removeCollection(active.id, active.name)}>
-              <Trash2 />
               {t.hub.collections.remove}
             </Button>
           )}

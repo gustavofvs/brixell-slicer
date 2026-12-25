@@ -1,4 +1,4 @@
-import { BookmarkPlus, Layers, X } from "@/components/icons";
+import { X } from "@/components/icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -29,11 +29,9 @@ export function BatchDock({ count, busy, onImportArrange, onAddQueue, onClear }:
         >
           <span className="text-sm font-semibold tabular-nums">{t.hub.batch.selected(count)}</span>
           <Button size="sm" className={primaryBtn} disabled={busy} onClick={onImportArrange}>
-            <Layers className="size-4" />
             <span className="truncate">{t.hub.batch.importArrange}</span>
           </Button>
           <Button variant="outline" size="sm" disabled={busy} onClick={onAddQueue}>
-            <BookmarkPlus className="size-4" />
             <span className="truncate">{t.hub.batch.addToQueue}</span>
           </Button>
           <Button variant="ghost" size="icon-xs" aria-label={t.hub.batch.clear} onClick={onClear}>

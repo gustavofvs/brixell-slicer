@@ -1,18 +1,4 @@
-import {
-  CircleAlert,
-  CircleCheck,
-  Copy,
-  Droplets,
-  Ellipsis,
-  FlaskConical,
-  LoaderCircle,
-  Minus,
-  Palette,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Trash2,
-} from "@/components/icons";
+import { CircleAlert, CircleCheck, Ellipsis, LoaderCircle, Minus, Plus, RefreshCw } from "@/components/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -72,7 +58,6 @@ export function FilamentSection() {
   return (
     <Section
       title={t.sidebar.filaments}
-      icon="filaments"
       lesson="filaments"
       aside={
         changer && (
@@ -84,7 +69,6 @@ export function FilamentSection() {
               className="h-6 shrink-0 gap-1 rounded-full px-2 text-[11px]"
               onClick={() => setFlushing(true)}
             >
-              <Droplets />
               {f.flushingShort}
             </Button>
           </Hint>
@@ -137,7 +121,6 @@ export function FilamentSection() {
       {changer && state.slots.length > 1 && <BrixTowerToggle />}
       <ManualSwapToggle />
       <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => setCalibrating(true)}>
-        <FlaskConical />
         {t.calibration.open}
       </Button>
       <CalibrationDialog open={calibrating} onClose={() => setCalibrating(false)} />
@@ -200,16 +183,13 @@ function SlotRow({ index: i, slot, canRemove, canCopy }: { index: number; slot: 
           </Hint>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={editProfile}>
-              <Pencil />
               {t.profiles.editFilament}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => colorRef.current?.click()}>
-              <Palette />
               {f.changeColor}
             </DropdownMenuItem>
             {canCopy && (
               <DropdownMenuItem onSelect={() => dispatch({ type: "addSlot", copy: i })}>
-                <Copy />
                 {f.duplicate}
               </DropdownMenuItem>
             )}
@@ -217,7 +197,6 @@ function SlotRow({ index: i, slot, canRemove, canCopy }: { index: number; slot: 
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem className="text-destructive" onSelect={() => dispatch({ type: "removeSlot", slot: i })}>
-                  <Trash2 />
                   {f.remove}
                 </DropdownMenuItem>
               </>

@@ -1,5 +1,4 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Copy, FolderCode, FolderPlus } from "@/components/icons";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -112,11 +111,9 @@ export function CreatePlugin({ onFolder, onMade }: { onFolder: () => void; onMad
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" disabled={busy || !inDesktopApp() || !starter || !described || name.trim().length < 2}>
-            <FolderPlus />
             {c.make}
           </Button>
           <Button type="button" variant="outline" disabled={!described} onClick={() => void copy()}>
-            <Copy />
             {c.copy}
           </Button>
         </div>
@@ -148,7 +145,6 @@ export function CreatePlugin({ onFolder, onMade }: { onFolder: () => void; onMad
             </a>
           </Button>
           <Button variant="outline" disabled={!inDesktopApp()} onClick={onFolder}>
-            <FolderCode />
             {t.plugins.fromFolder}
           </Button>
         </div>

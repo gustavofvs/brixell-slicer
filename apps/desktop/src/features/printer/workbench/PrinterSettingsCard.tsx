@@ -1,4 +1,3 @@
-import { Download, RefreshCw, Undo2 } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -218,7 +217,6 @@ export function PrinterSettingsCard({
                     className={pillBtn()}
                     onClick={() => void run(`retract-${box.id}`, () => onRetractAce(box.id))}
                   >
-                    <Undo2 />
                     {t.printer.workbench.ace.retract}
                   </Button>
                   {box.autoFeed !== null && (
@@ -243,7 +241,6 @@ export function PrinterSettingsCard({
                 className={pillBtn()}
                 onClick={() => void run("refresh-ace", onRefreshAce)}
               >
-                <RefreshCw />
                 {t.printer.workbench.ace.refreshSensors}
               </Button>
             </div>
@@ -331,7 +328,6 @@ export function PrinterSettingsCard({
                 </div>
               ) : (
                 <Button size="sm" variant="ghost" disabled={!online} className={pillBtn("active")} onClick={() => setConfirmFw("printer")}>
-                  <Download />
                   {s.identity.updateNow}
                 </Button>
               )
@@ -365,7 +361,6 @@ export function PrinterSettingsCard({
                     </div>
                   ) : (
                     <Button size="sm" variant="ghost" disabled={!online} className={pillBtn("active")} onClick={() => setConfirmFw(key)}>
-                      <Download />
                       {s.identity.updateNow}
                     </Button>
                   )

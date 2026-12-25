@@ -1,4 +1,4 @@
-import { Lightbulb, Pause, Play, RefreshCw, Settings2, Square } from "@/components/icons";
+import { Lightbulb, Pause, Play, Square } from "@/components/icons";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
@@ -93,7 +93,6 @@ function PluginPrinter({ plugin }: { plugin: Installed }) {
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => setConfiguring(true)}>
-            <Settings2 />
             {t.plugins.settings}
           </Button>
         </header>
@@ -102,7 +101,6 @@ function PluginPrinter({ plugin }: { plugin: Installed }) {
           <div role="alert" className="flex flex-col items-start gap-3 rounded-2xl bg-destructive/10 p-4 text-sm">
             <p className="selectable text-pretty">{view.error}</p>
             <Button size="sm" variant="outline" onClick={() => void pluginHost.openPrinter(id).catch(() => {})}>
-              <RefreshCw />
               {t.plugins.retry}
             </Button>
           </div>

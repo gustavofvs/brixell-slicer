@@ -1,23 +1,5 @@
 import { useLens } from "@/components/glass/useLens";
-import {
-  ArrowDownToLine,
-  Loader2,
-  Paintbrush,
-  Copy,
-  Ruler,
-  Scissors,
-  Sparkles,
-  LayoutGrid,
-  MousePointer2,
-  Move,
-  Plus,
-  Redo2,
-  Rotate3d,
-  Scaling,
-  Trash2,
-  Undo2,
-  Wand2,
-} from "@/components/icons";
+import { ArrowDownToLine, Loader2, Paintbrush, Copy, Ruler, Scissors, Sparkles, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "@/components/icons";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";

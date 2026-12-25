@@ -1,7 +1,8 @@
+import { BrickIcon } from "@/components/brand/BrickIcon";
 import emptyRecentDark from "@/assets/banners/empty-recent-dark.webp";
 import emptyRecentLight from "@/assets/banners/empty-recent-light.webp";
 import { ThemedArt } from "@/components/brand/ThemedArt";
-import { Box, Compass, Droplets, FilePlus2, FolderOpen, Shapes, X } from "@/components/icons";
+import { Droplets, X } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { RevealWords } from "@/components/glass/Reveal";
@@ -110,7 +111,6 @@ function StartActions() {
         <div className="flex flex-wrap gap-2.5">
           {onPlate > 0 ? (
             <Button className={main} onClick={toPrepare} onPointerEnter={() => shell.prefetchView("prepare")}>
-              <Box />
               {t.home.continue}
               <span className="font-normal opacity-85">{t.home.continueHint(onPlate)}</span>
             </Button>
@@ -121,7 +121,6 @@ function StartActions() {
               onClick={actions.newProject}
               onPointerEnter={() => shell.prefetchView("prepare")}
             >
-              <FilePlus2 />
               {t.home.newProject}
             </Button>
           )}
@@ -131,7 +130,6 @@ function StartActions() {
             disabled={!ready}
             onClick={() => void actions.openFiles().then(toPrepare)}
           >
-            <FolderOpen />
             {t.home.openFile}
             <Kbd className="ml-1">{mod}O</Kbd>
           </Button>
@@ -144,12 +142,10 @@ function StartActions() {
             }}
           >
             <Button variant="ghost" className={quiet} disabled={!ready}>
-              <Shapes />
               {t.home.shapes}
             </Button>
           </ShapeMenu>
           <Button variant="ghost" className={quiet} onClick={() => dispatch({ type: "setView", view: "hub" })} onPointerEnter={() => shell.prefetchView("hub")}>
-            <Compass />
             {t.home.exploreModels}
           </Button>
         </div>
@@ -438,7 +434,7 @@ function RecentThumb({ file, extension }: { file: RecentFile; extension: string 
   if (src) return <img src={src} alt="" draggable={false} className="size-full object-cover" />;
   return (
     <span className="flex size-full flex-col items-center justify-center gap-2 text-foreground/70">
-      <Box className="size-9" strokeWidth={1.25} />
+      <BrickIcon name="plate" className="size-12!" />
       {extension && <span className="text-xs font-medium">{extension}</span>}
     </span>
   );

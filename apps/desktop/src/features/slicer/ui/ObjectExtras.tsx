@@ -1,4 +1,4 @@
-import { Box, Cone, Cylinder, FileInput, Layers, Plus, SlidersHorizontal, Torus, Trash2, Waves } from "@/components/icons";
+import { Box, Cone, Cylinder, Plus, Torus } from "@/components/icons";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -171,19 +171,15 @@ function Editor({ object, tab: firstTab }: { object: PlateObject; tab: ExtrasTab
         </div>
         <TabsList className="w-fit">
           <TabsTrigger value="settings" className="px-3">
-            <SlidersHorizontal />
             {t.extras.tabs.settings}
           </TabsTrigger>
           <TabsTrigger value="ranges" className="px-3">
-            <Layers />
             {t.extras.tabs.ranges}
           </TabsTrigger>
           <TabsTrigger value="layers" className="px-3">
-            <Waves />
             {t.extras.tabs.layers}
           </TabsTrigger>
           <TabsTrigger value="volumes" className="px-3">
-            <Box />
             {t.extras.tabs.volumes}
             {(object.volumes?.length ?? 0) > 0 && <span className="text-xs tabular-nums">{object.volumes?.length}</span>}
           </TabsTrigger>
@@ -299,7 +295,6 @@ function Ranges({
             <NumberField label={t.extras.from} value={r.from} min={0} max={height} step={0.2} unit="mm" onCommit={(v) => put(i, { from: Math.min(v, r.to) })} />
             <NumberField label={t.extras.to} value={r.to} min={0} max={height} step={0.2} unit="mm" onCommit={(v) => put(i, { to: Math.max(v, r.from) })} />
             <Button variant="ghost" size="sm" className="ml-auto hover:text-destructive" onClick={() => onChange(ranges.filter((_, k) => k !== i))}>
-              <Trash2 />
               {t.extras.remove}
             </Button>
           </div>
@@ -307,7 +302,6 @@ function Ranges({
         </section>
       ))}
       <Button variant="secondary" size="sm" className="w-fit" onClick={add}>
-        <Plus />
         {t.extras.addRange}
       </Button>
     </div>
@@ -349,7 +343,6 @@ function Volumes({
             </Select>
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{v.name}</span>
             <Button variant="ghost" size="sm" className="hover:text-destructive" onClick={() => onChange(volumes.filter((_, k) => k !== i))}>
-              <Trash2 />
               {t.extras.remove}
             </Button>
           </div>
@@ -422,7 +415,6 @@ function AddVolume({ object }: { object: PlateObject }) {
         </Button>
       ))}
       <Button variant="secondary" size="sm" onClick={() => add("file")}>
-        <FileInput />
         {t.extras.fromFile}
       </Button>
     </div>

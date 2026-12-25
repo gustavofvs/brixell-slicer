@@ -1,5 +1,5 @@
 import { useLens } from "@/components/glass/useLens";
-import { Box, Boxes, BoxSelect, Eraser, FileWarning, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "@/components/icons";
+import { Box, Boxes, BoxSelect, Eraser, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -319,7 +319,6 @@ function SliceError() {
       className="glass pointer-events-auto absolute bottom-20 left-1/2 z-20 w-[min(520px,calc(100%-2rem))] -translate-x-1/2 rounded-3xl p-4 text-sm"
     >
       <p className="flex items-center gap-2 font-semibold text-destructive">
-        <FileWarning className="size-4" />
         {t.slice.failed}
       </p>
       <p className="mt-0.5 text-muted-foreground">{errorMessage(error)}</p>

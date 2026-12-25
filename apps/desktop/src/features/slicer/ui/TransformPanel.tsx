@@ -1,4 +1,4 @@
-import { Crosshair, FlipHorizontal2, Link, RotateCcw, Shapes, Unlink } from "@/components/icons";
+import { Link, Unlink } from "@/components/icons";
 import { useState } from "react";
 import { motion } from "motion/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
@@ -68,7 +68,6 @@ export function TransformPanel({ object }: { object: PlateObject }) {
               <NumberField label="Y" unit="mm" digits={1} value={p.y} onCommit={(y) => set({ y })} />
             </div>
             <Button variant="outline" size="xs" className="self-start" onClick={() => set({ x: bed[0] / 2, y: bed[1] / 2 })}>
-              <Crosshair />
               {t.object.center}
             </Button>
           </Group>
@@ -95,7 +94,6 @@ export function TransformPanel({ object }: { object: PlateObject }) {
               ))}
             </div>
             <Button variant="outline" size="xs" className="self-start" onClick={() => set({ rotation: [0, 0, 0] })}>
-              <RotateCcw />
               {t.object.resetRotation}
             </Button>
           </Group>
@@ -131,7 +129,6 @@ export function TransformPanel({ object }: { object: PlateObject }) {
             </div>
             <div className="flex items-center gap-1.5">
               <span className="mr-auto flex items-center gap-1 text-xs text-muted-foreground">
-                <FlipHorizontal2 aria-hidden="true" className="size-3.5" />
                 {t.object.mirror}
               </span>
               {AXES.map((axis, i) => (
@@ -179,7 +176,6 @@ export function TransformPanel({ object }: { object: PlateObject }) {
           <MeshHealth report={object.report} />
           <Hint label={t.split.hint}>
             <Button variant="outline" size="sm" className="self-start" onClick={() => void splitWithToast(object, actions.split)}>
-              <Shapes />
               {t.split.run}
             </Button>
           </Hint>

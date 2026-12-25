@@ -1,4 +1,4 @@
-import { Box, Loader2, Plus, X } from "@/components/icons";
+import { Loader2, Plus, X } from "@/components/icons";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { ActivePill } from "@/components/ui/tabs";
@@ -86,11 +86,7 @@ export function ProjectTabBar() {
                     onClick={() => actions.switchProjectTab(tab.id)}
                     className="relative z-10 flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:outline-2 focus-visible:outline-ring"
                   >
-                    {tab.slicing ? (
-                      <Loader2 className="size-3.5 shrink-0 animate-spin text-foreground" />
-                    ) : (
-                      <Box className={cn("size-3.5 shrink-0 transition-colors", active ? "text-foreground" : "text-muted-foreground")} />
-                    )}
+                    {tab.slicing && <Loader2 className="size-3.5 shrink-0 animate-spin text-foreground" />}
                     <span className="truncate font-medium">{tab.title}</span>
                     {tab.partCount > 0 && (
                       <span className="font-num shrink-0 rounded-md bg-background/60 px-1.5 py-0.5 text-[10px] font-semibold text-foreground/80">

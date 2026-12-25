@@ -1,4 +1,3 @@
-import { FlaskConical } from "@/components/icons";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -89,7 +88,6 @@ export function CalibrationDialog({ open, onClose }: { open: boolean; onClose: (
             {c.cancel}
           </Button>
           <Button className="px-5" onClick={() => void run()} disabled={busy || count < 2}>
-            <FlaskConical />
             {c.add}
           </Button>
         </DialogFooter>

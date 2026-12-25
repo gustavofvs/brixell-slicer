@@ -1,4 +1,4 @@
-import { Amphora, ArrowLeft, History, ShoppingBag, Wrench, X } from "@/components/icons";
+import { Amphora, ArrowLeft, ShoppingBag, Wrench, X } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -166,7 +166,6 @@ function Questions({ focus, withWishes, purpose, onPurpose, onAnswer }: Question
           onClick={() => onAnswer(last)}
           className="mt-3 flex items-center gap-1.5 rounded-full px-1 text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <History className="size-3.5" />
           {t.guide.again(t.guide.purposes[last.purpose].label, [t.guide.tastes[last.taste].label, ...(last.wishes ?? []).map((w) => t.guide.wishes[w])].join(", "))}
         </button>
       )}
