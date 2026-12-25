@@ -426,6 +426,8 @@ export function PrinterWorkbench() {
     if (printerId === null) return;
     try {
       await printerApi.setTemperature(printerId, nozzle, bed, extruder);
+      // "Cool everything" means the chamber too, where it heats.
+      if (nozzle === 0 && bed === 0 && shownDetail?.temperatures.chamberLimit) await bambuApi.setTemperature(printerId, { chamber: 0 });
       if (nozzle === 0 && bed === 0) toast.success(t.printer.workbench.thermal.coolDownSent);
       else if (nozzle !== null && bed !== null) toast.success(t.printer.workbench.thermal.presetSent(`${nozzle}°/${bed}°`));
       else if (nozzle !== null) toast.success(t.printer.workbench.thermal.tempSent(t.printer.workbench.thermal.nozzle, nozzle));
@@ -757,7 +759,7 @@ export function PrinterWorkbench() {
   const busy = !!shownDetail && (shownDetail.printer.busy || !!activeJob);
   const timeText = updatedAt?.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const preparing = activeJob?.state === "preparing";
-  const stateText = !online ? t.printer.offline : preparing ? t.printer.jobState.preparing : busy ? t.printer.busy : t.printer.online;
+  const stateText = !online ? t.printer.offline : preparing ? t.printer.jobState.preparing : activeJob?.state === "paused" ? t.printer.jobState.paused : busy ? t.printer.busy : t.printer.online;
   const jobBadge = preparing
     ? stageText
       ? stageText

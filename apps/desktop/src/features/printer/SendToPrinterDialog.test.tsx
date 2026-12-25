@@ -107,10 +107,10 @@ function open(stale = false, guided = false, byHand?: { swaps: number; start: nu
 }
 
 /** The same printer with a box on each nozzle; the plate was sliced for the left one. */
-async function openTwoNozzles(leftLoaded: boolean) {
+async function openTwoNozzles(leftLoaded: boolean, control = "full") {
   const box = (id: number, nozzle: number, loaded: boolean) => ({ ...detail.ace[0]!, id, nozzle, slots: [{ index: id * 4, material: "PETG", color: [0, 0, 0], loaded, rfid: true }] });
   const real = invokeMock.getMockImplementation()!;
-  invokeMock.mockImplementation(async (cmd: string) => (cmd === "cloud_printer_detail" ? { ...detail, ace: [box(0, 0, true), box(1, 1, leftLoaded)] } : real(cmd)));
+  invokeMock.mockImplementation(async (cmd: string) => (cmd === "cloud_printer_detail" ? { ...detail, local: { control, problem: null, alerts: [], fans: {}, lightOn: null, cameraOff: false, aiOn: null, dual: true }, ace: [box(0, 0, true), box(1, 1, leftLoaded)] } : real(cmd)));
   render(
     <SendToPrinterDialog
       open
@@ -415,5 +415,14 @@ describe("error texts", () => {
     cloud(true);
     await openTwoNozzles(false);
     expect(await screen.findByText(t.bambu.send.wrongNozzle(2, t.bambu.nozzle[1]!))).toBeInTheDocument();
+  });
+
+  it("explains first, and asks nothing, when the printer only lets the app watch", async () => {
+    cloud(true);
+    await openTwoNozzles(true, "readOnly");
+    expect(await screen.findByText(t.bambu.send.locked)).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.queryByText(t.printer.options.title)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t.printer.sendNow })).toBeDisabled();
   });
 });

@@ -55,7 +55,12 @@ fn live(p: &mut Value, orders: &[(String, Value)]) {
             "set_nozzle_temp" => {
                 nozzles[usize::from(o["extruder_index"] == 1)] = to;
             }
-            "set_bed_temp" => bed = o["temp"].as_i64().unwrap_or(to),
+            "gcode_line" => {
+                let line = o["param"].as_str().unwrap_or_default();
+                if let Some(to) = line.trim().strip_prefix("M140 S") {
+                    bed = to.parse().unwrap_or(bed);
+                }
+            }
             "project_file" => {
                 nozzles = [220, 220];
                 bed = 60;
@@ -89,7 +94,13 @@ fn live(p: &mut Value, orders: &[(String, Value)]) {
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut printer = Printer::new(h2d(), args.iter().any(|a| a == "--locked"));
+    let locked = args.iter().any(|a| a == "--locked");
+    let mut state = h2d();
+    if locked {
+        // New firmware out of developer mode says it only takes signed orders.
+        state["fun"] = "20000000".into();
+    }
+    let mut printer = Printer::new(state, locked);
     if let Some(file) = args.iter().find(|a| !a.starts_with("--")) {
         printer.video = pictures(&std::fs::read(file)?);
     }

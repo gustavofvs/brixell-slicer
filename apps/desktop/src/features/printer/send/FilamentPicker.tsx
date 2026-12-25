@@ -124,7 +124,7 @@ export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMat
                       interactive={false}
                       size={64}
                     />
-                    <span className={cn("mt-1 max-w-full truncate text-xs font-medium", !s.loaded && "text-muted-foreground")}>{s.loaded ? s.material || short(s) : tx.slotEmpty}</span>
+                    <span className={cn("mt-1 max-w-full truncate text-xs font-medium", !s.loaded && "text-muted-foreground")}>{s.loaded ? s.material || (outside.has(s.index) ? t.bambu.external : short(s)) : tx.slotEmpty}</span>
                     <span className="flex max-w-full items-center gap-1 text-2xs text-muted-foreground tabular-nums">
                       <span className="truncate">
                         {s.loaded && spools[String(s.index)] ? formatGrams(spools[String(s.index)]!.remainingGrams) : short(s)}
@@ -139,9 +139,9 @@ export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMat
               </RadioPrimitive.Root>
             </div>
           ) : (
-            <div key={filament} className="flex items-center justify-between gap-3">
+            <div key={filament} className={cn("flex gap-3", slots.length > 6 ? "flex-col gap-2" : "items-center justify-between")}>
               {name}
-              <RadioPrimitive.Root {...group} orientation="horizontal" className="flex shrink-0 flex-wrap justify-end gap-1 rounded-2xl bg-foreground/[0.05] p-1">
+              <RadioPrimitive.Root {...group} orientation="horizontal" className="flex w-fit shrink-0 flex-wrap gap-1 rounded-2xl bg-foreground/[0.05] p-1">
                 {slots.map((s) => (
                   <RadioPrimitive.Item
                     key={s.index}

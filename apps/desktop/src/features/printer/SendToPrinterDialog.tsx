@@ -620,7 +620,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
-        {detail && hasAce && !byHand && !active && (
+        {detail && hasAce && !byHand && !active && !readOnly && (
           <FilamentPicker
             used={used}
             boxes={detail.ace}
@@ -637,7 +637,8 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           />
         )}
 
-        {detail && !active && (
+        {/* Where only another app may start the print, it asks for these itself. */}
+        {detail && !active && !readOnly && (
           <section className="flex flex-col gap-2 rounded-3xl bg-foreground/[0.04] p-4">
             <h3 className="text-sm font-semibold">{t.printer.options.title}</h3>
             <div className="grid grid-cols-2 gap-x-6 gap-y-3 max-[520px]:grid-cols-1">
