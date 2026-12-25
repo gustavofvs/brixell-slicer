@@ -5,7 +5,7 @@
 //! the same masks as blocker and enforcer volumes. Seam paint becomes points
 //! the seam is drawn to or kept from. Colour paint splits each layer of the
 //! part: every spot takes the colour of the nearest painted (or unpainted)
-//! surface, grown inward from the outline like a wavefront, as Orca's
+//! surface, inward from the outline, as Orca's
 //! multi-material segmentation does.
 
 use crate::geom::{self, Point, Shape, Shapes, to_units};
@@ -246,11 +246,6 @@ pub fn split_colors(
     layers: &[Layer],
     shape: &[Shapes],
 ) -> ColorLayers {
-    let size = mesh.bounds().map_or(10.0, |b| {
-        let s = b.size();
-        f64::from(s.x.max(s.y))
-    });
-    let step = (size / 40.0).max(0.8);
     let seed = to_units(0.6);
     let mut out: ColorLayers = layers
         .par_iter()
@@ -313,43 +308,9 @@ pub fn split_colors(
             if let [(slot, _)] = grown[..] {
                 return vec![(slot, area.clone())];
             }
-            // Wavefront: every colour grows a step at a time into what is left.
-            // Only what it took last can reach further: the rest of what is
-            // near the older part is taken already.
-            let mut fronts: Vec<Shapes> = grown.iter().map(|(_, s)| s.clone()).collect();
-            let taken: Shapes = grown.iter().flat_map(|(_, s)| s.clone()).collect();
-            let mut left = geom::difference(area, &taken);
-            let mut rounds = 0;
-            while !left.is_empty() && rounds < 200 {
-                rounds += 1;
-                let mut moved = false;
-                for ((_, s), front) in grown.iter_mut().zip(&mut fronts) {
-                    if front.is_empty() {
-                        continue;
-                    }
-                    *front = geom::intersect(&geom::offset(front, to_units(step)), &left);
-                    if front.is_empty() {
-                        continue;
-                    }
-                    left = geom::difference(&left, front);
-                    s.extend(front.iter().cloned());
-                    moved = true;
-                }
-                if !moved {
-                    break;
-                }
-            }
-            for (_, s) in &mut grown {
-                *s = geom::union_all(s);
-            }
-            if !left.is_empty() {
-                match grown.iter_mut().find(|(s, _)| *s == default) {
-                    Some((_, s)) => *s = geom::union(s, &left),
-                    None => grown.push((default, left)),
-                }
-            }
-            // Slivers thinner than a line are not worth a colour of their own.
-            grown
+            // The rest goes to the colour of the closest surface. Slivers
+            // thinner than a line are not worth a colour of their own.
+            crate::share::nearest(area, &grown)
                 .into_iter()
                 .map(|(slot, s)| (slot, geom::open(&s, to_units(0.15))))
                 .filter(|(_, s)| !s.is_empty())

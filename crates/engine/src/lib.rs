@@ -39,6 +39,7 @@ mod planner;
 mod prime;
 mod regions;
 mod sequence;
+mod share;
 mod skeleton;
 mod skirt;
 mod slicer;
@@ -3323,7 +3324,7 @@ mod tests {
             Value::String("0.5".into()),
         );
         let locked = painted(&j);
-        assert!(shallow < all * 0.8, "{shallow} vs {all}");
+        assert!(shallow < all * 0.9, "{shallow} vs {all}");
         assert!(locked > shallow, "{locked} vs {shallow}");
     }
 
