@@ -1,12 +1,13 @@
 {
-  "$schema": "../../plugin.schema.json",
+  "$schema": "https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/plugin.schema.json",
   "manifestVersion": 1,
   "id": "print-price",
   "name": "Print price",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Shows what to charge for the plate you just sliced.",
-  "author": { "name": "Brixell examples" },
+  "author": { "name": "Brixell" },
   "license": "MIT",
+  "icon": "icon.svg",
   "contributes": {
     "panels": [{ "id": "price", "title": "Price" }],
     "hooks": ["afterSlice"]

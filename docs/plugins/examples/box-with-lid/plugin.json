@@ -1,12 +1,13 @@
 {
-  "$schema": "../../plugin.schema.json",
+  "$schema": "https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/plugin.schema.json",
   "manifestVersion": 1,
   "id": "box-with-lid",
   "name": "Box with lid",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Makes a box of the size you ask for, with a lid that fits.",
-  "author": { "name": "Brixell examples" },
+  "author": { "name": "Brixell" },
   "license": "MIT",
+  "icon": "icon.svg",
   "permissions": ["plate.edit"],
   "contributes": {
     "commands": [{ "id": "new-box", "title": "New box with lid" }]

@@ -27,20 +27,27 @@ function shape() {
   };
 }
 
+let say;
+
 brixell.register({
+  async start() {
+    const words = JSON.parse(await brixell.asset.text("words.json"));
+    say = words[brixell.language?.slice(0, 2)] ?? words.en;
+  },
+
   commands: {
     async "new-box"() {
       const last = (await brixell.storage.get("last")) ?? {};
       const number = (key, label, fallback, min, max) => ({ key, type: "number", label, unit: "mm", min, max, default: last[key] ?? fallback });
       const size = await brixell.ask({
-        title: "New box",
-        button: "Create",
+        title: say.title,
+        button: say.create,
         fields: [
-          number("width", "Inside width", 60, 5, 500),
-          number("depth", "Inside depth", 40, 5, 500),
-          number("height", "Inside height", 25, 3, 500),
-          number("wall", "Wall", 1.6, 0.4, 10),
-          number("gap", "Gap around the lid", 0.25, 0, 2),
+          number("width", say.width, 60, 5, 500),
+          number("depth", say.depth, 40, 5, 500),
+          number("height", say.height, 25, 3, 500),
+          number("wall", say.wall, 1.6, 0.4, 10),
+          number("gap", say.gap, 0.25, 0, 2),
         ],
       });
       // The person closed the window.
@@ -55,10 +62,10 @@ brixell.register({
       const over = outside + 2 * (gap + wall);
       lid.tray(width + over, depth + over, Math.min(height, 8) + wall, wall);
 
-      await brixell.plate.add(box, { name: "Box" });
-      await brixell.plate.add(lid, { name: "Lid" });
+      await brixell.plate.add(box, { name: say.box });
+      await brixell.plate.add(lid, { name: say.lid });
       await brixell.plate.arrange();
-      await brixell.notify("Box and lid are on the plate", "success");
+      await brixell.notify(say.done, "success");
     },
   },
 });

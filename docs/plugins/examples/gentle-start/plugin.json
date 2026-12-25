@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "gentle-start",
+  "name": "Gentle start",
+  "version": "1.0.0",
+  "description": "Prints the first layers slower, so that they hold on to the bed.",
+  "author": { "name": "Brixell" },
+  "license": "MIT",
+  "icon": "icon.svg",
+  "permissions": ["toolpaths"],
+  "contributes": {
+    "printModes": [
+      {
+        "id": "gentle",
+        "name": "Gentle start",
+        "description": "Slows down the first layers. Good for small parts that come loose.",
+        "layers": true
+      }
+    ]
+  },
+  "settings": [
+    { "key": "layers", "type": "number", "label": "Layers", "default": 3, "min": 1, "max": 20, "step": 1, "mode": "gentle" },
+    { "key": "speed", "type": "number", "label": "Speed", "unit": "mm/s", "default": 25, "min": 5, "max": 100, "mode": "gentle" }
+  ]
+}

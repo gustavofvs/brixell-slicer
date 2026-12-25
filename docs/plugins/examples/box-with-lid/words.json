@@ -1,0 +1,98 @@
+{
+  "en": {
+    "title": "New box",
+    "create": "Create",
+    "width": "Inside width",
+    "depth": "Inside depth",
+    "height": "Inside height",
+    "wall": "Wall",
+    "gap": "Gap around the lid",
+    "box": "Box",
+    "lid": "Lid",
+    "done": "Box and lid are on the plate"
+  },
+  "pt": {
+    "title": "Nova caixa",
+    "create": "Criar",
+    "width": "Largura por dentro",
+    "depth": "Profundidade por dentro",
+    "height": "Altura por dentro",
+    "wall": "Parede",
+    "gap": "Folga da tampa",
+    "box": "Caixa",
+    "lid": "Tampa",
+    "done": "A caixa e a tampa estão na mesa"
+  },
+  "es": {
+    "title": "Nueva caja",
+    "create": "Crear",
+    "width": "Ancho interior",
+    "depth": "Fondo interior",
+    "height": "Altura interior",
+    "wall": "Pared",
+    "gap": "Holgura de la tapa",
+    "box": "Caja",
+    "lid": "Tapa",
+    "done": "La caja y la tapa están en la placa"
+  },
+  "de": {
+    "title": "Neue Box",
+    "create": "Erstellen",
+    "width": "Innenbreite",
+    "depth": "Innentiefe",
+    "height": "Innenhöhe",
+    "wall": "Wand",
+    "gap": "Spiel am Deckel",
+    "box": "Box",
+    "lid": "Deckel",
+    "done": "Box und Deckel liegen auf der Platte"
+  },
+  "fr": {
+    "title": "Nouvelle boîte",
+    "create": "Créer",
+    "width": "Largeur intérieure",
+    "depth": "Profondeur intérieure",
+    "height": "Hauteur intérieure",
+    "wall": "Paroi",
+    "gap": "Jeu autour du couvercle",
+    "box": "Boîte",
+    "lid": "Couvercle",
+    "done": "La boîte et le couvercle sont sur le plateau"
+  },
+  "it": {
+    "title": "Nuova scatola",
+    "create": "Crea",
+    "width": "Larghezza interna",
+    "depth": "Profondità interna",
+    "height": "Altezza interna",
+    "wall": "Parete",
+    "gap": "Gioco del coperchio",
+    "box": "Scatola",
+    "lid": "Coperchio",
+    "done": "Scatola e coperchio sono sul piatto"
+  },
+  "zh": {
+    "title": "新建盒子",
+    "create": "创建",
+    "width": "内部宽度",
+    "depth": "内部深度",
+    "height": "内部高度",
+    "wall": "壁厚",
+    "gap": "盖子间隙",
+    "box": "盒子",
+    "lid": "盖子",
+    "done": "盒子和盖子已放到打印板"
+  },
+  "ja": {
+    "title": "新しい箱",
+    "create": "作成",
+    "width": "内側の幅",
+    "depth": "内側の奥行き",
+    "height": "内側の高さ",
+    "wall": "壁の厚さ",
+    "gap": "ふたのすき間",
+    "box": "箱",
+    "lid": "ふた",
+    "done": "箱とふたをプレートに置きました"
+  }
+}

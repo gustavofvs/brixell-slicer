@@ -1,12 +1,13 @@
 {
-  "$schema": "../../plugin.schema.json",
+  "$schema": "https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/plugin.schema.json",
   "manifestVersion": 1,
   "id": "open-off-files",
   "name": "Open OFF files",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Opens OFF models, a plain text format used in research and teaching.",
-  "author": { "name": "Brixell examples" },
+  "author": { "name": "Brixell" },
   "license": "MIT",
+  "icon": "icon.svg",
   "permissions": ["plate.edit"],
   "contributes": {
     "importers": [{ "id": "off", "name": "OFF model", "extensions": ["off"] }]

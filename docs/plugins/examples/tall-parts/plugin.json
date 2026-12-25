@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "tall-parts",
+  "name": "Hold tall parts",
+  "version": "1.0.0",
+  "description": "Looks at the plate before slicing. When a part is tall and thin, it adds a brim or stops and tells you.",
+  "author": { "name": "Brixell" },
+  "license": "MIT",
+  "icon": "icon.svg",
+  "permissions": ["plate.read", "settings.edit"],
+  "contributes": { "hooks": ["beforeSlice"] },
+  "settings": [
+    {
+      "key": "action",
+      "type": "choice",
+      "label": "When there is one",
+      "default": "brim",
+      "options": [
+        { "value": "brim", "label": "Add a brim" },
+        { "value": "stop", "label": "Stop and tell me" }
+      ]
+    },
+    {
+      "key": "ratio",
+      "type": "number",
+      "label": "Tall means",
+      "help": "How many times the height is bigger than the narrowest side.",
+      "default": 5,
+      "min": 2,
+      "max": 20,
+      "step": 1,
+      "unit": "x"
+    }
+  ]
+}
