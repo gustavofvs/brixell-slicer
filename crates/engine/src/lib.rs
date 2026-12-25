@@ -45,6 +45,7 @@ mod template;
 mod thumbnail;
 pub use thumbnail::picture;
 mod toolpath;
+mod tour;
 mod tree;
 mod vars;
 

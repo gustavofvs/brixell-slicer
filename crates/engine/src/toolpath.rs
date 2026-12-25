@@ -15,6 +15,7 @@ use crate::regions::{Island, LayerRegions, Widths};
 use crate::skirt;
 use crate::slicer::Layer;
 use crate::support::{self, SupportLayer};
+use crate::tour;
 use rayon::prelude::*;
 
 /// What a line is, which decides speed, width and the preview colour.
@@ -99,6 +100,32 @@ pub struct Path {
     /// Scarf seam flow multiplier (0.0..=1.0) for the segment ending at each point.
     /// Empty when scarf seam is not applied to this path.
     pub scarf_flow: Vec<f64>,
+}
+
+impl Path {
+    fn empty() -> Self {
+        Self {
+            role: Role::GapFill,
+            width: 0.0,
+            points: Vec::new(),
+            overhang: 0,
+            widths: Vec::new(),
+            object: 0,
+            travel_inside: false,
+            tool: None,
+            region: 0,
+            scarf_z: Vec::new(),
+            scarf_flow: Vec::new(),
+        }
+    }
+
+    /// Runs the other way. Widths belong to the segment ending at each point.
+    fn turn(&mut self) {
+        self.points.reverse();
+        if let Some(rest) = self.widths.get_mut(1..) {
+            rest.reverse();
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -355,7 +382,7 @@ fn plan_layer(
         }
         Below { shapes, support }
     });
-    let mut paths = Vec::new();
+    let mut paths: Vec<Path> = Vec::new();
     let mut pos = geom::point_mm(cfg.bed_min.0, cfg.bed_min.1);
     let mut left: Vec<(&Island, &[Vec<Point>])> = region
         .islands
@@ -431,6 +458,13 @@ fn plan_layer(
                 }
             }
         }
+        // The next layer starts about where this one did.
+        let home = paths
+            .get(if left.is_empty() { 0 } else { usize::MAX })
+            .and_then(|p| p.points.first().copied());
+        if !cfg.supportless {
+            shorten_fill(cfg, island, &mut paths[first..], home);
+        }
         if cfg.infill_first {
             // Infill and skins go before the walls (ironing stays last).
             let is_fill = |r: Role| {
@@ -477,10 +511,6 @@ fn island_paths(
         painted = with_seam_points(&island.walls, &island.seam_enforce);
         &painted
     };
-    let mut wall_order: Vec<usize> = (0..walls.len()).rev().collect();
-    if cfg.outer_wall_first {
-        wall_order.reverse();
-    }
     // The outer wall's seams; inner loops start right next to them, so
     // going from one loop to the next is a short move with no retraction.
     let outer_seams: Vec<Point> = walls
@@ -491,16 +521,14 @@ fn island_paths(
         .filter(|c| c.len() >= 3)
         .map(|c| c[pick_seam(cfg, c, seam_target, index, island)])
         .collect();
-    for k in wall_order {
-        let (role, width) = if k == 0 {
-            (Role::OuterWall, w.outer)
-        } else {
-            (Role::InnerWall, w.inner)
-        };
-        for (hole, contour) in walls[k]
-            .iter()
-            .flat_map(|shape| shape.iter().enumerate().map(|(i, c)| (i > 0, c)))
-        {
+    let from = out.last().and_then(|p| p.points.last().copied());
+    for round in wall_rounds(walls, &outer_seams, from, cfg.outer_wall_first) {
+        for (k, hole, contour) in round {
+            let (role, width) = if k == 0 {
+                (Role::OuterWall, w.outer)
+            } else {
+                (Role::InnerWall, w.inner)
+            };
             if contour.len() < 3 {
                 continue;
             }
@@ -724,12 +752,8 @@ fn island_paths(
             .expect("beads left");
         let (mut points, mut widths) = beads.swap_remove(k);
         if flip {
-            // Widths belong to the segment ending at each point.
-            let n = points.len();
             points.reverse();
-            widths = (0..n)
-                .map(|j| if j == 0 { 0.0 } else { widths[n - j] })
-                .collect();
+            widths[1..].reverse();
         }
         // The gap is the room between lines, so its line is as much wider as
         // any line is over its spacing.
@@ -1169,6 +1193,152 @@ fn supportless_arcs(island: &Island, w: Widths, h: f64, out: &mut Vec<Path>, sta
     }));
     let added = out.len() - end;
     out[start..].rotate_right(added);
+}
+
+/// One wall loop: how many walls lie outside it, whether it goes round a
+/// hole, and its line.
+type Loop<'a> = (usize, bool, &'a Contour);
+
+/// The island's loops in printing order: the outline and every hole finish
+/// their own walls, from the inside out (or `outer_first`), before the head
+/// goes on to the next. `seams` are the starts of the outer loops.
+fn wall_rounds<'a>(
+    walls: &'a [Shapes],
+    seams: &[Point],
+    from: Option<Point>,
+    outer_first: bool,
+) -> Vec<Vec<Loop<'a>>> {
+    let loops = |k: usize| {
+        walls[k].iter().flat_map(move |shape| {
+            let holes = shape.iter().enumerate().map(|(i, c)| (i > 0, c));
+            holes
+                .filter(|(_, c)| c.len() >= 3)
+                .map(move |(hole, c)| (k, hole, c))
+        })
+    };
+    let mut rounds: Vec<Vec<Loop>> = Vec::new();
+    if walls.is_empty() {
+        return rounds;
+    }
+    rounds.extend(loops(0).map(|l| vec![l]));
+    if rounds.is_empty() {
+        return rounds;
+    }
+    for k in 1..walls.len() {
+        for l in loops(k) {
+            // Its own outer loop is the one it runs along.
+            let near = |c: &Contour| {
+                let n = l.2.len();
+                (0..4)
+                    .map(|s| distance2(c, l.2[s * n / 4]))
+                    .fold(f64::MAX, f64::min)
+            };
+            let own = if rounds.len() == 1 {
+                0
+            } else {
+                (0..rounds.len())
+                    .map(|r| (r, near(rounds[r][0].2)))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map_or(0, |(r, _)| r)
+            };
+            rounds[own].push(l);
+        }
+    }
+    let stops: Vec<tour::Ends> = seams.iter().map(|&p| (p, p)).collect();
+    let mut order: Vec<usize> = if stops.len() == rounds.len() {
+        let order = tour::shorten(&stops, from, None);
+        order.into_iter().map(|(i, _)| i).collect()
+    } else {
+        (0..rounds.len()).collect()
+    };
+    // Where two walls share the inner one, the outer loop without it waits:
+    // it needs something to lean on.
+    order.sort_by_key(|&r| rounds[r].len() == 1);
+    order
+        .into_iter()
+        .map(|r| {
+            let mut round = std::mem::take(&mut rounds[r]);
+            if !outer_first {
+                round.reverse();
+            }
+            round
+        })
+        .collect()
+}
+
+/// Squared distance (µm²) from `p` to the closed line `c`.
+fn distance2(c: &Contour, p: Point) -> f64 {
+    let (px, py) = (f64::from(p.x), f64::from(p.y));
+    let mut best = f64::MAX;
+    let mut a = c[c.len() - 1];
+    for &b in c {
+        let (ax, ay) = (f64::from(a.x), f64::from(a.y));
+        let (dx, dy) = (f64::from(b.x) - ax, f64::from(b.y) - ay);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 {
+            (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        best = best.min((ax + dx * t - px).powi(2) + (ay + dy * t - py).powi(2));
+        a = b;
+    }
+    best
+}
+
+/// Prints what fills the island in an order that saves travel. Skins that
+/// show, bridges and patterns with an order of their own stay as they are.
+fn shorten_fill(cfg: &Config, island: &Island, paths: &mut [Path], home: Option<Point>) {
+    let ordered = matches!(
+        cfg.solid_pattern,
+        Pattern::Monotonic | Pattern::MonotonicLine
+    );
+    let free = |p: &Path| match p.role {
+        Role::GapFill | Role::SparseInfill => true,
+        Role::SolidInfill => !ordered,
+        _ => false,
+    };
+    let mut at = 0;
+    while at < paths.len() {
+        let end = at + paths[at..].iter().take_while(|p| free(p)).count();
+        if end < at + 2 {
+            at = end.max(at + 1);
+            continue;
+        }
+        let from = at.checked_sub(1).and_then(|k| paths[k].points.last());
+        let to = paths.get(end).map_or(home, |p| p.points.first().copied());
+        let lines: Vec<tour::Ends> = paths[at..end]
+            .iter()
+            .map(|p| (p.points[0], p.points[p.points.len() - 1]))
+            .collect();
+        let order = tour::shorten(&lines, from.copied(), to);
+        let mut old: Vec<Option<Path>> = paths[at..end]
+            .iter_mut()
+            .map(|p| Some(std::mem::replace(p, Path::empty())))
+            .collect();
+        for (slot, (i, turned)) in paths[at..end].iter_mut().zip(order) {
+            let mut path = old[i].take().expect("each line prints once");
+            if turned {
+                path.turn();
+            }
+            *slot = path;
+        }
+        for i in at.max(1)..=end.min(paths.len() - 1) {
+            let (a, b) = (
+                *paths[i - 1].points.last().expect("paths have points"),
+                paths[i].points[0],
+            );
+            match paths[i].role {
+                Role::GapFill => {}
+                r if i < end || matches!(r, Role::Bridge | Role::InternalBridge) => {
+                    paths[i].travel_inside = point_inside_travel(&island.fill_area, a, b);
+                }
+                // Tops look after their own surface.
+                _ => paths[i].travel_inside = false,
+            }
+        }
+        at = end;
+    }
 }
 
 /// Moves that stay inside the part's outer wall need no retraction: any
