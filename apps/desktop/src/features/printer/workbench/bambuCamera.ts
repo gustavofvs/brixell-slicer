@@ -17,6 +17,8 @@ export type CameraEnd =
 
 export interface BambuView {
   canvas: HTMLCanvasElement;
+  /** How many pictures were drawn so far. */
+  pictures: () => number;
   stop: () => void;
 }
 
@@ -45,6 +47,7 @@ export function watchBambu(printerId: number, on: { live: () => void; end: (how:
   const watch = crypto.randomUUID();
   let over = false;
   let live = false;
+  let drawn = 0;
   let decoder: VideoDecoder | null = null;
   let config: VideoDecoderConfig | null = null;
   let needsKey = true;
@@ -68,6 +71,7 @@ export function watchBambu(printerId: number, on: { live: () => void; end: (how:
       canvas.height = height;
     }
     ctx.drawImage(picture, 0, 0, width, height);
+    drawn++;
     if (!live) {
       live = true;
       on.live();
@@ -144,5 +148,5 @@ export function watchBambu(printerId: number, on: { live: () => void; end: (how:
       (error: unknown) => end({ kind: "failed", error }),
     );
 
-  return { canvas, stop: () => end({ kind: "stopped" }) };
+  return { canvas, pictures: () => drawn, stop: () => end({ kind: "stopped" }) };
 }

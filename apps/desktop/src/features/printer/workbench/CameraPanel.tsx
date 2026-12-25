@@ -10,6 +10,10 @@ import { useCameraStream } from "./useCameraStream";
 /** Lifts the shadows until a black part stands out from a black plate. */
 const NIGHT_VISION = "[filter:brightness(3.5)_contrast(1.9)_grayscale(0.7)]";
 
+/** Over live video, whatever its colors: dark behind, white on top. */
+const ON_VIDEO = "rounded-full bg-black/65 text-white shadow-none backdrop-blur-sm hover:bg-black/80 dark:bg-black/65 dark:hover:bg-black/80";
+const ON_VIDEO_ACTIVE = "rounded-full bg-white text-black shadow-none hover:bg-white/90 dark:bg-white dark:hover:bg-white/90";
+
 interface CameraPanelProps {
   printerId: number;
   online: boolean;
@@ -35,7 +39,7 @@ interface CameraPanelProps {
 }
 
 export function CameraPanel({ printerId, online, supported, lightOn, onToggleLight, onCheckBed, paused, openSignal, jobBadge, poster, canCheckBed = true, unavailableText, overlay, tall = false }: CameraPanelProps) {
-  const { state, error, containerRef, start, stop } = useCameraStream(printerId);
+  const { state, stalled, error, containerRef, start, stop } = useCameraStream(printerId);
   const [expanded, setExpanded] = useState(false);
   const [night, setNight] = useState(false);
   const lastOpenSignalRef = useRef(openSignal);
@@ -80,24 +84,32 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
         }`}
       >
         <div ref={containerRef} className={`h-full w-full ${night && state === "live" ? NIGHT_VISION : ""}`} />
-        {state === "live" && overlay}
+        {state === "live" && overlay && (
+          // Dark whatever the theme: the numbers stand on the video, which can be of any brightness.
+          <div className="dark absolute inset-0 text-foreground [background:linear-gradient(to_top,rgb(0_0_0/0.75),transparent_45%)]">{overlay}</div>
+        )}
+        {state === "live" && stalled && (
+          <div className="dark pointer-events-none absolute inset-0 flex items-center justify-center">
+            <InlineLoader size="sm" label={t.printer.workbench.camera.connecting} className="rounded-full bg-black/65 px-4 py-2 text-sm text-white" />
+          </div>
+        )}
 
         {/* Top floating liquid glass HUD */}
         <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
           <div className="pointer-events-auto flex items-center gap-1.5">
-            {state === "live" && !overlay && (
-              <span className="glass inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-2xs font-medium text-foreground">
+            {state === "live" && !stalled && !overlay && (
+              <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-2xs font-medium bg-black/65 text-white">
                 <span className="size-1.5 rounded-full bg-success" />
                 {t.printer.workbench.camera.live}
               </span>
             )}
-            {state === "live" && !overlay && jobBadge && <span className="glass rounded-full px-2.5 py-1 font-num text-2xs text-foreground">{jobBadge}</span>}
+            {state === "live" && !overlay && jobBadge && <span className="rounded-full bg-black/65 px-2.5 py-1 font-num text-2xs text-white">{jobBadge}</span>}
           </div>
 
           {state === "live" && (
             <div className="pointer-events-auto invisible flex items-center gap-1 opacity-0 transition-[opacity,visibility] duration-200 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100">
               {canCheckBed && online && !unavailable && (
-                <Button size="xs" variant="secondary" className="glass rounded-full text-foreground" onClick={onCheckBed}>
+                <Button size="xs" variant="secondary" className={ON_VIDEO} onClick={onCheckBed}>
                   {t.printer.workbench.camera.checkBed}
                 </Button>
               )}
@@ -105,7 +117,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
                 <Button
                   size="icon-xs"
                   variant="secondary"
-                  className={`glass rounded-full ${night ? "text-primary" : "text-foreground"}`}
+                  className={night ? ON_VIDEO_ACTIVE : ON_VIDEO}
                   aria-label={t.printer.workbench.camera.nightOn}
                   aria-pressed={night}
                   onClick={() => {
@@ -121,7 +133,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
                   <Button
                     size="icon-xs"
                     variant="secondary"
-                    className={`glass rounded-full ${lightOn ? "text-primary" : "text-foreground"}`}
+                    className={lightOn ? ON_VIDEO_ACTIVE : ON_VIDEO}
                     aria-label={lightOn ? t.printer.workbench.lightOff : t.printer.workbench.lightOn}
                     onClick={() => void onToggleLight()}
                   >
@@ -133,7 +145,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
                 <Button
                   size="icon-xs"
                   variant="secondary"
-                  className="glass rounded-full text-foreground"
+                  className={ON_VIDEO}
                   aria-label={expanded ? t.printer.workbench.camera.collapse : t.printer.workbench.camera.expand}
                   onClick={() => setExpanded((v) => !v)}
                 >
@@ -144,7 +156,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
                 <Button
                   size="icon-xs"
                   variant="secondary"
-                  className="glass rounded-full text-foreground"
+                  className={ON_VIDEO}
                   aria-label={t.printer.workbench.camera.stop}
                   onClick={() => {
                     setExpanded(false);

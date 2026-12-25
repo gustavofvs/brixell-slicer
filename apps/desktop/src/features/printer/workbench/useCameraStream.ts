@@ -7,6 +7,9 @@ import { cloudApi } from "../cloudApi";
 import { errorText } from "../cloudErrorText";
 import { watchBambu, type BambuView } from "./bambuCamera";
 
+/** Without a new picture for this long, the video is not live. */
+const STALL_MS = 5000;
+
 export type StreamState = "idle" | "connecting" | "live" | "error";
 
 function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
@@ -57,6 +60,37 @@ export function useCameraStream(printerId: number) {
   }, []);
 
   useEffect(() => () => void stop(), [printerId, stop]);
+
+  /** Live, but no new picture for a while: a covered window or a lost signal leaves the last one, or black. */
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    if (state !== "live") return;
+    let seen = -1;
+    let since = Date.now();
+    const look = () => {
+      const video = containerRef.current?.querySelector("video");
+      const now = bambuRef.current ? bambuRef.current.pictures() : (video?.currentTime ?? 0);
+      if (now !== seen) {
+        seen = now;
+        since = Date.now();
+      } else if (video?.paused) {
+        void video.play().catch(() => undefined);
+      }
+      setStalled(Date.now() - since > STALL_MS);
+    };
+    // Coming back to the window counts from now: nothing was drawn while it was covered.
+    const onShow = () => {
+      since = Date.now();
+      look();
+    };
+    const timer = window.setInterval(look, 1000);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onShow);
+      setStalled(false);
+    };
+  }, [state]);
 
   const start = useCallback(async (): Promise<boolean> => {
     if (stateRef.current === "live") return true;
@@ -159,5 +193,5 @@ export function useCameraStream(printerId: number) {
     return ctx.getImageData(0, 0, width, height).data;
   }, []);
 
-  return { state, error, containerRef, start, stop, capture };
+  return { state, stalled, error, containerRef, start, stop, capture };
 }
