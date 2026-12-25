@@ -192,7 +192,7 @@ fn generic(material: &str) -> Option<(&'static str, i32, i32)> {
 
 /// Tells the printer what is in a slot without a tag.
 pub fn describe(tray: Tray, material: &str, color: [u8; 3]) -> Result<Order> {
-    let (id, min, max) = generic(material).ok_or(BambuError::Unsupported)?;
+    let (id, min, max) = generic(material).ok_or(BambuError::Material)?;
     let [r, g, b] = color;
     Ok(print(json!({
         "command": "ams_filament_setting", "ams_id": tray.ams,
