@@ -1,0 +1,58 @@
+{
+  "en": {
+    "empty": "Slice the plate to see its price.",
+    "material": "Material",
+    "machine": "Machine",
+    "copies": "Copies",
+    "charge": "Charge"
+  },
+  "pt": {
+    "empty": "Fatie a placa para ver o preço.",
+    "material": "Material",
+    "machine": "Máquina",
+    "copies": "Cópias",
+    "charge": "Cobrar"
+  },
+  "es": {
+    "empty": "Lamina la placa para ver el precio.",
+    "material": "Material",
+    "machine": "Máquina",
+    "copies": "Copias",
+    "charge": "Cobrar"
+  },
+  "de": {
+    "empty": "Slice die Platte, um den Preis zu sehen.",
+    "material": "Material",
+    "machine": "Maschine",
+    "copies": "Kopien",
+    "charge": "Verkaufspreis"
+  },
+  "fr": {
+    "empty": "Découpez le plateau pour voir le prix.",
+    "material": "Matière",
+    "machine": "Machine",
+    "copies": "Copies",
+    "charge": "À facturer"
+  },
+  "it": {
+    "empty": "Esegui lo slicing del piatto per vedere il prezzo.",
+    "material": "Materiale",
+    "machine": "Macchina",
+    "copies": "Copie",
+    "charge": "Da chiedere"
+  },
+  "zh": {
+    "empty": "切片后即可看到价格。",
+    "material": "材料",
+    "machine": "机器",
+    "copies": "份数",
+    "charge": "应收"
+  },
+  "ja": {
+    "empty": "スライスすると価格が表示されます。",
+    "material": "材料",
+    "machine": "機械",
+    "copies": "個数",
+    "charge": "請求額"
+  }
+}

@@ -56,6 +56,11 @@ description.
 A listed plugin found to do harm goes into `blocked`, and the app turns it off for everyone. If you find one, open an issue; if telling the details
 in public would put people at risk, ask only for a private contact.
 
+## Print settings
+
+You do not need code for this one. [Share print settings](docs/community-settings.md) shows how to make settings worth using, publish them in the
+app, or add an example that comes with it.
+
 ## Translations
 
 The app speaks eight languages, and seven of them were translated with AI and still need a native speaker's eye. If a sentence sounds wrong in yours,

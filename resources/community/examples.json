@@ -1,0 +1,73 @@
+[
+  {
+    "id": "strong",
+    "name": "Strong part",
+    "description": "For hooks, brackets and anything that carries weight. The strength comes from the walls, so they go up first and the infill only holds them in place.",
+    "values": {
+      "wall_loops": 5,
+      "top_shell_layers": 6,
+      "bottom_shell_layers": 5,
+      "sparse_infill_density": 30,
+      "sparse_infill_pattern": "cubic"
+    }
+  },
+  {
+    "id": "vase",
+    "name": "Single-wall vase",
+    "description": "The wall goes up in one line that never stops, so there is no seam. For vases and lampshades without a lid. The model has to be solid: the inside is left empty by the slicer.",
+    "values": {
+      "spiral_mode": true,
+      "spiral_mode_smooth": true,
+      "bottom_shell_layers": 4,
+      "outer_wall_speed": 60
+    },
+    "timesNozzle": { "outer_wall_line_width": 1.5 }
+  },
+  {
+    "id": "smoothTop",
+    "name": "Smooth lid",
+    "description": "For lids, signs and plates that are seen from above. After the last layer the hot nozzle passes again and melts the lines together. Only helps on flat tops.",
+    "values": {
+      "ironing_type": "top",
+      "top_shell_layers": 6,
+      "top_surface_speed": 100,
+      "only_one_wall_top": true
+    }
+  },
+  {
+    "id": "draft",
+    "name": "Quick draft",
+    "description": "To check size and shape before the real print. Thick layers and almost nothing inside. Layers show, and it breaks easily.",
+    "values": {
+      "wall_loops": 2,
+      "top_shell_layers": 3,
+      "top_shell_thickness": 0.8,
+      "sparse_infill_density": 10,
+      "sparse_infill_pattern": "lightning"
+    },
+    "timesNozzle": { "layer_height": 0.7 }
+  },
+  {
+    "id": "fit",
+    "name": "Parts that fit",
+    "description": "For boxes with a lid, pins and holes. It keeps the outside of the part close to the size in the drawing. Print a small test first: each printer and plastic needs its own number for the holes.",
+    "values": {
+      "precise_outer_wall": true,
+      "outer_wall_speed": 80,
+      "elefant_foot_compensation": 0.15,
+      "xy_hole_compensation": 0.05,
+      "seam_position": "back"
+    }
+  },
+  {
+    "id": "texture",
+    "name": "Rough skin",
+    "description": "A texture that hides the layer lines and gives a better grip. For handles, cases and decoration. Avoid it on parts that fit into others, because the wall gets thicker.",
+    "values": {
+      "wall_loops": 3,
+      "fuzzy_skin": "external",
+      "fuzzy_skin_thickness": 0.2,
+      "fuzzy_skin_point_distance": 0.4
+    }
+  }
+]

@@ -9,7 +9,7 @@ const RUNTIME = readFileSync(resolve(import.meta.dirname, "worker.js"), "utf8");
 /** Runs code the way its worker would, in this thread. Tests only. */
 export async function runPlugin(
   code: string,
-  { settings = {}, host = {} }: { settings?: Record<string, unknown>; host?: Record<string, (...args: never[]) => unknown> } = {},
+  { settings = {}, host = {}, language }: { settings?: Record<string, unknown>; language?: string; host?: Record<string, (...args: never[]) => unknown> } = {},
 ) {
   const { port1, port2 } = new MessageChannel();
   const self = { fetch: () => {}, WebSocket: class {}, importScripts: () => {} } as Record<string, unknown>;
@@ -25,7 +25,7 @@ export async function runPlugin(
     },
     (line) => logs.push(line),
   );
-  void start(port2, { id: "test", code, settings });
+  void start(port2, { id: "test", code, settings, language });
   await rpc.started;
   return { rpc, calls, logs, self };
 }
@@ -35,5 +35,12 @@ export async function runFolder(folder: string, options: Parameters<typeof runPl
   const read = (file: string) => readFileSync(resolve(REPO, folder, file), "utf8");
   const manifest = JSON.parse(read("plugin.json")) as Manifest;
   const defaults = Object.fromEntries((manifest.settings ?? []).map((s) => [s.key, s.default]));
-  return { manifest, ...(await runPlugin(read("main.js"), { ...options, settings: { ...defaults, ...options.settings } })) };
+  return {
+    manifest,
+    ...(await runPlugin(read("main.js"), {
+      ...options,
+      host: { asset: (path: string) => new TextEncoder().encode(read(path)).buffer, ...options.host },
+      settings: { ...defaults, ...options.settings },
+    })),
+  };
 }

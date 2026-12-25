@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LOCALES } from "@/lib/locale";
 import { mesh, panelNodes, printerStatus } from "./clean";
 import { runFolder, runPlugin } from "./testing";
 
@@ -26,7 +27,7 @@ function volumeOf(shape: unknown): number {
     six += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
   }
   expect(edges.size).toBe(t.length);
-  for (const e of edges) expect(edges).toContain(e.split(">").reverse().join(">"));
+  expect([...edges].filter((e) => !edges.has(e.split(">").reverse().join(">")))).toEqual([]);
   return six / 6;
 }
 
@@ -93,6 +94,57 @@ describe("official plugins", () => {
 });
 
 describe("examples of the docs", () => {
+  it("speaks every language of the app, with the same words in each", () => {
+    for (const id of ["box-with-lid", "open-off-files", "print-price", "tall-parts", "twisted-vase"]) {
+      const words = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../../..", EXAMPLES, id, "words.json"), "utf8")) as Record<string, object>;
+      expect(Object.keys(words).sort()).toEqual(LOCALES.map((l) => l.id.slice(0, 2)).sort());
+      for (const w of Object.values(words)) expect(Object.keys(w)).toEqual(Object.keys(words.en!));
+    }
+  });
+
+  it("starts gently, and never speeds a line up", async () => {
+    const { rpc } = await runFolder(`${EXAMPLES}/gentle-start`);
+    const paths = [200, 10].map((speed) => ({ feature: "innerWall", points: [0, 0, 9, 0], width: 0.4, speed }));
+    const layers = [0, 2, 3].map((index) => ({ index, z: 0.2, paths }));
+    const changed = JSON.parse(decode(await rpc.call<ArrayBuffer>("layers", ["gentle", encode({ print: {}, layers })]))) as { index: number; paths: { speed: number }[] }[];
+    expect(changed.map((l) => [l.index, ...l.paths.map((p) => p.speed)])).toEqual([[0, 25, 10], [2, 25, 10]]);
+  });
+
+  it("holds tall parts, or stops, and leaves the rest alone", async () => {
+    const parts = [{ name: "Torre", size: [10, 40, 60] }, { name: "Cubo", size: [20, 20, 20] }];
+    const ask = async (settings: object, process: object, list = parts) => {
+      const { rpc, calls } = await runFolder(`${EXAMPLES}/tall-parts`, { language: "pt-BR", settings: { ...settings }, host: { "plate.parts": () => list } });
+      return { said: await rpc.call("beforeSlice", [{ process }]), told: calls.filter(([c]) => c === "notify").map((c) => c[1]) };
+    };
+    const auto = { brim_type: "auto_brim", brim_width: 5 };
+    expect(await ask({}, auto)).toEqual({ said: { settings: { brim_type: "outer_only", brim_width: 8 } }, told: ["Pus uma borda para segurar: Torre"] });
+    expect((await ask({ action: "stop" }, auto)).said).toEqual({ stop: expect.stringContaining("Torre: alta e fina") });
+    expect((await ask({}, { brim_type: "outer_only", brim_width: 5 })).said).toBeUndefined();
+    expect((await ask({}, auto, parts.slice(1))).said).toBeUndefined();
+    expect((await ask({}, auto, [])).said).toBeUndefined();
+  });
+
+  it("draws a closed vase at any size, and a cancelled question adds nothing", async () => {
+    let size: object | null = null;
+    const { rpc, calls } = await runFolder(`${EXAMPLES}/twisted-vase`, { host: { "storage.get": () => ({}), ask: () => size } });
+    await rpc.call("command", ["new-vase", {}]);
+    expect(calls.map(([c]) => c)).not.toContain("plate.add");
+    const base = { height: 120, width: 80, ripples: 8, depth: 5, twist: 90, single: true };
+    for (const other of [{}, { height: 20, width: 20, depth: 20, ripples: 24, twist: -360 }, { ripples: 0, depth: 0, twist: 0 }]) {
+      calls.length = 0;
+      size = { ...base, ...other };
+      await rpc.call("command", ["new-vase", {}]);
+      const shape = calls.find(([c]) => c === "plate.add")![1];
+      expect(volumeOf(shape)).toBeGreaterThan(500);
+      expect(Math.max(...mesh(shape).positions.filter((_, i) => i % 3 === 2))).toBeCloseTo((size as typeof base).height);
+      expect(calls.find(([c]) => c === "process.set")![1]).toMatchObject({ spiral_mode: true });
+    }
+    calls.length = 0;
+    size = { ...base, single: false };
+    await rpc.call("command", ["new-vase", {}]);
+    expect(calls.map(([c]) => c)).not.toContain("process.set");
+  });
+
   it("makes a closed box and a lid that goes around it", async () => {
     const size = { width: 60, depth: 40, height: 25, wall: 2, gap: 0.25 };
     const { rpc, calls } = await runFolder(`${EXAMPLES}/box-with-lid`, { host: { "storage.get": () => ({}), ask: () => size } });

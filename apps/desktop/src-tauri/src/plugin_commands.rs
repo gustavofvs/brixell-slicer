@@ -170,6 +170,24 @@ pub async fn plugin_starter(parent: String, starter: Starter) -> Result<String, 
     .await
 }
 
+/// Copies an installed plugin into a new folder inside `parent`, under the
+/// person's own name, as a start for theirs.
+#[tauri::command]
+pub async fn plugin_copy(
+    state: State<'_, PluginState>,
+    id: String,
+    parent: String,
+    name: String,
+    manifest: String,
+) -> Result<String, AppError> {
+    let package = lock(&state.store).package(&id)?.clone();
+    blocking(move || {
+        let folder = starter::copy(&package, std::path::Path::new(&parent), &name, &manifest)?;
+        Ok(folder.to_string_lossy().into_owned())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn plugin_inspect(state: State<'_, PluginState>, from: Place) -> Result<Offer, AppError> {
     // A link needs the network first; the rest is only disk.

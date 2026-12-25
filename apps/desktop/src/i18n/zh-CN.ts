@@ -866,7 +866,103 @@ export const zhCN = {
   },
   plugins: {
     /** The plugins that ship with the app; the ones people write bring their own words. */
+    examples: {
+      title: "学习示例",
+      hint: "由我们制作的小插件，默认关闭。打开任意一个即可查看代码，并以它为起点制作你自己的插件。",
+      badge: "示例",
+      see: "查看现成示例",
+      inside: "制作方法",
+      mine: "以此为起点制作我的插件",
+      name: "你的插件名称",
+      copy: "复制到文件夹",
+      copyHint: "应用会用这些文件新建一个文件夹并安装。修改后从文件夹重新加载即可。",
+      notPrinted: "我们在应用中检查过这个示例，但还没有实际打印过。",
+      teaches: {
+        "gentle-start": "演示如何用几行代码修改每一层的线条。",
+        "tall-parts": "演示如何在切片前检查打印板、仅本次更改设置，或给出提示并停止。",
+        "twisted-vase": "演示如何用数学生成零件、询问尺寸并更改打印板设置。",
+        "box-with-lid": "演示如何逐点构建零件、记住上次的尺寸并放到打印板上。",
+        "print-price": "演示如何制作带计算和输入框的面板，且无需任何权限。",
+        "layer-on-screen": "演示如何修改生成好的 G-code。应用会检查每一行新增内容。",
+        "open-off-files": "演示如何让应用打开一种新的文件格式。",
+      },
+    },
     bundled: {
+      "gentle-start": {
+        name: "平稳起步",
+        description: "放慢前几层的速度，让零件更好地粘在热床上。",
+        modes: {
+          gentle: {
+            name: "平稳起步",
+            description: "放慢前几层，适合容易脱落的小零件。",
+          },
+        },
+        settings: {
+          layers: {
+            label: "层数",
+          },
+          speed: {
+            label: "速度",
+          },
+        },
+      },
+      "tall-parts": {
+        name: "固定高零件",
+        description: "切片前检查打印板。如果零件又高又细，就加裙边，或停下来提醒你。",
+        settings: {
+          action: {
+            label: "发现时",
+            options: {
+              brim: "加裙边",
+              stop: "停止并提醒我",
+            },
+          },
+          ratio: {
+            label: "“高”的标准",
+            help: "高度是最窄边的多少倍。",
+          },
+        },
+      },
+      "twisted-vase": {
+        name: "扭转花瓶",
+        description: "按你选择的波纹和扭转绘制花瓶，可直接用单层外壁打印。",
+        commands: {
+          "new-vase": "新建扭转花瓶",
+        },
+      },
+      "box-with-lid": {
+        name: "带盖盒子",
+        description: "按你要的尺寸生成盒子，并配上合适的盖子。",
+        commands: {
+          "new-box": "新建带盖盒子",
+        },
+      },
+      "print-price": {
+        name: "打印价格",
+        description: "显示刚切片的打印板应收多少钱。",
+        panels: {
+          price: "价格",
+        },
+        settings: {
+          kilo: {
+            label: "耗材（每千克）",
+          },
+          hour: {
+            label: "机器（每小时）",
+          },
+          margin: {
+            label: "利润",
+          },
+        },
+      },
+      "layer-on-screen": {
+        name: "在屏幕上显示层数",
+        description: "打印时在打印机屏幕上显示当前层数。",
+      },
+      "open-off-files": {
+        name: "打开 OFF 文件",
+        description: "打开 OFF 模型，这是科研和教学中使用的纯文本格式。",
+      },
       supportless: {
         name: "无支撑打印",
         description: "把悬空部分打印成互相依靠的波纹，不用给零件填满支撑。",
@@ -1741,6 +1837,85 @@ export const zhCN = {
     windowShakeHint: "动画期间轻轻晃动应用窗口（Windows 和 macOS）。",
   },
   community: {
+    examples: {
+      title: "Brixell 示例",
+      hint: "由我们制作，可以直接用，也可以用来学习。打开任意一个，每项设置都说明了更改原因。",
+      notPrintedShort: "尚未实际打印测试",
+      notPrinted: "我们用切片检查过这个示例，但还没有实际打印过。请先从小零件开始。",
+      how: "制作你自己的配置",
+      steps: [
+        "使用这个示例，或从你常用的配置开始。",
+        "在“准备”中每次只改一项设置，并打印同一个零件来比较。",
+        "效果满意后就发布，并写明用途和测试所用的耗材。",
+      ],
+      all: {
+        strong: {
+          name: "高强度零件",
+          description: "适合挂钩、支架等承重零件。强度主要来自外壁，所以先增加外壁；填充只负责把外壁撑住。",
+          why: {
+            wall_loops: "对强度提升最大。",
+            sparse_infill_density: "支撑外壁。再高很多只会多耗材料，作用不大。",
+            sparse_infill_pattern: "能承受各个方向的力。",
+            top_shell_layers: "顶面更厚，不易塌陷。",
+            bottom_shell_layers: "底面和顶面一样结实。",
+          },
+        },
+        vase: {
+          name: "单层外壁花瓶",
+          description: "外壁用一条不间断的线螺旋上升，所以没有接缝。适合没有盖子的花瓶和灯罩。模型必须是实心的，内部由切片软件留空。",
+          why: {
+            spiral_mode: "开启花瓶模式：单层外壁连续上升。",
+            spiral_mode_smooth: "让每圈之间过渡更平滑。",
+            outer_wall_line_width: "线宽大于喷嘴：外壁更厚，不易渗漏。",
+            outer_wall_speed: "放慢速度，让宽线粘得更牢。",
+            bottom_shell_layers: "底部要结实，因为其余部分很薄。",
+          },
+        },
+        smoothTop: {
+          name: "光滑顶面",
+          description: "适合从上方看的盖子、铭牌和标牌。最后一层完成后，热喷嘴会再走一遍，把线条熔合。只对平整的顶面有效。",
+          why: {
+            ironing_type: "热喷嘴像熨斗一样熨平顶面。",
+            top_shell_layers: "更多层数可以遮住下面的填充。",
+            top_surface_speed: "放慢后线条更均匀。",
+            only_one_wall_top: "留出更多可熨平的面积。",
+          },
+        },
+        draft: {
+          name: "快速草稿",
+          description: "用于在正式打印前检查尺寸和形状。层厚较大，内部几乎是空的。层纹明显，零件也容易断。",
+          why: {
+            layer_height: "层数更少，最省时间。",
+            wall_loops: "保证零件能立住的最少外壁。",
+            sparse_infill_density: "刚好够撑住顶面。",
+            sparse_infill_pattern: "只在需要支撑的地方生长。",
+            top_shell_layers: "层厚大，用更少层就能封住。",
+            top_shell_thickness: "让上面的层数设置生效。",
+          },
+        },
+        fit: {
+          name: "精准配合零件",
+          description: "适合带盖的盒子、销钉和孔。让外部尺寸接近图纸。请先打印小样测试：每台打印机和每种材料的孔补偿值都不同。",
+          why: {
+            precise_outer_wall: "外壁不会被内壁挤出去。",
+            outer_wall_speed: "放慢后拐角更准确。",
+            elefant_foot_compensation: "收缩首层，抵消热床造成的外扩。",
+            xy_hole_compensation: "把孔放大一点，因为孔打印后总会偏小。",
+            seam_position: "把接缝放在背面，远离配合面。",
+          },
+        },
+        texture: {
+          name: "粗糙表面",
+          description: "一种能遮住层纹、握感更好的纹理。适合把手、保护壳和装饰品。需要配合的零件不要用，因为外壁会变厚。",
+          why: {
+            fuzzy_skin: "喷嘴在外壁上抖动，形成纹理。",
+            fuzzy_skin_thickness: "抖动幅度。取小值，手感更细腻。",
+            fuzzy_skin_point_distance: "点距越小，颗粒越细。",
+            wall_loops: "多加一层外壁，因为最外层不规则。",
+          },
+        },
+      },
+    },
     title: "社区",
     subtitle: "由使用同款打印机的人制作的最佳设置。",
     search: "按名称、材料或作者搜索",

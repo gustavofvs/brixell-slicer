@@ -1106,6 +1106,51 @@ pub async fn get_toolpaths(
     .map_err(|e| AppError::new("readFailed", e))?
 }
 
+/// Where the G-code a printer is printing now is kept, so its panel can draw the
+/// real part being built even after the app restarts or slices something else.
+fn printing_gcode_path(app: &AppHandle, printer_id: i64) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("brixell-data"))
+        .join("printing")
+        .join(format!("{printer_id}.gcode"))
+}
+
+/// Keeps a copy of a slice just sent to a printer (only slices of this session).
+#[tauri::command]
+pub async fn keep_printing_gcode(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    printer_id: i64,
+    gcode: Option<String>,
+) -> Result<(), AppError> {
+    let from = lock(&state.workspace).gcode(gcode.as_deref())?;
+    let to = printing_gcode_path(&app, printer_id);
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| AppError::new("writeFailed", e))?;
+        }
+        std::fs::copy(&from, &to).map_err(|e| AppError::new("writeFailed", e))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::new("writeFailed", e))?
+}
+
+/// Toolpaths of what a printer is printing, in the layout of `get_toolpaths`.
+#[tauri::command]
+pub async fn printing_toolpaths(app: AppHandle, printer_id: i64) -> Result<Response, AppError> {
+    let path = printing_gcode_path(&app, printer_id);
+    tauri::async_runtime::spawn_blocking(move || {
+        if !path.exists() {
+            return Err(AppError::new("noSlice", "nothing kept for this printer"));
+        }
+        read_toolpaths(&path).map(Response::new)
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
+}
+
 /// Two PNGs of a sliced G-code, the whole print and a close-up of its surface,
 /// as the first one's length (u32) and then both files. `colors` are the slots'.
 #[tauri::command]

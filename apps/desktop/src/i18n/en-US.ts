@@ -866,7 +866,103 @@ export const enUS = {
   },
   plugins: {
     /** The plugins that ship with the app; the ones people write bring their own words. */
+    examples: {
+      title: "Examples to learn from",
+      hint: "Small, made by us, and off until you want them. Open one to see its code and start yours from it.",
+      badge: "Example",
+      see: "See working examples",
+      inside: "How it is made",
+      mine: "Make mine from this one",
+      name: "Name of your plugin",
+      copy: "Copy to a folder",
+      copyHint: "The app makes a folder with these files and installs it. Change what you want, then reload it from the folder.",
+      notPrinted: "We checked this example in the app, but it has not been through a real print yet.",
+      teaches: {
+        "gentle-start": "Shows how to change the lines of each layer, in a few lines of code.",
+        "tall-parts": "Shows how to look at the plate before slicing, change settings for that time only, or stop with a message.",
+        "twisted-vase": "Shows how to draw a part with maths, ask for sizes and change the plate's settings.",
+        "box-with-lid": "Shows how to build a part point by point, remember the last sizes and put it all on the plate.",
+        "print-price": "Shows how to make a panel with sums and fields, without asking for any permission.",
+        "layer-on-screen": "Shows how to change the finished G-code. The app checks every new line before using it.",
+        "open-off-files": "Shows how to teach the app to open a new type of file.",
+      },
+    },
     bundled: {
+      "gentle-start": {
+        name: "Gentle start",
+        description: "Prints the first layers slower, so that they hold on to the bed.",
+        modes: {
+          gentle: {
+            name: "Gentle start",
+            description: "Slows down the first layers. Good for small parts that come loose.",
+          },
+        },
+        settings: {
+          layers: {
+            label: "Layers",
+          },
+          speed: {
+            label: "Speed",
+          },
+        },
+      },
+      "tall-parts": {
+        name: "Hold tall parts",
+        description: "Looks at the plate before slicing. When a part is tall and thin, it adds a brim or stops and tells you.",
+        settings: {
+          action: {
+            label: "When there is one",
+            options: {
+              brim: "Add a brim",
+              stop: "Stop and tell me",
+            },
+          },
+          ratio: {
+            label: "Tall means",
+            help: "How many times the height is bigger than the narrowest side.",
+          },
+        },
+      },
+      "twisted-vase": {
+        name: "Twisted vase",
+        description: "Draws a vase with the ripples and the twist you choose, ready to print in a single wall.",
+        commands: {
+          "new-vase": "New twisted vase",
+        },
+      },
+      "box-with-lid": {
+        name: "Box with lid",
+        description: "Makes a box of the size you ask for, with a lid that fits.",
+        commands: {
+          "new-box": "New box with lid",
+        },
+      },
+      "print-price": {
+        name: "Print price",
+        description: "Shows what to charge for the plate you just sliced.",
+        panels: {
+          price: "Price",
+        },
+        settings: {
+          kilo: {
+            label: "Filament, per kg",
+          },
+          hour: {
+            label: "Machine, per hour",
+          },
+          margin: {
+            label: "Profit",
+          },
+        },
+      },
+      "layer-on-screen": {
+        name: "Layer on the screen",
+        description: "Writes the current layer on the printer's screen while it prints.",
+      },
+      "open-off-files": {
+        name: "Open OFF files",
+        description: "Opens OFF models, a plain text format used in research and teaching.",
+      },
       supportless: {
         name: "Print without supports",
         description: "Prints hanging areas as waves that lean on one another, without filling the part with supports.",
@@ -1741,6 +1837,85 @@ export const enUS = {
     windowShakeHint: "Gently shakes the app window (Windows and macOS) during the animation.",
   },
   community: {
+    examples: {
+      title: "Examples by Brixell",
+      hint: "Made by us, to use or to learn from. Open one: every setting says why it changed.",
+      notPrintedShort: "Not printed for real yet",
+      notPrinted: "We checked this example by slicing parts, but it has not been through a real print yet. Start with a small part.",
+      how: "To make your own",
+      steps: [
+        "Use this example, or start from the profile you already print with.",
+        "In Prepare, change one setting at a time and print the same part to compare.",
+        "When it comes out well, publish it, and say what it is for and which filament you tested.",
+      ],
+      all: {
+        strong: {
+          name: "Strong part",
+          description: "For hooks, brackets and anything that carries weight. The strength comes from the walls, so they go up first; the infill only holds them in place.",
+          why: {
+            wall_loops: "This adds the most strength.",
+            sparse_infill_density: "Holds the walls. Far above this it uses plastic and helps little.",
+            sparse_infill_pattern: "Takes force from every side.",
+            top_shell_layers: "A thicker top that does not cave in.",
+            bottom_shell_layers: "A bottom as firm as the top.",
+          },
+        },
+        vase: {
+          name: "Single-wall vase",
+          description: "The wall goes up in one line that never stops, so there is no seam. For vases and lampshades without a lid. The model has to be solid: the slicer is what leaves it empty inside.",
+          why: {
+            spiral_mode: "Turns the vase on: one wall, rising without a stop.",
+            spiral_mode_smooth: "Smooths the way from one turn to the next.",
+            outer_wall_line_width: "A line wider than the nozzle: a thicker wall that leaks less.",
+            outer_wall_speed: "Slow, so that a wide line sticks well.",
+            bottom_shell_layers: "A firm bottom, because the rest is thin.",
+          },
+        },
+        smoothTop: {
+          name: "Smooth lid",
+          description: "For lids, signs and plates seen from above. After the last layer, the hot nozzle passes again and melts the lines together. It only helps flat tops.",
+          why: {
+            ironing_type: "Runs the hot nozzle over the top, like an iron.",
+            top_shell_layers: "More layers hide the infill underneath.",
+            top_surface_speed: "Slower, the lines come out even.",
+            only_one_wall_top: "Leaves more area to smooth.",
+          },
+        },
+        draft: {
+          name: "Quick draft",
+          description: "To check size and shape before the final print. Thick layers and almost nothing inside. The layers show, and the part breaks easily.",
+          why: {
+            layer_height: "Fewer layers: this saves the most time.",
+            wall_loops: "The least that keeps the part standing.",
+            sparse_infill_density: "Just enough to hold the top.",
+            sparse_infill_pattern: "Grows only under what needs holding.",
+            top_shell_layers: "Thick layers close with fewer.",
+            top_shell_thickness: "Lets the number of layers above count.",
+          },
+        },
+        fit: {
+          name: "Parts that fit",
+          description: "For boxes with a lid, pins and holes. It keeps the outside close to the size in the drawing. Print a small test first: each printer and plastic needs its own number for the holes.",
+          why: {
+            precise_outer_wall: "The inner wall does not push the outer one out.",
+            outer_wall_speed: "Slower, the corners land in place.",
+            elefant_foot_compensation: "Shrinks the first layer, which the hot bed spreads.",
+            xy_hole_compensation: "Opens the holes, which always come out smaller.",
+            seam_position: "Keeps the seam at the back, away from the fit.",
+          },
+        },
+        texture: {
+          name: "Rough skin",
+          description: "A texture that hides the layer lines and gives a better grip. For handles, cases and decoration. Avoid it on parts that fit into others, because the wall gets thicker.",
+          why: {
+            fuzzy_skin: "The nozzle shakes along the outer wall and makes the texture.",
+            fuzzy_skin_thickness: "How far it shakes. Low, for a fine touch.",
+            fuzzy_skin_point_distance: "Closer points, finer grain.",
+            wall_loops: "One more wall, because the outer one is uneven.",
+          },
+        },
+      },
+    },
     title: "Community",
     subtitle: "The best settings, made by people with the same printer.",
     search: "Search by name, material or author",

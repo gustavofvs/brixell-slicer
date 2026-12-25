@@ -866,7 +866,103 @@ export const de = {
   },
   plugins: {
     /** The plugins that ship with the app; the ones people write bring their own words. */
+    examples: {
+      title: "Beispiele zum Lernen",
+      hint: "Klein, von uns gemacht und aus, bis du sie willst. Öffne eines, um den Code zu sehen und dein eigenes daraus zu machen.",
+      badge: "Beispiel",
+      see: "Fertige Beispiele ansehen",
+      inside: "So ist es gemacht",
+      mine: "Meins daraus machen",
+      name: "Name deines Plugins",
+      copy: "In einen Ordner kopieren",
+      copyHint: "Die App legt einen Ordner mit diesen Dateien an und installiert ihn. Ändere, was du willst, und lade ihn dann neu.",
+      notPrinted: "Wir haben dieses Beispiel in der App geprüft, aber noch nicht wirklich gedruckt.",
+      teaches: {
+        "gentle-start": "Zeigt, wie man mit wenig Code die Linien jeder Schicht ändert.",
+        "tall-parts": "Zeigt, wie man vor dem Slicen die Platte prüft, Einstellungen nur für dieses Mal ändert oder mit einem Hinweis anhält.",
+        "twisted-vase": "Zeigt, wie man ein Teil berechnet, nach Maßen fragt und die Einstellungen der Platte ändert.",
+        "box-with-lid": "Zeigt, wie man ein Teil Punkt für Punkt baut, sich die letzten Maße merkt und alles auf die Platte legt.",
+        "print-price": "Zeigt, wie man ein Panel mit Rechnung und Feldern macht, ganz ohne Berechtigung.",
+        "layer-on-screen": "Zeigt, wie man den fertigen G-Code ändert. Die App prüft jede neue Zeile, bevor sie sie nutzt.",
+        "open-off-files": "Zeigt, wie die App einen neuen Dateityp öffnen lernt.",
+      },
+    },
     bundled: {
+      "gentle-start": {
+        name: "Sanfter Start",
+        description: "Druckt die ersten Schichten langsamer, damit sie am Bett haften.",
+        modes: {
+          gentle: {
+            name: "Sanfter Start",
+            description: "Bremst die ersten Schichten. Gut für kleine Teile, die sich lösen.",
+          },
+        },
+        settings: {
+          layers: {
+            label: "Schichten",
+          },
+          speed: {
+            label: "Geschwindigkeit",
+          },
+        },
+      },
+      "tall-parts": {
+        name: "Hohe Teile halten",
+        description: "Prüft die Platte vor dem Slicen. Ist ein Teil hoch und schmal, fügt es einen Rand hinzu oder hält an und sagt es dir.",
+        settings: {
+          action: {
+            label: "Wenn es eines gibt",
+            options: {
+              brim: "Rand hinzufügen",
+              stop: "Anhalten und Bescheid sagen",
+            },
+          },
+          ratio: {
+            label: "Hoch bedeutet",
+            help: "Wie oft die Höhe größer ist als die schmalste Seite.",
+          },
+        },
+      },
+      "twisted-vase": {
+        name: "Gedrehte Vase",
+        description: "Zeichnet eine Vase mit den Wellen und der Drehung, die du wählst, bereit zum Druck mit einer Wand.",
+        commands: {
+          "new-vase": "Neue gedrehte Vase",
+        },
+      },
+      "box-with-lid": {
+        name: "Box mit Deckel",
+        description: "Macht eine Box in der Größe, die du willst, mit passendem Deckel.",
+        commands: {
+          "new-box": "Neue Box mit Deckel",
+        },
+      },
+      "print-price": {
+        name: "Druckpreis",
+        description: "Zeigt, was du für die gerade geslicte Platte verlangen kannst.",
+        panels: {
+          price: "Preis",
+        },
+        settings: {
+          kilo: {
+            label: "Filament, pro kg",
+          },
+          hour: {
+            label: "Maschine, pro Stunde",
+          },
+          margin: {
+            label: "Gewinn",
+          },
+        },
+      },
+      "layer-on-screen": {
+        name: "Schicht auf dem Display",
+        description: "Zeigt beim Drucken die aktuelle Schicht auf dem Display des Druckers.",
+      },
+      "open-off-files": {
+        name: "OFF-Dateien öffnen",
+        description: "Öffnet OFF-Modelle, ein einfaches Textformat aus Forschung und Lehre.",
+      },
       supportless: {
         name: "Ohne Stützen drucken",
         description: "Druckt freie Bereiche als Wellen, die sich aneinander abstützen, ohne das Teil mit Stützen zu füllen.",
@@ -1741,6 +1837,85 @@ export const de = {
     windowShakeHint: "Bewegt das App-Fenster (Windows und macOS) während der Animation sanft hin und her.",
   },
   community: {
+    examples: {
+      title: "Beispiele von Brixell",
+      hint: "Von uns gemacht, zum Benutzen oder zum Lernen. Öffne eines: Bei jeder Einstellung steht, warum sie geändert wurde.",
+      notPrintedShort: "Noch nicht wirklich gedruckt",
+      notPrinted: "Wir haben dieses Beispiel durch Slicen geprüft, aber noch nicht wirklich gedruckt. Fang mit einem kleinen Teil an.",
+      how: "So machst du deine eigene",
+      steps: [
+        "Nimm dieses Beispiel oder das Profil, mit dem du schon druckst.",
+        "Ändere unter Vorbereiten immer nur eine Einstellung und drucke dasselbe Teil zum Vergleich.",
+        "Wenn es gut wird, veröffentliche es und schreib dazu, wofür es ist und mit welchem Filament du es getestet hast.",
+      ],
+      all: {
+        strong: {
+          name: "Stabiles Teil",
+          description: "Für Haken, Halterungen und alles, was Gewicht trägt. Die Kraft kommt aus den Wänden, deshalb werden sie zuerst mehr; die Füllung hält sie nur an ihrem Platz.",
+          why: {
+            wall_loops: "Das bringt am meisten Stabilität.",
+            sparse_infill_density: "Stützt die Wände. Viel mehr kostet Material und hilft kaum.",
+            sparse_infill_pattern: "Hält Kräfte aus allen Richtungen aus.",
+            top_shell_layers: "Eine dickere Decke, die nicht einsinkt.",
+            bottom_shell_layers: "Ein Boden so fest wie die Decke.",
+          },
+        },
+        vase: {
+          name: "Vase mit einer Wand",
+          description: "Die Wand wächst in einer einzigen Linie ohne Halt, deshalb gibt es keine Naht. Für Vasen und Lampenschirme ohne Deckel. Das Modell muss massiv sein: Leer macht es erst der Slicer.",
+          why: {
+            spiral_mode: "Schaltet die Vase ein: eine Wand, die ohne Halt wächst.",
+            spiral_mode_smooth: "Glättet den Übergang von Runde zu Runde.",
+            outer_wall_line_width: "Eine Linie breiter als die Düse: dickere Wand, die weniger undicht ist.",
+            outer_wall_speed: "Langsam, damit eine breite Linie gut haftet.",
+            bottom_shell_layers: "Ein fester Boden, weil der Rest dünn ist.",
+          },
+        },
+        smoothTop: {
+          name: "Glatter Deckel",
+          description: "Für Deckel, Schilder und Platten, die man von oben sieht. Nach der letzten Schicht fährt die heiße Düse noch einmal darüber und verschmilzt die Linien. Hilft nur bei flachen Oberseiten.",
+          why: {
+            ironing_type: "Fährt mit der heißen Düse über die Oberseite, wie ein Bügeleisen.",
+            top_shell_layers: "Mehr Schichten verdecken die Füllung darunter.",
+            top_surface_speed: "Langsamer werden die Linien gleichmäßig.",
+            only_one_wall_top: "Lässt mehr Fläche zum Glätten.",
+          },
+        },
+        draft: {
+          name: "Schneller Entwurf",
+          description: "Um Größe und Form vor dem endgültigen Druck zu prüfen. Dicke Schichten und innen fast nichts. Man sieht die Schichten, und das Teil bricht leicht.",
+          why: {
+            layer_height: "Weniger Schichten: Das spart am meisten Zeit.",
+            wall_loops: "Das Minimum, damit das Teil steht.",
+            sparse_infill_density: "Gerade genug, um die Decke zu tragen.",
+            sparse_infill_pattern: "Wächst nur dort, wo etwas gestützt werden muss.",
+            top_shell_layers: "Dicke Schichten schließen mit weniger.",
+            top_shell_thickness: "Damit die Zahl der Schichten oben gilt.",
+          },
+        },
+        fit: {
+          name: "Teile, die passen",
+          description: "Für Dosen mit Deckel, Stifte und Löcher. Hält die Außenseite nah am Maß der Zeichnung. Drucke zuerst einen kleinen Test: Jeder Drucker und jedes Material braucht für Löcher einen eigenen Wert.",
+          why: {
+            precise_outer_wall: "Die innere Wand drückt die äußere nicht nach außen.",
+            outer_wall_speed: "Langsamer sitzen die Ecken genau.",
+            elefant_foot_compensation: "Macht die erste Schicht kleiner, die das warme Bett breit drückt.",
+            xy_hole_compensation: "Weitet die Löcher, die immer zu klein werden.",
+            seam_position: "Legt die Naht nach hinten, weg von der Passung.",
+          },
+        },
+        texture: {
+          name: "Raue Oberfläche",
+          description: "Eine Struktur, die Schichtlinien versteckt und besser in der Hand liegt. Für Griffe, Hüllen und Deko. Nicht für Teile, die ineinander passen, weil die Wand dicker wird.",
+          why: {
+            fuzzy_skin: "Die Düse zittert an der Außenwand und erzeugt die Struktur.",
+            fuzzy_skin_thickness: "Wie weit sie zittert. Wenig, damit es sich fein anfühlt.",
+            fuzzy_skin_point_distance: "Engere Punkte, feinere Körnung.",
+            wall_loops: "Eine Wand mehr, weil die äußere ungleichmäßig wird.",
+          },
+        },
+      },
+    },
     title: "Community",
     subtitle: "Die besten Einstellungen von Leuten mit demselben Drucker.",
     search: "Nach Name, Material oder Autor suchen",

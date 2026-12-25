@@ -12,6 +12,8 @@ export interface Boot {
   id: string;
   code: string;
   settings: Record<string, unknown>;
+  /** The app's, such as `pt-BR`. */
+  language: string;
 }
 
 let opened: Promise<Window> | null = null;

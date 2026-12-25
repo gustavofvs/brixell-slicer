@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/gustavofvs/brixell-slicer/main/docs/plugins/plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "twisted-vase",
+  "name": "Twisted vase",
+  "version": "1.0.0",
+  "description": "Draws a vase with the ripples and the twist you choose, ready to print in a single wall.",
+  "author": { "name": "Brixell" },
+  "license": "MIT",
+  "icon": "icon.svg",
+  "permissions": ["plate.edit", "settings.edit"],
+  "contributes": {
+    "commands": [{ "id": "new-vase", "title": "New twisted vase" }]
+  }
+}

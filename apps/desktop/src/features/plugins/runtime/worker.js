@@ -29,6 +29,7 @@ function brixellWorker(self, load) {
   let plugin = {};
   let registered = false;
   let settings = Object.freeze({});
+  let language = "en-US";
   const waiting = new Map();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
@@ -104,6 +105,9 @@ function brixellWorker(self, load) {
     },
     get settings() {
       return settings;
+    },
+    get language() {
+      return language;
     },
     log: (...values) => log("info", values),
     notify: (message, kind = "info") => host("notify", String(message), kind),
@@ -237,6 +241,7 @@ function brixellWorker(self, load) {
   return async function start(line, boot) {
     port = line;
     settings = Object.freeze(boot.settings ?? {});
+    language = boot.language ?? language;
     for (const name of GONE) {
       for (let o = self; o; o = Object.getPrototypeOf(o)) {
         try {

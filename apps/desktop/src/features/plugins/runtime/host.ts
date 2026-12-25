@@ -160,8 +160,9 @@ export class PluginHost {
     }
   }
 
-  /** The names of our own plugins, again, after the language changed. */
+  /** Our own plugins, again, after the language changed. They read their words when they start. */
   relabel() {
+    for (const id of [...this.running.keys()]) if (this.get(id)?.official) this.halt(id);
     if (this.snap.plugins) this.set({ plugins: sorted(this.snap.plugins) });
   }
 
@@ -270,7 +271,7 @@ export class PluginHost {
     const begin = async (): Promise<Running> => {
       const code = await pluginApi.code(id);
       let rpc: Rpc | null = null;
-      const { port, stop } = await startWorker({ id, code, settings: plugin.settings }, (message) => {
+      const { port, stop } = await startWorker({ id, code, settings: plugin.settings, language: getLocale() }, (message) => {
         this.log(id, message, "error");
         rpc?.close(new Error(message));
         if (this.running.get(id) === start) this.halt(id, new Error(message));

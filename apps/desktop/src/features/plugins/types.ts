@@ -77,6 +77,8 @@ export type PluginSource =
 export interface Installed {
   manifest: Manifest;
   official: boolean;
+  /** One of ours, there to learn from. */
+  example: boolean;
   enabled: boolean;
   source: PluginSource;
   /** Everything it asks for: permissions, `net:device`, `net:<site>`, `printer`. */

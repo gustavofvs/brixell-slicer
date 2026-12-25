@@ -56,6 +56,8 @@ struct Saved {
 pub struct Installed {
     pub manifest: Manifest,
     pub official: bool,
+    /// One of ours that is there to learn from; off until someone wants it.
+    pub example: bool,
     pub enabled: bool,
     pub source: Source,
     /// Everything it asks for.
@@ -81,6 +83,8 @@ pub struct Broken {
 pub struct Store {
     dir: PathBuf,
     official: BTreeMap<String, Package>,
+    /// Which of the official ones are examples.
+    examples: BTreeSet<String>,
     installed: BTreeMap<String, Package>,
     broken: Vec<Broken>,
     saved: Saved,
@@ -95,7 +99,8 @@ fn disk(e: impl std::fmt::Display) -> PluginError {
 const MAX_STORAGE: usize = 1024 * 1024;
 
 impl Store {
-    /// Reads what is installed in `dir`, and the official ones in `bundled`.
+    /// Reads what is installed in `dir`, and the official ones in `bundled`,
+    /// with the examples in a folder of their own there.
     pub fn open(dir: PathBuf, bundled: &Path, app_version: &str) -> Self {
         let saved = std::fs::read(dir.join("plugins.json"))
             .ok()
@@ -104,6 +109,7 @@ impl Store {
         let mut store = Self {
             dir,
             official: BTreeMap::new(),
+            examples: BTreeSet::new(),
             installed: BTreeMap::new(),
             broken: Vec::new(),
             saved,
@@ -111,6 +117,13 @@ impl Store {
         };
         for entry in std::fs::read_dir(bundled).into_iter().flatten().flatten() {
             if let Ok(p) = Package::load(&entry.path()) {
+                store.official.insert(p.manifest.id.clone(), p);
+            }
+        }
+        let examples = bundled.join("examples");
+        for entry in std::fs::read_dir(examples).into_iter().flatten().flatten() {
+            if let Ok(p) = Package::load(&entry.path()) {
+                store.examples.insert(p.manifest.id.clone());
                 store.official.insert(p.manifest.id.clone(), p);
             }
         }
@@ -123,6 +136,10 @@ impl Store {
         self.installed.clear();
         self.broken.clear();
         for (id, entry) in &self.saved.plugins {
+            // Installed from the site's examples before they came with the app.
+            if self.official.contains_key(id) {
+                continue;
+            }
             let root = match &entry.source {
                 Some(Source::Folder { path }) => path.clone(),
                 Some(Source::File | Source::Github { .. }) => self.dir.join("plugins").join(id),
@@ -175,7 +192,8 @@ impl Store {
             grants.difference(&known.granted).cloned().collect()
         };
         let compatible = package.manifest.works_with(&self.app_version);
-        let wanted = entry.map_or(official, |e| e.enabled);
+        let example = self.examples.contains(id);
+        let wanted = entry.map_or(official && !example, |e| e.enabled);
         let modes = known
             .modes
             .iter()
@@ -187,6 +205,7 @@ impl Store {
             .collect();
         Ok(Installed {
             official,
+            example,
             enabled: wanted && missing.is_empty() && compatible,
             source: if official {
                 Source::Official
@@ -384,13 +403,13 @@ impl Store {
     }
 
     fn change(&mut self, id: &str, f: impl FnOnce(&mut Entry)) -> Result<Installed> {
-        let official = self.official.contains_key(id);
+        let enabled = self.official.contains_key(id) && !self.examples.contains(id);
         let entry = self
             .saved
             .plugins
             .entry(id.to_owned())
             .or_insert_with(|| Entry {
-                enabled: official,
+                enabled,
                 ..Entry::default()
             });
         f(entry);
@@ -535,6 +554,31 @@ mod tests {
         assert!(i.enabled && i.modes.contains("calm"));
         assert_eq!(i.settings["size"], json!(3));
         assert_eq!(s.storage("hello").unwrap()["seen"], json!([1, 2]));
+    }
+
+    #[test]
+    fn examples_are_ours_but_wait_to_be_turned_on() {
+        let dir = tempfile::tempdir().unwrap();
+        // Someone had it before it came with the app.
+        let mut s = open(dir.path());
+        put(&mut s, "1.0.0", &json!([]), &[]).unwrap();
+        s.set_enabled("hello", false).unwrap();
+        for id in ["shown", "hello"] {
+            let own = dir.path().join("bundled/examples").join(id);
+            std::fs::create_dir_all(&own).unwrap();
+            let m = manifest(id, "1.0.0", &json!(["gcode"]));
+            std::fs::write(own.join("plugin.json"), m).unwrap();
+            std::fs::write(own.join("main.js"), "2").unwrap();
+        }
+        let mut s = open(dir.path());
+        let ids: Vec<_> = s.list().0.into_iter().map(|p| p.manifest.id).collect();
+        assert_eq!(ids, ["hello", "official-one", "shown"]);
+        assert!(!s.get("official-one").unwrap().example);
+        let i = s.get("shown").unwrap();
+        assert!(i.example && i.official && !i.enabled && i.missing.is_empty());
+        // Changing a setting is not asking for it to run.
+        assert!(!s.set_mode("shown", "calm", false).unwrap().enabled);
+        assert!(s.set_enabled("shown", true).unwrap().enabled);
     }
 
     #[test]

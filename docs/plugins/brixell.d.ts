@@ -252,6 +252,8 @@ declare const brixell: {
   register(plugin: BrixellPlugin): void;
   /** The person's settings by key, without the secrets. */
   readonly settings: BrixellSettings;
+  /** The app's language, such as `en-US` or `pt-BR`. From version 0.5.0. */
+  readonly language: string;
   log(...values: unknown[]): void;
   notify(message: string, kind?: "info" | "success" | "warning" | "error"): Promise<void>;
   /** `null` when the person closes it. */

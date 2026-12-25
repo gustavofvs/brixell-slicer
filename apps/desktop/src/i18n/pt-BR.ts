@@ -901,7 +901,103 @@ export const ptBR = {
   },
   plugins: {
     /** The plugins that ship with the app; the ones people write bring their own words. */
+    examples: {
+      title: "Exemplos para aprender",
+      hint: "Pequenos, feitos por nós e desligados até você querer. Abra um para ver o código e começar o seu a partir dele.",
+      badge: "Exemplo",
+      see: "Ver exemplos prontos",
+      inside: "Como foi feito",
+      mine: "Fazer o meu a partir deste",
+      name: "Nome do seu plugin",
+      copy: "Copiar para uma pasta",
+      copyHint: "O app cria uma pasta com estes arquivos e instala. Mude o que quiser e use Recarregar da pasta.",
+      notPrinted: "Conferimos este exemplo no app, mas ele ainda não passou por uma impressão real.",
+      teaches: {
+        "gentle-start": "Mostra como mudar as linhas de cada camada, em poucas linhas de código.",
+        "tall-parts": "Mostra como olhar a mesa antes de fatiar, mudar ajustes só naquela vez ou parar com um aviso.",
+        "twisted-vase": "Mostra como desenhar uma peça com contas, perguntar medidas e mudar os ajustes da placa.",
+        "box-with-lid": "Mostra como montar uma peça ponto a ponto, lembrar das últimas medidas e pôr tudo na mesa.",
+        "print-price": "Mostra como fazer um painel com contas e campos, sem pedir nenhuma permissão.",
+        "layer-on-screen": "Mostra como mexer no G-code pronto. O app confere cada linha nova antes de usar.",
+        "open-off-files": "Mostra como ensinar o app a abrir um tipo de arquivo novo.",
+      },
+    },
     bundled: {
+      "gentle-start": {
+        name: "Começo com calma",
+        description: "Imprime as primeiras camadas mais devagar, para a peça segurar na mesa.",
+        modes: {
+          gentle: {
+            name: "Começo com calma",
+            description: "Primeiras camadas mais lentas. Bom para peças pequenas que se soltam.",
+          },
+        },
+        settings: {
+          layers: {
+            label: "Camadas",
+          },
+          speed: {
+            label: "Velocidade",
+          },
+        },
+      },
+      "tall-parts": {
+        name: "Segurar peças altas",
+        description: "Olha a mesa antes de fatiar. Se uma peça é alta e fina, põe uma borda de adesão ou para e avisa.",
+        settings: {
+          action: {
+            label: "Quando tiver uma",
+            options: {
+              brim: "Pôr uma borda",
+              stop: "Parar e me avisar",
+            },
+          },
+          ratio: {
+            label: "Alta quer dizer",
+            help: "Quantas vezes a altura é maior que o lado mais estreito.",
+          },
+        },
+      },
+      "twisted-vase": {
+        name: "Vaso torcido",
+        description: "Desenha um vaso com os gomos e a torção que você escolher, pronto para imprimir em uma parede só.",
+        commands: {
+          "new-vase": "Novo vaso torcido",
+        },
+      },
+      "box-with-lid": {
+        name: "Caixa com tampa",
+        description: "Faz uma caixa do tamanho que você pedir, com uma tampa que serve.",
+        commands: {
+          "new-box": "Nova caixa com tampa",
+        },
+      },
+      "print-price": {
+        name: "Preço da impressão",
+        description: "Mostra quanto cobrar pela placa que você acabou de fatiar.",
+        panels: {
+          price: "Preço",
+        },
+        settings: {
+          kilo: {
+            label: "Filamento, por kg",
+          },
+          hour: {
+            label: "Máquina, por hora",
+          },
+          margin: {
+            label: "Lucro",
+          },
+        },
+      },
+      "layer-on-screen": {
+        name: "Camada na tela",
+        description: "Escreve a camada atual na tela da impressora enquanto ela imprime.",
+      },
+      "open-off-files": {
+        name: "Abrir arquivos OFF",
+        description: "Abre modelos OFF, um formato de texto simples usado em pesquisa e ensino.",
+      },
       supportless: {
         name: "Imprimir sem suporte",
         description: "Imprime partes no ar em ondas que se apoiam umas nas outras, sem encher a peça de suporte.",
@@ -1784,6 +1880,85 @@ export const ptBR = {
     windowShakeHint: "Sacode suavemente a janela do app (Windows e macOS) durante a animação.",
   },
   community: {
+    examples: {
+      title: "Exemplos do Brixell",
+      hint: "Feitos por nós, para usar ou para aprender. Abra um: cada ajuste diz por que mudou.",
+      notPrintedShort: "Ainda não testado em impressão real",
+      notPrinted: "Conferimos este exemplo fatiando peças, mas ele ainda não passou por uma impressão real. Comece por uma peça pequena.",
+      how: "Para fazer a sua",
+      steps: [
+        "Use este exemplo ou parta do perfil que você já usa.",
+        "Em Preparar, mude um ajuste por vez e imprima a mesma peça para comparar.",
+        "Quando ficar bom, clique em Publicar a minha e conte para que serve e com qual filamento você testou.",
+      ],
+      all: {
+        strong: {
+          name: "Peça forte",
+          description: "Para ganchos, suportes de parede e tudo que leva peso. A força vem das paredes, então elas sobem primeiro; o preenchimento só segura elas no lugar.",
+          why: {
+            wall_loops: "É o que mais aumenta a força.",
+            sparse_infill_density: "Segura as paredes. Muito acima disso gasta plástico e ajuda pouco.",
+            sparse_infill_pattern: "Aguenta força de todos os lados.",
+            top_shell_layers: "Tampa mais grossa, que não afunda.",
+            bottom_shell_layers: "Fundo tão firme quanto o topo.",
+          },
+        },
+        vase: {
+          name: "Vaso de uma parede",
+          description: "A parede sobe em uma linha só, sem parar, por isso não tem costura. Para vasos e luminárias sem tampa. O modelo precisa ser cheio: quem deixa vazio por dentro é o fatiador.",
+          why: {
+            spiral_mode: "Liga o vaso: uma parede só, subindo sem parar.",
+            spiral_mode_smooth: "Suaviza a passagem de uma volta para a outra.",
+            outer_wall_line_width: "Linha mais larga que o bico: parede mais grossa, que vaza menos.",
+            outer_wall_speed: "Devagar, para uma linha larga colar bem.",
+            bottom_shell_layers: "Fundo firme, porque o resto é fino.",
+          },
+        },
+        smoothTop: {
+          name: "Tampa lisa",
+          description: "Para tampas, placas e letreiros vistos de cima. Depois da última camada, o bico quente passa de novo e junta as linhas. Só ajuda em topo plano.",
+          why: {
+            ironing_type: "Passa o bico quente em cima, como ferro de passar.",
+            top_shell_layers: "Mais camadas escondem o preenchimento embaixo.",
+            top_surface_speed: "Mais devagar, as linhas ficam iguais.",
+            only_one_wall_top: "Sobra mais área para alisar.",
+          },
+        },
+        draft: {
+          name: "Rascunho rápido",
+          description: "Para conferir tamanho e forma antes da impressão de verdade. Camadas grossas e quase nada por dentro. As camadas aparecem e a peça quebra fácil.",
+          why: {
+            layer_height: "Menos camadas: é o que mais corta tempo.",
+            wall_loops: "O mínimo para a peça parar em pé.",
+            sparse_infill_density: "Só o bastante para segurar o topo.",
+            sparse_infill_pattern: "Cresce só embaixo do que precisa de apoio.",
+            top_shell_layers: "Camadas grossas fecham com menos.",
+            top_shell_thickness: "Deixa valer o número de camadas acima.",
+          },
+        },
+        fit: {
+          name: "Peças que encaixam",
+          description: "Para caixas com tampa, pinos e furos. Mantém o lado de fora perto da medida do desenho. Imprima um teste pequeno antes: cada impressora e plástico pede um número próprio nos furos.",
+          why: {
+            precise_outer_wall: "A parede de fora não é empurrada pela de dentro.",
+            outer_wall_speed: "Mais devagar, os cantos saem no lugar.",
+            elefant_foot_compensation: "Encolhe a primeira camada, que a mesa quente alarga.",
+            xy_hole_compensation: "Abre os furos, que sempre saem menores.",
+            seam_position: "Junta a costura atrás, longe do encaixe.",
+          },
+        },
+        texture: {
+          name: "Pele áspera",
+          description: "Uma textura que esconde as linhas das camadas e não escorrega na mão. Para cabos, capinhas e decoração. Evite em peças que encaixam, porque a parede engrossa.",
+          why: {
+            fuzzy_skin: "O bico treme na parede de fora e cria a textura.",
+            fuzzy_skin_thickness: "Quanto treme. Baixo, para ficar fino ao toque.",
+            fuzzy_skin_point_distance: "Pontos mais perto, grão mais fino.",
+            wall_loops: "Uma parede a mais, porque a de fora fica irregular.",
+          },
+        },
+      },
+    },
     title: "Comunidade",
     subtitle: "As melhores configurações, feitas por quem tem a mesma impressora.",
     search: "Buscar por nome, material ou autor",

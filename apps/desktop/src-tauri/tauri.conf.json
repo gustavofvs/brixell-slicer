@@ -71,7 +71,14 @@
     },
     "resources": {
       "../../../resources/profiles/": "profiles/",
-      "../../../resources/plugins/": "plugins/"
+      "../../../resources/plugins/": "plugins/",
+      "../../../docs/plugins/examples/box-with-lid/": "plugins/examples/box-with-lid/",
+      "../../../docs/plugins/examples/tall-parts/": "plugins/examples/tall-parts/",
+      "../../../docs/plugins/examples/gentle-start/": "plugins/examples/gentle-start/",
+      "../../../docs/plugins/examples/layer-on-screen/": "plugins/examples/layer-on-screen/",
+      "../../../docs/plugins/examples/open-off-files/": "plugins/examples/open-off-files/",
+      "../../../docs/plugins/examples/print-price/": "plugins/examples/print-price/",
+      "../../../docs/plugins/examples/twisted-vase/": "plugins/examples/twisted-vase/"
     }
   },
   "plugins": {

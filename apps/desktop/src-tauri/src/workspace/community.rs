@@ -51,6 +51,17 @@ impl Workspace {
         self.shared_view(setup)
     }
 
+    /// Our examples as setups for the bundled printer behind `machine`, by id.
+    pub fn shared_examples(&self, machine: &str) -> Result<Vec<(String, SharedView)>, AppError> {
+        let printer = self.bundled_printer(machine)?;
+        let base = self.printer_setup(&printer)?.default_process;
+        community::examples()
+            .iter()
+            .filter_map(|e| Some((e, e.for_printer(&self.library, &printer, &base).ok()?)))
+            .map(|(e, setup)| Ok((e.id.clone(), self.shared_view(setup)?)))
+            .collect()
+    }
+
     /// The bundled printer behind `machine`, which is what shared setups name.
     pub fn bundled_printer(&self, machine: &str) -> Result<String, AppError> {
         let mine = self.library.get(ProfileKind::Machine, machine)?;
@@ -68,7 +79,7 @@ impl Workspace {
             .keys()
             .filter_map(|id| Some((id.clone(), read(id)?)))
             .collect();
-        let summary = SUMMARY
+        let mut summary: BTreeMap<String, SettingValue> = SUMMARY
             .iter()
             .filter_map(|id| {
                 let value = setup
@@ -80,6 +91,14 @@ impl Workspace {
                 Some(((*id).to_owned(), value))
             })
             .collect();
+        // A vase is one wall and air, whatever these two say.
+        if setup.process.values.get("spiral_mode") == Some(&SettingValue::Bool(true)) {
+            summary.insert("wall_loops".to_owned(), SettingValue::Number(1.0));
+            summary.insert(
+                "sparse_infill_density".to_owned(),
+                SettingValue::Number(0.0),
+            );
+        }
         let mut view = SharedView {
             material: None,
             nozzle_temp: None,
@@ -283,6 +302,21 @@ mod tests {
         );
         let p = w.library.get(ProfileKind::Process, "Forte").unwrap();
         assert_eq!(p.get_str("wall_loops"), Some("5"));
+    }
+
+    #[test]
+    fn a_vase_says_it_is_one_hollow_wall() {
+        let dir = tempfile::tempdir().unwrap();
+        let examples = workspace(dir.path())
+            .shared_examples(DEFAULT_MACHINE)
+            .unwrap();
+        let summary = |id: &str| &examples.iter().find(|(e, _)| e == id).unwrap().1.summary;
+        assert_eq!(summary("vase")["wall_loops"], SettingValue::Number(1.0));
+        assert_eq!(
+            summary("vase")["sparse_infill_density"],
+            SettingValue::Number(0.0)
+        );
+        assert_eq!(summary("strong")["wall_loops"], SettingValue::Number(5.0));
     }
 
     #[test]

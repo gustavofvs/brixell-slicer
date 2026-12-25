@@ -8,6 +8,7 @@ import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n";
+import { getLocale } from "@/lib/locale";
 import { cn } from "@/lib/utils";
 import { useBrixellAccount } from "../accounts/BrixellAccount";
 import { Notice } from "../hub/ui/Notice";
@@ -15,7 +16,9 @@ import { asAppError } from "../slicer/api";
 import { errorMessage } from "../slicer/errors";
 import { useSlicer } from "../slicer/SlicerContext";
 import type { AppError } from "../slicer/types";
-import { communityApi, type GalleryPage, type SharedItem, type SharedView, type Sort } from "./api";
+import { communityApi, type ExampleView, type GalleryPage, type SharedItem, type SharedView, type Sort } from "./api";
+import { useExamples } from "./exampleWords";
+import { Examples } from "./Examples";
 import { CreatorHeader, CreatorPlugins } from "./CreatorPage";
 import { showCreator, useCreatorShown } from "./shownCreator";
 import { PublishDialog } from "./PublishDialog";
@@ -49,6 +52,7 @@ export function CommunityScreen() {
   const [error, setError] = useState<AppError | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [file, setFile] = useState<SharedView | null>(null);
+  const [example, setExample] = useState<ExampleView | null>(null);
   const [publishing, setPublishing] = useState(false);
 
   // Answers may arrive out of order; only the newest question counts.
@@ -119,7 +123,18 @@ export function CommunityScreen() {
     }
   };
 
+  const ours = useExamples(machine);
+  const words = query.toLocaleLowerCase(getLocale()).split(/\s+/);
+  const examples =
+    creator !== null || mine || sort === "reported"
+      ? []
+      : ours.filter(({ setup }) => words.every((w) => `${setup.name} ${setup.description} brixell`.toLocaleLowerCase(getLocale()).includes(w)));
+
   const items = page?.items ?? [];
+  // What people shared comes first; without any, ours do.
+  // Only once the server has answered: they would jump to the top under the pointer.
+  const showExamples = examples.length > 0 && (off || error !== null || page !== null);
+  const lead = showExamples && items.length === 0;
   const opened = items.find((i) => i.id === openId) ?? null;
   const filtered = query !== "" || mine || onlyPrinter;
   const clear = () => {
@@ -187,6 +202,7 @@ export function CommunityScreen() {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-8 pt-2 pb-16">
+          {lead && <Examples list={examples} defs={defs} grid={GRID} onOpen={setExample} />}
           {off ? (
             <Notice title={t.community.offTitle} body={t.community.offText} action={t.community.openFile} onAction={() => void openFile()} />
           ) : error && items.length === 0 ? (
@@ -236,6 +252,11 @@ export function CommunityScreen() {
               {errorMessage(error)}
             </p>
           )}
+          {showExamples && !lead && (
+            <div className="mt-12">
+              <Examples list={examples} defs={defs} grid={GRID} onOpen={setExample} />
+            </div>
+          )}
           {creator !== null && <CreatorPlugins name={creator} />}
           {!off && page && page.skipped > 0 && <p className="mt-4 text-center text-xs text-muted-foreground">{t.community.skipped(page.skipped)}</p>}
         </div>
@@ -261,6 +282,21 @@ export function CommunityScreen() {
             setOpenId(null);
             setFile(null);
           }}
+        />
+      )}
+      {example && (
+        <SetupDetail
+          key={`example-${example.id}`}
+          item={null}
+          view={example}
+          example={example.id}
+          defs={defs}
+          staff={false}
+          onLike={() => undefined}
+          onAuthor={() => undefined}
+          withAccount={withAccount}
+          onChanged={() => undefined}
+          onClose={() => setExample(null)}
         />
       )}
       {publishing && <PublishDialog onClose={() => setPublishing(false)} onPublished={() => void load(0)} />}

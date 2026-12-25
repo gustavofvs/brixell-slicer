@@ -233,3 +233,31 @@ describe("CommunityScreen", () => {
     expect(screen.queryByRole("button", { name: t.community.publish })).not.toBeInTheDocument();
   });
 });
+
+describe("our examples", () => {
+  const strong = { ...item, id: "strong", setup: { ...item.setup, name: "Strong part", author: "brixell", description: "For hooks and brackets, in English." } };
+
+  it("come after what people shared, explain each change and are used like any other", async () => {
+    answers.community_examples = () => [strong];
+    answers.community_install = () => ({ process: "Peça forte", filament: null });
+    const user = userEvent.setup();
+    show();
+    const ours = await screen.findByRole("button", { name: "Peça forte" });
+    const theirs = await screen.findByRole("button", { name: "PLA forte" });
+    expect(theirs.compareDocumentPosition(ours)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await user.click(ours);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(t.community.examples.notPrinted)).toBeInTheDocument();
+    expect(within(dialog).getByText(t.community.examples.all.strong.why.wall_loops)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: t.community.report })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: t.community.use }));
+    await waitFor(() => expect(calls).toHaveBeenCalledWith("community_install", { id: null, setup: expect.objectContaining({ name: "Peça forte" }) }));
+  });
+
+  it("are there when the server is not", async () => {
+    answers.community_examples = () => [strong];
+    answers.community_gallery = refuse("offline");
+    show();
+    expect(await screen.findByRole("button", { name: "Peça forte" })).toBeInTheDocument();
+  });
+});

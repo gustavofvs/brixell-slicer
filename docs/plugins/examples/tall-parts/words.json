@@ -1,0 +1,34 @@
+{
+  "en": {
+    "stop": "{names}: tall and thin, may fall while printing. Add a brim or lay it down.",
+    "brim": "Added a brim to hold: {names}"
+  },
+  "pt": {
+    "stop": "{names}: alta e fina, pode cair durante a impressão. Use uma borda de adesão ou deite a peça.",
+    "brim": "Pus uma borda para segurar: {names}"
+  },
+  "es": {
+    "stop": "{names}: alta y delgada, puede caerse al imprimir. Añade un borde o túmbala.",
+    "brim": "Añadí un borde para sujetar: {names}"
+  },
+  "de": {
+    "stop": "{names}: hoch und schmal, kann beim Drucken umfallen. Rand hinzufügen oder das Teil hinlegen.",
+    "brim": "Rand hinzugefügt, um zu halten: {names}"
+  },
+  "fr": {
+    "stop": "{names} : haute et fine, risque de tomber pendant l'impression. Ajoutez une bordure ou couchez-la.",
+    "brim": "Bordure ajoutée pour tenir : {names}"
+  },
+  "it": {
+    "stop": "{names}: alta e sottile, può cadere durante la stampa. Aggiungi un brim o coricala.",
+    "brim": "Aggiunto un brim per tenere: {names}"
+  },
+  "zh": {
+    "stop": "{names}：又高又细，打印时可能倒下。请加裙边或放倒零件。",
+    "brim": "已加裙边固定：{names}"
+  },
+  "ja": {
+    "stop": "{names}：高くて細いため、印刷中に倒れるおそれがあります。ブリムを付けるか、寝かせてください。",
+    "brim": "ブリムを付けて固定しました：{names}"
+  }
+}

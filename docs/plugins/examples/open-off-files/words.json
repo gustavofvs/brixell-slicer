@@ -1,0 +1,42 @@
+{
+  "en": {
+    "notOff": "this is not an OFF file",
+    "broken": "the file ends too soon or has something that is not a number",
+    "badPoint": "a face uses a point that does not exist"
+  },
+  "pt": {
+    "notOff": "este não é um arquivo OFF",
+    "broken": "o arquivo acaba antes da hora ou tem algo que não é número",
+    "badPoint": "uma face usa um ponto que não existe"
+  },
+  "es": {
+    "notOff": "este no es un archivo OFF",
+    "broken": "el archivo termina antes de tiempo o tiene algo que no es un número",
+    "badPoint": "una cara usa un punto que no existe"
+  },
+  "de": {
+    "notOff": "das ist keine OFF-Datei",
+    "broken": "die Datei endet zu früh oder enthält etwas, das keine Zahl ist",
+    "badPoint": "eine Fläche nutzt einen Punkt, den es nicht gibt"
+  },
+  "fr": {
+    "notOff": "ce n'est pas un fichier OFF",
+    "broken": "le fichier s'arrête trop tôt ou contient autre chose qu'un nombre",
+    "badPoint": "une face utilise un point qui n'existe pas"
+  },
+  "it": {
+    "notOff": "questo non è un file OFF",
+    "broken": "il file finisce troppo presto o contiene qualcosa che non è un numero",
+    "badPoint": "una faccia usa un punto che non esiste"
+  },
+  "zh": {
+    "notOff": "这不是 OFF 文件",
+    "broken": "文件不完整，或含有非数字内容",
+    "badPoint": "有一个面使用了不存在的点"
+  },
+  "ja": {
+    "notOff": "OFF ファイルではありません",
+    "broken": "ファイルが途中で終わっているか、数字でないものが含まれています",
+    "badPoint": "存在しない点を使っている面があります"
+  }
+}

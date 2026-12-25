@@ -222,11 +222,12 @@ printer did not say.
 
 ## What the plugin can call
 
-Everything here returns a promise, except `settings`, `log` and `geo`.
+Everything here returns a promise, except `settings`, `language`, `log` and `geo`.
 
 | Call | Needs | |
 |---|---|---|
 | `brixell.settings` | | The person's settings, without the secrets |
+| `brixell.language` | | The app's language, such as `en-US` or `pt-BR`. From version 0.5.0; missing before that |
 | `log(…)`, `console.log(…)` | | Writes to the log on the plugin's page |
 | `notify(text, kind?)` | | A short message. `kind`: `info`, `success`, `warning`, `error` |
 | `ask({ title, text?, button?, fields })` | | Asks for values. Gives an object by `key`, or `null` if closed |

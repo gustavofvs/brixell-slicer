@@ -13,6 +13,7 @@ import { errorMessage } from "../slicer/errors";
 import type { SettingDef } from "../slicer/types";
 import { communityApi, type SharedItem, type SharedView } from "./api";
 import { labelOf, printerName, shortName, valueOf } from "./format";
+import { exampleWords } from "./exampleWords";
 import { LikeButton, Summary, Uses } from "./SetupCard";
 import { useApplySetup } from "./useApplySetup";
 
@@ -20,6 +21,8 @@ interface Props {
   /** From the gallery, or only the view when it came from a file. */
   item: SharedItem | null;
   view: SharedView;
+  /** Which of our examples it is. */
+  example?: string;
   defs: readonly SettingDef[];
   staff: boolean;
   onLike: () => void;
@@ -31,8 +34,9 @@ interface Props {
   onClose: () => void;
 }
 
-export function SetupDetail({ item, view, defs, staff, onLike, onAuthor, withAccount, onChanged, onClose }: Props) {
+export function SetupDetail({ item, view, example, defs, staff, onLike, onAuthor, withAccount, onChanged, onClose }: Props) {
   const { setup } = view;
+  const lesson = example === undefined ? undefined : exampleWords(example);
   const apply = useApplySetup();
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -93,15 +97,16 @@ export function SetupDetail({ item, view, defs, staff, onLike, onAuthor, withAcc
                 {t.community.by(item.author)}
               </button>
             ) : (
-              t.community.by(setup.author)
+              t.community.by(example === undefined ? setup.author : "Brixell")
             )}{" "}
             · {printerName(setup.printer)}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-5">
           <p className="selectable text-sm break-words whitespace-pre-line">{setup.description}</p>
+          {lesson && <p className="rounded-2xl bg-foreground/[0.045] p-3 text-sm text-pretty text-muted-foreground">{t.community.examples.notPrinted}</p>}
           <Summary view={view} defs={defs} className="rounded-2xl bg-foreground/[0.04] p-4 sm:grid-cols-6" />
-          <ChangeTable title={t.community.printChanges} hint={t.community.startsFrom(shortName(setup.process.base))} values={setup.process.values} was={view.was} defs={defs} />
+          <ChangeTable title={t.community.printChanges} hint={t.community.startsFrom(shortName(setup.process.base))} values={setup.process.values} was={view.was} defs={defs} why={lesson?.why} />
           {setup.filament &&
             (Object.keys(setup.filament.values).length > 0 ? (
               <ChangeTable
@@ -116,6 +121,19 @@ export function SetupDetail({ item, view, defs, staff, onLike, onAuthor, withAcc
                 {t.community.filamentChanges(shortName(setup.filament.base))}. {t.community.filamentSame}
               </p>
             ))}
+          {lesson && (
+            <section className="border-t border-border pt-4">
+              <h3 className="text-sm font-medium">{t.community.examples.how}</h3>
+              <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-pretty text-muted-foreground">
+                {t.community.examples.steps.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ol>
+              <Button size="sm" variant="ghost" disabled={busy} className="mt-2 -ml-3" onClick={() => void saveFile()}>
+                {t.community.saveFile}
+              </Button>
+            </section>
+          )}
           {item && (
             <div className="flex flex-wrap items-center gap-1 border-t border-border pt-3">
               <LikeButton item={item} onLike={onLike} />
@@ -205,12 +223,15 @@ export function ChangeTable({
   values,
   was,
   defs,
+  why,
 }: {
   title: string;
   hint: string;
   values: Record<string, unknown>;
   was: Record<string, unknown>;
   defs: readonly SettingDef[];
+  /** Why each one has its value. */
+  why?: Record<string, string | undefined>;
 }) {
   const ids = Object.keys(values);
   if (ids.length === 0) return null;
@@ -234,9 +255,10 @@ export function ChangeTable({
         </thead>
         <tbody>
           {ids.map((id) => (
-            <tr key={id} className="border-t border-border/60">
+            <tr key={id} className="border-t border-border/60 align-top">
               <th scope="row" className="py-2 pr-3 text-left font-normal">
                 {labelOf(id)}
+                {why?.[id] && <span className="mt-0.5 block text-pretty text-muted-foreground">{why[id]}</span>}
               </th>
               <td className="py-2 pr-2 break-words text-muted-foreground tabular-nums">{valueOf(id, was[id], defs)}</td>
               <td className="py-2 font-medium break-words tabular-nums">{valueOf(id, values[id], defs)}</td>

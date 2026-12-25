@@ -65,7 +65,7 @@ export function CardFrame({
       </div>
       <p className="line-clamp-2 min-h-10 text-sm break-words text-muted-foreground">{description}</p>
       <div className="mt-auto flex flex-wrap gap-1.5">
-        <Badges official={official} beta={beta} />
+        <Badges official={official} example={plugin?.example} beta={beta} />
         {kinds.map((k) => (
           <span key={k} className="rounded-full bg-foreground/[0.06] px-2.5 py-1 text-2xs">
             {t.plugins.kinds[k]}

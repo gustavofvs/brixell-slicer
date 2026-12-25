@@ -40,6 +40,8 @@ export const pluginApi = {
   catalog: () => invoke<Catalog>("plugins_catalog"),
   /** Writes a small working plugin in a new folder inside `parent`; gives the folder. */
   starter: (parent: string, starter: Starter) => invoke<string>("plugin_starter", { parent, starter }),
+  /** Copies a plugin into a new folder under the person's name; `{{id}}` in `manifest` becomes its id. */
+  copy: (id: string, parent: string, name: string, manifest: string) => invoke<string>("plugin_copy", { id, parent, name, manifest }),
   /** Reads a plugin without installing it. */
   inspect: (from: Place) => invoke<Offer>("plugin_inspect", { from }),
   install: (id: string, accepted: string[]) => invoke<Installed>("plugin_install", { id, accepted }),
