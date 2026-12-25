@@ -870,13 +870,18 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
             } else {
                 geom::open(&solid_raw, sliver)
             };
+            // Thin strips of inner solid nobody sees: sparse lines run on
+            // through them to the wall instead of stopping short of it.
+            let mut open_strips = Vec::new();
             if cfg.gap_fill != GapFill::Nowhere {
                 let thin_top = geom::difference(&top_raw, &top);
                 let thin_bottom = geom::difference(&bottom_raw, &bottom);
                 let mut thin = geom::union(&thin_top, &thin_bottom);
+                let thin_solid = geom::difference(&solid_raw, &solid);
                 if cfg.gap_fill == GapFill::Everywhere {
-                    let thin_solid = geom::difference(&solid_raw, &solid);
                     thin = geom::union(&thin, &thin_solid);
+                } else {
+                    open_strips = thin_solid;
                 }
                 if !thin.is_empty() {
                     island.gaps = geom::union(&island.gaps, &thin);
@@ -924,6 +929,12 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
             }
             island.solid = solid;
             island.sparse = if cfg.density > 0.0 {
+                let mut keep = keep;
+                if !open_strips.is_empty() && !keep.is_empty() {
+                    keep = geom::union(&keep, &open_strips);
+                    // A strip on its own holds no lines.
+                    keep.retain(|s| !geom::open(std::slice::from_ref(s), sliver).is_empty());
+                }
                 geom::tidy(keep)
             } else {
                 Vec::new()
