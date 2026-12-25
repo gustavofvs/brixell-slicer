@@ -390,16 +390,18 @@ impl EdgeGrid {
     }
 
     /// Where segment p→q crosses the outline: (t along the segment, point,
-    /// spot on the outline), sorted by t.
+    /// spot on the outline), sorted by t. When it runs along an edge, which
+    /// is no crossing, gives the spot where it starts.
     fn crossings(
         &self,
         p: Point,
         q: Point,
         seen: &mut Vec<u32>,
         out: &mut Vec<(f64, Point, OnOutline)>,
-    ) {
+    ) -> Option<OnOutline> {
         out.clear();
         seen.clear();
+        let mut along = None;
         let (cx0, cy0, cx1, cy1) = self.cell_range(p, q);
         let (px, py) = (f64::from(p.x), f64::from(p.y));
         let (dx, dy) = (f64::from(q.x - p.x), f64::from(q.y - p.y));
@@ -413,10 +415,17 @@ impl EdgeGrid {
                     let e = &self.edges[id as usize];
                     let (ex, ey) = (f64::from(e.b.x - e.a.x), f64::from(e.b.y - e.a.y));
                     let denom = dx * ey - dy * ex;
+                    let (wx, wy) = (f64::from(e.a.x) - px, f64::from(e.a.y) - py);
                     if denom == 0.0 {
+                        if wx * dy == wy * dx {
+                            let len = ex.hypot(ey);
+                            along = Some(OnOutline {
+                                contour: e.contour,
+                                s: e.start + wx.hypot(wy).min(len),
+                            });
+                        }
                         continue;
                     }
-                    let (wx, wy) = (f64::from(e.a.x) - px, f64::from(e.a.y) - py);
                     let t = (wx * ey - wy * ex) / denom;
                     let u = (wx * dy - wy * dx) / denom;
                     // Half-open on both, so a shared corner counts once.
@@ -437,6 +446,7 @@ impl EdgeGrid {
             }
         }
         out.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        along
     }
 }
 
@@ -449,6 +459,7 @@ pub fn clip(curves: &[Vec<Point>], shapes: &[Shape], min_len: f64, set: u8, free
     };
     let index = ShapeIndex::new(&shapes.to_vec());
     let (mut seen, mut hits) = (Vec::new(), Vec::new());
+    let mut last_spot = None;
     for (row, curve) in curves.iter().enumerate() {
         let Some(&first) = curve.first() else {
             continue;
@@ -459,10 +470,37 @@ pub fn clip(curves: &[Vec<Point>], shapes: &[Shape], min_len: f64, set: u8, free
         let mut entered: Option<OnOutline> = if inside { stop } else { None };
         let mut points: Vec<Point> = if inside { vec![first] } else { Vec::new() };
         let mut length = 0.0;
+        // Counting crossings goes wrong where a curve touches a corner or
+        // runs along the border: around those, the middle of each stretch
+        // says which side it is on.
+        let mut unsure = false;
         for w in curve.windows(2) {
             let (p, q) = (w[0], w[1]);
-            grid.crossings(p, q, &mut seen, &mut hits);
-            for &(_, at, spot) in &hits {
+            let along = grid.crossings(p, q, &mut seen, &mut hits);
+            if let Some(spot) = along
+                .or(hits.first().map(|h| h.2))
+                .or(last_spot)
+                .filter(|_| unsure || along.is_some())
+            {
+                hits.insert(0, (0.0, p, spot));
+            }
+            unsure = along.is_some() || !hits.is_empty();
+            for k in 0..hits.len() {
+                let (_, at, spot) = hits[k];
+                last_spot = Some(spot);
+                let next = hits.get(k + 1).map_or(q, |h| h.1);
+                let starts = k == 0 && at == p;
+                let now = if geom::dist2(at, next) > 16 {
+                    index.contains(Point::new(
+                        i32::midpoint(at.x, next.x),
+                        i32::midpoint(at.y, next.y),
+                    ))
+                } else {
+                    inside != !starts
+                };
+                if now == inside {
+                    continue;
+                }
                 if let Some(&last) = points.last() {
                     length += (geom::dist2(last, at) as f64).sqrt();
                 }
@@ -488,7 +526,7 @@ pub fn clip(curves: &[Vec<Point>], shapes: &[Shape], min_len: f64, set: u8, free
                     entered = Some(spot);
                     length = 0.0;
                 }
-                inside = !inside;
+                inside = now;
             }
             if inside {
                 if let Some(&last) = points.last() {
@@ -538,6 +576,35 @@ mod tests {
                 length(&p)
             })
             .sum()
+    }
+
+    #[test]
+    fn a_line_along_the_border_does_not_leak_out() {
+        let area = vec![rect(0.0, 0.0, 10.0, 10.0), rect(20.0, 0.0, 30.0, 10.0)];
+        // Along the bottom, up past the corner and away, then back over both.
+        let line: Vec<Point> = [
+            (-5.0, 0.0),
+            (10.0, 0.0),
+            (15.0, 0.0),
+            (15.0, 20.0),
+            (0.0, 20.0),
+            (0.0, 10.0),
+            (10.0, 10.0),
+            (20.0, 20.0),
+            (30.0, 10.0),
+            (30.0, -5.0),
+        ]
+        .map(|(x, y)| point_mm(x, y))
+        .to_vec();
+        for free in [false, true] {
+            let cut = clip(std::slice::from_ref(&line), &area, 0.0, 0, free);
+            for (l, mid) in cut.lines.iter().zip(&cut.inner) {
+                for p in [l.a, l.b].iter().chain(mid) {
+                    assert!((0..=10_000).contains(&p.y), "{p:?}");
+                    assert!(!(10_001..20_000).contains(&p.x), "{p:?}");
+                }
+            }
+        }
     }
 
     #[test]

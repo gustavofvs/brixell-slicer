@@ -402,7 +402,7 @@ export function AppShell() {
                 )}
               </AnimatePresence>
 
-              <HowItWent />
+              <HowItWent belowTools={state.view === "prepare"} />
 
               <BrixCelebrateOverlay />
 

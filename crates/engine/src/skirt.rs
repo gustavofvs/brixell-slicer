@@ -2,6 +2,7 @@
 //! (skirt) or hold the part down (brim).
 
 use crate::config::{Brim, Config};
+use crate::curves;
 use crate::geom::{self, Contour, Point, Shapes, to_units};
 use crate::regions::{LayerRegions, Widths};
 use crate::toolpath::{Path, Role};
@@ -49,36 +50,102 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
         }
         footprint[*object] += geom::area_mm2(outline);
     }
-    for (outline, object) in all {
+    // Room the lines of one object can use: the bed, less the other objects
+    // and the brims already laid around them.
+    let bed = geom::rect(
+        cfg.bed_min.0 + w / 2.0,
+        cfg.bed_min.1 + w / 2.0,
+        cfg.bed_max.0 - w / 2.0,
+        cfg.bed_max.1 - w / 2.0,
+    );
+    let mut laid: Shapes = Vec::new();
+    for (object, &area) in footprint.iter().enumerate() {
+        let of = |mine: bool| -> Shapes {
+            all.iter()
+                .filter(|(_, o)| (*o == object) == mine)
+                .flat_map(|(s, _)| s.iter().cloned())
+                .collect()
+        };
+        let mut outline = of(true);
+        if outline.is_empty() {
+            continue;
+        }
         let height = object_heights.get(object).copied().unwrap_or(0.0);
         let (outer, inner) = match cfg.brim {
             Brim::Outer => (true, false),
             Brim::Inner => (false, true),
             Brim::Both => (true, true),
-            Brim::Auto => (wants_auto_brim(height, footprint[object]), false),
+            Brim::Auto => (wants_auto_brim(height, area), false),
             Brim::None => (false, false),
         };
+        if !outer && !inner {
+            continue;
+        }
+        // Islands closer than the brim is wide share its loops.
+        outline = geom::union_all(&outline);
+        let holes: Shapes = outline
+            .iter()
+            .flat_map(|s| &s[1..])
+            .map(|h| vec![h.iter().rev().copied().collect::<Contour>()])
+            .collect();
+        let others = geom::offset_round(&of(false), to_units(cfg.brim_gap + w / 2.0) - 1);
+        let taken = geom::union(&laid, &others);
+        let room = geom::difference(std::slice::from_ref(&bed), &taken);
+        let mut last = Vec::new();
         for k in 0..loops {
             let d = cfg.brim_gap + w / 2.0 + spacing * k as f64;
-            if outer {
-                for shape in geom::offset(&outline, to_units(d)) {
-                    out.push(loop_path(shape[0].clone(), Role::Brim, w, object));
+            // Two loops that would run into each other become one.
+            let half = to_units(spacing / 2.0);
+            let grown = geom::offset(&geom::offset_round(&outline, to_units(d) + half), -half);
+            for shape in &grown {
+                if outer {
+                    lay(&shape[0], &room, w, object, &mut out);
                 }
-            }
-            if inner {
-                // Inside the holes, moving away from the hole's edge.
-                for shape in &outline {
+                if inner {
+                    // Inside the holes, moving away from their edge.
                     for hole in &shape[1..] {
-                        let as_area = vec![hole.iter().rev().copied().collect::<Contour>()];
-                        for s in geom::offset(&[as_area], -to_units(d)) {
-                            out.push(loop_path(s[0].clone(), Role::Brim, w, object));
+                        let turned = vec![hole.iter().rev().copied().collect::<Contour>()];
+                        if !geom::intersect(&[turned], &holes).is_empty() {
+                            lay(hole, &room, w, object, &mut out);
                         }
                     }
                 }
             }
+            last = grown;
+        }
+        if outer {
+            laid = geom::union(&laid, &geom::offset_round(&last, to_units(spacing)));
         }
     }
     out
+}
+
+/// Adds a brim loop, or what is left of it inside `room`.
+fn lay(contour: &Contour, room: &Shapes, w: f64, object: usize, out: &mut Vec<Path>) {
+    let closed = loop_path(contour.clone(), Role::Brim, w, object);
+    let cut = curves::clip(
+        std::slice::from_ref(&closed.points),
+        room,
+        geom::SCALE,
+        0,
+        true,
+    );
+    let mut pieces: Vec<Vec<Point>> = cut
+        .lines
+        .iter()
+        .zip(cut.inner)
+        .map(|(l, mid)| [vec![l.a], mid, vec![l.b]].concat())
+        .collect();
+    // The loop's own start is no reason to stop there.
+    if pieces.len() > 1 && pieces[0].first() == pieces[pieces.len() - 1].last() {
+        let mut tail = pieces.pop().unwrap_or_default();
+        tail.extend(pieces[0].drain(1..));
+        pieces[0] = tail;
+    }
+    out.extend(pieces.into_iter().map(|points| Path {
+        points,
+        ..closed.clone()
+    }));
 }
 
 /// Skirt loops around everything on the first layer (and the brim), or
@@ -131,7 +198,7 @@ fn loops_around(cfg: &Config, hull: &Contour, w: f64, has_brim: bool) -> Vec<Pat
     let mut k = 0;
     while k < cfg.skirt_loops.max(1) || (length < cfg.min_skirt_length && k < 50) {
         let d = base + spacing * k as f64;
-        for shape in geom::offset(&[vec![hull.clone()]], to_units(d)) {
+        for shape in geom::offset_round(&[vec![hull.clone()]], to_units(d)) {
             let contour = start_at_angle(shape[0].clone(), cfg.skirt_start_angle);
             let p = loop_path(contour, Role::Skirt, w, NO_OBJECT);
             length += path_length(&p.points);
@@ -219,6 +286,71 @@ mod tests {
         // Innermost first, each one longer.
         assert!(path_length(&b[0].points) < path_length(&b[1].points));
         assert!(path_length(&b[0].points) > 80.0);
+    }
+
+    /// First layer of what `meshes` make, each its own object.
+    fn first_of(cfg: &Config, islands: &[(f64, f64, f64, f64, usize)]) -> LayerRegions {
+        let mut first = first_layer(cfg);
+        let one = first.islands.remove(0);
+        first.islands = islands
+            .iter()
+            .map(|&(x0, y0, x1, y1, object)| {
+                let mut isl = one.clone();
+                isl.walls = vec![vec![geom::rect(x0, y0, x1, y1)]];
+                isl.object = object;
+                isl
+            })
+            .collect();
+        first
+    }
+
+    fn crosses(paths: &[Path], x: (f64, f64), y: (f64, f64)) -> bool {
+        let shape = [geom::rect(x.0, y.0, x.1, y.1)];
+        let lines: Vec<_> = paths.iter().map(|p| p.points.clone()).collect();
+        !curves::clip(&lines, &shape, 1.0, 0, true).lines.is_empty()
+    }
+
+    #[test]
+    fn brims_stay_off_other_feet_and_parts() {
+        let mut cfg = config();
+        cfg.brim = Brim::Outer;
+        cfg.brim_width = 8.0;
+        for other in [0, 1] {
+            let first = first_of(
+                &cfg,
+                &[(50.0, 50.0, 60.0, 60.0, 0), (64.0, 50.0, 74.0, 60.0, other)],
+            );
+            let b = brim(&cfg, &first, &[70.0, 70.0]);
+            assert!(!crosses(&b, (50.0, 60.0), (50.0, 60.0)), "{other}");
+            assert!(!crosses(&b, (64.0, 74.0), (50.0, 60.0)), "{other}");
+            // And no line of one lies on a line of the other.
+            for (i, a) in b.iter().enumerate() {
+                for c in &b[i + 1..] {
+                    for p in &a.points {
+                        assert!(
+                            c.points.iter().all(|q| geom::dist2(*p, *q) > 200 * 200),
+                            "{other}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_brim_stops_at_the_edge_of_the_bed() {
+        let mut cfg = config();
+        cfg.brim = Brim::Outer;
+        cfg.brim_width = 8.0;
+        let first = first_of(&cfg, &[(2.0, 50.0, 12.0, 60.0, 0)]);
+        let b = brim(&cfg, &first, &[70.0]);
+        assert!(b.iter().flat_map(|p| &p.points).all(|p| p.x >= 0));
+        // The other sides keep the whole width.
+        assert!(
+            b.iter()
+                .flat_map(|p| &p.points)
+                .any(|p| p.x > to_units(19.0))
+        );
     }
 
     #[test]

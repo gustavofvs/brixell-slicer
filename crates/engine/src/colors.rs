@@ -411,7 +411,7 @@ fn add_tower(cfg: &Config, shape: &TowerShape, lp: &mut LayerPaths, changes: &[u
     if first && shape.brim > 0.0 {
         let rounds = (shape.brim / s).floor() as usize;
         for k in 1..=rounds {
-            let ring = geom::offset(&shape.outline, to_units(k as f64 * s));
+            let ring = geom::offset_round(&shape.outline, to_units(k as f64 * s));
             base.extend(
                 loops(&ring)
                     .into_iter()

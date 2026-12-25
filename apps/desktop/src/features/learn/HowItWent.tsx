@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { t } from "@/i18n";
 import { useHelp } from "@/lib/helpPrefs";
+import { cn } from "@/lib/utils";
 import { useGuideRequest } from "../slicer/guide/ask";
 import { BrixFace } from "../slicer/ui/Brix";
 import { useLessonPhase } from "../welcome/lesson";
@@ -12,8 +13,8 @@ import { useSendUses } from "../community/counting";
 import { printToAsk, putOff, usePrints, type PrintRecord } from "./prints";
 import { usePrintFollower } from "./usePrintFollower";
 
-/** Follows the prints Brix configured and asks about each one when it is over. */
-export function HowItWent() {
+/** Follows the prints Brix configured and asks about each one when it is over. `belowTools` leaves the plate's toolbar in reach. */
+export function HowItWent({ belowTools = false }: { belowTools?: boolean }) {
   const learn = useHelp("learn");
   const mascot = useHelp("mascot");
   const prints = usePrints();
@@ -50,7 +51,7 @@ export function HowItWent() {
             e.stopPropagation();
             close(record);
           }}
-          className="glass-dense absolute inset-x-0 top-4 z-30 mx-auto flex w-[min(500px,calc(100%-2rem))] gap-3 rounded-3xl p-4"
+          className={cn("glass-dense absolute inset-x-0 z-30 mx-auto flex w-[min(500px,calc(100%-2rem))] gap-3 rounded-3xl p-4", belowTools ? "top-27" : "top-4")}
         >
           {mascot && <BrixFace size={44} />}
           <div className="min-w-0 flex-1">
