@@ -34,6 +34,14 @@ case "$(uname -s)" in
   Darwin)
     app=$(find "$bundle/macos" -maxdepth 1 -name '*.app' | head -1)
     binary=$(find "$app/Contents/MacOS" -type f | head -1)
+    # Without Xcode 26 Tauri leaves the layered icon (AppIcon.icon) out and only logs it.
+    icon=$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist" || true)
+    layers=$(xcrun assetutil --info "$app/Contents/Resources/Assets.car" || true)
+    if [ -z "$icon" ] || [[ "$layers" != *IconImageStack* ]] || [[ "$layers" != *NSAppearanceNameDarkAqua* ]]; then
+      echo "::error::The app was packed without its layered macOS icon."
+      exit 1
+    fi
+    echo "The app has its layered icon ($icon)."
     # Homebrew lives here on Apple Silicon and on Intel.
     hidden=()
     restore() { for dir in ${hidden[@]+"${hidden[@]}"}; do sudo mv "$dir.away" "$dir"; done; }
