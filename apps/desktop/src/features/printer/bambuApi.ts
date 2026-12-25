@@ -77,10 +77,12 @@ export function forgetBambuPrinters(): void {
   linked = null;
 }
 
+let searching: Promise<NearbyBambu[]> | null = null;
+
 export const bambuApi = {
   models: () => invoke<BambuModel[]>("bambu_models"),
-  /** Listens for a few seconds. */
-  discover: () => invoke<NearbyBambu[]>("bambu_discover"),
+  /** Listens for a few seconds; whoever asks meanwhile hears the same answer. */
+  discover: () => (searching ??= invoke<NearbyBambu[]>("bambu_discover").finally(() => (searching = null))),
   link: async (args: LinkArgs) => {
     const printer = await invoke<CloudPrinter>("bambu_add", { args });
     await bambuApi.printers();

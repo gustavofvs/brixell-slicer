@@ -96,7 +96,7 @@ export function FilamentSection() {
               <Minus />
             </Button>
           </Hint>
-          {changer && state.setup.machine.cloud && (
+          {changer && (state.setup.machine.cloud || state.setup.machine.gcode3mf) && (
             <Hint label={f.sync}>
               <Button variant="ghost" size="icon-sm" aria-label={f.sync} disabled={sync.state.status === "working"} onClick={() => void sync.run()}>
                 <RefreshCw className={sync.state.status === "working" ? "animate-spin" : undefined} />
