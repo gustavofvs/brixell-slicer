@@ -18,6 +18,10 @@ const local = (): Promise<CloudPrinter[]> =>
     () => [],
   );
 
+/** Prints this app paused itself; any other pause has its reason at the printer. */
+const pausedHere = new Set<number>();
+export const wasPausedHere = (projectId: number) => pausedHere.has(projectId);
+
 /**
  * Every printer the app talks to behind the same calls: the ones in the
  * Anycubic Cloud and the Bambu Lab ones in the local network.
@@ -66,8 +70,12 @@ export const printerApi = {
     if (isBambu(args.printerId)) await bambuApi.sendPrint(args);
     else await cloudApi.sendPrint(args);
   },
-  control: (id: number, projectId: number, control: JobControl) =>
-    isBambu(id) ? bambuApi.control(id, control) : cloudApi.control(id, projectId, control),
+  control: async (id: number, projectId: number, control: JobControl): Promise<void> => {
+    if (isBambu(id)) await bambuApi.control(id, control);
+    else await cloudApi.control(id, projectId, control);
+    if (control === "pause") pausedHere.add(projectId);
+    else pausedHere.delete(projectId);
+  },
   setTemperature: (id: number, nozzle: number | null, bed: number | null, extruder?: number) =>
     isBambu(id) ? bambuApi.setTemperature(id, { nozzle, bed, extruder }) : cloudApi.setTemperature(id, nozzle, bed),
   setFan: (id: number, speedPct: number, channel: FanChannel) =>

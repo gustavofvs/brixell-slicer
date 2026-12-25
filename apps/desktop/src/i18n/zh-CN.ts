@@ -3259,6 +3259,7 @@ export const zhCN = {
         idleBody: "从切片器发送一盘，进度就会显示在这里。",
         clearBed: "发送下一盘之前，请确认上一个零件已从热床取下。",
         pauseLater: "零件开始打印后才能暂停。",
+        pausedElsewhere: "要了解暂停原因，请查看打印机屏幕。",
         speedNames: { quiet: "安静", silent: "静音", standard: "普通", sport: "快速", ludicrous: "非常快" } as Record<string, string>,
         busyBody: "打印机正忙于它没有说明的事情。请查看它的屏幕。",
         lastJob: (name: string, state: string) => `上一个：${name}（${state}）`,

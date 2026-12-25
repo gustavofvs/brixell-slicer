@@ -10,6 +10,7 @@ import { BRIXELL_EASE } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { CloudJob, JobControl } from "../cloudApi";
 import type { ColorProgress } from "../colorPlan";
+import { wasPausedHere } from "../printerApi";
 import type { PrepView } from "../prepStages";
 import { ColorChanges } from "./ColorChanges";
 import { AnimatedNumber } from "./LiveVisuals";
@@ -161,6 +162,9 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
 
   const extras = (
     <>
+      {paused && !stage && !job.reason && !wasPausedHere(job.projectId) && (
+        <p className="glass rounded-2xl px-3 py-2 text-sm text-pretty">{task.pausedElsewhere}</p>
+      )}
       {stage && !preparing && <p className={cn("glass rounded-2xl px-3 py-2 text-sm text-pretty", paused && "text-amber-700 dark:text-amber-300")}>{stage}</p>}
       {job.reason && <p className="glass rounded-2xl px-3 py-2 text-sm text-destructive">{task.failureReason(job.reason)}</p>}
       {colors && (

@@ -3259,6 +3259,7 @@ export const fr = {
         idleBody: "Envoyez un plateau depuis le slicer et la progression apparaît ici.",
         clearBed: "Avant d’envoyer un nouveau plateau, vérifiez que la dernière pièce a été retirée.",
         pauseLater: "La pause sera possible quand la pièce commencera.",
+        pausedElsewhere: "Pour connaître la raison de la pause, regardez l'écran de l'imprimante.",
         speedNames: { quiet: "Silencieux", silent: "Silencieux", standard: "Normal", sport: "Rapide", ludicrous: "Très rapide" } as Record<string, string>,
         busyBody: "L’imprimante est occupée à quelque chose qu’elle ne détaille pas. Regardez son écran.",
         lastJob: (name: string, state: string) => `Dernier travail : ${name} (${state})`,

@@ -3307,6 +3307,7 @@ export const ptBR = {
         idleBody: "Envie uma placa do fatiador e o progresso aparece aqui.",
         clearBed: "Antes de enviar outra placa, confira se a última peça já saiu da mesa.",
         pauseLater: "Dá para pausar quando a peça começar.",
+        pausedElsewhere: "Para saber o motivo da pausa, olhe a tela da impressora.",
         speedNames: { quiet: "Silencioso", silent: "Silencioso", standard: "Normal", sport: "Rápido", ludicrous: "Muito rápido" } as Record<string, string>,
         busyBody: "A impressora está ocupada com algo que ela não detalhou. Veja a tela dela.",
         lastJob: (name: string, state: string) => `Última: ${name} (${state})`,

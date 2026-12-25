@@ -3259,6 +3259,7 @@ export const es = {
         idleBody: "Envía una placa desde el laminador y el progreso aparece aquí.",
         clearBed: "Antes de enviar otra placa, comprueba que la última pieza ya no esté en la cama.",
         pauseLater: "Podrás pausar cuando empiece la pieza.",
+        pausedElsewhere: "Para saber por qué se pausó, mira la pantalla de la impresora.",
         speedNames: { quiet: "Silencioso", silent: "Silencioso", standard: "Normal", sport: "Rápido", ludicrous: "Muy rápido" } as Record<string, string>,
         busyBody: "La impresora está ocupada con algo que no detalló. Mira su pantalla.",
         lastJob: (name: string, state: string) => `Última: ${name} (${state})`,

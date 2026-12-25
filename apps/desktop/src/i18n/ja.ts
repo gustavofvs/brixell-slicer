@@ -3259,6 +3259,7 @@ export const ja = {
         idleBody: "スライサーからプレートを送ると、進行状況がここに表示されます。",
         clearBed: "次のプレートを送る前に、前のパーツをベッドから取ったか確認してください。",
         pauseLater: "パーツのプリントが始まると、一時停止できます。",
+        pausedElsewhere: "一時停止の理由は、プリンターの画面で確認してください。",
         speedNames: { quiet: "静か", silent: "サイレント", standard: "標準", sport: "高速", ludicrous: "とても速い" } as Record<string, string>,
         busyBody: "プリンターは作業中ですが、詳細が届いていません。プリンターの画面を見てください。",
         lastJob: (name: string, state: string) => `前回：${name}（${state}）`,
