@@ -1,6 +1,8 @@
 import { analyzeMeshPrintability, orientMatrix, type Placement } from "../geometry";
 import type { MeshBuffers } from "../preparePerfect";
+import type { ObjectVolume } from "../state";
 import type { MeshReport } from "../types";
+import { outerMesh } from "../volumes";
 
 /** What Brix sees in the parts before choosing how to print them. */
 export interface PartFacts {
@@ -98,6 +100,7 @@ export interface FactsPart {
   id: number;
   report: MeshReport;
   placement: Placement;
+  volumes?: ObjectVolume[];
   footprint: { minX: number; maxX: number; minY: number; maxY: number; height: number };
 }
 
@@ -136,7 +139,7 @@ export function readParts(
       const mm = thin * placement.scale * Math.min(...(placement.axes ?? [1, 1, 1]).map(Math.abs));
       facts.thinWallMm = Math.min(facts.thinWallMm ?? Infinity, mm);
     }
-    const mesh = meshLookup(part.id);
+    const mesh = outerMesh(part, meshLookup);
     if (!mesh || mesh.indices.length < 3) continue;
     const surface = surfaceOf(mesh, part.report, placement);
     total += surface.total;

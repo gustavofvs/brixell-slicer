@@ -21,7 +21,7 @@ import {
 } from "./geometry";
 import { keepsUpright, type ColorChange, type PlateObject } from "./state";
 import { paintedColors } from "./paint";
-import { wholeMesh } from "./volumes";
+import { outerMesh, wholeMesh } from "./volumes";
 import type { MachineInfo, SettingValue } from "./types";
 
 const FILAMENT_AREA_MM2 = Math.PI * 0.875 * 0.875;
@@ -142,7 +142,8 @@ function measurePlateMetrics(
     const mesh = meshLookup(obj.id);
     if (!mesh || mesh.positions.length < 9 || mesh.indices.length < 3) continue;
 
-    const stats = analyzeMeshPrintability(mesh.positions, mesh.indices, placed.placement, overhangDeg);
+    const outer = outerMesh(obj, meshLookup) ?? mesh;
+    const stats = analyzeMeshPrintability(outer.positions, outer.indices, placed.placement, overhangDeg);
     overhangAreaMm2 += stats.overhangAreaMm2;
     overhangVolumeMm3 += stats.overhangVolumeMm3;
     bedContactMm2 += stats.bedContactMm2;
