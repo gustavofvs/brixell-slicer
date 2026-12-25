@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "@/components/ui/confirm";
@@ -191,7 +191,7 @@ describe("PrinterWorkbench", () => {
     expect(await screen.findByText(t.printer.workbench.signedOutTitle)).toBeInTheDocument();
   });
 
-  it("renders vertical side tabs, flat spools with tracked grams, drying cap, and device info", async () => {
+  it("renders vertical side tabs, perforated 3D spools with tracked grams, drying cap, and device info", async () => {
     const user = userEvent.setup();
     mockCloud(true);
     renderWorkbench();
@@ -480,7 +480,7 @@ describe("PrinterWorkbench", () => {
     });
   });
 
-  it("draws flat 2D spools whose filament ring follows the grams left", async () => {
+  it("mounts interactive 3D spool mode while holding Shift and hovering", async () => {
     const user = userEvent.setup();
     mockCloud(true);
     renderWorkbench();
@@ -489,8 +489,14 @@ describe("PrinterWorkbench", () => {
     await user.click(screen.getByRole("tab", { name: t.printer.workbench.tabs.ace }));
     const spoolEl = document.querySelector("[data-spool-style]") as HTMLElement;
     expect(spoolEl).not.toBeNull();
-    expect(spoolEl.querySelector("svg")).not.toBeNull();
-    expect(spoolEl.querySelector("img, canvas")).toBeNull();
+    expect(spoolEl).not.toHaveAttribute("data-interactive-3d");
+
+    fireEvent.keyDown(window, { key: "Shift" });
+    fireEvent.pointerEnter(spoolEl);
+    await waitFor(() => expect(spoolEl).toHaveAttribute("data-interactive-3d", "true"));
+
+    fireEvent.keyUp(window, { key: "Shift" });
+    await waitFor(() => expect(spoolEl).not.toHaveAttribute("data-interactive-3d"));
   });
 
   it("keeps the camera stage plain and searches sub-features as sub-tabs", async () => {

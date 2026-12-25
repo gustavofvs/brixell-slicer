@@ -66,7 +66,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
   const unavailable = supported === false || unavailableText !== undefined;
   return (
     <section
-      className={`group/cam flex flex-col overflow-hidden ${
+      className={`group/cam flex flex-col overflow-hidden ${tall && !expanded ? "h-full " : ""}${
         expanded
           ? "fixed inset-0 z-50 rounded-none border-0 bg-black"
           : state === "live" || state === "connecting"
@@ -76,7 +76,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
     >
       <div
         className={`relative w-full overflow-hidden ${
-          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : tall ? "aspect-video" : "aspect-[12/5] max-[1040px]:aspect-video"
+          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : tall ? "aspect-video h-full" : "aspect-[12/5] max-[1040px]:aspect-video"
         }`}
       >
         <div ref={containerRef} className={`h-full w-full ${night && state === "live" ? NIGHT_VISION : ""}`} />

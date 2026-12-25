@@ -55,7 +55,7 @@ export function TempDial({
 
   return (
     <div className="flex flex-col items-center text-center">
-      <div className="relative size-[112px]">
+      <div className="relative size-[128px]">
         <svg viewBox="0 0 100 100" className="size-full" aria-hidden="true">
           <circle
             cx="50"

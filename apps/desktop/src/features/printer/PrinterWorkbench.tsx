@@ -29,7 +29,7 @@ import { printerPhoto } from "../slicer/ui/printerPhoto";
 import { bedModelFor } from "../slicer/viewport/bedModels";
 import { slotsFromAce } from "./aceSync";
 import {
-    pickPrinter,
+  pickPrinter,
   rememberPrinter,
   type AiSettingsInput,
   type CloudAceSlot,
@@ -119,25 +119,15 @@ const POLL_IDLE_MS = 10_000;
 const NAV_GROUPS: { groupKey: keyof typeof t.printer.workbench.groups; items: { id: SideTab }[] }[] = [
   {
     groupKey: "monitor",
-    items: [
-      { id: "overview" },
-      { id: "ace" },
-      { id: "brix" },
-    ],
+    items: [{ id: "overview" }, { id: "ace" }, { id: "brix" }],
   },
   {
     groupKey: "control",
-    items: [
-      { id: "thermal" },
-      { id: "axis" },
-    ],
+    items: [{ id: "thermal" }, { id: "axis" }],
   },
   {
     groupKey: "printer",
-    items: [
-      { id: "settings" },
-      { id: "device" },
-    ],
+    items: [{ id: "settings" }, { id: "device" }],
   },
 ];
 
@@ -209,28 +199,31 @@ export function PrinterWorkbench() {
     };
   }, [desktop, checkAuth]);
 
-  const handleError = useCallback((e: unknown, silent = false) => {
-    const err = asAppError(e);
-    if (err.code === "cloudExpired" || err.code === "cloudNoToken") {
-      setPhase({ kind: "signedOut" });
-      setPrinters(null);
-      setDetail(null);
-      setJob(null);
-      // The other printers do not depend on that account.
-      void bambuApi.printers().then(
-        (list) => {
-          if (list.length === 0) return;
-          setPrinterId(null);
-          checkAuth();
-        },
-        () => undefined,
-      );
-      return;
-    }
-    const msg = errorText(err);
-    if (!silent) toast.error(msg);
-    setError(msg);
-  }, [checkAuth]);
+  const handleError = useCallback(
+    (e: unknown, silent = false) => {
+      const err = asAppError(e);
+      if (err.code === "cloudExpired" || err.code === "cloudNoToken") {
+        setPhase({ kind: "signedOut" });
+        setPrinters(null);
+        setDetail(null);
+        setJob(null);
+        // The other printers do not depend on that account.
+        void bambuApi.printers().then(
+          (list) => {
+            if (list.length === 0) return;
+            setPrinterId(null);
+            checkAuth();
+          },
+          () => undefined,
+        );
+        return;
+      }
+      const msg = errorText(err);
+      if (!silent) toast.error(msg);
+      setError(msg);
+    },
+    [checkAuth],
+  );
 
   useEffect(() => {
     if (phase.kind !== "ready") return;
@@ -353,9 +346,7 @@ export function PrinterWorkbench() {
   );
 
   const lubrication =
-    shownDetail && lubeRecord && updatedAt
-      ? lubricationStatus(shownDetail.printer.model, shownDetail.device, lubeRecord, updatedAt.getTime())
-      : null;
+    shownDetail && lubeRecord && updatedAt ? lubricationStatus(shownDetail.printer.model, shownDetail.device, lubeRecord, updatedAt.getTime()) : null;
   const saveLube = (record: LubricationRecord) => {
     if (printerId === null) return;
     saveLubrication(printerId, record);
@@ -788,13 +779,21 @@ export function PrinterWorkbench() {
   const busy = !!shownDetail && (shownDetail.printer.busy || !!activeJob);
   const timeText = updatedAt?.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const preparing = activeJob?.state === "preparing";
-  const stateText = !online ? t.printer.offline : preparing ? t.printer.jobState.preparing : activeJob?.state === "paused" ? t.printer.jobState.paused : busy ? t.printer.busy : t.printer.online;
+  const stateText = !online
+    ? t.printer.offline
+    : preparing
+      ? t.printer.jobState.preparing
+      : activeJob?.state === "paused"
+        ? t.printer.jobState.paused
+        : busy
+          ? t.printer.busy
+          : t.printer.online;
   const jobBadge = preparing
     ? stageText
       ? stageText
       : prep?.stage
-      ? t.printer.prep.now[prep.stage]
-      : t.printer.jobState.preparing
+        ? t.printer.prep.now[prep.stage]
+        : t.printer.jobState.preparing
     : activeJob && activeJob.currentLayer !== null && activeJob.totalLayers !== null
       ? `${activeJob.progress}% · ${activeJob.currentLayer}/${activeJob.totalLayers}`
       : activeJob
@@ -1053,93 +1052,172 @@ export function PrinterWorkbench() {
                       <LubricationNotice status={lubrication} printing={!!activeJob} onOpen={() => setActiveTab("device")} onSnooze={onSnoozeLubrication} />
                     )}
 
-                    {!activeJob && (
-                    <Rise order={0} className={cn(panel, "min-w-0 overflow-hidden")}>
-                      <CurrentTaskCard
-                        job={shownJob}
-                        prep={prep}
-                        colors={colors}
-                        online={online}
-                        busy={busy}
-                        canControl={!readOnly}
-                        stage={stageText}
-                        onControl={onControl}
-                        onSpeedMode={onSpeedMode}
-                        onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
-                      />
-                    </Rise>
-                    )}
+                    <div className="grid grid-cols-[minmax(0,1fr)_320px] items-stretch gap-4 max-[1040px]:grid-cols-1">
+                      <div className="flex min-w-0 flex-col gap-4">
+                        <Rise order={1} className="min-w-0">
+                          <CameraPanel
+                            printerId={shownDetail.printer.id}
+                            online={online}
+                            supported={shownDetail.features.camera}
+                            lightOn={lightOn}
+                            onToggleLight={toggleLight}
+                            onCheckBed={() => setBedOpen(true)}
+                            paused={bedOpen}
+                            openSignal={openSignal}
+                            jobBadge={jobBadge}
+                            poster={
+                              activeJob && shownPart && keptPart ? (
+                                <Suspense fallback={null}>
+                                  <LivePart
+                                    paths={shownPart}
+                                    upTo={printedLayer(activeJob, shownPart.layers.length)}
+                                    slotColors={keptPart.colors}
+                                    nozzleColor={stageColor}
+                                  />
+                                </Suspense>
+                              ) : activeJob?.imageUrl ? (
+                                <PrintStage
+                                  progress={activeJob.progress}
+                                  imageUrl={activeJob.imageUrl}
+                                  color={stageColor}
+                                  state={activeJob.state as "printing" | "paused" | "preparing"}
+                                  className="size-full bg-transparent"
+                                />
+                              ) : undefined
+                            }
+                            tall={!!activeJob}
+                            overlay={
+                              activeJob ? (
+                                <JobOverlay
+                                  job={activeJob}
+                                  prep={prep}
+                                  colors={colors}
+                                  stage={stageText}
+                                  color={stageColor}
+                                  canControl={!readOnly}
+                                  onControl={onControl}
+                                  onSpeedMode={onSpeedMode}
+                                />
+                              ) : undefined
+                            }
+                            canCheckBed={!local}
+                            unavailableText={local?.cameraOff ? t.bambu.camera.off : undefined}
+                          />
+                        </Rise>
+                        {allSlots.length > 0 && (
+                          <Rise order={3}>
+                            <section className={cn(panel, "px-5 pt-4 pb-5")}>
+                              <div className="mb-3 flex items-center justify-between gap-2">
+                                <h3 className="text-sm font-medium">{t.printer.workbench.ace.title}</h3>
+                                <Button size="sm" variant="ghost" className="-my-1.5 -mr-2" onClick={() => setActiveTab("ace")}>
+                                  {t.printer.workbench.ace.manage}
+                                </Button>
+                              </div>
+                              <div className="grid grid-cols-4 gap-1 max-[720px]:grid-cols-2">
+                                {allSlots.slice(0, 8).map((slot, order) => {
+                                  const feeding = !!activeJob && shownDetail.ace.some((box) => box.slots[box.loadedSlot ?? -1]?.index === slot.index);
+                                  const tracked = activeSpools[String(slot.index)];
+                                  const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
+                                  const rem = tracked?.remainingGrams ?? cap;
+                                  const fill = spoolFillLevel(rem, cap);
+                                  const tone =
+                                    fill.status === "critical" || fill.status === "empty"
+                                      ? "text-destructive"
+                                      : fill.status === "low"
+                                        ? "text-amber-700 dark:text-amber-300"
+                                        : "text-muted-foreground";
+                                  return (
+                                    <button
+                                      key={slot.index}
+                                      type="button"
+                                      onClick={() => setActiveTab("ace")}
+                                      style={{ animationDelay: `${380 + order * 60}ms` }}
+                                      className="plate-tile group flex flex-col items-center gap-2.5 rounded-2xl px-2 py-3 text-center transition-colors duration-200 outline-none hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring"
+                                    >
+                                      <FilamentSpool
+                                        color={slot.color}
+                                        material={slot.material}
+                                        loaded={slot.loaded}
+                                        feeding={feeding}
+                                        remainingGrams={rem}
+                                        capacityGrams={cap}
+                                        size={84}
+                                      />
+                                      <span className="text-sm">
+                                        {slot.loaded ? (
+                                          <>
+                                            <span className="font-medium">{slot.material || (local ? "?" : "PLA")}</span>{" "}
+                                            <span className={cn("font-num", tone)}>{formatGrams(rem)}</span>
+                                            <span className={cn("block h-4 text-xs text-primary", !feeding && "invisible")}>
+                                              {t.printer.workbench.ace.feeding}
+                                            </span>
+                                          </>
+                                        ) : (
+                                          <span className="text-muted-foreground">{t.printer.workbench.ace.empty}</span>
+                                        )}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </section>
+                          </Rise>
+                        )}
+                      </div>
 
-                    <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4 max-[1040px]:grid-cols-1">
-                      <Rise order={1} className="min-w-0">
-                      <CameraPanel
-                        printerId={shownDetail.printer.id}
-                        online={online}
-                        supported={shownDetail.features.camera}
-                        lightOn={lightOn}
-                        onToggleLight={toggleLight}
-                        onCheckBed={() => setBedOpen(true)}
-                        paused={bedOpen}
-                        openSignal={openSignal}
-                        jobBadge={jobBadge}
-                        poster={
-                          activeJob && shownPart && keptPart ? (
-                            <Suspense fallback={null}>
-                              <LivePart
-                                paths={shownPart}
-                                upTo={printedLayer(activeJob, shownPart.layers.length)}
-                                slotColors={keptPart.colors}
-                                nozzleColor={stageColor}
-                              />
-                            </Suspense>
-                          ) : activeJob?.imageUrl ? (
-                            <PrintStage
-                              progress={activeJob.progress}
-                              imageUrl={activeJob.imageUrl}
-                              color={stageColor}
-                              state={activeJob.state as "printing" | "paused" | "preparing"}
-                              className="size-full bg-transparent"
-                            />
-                          ) : undefined
-                        }
-                        tall={!!activeJob}
-                        overlay={
-                          activeJob ? (
-                            <JobOverlay
-                              job={activeJob}
+                      <Rise order={2} className={cn(panel, "flex min-w-0 flex-col divide-y divide-border overflow-hidden")}>
+                        {!activeJob && (
+                          <div>
+                            <CurrentTaskCard
+                              job={shownJob}
                               prep={prep}
                               colors={colors}
-                              stage={stageText}
-                              color={stageColor}
+                              online={online}
+                              busy={busy}
                               canControl={!readOnly}
+                              stage={stageText}
                               onControl={onControl}
                               onSpeedMode={onSpeedMode}
+                              onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
                             />
-                          ) : undefined
-                        }
-                        canCheckBed={!local}
-                        unavailableText={local?.cameraOff ? t.bambu.camera.off : undefined}
-                      />
-                      </Rise>
+                          </div>
+                        )}
 
-                      <Rise order={2} className="flex min-w-0 flex-col gap-4">
                         <button
                           type="button"
                           onClick={() => setActiveTab("thermal")}
                           aria-label={t.printer.workbench.tabs.thermal}
                           className={cn(
-                            panel,
-                            "flex w-full flex-col gap-4 p-5 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring",
+                            "flex w-full flex-1 flex-col gap-5 p-5 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring",
                           )}
                         >
                           <span className="text-sm font-medium">{t.printer.workbench.tabs.thermal}</span>
-                          <span className="grid grid-cols-2 gap-x-2 gap-y-4">
+                          <span
+                            className={cn(
+                              "grid flex-1 content-center gap-x-2 gap-y-6",
+                              (nozzles.length || 1) + 1 + (shownDetail.temperatures.chamber != null ? 1 : 0) > 2 ? "grid-cols-2" : "grid-cols-1",
+                            )}
+                          >
                             {nozzles.length > 0 ? (
                               nozzles.map((n) => (
-                                <TempDial key={n.id} label={t.bambu.nozzle[n.id] ?? ""} current={n.temp} target={n.target} max={320} sub={targetText(n.target, false)} mark={n.active ? t.bambu.nozzleInUse : undefined} />
+                                <TempDial
+                                  key={n.id}
+                                  label={t.bambu.nozzle[n.id] ?? ""}
+                                  current={n.temp}
+                                  target={n.target}
+                                  max={320}
+                                  sub={targetText(n.target, false)}
+                                  mark={n.active ? t.bambu.nozzleInUse : undefined}
+                                />
                               ))
                             ) : (
-                              <TempDial label={t.printer.workbench.thermal.nozzle} current={shownDetail.temperatures.nozzle} target={nozzleTarget} max={320} sub={targetText(nozzleTarget, !!activeJob)} />
+                              <TempDial
+                                label={t.printer.workbench.thermal.nozzle}
+                                current={shownDetail.temperatures.nozzle}
+                                target={nozzleTarget}
+                                max={320}
+                                sub={targetText(nozzleTarget, !!activeJob)}
+                              />
                             )}
                             <TempDial
                               label={t.printer.workbench.thermal.bed}
@@ -1160,12 +1238,44 @@ export function PrinterWorkbench() {
                           </span>
                         </button>
 
+                        {activeJob && (
+                          <div className="flex flex-col gap-4 p-5">
+                            <span className="flex items-baseline justify-between gap-2 text-sm font-medium">
+                              {t.printer.workbench.task.title}
+                              {feedingSlot && (
+                                <span className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+                                  <span className="size-2 rounded-full" style={{ backgroundColor: stageColor }} />
+                                  {feedingSlot.material || "PLA"}
+                                </span>
+                              )}
+                            </span>
+                            <dl className="grid grid-cols-3 gap-3 text-sm">
+                              <div>
+                                <dt className="text-xs text-muted-foreground">{t.printer.workbench.task.elapsed}</dt>
+                                <dd className="mt-0.5 font-num">
+                                  {activeJob.elapsedMinutes !== null ? t.printer.workbench.task.minutesShort(activeJob.elapsedMinutes) : "—"}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-xs text-muted-foreground">{t.printer.workbench.task.filament}</dt>
+                                <dd className="mt-0.5 font-num">
+                                  {activeJob.filamentUsedMm !== null
+                                    ? `${(activeJob.filamentUsedMm / 1000).toLocaleString(getLocale(), { maximumFractionDigits: 1 })} m`
+                                    : "—"}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-xs text-muted-foreground">{t.printer.workbench.thermal.fanTitle}</dt>
+                                <dd className="mt-0.5 font-num">{activeJob.fanSpeed !== null ? `${activeJob.fanSpeed}%` : "—"}</dd>
+                              </div>
+                            </dl>
+                          </div>
+                        )}
                         <button
                           type="button"
                           onClick={() => setActiveTab("brix")}
                           className={cn(
-                            panel,
-                            "flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring",
+                            "flex w-full items-center gap-3 px-5 py-4 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring",
                           )}
                         >
                           <BrixFace size={32} live />
@@ -1184,66 +1294,6 @@ export function PrinterWorkbench() {
                       <Suspense fallback={null}>
                         <BedCheckDialog printer={shownDetail} onClose={() => setBedOpen(false)} onReport={setBedCheck} />
                       </Suspense>
-                    )}
-
-                    {allSlots.length > 0 && (
-                      <Rise order={3}>
-                      <section className={cn(panel, "p-5")}>
-                        <div className="mb-3 flex items-center justify-between gap-2">
-                          <h3 className="text-sm font-medium">{t.printer.workbench.ace.title}</h3>
-                          <Button size="sm" variant="ghost" className="-my-1.5 -mr-2" onClick={() => setActiveTab("ace")}>
-                            {t.printer.workbench.ace.manage}
-                          </Button>
-                        </div>
-                        <div className="grid grid-cols-4 gap-2 max-[720px]:grid-cols-2">
-                          {allSlots.slice(0, 8).map((slot, order) => {
-                            const feeding = !!activeJob && shownDetail.ace.some((box) => box.slots[box.loadedSlot ?? -1]?.index === slot.index);
-                            const tracked = activeSpools[String(slot.index)];
-                            const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
-                            const rem = tracked?.remainingGrams ?? cap;
-                            const fill = spoolFillLevel(rem, cap);
-                            const tone =
-                              fill.status === "critical" || fill.status === "empty"
-                                ? "text-destructive"
-                                : fill.status === "low"
-                                  ? "text-amber-700 dark:text-amber-300"
-                                  : "text-muted-foreground";
-                            return (
-                              <button
-                                key={slot.index}
-                                type="button"
-                                onClick={() => setActiveTab("ace")}
-                                style={{ animationDelay: `${380 + order * 60}ms` }}
-                                className="plate-tile flex items-center gap-3 rounded-2xl bg-muted/50 p-2.5 pr-3 text-left transition-[background-color,translate] duration-200 hover:-translate-y-0.5 outline-none hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring"
-                              >
-                                <FilamentSpool
-                                  color={slot.color}
-                                  material={slot.material}
-                                  loaded={slot.loaded}
-                                  feeding={feeding}
-                                  remainingGrams={rem}
-                                  capacityGrams={cap}
-                                  size={48}
-                                />
-                                <span className="min-w-0 flex-1 text-sm">
-                                  {slot.loaded ? (
-                                    <>
-                                      <span className="flex items-baseline justify-between gap-2">
-                                        <span className="truncate font-medium">{slot.material || (local ? "?" : "PLA")}</span>
-                                        {feeding && <span className="shrink-0 text-xs text-primary">{t.printer.workbench.ace.feeding}</span>}
-                                      </span>
-                                      <span className={cn("block font-num text-xs", tone)}>{formatGrams(rem)}</span>
-                                    </>
-                                  ) : (
-                                    <span className="text-muted-foreground">{t.printer.workbench.ace.empty}</span>
-                                  )}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </section>
-                      </Rise>
                     )}
                   </motion.div>
                 </TabsPrimitive.Content>
