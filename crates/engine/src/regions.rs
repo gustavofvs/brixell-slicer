@@ -223,6 +223,11 @@ fn compensate(cfg: &Config, shapes: &Shapes, index: usize) -> Shapes {
             }
             out.extend(grown);
         }
+        // Pieces that were side by side may have grown into each other: they
+        // are one now, or the shared strip would print twice.
+        if shapes.len() > 1 && cfg.xy_contour.max(-cfg.xy_hole) > 0.0 {
+            out = geom::union_all(&out);
+        }
     }
     let n = cfg.elephant_foot_layers.max(1);
     if cfg.elephant_foot > 0.0 && index < n {
@@ -404,6 +409,16 @@ fn fill(
             }
             if !moved.is_empty() {
                 island.sparse = geom::union(&island.sparse, &moved);
+            }
+        }
+    }
+    if cfg.density >= 1.0 {
+        // Full: patterns with cells cross themselves or stay hollow (lightning
+        // most of all), so the inside is solid layers, as in Orca.
+        for island in regions.iter_mut().flat_map(|r| r.islands.iter_mut()) {
+            let inside = std::mem::take(&mut island.sparse);
+            if !inside.is_empty() {
+                island.solid = geom::union(&island.solid, &inside);
             }
         }
     }
@@ -1150,6 +1165,36 @@ mod tests {
                 "{xy} {foot} {sum}"
             );
             assert_eq!(both.len(), 1, "no gap where they meet");
+        }
+    }
+
+    #[test]
+    fn pieces_that_grow_into_each_other_become_one() {
+        let mut cfg = config();
+        cfg.xy_contour = 0.3;
+        let two = vec![
+            geom::rect(0.0, 0.0, 10.0, 10.0),
+            geom::rect(10.4, 0.0, 20.0, 10.0),
+        ];
+        let sized = compensate(&cfg, &two, 5);
+        assert_eq!(sized.len(), 1);
+        assert!((geom::area_mm2(&sized) - 20.6 * 10.6).abs() < 0.2);
+    }
+
+    #[test]
+    fn a_full_part_has_no_sparse_infill() {
+        let mut cfg = config();
+        cfg.density = 1.0;
+        let layers = plan_layers(&cfg, 6.0);
+        let slices = slice_mesh(&cube(0.0, 0.0, 20.0, 6.0), &layers, 12);
+        for (i, l) in build(&cfg, &layers, &slices).iter().enumerate() {
+            let isl = &l.islands[0];
+            assert!(isl.sparse.is_empty() && isl.sparse_thick.is_empty());
+            let full: f64 = [&isl.solid, &isl.top, &isl.bottom]
+                .into_iter()
+                .map(|s| geom::area_mm2(s))
+                .sum();
+            assert!(full > 300.0, "layer {i}: {full}");
         }
     }
 
