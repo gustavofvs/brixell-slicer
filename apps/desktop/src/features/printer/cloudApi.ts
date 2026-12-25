@@ -29,6 +29,8 @@ export interface CloudAceSlot {
   color: [number, number, number];
   loaded: boolean;
   rfid: boolean;
+  /** Percent left, when the spool tells (Bambu Lab). */
+  remain?: number | null;
 }
 
 export interface DryingStatus {
@@ -47,6 +49,20 @@ export interface CloudAceBox {
   autoFeed: boolean | null;
   drying: DryingStatus | null;
   slots: CloudAceSlot[];
+  /** A spool that feeds the printer from outside the box (Bambu Lab). */
+  external?: boolean;
+  /** Hottest it can dry; null for a box that only stores. Missing where the maker does not say. */
+  dryMax?: number | null;
+  /** On a printer with two nozzles, the one it feeds: 0 right, 1 left. */
+  nozzle?: number | null;
+}
+
+export interface NozzleReading {
+  /** 0 is the right one, 1 the left one. */
+  id: number;
+  temp: number;
+  target: number;
+  active: boolean;
 }
 
 export interface Temperatures {
@@ -56,6 +72,12 @@ export interface Temperatures {
   targetBed: number | null;
   nozzleLimit: [number, number] | null;
   bedLimit: [number, number] | null;
+  /** Both nozzles, only on a printer with two. */
+  nozzles?: NozzleReading[];
+  chamber?: number | null;
+  targetChamber?: number | null;
+  /** Only where the chamber is heated. */
+  chamberLimit?: [number, number] | null;
 }
 
 export interface PrinterFeatures {
@@ -98,6 +120,32 @@ export interface PrinterDetail {
   temperatures: Temperatures;
   device: DeviceInfo;
   features: PrinterFeatures;
+  /** Only on a printer reached over the local network (see bambuApi.ts). */
+  local?: LocalDetail;
+}
+
+/** Whether the printer takes orders from this app; "unknown" until it says or refuses one. */
+export type LocalControl = "full" | "readOnly" | "unknown";
+
+export interface PrinterAlert {
+  code: string;
+  /** The maker's page about it. */
+  url: string;
+  /** 1 stops the printer, 2 is serious, 3 common, 4 only information. */
+  severity: number;
+}
+
+export interface LocalDetail {
+  control: LocalControl;
+  /** Why there is no connection: a key of `t.printer.errors`. */
+  problem: string | null;
+  alerts: PrinterAlert[];
+  fans: Record<FanChannel, number | null>;
+  lightOn: boolean | null;
+  /** The live view is turned off on the printer. */
+  cameraOff: boolean;
+  aiOn: boolean | null;
+  dual: boolean;
 }
 
 export interface PrintOptions {
@@ -153,7 +201,29 @@ export interface CloudJob {
   speedModes: SpeedModeOption[];
   reason: string | null;
   imageUrl: string | null;
+  /** What it does right now, or why it stopped (Bambu Lab). */
+  stage?: JobStage | null;
 }
+
+export type JobStage =
+  | "downloading"
+  | "heating"
+  | "homing"
+  | "levelling"
+  | "calibrating"
+  | "cleaning"
+  | "changingFilament"
+  | "inspecting"
+  | "cooling"
+  | "pausedByUser"
+  | "pausedByFile"
+  | "filamentOut"
+  | "coverOpen"
+  | "temperatureFault"
+  | "nozzleClogged"
+  | "amsLost"
+  | "lostSteps"
+  | "fault";
 
 export interface CameraSession {
   appId: string;
@@ -227,6 +297,20 @@ export function rememberPrinter(printerId: number): void {
   }
 }
 
+export interface SendPrintArgs {
+  printerId: number;
+  gcode?: string;
+  fileName: string;
+  filaments: number;
+  mapping: SlotMapping[];
+  pauses: number[];
+  machine?: string;
+  options?: PrintOptions;
+  /** Who says the plate is empty; without it nothing prints. */
+  bed: BedApproval;
+}
+
+/** Printers in the Anycubic Cloud. The screens use `printerApi`, which also knows the ones in the local network. */
 export const cloudApi = {
   status: () => invoke<CloudStatus>("cloud_status"),
   /** Opens the Anycubic sign-in window; `onLogin` hears when it is done. */
@@ -235,18 +319,7 @@ export const cloudApi = {
   logout: () => invoke<void>("cloud_logout"),
   printers: () => invoke<CloudPrinter[]>("cloud_printers"),
   printerDetail: (printerId: number) => invoke<PrinterDetail>("cloud_printer_detail", { printerId }),
-  sendPrint: (args: {
-    printerId: number;
-    gcode?: string;
-    fileName: string;
-    filaments: number;
-    mapping: SlotMapping[];
-    pauses: number[];
-    machine?: string;
-    options?: PrintOptions;
-    /** Who says the plate is empty; without it nothing prints. */
-    bed: BedApproval;
-  }) => invoke<string>("cloud_send_print", { args }),
+  sendPrint: (args: SendPrintArgs) => invoke<string>("cloud_send_print", { args }),
   job: (printerId: number) => invoke<CloudJob | null>("cloud_job", { printerId }),
   control: (printerId: number, projectId: number, control: JobControl) => invoke<void>("cloud_control", { printerId, projectId, control }),
   setTemperature: (printerId: number, nozzle: number | null, bed: number | null) => invoke<void>("cloud_set_temperature", { printerId, nozzle, bed }),

@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { Splash } from "./components/brand/Splash";
 import { PRODUCT } from "./config/product";
 import { AccountsDialog } from "./features/accounts/AccountsDialog";
+import { LinkBambu } from "./features/printer/bambu/LinkBambu";
 import { AccountsProvider } from "./features/accounts/AccountsContext";
 import { SlicerProvider } from "./features/slicer/SlicerContext";
 import { AppShell } from "./features/slicer/ui/AppShell";
@@ -33,6 +34,7 @@ export function App() {
               <>
                 {lesson === "closed" && <UpdatePrompt />}
                 <AccountsDialog />
+                <LinkBambu />
               </>
             )}
           </Fragment>

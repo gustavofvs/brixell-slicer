@@ -8,7 +8,8 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { asAppError } from "../../slicer/api";
-import { cloudApi, type PrinterDetail } from "../cloudApi";
+import { type PrinterDetail } from "../cloudApi";
+import { printerApi } from "../printerApi";
 import { errorText } from "../cloudErrorText";
 import { forgetPlace } from "./headPosition";
 import {
@@ -88,11 +89,11 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
           onStage: (stage, at, of) => setStep({ kind: "running", purpose, stage, at, of }),
           startCamera,
           capture: () => capture(FRAME_WIDTH, FRAME_HEIGHT),
-          lightOn: () => cloudApi.setLight(printerId, null, true),
+          lightOn: () => printerApi.setLight(printerId, null, true),
           move: (axis, direction, mm) => {
             // These moves are not followed on the axis tab.
             forgetPlace(printerId);
-            return cloudApi.moveAxis(printerId, axis, direction, mm);
+            return printerApi.moveAxis(printerId, axis, direction, mm);
           },
           alwaysConfirmLift: learning,
           confirmLift: () =>

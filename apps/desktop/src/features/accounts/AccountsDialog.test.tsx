@@ -67,14 +67,14 @@ describe("AccountsDialog", () => {
       expect(within(list).getByText(name)).toBeInTheDocument();
     }
     // Every maker renders its vector logo instead of a single-letter fallback.
-    const logoSvgs = list.querySelectorAll("li > span > svg");
+    const logoSvgs = list.querySelectorAll("li > span > svg, li > div > span > svg");
     expect(logoSvgs).toHaveLength(6);
     for (const svg of logoSvgs) {
       expect(svg.parentElement?.textContent?.trim()).toBe("");
     }
-    // Only Anycubic has a driver in this version.
-    expect(within(list).getAllByText(t.accounts.soon)).toHaveLength(5);
-    expect(await within(list).findByRole("button", { name: t.accounts.connect })).toBeInTheDocument();
+    // Anycubic goes through its cloud and Bambu Lab through the local network.
+    expect(within(list).getAllByText(t.accounts.soon)).toHaveLength(4);
+    expect(await within(list).findAllByRole("button", { name: t.accounts.connect })).toHaveLength(2);
   });
 
   it("waits to be opened and closes again", async () => {
@@ -89,7 +89,8 @@ describe("AccountsDialog", () => {
   it("connects Anycubic through the official sign-in window and can disconnect", async () => {
     const user = userEvent.setup();
     await openDialog();
-    await user.click(await screen.findByRole("button", { name: t.accounts.connect }));
+    const maker = within((await screen.findByText("Anycubic")).closest("li")!);
+    await user.click(await maker.findByRole("button", { name: t.accounts.connect }));
     expect(invokeMock).toHaveBeenCalledWith("cloud_login");
     expect(screen.getByText(t.accounts.waiting("Anycubic"))).toBeInTheDocument();
 
@@ -102,6 +103,6 @@ describe("AccountsDialog", () => {
     expect(await screen.findByText(t.warnings.disconnectAccountTitle("Anycubic"))).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: t.warnings.disconnectAccountConfirm }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("cloud_logout"));
-    expect(await screen.findByText(t.accounts.notConnected)).toBeInTheDocument();
+    expect(await maker.findByText(t.accounts.notConnected)).toBeInTheDocument();
   });
 });

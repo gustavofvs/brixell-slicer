@@ -12,6 +12,8 @@ import { pillBtn } from "./pillStyles";
 interface AxisControlCardProps {
   online: boolean;
   busy: boolean;
+  /** Why the printer takes no orders from here, when it is on but locked. */
+  lockedText?: string;
   /** Null when nobody knows the size of this printer's plate: the drawing stays out. */
   volume: Volume | null;
   bed: BedModel;
@@ -28,7 +30,7 @@ type Jog = { axis: "x" | "y" | "z"; direction: "negative" | "positive" };
 
 const key = "glass size-12 rounded-2xl text-foreground hover:bg-accent [&_svg]:size-5.5!";
 
-export function AxisControlCard({ online, busy, volume, bed, place, onMove, onHomeAll, onDisengage, onCorrect }: AxisControlCardProps) {
+export function AxisControlCard({ online, busy, lockedText, volume, bed, place, onMove, onHomeAll, onDisengage, onCorrect }: AxisControlCardProps) {
   const [step, setStep] = useState<number>(10);
   const [working, setWorking] = useState(false);
   const [aimed, setAimed] = useState<Jog | null>(null);
@@ -36,9 +38,9 @@ export function AxisControlCard({ online, busy, volume, bed, place, onMove, onHo
   const [atEdge, setAtEdge] = useState(false);
   const tx = t.printer.workbench.axis;
 
-  const locked = !online || busy;
+  const locked = !online || busy || lockedText !== undefined;
   const off = locked || working || placing;
-  const lockMessage = !online ? tx.lockedOffline : busy ? tx.lockedBusy : null;
+  const lockMessage = !online ? tx.lockedOffline : (lockedText ?? (busy ? tx.lockedBusy : null));
   // A print that starts meanwhile ends the correction.
   const correcting = placing && !locked;
 

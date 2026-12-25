@@ -8,7 +8,9 @@ import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
 import { getLocale } from "@/lib/locale";
 import { slotsFromAce, useAceSync, type SyncState } from "../../../printer/aceSync";
+import { useAccounts } from "../../../accounts/AccountsContext";
 import { cloudApi, type PrinterDetail } from "../../../printer/cloudApi";
+import { printerApi } from "../../../printer/printerApi";
 import { useLastGlance } from "../../../printer/usePrinterGlance";
 import { isOtherModel } from "../../../printer/mapping";
 import { errorText } from "../../../printer/cloudErrorText";
@@ -38,7 +40,7 @@ export function FilamentSection() {
     },
     [dispatch, setup, current],
   );
-  const sync = useAceSync(apply);
+  const sync = useAceSync(apply, state.setup?.machine.gcode3mf);
   const seen = useLastGlance()?.detail ?? null;
   const models = useMemo(() => printers.map((p) => p.model), [printers]);
 
@@ -50,7 +52,7 @@ export function FilamentSection() {
   const f = t.filamentPanel;
   // The printer's spools, as last read, when the plate is set for others.
   const loaded =
-    changer && seen?.printer.online && state.setup.machine.cloud && !isOtherModel(seen.printer.model, state.setup.machine.model, models)
+    changer && seen?.printer.online && (state.setup.machine.cloud || state.setup.machine.gcode3mf) && !isOtherModel(seen.printer.model, state.setup.machine.model, models)
       ? slotsFromAce(seen, state.setup.filaments, state.slots, state.setup.defaultFilament)
       : [];
   const others = loaded.length > 0 && JSON.stringify(loaded) !== JSON.stringify(state.slots.map(({ filament, color }) => ({ filament, color })));
@@ -219,12 +221,15 @@ function SlotRow({ index: i, slot, canRemove, canCopy }: { index: number; slot: 
 /** One line under the toolbar: whether the printer answered and what came from it. */
 function SyncStatus({ state, onRetry }: { state: SyncState; onRetry: () => void }) {
   const f = t.filamentPanel;
+  const { setLinking } = useAccounts();
+  // A Bambu Lab is linked over the network; there is no account to enter.
+  const bambu = !!useSlicer().state.setup?.machine.gcode3mf;
   const [waitingLogin, setWaitingLogin] = useState(false);
 
   useEffect(() => {
     if (!waitingLogin) return;
     let stop: (() => void) | undefined;
-    void cloudApi
+    void printerApi
       .onLogin((ok) => {
         setWaitingLogin(false);
         if (ok) onRetry();
@@ -258,19 +263,20 @@ function SyncStatus({ state, onRetry }: { state: SyncState; onRetry: () => void 
     case "signedOut":
       return line(
         warn,
-        waitingLogin ? t.printer.waitingLogin : f.signedOut,
+        waitingLogin && !bambu ? t.printer.waitingLogin : f.signedOut,
         "warn",
-        !waitingLogin && (
+        (!waitingLogin || bambu) && (
           <Button
             variant="link"
             size="xs"
             className="h-auto shrink-0"
             onClick={() => {
               setWaitingLogin(true);
-              void cloudApi.login().catch(() => setWaitingLogin(false));
+              if (bambu) setLinking(true);
+              else void cloudApi.login().catch(() => setWaitingLogin(false));
             }}
           >
-            {f.signIn}
+            {bambu ? t.printer.workbench.openBambu : f.signIn}
           </Button>
         ),
       );

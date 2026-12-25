@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { inDesktopApp } from "@/lib/tauri";
-import { cloudApi } from "../printer/cloudApi";
+import { printerApi } from "../printer/printerApi";
 import { noteJob, usePrints } from "./prints";
 
 const EVERY_MS = 60_000;
@@ -20,7 +20,7 @@ export function usePrintFollower(enabled: boolean) {
       reading = true;
       for (const id of printers.split(",").map(Number)) {
         // Offline or signed out: the job is still there the next time.
-        await cloudApi.job(id).then(
+        await printerApi.job(id).then(
           (job) => noteJob(id, job),
           () => undefined,
         );

@@ -75,6 +75,22 @@ function activeJobOf(ctx: BrixContext): CloudJob | null {
   return ctx.job.state === "printing" || ctx.job.state === "paused" || ctx.job.state === "preparing" ? ctx.job : null;
 }
 
+/** What a printer that only lets itself be watched still does. */
+const WATCH_ONLY: BrixActionId[] = ["openCamera", "toggleLight", "syncAce", "openLubrication"];
+
+/**
+ * A Bambu Lab in the local network: its plate is not judged by the camera, not
+ * every box dries, and with Developer Mode off it takes no orders.
+ */
+function fitted(message: BrixMessage, d: PrinterDetail): BrixMessage {
+  if (!d.local || !message.actions) return message;
+  const locked = d.local.control === "readOnly";
+  const actions = message.actions.filter((a) => a.id !== "checkBed" && (!locked || WATCH_ONLY.includes(a.id)));
+  return { ...message, actions };
+}
+
+const canDry = (d: PrinterDetail) => d.ace.some((b) => b.dryMax !== null);
+
 export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
   const tips: BrixMessage[] = [];
   const d = ctx.detail;
@@ -113,7 +129,7 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
       text: bedReportText(ctx.bedCheck),
       actions: [{ id: "checkBed", label: r().checkAgain }],
     });
-  } else if (!active && d.printer.online) {
+  } else if (!active && d.printer.online && !d.local) {
     tips.push({
       id: "tip-check-bed",
       role: "brix",
@@ -123,7 +139,7 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
   }
 
   const dryingNow = d.ace.some((b) => b.drying?.active);
-  if (d.printer.online && d.ace.length > 0 && !dryingNow) {
+  if (d.printer.online && canDry(d) && !dryingNow && d.local?.control !== "readOnly") {
     const highHumidity = d.ace.some((b) => b.humidity !== null && b.humidity >= 35);
     tips.push({
       id: "tip-dry",
@@ -146,10 +162,15 @@ export function buildProactiveTips(ctx: BrixContext): BrixMessage[] {
     });
   }
 
-  return tips.slice(0, 3);
+  return tips.slice(0, 3).map((tip) => fitted(tip, d));
 }
 
 export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMessage {
+  const answer = answerTo(rawQuery, ctx);
+  return ctx.detail ? fitted(answer, ctx.detail) : answer;
+}
+
+function answerTo(rawQuery: string, ctx: BrixContext): BrixMessage {
   const q = foldText(rawQuery);
   const asks = (topic: PrinterTopic) => mentions(q, t.printer.workbench.copilot.topics[topic]);
   const d = ctx.detail;
@@ -188,6 +209,12 @@ export function answerUserQuestion(rawQuery: string, ctx: BrixContext): BrixMess
 
   const allSlots = d.ace.flatMap((b) => b.slots);
   const rec = recommendDrying(allSlots);
+
+  if (d.local) {
+    if (asks("bed")) return { id, role: "brix", text: t.bambu.noBedCheck, actions: [{ id: "openCamera", label: r().openCamera }] };
+    if (asks("drying") && !canDry(d)) return { id, role: "brix", text: t.bambu.noDryer };
+    if (d.local.control === "readOnly" && (asks("cool") || asks("heat") || asks("axes") || asks("drying"))) return { id, role: "brix", text: t.bambu.watching };
+  }
 
   if (asks("drying")) {
     return {

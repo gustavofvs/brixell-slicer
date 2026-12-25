@@ -34,6 +34,14 @@ interface AcePanelProps {
 
 const MATERIALS = ["PLA", "PETG", "ABS", "ASA", "TPU", "PA", "PC", "HIPS", "PLA SE"] as const;
 
+/** What a Bambu Lab takes as the kind of a spool; see `orders.rs` in crates/bambu. */
+const BAMBU_MATERIALS = ["PLA", "PLA-CF", "PETG", "PETG-CF", "ABS", "ASA", "TPU", "PA", "PA-CF", "PC", "PVA", "HIPS"] as const;
+
+const nozzleName = (box: CloudAceBox) => (box.nozzle == null ? null : (t.bambu.nozzle[box.nozzle] ?? null));
+
+/** "External spool", with its nozzle on a printer that has two. */
+export const externalName = (box: CloudAceBox) => [t.bambu.external, nozzleName(box)].filter(Boolean).join(" · ");
+
 const COLOR_SWATCHES: [number, number, number][] = [
   [255, 255, 255],
   [24, 24, 27],
@@ -78,7 +86,7 @@ export function AcePanel({
           key={box.id}
           box={box}
           spools={spools}
-          label={box.name ?? t.printer.workbench.ace.unitLabel(boxPos + 1)}
+          label={box.external ? externalName(box) : box.name ?? t.printer.workbench.ace.unitLabel(boxPos + 1)}
           online={online}
           printing={printing}
           onUpdateSpoolWeight={onUpdateSpoolWeight}
@@ -122,9 +130,10 @@ function AceBoxView({
   onRetract: AcePanelProps["onRetract"];
 }) {
   const recommendation = recommendDrying(box.slots);
+  const fits = (temp: number) => (box.dryMax ? Math.max(45, Math.min(box.dryMax, temp)) : temp);
   const [selectedPreset, setSelectedPreset] = useState<string>(() => recommendation.materials[0] ?? "PLA");
   const [cycle, setCycle] = useState<DryingCycle>("recommended");
-  const [dryTemp, setDryTemp] = useState<number>(recommendation.temp);
+  const [dryTemp, setDryTemp] = useState<number>(() => fits(recommendation.temp));
   const [dryHours, setDryHours] = useState<number>(recommendation.hours);
 
   const drying = box.drying;
@@ -135,7 +144,7 @@ function AceBoxView({
   const applyPreset = (key: string) => {
     const profile = DRYING_PROFILES[key] ?? profileForMaterial(key);
     setSelectedPreset(key);
-    setDryTemp(profile.temp);
+    setDryTemp(fits(profile.temp));
     setDryHours(cycleHours(profile, cycle));
   };
 
@@ -145,7 +154,7 @@ function AceBoxView({
   };
 
   const applyRecommended = () => {
-    setDryTemp(recommendation.temp);
+    setDryTemp(fits(recommendation.temp));
     setDryHours(recommendation.hours);
     setCycle("recommended");
     if (recommendation.materials[0]) {
@@ -164,6 +173,7 @@ function AceBoxView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h3 className="text-base font-semibold">{label}</h3>
+          {!box.external && box.nozzle != null && <span className="text-sm text-muted-foreground">{t.bambu.feeds(nozzleName(box) ?? "")}</span>}
           {box.temp !== null && (
             <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
               <Thermometer className="size-3.5 self-center" />
@@ -209,6 +219,7 @@ function AceBoxView({
                 slot={slot}
                 tracked={spools[String(slot.index)]}
                 boxId={box.id}
+                materials={box.dryMax === undefined ? MATERIALS : BAMBU_MATERIALS}
                 localIndex={localIdx}
                 feeding={isFeeding}
                 printing={printing}
@@ -224,7 +235,9 @@ function AceBoxView({
       </div>
 
       {/* Smart drying studio */}
-      <div className={cn(panel, "flex flex-col gap-5 p-6", isDrying && "border-amber-500/45")}>
+      {box.dryMax === null ? (
+        !box.external && <p className="px-1 text-sm text-pretty text-muted-foreground">{t.bambu.noDryer}</p>
+      ) : <div className={cn(panel, "flex flex-col gap-5 p-6", isDrying && "border-amber-500/45")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h4 className="text-base font-semibold">{t.printer.workbench.ace.drying.title}</h4>
@@ -318,8 +331,8 @@ function AceBoxView({
               <div className="flex flex-wrap items-end gap-2">
                 <NumberField
                   label={t.printer.workbench.ace.drying.tempLabel}
-                  min={35}
-                  max={65}
+                  min={box.dryMax ? 45 : 35}
+                  max={box.dryMax ?? 65}
                   disabled={!online}
                   value={dryTemp}
                   onCommit={setDryTemp}
@@ -348,7 +361,7 @@ function AceBoxView({
             )}
           </>
         )}
-      </div>
+      </div>}
     </section>
   );
 }
@@ -357,6 +370,7 @@ function SpoolCard({
   slot,
   tracked,
   boxId,
+  materials,
   localIndex,
   feeding,
   printing,
@@ -368,6 +382,7 @@ function SpoolCard({
   slot: CloudAceSlot;
   tracked: SpoolInventory[string] | undefined;
   boxId: number;
+  materials: readonly string[];
   localIndex: number;
   feeding: boolean;
   printing: boolean;
@@ -423,6 +438,8 @@ function SpoolCard({
 
   const badgeClass = level.status === "critical" || level.status === "empty" ? "bg-destructive text-white" : "bg-amber-400 text-black";
 
+  /** A spool outside the box says nothing about itself until the person does. */
+  const known = slot.material !== "" || materials === MATERIALS;
   const draftLevel = spoolFillLevel(draftGrams, draftCap);
 
   return (
@@ -464,7 +481,7 @@ function SpoolCard({
 
           <div className="flex w-full flex-col items-center gap-1">
             <div className="flex flex-wrap items-center justify-center gap-1">
-              <span className="text-sm font-semibold">{slot.loaded ? slot.material || "PLA" : t.printer.workbench.ace.empty}</span>
+              <span className="text-sm font-semibold">{slot.loaded ? slot.material || (known ? "PLA" : "?") : t.printer.workbench.ace.empty}</span>
               {slot.loaded && badgeText && <span className={cn("rounded-md px-1.5 py-0.5 text-xs leading-tight font-medium", badgeClass)}>{badgeText}</span>}
             </div>
             {slot.loaded && (
@@ -572,7 +589,7 @@ function SpoolCard({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {MATERIALS.map((m) => (
+                {(materials.includes(material) ? materials : [material, ...materials]).map((m) => (
                   <SelectItem key={m} value={m}>
                     {m}
                   </SelectItem>

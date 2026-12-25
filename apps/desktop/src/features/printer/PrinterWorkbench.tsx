@@ -29,8 +29,7 @@ import { printerPhoto } from "../slicer/ui/printerPhoto";
 import { bedModelFor } from "../slicer/viewport/bedModels";
 import { slotsFromAce } from "./aceSync";
 import {
-  cloudApi,
-  pickPrinter,
+    pickPrinter,
   rememberPrinter,
   type AiSettingsInput,
   type CloudAceSlot,
@@ -39,10 +38,14 @@ import {
   type CloudStatus,
   type FanChannel,
   type JobControl,
+  type NozzleReading,
   type MoveAxis,
   type MoveDirection,
   type PrinterDetail,
 } from "./cloudApi";
+import { printerApi } from "./printerApi";
+import { bambuApi, isBambu } from "./bambuApi";
+import { AlertsCard, ConnectionNotice, ReadOnlyNotice } from "./bambu/Notices";
 import { errorText } from "./cloudErrorText";
 import { modelKey } from "./mapping";
 import { colorPlanOf, colorProgress } from "./colorPlan";
@@ -103,6 +106,8 @@ type SideTab = WorkbenchSideTab;
 
 const BedCheckDialog = lazy(() => import("./workbench/BedCheckDialog").then((m) => ({ default: m.BedCheckDialog })));
 
+const busyStates = new Set<CloudJob["state"]>(["preparing", "printing", "paused"]);
+
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 10_000;
 
@@ -144,10 +149,12 @@ export function PrinterWorkbench() {
   const [prep, setPrep] = useState<PrepView | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [lightOn, setLightOn] = useState(false);
+  const [lightSent, setLightOn] = useState(false);
   const [lightChannel, setLightChannel] = useState<LightChannelSelection>("auto");
   const [lightBrightness, setLightBrightness] = useState(100);
   const [error, setError] = useState<string | null>(null);
+  /** Grows each time the accounts were read, so the list of printers is read again. */
+  const [asked, setAsked] = useState(0);
   const [activeTab, setActiveTab] = useWorkbenchTab();
   const [navQuery, setNavQuery] = useState("");
   const [bedCheck, setBedCheck] = useState<BedReport | null>(null);
@@ -165,10 +172,11 @@ export function PrinterWorkbench() {
 
   const checkAuth = useCallback(() => {
     if (!desktop) return;
-    void cloudApi.status().then(
+    void printerApi.status().then(
       (status) => {
         setError(null);
         setPhase(status.signedIn ? { kind: "ready", status } : { kind: "signedOut" });
+        setAsked((n) => n + 1);
       },
       (e: unknown) => {
         setError(errorText(asAppError(e)));
@@ -182,7 +190,7 @@ export function PrinterWorkbench() {
     checkAuth();
     let un: (() => void) | undefined;
     let alive = true;
-    void cloudApi
+    void printerApi
       .onLogin((ok) => {
         if (ok) checkAuth();
       })
@@ -203,29 +211,38 @@ export function PrinterWorkbench() {
       setPrinters(null);
       setDetail(null);
       setJob(null);
+      // The other printers do not depend on that account.
+      void bambuApi.printers().then(
+        (list) => {
+          if (list.length === 0) return;
+          setPrinterId(null);
+          checkAuth();
+        },
+        () => undefined,
+      );
       return;
     }
     const msg = errorText(err);
     if (!silent) toast.error(msg);
     setError(msg);
-  }, []);
+  }, [checkAuth]);
 
   useEffect(() => {
     if (phase.kind !== "ready") return;
-    void cloudApi.printers().then(
+    void printerApi.printers().then(
       (list) => {
         setError(null);
         setPrinters(list);
         const pick = pickPrinter(list);
-        setPrinterId((cur) => cur ?? pick?.id ?? null);
+        setPrinterId((cur) => (cur !== null && list.some((p) => p.id === cur) ? cur : (pick?.id ?? null)));
       },
       (e: unknown) => handleError(e, true),
     );
-  }, [phase.kind, handleError]);
+  }, [phase.kind, asked, handleError]);
 
   const loadSnapshot = useCallback(
     (id: number, showErrors = false) =>
-      Promise.all([cloudApi.printerDetail(id), cloudApi.job(id)]).then(
+      Promise.all([printerApi.printerDetail(id), printerApi.job(id)]).then(
         ([d, raw]) => {
           const j = settleJob(raw, d);
           setError(null);
@@ -262,6 +279,8 @@ export function PrinterWorkbench() {
 
   const shownDetail = detail && detail.printer.id === printerId ? detail : null;
   const shownJob = job && job.printerId === printerId ? job : null;
+  const local = shownDetail?.local;
+  const lightOn = local?.lightOn ?? lightSent;
   const activeJob = shownJob && (shownJob.state === "printing" || shownJob.state === "paused" || shownJob.state === "preparing") ? shownJob : null;
   const colorPlan = useMemo(() => (activeJob ? colorPlanOf(activeJob) : null), [activeJob]);
   const colors = colorPlan && activeJob && shownDetail ? colorProgress(colorPlan, activeJob, shownDetail) : null;
@@ -342,6 +361,12 @@ export function PrinterWorkbench() {
   const plateModel = bedModelFor(machine ?? { name: model, model, bedPolygon: [] });
   const place = usePlace(printerId);
 
+  /** A Bambu Lab ends its homing over the middle of the plate, not on a corner. */
+  const homesOf = (id: number) => {
+    const middle: Spot | null = isBambu(id) && plateVolume ? [plateVolume[0] / 2, plateVolume[1] / 2] : null;
+    return middle ? { xy: middle, z: middle, ...loadHomes(id) } : loadHomes(id);
+  };
+
   const setPlace = (next: HeadPlace) => {
     if (printerId === null) return;
     keepPlace(printerId, next, shownJob?.projectId ?? null);
@@ -363,7 +388,7 @@ export function PrinterWorkbench() {
   const sendLight = async (on: boolean, channel = lightChannel, brightness = lightBrightness) => {
     if (!shownDetail) return;
     try {
-      await cloudApi.setLight(shownDetail.printer.id, activeJob?.projectId ?? null, on, resolveLightType(channel), brightness);
+      await printerApi.setLight(shownDetail.printer.id, activeJob?.projectId ?? null, on, resolveLightType(channel), brightness);
       setLightOn(on);
       toast.success(t.printer.workbench.lightSent(on));
     } catch (e) {
@@ -378,7 +403,7 @@ export function PrinterWorkbench() {
   const onControl = async (control: JobControl) => {
     if (!shownJob || printerId === null) return;
     try {
-      await cloudApi.control(printerId, shownJob.projectId, control);
+      await printerApi.control(printerId, shownJob.projectId, control);
       await loadSnapshot(printerId);
     } catch (e) {
       handleError(e);
@@ -388,7 +413,7 @@ export function PrinterWorkbench() {
   const onSpeedMode = async (mode: number) => {
     if (!shownJob || printerId === null) return;
     try {
-      await cloudApi.setSpeedMode(printerId, shownJob.projectId, mode);
+      await printerApi.setSpeedMode(printerId, shownJob.projectId, mode);
       const title = shownJob.speedModes.find((m) => m.mode === mode)?.title ?? String(mode);
       toast.success(t.printer.workbench.task.speedUpdated(title));
       await loadSnapshot(printerId);
@@ -397,10 +422,10 @@ export function PrinterWorkbench() {
     }
   };
 
-  const onSetTemperature = async (nozzle: number | null, bed: number | null) => {
+  const onSetTemperature = async (nozzle: number | null, bed: number | null, extruder?: number) => {
     if (printerId === null) return;
     try {
-      await cloudApi.setTemperature(printerId, nozzle, bed);
+      await printerApi.setTemperature(printerId, nozzle, bed, extruder);
       if (nozzle === 0 && bed === 0) toast.success(t.printer.workbench.thermal.coolDownSent);
       else if (nozzle !== null && bed !== null) toast.success(t.printer.workbench.thermal.presetSent(`${nozzle}°/${bed}°`));
       else if (nozzle !== null) toast.success(t.printer.workbench.thermal.tempSent(t.printer.workbench.thermal.nozzle, nozzle));
@@ -411,11 +436,34 @@ export function PrinterWorkbench() {
     }
   };
 
+  const onSetChamber = async (temp: number) => {
+    if (printerId === null) return;
+    try {
+      await bambuApi.setTemperature(printerId, { chamber: temp });
+      toast.success(t.printer.workbench.thermal.tempSent(t.bambu.chamber, temp));
+      await loadSnapshot(printerId);
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
+  const onClearAlerts = async () => {
+    if (printerId === null) return;
+    try {
+      await bambuApi.clearError(printerId);
+      toast.success(t.bambu.alerts.cleared);
+      await loadSnapshot(printerId);
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
   const onSetFan = async (speedPct: number, channel: FanChannel) => {
     if (printerId === null) return;
     try {
-      await cloudApi.setFan(printerId, speedPct, channel);
+      await printerApi.setFan(printerId, speedPct, channel);
       toast.success(t.printer.workbench.thermal.fanSent(speedPct));
+      if (isBambu(printerId)) await loadSnapshot(printerId);
     } catch (e) {
       handleError(e);
     }
@@ -424,8 +472,8 @@ export function PrinterWorkbench() {
   const onMove = async (axis: MoveAxis, direction: MoveDirection, distanceMm: number) => {
     if (printerId === null) return;
     try {
-      await cloudApi.moveAxis(printerId, axis, direction, distanceMm);
-      setPlace(afterMove(keptPlace(printerId), axis, direction, distanceMm, plateVolume, loadHomes(printerId)));
+      await printerApi.moveAxis(printerId, axis, direction, distanceMm);
+      setPlace(afterMove(keptPlace(printerId), axis, direction, distanceMm, plateVolume, homesOf(printerId)));
       toast.success(t.printer.workbench.axis.moved);
     } catch (e) {
       handleError(e);
@@ -436,8 +484,8 @@ export function PrinterWorkbench() {
     if (printerId === null) return;
     try {
       for (const axis of ["xy", "z"] as const) {
-        await cloudApi.moveAxis(printerId, axis, "home", 0);
-        setPlace(afterMove(keptPlace(printerId), axis, "home", 0, plateVolume, loadHomes(printerId)));
+        await printerApi.moveAxis(printerId, axis, "home", 0);
+        setPlace(afterMove(keptPlace(printerId), axis, "home", 0, plateVolume, homesOf(printerId)));
       }
       toast.success(t.printer.workbench.axis.homed);
     } catch (e) {
@@ -465,7 +513,7 @@ export function PrinterWorkbench() {
     });
     if (choice !== "confirm") return;
     try {
-      await cloudApi.disengageMotors(printerId);
+      await printerApi.disengageMotors(printerId);
       forgetPlace(printerId);
       toast.success(t.printer.workbench.axis.disengaged);
     } catch (e) {
@@ -476,7 +524,7 @@ export function PrinterWorkbench() {
   const onSetSlot = async (boxId: number, localIndex: number, material: string, color: [number, number, number]) => {
     if (printerId === null) return;
     try {
-      await cloudApi.setAceSlot(printerId, boxId, localIndex, material, color);
+      await printerApi.setAceSlot(printerId, boxId, localIndex, material, color);
       toast.success(t.printer.workbench.ace.slotSaved(localIndex + 1));
       await loadSnapshot(printerId);
     } catch (e) {
@@ -487,7 +535,7 @@ export function PrinterWorkbench() {
   const onSetAutoFeed = async (boxId: number, enabled: boolean) => {
     if (printerId === null) return;
     try {
-      await cloudApi.setAceAutoFeed(printerId, boxId, enabled);
+      await printerApi.setAceAutoFeed(printerId, boxId, enabled);
       toast.success(t.printer.workbench.ace.autoFeedSent(enabled));
       await loadSnapshot(printerId);
     } catch (e) {
@@ -498,7 +546,7 @@ export function PrinterWorkbench() {
   const onSetDrying = async (boxId: number, active: boolean, targetTemp: number, durationMinutes: number) => {
     if (printerId === null) return;
     try {
-      await cloudApi.setDrying(printerId, boxId, active, targetTemp, durationMinutes);
+      await printerApi.setDrying(printerId, boxId, active, targetTemp, durationMinutes);
       toast.success(active ? t.printer.workbench.ace.drying.started(targetTemp, Math.round(durationMinutes / 60)) : t.printer.workbench.ace.drying.stopped);
       await loadSnapshot(printerId);
     } catch (e) {
@@ -509,7 +557,7 @@ export function PrinterWorkbench() {
   const onRefreshAce = async () => {
     if (printerId === null) return;
     try {
-      await cloudApi.refreshAce(printerId);
+      await printerApi.refreshAce(printerId);
       toast.success(t.printer.workbench.ace.sensorsRefreshed);
     } catch (e) {
       handleError(e);
@@ -519,7 +567,7 @@ export function PrinterWorkbench() {
   const onFeedSlot = async (boxId: number, localIndex: number) => {
     if (printerId === null) return;
     try {
-      await cloudApi.aceFeedFilament(printerId, boxId, localIndex, "feed");
+      await printerApi.aceFeedFilament(printerId, boxId, localIndex, "feed");
       toast.success(t.printer.workbench.ace.feedSent(localIndex + 1));
     } catch (e) {
       handleError(e);
@@ -529,7 +577,7 @@ export function PrinterWorkbench() {
   const onRetractAce = async (boxId: number) => {
     if (printerId === null) return;
     try {
-      await cloudApi.aceFeedFilament(printerId, boxId, -1, "retract");
+      await printerApi.aceFeedFilament(printerId, boxId, -1, "retract");
       toast.success(t.printer.workbench.ace.retractSent);
     } catch (e) {
       handleError(e);
@@ -539,7 +587,7 @@ export function PrinterWorkbench() {
   const onSetAiSettings = async (settings: AiSettingsInput) => {
     if (printerId === null) return;
     try {
-      await cloudApi.setAiSettings(printerId, settings);
+      await printerApi.setAiSettings(printerId, settings);
       toast.success(t.printer.workbench.settings.ai.saved);
     } catch (e) {
       handleError(e);
@@ -549,7 +597,7 @@ export function PrinterWorkbench() {
   const onRenamePrinter = async (name: string) => {
     if (printerId === null) return;
     try {
-      const updatedName = await cloudApi.renamePrinter(printerId, name);
+      const updatedName = await printerApi.renamePrinter(printerId, name);
       setPrinters((prev) => prev?.map((p) => (p.id === printerId ? { ...p, name: updatedName } : p)) ?? null);
       setDetail((prev) => (prev && prev.printer.id === printerId ? { ...prev, printer: { ...prev.printer, name: updatedName } } : prev));
       toast.success(t.printer.workbench.settings.identity.renamed(updatedName));
@@ -572,7 +620,7 @@ export function PrinterWorkbench() {
     });
     if (choice !== "update") return;
     try {
-      await cloudApi.updatePrinterFirmware(printerId, currentVersion);
+      await printerApi.updatePrinterFirmware(printerId, currentVersion);
       toast.success(t.printer.workbench.settings.identity.updatingPrinter);
     } catch (e) {
       handleError(e);
@@ -592,7 +640,7 @@ export function PrinterWorkbench() {
     });
     if (choice !== "update") return;
     try {
-      await cloudApi.updateAceFirmware(printerId, boxId);
+      await printerApi.updateAceFirmware(printerId, boxId);
       toast.success(t.printer.workbench.settings.identity.updatingAce(name));
     } catch (e) {
       handleError(e);
@@ -610,11 +658,12 @@ export function PrinterWorkbench() {
         setOpenSignal((n) => n + 1);
         return;
       case "startRecommendedDry": {
-        if (!shownDetail?.ace[0]) return;
-        const box = shownDetail.ace[0];
+        // `null` is a box that only stores the spools.
+        const box = shownDetail?.ace.find((b) => b.dryMax !== null);
+        if (!box) return;
         const rec = recommendDrying(box.slots);
         setActiveTab("ace");
-        await onSetDrying(box.id, true, rec.temp, rec.hours * 60);
+        await onSetDrying(box.id, true, Math.min(rec.temp, box.dryMax ?? rec.temp), rec.hours * 60);
         return;
       }
       case "preheatPla":
@@ -660,9 +709,14 @@ export function PrinterWorkbench() {
         error={error}
       >
         {desktop && (
-          <Button className={cn("h-11 rounded-xl px-5 text-base", primaryBtn)} onClick={() => accounts.setOpen(true)}>
-            {t.printer.workbench.openAccounts}
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Button className={cn("h-11 rounded-xl px-5 text-base", primaryBtn)} onClick={() => accounts.setOpen(true)}>
+              {t.printer.workbench.openAccounts}
+            </Button>
+            <Button variant="ghost" className="glass h-11 rounded-xl px-5 text-base text-foreground hover:bg-accent" onClick={() => accounts.setLinking(true)}>
+              {t.printer.workbench.openBambu}
+            </Button>
+          </div>
         )}
       </EmptyStage>
     );
@@ -683,20 +737,31 @@ export function PrinterWorkbench() {
         title={t.printer.workbench.noPrintersTitle}
         body={t.printer.noPrinters}
       >
-        <Button variant="ghost" className="glass h-10 rounded-xl px-4 text-foreground hover:bg-accent" onClick={checkAuth}>
-          {t.printer.refresh}
-        </Button>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button variant="ghost" className="glass h-10 rounded-xl px-4 text-foreground hover:bg-accent" onClick={checkAuth}>
+            {t.printer.refresh}
+          </Button>
+          <Button variant="ghost" className="glass h-10 rounded-xl px-4 text-foreground hover:bg-accent" onClick={() => accounts.setLinking(true)}>
+            {t.printer.workbench.openBambu}
+          </Button>
+        </div>
       </EmptyStage>
     );
   }
 
   const online = shownDetail?.printer.online ?? false;
+  const readOnly = local?.control === "readOnly";
+  /** Whether an order has any chance: the light and the camera only need it online. */
+  const obeys = online && !readOnly;
+  const stageText = shownJob?.stage && busyStates.has(shownJob.state) ? t.bambu.stage[shownJob.stage] : undefined;
   const busy = !!shownDetail && (shownDetail.printer.busy || !!activeJob);
   const timeText = updatedAt?.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const preparing = activeJob?.state === "preparing";
   const stateText = !online ? t.printer.offline : preparing ? t.printer.jobState.preparing : busy ? t.printer.busy : t.printer.online;
   const jobBadge = preparing
-    ? prep?.stage
+    ? stageText
+      ? stageText
+      : prep?.stage
       ? t.printer.prep.now[prep.stage]
       : t.printer.jobState.preparing
     : activeJob && activeJob.currentLayer !== null && activeJob.totalLayers !== null
@@ -705,6 +770,8 @@ export function PrinterWorkbench() {
         ? `${activeJob.progress}%`
         : undefined;
 
+  // The left one first, as they sit on the printer.
+  const nozzles: NozzleReading[] = [...(shownDetail?.temperatures.nozzles ?? [])].sort((a, b) => b.id - a.id);
   const allSlots = shownDetail?.ace.flatMap((b) => b.slots) ?? [];
   const lowSpoolCount = allSlots.filter((s) => {
     if (!s.loaded) return false;
@@ -930,11 +997,14 @@ export function PrinterWorkbench() {
               </div>
             )}
 
-            {shownDetail && !online && (
+            {shownDetail && !online && !local && (
               <p role="status" className="rounded-xl border border-border px-3.5 py-2.5 text-sm text-muted-foreground">
                 {t.printer.offlineBlock(shownDetail.printer.name)}
               </p>
             )}
+            {local && !online && <ConnectionNotice problem={local.problem} onLinkAgain={() => accounts.setLinking(true)} />}
+            {local && online && readOnly && <ReadOnlyNotice />}
+            {local && online && local.alerts.length > 0 && <AlertsCard alerts={local.alerts} onClear={onClearAlerts} canClear={obeys} />}
 
             {shownDetail && (
               <>
@@ -961,6 +1031,8 @@ export function PrinterWorkbench() {
                         openSignal={openSignal}
                         jobBadge={jobBadge}
                         poster={<PrinterFigure photo={activePhoto} colors={slotColors} className="max-h-full w-auto max-w-[70%]" />}
+                        canCheckBed={!local}
+                        unavailableText={local?.cameraOff ? t.bambu.camera.off : undefined}
                       />
 
                       {bedOpen && (
@@ -1001,7 +1073,7 @@ export function PrinterWorkbench() {
                                   <span className="text-sm">
                                     {slot.loaded ? (
                                       <>
-                                        <span className="font-medium">{slot.material || "PLA"}</span>{" "}
+                                        <span className="font-medium">{slot.material || (local ? "?" : "PLA")}</span>{" "}
                                         <span
                                           className={cn(
                                             "font-num",
@@ -1034,6 +1106,8 @@ export function PrinterWorkbench() {
                         colors={colors}
                         online={online}
                         busy={busy}
+                        canControl={!readOnly}
+                        stage={stageText}
                         onControl={onControl}
                         onSpeedMode={onSpeedMode}
                         onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
@@ -1042,24 +1116,39 @@ export function PrinterWorkbench() {
                       <button
                         type="button"
                         onClick={() => setActiveTab("thermal")}
-                        className="grid w-full grid-cols-2 divide-x divide-border text-left transition-colors outline-none hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        className="grid w-full grid-cols-2 gap-px bg-border text-left transition-colors outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring *:bg-card hover:*:bg-accent/50"
                       >
-                        <Reading
-                          label={t.printer.workbench.thermal.nozzle}
-                          current={shownDetail.temperatures.nozzle}
-                          target={
-                            preparing
-                              ? shownDetail.temperatures.targetNozzle || activeJob.targetNozzleTemp
-                              : (activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle)
-                          }
-                          working={!!activeJob}
-                        />
+                        {nozzles.length > 0 ? (
+                          nozzles.map((n) => (
+                            <Reading key={n.id} label={t.bambu.nozzle[n.id] ?? ""} current={n.temp} target={n.target} working={false} mark={n.active ? t.bambu.nozzleInUse : undefined} />
+                          ))
+                        ) : (
+                          <Reading
+                            label={t.printer.workbench.thermal.nozzle}
+                            current={shownDetail.temperatures.nozzle}
+                            target={
+                              preparing
+                                ? shownDetail.temperatures.targetNozzle || activeJob.targetNozzleTemp
+                                : (activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle)
+                            }
+                            working={!!activeJob}
+                          />
+                        )}
                         <Reading
                           label={t.printer.workbench.thermal.bed}
                           current={shownDetail.temperatures.bed}
                           target={activeJob?.targetBedTemp || shownDetail.temperatures.targetBed}
                           working={!!activeJob}
                         />
+                        {shownDetail.temperatures.chamber != null && (
+                          <Reading
+                            label={t.bambu.chamber}
+                            current={shownDetail.temperatures.chamber}
+                            target={shownDetail.temperatures.targetChamber}
+                            passive={!shownDetail.temperatures.chamberLimit}
+                            working={false}
+                          />
+                        )}
                       </button>
 
                       <button
@@ -1085,7 +1174,7 @@ export function PrinterWorkbench() {
                     <AcePanel
                       boxes={shownDetail.ace}
                       spools={activeSpools}
-                      online={online}
+                      online={obeys}
                       printing={shownJob?.state === "printing"}
                       onUpdateSpoolWeight={onUpdateSpoolWeight}
                       onSetSlot={onSetSlot}
@@ -1115,8 +1204,10 @@ export function PrinterWorkbench() {
                       jobTargetNozzle={shownJob?.targetNozzleTemp ?? null}
                       jobTargetBed={shownJob?.targetBedTemp ?? null}
                       jobFanSpeed={shownJob?.fanSpeed ?? null}
-                      online={online}
+                      online={obeys}
+                      fans={local?.fans}
                       onSetTemperature={onSetTemperature}
+                      onSetChamber={onSetChamber}
                       onSetFan={onSetFan}
                     />
                   </motion.div>
@@ -1127,6 +1218,7 @@ export function PrinterWorkbench() {
                     <AxisControlCard
                       key={shownDetail.printer.id}
                       online={online}
+                      lockedText={readOnly ? t.bambu.lockedAxis : undefined}
                       busy={busy}
                       volume={plateVolume}
                       bed={plateModel}
@@ -1142,8 +1234,10 @@ export function PrinterWorkbench() {
                 <TabsPrimitive.Content value="settings" className="outline-none">
                   <motion.div {...tabPanelTransition}>
                     <PrinterSettingsCard
+                      key={shownDetail.printer.id}
                       detail={shownDetail}
-                      online={online}
+                      online={obeys}
+                      lightReady={online}
                       lightOn={lightOn}
                       lightChannel={lightChannel}
                       lightBrightness={lightBrightness}
@@ -1245,15 +1339,22 @@ interface ReadingProps {
   target: number | null | undefined;
   /** During a job a missing target means the cloud left it out, not that the heater is off. */
   working: boolean;
+  /** Only measures, never heats. */
+  passive?: boolean;
+  /** A word beside the name, like which nozzle is printing. */
+  mark?: string;
 }
 
-function Reading({ label, current, target, working }: ReadingProps) {
+function Reading({ label, current, target, working, passive = false, mark }: ReadingProps) {
   return (
-    <span className="block px-5 py-4">
-      <span className="block text-xs text-muted-foreground">{label}</span>
+    <span className="block px-5 py-4 transition-colors">
+      <span className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
+        {label}
+        {mark && <span className="font-medium text-foreground">{mark}</span>}
+      </span>
       <span className="mt-1 block font-num text-3xl leading-none font-medium tracking-[-0.04em]">{current === null ? "—" : `${current}°`}</span>
       <span className="block text-xs text-muted-foreground tabular-nums">
-        {target ? t.printer.workbench.thermal.target(target) : working ? t.printer.workbench.thermal.noTarget : t.printer.workbench.thermal.off}
+        {passive ? null : target ? t.printer.workbench.thermal.target(target) : working ? t.printer.workbench.thermal.noTarget : t.printer.workbench.thermal.off}
       </span>
     </span>
   );

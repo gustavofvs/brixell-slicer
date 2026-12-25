@@ -77,6 +77,19 @@ function targets(job: CloudJob, detail: PrinterDetail) {
 
 function readStage(job: CloudJob, detail: PrinterDetail, levelled: boolean): { stage: PrepStage | null; inferred: boolean } {
   const target = targets(job, detail);
+  switch (job.stage) {
+    case "downloading":
+    case "heating":
+      return { stage: job.stage, inferred: false };
+    case "homing":
+    case "levelling":
+    case "calibrating":
+    case "inspecting":
+      return { stage: "levelling", inferred: false };
+    case "cleaning":
+    case "changingFilament":
+      return { stage: "nozzle", inferred: false };
+  }
   switch (job.statusCode) {
     case 4:
       return { stage: "downloading", inferred: false };

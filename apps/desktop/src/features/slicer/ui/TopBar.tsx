@@ -175,6 +175,31 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
                   </Button>
                 </>
               )}
+              {machine?.gcode3mf && out.choices.length === 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" className="size-8.5 rounded-full" aria-label={t.plugins.printer.sendTo}>
+                      <ChevronDown />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuLabel>{t.plugins.printer.sendTo}</DropdownMenuLabel>
+                    {/* Without a linked printer the window offers to link one. */}
+                    <DropdownMenuItem onSelect={() => shell.setPrinting("manual")}>
+                      <span className="flex flex-col">
+                        {t.bambu.send.direct}
+                        <span className="text-xs text-muted-foreground">{t.bambu.send.directHint}</span>
+                      </span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={out.openBambuConnect}>
+                      <span className="flex flex-col">
+                        {t.printer.bambuConnect}
+                        <span className="text-xs text-muted-foreground">{t.bambu.send.connectHint}</span>
+                      </span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
               {out.choices.length > 0 && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -276,6 +301,11 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
             machine={machine?.name}
             model={machine?.model}
             knownModels={knownModels}
+            bambu={machine?.gcode3mf}
+            onBambuConnect={() => {
+              shell.setPrinting(null);
+              out.openBambuConnect();
+            }}
             onOpenWorkbench={() => dispatch({ type: "setView", view: "printer" })}
           />
         </Suspense>

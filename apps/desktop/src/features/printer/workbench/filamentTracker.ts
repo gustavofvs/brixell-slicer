@@ -166,6 +166,18 @@ export function reconcileInventory(
       const key = String(slot.index);
       const colorHex = hexOf(slot.color);
       const material = slot.material || "PLA";
+      // A spool that tells how much is left knows better than any count.
+      if (slot.remain != null) {
+        const before = next[key];
+        const capacityGrams = before?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
+        const remainingGrams = roundTenth((capacityGrams * slot.remain) / 100);
+        if (before?.remainingGrams !== remainingGrams || before.material !== material || before.colorHex !== colorHex) {
+          ensureMutated();
+          next[key] = { capacityGrams, remainingGrams, material, colorHex, lastJobId: null, lastJobMm: 0, updatedAt: now };
+          changed = true;
+        }
+        continue;
+      }
       const existing = next[key];
       if (!existing) {
         ensureMutated();

@@ -24,9 +24,13 @@ interface CameraPanelProps {
   jobBadge?: string;
   /** What stands on the stage while the camera is closed: the printer itself. */
   poster?: React.ReactNode;
+  /** False where the plate cannot be judged by the camera. */
+  canCheckBed?: boolean;
+  /** Why the camera is closed to this app, and what opens it. */
+  unavailableText?: string;
 }
 
-export function CameraPanel({ printerId, online, supported, lightOn, onToggleLight, onCheckBed, paused, openSignal, jobBadge, poster }: CameraPanelProps) {
+export function CameraPanel({ printerId, online, supported, lightOn, onToggleLight, onCheckBed, paused, openSignal, jobBadge, poster, canCheckBed = true, unavailableText }: CameraPanelProps) {
   const { state, error, containerRef, start, stop } = useCameraStream(printerId);
   const [expanded, setExpanded] = useState(false);
   const [night, setNight] = useState(false);
@@ -55,7 +59,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
     return () => window.removeEventListener("keydown", onKey);
   }, [expanded]);
 
-  const unavailable = supported === false;
+  const unavailable = supported === false || unavailableText !== undefined;
   return (
     <section
       className={`group/cam flex flex-col overflow-hidden ${
@@ -87,7 +91,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
 
           {state === "live" && (
             <div className="pointer-events-auto invisible flex items-center gap-1 opacity-0 transition-[opacity,visibility] duration-200 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100">
-              {online && !unavailable && (
+              {canCheckBed && online && !unavailable && (
                 <Button size="xs" variant="secondary" className="glass rounded-full text-foreground" onClick={onCheckBed}>
                   {t.printer.workbench.camera.checkBed}
                 </Button>
@@ -159,12 +163,14 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
                 {poster && <div className="flex min-h-0 w-full flex-1 items-center justify-center">{poster}</div>}
                 <div className="glass flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-[26px] py-2 pr-2 pl-5 text-left">
                   <p role={error ? "alert" : undefined} className="min-w-[14rem] flex-1 text-sm text-pretty">
-                    {error ?? (unavailable ? t.printer.workbench.camera.unavailable : t.printer.workbench.camera.idleHint)}
+                    {unavailableText ?? error ?? (unavailable ? t.printer.workbench.camera.unavailable : (canCheckBed ? t.printer.workbench.camera.idleHint : t.bambu.camera.idle))}
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button size="sm" variant="ghost" className={pillBtn()} disabled={!online || unavailable} onClick={onCheckBed}>
-                      {t.printer.workbench.camera.checkBed}
-                    </Button>
+                    {canCheckBed && (
+                      <Button size="sm" variant="ghost" className={pillBtn()} disabled={!online || unavailable} onClick={onCheckBed}>
+                        {t.printer.workbench.camera.checkBed}
+                      </Button>
+                    )}
                     <Button size="sm" className={primaryBtn} disabled={!online || unavailable} onClick={() => void start()}>
                       {t.printer.workbench.camera.start}
                     </Button>

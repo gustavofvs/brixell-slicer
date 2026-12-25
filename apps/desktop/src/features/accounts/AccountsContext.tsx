@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
+import { bambuApi, useBambuPrinters } from "../printer/bambuApi";
 import { cloudApi } from "../printer/cloudApi";
 import { errorText } from "../printer/cloudErrorText";
 import { asAppError } from "../slicer/api";
@@ -25,6 +26,9 @@ interface Accounts {
   /** Whether the accounts window is open (title bar, launcher). */
   open: boolean;
   setOpen: (open: boolean) => void;
+  /** Whether the window that links a Bambu Lab printer is open. */
+  linking: boolean;
+  setLinking: (open: boolean) => void;
 }
 
 /** Used outside the provider (isolated screen tests): nothing connected, nothing opens. */
@@ -35,19 +39,27 @@ const NONE: Accounts = {
   disconnect: async () => {},
   open: false,
   setOpen: () => {},
+  linking: false,
+  setLinking: () => {},
 };
 
 const AccountsContext = createContext<Accounts>(NONE);
 
 /**
- * Holds which printer-maker accounts are connected. Only Anycubic has a
- * driver in this version; the others are listed as coming soon so people see
- * where their accounts will live.
+ * Holds which printer-maker accounts are connected, and the Bambu Lab
+ * printers linked over the network. The other makers are listed as coming soon
+ * so people see where their accounts will live.
  */
 export function AccountsProvider({ children }: { children: ReactNode }) {
   const desktop = inDesktopApp();
   const [anycubic, setAnycubic] = useState<Connection>(desktop ? { kind: "checking" } : { kind: "signedOut", waiting: false, error: null });
   const [open, setOpen] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const bambu = useBambuPrinters();
+
+  useEffect(() => {
+    if (desktop) void bambuApi.printers().catch(() => undefined);
+  }, [desktop]);
 
   const check = useCallback(() => {
     if (!desktop) return;
@@ -82,6 +94,10 @@ export function AccountsProvider({ children }: { children: ReactNode }) {
 
   const connect = useCallback(
     async (id: ProviderId) => {
+      if (id === "bambu") {
+        setLinking(true);
+        return;
+      }
       if (id !== "anycubic") return;
       if (!desktop) {
         setAnycubic({ kind: "signedOut", waiting: false, error: t.accounts.desktopOnly });
@@ -106,7 +122,13 @@ export function AccountsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Accounts>(() => {
     const providers = PROVIDERS.map<ProviderState>((p) => ({
       ...p,
-      connection: !p.available ? { kind: "soon" } : anycubic,
+      connection: !p.available
+        ? { kind: "soon" }
+        : p.id === "anycubic"
+          ? anycubic
+          : bambu && bambu.length > 0
+            ? { kind: "signedIn", who: t.bambu.account.count(bambu.length) }
+            : { kind: "signedOut", waiting: false, error: null },
     }));
     return {
       providers,
@@ -115,8 +137,10 @@ export function AccountsProvider({ children }: { children: ReactNode }) {
       disconnect,
       open,
       setOpen,
+      linking,
+      setLinking,
     };
-  }, [anycubic, connect, disconnect, open]);
+  }, [anycubic, bambu, connect, disconnect, open, linking]);
 
   return (
     <AccountsContext.Provider value={value}>

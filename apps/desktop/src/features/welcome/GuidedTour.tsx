@@ -159,6 +159,7 @@ export function GuidedTour() {
 
   const vendor = state.setup ? vendorOf(state.setup.machine) : "";
   const anycubic = accounts.providers.find((p) => p.id === "anycubic")?.connection;
+  const offerLink = step.id === "printer" && vendor === "Bambu Lab" && accounts.providers.find((p) => p.id === "bambu")?.connection.kind === "signedOut";
   const offerLogin = step.id === "printer" && vendor === "Anycubic" && anycubic?.kind === "signedOut";
 
   const copy = away
@@ -254,6 +255,11 @@ export function GuidedTour() {
                 </Button>
               </form>
             )}
+            {offerLink && !away && (
+              <Button variant="outline" className="mt-4" onClick={() => accounts.setLinking(true)}>
+                {L().printer.linkBambu}
+              </Button>
+            )}
             {offerLogin && !away && (
               <Button variant="outline" className="mt-4" onClick={() => void accounts.connect("anycubic")}>
                 {anycubic.waiting ? <Loader2 className="animate-spin" /> : <UserRound />}
@@ -311,7 +317,7 @@ function textOf(id: (typeof TOUR)[number]["id"], on: { advanced: boolean; vendor
     case "send":
       return { title: L().send.title, text: L().send[on.sends] };
     case "printer":
-      return { title: L().printer.title, text: on.vendor === "Anycubic" ? L().printer.live : L().printer.notYet(on.vendor) };
+      return { title: L().printer.title, text: on.vendor === "Anycubic" ? L().printer.live : on.vendor === "Bambu Lab" ? L().printer.liveBambu : L().printer.notYet(on.vendor) };
     case "search":
       return { title: L().search.title, text: L().search.text(`${modKeyLabel()}K`) };
     default:

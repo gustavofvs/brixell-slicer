@@ -66,14 +66,14 @@ export function suggestSlots(used: UsedFilament[], slots: CloudAceSlot[], plateM
 }
 
 /** Mapping to send, or null while a filament has no slot or two share one. */
-export function buildMapping(used: UsedFilament[], slots: CloudAceSlot[], chosen: Record<number, number>): SlotMapping[] | null {
+export function buildMapping(used: UsedFilament[], slots: CloudAceSlot[], chosen: Record<number, number>, plateMaterials: string[] = []): SlotMapping[] | null {
   const seen = new Set<number>();
   const out: SlotMapping[] = [];
   for (const { filament, grams } of used) {
     const slot = slots.find((s) => s.index === chosen[filament]);
     if (!slot || seen.has(slot.index)) return null;
     seen.add(slot.index);
-    out.push({ filament, slot: slot.index, material: slot.material || "PLA", color: slot.color, grams });
+    out.push({ filament, slot: slot.index, material: slot.material || plateMaterials[filament] || "PLA", color: slot.color, grams });
   }
   return out;
 }
@@ -82,7 +82,7 @@ export function buildMapping(used: UsedFilament[], slots: CloudAceSlot[], chosen
 export function modelKey(model: string): string {
   return model
     .toLowerCase()
-    .replace(/^\s*anycubic\s+/, "")
+    .replace(/^\s*(anycubic|bambu\s+lab)\s+/, "")
     .replace(/\s+\d+([.,]\d+)?\s*(mm\s*)?nozzle.*$/, "")
     .replace(/\s+combo\s*$/, "")
     .replace(/[^a-z0-9]+/g, "");

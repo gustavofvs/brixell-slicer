@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { t } from "@/i18n";
 import type { CloudJob, PrinterDetail } from "../cloudApi";
 import { answerUserQuestion, buildProactiveTips } from "./brixAdvisor";
 
@@ -117,5 +118,23 @@ describe("lubrication", () => {
     expect(buildProactiveTips({ ...ctx, lubrication: { ...due, notify: false } }).map((tip) => tip.id)).not.toContain("tip-lubrication");
     expect(answerUserQuestion("precisa de graxa?", { ...ctx, lubrication: { ...due, due: null, remainingHours: 41.2 } }).text).toContain("42 h");
     expect(answerUserQuestion("devo lubrificar?", ctx).text).toContain("não informou");
+  });
+});
+
+describe("a Bambu Lab in the local network", () => {
+  const local = { control: "readOnly", problem: null, alerts: [], fans: { part: 0, aux: null, box: null }, lightOn: false, cameraOff: false, aiOn: null, dual: false } as const;
+  const watched: PrinterDetail = { ...detail, ace: detail.ace.map((b) => ({ ...b, dryMax: null })), local: { ...local, alerts: [] } };
+  const ctx = (d: PrinterDetail) => ({ detail: d, job: null, bedCheck: null, lightOn: false });
+
+  it("offers no order the printer would refuse", () => {
+    const orders = ["checkBed", "startRecommendedDry", "preheatPla", "preheatPetg", "coolDown", "silentMode", "homeAll"];
+    const said = [...buildProactiveTips(ctx(watched)), ...["a mesa está livre?", "resfriar", "secar", "oi"].map((q) => answerUserQuestion(q, ctx(watched)))];
+    expect(said.flatMap((m) => m.actions ?? []).filter((a) => orders.includes(a.id))).toEqual([]);
+  });
+
+  it("says that the camera does not check its plate and that the AMS does not dry", () => {
+    const free = { ...watched, local: { ...watched.local!, control: "full" as const } };
+    expect(answerUserQuestion("a mesa está livre?", ctx(free)).text).toBe(t.bambu.noBedCheck);
+    expect(answerUserQuestion("qual secagem voce recomenda?", ctx(free)).text).toBe(t.bambu.noDryer);
   });
 });

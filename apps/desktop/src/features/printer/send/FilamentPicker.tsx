@@ -4,15 +4,16 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
 import { cn } from "@/lib/utils";
-import type { CloudAceSlot } from "../cloudApi";
+import { externalName } from "../workbench/AcePanel";
+import type { CloudAceBox, CloudAceSlot } from "../cloudApi";
 import { rgbCss, type UsedFilament } from "../mapping";
 import { FilamentSpool } from "../workbench/FilamentSpool";
 import { formatGrams, type SpoolInventory } from "../workbench/filamentTracker";
 
 interface Props {
   used: UsedFilament[];
-  /** Every slot of the ACE, empty ones too, so they sit where they are on the box. */
-  slots: CloudAceSlot[];
+  /** With every slot, empty ones too, so they sit where they are on the box. */
+  boxes: CloudAceBox[];
   chosen: Record<number, number>;
   onChosen: (chosen: Record<number, number>) => void;
   spools: SpoolInventory;
@@ -29,8 +30,11 @@ interface Props {
 const hex = ([r, g, b]: [number, number, number]) => `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
 
 /** Which spool of the ACE feeds each filament: the spools themselves, to be picked by looking. */
-export function FilamentPicker({ used, slots, chosen, onChosen, spools, plateMaterials, plateColors, low, complete, onRefresh }: Props) {
+export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMaterials, plateColors, low, complete, onRefresh }: Props) {
   const tx = t.printer;
+  const slots = boxes.flatMap((b) => b.slots);
+  const outside = new Map(boxes.filter((b) => b.external).flatMap((b) => b.slots.map((s) => [s.index, externalName(b)] as const)));
+  const short = (s: CloudAceSlot) => outside.get(s.index) ?? tx.slotShort(s.index + 1);
   const loaded = slots.filter((s) => s.loaded);
   const only = used.length === 1;
 
@@ -46,7 +50,7 @@ export function FilamentPicker({ used, slots, chosen, onChosen, spools, plateMat
     onChosen(next);
   };
 
-  const details = (s: CloudAceSlot) => [tx.slotN(s.index + 1, s.material), spools[String(s.index)] && formatGrams(spools[String(s.index)]!.remainingGrams)].filter(Boolean).join(" · ");
+  const details = (s: CloudAceSlot) => [outside.has(s.index) ? [short(s), s.material].filter(Boolean).join(" · ") : tx.slotN(s.index + 1, s.material), spools[String(s.index)] && formatGrams(spools[String(s.index)]!.remainingGrams)].filter(Boolean).join(" · ");
   const mismatches = used.flatMap(({ filament }) => {
     const slot = loaded.find((s) => s.index === chosen[filament]);
     const want = plateMaterials[filament] ?? "";
@@ -96,7 +100,7 @@ export function FilamentPicker({ used, slots, chosen, onChosen, spools, plateMat
                     key={s.index}
                     value={String(s.index)}
                     disabled={!s.loaded}
-                    aria-label={s.loaded ? details(s) : `${tx.slotShort(s.index + 1)} · ${tx.slotEmpty}`}
+                    aria-label={s.loaded ? details(s) : `${short(s)} · ${tx.slotEmpty}`}
                     className="group relative flex min-w-0 flex-col items-center gap-0.5 rounded-2xl px-1.5 pt-2.5 pb-2 text-center outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.98] disabled:pointer-events-none data-[state=checked]:bg-foreground/[0.12]"
                   >
                     <FilamentSpool
@@ -108,10 +112,10 @@ export function FilamentPicker({ used, slots, chosen, onChosen, spools, plateMat
                       interactive={false}
                       size={64}
                     />
-                    <span className={cn("mt-1 max-w-full truncate text-xs font-medium", !s.loaded && "text-muted-foreground")}>{s.loaded ? s.material || tx.slotShort(s.index + 1) : tx.slotEmpty}</span>
+                    <span className={cn("mt-1 max-w-full truncate text-xs font-medium", !s.loaded && "text-muted-foreground")}>{s.loaded ? s.material || short(s) : tx.slotEmpty}</span>
                     <span className="flex max-w-full items-center gap-1 text-2xs text-muted-foreground tabular-nums">
                       <span className="truncate">
-                        {s.loaded && spools[String(s.index)] ? formatGrams(spools[String(s.index)]!.remainingGrams) : tx.slotShort(s.index + 1)}
+                        {s.loaded && spools[String(s.index)] ? formatGrams(spools[String(s.index)]!.remainingGrams) : short(s)}
                       </span>
                       {s.rfid && s.loaded && <Tag aria-hidden="true" className="size-2.5 shrink-0" />}
                     </span>
@@ -131,8 +135,8 @@ export function FilamentPicker({ used, slots, chosen, onChosen, spools, plateMat
                     key={s.index}
                     value={String(s.index)}
                     disabled={!s.loaded}
-                    aria-label={s.loaded ? details(s) : `${tx.slotShort(s.index + 1)} · ${tx.slotEmpty}`}
-                    title={s.loaded ? details(s) : `${tx.slotShort(s.index + 1)} · ${tx.slotEmpty}`}
+                    aria-label={s.loaded ? details(s) : `${short(s)} · ${tx.slotEmpty}`}
+                    title={s.loaded ? details(s) : `${short(s)} · ${tx.slotEmpty}`}
                     className="group flex size-10 items-center justify-center rounded-xl outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/[0.08] focus-visible:outline-2 focus-visible:outline-ring active:scale-95 disabled:pointer-events-none disabled:opacity-35 data-[state=checked]:bg-foreground/[0.16]"
                   >
                     <span

@@ -14,19 +14,33 @@ interface ThermalFanCardProps {
   jobTargetBed: number | null;
   jobFanSpeed: number | null;
   online: boolean;
-  onSetTemperature: (nozzle: number | null, bed: number | null) => Promise<void>;
+  /** Speed of each fan now, where the printer tells; one it does not have is null. */
+  fans?: Record<FanChannel, number | null>;
+  onSetTemperature: (nozzle: number | null, bed: number | null, extruder?: number) => Promise<void>;
+  onSetChamber?: (temp: number) => Promise<void>;
   onSetFan: (speedPct: number, channel: FanChannel) => Promise<void>;
 }
 
 const NOZZLE_PRESETS = [0, 210, 240, 260];
 const BED_PRESETS = [0, 60, 75, 100];
+const CHAMBER_PRESETS = [0, 45, 60];
 const FAN_PRESETS = [0, 50, 100];
 
-export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jobFanSpeed, online, onSetTemperature, onSetFan }: ThermalFanCardProps) {
+export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jobFanSpeed, online, fans, onSetTemperature, onSetChamber, onSetFan }: ThermalFanCardProps) {
   const [channel, setChannel] = useState<FanChannel>("part");
   const [draftFan, setDraftFan] = useState<number | null>(null);
-  const fanValue = draftFan ?? (channel === "part" ? (jobFanSpeed ?? 0) : 0);
+  const fanValue = draftFan ?? fans?.[channel] ?? (channel === "part" ? (jobFanSpeed ?? 0) : 0);
+  const channels = (["part", "aux", "box"] as const).filter((ch) => !fans || ch === "part" || fans[ch] !== null);
+  // The left one first, as they sit on the printer.
+  const nozzles = [...(temperatures.nozzles ?? [])].sort((a, b) => b.id - a.id);
+  const chamberLimit = temperatures.chamberLimit ?? null;
   const tx = t.printer.workbench.thermal;
+
+  const setFan = async (pct: number) => {
+    await onSetFan(pct, channel);
+    // From here on the printer's own reading counts.
+    if (fans) setDraftFan(null);
+  };
 
   const combos = [
     { label: tx.presetPla, nozzle: 210, bed: 60 },
@@ -37,17 +51,34 @@ export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jo
 
   return (
     <section className={cn(panel, "divide-y divide-border overflow-hidden")}>
-      <div className="grid grid-cols-2 divide-x divide-border max-[720px]:grid-cols-1 max-[720px]:divide-x-0 max-[720px]:divide-y">
-        <Heater
-          label={tx.nozzle}
-          current={temperatures.nozzle}
-          target={jobTargetNozzle ?? temperatures.targetNozzle ?? 0}
-          min={temperatures.nozzleLimit?.[0] ?? 0}
-          max={temperatures.nozzleLimit?.[1] ?? 320}
-          presets={NOZZLE_PRESETS}
-          online={online}
-          onSet={(temp) => onSetTemperature(temp, null)}
-        />
+      <div className="grid grid-cols-2 gap-px bg-border *:bg-card max-[720px]:grid-cols-1">
+        {nozzles.length > 0 ? (
+          nozzles.map((n) => (
+            <Heater
+              key={n.id}
+              label={t.bambu.nozzle[n.id] ?? tx.nozzle}
+              mark={n.active ? t.bambu.nozzleInUse : undefined}
+              current={n.temp}
+              target={n.target}
+              min={temperatures.nozzleLimit?.[0] ?? 0}
+              max={temperatures.nozzleLimit?.[1] ?? 320}
+              presets={NOZZLE_PRESETS}
+              online={online}
+              onSet={(temp) => onSetTemperature(temp, null, n.id)}
+            />
+          ))
+        ) : (
+          <Heater
+            label={tx.nozzle}
+            current={temperatures.nozzle}
+            target={jobTargetNozzle ?? temperatures.targetNozzle ?? 0}
+            min={temperatures.nozzleLimit?.[0] ?? 0}
+            max={temperatures.nozzleLimit?.[1] ?? 320}
+            presets={NOZZLE_PRESETS}
+            online={online}
+            onSet={(temp) => onSetTemperature(temp, null)}
+          />
+        )}
         <Heater
           label={tx.bed}
           current={temperatures.bed}
@@ -58,6 +89,18 @@ export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jo
           online={online}
           onSet={(temp) => onSetTemperature(null, temp)}
         />
+        {chamberLimit && onSetChamber && (
+          <Heater
+            label={t.bambu.chamber}
+            current={temperatures.chamber ?? null}
+            target={temperatures.targetChamber ?? 0}
+            min={0}
+            max={chamberLimit[1]}
+            presets={CHAMBER_PRESETS}
+            online={online}
+            onSet={onSetChamber}
+          />
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-5">
@@ -92,7 +135,7 @@ export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jo
             <span className="font-num font-normal text-muted-foreground">{fanValue}%</span>
           </h3>
           <div className="flex items-center gap-1.5" role="group" aria-label={tx.fanTitle}>
-            {(["part", "aux", "box"] as const).map((ch) => (
+            {channels.map((ch) => (
               <Button
                 key={ch}
                 size="sm"
@@ -118,7 +161,7 @@ export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jo
             value={[fanValue]}
             thumbLabel={tx.fanTitle}
             onValueChange={([v]) => setDraftFan(v ?? 0)}
-            onValueCommit={([v]) => void onSetFan(v ?? 0, channel)}
+            onValueCommit={([v]) => void setFan(v ?? 0)}
             className="flex-1"
           />
           <div className="flex gap-1.5">
@@ -131,7 +174,7 @@ export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jo
                 className={cn("tabular-nums", pillBtn(fanValue === pct ? "active" : "default"))}
                 onClick={() => {
                   setDraftFan(pct);
-                  void onSetFan(pct, channel);
+                  void setFan(pct);
                 }}
               >
                 {pct}%
@@ -146,6 +189,7 @@ export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jo
 
 interface HeaterProps {
   label: string;
+  mark?: string;
   current: number | null;
   /** 0 means off. */
   target: number;
@@ -157,7 +201,7 @@ interface HeaterProps {
 }
 
 /** One heater: what it reads now, where it is going, and the ways to change it. */
-function Heater({ label, current, target, min, max, presets, online, onSet }: HeaterProps) {
+function Heater({ label, mark, current, target, min, max, presets, online, onSet }: HeaterProps) {
   const [draft, setDraft] = useState("");
   const tx = t.printer.workbench.thermal;
   const at = (temp: number) => Math.max(0, Math.min(100, (temp / max) * 100));
@@ -172,7 +216,10 @@ function Heater({ label, current, target, min, max, presets, online, onSet }: He
   return (
     <div className="flex flex-col gap-5 p-6">
       <div>
-        <h3 className="text-sm font-semibold">{label}</h3>
+        <h3 className="flex items-baseline justify-between gap-2 text-sm font-semibold">
+          {label}
+          {mark && <span className="text-xs font-normal text-muted-foreground">{mark}</span>}
+        </h3>
         <p className="mt-1 flex items-baseline gap-3">
           <span className="font-num text-5xl leading-none tracking-tight">{current !== null ? `${current}°` : "—"}</span>
           <span className="text-sm text-muted-foreground tabular-nums">{target > 0 ? tx.target(target) : tx.off}</span>

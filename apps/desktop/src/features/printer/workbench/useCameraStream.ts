@@ -2,8 +2,10 @@ import type { EncryptionMode, IAgoraRTCClient, IAgoraRTCRemoteUser } from "agora
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "@/i18n";
 import { asAppError } from "../../slicer/api";
+import { isBambu } from "../bambuApi";
 import { cloudApi } from "../cloudApi";
 import { errorText } from "../cloudErrorText";
+import { watchBambu, type BambuView } from "./bambuCamera";
 
 export type StreamState = "idle" | "connecting" | "live" | "error";
 
@@ -24,6 +26,7 @@ export function useCameraStream(printerId: number) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<IAgoraRTCClient | null>(null);
   const remoteRef = useRef<IAgoraRTCRemoteUser | null>(null);
+  const bambuRef = useRef<BambuView | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<StreamState>(state);
   /** Grows on every stop: a connection still opening then gives up. */
@@ -35,6 +38,9 @@ export function useCameraStream(printerId: number) {
 
   const stop = useCallback(async () => {
     attemptRef.current++;
+    bambuRef.current?.stop();
+    bambuRef.current?.canvas.remove();
+    bambuRef.current = null;
     try {
       remoteRef.current?.videoTrack?.stop();
     } catch {
@@ -58,6 +64,25 @@ export function useCameraStream(printerId: number) {
     const givenUp = () => attemptRef.current !== attempt;
     setError(null);
     setState("connecting");
+    if (isBambu(printerId)) {
+      bambuRef.current?.stop();
+      const view = watchBambu(printerId, {
+        live: () => !givenUp() && setState("live"),
+        end: (how) => {
+          view.canvas.remove();
+          if (givenUp() || how.kind === "stopped") return;
+          bambuRef.current = null;
+          setError(
+            how.kind === "failed" ? errorText(asAppError(how.error)) : how.kind === "noDecoder" ? t.bambu.camera.noDecoder : t.bambu.camera.ended,
+          );
+          setState("error");
+        },
+      });
+      bambuRef.current = view;
+      view.canvas.className = "h-full w-full object-contain";
+      containerRef.current?.replaceChildren(view.canvas);
+      return true;
+    }
     try {
       const session = await cloudApi.openCamera(printerId);
       const { default: AgoraRTC } = await import("agora-rtc-sdk-ng");
@@ -119,7 +144,10 @@ export function useCameraStream(printerId: number) {
   /** The picture on screen now, as RGBA of the given size. */
   const capture = useCallback((width: number, height: number): Uint8ClampedArray | null => {
     const video = containerRef.current?.querySelector("video");
-    if (!video || video.readyState < 2 || video.videoWidth === 0) return null;
+    const shown = bambuRef.current?.canvas;
+    // Nothing is on the canvas of a Bambu Lab until its first picture arrives.
+    const picture = shown ? (stateRef.current === "live" ? shown : null) : video && video.readyState >= 2 && video.videoWidth > 0 ? video : null;
+    if (!picture) return null;
     const canvas = (canvasRef.current ??= document.createElement("canvas"));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
@@ -127,7 +155,7 @@ export function useCameraStream(printerId: number) {
     }
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return null;
-    ctx.drawImage(video, 0, 0, width, height);
+    ctx.drawImage(picture, 0, 0, width, height);
     return ctx.getImageData(0, 0, width, height).data;
   }, []);
 

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { inDesktopApp } from "@/lib/tauri";
-import { cloudApi, pickPrinter, type CloudJob, type PrinterDetail } from "./cloudApi";
+import { pickPrinter, type CloudJob, type PrinterDetail } from "./cloudApi";
+import { printerApi } from "./printerApi";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { loadSpoolInventory, type SpoolInventory } from "./workbench/filamentTracker";
 import { loadLubrication, lubricationStatus } from "./workbench/lubrication";
@@ -21,12 +22,12 @@ const EMPTY: PrinterGlance = { signedIn: false, detail: null, job: null, prep: n
 class SignedInReadError extends Error {}
 
 async function readGlance(): Promise<PrinterGlance> {
-  const status = await cloudApi.status();
+  const status = await printerApi.status();
   if (!status.signedIn) return EMPTY;
   try {
-    const pick = pickPrinter(await cloudApi.printers());
+    const pick = pickPrinter(await printerApi.printers());
     if (!pick) return { ...EMPTY, signedIn: true };
-    const [detail, raw] = await Promise.all([cloudApi.printerDetail(pick.id), cloudApi.job(pick.id)]);
+    const [detail, raw] = await Promise.all([printerApi.printerDetail(pick.id), printerApi.job(pick.id)]);
     const now = Date.now();
     const job = settleJob(raw, detail);
     const lubrication = lubricationStatus(detail.printer.model, detail.device, loadLubrication(pick.id), now);

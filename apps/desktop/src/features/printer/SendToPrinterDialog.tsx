@@ -20,8 +20,8 @@ import { errorText, problemText, refusedText } from "./cloudErrorText";
 
 export { errorText, problemText, refusedText };
 import {
+    loadPrintOptions,
   cloudApi,
-  loadPrintOptions,
   pickPrinter,
   rememberPrinter,
   savePrintOptions,
@@ -32,6 +32,10 @@ import {
   type PrinterDetail,
   type PrintOptions,
 } from "./cloudApi";
+import { printerApi } from "./printerApi";
+import { bambuApi, useBambuPrinters } from "./bambuApi";
+import { ModeGuideButton } from "./bambu/ModeGuide";
+import { useAccounts } from "../accounts/AccountsContext";
 import { keepColorPlan } from "./colorPlan";
 import { FilamentPicker } from "./send/FilamentPicker";
 import { buildMapping, isOtherModel, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
@@ -73,11 +77,15 @@ export interface SendToPrinterProps {
   /** Printer model the plate was sliced for, and every model the app knows. */
   model?: string;
   knownModels?: readonly string[];
+  /** A plate for a Bambu Lab: it goes over the local network, with no account. */
+  bambu?: boolean;
+  /** Hands the plate to Bambu Lab's own program instead. */
+  onBambuConnect?: () => void;
   /** Jumps to the live printer workbench from the dialog. */
   onOpenWorkbench?: () => void;
 }
 
-type Phase = { kind: "checking" } | { kind: "signedOut"; waiting: boolean } | { kind: "ready"; status: CloudStatus };
+type Phase = { kind: "checking" } | { kind: "none" } | { kind: "signedOut"; waiting: boolean } | { kind: "ready"; status: CloudStatus };
 
 export function SendToPrinterDialog(props: SendToPrinterProps) {
   return (
@@ -91,7 +99,24 @@ function Body(props: SendToPrinterProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
   const [error, setError] = useState<string | null>(null);
 
+  const { bambu = false } = props;
+  const linked = useBambuPrinters();
+  const accounts = useAccounts();
+
   const check = useCallback(() => {
+    if (bambu) {
+      void bambuApi.printers().then(
+        (list) => {
+          setError(null);
+          setPhase(list.length > 0 ? { kind: "ready", status: { signedIn: true, user: null } } : { kind: "none" });
+        },
+        (e: unknown) => {
+          setError(errorText(asAppError(e)));
+          setPhase({ kind: "none" });
+        },
+      );
+      return;
+    }
     void cloudApi.status().then(
       (status) => {
         setError(null);
@@ -102,12 +127,13 @@ function Body(props: SendToPrinterProps) {
         setPhase({ kind: "signedOut", waiting: false });
       },
     );
-  }, []);
+  }, [bambu]);
 
   useEffect(() => {
     check();
     let un: (() => void) | undefined;
     let alive = true;
+    if (bambu) return;
     void cloudApi
       .onLogin((ok) => {
         if (ok) check();
@@ -121,7 +147,7 @@ function Body(props: SendToPrinterProps) {
       alive = false;
       un?.();
     };
-  }, [check]);
+  }, [check, bambu, linked]);
 
   const signIn = async () => {
     setError(null);
@@ -143,12 +169,12 @@ function Body(props: SendToPrinterProps) {
     <DialogContent className={phase.kind === "ready" ? "max-w-[56rem]" : "max-w-xl"} closeLabel={t.printer.close}>
       <DialogHeader>
         <DialogTitle>{props.guided ? t.printer.guided.title : t.printer.title}</DialogTitle>
-        <DialogDescription>{props.guided ? t.printer.guided.subtitle : t.printer.subtitle}</DialogDescription>
+        <DialogDescription>{props.guided ? t.printer.guided.subtitle : bambu ? t.bambu.send.subtitle : t.printer.subtitle}</DialogDescription>
       </DialogHeader>
 
       {phase.kind === "checking" && (
         <DialogBody className="pb-6">
-          <Busy label={t.printer.checking} />
+          <Busy label={bambu ? t.printer.loadingPrinters : t.printer.checking} />
         </DialogBody>
       )}
 
@@ -163,6 +189,21 @@ function Body(props: SendToPrinterProps) {
               {t.printer.signIn}
             </Button>
           )}
+        </div>
+      )}
+
+      {phase.kind === "none" && (
+        <div className="mx-6 mb-6 flex flex-col gap-3 rounded-3xl bg-foreground/[0.04] p-5">
+          <p className="font-medium">{t.bambu.send.none}</p>
+          <p className="text-sm text-pretty text-muted-foreground">{t.bambu.send.noneBody}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => accounts.setLinking(true)}>{t.printer.workbench.openBambu}</Button>
+            {props.onBambuConnect && (
+              <Button variant="outline" onClick={props.onBambuConnect}>
+                {t.printer.bambuConnect}
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
@@ -182,7 +223,10 @@ function Busy({ label }: { label: string }) {
 }
 
 function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () => void; onExpired: () => void }) {
-  const { status, onSignOut, onExpired, guided = false } = props;
+  const { status, onSignOut, onExpired, guided = false, bambu = false } = props;
+  const linked = useBambuPrinters();
+  /** How much of the file is on the printer, from 0 to 1; null outside a sending. */
+  const [share, setShare] = useState<number | null>(null);
   const [printers, setPrinters] = useState<CloudPrinter[] | null>(null);
   const [printerId, setPrinterId] = useState<number | null>(null);
   const [loaded, setDetail] = useState<PrinterDetail | null>(null);
@@ -219,14 +263,14 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   );
 
   useEffect(() => {
-    void cloudApi.printers().then((list) => {
+    void (bambu ? bambuApi : cloudApi).printers().then((list) => {
       setError(null);
       setPrinters(list);
       const right = list.filter((p) => !isOtherModel(p.model, props.model, props.knownModels ?? []));
       const pick = pickPrinter(right.length > 0 ? right : list);
       setPrinterId((cur) => cur ?? pick?.id ?? null);
     }, fail);
-  }, [fail, props.model, props.knownModels]);
+  }, [fail, props.model, props.knownModels, bambu, linked]);
 
   const used = useMemo(() => usedFilaments(props.gramsPerFilament), [props.gramsPerFilament]);
   const plateMaterials = useMemo(() => props.plateMaterials.map(materialOf), [props.plateMaterials]);
@@ -237,7 +281,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
 
   const loadDetail = useCallback(
     (id: number) =>
-      Promise.all([cloudApi.printerDetail(id), cloudApi.job(id)]).then(([d, raw]) => {
+      Promise.all([printerApi.printerDetail(id), printerApi.job(id)]).then(([d, raw]) => {
         const j = settleJob(raw, d);
         setError(null);
         setDetail(d);
@@ -281,7 +325,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   useEffect(() => {
     if (printerId === null || !running) return;
     const timer = setInterval(() => {
-      void Promise.all([cloudApi.printerDetail(printerId), cloudApi.job(printerId)]).then(
+      void Promise.all([printerApi.printerDetail(printerId), printerApi.job(printerId)]).then(
         ([d, raw]) => {
           const j = settleJob(raw, d);
           setDetail(d);
@@ -314,20 +358,24 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     }
     return warnings;
   }, [detail, used, chosen, spools, checkFilament]);
-  const hasAce = (detail?.ace.length ?? 0) > 0;
+  const readOnly = detail?.local?.control === "readOnly";
+  /** A box that changes the filament by itself. */
+  const hasBox = !!detail?.ace.some((b) => !b.external);
+  // The spools outside a Bambu Lab are picked like the ones in the box, unless the person swaps them.
+  const hasAce = !!detail && detail.ace.length > 0 && (hasBox || !props.byHand);
   const byHand = props.byHand;
   const load = swapLoad(byHand?.swaps ?? 0);
   // A connected ACE takes the filament from its own slots, so nothing would be left to swap by hand.
   const handReady = !byHand || (!hasAce && (byHand.swaps === 0 || willStay));
-  const mapping = hasAce ? buildMapping(used, slots, chosen) : [];
+  const mapping = hasAce ? buildMapping(used, slots, chosen, plateMaterials) : [];
   const printer = printers?.find((p) => p.id === printerId) ?? null;
   // Busy when the cloud says so or a job is still running: Anycubic Slicer Next blocks the send then too.
   const busyNow = !!detail && (detail.printer.busy || running);
   // Another printer's G-code would drive this one off its bed.
   const wrongModel = !!printer && isOtherModel(printer.model, props.model, props.knownModels ?? []);
-  const canSend = !!detail && !wrongModel && detail.printer.online && !busyNow && mapping !== null && handReady && !props.stale && !sending;
+  const canSend = !!detail && !wrongModel && !readOnly && detail.printer.online && !busyNow && mapping !== null && handReady && !props.stale && !sending;
 
-  const cameraKnowsBed = bed?.printerId === printerId && bed.known !== null;
+  const cameraKnowsBed = !bambu && bed?.printerId === printerId && bed.known !== null;
   const byCamera = cameraKnowsBed && checkBed;
   const filamentCheck: FilamentCheck = !checkFilament
     ? "off"
@@ -347,13 +395,14 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     setBedDialog("print");
   }, [ready]);
 
-  const canLearnBed = !!detail && detail.features.camera !== false && detail.features.axisMove !== false;
+  const canLearnBed = !!detail && !detail.local && detail.features.camera !== false && detail.features.axisMove !== false;
 
   const send = async (approvedBy: "person" | "camera") => {
     setBedDialog(null);
     if (!canSend || printerId === null || mapping === null) return;
     setSending(true);
     setError(null);
+    const quiet = bambu ? await bambuApi.onUpload((id, at) => id === printerId && setShare(at)).catch(() => undefined) : undefined;
     const effectiveOptions: PrintOptions = {
       autoLeveling: options.autoLeveling && detail?.features.autoLeveling !== false,
       timelapse: options.timelapse && detail?.features.timelapse !== false,
@@ -361,7 +410,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
       flowCalibration: options.flowCalibration && detail?.features.flowCalibration !== false,
     };
     try {
-      await cloudApi.sendPrint({
+      await printerApi.sendPrint({
         printerId,
         gcode: props.gcode,
         fileName: jobName(props.objectNames),
@@ -389,11 +438,13 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           }),
         ),
       });
-      toast.success(t.printer.sentToast);
+      toast.success(bambu ? t.bambu.send.sent : t.printer.sentToast);
       await loadDetail(printerId);
     } catch (e) {
       fail(e);
     } finally {
+      quiet?.();
+      setShare(null);
       setSending(false);
     }
   };
@@ -402,8 +453,8 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
     if (!shownJob || printerId === null) return;
     setConfirmStop(false);
     try {
-      await cloudApi.control(printerId, shownJob.projectId, c);
-      setJob(settleJob(await cloudApi.job(printerId), detail));
+      await printerApi.control(printerId, shownJob.projectId, c);
+      setJob(settleJob(await printerApi.job(printerId), detail));
     } catch (e) {
       fail(e);
     }
@@ -474,14 +525,16 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             />
           )}
 
-          <div className="flex items-center justify-between gap-2 pl-1 text-xs text-muted-foreground">
-            <span className="min-w-0 truncate" title={who}>
-              {who && t.printer.signedAs(who)}
-            </span>
-            <Button variant="ghost" size="xs" className="shrink-0" onClick={onSignOut}>
-              {t.printer.signOut}
-            </Button>
-          </div>
+          {!bambu && (
+            <div className="flex items-center justify-between gap-2 pl-1 text-xs text-muted-foreground">
+              <span className="min-w-0 truncate" title={who}>
+                {who && t.printer.signedAs(who)}
+              </span>
+              <Button variant="ghost" size="xs" className="shrink-0" onClick={onSignOut}>
+                {t.printer.signOut}
+              </Button>
+            </div>
+          )}
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
@@ -566,7 +619,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         {detail && hasAce && !byHand && !active && (
           <FilamentPicker
             used={used}
-            slots={detail.ace.flatMap((b) => b.slots)}
+            boxes={detail.ace}
             chosen={chosen}
             onChosen={(next) => printerId !== null && setPicked({ printerId, slots: next })}
             spools={spools}
@@ -649,8 +702,21 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         )}
         {detail && !detail.printer.online && (
           <p role="status" className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
-            {t.printer.offlineBlock(detail.printer.name)}
+            {detail.local ? errorText({ code: detail.local.problem ?? "bambuOffline", detail: "" }) : t.printer.offlineBlock(detail.printer.name)}
           </p>
+        )}
+        {detail && detail.printer.online && readOnly && !active && (
+          <div role="status" className="flex flex-col items-start gap-2.5 rounded-xl bg-warning/10 px-3 py-2.5 text-sm">
+            <p className="text-pretty">{t.bambu.send.locked}</p>
+            <ModeGuideButton />
+          </div>
+        )}
+        {sending && share !== null && (
+          <div className="flex flex-col gap-1.5">
+            <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={t.printer.send} aria-valuenow={Math.round(share * 100)} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full origin-left rounded-full bg-primary transition-transform duration-300 ease-out" style={{ transform: `scaleX(${share})` }} />
+            </div>
+          </div>
         )}
         {props.stale && <p className="text-sm text-warning">{t.printer.stale}</p>}
         {error && (
@@ -689,12 +755,21 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
               {t.printer.openWorkbench}
             </Button>
           )}
+          {readOnly && props.onBambuConnect && !sentOnce && (
+            <Button variant="outline" disabled={props.stale} onClick={props.onBambuConnect}>
+              {t.printer.bambuConnect}
+            </Button>
+          )}
           {/* Once per window: the printer takes a while to say that it is busy, and a second tap would print twice. */}
           {!sentOnce && (
             <Button disabled={!canSend} onClick={() => (byCamera ? setBedDialog("print") : void send("person"))}>
               {sending ? <Loader2 className="animate-spin" /> : <Send />}
               {sending
-                ? t.printer.sending
+                ? bambu
+                  ? share !== null && share < 1
+                    ? t.bambu.send.uploading(Math.round(share * 100))
+                    : t.bambu.send.starting
+                  : t.printer.sending
                 : filamentCheck === "low"
                   ? t.printer.printAnyway
                   : byCamera

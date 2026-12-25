@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { loadPrintOptions, savePrintOptions, type AiSettingsInput, type PrinterDetail, type PrintOptions } from "../cloudApi";
+import { externalName } from "./AcePanel";
 import { pillBtn, pillInput, pillSelectTrigger } from "./pillStyles";
 
 export type LightChannelSelection = "auto" | 1 | 2 | 3;
@@ -14,6 +15,8 @@ export type LightChannelSelection = "auto" | 1 | 2 | 3;
 interface PrinterSettingsCardProps {
   detail: PrinterDetail;
   online: boolean;
+  /** The light of some printers answers while the rest is locked. */
+  lightReady?: boolean;
   lightOn: boolean;
   lightChannel: LightChannelSelection;
   lightBrightness: number;
@@ -32,6 +35,7 @@ interface PrinterSettingsCardProps {
 export function PrinterSettingsCard({
   detail,
   online,
+  lightReady = online,
   lightOn,
   lightChannel,
   lightBrightness,
@@ -46,7 +50,7 @@ export function PrinterSettingsCard({
   onUpdatePrinterFirmware,
   onUpdateAceFirmware,
 }: PrinterSettingsCardProps) {
-  const [aiEnabled, setAiEnabled] = useState(true);
+  const [aiEnabled, setAiEnabled] = useState(detail.local?.aiOn ?? true);
   const [aiSensitivity, setAiSensitivity] = useState<0 | 1 | 2>(1);
   const [aiNotice, setAiNotice] = useState<0 | 1 | 2>(1);
   const [options, setOptions] = useState<PrintOptions>(loadPrintOptions);
@@ -79,22 +83,23 @@ export function PrinterSettingsCard({
 
   const s = t.printer.workbench.settings;
   const lightPresets = [25, 50, 100];
+  const local = detail.local !== undefined;
 
   return (
     <div className="divide-y divide-border">
       {/* Lighting */}
       <section className={group}>
-        <GroupHeader title={s.light.title} hint={s.light.hint} />
+        <GroupHeader title={s.light.title} hint={local ? undefined : s.light.hint} />
         <div className="min-w-0 divide-y divide-border">
           <SettingRow label={s.light.state}>
             <Switch
               checked={lightOn}
-              disabled={!online || busyKey === "light"}
+              disabled={!lightReady || busyKey === "light"}
               aria-label={s.light.state}
               onCheckedChange={(checked) => void run("light", () => onSetLight(checked, lightChannel, lightBrightness))}
             />
           </SettingRow>
-          <SettingRow label={s.light.channel}>
+          {!local && <SettingRow label={s.light.channel}>
             <Select
               value={String(lightChannel)}
               disabled={!online}
@@ -114,8 +119,8 @@ export function PrinterSettingsCard({
                 ))}
               </SelectContent>
             </Select>
-          </SettingRow>
-          <SettingRow label={`${s.light.brightness} (${lightBrightness}%)`}>
+          </SettingRow>}
+          {!local && <SettingRow label={`${s.light.brightness} (${lightBrightness}%)`}>
             <div className="flex w-80 max-w-full items-center gap-2.5">
               <Slider
                 min={10}
@@ -149,12 +154,12 @@ export function PrinterSettingsCard({
                 ))}
               </div>
             </div>
-          </SettingRow>
+          </SettingRow>}
         </div>
       </section>
 
       {/* AI detection */}
-      <section className={group}>
+      {(!local || detail.features.aiDetection) && <section className={group}>
         <GroupHeader title={s.ai.title} hint={s.ai.hint} />
         <div className="min-w-0 divide-y divide-border">
           <SettingRow label={s.ai.enabled}>
@@ -200,7 +205,7 @@ export function PrinterSettingsCard({
             </Button>
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* ACE & feed controls */}
       {detail.ace.length > 0 && (
@@ -208,7 +213,7 @@ export function PrinterSettingsCard({
           <GroupHeader title={s.ace.title} hint={s.ace.hint} />
           <div className="min-w-0 divide-y divide-border">
             {detail.ace.map((box, idx) => (
-              <SettingRow key={box.id} label={box.name ?? t.printer.workbench.ace.unitLabel(idx + 1)}>
+              <SettingRow key={box.id} label={box.external ? externalName(box) : box.name ?? t.printer.workbench.ace.unitLabel(idx + 1)}>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
@@ -306,7 +311,7 @@ export function PrinterSettingsCard({
             </form>
           </SettingRow>
 
-          <SettingRow label={s.identity.printerFw} hint={detail.device.firmware ?? t.printer.workbench.device.none}>
+          <SettingRow label={s.identity.printerFw} hint={[detail.device.firmware ?? t.printer.workbench.device.none, local && t.bambu.firmwareOnPrinter].filter(Boolean).join(" · ")}>
             {detail.device.firmwareUpdateAvailable && detail.device.firmware ? (
               confirmFw === "printer" ? (
                 <div className="flex items-center gap-1.5">
@@ -331,7 +336,7 @@ export function PrinterSettingsCard({
                   {s.identity.updateNow}
                 </Button>
               )
-            ) : (
+            ) : local ? null : (
               <span className="text-sm text-muted-foreground">{s.identity.upToDate}</span>
             )}
           </SettingRow>
@@ -364,7 +369,7 @@ export function PrinterSettingsCard({
                       {s.identity.updateNow}
                     </Button>
                   )
-                ) : (
+                ) : local ? null : (
                   <span className="text-sm text-muted-foreground">{s.identity.upToDate}</span>
                 )}
               </SettingRow>

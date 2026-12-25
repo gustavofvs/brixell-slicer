@@ -22,6 +22,10 @@ interface CurrentTaskCardProps {
   colors?: ColorProgress | null;
   online: boolean;
   busy: boolean;
+  /** False while the printer refuses orders from this app. */
+  canControl?: boolean;
+  /** What it is doing right now, or why it stopped, when it says. */
+  stage?: string;
   onControl: (control: JobControl) => Promise<void>;
   onSpeedMode: (mode: number) => Promise<void>;
   onGoPrepare: () => void;
@@ -40,7 +44,7 @@ function formatFilamentLength(mm: number): string {
   return `${formatNumber(meters, meters >= 10 ? 1 : 2)} m`;
 }
 
-export function CurrentTaskCard({ job, prep, colors = null, online, busy, onControl, onSpeedMode, onGoPrepare }: CurrentTaskCardProps) {
+export function CurrentTaskCard({ job, prep, colors = null, online, busy, canControl = true, stage, onControl, onSpeedMode, onGoPrepare }: CurrentTaskCardProps) {
   const [pending, setPending] = useState(false);
 
   const active = job && (job.state === "printing" || job.state === "paused" || job.state === "preparing");
@@ -108,6 +112,12 @@ export function CurrentTaskCard({ job, prep, colors = null, online, busy, onCont
         </div>
       </div>
 
+      {stage && job.state !== "preparing" && (
+        <p role="status" className={cn("rounded-xl px-3 py-2 text-sm text-pretty", paused ? "bg-warning/12" : "bg-muted")}>
+          {stage}
+        </p>
+      )}
+
       {job.state === "preparing" ? (
         <PrepSteps prep={prep} printMinutes={job.remainingMinutes} />
       ) : (
@@ -167,17 +177,17 @@ export function CurrentTaskCard({ job, prep, colors = null, online, busy, onCont
 
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         {paused ? (
-          <Button className={primaryBtn} disabled={pending} onClick={() => void runControl("resume")}>
+          <Button className={primaryBtn} disabled={pending || !canControl} onClick={() => void runControl("resume")}>
             <Play />
             {t.printer.resume}
           </Button>
         ) : (
-          <Button variant="outline" disabled={pending || job.state !== "printing"} onClick={() => void runControl("pause")}>
+          <Button variant="outline" disabled={pending || !canControl || job.state !== "printing"} onClick={() => void runControl("pause")}>
             <Pause />
             {t.printer.pause}
           </Button>
         )}
-        <Button variant="destructive" disabled={pending} onClick={() => void askStop()}>
+        <Button variant="destructive" disabled={pending || !canControl} onClick={() => void askStop()}>
           <Square />
           {t.printer.stop}
         </Button>
@@ -196,9 +206,10 @@ export function CurrentTaskCard({ job, prep, colors = null, online, busy, onCont
                   type="button"
                   aria-pressed={on}
                   title={speedName(m.title)}
+                  disabled={!canControl}
                   onClick={() => !on && void onSpeedMode(m.mode)}
                   className={cn(
-                    "h-8 min-w-0 flex-1 truncate rounded-full px-1.5 text-xs font-medium transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring",
+                    "h-8 min-w-0 flex-1 truncate rounded-full px-1.5 text-xs font-medium transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default",
                     on ? "bg-card text-foreground shadow-xs dark:bg-white/[0.12]" : "text-muted-foreground hover:text-foreground",
                   )}
                 >

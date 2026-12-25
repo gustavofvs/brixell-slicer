@@ -59,11 +59,14 @@ export function DeviceInfoCard({ printer, device, volume, figure, onOpenUpdate, 
         </dl>
       </section>
 
-      <dl className="grid grid-cols-3 gap-4 px-1 pt-1">
-        <Total label={tx.prints} value={device.printCount !== null ? formatNumber(device.printCount) : tx.none} />
-        <Total label={tx.totalTime} value={printedHours !== null ? formatDuration(printedHours * 3600) : (device.totalPrintTime ?? tx.none)} />
-        <Total label={tx.totalFilament} value={weightText(device.materialUsed) ?? tx.none} />
-      </dl>
+      {/* A Bambu Lab keeps these to itself. */}
+      {(device.printCount !== null || device.totalPrintTime !== null || device.materialUsed !== null) && (
+        <dl className="grid grid-cols-3 gap-4 px-1 pt-1">
+          <Total label={tx.prints} value={device.printCount !== null ? formatNumber(device.printCount) : tx.none} />
+          <Total label={tx.totalTime} value={printedHours !== null ? formatDuration(printedHours * 3600) : (device.totalPrintTime ?? tx.none)} />
+          <Total label={tx.totalFilament} value={weightText(device.materialUsed) ?? tx.none} />
+        </dl>
+      )}
 
       {children}
     </div>
