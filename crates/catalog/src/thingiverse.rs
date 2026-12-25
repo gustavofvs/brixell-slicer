@@ -394,9 +394,12 @@ impl ThingiverseClient {
 
             let status = resp.status();
             if status.is_success() {
-                return resp
-                    .json::<T>()
+                let mut answer = resp
+                    .json::<serde_json::Value>()
                     .await
+                    .map_err(|e| CatalogError::Api(format!("invalid JSON from catalog: {e}")))?;
+                crate::mojibake::repair(&mut answer);
+                return serde_json::from_value(answer)
                     .map_err(|e| CatalogError::Api(format!("invalid JSON from catalog: {e}")));
             }
 

@@ -525,12 +525,33 @@ pub fn change_filament_mm(text: &str) -> Option<f64> {
     (seen && net > 0.0).then_some(net)
 }
 
+/// Time of the moves of a script that starts over the part at `from`: the
+/// waits in it do not count.
+pub fn trip_seconds(text: &str, from: (f64, f64)) -> f64 {
+    let moves: Vec<&str> = text
+        .lines()
+        .filter(|l| l.trim_start().starts_with(['G', 'g']))
+        .collect();
+    if moves.is_empty() {
+        return 0.0;
+    }
+    let start = format!("G0 X{} Y{} F6000\n", from.0, from.1);
+    // The height it rises by is known only to the script.
+    let z = moves
+        .iter()
+        .find_map(|l| l.split_whitespace().find_map(|w| w.strip_prefix('Z')))
+        .and_then(|z| z.parse().ok())
+        .unwrap_or(0.0);
+    change_seconds(&(start + &moves.join("\n")), z)
+}
+
 /// Time a filament change takes and the filament it pushes out, from the
 /// filled-in change G-code. Lines written as `;;; G1 ...` are moves the
 /// printer makes on its own (the ACE purge); they count for time too.
 pub fn change_seconds(text: &str, start_z: f64) -> f64 {
     let (mut x, mut y, mut z) = (0.0f64, 0.0f64, start_z);
     let mut known_xy = false;
+    let mut relative = false;
     let mut feed = 3000.0f64;
     let mut t = 0.0;
     for raw in text.lines() {
@@ -551,11 +572,15 @@ pub fn change_seconds(text: &str, start_z: f64) -> f64 {
                 .find_map(|w| w.strip_prefix(letter).and_then(|v| v.parse::<f64>().ok()))
         };
         match cmd {
+            "G90" => relative = false,
+            "G91" => relative = true,
             "G0" | "G1" => {
                 if let Some(f) = arg('F') {
                     feed = f.max(1.0);
                 }
-                let (nx, ny, nz) = (arg('X'), arg('Y'), arg('Z'));
+                let to =
+                    |axis, from: f64| arg(axis).map(|v: f64| if relative { from + v } else { v });
+                let (nx, ny, nz) = (to('X', x), to('Y', y), to('Z', z));
                 let mut dist = 0.0f64;
                 if nx.is_some() || ny.is_some() {
                     let tx = nx.unwrap_or(x);

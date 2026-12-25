@@ -80,7 +80,7 @@ Brix has no list of values per model. It reads the printer's own profile and wor
 | It reads | It decides |
 |---|---|
 | Layer heights the maker ships for that nozzle | which one to use |
-| Speeds and accelerations of the profile | slower or calmer ones, never faster than the maker's |
+| Printing speeds and accelerations of the profile | slower or calmer ones, never faster than the maker's |
 | Melt limit of the filament | how fast the outer wall may go |
 | Nozzle size and hardness | wall count, glitter and fibre filaments |
 | Closed or open frame | whether ABS, ASA, nylon and polycarbonate need a warning |

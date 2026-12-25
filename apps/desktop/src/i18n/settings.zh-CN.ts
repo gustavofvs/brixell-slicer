@@ -12,43 +12,39 @@
  */
 import type { SettingText } from "./settings.pt-BR";
 
-/** Pages and groups of the advanced settings, in OrcaSlicer's order (see orcaLayout.ts). */
-export const orcaPageLabels = {
+/** Pages and groups of the advanced settings, in Bambu Studio's order (see settingsLayout.ts). */
+export const settingPageLabels = {
   quality: "质量",
   strength: "强度",
   speed: "速度",
   support: "支撑",
-  multimaterial: "多材料",
   others: "其他",
 } as const;
 
 /** Same pages where only a few letters fit. */
-export const orcaPageShort: Record<keyof typeof orcaPageLabels, string> = {
+export const settingPageShort: Record<keyof typeof settingPageLabels, string> = {
   quality: "质量",
   strength: "强度",
   speed: "速度",
   support: "支撑",
-  multimaterial: "多料",
   others: "其他",
 };
 
-export const orcaGroupLabels: Record<string, string> = {
+export const settingGroupLabels: Record<string, string> = {
   layerHeight: "层高",
   lineWidth: "线宽",
   seam: "接缝",
   precision: "精度",
   ironing: "熨烫",
   wallGenerator: "墙生成器",
-  wallsAndSurfaces: "墙和表面",
   bridging: "桥接",
   overhangs: "悬垂",
   walls: "墙",
   shells: "顶部/底部外壳",
-  infill: "填充",
+  infill: "稀疏填充",
   advanced: "高级",
   firstLayerSpeed: "首层速度",
   otherLayersSpeed: "其他层速度",
-  overhangSpeed: "悬垂速度",
   travelSpeed: "空驶速度",
   acceleration: "加速度",
   jerk: "抖动 (XY)",
@@ -57,14 +53,65 @@ export const orcaGroupLabels: Record<string, string> = {
   treeSupport: "树状支撑",
   primeTower: "擦拭塔",
   flush: "冲刷选项",
-  filamentForFeatures: "各特征的耗材",
-  painting: "涂色",
-  skirt: "Skirt",
-  brim: "Brim",
   specialMode: "特殊模式",
-  fuzzySkin: "绒毛表面",
+  bedAdhesion: "热床粘接",
+  supportFilament: "支撑耗材",
   gcodeOutput: "G-code 输出",
   more: "更多选项",
+};
+
+/** The name on the line inside its group, where the group already says the rest, as in Bambu Studio. */
+export const settingShort: Record<string, string> = {
+  line_width: "默认",
+  initial_layer_line_width: "首层",
+  outer_wall_line_width: "外墙",
+  inner_wall_line_width: "内墙",
+  top_surface_line_width: "顶面",
+  sparse_infill_line_width: "稀疏填充",
+  internal_solid_infill_line_width: "内部实心填充",
+  support_line_width: "支撑",
+  initial_layer_speed: "首层",
+  initial_layer_infill_speed: "首层填充",
+  initial_layer_travel_speed: "首层空驶",
+  outer_wall_speed: "外墙",
+  inner_wall_speed: "内墙",
+  small_perimeter_speed: "小轮廓",
+  sparse_infill_speed: "稀疏填充",
+  internal_solid_infill_speed: "内部实心填充",
+  top_surface_speed: "顶面",
+  bridge_speed: "桥接",
+  internal_bridge_speed: "内部桥接",
+  gap_infill_speed: "填缝",
+  support_speed: "支撑",
+  support_interface_speed: "支撑面",
+  travel_speed: "空驶",
+  travel_speed_z: "Z 空驶",
+  default_acceleration: "普通打印",
+  travel_acceleration: "空驶",
+  initial_layer_acceleration: "首层",
+  outer_wall_acceleration: "外墙",
+  inner_wall_acceleration: "内墙",
+  top_surface_acceleration: "顶面",
+  sparse_infill_acceleration: "稀疏填充",
+  internal_solid_infill_acceleration: "内部实心填充",
+  bridge_acceleration: "桥接",
+  default_jerk: "默认",
+  outer_wall_jerk: "外墙",
+  inner_wall_jerk: "内墙",
+  infill_jerk: "填充",
+  top_surface_jerk: "顶面",
+  initial_layer_jerk: "首层",
+  travel_jerk: "空驶",
+  enable_support: "开启支撑",
+  support_type: "类型",
+  support_style: "样式",
+  support_threshold_angle: "阈值角度",
+  support_filament: "支撑/筏层主体",
+  support_interface_filament: "支撑/筏层界面",
+  enable_prime_tower: "开启",
+  prime_tower_width: "宽度",
+  prime_tower_max_speed: "最大速度",
+  prime_tower_brim_width: "Brim 宽度",
 };
 
 export const settingTexts: Record<string, SettingText> = {
@@ -312,9 +359,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "支撑阈值角度",
-    what: "从多大的倾斜开始生成支撑（0° 为竖直，90° 为水平）。",
-    when: "打印机能打好倾斜部分时调高，以减少支撑。",
-    effect: "角度越大支撑越少，但有部分掉落的风险。",
+    what: "比此角度更平的部分会生成支撑（0° 为水平，90° 为竖直）。",
+    when: "打印机能打好倾斜部分时调低，以减少支撑。",
+    effect: "角度越小支撑越少，但有部分掉落的风险。",
   },
   support_on_build_plate_only: {
     label: "仅从热床生成",

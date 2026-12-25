@@ -12,43 +12,39 @@
  */
 import type { SettingText } from "./settings.pt-BR";
 
-/** Pages and groups of the advanced settings, in OrcaSlicer's order (see orcaLayout.ts). */
-export const orcaPageLabels = {
+/** Pages and groups of the advanced settings, in Bambu Studio's order (see settingsLayout.ts). */
+export const settingPageLabels = {
   quality: "Quality",
   strength: "Strength",
   speed: "Speed",
   support: "Support",
-  multimaterial: "Multimaterial",
   others: "Others",
 } as const;
 
 /** Same pages where only a few letters fit. */
-export const orcaPageShort: Record<keyof typeof orcaPageLabels, string> = {
+export const settingPageShort: Record<keyof typeof settingPageLabels, string> = {
   quality: "Quality",
   strength: "Strength",
   speed: "Speed",
   support: "Support",
-  multimaterial: "Multi",
   others: "Others",
 };
 
-export const orcaGroupLabels: Record<string, string> = {
+export const settingGroupLabels: Record<string, string> = {
   layerHeight: "Layer height",
   lineWidth: "Line width",
   seam: "Seam",
   precision: "Precision",
   ironing: "Ironing",
   wallGenerator: "Wall generator",
-  wallsAndSurfaces: "Walls and surfaces",
   bridging: "Bridging",
   overhangs: "Overhangs",
   walls: "Walls",
   shells: "Top/bottom shells",
-  infill: "Infill",
+  infill: "Sparse infill",
   advanced: "Advanced",
   firstLayerSpeed: "First layer speed",
   otherLayersSpeed: "Other layers speed",
-  overhangSpeed: "Overhang speed",
   travelSpeed: "Travel speed",
   acceleration: "Acceleration",
   jerk: "Jerk (XY)",
@@ -57,14 +53,65 @@ export const orcaGroupLabels: Record<string, string> = {
   treeSupport: "Tree supports",
   primeTower: "Prime tower",
   flush: "Flush options",
-  filamentForFeatures: "Filament for features",
-  painting: "Color painting",
-  skirt: "Skirt",
-  brim: "Brim",
   specialMode: "Special mode",
-  fuzzySkin: "Fuzzy skin",
+  bedAdhesion: "Bed adhesion",
+  supportFilament: "Support filament",
   gcodeOutput: "G-code output",
   more: "More options",
+};
+
+/** The name on the line inside its group, where the group already says the rest, as in Bambu Studio. */
+export const settingShort: Record<string, string> = {
+  line_width: "Default",
+  initial_layer_line_width: "First layer",
+  outer_wall_line_width: "Outer wall",
+  inner_wall_line_width: "Inner wall",
+  top_surface_line_width: "Top surface",
+  sparse_infill_line_width: "Sparse infill",
+  internal_solid_infill_line_width: "Internal solid infill",
+  support_line_width: "Support",
+  initial_layer_speed: "First layer",
+  initial_layer_infill_speed: "First layer infill",
+  initial_layer_travel_speed: "First layer travel",
+  outer_wall_speed: "Outer wall",
+  inner_wall_speed: "Inner wall",
+  small_perimeter_speed: "Small perimeters",
+  sparse_infill_speed: "Sparse infill",
+  internal_solid_infill_speed: "Internal solid infill",
+  top_surface_speed: "Top surface",
+  bridge_speed: "Bridge",
+  internal_bridge_speed: "Internal bridge",
+  gap_infill_speed: "Gap infill",
+  support_speed: "Support",
+  support_interface_speed: "Support interface",
+  travel_speed: "Travel",
+  travel_speed_z: "Z travel",
+  default_acceleration: "Normal printing",
+  travel_acceleration: "Travel",
+  initial_layer_acceleration: "First layer",
+  outer_wall_acceleration: "Outer wall",
+  inner_wall_acceleration: "Inner wall",
+  top_surface_acceleration: "Top surface",
+  sparse_infill_acceleration: "Sparse infill",
+  internal_solid_infill_acceleration: "Internal solid infill",
+  bridge_acceleration: "Bridge",
+  default_jerk: "Default",
+  outer_wall_jerk: "Outer wall",
+  inner_wall_jerk: "Inner wall",
+  infill_jerk: "Infill",
+  top_surface_jerk: "Top surface",
+  initial_layer_jerk: "First layer",
+  travel_jerk: "Travel",
+  enable_support: "Enable support",
+  support_type: "Type",
+  support_style: "Style",
+  support_threshold_angle: "Threshold angle",
+  support_filament: "Support/raft base",
+  support_interface_filament: "Support/raft interface",
+  enable_prime_tower: "Enable",
+  prime_tower_width: "Width",
+  prime_tower_max_speed: "Max speed",
+  prime_tower_brim_width: "Brim width",
 };
 
 export const settingTexts: Record<string, SettingText> = {
@@ -312,9 +359,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "Support threshold angle",
-    what: "From what tilt an area gets support (0° is vertical, 90° is flat).",
-    when: "Raise it to use less support if your printer handles slanted areas well.",
-    effect: "A larger angle uses less support, with the risk of drooping areas.",
+    what: "Areas flatter than this angle get support (0° is flat, 90° is upright).",
+    when: "Lower it to use less support if your printer handles slanted areas well.",
+    effect: "A smaller angle uses less support, with the risk of drooping areas.",
   },
   support_on_build_plate_only: {
     label: "On build plate only",

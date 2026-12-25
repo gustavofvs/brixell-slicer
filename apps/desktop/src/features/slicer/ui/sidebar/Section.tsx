@@ -30,7 +30,8 @@ export function Section({ title, icon: Icon, aside, defaultOpen = true, children
           </CollapsibleTrigger>
           {aside}
         </div>
-        <CollapsibleContent>
+        {/* `clip` cuts like `hidden` but lets what is inside stick while the panel scrolls. */}
+        <CollapsibleContent className="isolate data-[state=open]:overflow-clip">
           <div className="flex flex-col px-4 pt-0.5 pb-5">{children}</div>
         </CollapsibleContent>
       </section>

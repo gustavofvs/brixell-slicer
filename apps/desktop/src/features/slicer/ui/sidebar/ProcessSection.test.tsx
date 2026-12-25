@@ -9,7 +9,7 @@ const { TooltipProvider } = await import("@/components/ui/tooltip");
 const { ProcessSection } = await import("./ProcessSection");
 const { testSetup } = await import("../fixtures");
 const { t } = await import("../../../../i18n");
-const { settingTexts, strengthLabels, orcaPageLabels } = await import("../../../../i18n");
+const { settingTexts, strengthLabels, settingPageLabels } = await import("../../../../i18n");
 
 function renderPanel() {
   return render(
@@ -71,9 +71,10 @@ describe("ProcessSection", () => {
     const user = userEvent.setup();
     renderPanel();
     await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
-    await user.type(screen.getByRole("searchbox", { name: t.sidebar.searchSettings }), "paredes");
+    await user.click(screen.getByRole("button", { name: t.sidebar.findSetting }));
+    await user.type(screen.getByRole("searchbox", { name: t.sidebar.searchSettings }), "parede");
     expect(screen.getByRole("textbox", { name: settingTexts.wall_loops!.label })).toBeInTheDocument();
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: settingPageLabels.strength })).not.toBeInTheDocument();
     await user.clear(screen.getByRole("searchbox", { name: t.sidebar.searchSettings }));
     await user.type(screen.getByRole("searchbox", { name: t.sidebar.searchSettings }), "zzz");
     expect(screen.getByText(t.sidebar.noSettingFound)).toBeInTheDocument();
@@ -89,7 +90,7 @@ describe("ProcessSection", () => {
     renderPanel();
     await user.click(screen.getByRole("radio", { name: new RegExp(strengthLabels.strong.label) }));
     await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
-    await user.click(screen.getByRole("tab", { name: orcaPageLabels.strength }));
+    await user.click(screen.getByRole("tab", { name: settingPageLabels.strength }));
     expect(screen.getByRole("textbox", { name: settingTexts.wall_loops!.label })).toHaveValue("4");
     expect(screen.getAllByText(t.sidebar.modified).length).toBeGreaterThan(0);
   });
@@ -98,7 +99,7 @@ describe("ProcessSection", () => {
     const user = userEvent.setup();
     renderPanel();
     await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
-    await user.click(screen.getByRole("tab", { name: orcaPageLabels.strength }));
+    await user.click(screen.getByRole("tab", { name: settingPageLabels.strength }));
     await user.click(screen.getByRole("button", { name: t.sidebar.whatIs(settingTexts.wall_loops!.label) }));
     expect(screen.getByText(settingTexts.wall_loops!.what)).toBeInTheDocument();
     await user.keyboard("{Escape}");
@@ -107,6 +108,25 @@ describe("ProcessSection", () => {
     await user.type(walls, "5{Enter}");
     await user.click(screen.getByRole("button", { name: `${t.sidebar.reset}: ${settingTexts.wall_loops!.label}` }));
     expect(screen.getByRole("textbox", { name: settingTexts.wall_loops!.label })).toHaveValue("2");
+  });
+
+  it("a drawing in the explanation picks the option", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
+    await user.click(screen.getByRole("button", { name: t.sidebar.whatIs(settingTexts.ironing_type!.label) }));
+    const top = screen.getByRole("button", { name: settingTexts.ironing_type!.options!.top! });
+    await user.click(top);
+    expect(top).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(t.profiles.changed(1))).toBeInTheDocument();
+  });
+
+  it("offers a part's own settings only when there is a part", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole("switch", { name: t.sidebar.advancedSwitch }));
+    expect(screen.getByRole("tab", { name: t.sidebar.scopeGlobal })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: t.sidebar.scopeObjects })).toBeDisabled();
   });
 
   it("a support choice reads back as picked", async () => {

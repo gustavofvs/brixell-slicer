@@ -12,34 +12,31 @@
  */
 import type { SettingText } from "./settings.pt-BR";
 
-/** Pages and groups of the advanced settings, in OrcaSlicer's order (see orcaLayout.ts). */
-export const orcaPageLabels = {
+/** Pages and groups of the advanced settings, in Bambu Studio's order (see settingsLayout.ts). */
+export const settingPageLabels = {
   quality: "Qualität",
   strength: "Festigkeit",
   speed: "Geschwindigkeit",
   support: "Stützen",
-  multimaterial: "Multimaterial",
   others: "Sonstiges",
 } as const;
 
 /** Same pages where only a few letters fit. */
-export const orcaPageShort: Record<keyof typeof orcaPageLabels, string> = {
+export const settingPageShort: Record<keyof typeof settingPageLabels, string> = {
   quality: "Qualität",
   strength: "Festigkeit",
   speed: "Tempo",
   support: "Stützen",
-  multimaterial: "Multi",
   others: "Sonstiges",
 };
 
-export const orcaGroupLabels: Record<string, string> = {
+export const settingGroupLabels: Record<string, string> = {
   layerHeight: "Schichthöhe",
   lineWidth: "Linienbreite",
   seam: "Naht",
   precision: "Präzision",
   ironing: "Glätten",
   wallGenerator: "Wandgenerator",
-  wallsAndSurfaces: "Wände und Oberflächen",
   bridging: "Brücken",
   overhangs: "Überhänge",
   walls: "Wände",
@@ -48,7 +45,6 @@ export const orcaGroupLabels: Record<string, string> = {
   advanced: "Erweitert",
   firstLayerSpeed: "Geschwindigkeit der ersten Schicht",
   otherLayersSpeed: "Geschwindigkeit der übrigen Schichten",
-  overhangSpeed: "Geschwindigkeit bei Überhängen",
   travelSpeed: "Geschwindigkeit der Leerfahrten",
   acceleration: "Beschleunigung",
   jerk: "Jerk (XY)",
@@ -57,14 +53,65 @@ export const orcaGroupLabels: Record<string, string> = {
   treeSupport: "Baumstützen",
   primeTower: "Reinigungsturm",
   flush: "Spüloptionen",
-  filamentForFeatures: "Filament je Funktion",
-  painting: "Farbbemalung",
-  skirt: "Schürze",
-  brim: "Brim",
   specialMode: "Spezialmodus",
-  fuzzySkin: "Fuzzy Skin",
+  bedAdhesion: "Druckbetthaftung",
+  supportFilament: "Filament für Stützen",
   gcodeOutput: "G-Code-Ausgabe",
   more: "Weitere Optionen",
+};
+
+/** The name on the line inside its group, where the group already says the rest, as in Bambu Studio. */
+export const settingShort: Record<string, string> = {
+  line_width: "Standard",
+  initial_layer_line_width: "Erste Schicht",
+  outer_wall_line_width: "Außenwand",
+  inner_wall_line_width: "Innenwand",
+  top_surface_line_width: "Oberfläche",
+  sparse_infill_line_width: "Füllung",
+  internal_solid_infill_line_width: "Innere massive Füllung",
+  support_line_width: "Stützen",
+  initial_layer_speed: "Erste Schicht",
+  initial_layer_infill_speed: "Füllung der ersten Schicht",
+  initial_layer_travel_speed: "Leerfahrt der ersten Schicht",
+  outer_wall_speed: "Außenwand",
+  inner_wall_speed: "Innenwand",
+  small_perimeter_speed: "Kleine Wände",
+  sparse_infill_speed: "Füllung",
+  internal_solid_infill_speed: "Innere massive Füllung",
+  top_surface_speed: "Oberfläche",
+  bridge_speed: "Brücke",
+  internal_bridge_speed: "Innere Brücke",
+  gap_infill_speed: "Lückenfüllung",
+  support_speed: "Stützen",
+  support_interface_speed: "Stützschnittstelle",
+  travel_speed: "Leerfahrt",
+  travel_speed_z: "Leerfahrt in Z",
+  default_acceleration: "Normales Drucken",
+  travel_acceleration: "Leerfahrt",
+  initial_layer_acceleration: "Erste Schicht",
+  outer_wall_acceleration: "Außenwand",
+  inner_wall_acceleration: "Innenwand",
+  top_surface_acceleration: "Oberfläche",
+  sparse_infill_acceleration: "Füllung",
+  internal_solid_infill_acceleration: "Innere massive Füllung",
+  bridge_acceleration: "Brücke",
+  default_jerk: "Standard",
+  outer_wall_jerk: "Außenwand",
+  inner_wall_jerk: "Innenwand",
+  infill_jerk: "Füllung",
+  top_surface_jerk: "Oberfläche",
+  initial_layer_jerk: "Erste Schicht",
+  travel_jerk: "Leerfahrt",
+  enable_support: "Stützen aktivieren",
+  support_type: "Typ",
+  support_style: "Stil",
+  support_threshold_angle: "Schwellenwinkel",
+  support_filament: "Basis von Stützen und Raft",
+  support_interface_filament: "Schnittstelle von Stützen und Raft",
+  enable_prime_tower: "Aktivieren",
+  prime_tower_width: "Breite",
+  prime_tower_max_speed: "Max. Geschwindigkeit",
+  prime_tower_brim_width: "Brim-Breite",
 };
 
 export const settingTexts: Record<string, SettingText> = {
@@ -312,9 +359,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "Grenzwinkel für Stützen",
-    what: "Ab welcher Neigung ein Bereich Stützen bekommt (0° ist senkrecht, 90° liegend).",
-    when: "Erhöhe ihn für weniger Stützen, wenn dein Drucker schräge Bereiche gut schafft.",
-    effect: "Ein größerer Winkel braucht weniger Stützen, mit dem Risiko absackender Bereiche.",
+    what: "Bereiche, die flacher als dieser Winkel liegen, bekommen Stützen (0° ist liegend, 90° ist senkrecht).",
+    when: "Verringere ihn für weniger Stützen, wenn dein Drucker schräge Bereiche gut schafft.",
+    effect: "Ein kleinerer Winkel braucht weniger Stützen, mit dem Risiko absackender Bereiche.",
   },
   support_on_build_plate_only: {
     label: "Nur vom Druckbett",

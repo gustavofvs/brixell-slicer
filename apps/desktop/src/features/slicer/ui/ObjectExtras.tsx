@@ -104,6 +104,35 @@ export const OBJECT_SETTINGS = new Set([
   "min_feature_size",
 ]);
 
+/** Of those, what only the walls follow. A modifier changes the fill, so there it has nothing to say (the engine's WALL_KEYS). */
+const WALL_SETTINGS = new Set([
+  "wall_loops",
+  "outer_wall_speed",
+  "inner_wall_speed",
+  "enable_overhang_speed",
+  "overhang_1_4_speed",
+  "overhang_2_4_speed",
+  "overhang_3_4_speed",
+  "overhang_4_4_speed",
+  "outer_wall_acceleration",
+  "inner_wall_acceleration",
+  "fuzzy_skin",
+  "fuzzy_skin_thickness",
+  "fuzzy_skin_point_distance",
+  "fuzzy_skin_first_layer",
+  "seam_position",
+  "wall_direction",
+  "wall_sequence",
+  "is_infill_first",
+  "outer_wall_line_width",
+  "inner_wall_line_width",
+  "only_one_wall_first_layer",
+  "xy_contour_compensation",
+  "xy_hole_compensation",
+  "min_bead_width",
+  "min_feature_size",
+]);
+
 const SHAPES = [
   { kind: "cube", icon: Box },
   { kind: "cylinder", icon: Cylinder },
@@ -173,7 +202,7 @@ function Editor({ object, tab: firstTab }: { object: PlateObject; tab: ExtrasTab
             <LayerHeights object={object} />
           </TabsContent>
           <TabsContent value="volumes">
-            <Volumes object={object} defs={defs} base={(id) => object.settings?.[id] ?? plateValue(id)} onChange={(volumes) => set({ volumes })} />
+            <Volumes object={object} defs={defs.filter((d) => !WALL_SETTINGS.has(d.id))} base={(id) => object.settings?.[id] ?? plateValue(id)} onChange={(volumes) => set({ volumes })} />
           </TabsContent>
         </div>
       </ScrollArea>

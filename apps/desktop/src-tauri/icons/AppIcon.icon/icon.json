@@ -1,0 +1,78 @@
+{
+  "fill-specializations" : [
+    {
+      "value" : {
+        "linear-gradient" : [
+          "extended-srgb:1.00000,1.00000,1.00000,1.00000",
+          "extended-srgb:0.86000,0.89500,0.93500,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "extended-srgb:0.03500,0.16500,0.27500,1.00000",
+          "extended-srgb:0.00400,0.05500,0.10500,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            { "value" : { "solid" : "extended-srgb:0.00392,0.08627,0.15294,1.00000" } },
+            { "appearance" : "dark", "value" : { "solid" : "extended-srgb:1.00000,1.00000,1.00000,1.00000" } },
+            { "appearance" : "tinted", "value" : { "solid" : "extended-gray:1.00000,1.00000" } }
+          ],
+          "image-name" : "Front.svg",
+          "name" : "Front"
+        }
+      ],
+      "name" : "Front",
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "specular" : true,
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    },
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            { "value" : { "solid" : "extended-srgb:0.06500,0.25000,0.40000,1.00000" } },
+            { "appearance" : "dark", "value" : { "solid" : "extended-srgb:0.80000,0.89000,0.96000,1.00000" } },
+            { "appearance" : "tinted", "value" : { "solid" : "extended-gray:0.85000,1.00000" } }
+          ],
+          "image-name" : "Top.svg",
+          "name" : "Top"
+        },
+        {
+          "fill-specializations" : [
+            { "value" : { "solid" : "extended-srgb:0.03500,0.17000,0.28500,1.00000" } },
+            { "appearance" : "dark", "value" : { "solid" : "extended-srgb:0.55000,0.69000,0.80000,1.00000" } },
+            { "appearance" : "tinted", "value" : { "solid" : "extended-gray:0.62000,1.00000" } }
+          ],
+          "image-name" : "Side.svg",
+          "name" : "Side"
+        },
+        {
+          "fill-specializations" : [
+            { "value" : { "solid" : "extended-srgb:0.03500,0.17000,0.28500,1.00000" } },
+            { "appearance" : "dark", "value" : { "solid" : "extended-srgb:0.55000,0.69000,0.80000,1.00000" } },
+            { "appearance" : "tinted", "value" : { "solid" : "extended-gray:0.62000,1.00000" } }
+          ],
+          "image-name" : "Inside.svg",
+          "name" : "Inside"
+        }
+      ],
+      "name" : "Body",
+      "shadow" : { "kind" : "neutral", "opacity" : 0.4 },
+      "specular" : true,
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [ "macOS" ]
+  }
+}
