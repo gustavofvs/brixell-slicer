@@ -1,4 +1,4 @@
-import { ArrowRightLeft, ChevronDown, CirclePause, Eye, EyeOff, FileCode2, Pause, Play } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, CirclePause, Eye, EyeOff, FileCode2, Pause, Play } from "@/components/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Hint } from "@/components/ui/tooltip";

@@ -1,4 +1,4 @@
-import { Crosshair, FlipHorizontal2, Link, RotateCcw, Shapes, Unlink } from "lucide-react";
+import { Crosshair, FlipHorizontal2, Link, RotateCcw, Shapes, Unlink } from "@/components/icons";
 import { useState } from "react";
 import { motion } from "motion/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";

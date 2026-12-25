@@ -1,4 +1,4 @@
-import { CloudOff, Loader2, LogOut, Trash2, UserRound } from "lucide-react";
+import { CloudOff, Loader2, LogOut, Trash2, UserRound } from "@/components/icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";

@@ -1,4 +1,4 @@
-import { Check, Printer, Search } from "lucide-react";
+import { Check, Printer, Search } from "@/components/icons";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

@@ -1,5 +1,5 @@
-import { Info, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import { Info, TriangleAlert } from "@/components/icons";
 import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";

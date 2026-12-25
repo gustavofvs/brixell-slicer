@@ -1,4 +1,4 @@
-import { AlertTriangle, Droplets, Flame, Play, RefreshCw, Tag, Thermometer, Undo2 } from "lucide-react";
+import { AlertTriangle, Droplets, Flame, Play, RefreshCw, Tag, Thermometer, Undo2 } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

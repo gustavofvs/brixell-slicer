@@ -1,4 +1,4 @@
-import { ExternalLink, Hand, Loader2, LogIn, Pause, Play, Send, Square } from "lucide-react";
+import { ExternalLink, Hand, Loader2, LogIn, Pause, Play, Send, Square } from "@/components/icons";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

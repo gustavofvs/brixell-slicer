@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Check, ChevronDown, FileArchive, FolderCode, Link2, Search, X } from "lucide-react";
+import { Check, ChevronDown, FileArchive, FolderCode, Link2, Search, X } from "@/components/icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";

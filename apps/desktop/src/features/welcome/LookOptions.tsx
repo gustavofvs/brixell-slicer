@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check } from "@/components/icons";
 import type { ReactNode } from "react";
 import brixMascot from "@/assets/brand/brix-mascot.webp";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";

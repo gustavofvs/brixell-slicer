@@ -1,4 +1,4 @@
-import { ExternalLink, Play } from "lucide-react";
+import { ExternalLink, Play } from "@/components/icons";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { inDesktopApp } from "@/lib/tauri";
 import { hubApi } from "../api";

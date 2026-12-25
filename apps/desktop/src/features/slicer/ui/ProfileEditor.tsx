@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Disc3, FileDown, GitCompareArrows, Printer, Trash2, UserRound } from "lucide-react";
+import { Disc3, FileDown, GitCompareArrows, Printer, Trash2, UserRound } from "@/components/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

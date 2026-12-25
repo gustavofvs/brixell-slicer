@@ -1,7 +1,7 @@
 import emptyRecentDark from "@/assets/banners/empty-recent-dark.webp";
 import emptyRecentLight from "@/assets/banners/empty-recent-light.webp";
 import { ThemedArt } from "@/components/brand/ThemedArt";
-import { Box, Compass, Droplets, FilePlus2, FolderOpen, Shapes, X } from "lucide-react";
+import { Box, Compass, Droplets, FilePlus2, FolderOpen, Shapes, X } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { RevealWords } from "@/components/glass/Reveal";

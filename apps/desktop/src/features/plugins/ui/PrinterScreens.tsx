@@ -1,4 +1,4 @@
-import { Lightbulb, Pause, Play, RefreshCw, Settings2, Square } from "lucide-react";
+import { Lightbulb, Pause, Play, RefreshCw, Settings2, Square } from "@/components/icons";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";

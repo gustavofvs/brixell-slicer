@@ -1,4 +1,4 @@
-import { PanelRight, Play, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
+import { PanelRight, Play, RefreshCw, Trash2, TriangleAlert } from "@/components/icons";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

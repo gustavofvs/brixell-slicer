@@ -1,4 +1,4 @@
-import { Layers, Printer, TriangleAlert } from "lucide-react";
+import { Layers, Printer, TriangleAlert } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";

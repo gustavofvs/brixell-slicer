@@ -1,4 +1,4 @@
-import { Info } from "lucide-react";
+import { Info } from "@/components/icons";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { GcodeSummary } from "../types";

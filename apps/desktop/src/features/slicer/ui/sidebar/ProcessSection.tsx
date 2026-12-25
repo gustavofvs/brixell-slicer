@@ -1,45 +1,22 @@
 import {
-  Activity,
-  ArrowDownToLine,
   BookmarkPlus,
   Box,
-  Cable,
   ChevronRight,
-  ChevronsUp,
   CircleSlash,
-  Disc3,
-  Droplets,
-  FileCode2,
-  Frame,
-  Gauge,
   GitCompareArrows,
-  Grid2X2,
-  Grid3x3,
-  Heater,
   Layers,
   Layers3,
-  Magnet,
-  Move,
-  MoveHorizontal,
-  PanelTop,
-  Ruler,
   Search,
   Shield,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
-  Spline,
-  SquareSquare,
-  TowerControl,
   Trash2,
-  TreePine,
-  TriangleRight,
-  Wrench,
   Zap,
-} from "lucide-react";
+} from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { GROUP_ICONS } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -77,7 +54,7 @@ export function ProcessSection() {
   return (
     <Section
       title={t.sidebar.process}
-      icon={Layers3}
+      icon="process"
       lesson="process"
       className="border-b-0"
       aside={
@@ -329,43 +306,19 @@ function LayerGlyph({ lines }: { lines: number }) {
   );
 }
 
-const PAGE_ICONS: Record<SettingPage, typeof Sparkles> = {
-  quality: Sparkles,
-  strength: Grid2X2,
-  speed: Gauge,
-  support: Shield,
-  others: Wrench,
-};
-
-const GROUP_ICONS: Record<string, typeof Sparkles> = {
-  layerHeight: Layers,
-  lineWidth: MoveHorizontal,
-  seam: Spline,
-  precision: Ruler,
-  ironing: Heater,
-  wallGenerator: Frame,
-  bridging: Cable,
-  overhangs: TriangleRight,
-  walls: SquareSquare,
-  shells: PanelTop,
-  infill: Grid3x3,
-  advanced: SlidersHorizontal,
-  firstLayerSpeed: ArrowDownToLine,
-  otherLayersSpeed: Gauge,
-  travelSpeed: Move,
-  acceleration: ChevronsUp,
-  jerk: Activity,
-  support: Shield,
-  raft: Layers3,
-  supportFilament: Disc3,
-  treeSupport: TreePine,
-  bedAdhesion: Magnet,
-  primeTower: TowerControl,
-  flush: Droplets,
-  specialMode: Sparkles,
-  gcodeOutput: FileCode2,
-  more: Wrench,
-};
+/** Names in a row, as in Bambu Studio: all five stay readable, with no icon to learn. */
+function PageTabs({ pages }: { pages: { id: SettingPage; dirty: boolean }[] }) {
+  return (
+    <TabsList variant="line" aria-label={t.sidebar.process} className="-mx-2 flex h-9 justify-between gap-0 border-0 @[290px]:-mx-1">
+      {pages.map(({ id, dirty }) => (
+        <TabsTrigger key={id} value={id} aria-label={settingPageLabels[id]} className="rounded-md text-[11.5px] tracking-[-0.01em] @[290px]:text-xs">
+          {settingPageShort[id]}
+          {dirty && <span aria-hidden="true" className="absolute -top-0.5 -right-1.5 size-1.5 rounded-full bg-primary dark:bg-ring" />}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  );
+}
 
 type Scope = "global" | "objects";
 
@@ -537,34 +490,20 @@ function AdvancedProcess() {
       ) : (
         <Tabs ref={pageTabs} value={shownPage} onValueChange={openPage} className="scroll-mt-12">
           {/* Stays in reach while the page scrolls, under the header of the block. */}
-          <div className="sticky top-12 z-[9] -mx-1 bg-popover px-1 pb-1">
-            <TabsList aria-label={t.sidebar.process} className="flex h-auto w-full rounded-2xl">
-              {pages.map(({ page: id, groups }) => {
-                const Icon = PAGE_ICONS[id];
-                const dirty = groups.some((g) => g.defs.some((d) => isModified(d.id)));
-                return (
-                  <TabsTrigger key={id} value={id} aria-label={settingPageLabels[id]} title={settingPageLabels[id]} className="h-12! min-w-0 flex-auto rounded-[14px]! px-1! text-[10.5px]">
-                    <span className="flex min-w-0 flex-col items-center gap-0.5">
-                      <Icon aria-hidden="true" className="size-4" />
-                      <span className="max-w-full truncate">{settingPageShort[id]}</span>
-                    </span>
-                    {dirty && <span aria-hidden="true" className="absolute -top-0.5 right-0 size-1.5 rounded-full bg-primary dark:bg-ring" />}
-                  </TabsTrigger>
-                );
-              })}
-            </TabsList>
+          <div className="@container sticky top-12 z-[9] -mx-1 bg-popover px-1 pb-1">
+            <PageTabs pages={pages.map(({ page: id, groups }) => ({ id, dirty: groups.some((g) => g.defs.some((d) => isModified(d.id))) }))} />
           </div>
           {pages.map(({ page: id, groups }) => (
             <TabsContent key={id} value={id} className="flex flex-col gap-2 pt-2 outline-none">
               {groups.map((g) => {
-                const Icon = GROUP_ICONS[g.id] ?? Wrench;
+                const Icon = GROUP_ICONS[g.id] ?? GROUP_ICONS.more!;
                 const lines = g.defs.filter((d) => settingUse(d.id, values).state !== "hidden");
                 if (lines.length === 0) return null;
                 const overhangs = lines.filter((d) => OVERHANG_IDS.has(d.id));
                 return (
                   <Collapsible key={g.id} defaultOpen className="rounded-2xl bg-foreground/[0.045] px-3">
                     <CollapsibleTrigger className="group flex h-11 w-full items-center gap-2 rounded-lg text-left">
-                      <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                      <Icon className="size-4.5 shrink-0" />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{settingGroupLabels[g.id]}</span>
                       <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-90" />
                     </CollapsibleTrigger>

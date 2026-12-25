@@ -1,4 +1,4 @@
-import { BadgeDollarSign, Bookmark, Box, Check, Files, HardDrive, Heart, Loader2, Printer } from "lucide-react";
+import { BadgeDollarSign, Bookmark, Box, Check, Files, HardDrive, Heart, Loader2, Printer } from "@/components/icons";
 import { memo, useEffect, useState } from "react";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
@@ -153,7 +153,7 @@ export const ModelCard = memo(function ModelCard({
               onClick={() => onToggleFavorite(summary)}
               className={cn(overPhoto, "size-7")}
             >
-              <Heart className={cn("size-4", summary.isFavorite && "fill-current")} />
+              <Heart className={cn("size-4", !summary.isFavorite && "opacity-50")} />
             </button>
           </Hint>
           <Hint label={queueLabel}>
@@ -164,7 +164,7 @@ export const ModelCard = memo(function ModelCard({
               onClick={() => onToggleQueue(summary)}
               className={cn(overPhoto, "size-7")}
             >
-              <Bookmark className={cn("size-4", inQueue && "fill-current")} />
+              <Bookmark className={cn("size-4", !inQueue && "opacity-50")} />
             </button>
           </Hint>
         </div>

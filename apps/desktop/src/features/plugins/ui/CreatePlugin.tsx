@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Copy, FolderCode, FolderPlus } from "lucide-react";
+import { Copy, FolderCode, FolderPlus } from "@/components/icons";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

@@ -1,4 +1,4 @@
-import { ArrowLeft, Camera, X } from "lucide-react";
+import { ArrowLeft, Camera, X } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

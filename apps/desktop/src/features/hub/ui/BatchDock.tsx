@@ -1,4 +1,4 @@
-import { BookmarkPlus, Layers, X } from "lucide-react";
+import { BookmarkPlus, Layers, X } from "@/components/icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";

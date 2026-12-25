@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleHelp, Loader2, TriangleAlert } from "lucide-react";
+import { CheckCircle2, CircleHelp, Loader2, TriangleAlert } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";

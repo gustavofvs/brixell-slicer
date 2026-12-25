@@ -1,4 +1,4 @@
-import { Check, Loader2, LogOut } from "lucide-react";
+import { Check, Loader2, LogOut } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
 import { t } from "@/i18n";
