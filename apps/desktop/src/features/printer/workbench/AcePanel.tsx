@@ -211,8 +211,8 @@ function AceBoxView({
         </div>
       </div>
 
-      {/* 3D perforated spool rack */}
-      <div className="stage rounded-2xl border border-border p-3">
+      {/* Spool rack */}
+      <div className="rounded-3xl bg-muted/40 p-2">
         <div className="grid grid-cols-4 gap-2 max-[680px]:grid-cols-2">
           {box.slots.map((slot, localIdx) => {
             const isFeeding = box.loadedSlot === localIdx && printing;
@@ -234,7 +234,6 @@ function AceBoxView({
             );
           })}
         </div>
-        <p className="pt-2 pb-1 text-center text-xs text-foreground/75">{t.printer.workbench.ace.inspect3dHint}</p>
       </div>
 
       {/* Smart drying studio */}
@@ -451,11 +450,8 @@ function SpoolCard({
         <button
           type="button"
           aria-label={t.printer.workbench.ace.editSlot(slot.index + 1)}
-          onClick={(e) => {
-            if (e.shiftKey) e.preventDefault();
-          }}
           className={cn(
-            "group relative flex flex-col items-center gap-2 rounded-xl px-2.5 py-3 text-center transition-colors outline-none hover:bg-foreground/[0.07] focus-visible:outline-2 focus-visible:outline-ring",
+            "group relative flex flex-col items-center gap-2 rounded-2xl px-2.5 py-3 text-center transition-colors outline-none hover:bg-foreground/[0.07] focus-visible:outline-2 focus-visible:outline-ring",
             feeding && "bg-foreground/[0.07]",
           )}
         >
@@ -479,7 +475,7 @@ function SpoolCard({
             rfid={slot.rfid}
             remainingGrams={remaining}
             capacityGrams={capacity}
-            size={112}
+            size={96}
           />
 
           <div className="flex w-full flex-col items-center gap-1">
@@ -502,7 +498,7 @@ function SpoolCard({
       </PopoverTrigger>
 
       <PopoverContent className="flex w-76 flex-col gap-3.5 p-4">
-        {/* Live 3D preview header */}
+        {/* Live preview header */}
         <div className="flex items-center gap-3">
           <FilamentSpool size={68} color={hexToRgb(hex)} material={material} loaded={slot.loaded} remainingGrams={draftGrams} capacityGrams={draftCap} />
           <div className="min-w-0 flex-1">
