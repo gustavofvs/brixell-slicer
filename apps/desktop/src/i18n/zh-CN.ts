@@ -858,14 +858,21 @@ export const zhCN = {
     bundled: {
       supportless: {
         name: "无支撑打印",
-        description: "把悬空区域打印成互相依托的弧线，不浪费塑料做支撑。",
+        description: "把悬空部分打印成互相依靠的波纹，不用给零件填满支撑。",
+        caution:
+          "仍在测试中。请先用 PLA 打印一个小零件，并留在打印机旁边。超过 3 cm 的悬伸可能翘曲，底面会留下痕迹。",
         modes: {
           supportless: {
             name: "无支撑打印",
-            description: "悬空区域以缓慢的弧线打印，每条都粘在前一条上。耗时更长，底面会留下痕迹。",
+            description: "悬空部分由缓慢的波纹组成，每一条都粘在前一条上。耗时更长，底面会留下痕迹。",
           },
         },
-        settings: {},
+        settings: {
+          pillars: {
+            label: "在半空起始处加细支柱",
+            help: "任何东西都无法从半空开始打印。只在这些位置用一根细支柱托住起点，其余部分不用支撑。关闭后，这些部分会掉落。",
+          },
+        },
       },
       "wavy-walls": {
         name: "波纹墙",
@@ -882,7 +889,7 @@ export const zhCN = {
     },
     title: "插件",
     subtitle: "由我们或其他人制作的切片器新功能。只开启你想要的。",
-    tabs: { installed: "已安装", catalog: "来自社区", create: "自己制作" },
+    tabs: { installed: "已安装", catalog: "探索", create: "自己制作" },
     add: "添加",
     fromLink: "从 GitHub 地址…",
     fromFile: "从文件…",
@@ -905,7 +912,14 @@ export const zhCN = {
     desktopTitle: "插件在桌面应用中运行",
     desktopText: "请在 Mac、Windows 或 Linux 上打开 Brixell 来安装和使用。",
     official: "官方",
-    officialHint: "由我们制作并测试，随应用提供。",
+    officialHint: "由我们制作，随应用提供。带有“测试版”标记的仍在测试中。",
+    officialBadge: "官方",
+    betaBadge: "测试版",
+    betaNote: "测试中：请谨慎使用",
+    betaTitle: (name: string) => `要开启仍在测试中的“${name}”吗？`,
+    betaText: "仍在测试中，可能会失败。请先打印一个小零件，并留在打印机旁边。",
+    betaAccept: "知道了，开启",
+    careful: "请谨慎使用。",
     community: "来自社区",
     communityHint: "由其他人制作。每个插件只能做你允许的事。",
     communityEmpty: "你还没有安装其他人制作的插件。",
@@ -924,7 +938,6 @@ export const zhCN = {
       printer: "打印机",
     },
     by: (author: string) => `作者：${author}`,
-    officialAuthor: "官方",
     turnOn: (name: string) => `开启 ${name}`,
     needsNewerApp: "需要更新版本的应用",
     needsNewerAppLong: "此插件需要更新版本的应用。请更新应用后再开启。",
@@ -1326,7 +1339,10 @@ export const zhCN = {
   },
   supportless: {
     floating: (count: number, mm: string) =>
-      count === 1 ? `零件有一处从 ${mm} mm 高的半空开始，没有支撑会掉落。请旋转零件或关闭“无支撑打印”。` : `零件在 ${count} 个高度上有从半空开始的区域，第一处在 ${mm} mm，没有支撑会掉落。请旋转零件或关闭“无支撑打印”。`,
+      (count === 1 ? `零件有一处从 ${mm} mm 高的半空开始，没有支撑会掉落。请旋转零件或开启细支柱。` : `零件在 ${count} 个高度上有从半空开始的区域，第一处在 ${mm} mm，没有支撑会掉落。请旋转零件或开启细支柱。`),
+    pillars: (count: number, mm: string) =>
+      (count === 1 ? `有一处从 ${mm} mm 高的半空开始。那里由一根细支柱托住起点，打印后掰掉即可。` : `有 ${count} 个高度上的区域从半空开始，第一处在 ${mm} mm。那里由细支柱托住起点，打印后掰掉即可。`),
+    farReach: (mm: string) => `波纹向空中伸出 ${mm} mm，边缘可能翘曲。请使用 PLA，留在旁边，并先做一个小测试。`,
     show: "查看位置",
   },
   launcher: {
@@ -1519,7 +1535,7 @@ export const zhCN = {
         sell: (walls: number, infill: string) => `${walls} 层墙，填充 ${infill}：经得起运输，又不会太贵。`,
       },
       supportsOn: "树状支撑：有悬空区域，而这种支撑拆除后痕迹更少。",
-      supportless: "无支撑，如你所选：悬空区域以弧线慢速打印。",
+      supportless: "按你的选择不用支撑：悬空部分以波纹慢慢打印。",
       supportsOff: "无支撑：没有悬空到需要支撑的地方。",
       brim: "底部加 Brim：零件与热床接触很少，可能脱落。",
       turned: (count: number, less: number) =>

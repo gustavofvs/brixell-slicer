@@ -37,6 +37,8 @@ The plugin starts when it is first needed and may be stopped and started again a
 | `id` | Lowercase words joined by hyphens. Never changes |
 | `name`, `description` | What the person reads |
 | `version` | `1.2.3` |
+| `beta`? | `true` while it is still being tried out. The app shows a Beta badge and asks before one of its print modes is turned on. Needs `minAppVersion` `0.5.0` |
+| `caution`? | What to be careful with, 10 to 300 characters. Shown with the plugin and before a print mode is turned on. Needs `minAppVersion` `0.5.0` |
 | `author` | `{ "name", "url"? }` |
 | `license` | SPDX name, such as `MIT` |
 | `repository`? | Its https address |

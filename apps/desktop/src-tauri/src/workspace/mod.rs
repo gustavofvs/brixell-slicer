@@ -10,6 +10,7 @@ mod types;
 
 pub use community::{InstalledSetup, SharedView};
 pub use meshes::display_lod_target;
+pub(crate) use meshes::from_three;
 pub use slicing::{calibration_inputs, run_post_process, take_post_process};
 pub use types::*;
 

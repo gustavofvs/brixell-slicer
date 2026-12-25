@@ -18,6 +18,12 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     pub description: String,
+    /// Still being tried out: the app marks it and asks before turning it on.
+    #[serde(default)]
+    pub beta: bool,
+    /// What to be careful with, shown before it is turned on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caution: Option<String>,
     pub author: Author,
     pub license: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -454,6 +460,10 @@ impl Manifest {
         ensure(
             is_text(&self.description, 10, 200),
             "`description` needs 10 to 200 characters",
+        )?;
+        ensure(
+            self.caution.as_deref().is_none_or(|c| is_text(c, 10, 300)),
+            "`caution` needs 10 to 300 characters",
         )?;
         ensure(
             version(&self.version).is_some(),

@@ -105,6 +105,7 @@ pub fn run() {
             commands::simplify_model,
             commands::adaptive_layers,
             commands::thinnest_wall,
+            commands::support_need,
             commands::import_profiles,
             commands::reload_model,
             commands::replace_model,

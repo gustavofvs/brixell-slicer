@@ -22,6 +22,7 @@ import {
 import { keepsUpright, type ColorChange, type PlateObject } from "./state";
 import { paintedColors } from "./paint";
 import { wholeMesh } from "./volumes";
+import type { Falls } from "./supportNeed";
 import type { MachineInfo, SettingValue } from "./types";
 
 const FILAMENT_AREA_MM2 = Math.PI * 0.875 * 0.875;
@@ -44,6 +45,8 @@ export interface PreparePerfectOptions {
   colorChanges?: readonly ColorChange[];
   /** Leaves parts too big for the printer at their size (off the plate) instead of shrinking them. */
   keepSize?: boolean;
+  /** Which parts would fall without support, from the engine; the triangles guess without it. */
+  falls?: Falls;
 }
 
 export interface PreparePerfectSavings {
@@ -122,6 +125,7 @@ function measurePlateMetrics(
   layerHeightMm: number,
   isMulticolorPlate: boolean,
   colorChanges: readonly ColorChange[],
+  falls: Falls | undefined,
 ): PlateMetrics {
   let overhangAreaMm2 = 0;
   let overhangVolumeMm3 = 0;
@@ -144,7 +148,7 @@ function measurePlateMetrics(
     overhangAreaMm2 += stats.overhangAreaMm2;
     overhangVolumeMm3 += stats.overhangVolumeMm3;
     bedContactMm2 += stats.bedContactMm2;
-    if (stats.needsSupports) anyNeedsSupports = true;
+    if (falls?.({ ...obj, placement: placed.placement }) ?? stats.needsSupports) anyNeedsSupports = true;
     if (stats.lowAdhesion) anyLowAdhesion = true;
 
     if (isMulticolorPlate) {
@@ -267,6 +271,7 @@ export function planPerfectPlate(
     layerHeightMm,
     isMulticolorPlate,
     colorChanges,
+    options?.falls,
   );
 
   let oriented = 0;
@@ -346,6 +351,7 @@ export function planPerfectPlate(
     layerHeightMm,
     isMulticolorPlate,
     colorChanges,
+    options?.falls,
   );
 
   const beforeOverhead = estimateOverhead(beforeMetrics, purgeGramsPerSwap);

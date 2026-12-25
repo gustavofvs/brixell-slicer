@@ -858,14 +858,21 @@ export const fr = {
     bundled: {
       supportless: {
         name: "Imprimer sans support",
-        description: "Fait les parties en l’air en arcs qui se soutiennent entre eux, sans dépenser de plastique en supports.",
+        description: "Imprime les parties en l’air en vagues qui s’appuient les unes sur les autres, sans remplir la pièce de supports.",
+        caution:
+          "Encore en test. Commencez par une petite pièce, en PLA, et restez près de l’imprimante. Les surplombs de plus de 3 cm peuvent se déformer et le dessous garde des marques.",
         modes: {
           supportless: {
             name: "Imprimer sans support",
-            description: "Les parties en l’air se font en arcs lents, chacun accroché au précédent. C’est plus long et laisse des traces en dessous.",
+            description: "Les parties en l’air sont faites de vagues lentes, chacune collée à la précédente. C’est plus long et le dessous garde des marques.",
           },
         },
-        settings: {},
+        settings: {
+          pillars: {
+            label: "Pilier fin là où quelque chose commence dans le vide",
+            help: "Rien ne peut commencer à s’imprimer dans le vide. À ces endroits seulement, un pilier fin tient le début ; le reste s’imprime sans support. Désactivé, ces parties tombent.",
+          },
+        },
       },
       "wavy-walls": {
         name: "Paroi ondulée",
@@ -882,7 +889,7 @@ export const fr = {
     },
     title: "Plugins",
     subtitle: "De nouvelles fonctions pour le slicer, faites par nous ou par d’autres. Vous n’activez que ce que vous voulez.",
-    tabs: { installed: "Installés", catalog: "De la communauté", create: "Créer le vôtre" },
+    tabs: { installed: "Installés", catalog: "Explorer", create: "Créer le vôtre" },
     add: "Ajouter",
     fromLink: "Depuis une adresse GitHub…",
     fromFile: "Depuis un fichier…",
@@ -905,7 +912,14 @@ export const fr = {
     desktopTitle: "Les plugins fonctionnent dans l’application de bureau",
     desktopText: "Ouvrez Brixell sur Mac, Windows ou Linux pour les installer et les utiliser.",
     official: "Officiels",
-    officialHint: "Faits et testés par nous. Déjà dans l’application.",
+    officialHint: "Faits par nous et déjà dans l’application. Ceux qui portent le badge Bêta sont encore en test.",
+    officialBadge: "Officiel",
+    betaBadge: "Bêta",
+    betaNote: "En test : à utiliser avec prudence",
+    betaTitle: (name: string) => `Activer « ${name} », encore en test ?`,
+    betaText: "Encore en test : cela peut échouer. Commencez par une petite pièce et restez près de l’imprimante.",
+    betaAccept: "Compris, activer",
+    careful: "À utiliser avec prudence.",
     community: "De la communauté",
     communityHint: "Faits par d’autres personnes. Chacun ne fait que ce que vous avez autorisé.",
     communityEmpty: "Vous n’avez encore installé aucun plugin d’autres personnes.",
@@ -924,7 +938,6 @@ export const fr = {
       printer: "Imprimante",
     },
     by: (author: string) => `par ${author}`,
-    officialAuthor: "Officiel",
     turnOn: (name: string) => `Activer ${name}`,
     needsNewerApp: "Demande une application plus récente",
     needsNewerAppLong: "Ce plugin a besoin d’une version plus récente de l’application. Mettez-la à jour pour l’activer.",
@@ -1326,7 +1339,10 @@ export const fr = {
   },
   supportless: {
     floating: (count: number, mm: string) =>
-      count === 1 ? `Une partie de la pièce commence dans le vide à ${mm} mm et tombera sans support. Tournez la pièce ou désactivez « Imprimer sans support ».` : `La pièce a des parties qui commencent dans le vide à ${count} hauteurs, la première à ${mm} mm. Sans support, elles tombent. Tournez la pièce ou désactivez « Imprimer sans support ».`,
+      (count < 2 ? `Une partie de la pièce commence dans le vide à ${mm} mm et tombera sans support. Tournez la pièce ou activez le pilier fin.` : `La pièce a des parties qui commencent dans le vide à ${count} hauteurs, la première à ${mm} mm. Sans support, elles tombent. Tournez la pièce ou activez le pilier fin.`),
+    pillars: (count: number, mm: string) =>
+      (count < 2 ? `Une partie commence dans le vide à ${mm} mm. Un pilier fin y tient le début ; détachez-le après l’impression.` : `Des parties commencent dans le vide à ${count} hauteurs, la première à ${mm} mm. Des piliers fins y tiennent le début ; détachez-les après l’impression.`),
+    farReach: (mm: string) => `Les vagues avancent de ${mm} mm dans le vide et le bord peut se déformer. Utilisez du PLA, restez à côté et faites d’abord un petit essai.`,
     show: "Voir où",
   },
   launcher: {
@@ -1519,7 +1535,7 @@ export const fr = {
         sell: (walls: number, infill: string) => `${walls} parois et ${infill} de remplissage : résiste au transport sans coûter cher.`,
       },
       supportsOn: "Supports arborescents : il y a des parties en l’air, et ils se retirent avec moins de traces.",
-      supportless: "Sans support, comme vous l’avez activé : les parties en l’air se font lentement, en arcs.",
+      supportless: "Sans supports, comme demandé : les parties en l’air sortent en vagues, lentement.",
       supportsOff: "Sans support : rien n’est assez en l’air pour en demander.",
       brim: "Bordure autour de la base : la pièce touche peu le plateau et pourrait se décoller.",
       turned: (count: number, less: number) =>

@@ -98,7 +98,7 @@ function open(stale = false, guided = false, byHand?: { swaps: number; start: nu
       stale={stale}
       pauses={[2.4]}
       byHand={byHand}
-      floatingStarts={floatingStarts}
+      inAir={{ floatingStarts }}
       machine="Anycubic Kobra 4 0.4 nozzle"
       model={model}
       knownModels={["Anycubic Kobra 4", "Anycubic Kobra 3"]}

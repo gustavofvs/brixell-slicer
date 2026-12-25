@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfirmHost } from "@/components/ui/confirm";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { SlicerProvider } from "../../slicer/SlicerContext";
@@ -148,6 +149,43 @@ describe("PluginsScreen", () => {
     expect(under(t.plugins.official).getByRole("button", { name: "Arcos" })).toBeInTheDocument();
     expect(under(t.plugins.community).getByRole("button", { name: "Espião" })).toBeInTheDocument();
     expect(under(t.plugins.community).queryByRole("button", { name: "Arcos" })).toBeNull();
+  });
+
+  it("marks what is official and what is in beta, also where plugins are found", async () => {
+    const beta = { ...arcs, manifest: { ...arcs.manifest, beta: true, caution: "Pode empenar." } };
+    answers.plugins_list = () => ({ plugins: [beta], broken: [] });
+    await show();
+    await userEvent.click(screen.getByRole("tab", { name: t.plugins.tabs.catalog }));
+    const card = within((await screen.findByRole("button", { name: "Arcos" })).closest("article")!);
+    expect(card.getByText(t.plugins.officialBadge)).toBeInTheDocument();
+    expect(card.getByText(t.plugins.betaBadge)).toBeInTheDocument();
+    expect(card.getByText(t.plugins.betaNote)).toBeInTheDocument();
+    const other = within((await screen.findByRole("button", { name: "Espião" })).closest("article")!);
+    expect(other.queryByText(t.plugins.officialBadge)).toBeNull();
+    expect(other.queryByText(t.plugins.betaBadge)).toBeNull();
+  });
+
+  it("says what to be careful with before a print mode in beta goes on, once", async () => {
+    localStorage.clear();
+    const mode = { ...arcs, manifest: { ...arcs.manifest, beta: true, caution: "Pode empenar." } };
+    answers.plugins_list = () => ({ plugins: [mode], broken: [] });
+    answers.plugin_set_mode = ({ on }) => ({ ...mode, modes: on ? ["arcs"] : [] });
+    await show();
+    render(<ConfirmHost />);
+    await userEvent.click(screen.getByRole("button", { name: "Arcos" }));
+    const toggle = () => screen.getByRole("switch", { name: "Arcos", hidden: true });
+    await userEvent.click(toggle());
+    await userEvent.click(await screen.findByRole("button", { name: t.plugins.cancel }));
+    expect(calls).not.toHaveBeenCalledWith("plugin_set_mode", expect.anything());
+    await userEvent.click(toggle());
+    expect(screen.getAllByText(/Pode empenar\./).length).toBeGreaterThan(1);
+    await userEvent.click(await screen.findByRole("button", { name: t.plugins.betaAccept }));
+    await waitFor(() => expect(toggle()).toBeChecked());
+    await userEvent.click(toggle());
+    await waitFor(() => expect(toggle()).not.toBeChecked());
+    await userEvent.click(toggle());
+    await waitFor(() => expect(toggle()).toBeChecked());
+    expect(screen.queryByRole("button", { name: t.plugins.betaAccept })).toBeNull();
   });
 
   it("turns one off", async () => {

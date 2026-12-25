@@ -40,6 +40,8 @@ export const because = {
   curled: "Va más despacio donde el borde puede levantarse, para que la boquilla no tropiece.",
   supportsOn: "Hay partes en el aire que se caerían sin apoyo.",
   supportsOff: "Nada queda en el aire lo bastante como para necesitar soportes.",
+  supportNeeded: "El soporte solo va donde la pieza se caería; los puentes cortos y los agujeros salen bien solos.",
+  offSupportless: "Solo cuenta al imprimir sin soporte, que está desactivado.",
   supportless: "Pediste imprimir sin soportes.",
   treeSupport: "El árbol gasta menos y toca en menos sitios.",
   flatUnder: "Hay una cara ancha y plana en el aire: ahí el soporte es recto, que sujeta mejor y sale más rápido.",

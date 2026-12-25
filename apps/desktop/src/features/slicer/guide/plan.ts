@@ -20,6 +20,12 @@ export interface GuidePlan {
   materials: readonly string[];
 }
 
+/** The settings with the printer's own angle for supports. */
+export function ownAngle(setup: PrinterSetup, current: Record<string, SettingValue>): Record<string, SettingValue> {
+  const own = setup.processes.find((p) => p.name === setup.defaultProcess)?.values.support_threshold_angle;
+  return own === undefined ? current : { ...current, support_threshold_angle: own };
+}
+
 /** Everything Brix works out from two answers and the parts on the plate; nothing changes until a recipe is chosen. */
 export function planGuide(
   answers: Answers,
@@ -38,14 +44,13 @@ export function planGuide(
   },
 ): GuidePlan {
   // Brix may have changed this one the last time: he looks at the parts with the printer's own.
-  const own = setup.processes.find((p) => p.name === setup.defaultProcess)?.values.support_threshold_angle;
-  const values = own === undefined ? current : { ...current, support_threshold_angle: own };
+  const values = ownAngle(setup, current);
   const plate = planPerfectPlate(objects, meshLookup, setup.machine, values, { ...options, keepSize: true });
   const at = new Map(plate.places.map((p) => [p.id, p]));
   const placed = objects.filter((o) => o.printable !== false).map((o) => ({ ...o, ...at.get(o.id) }));
   const { inside, outside } = partsOnPlate(placed, bedOf(setup.machine), setup.machine.maxHeight);
   const angle = Number(values.support_threshold_angle ?? 45);
-  const facts = readParts(inside, meshLookup, angle >= 15 && angle <= 75 ? angle : 45, options.thinWalls);
+  const facts = readParts(inside, meshLookup, angle >= 15 && angle <= 75 ? angle : 45, options.thinWalls, options.falls);
   const advice = {
     overrides: plate.overrides,
     turned: plate.report.oriented,

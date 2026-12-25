@@ -858,14 +858,21 @@ export const it = {
     bundled: {
       supportless: {
         name: "Stampa senza supporti",
-        description: "Fa le parti sospese in archi che si sorreggono a vicenda, senza sprecare plastica in supporti.",
+        description: "Stampa le parti sospese a onde che si appoggiano l’una all’altra, senza riempire il pezzo di supporti.",
+        caution:
+          "Ancora in prova. Inizia con un pezzo piccolo, in PLA, e resta vicino alla stampante. Le sporgenze oltre 3 cm possono incurvarsi e la parte sotto resta segnata.",
         modes: {
           supportless: {
             name: "Stampa senza supporti",
-            description: "Le parti sospese nascono da archi lenti, ognuno attaccato al precedente. Richiede più tempo e lascia segni sotto.",
+            description: "Le parti sospese sono fatte di onde lente, ognuna attaccata alla precedente. Richiede più tempo e la parte sotto resta segnata.",
           },
         },
-        settings: {},
+        settings: {
+          pillars: {
+            label: "Pilastro sottile dove qualcosa inizia nel vuoto",
+            help: "Nulla può iniziare a stamparsi nel vuoto. Solo in quei punti un pilastro sottile regge l’inizio; il resto si stampa senza supporti. Se disattivato, quelle parti cadono.",
+          },
+        },
       },
       "wavy-walls": {
         name: "Parete ondulata",
@@ -882,7 +889,7 @@ export const it = {
     },
     title: "Plugin",
     subtitle: "Nuove funzioni per lo slicer, fatte da noi o da altri. Attivi solo quello che vuoi.",
-    tabs: { installed: "Installati", catalog: "Della community", create: "Crea il tuo" },
+    tabs: { installed: "Installati", catalog: "Esplora", create: "Crea il tuo" },
     add: "Aggiungi",
     fromLink: "Da un indirizzo GitHub…",
     fromFile: "Da un file…",
@@ -905,7 +912,14 @@ export const it = {
     desktopTitle: "I plugin funzionano nell’app desktop",
     desktopText: "Apri Brixell su Mac, Windows o Linux per installarli e usarli.",
     official: "Ufficiali",
-    officialHint: "Fatti e provati da noi. Già inclusi nell’app.",
+    officialHint: "Fatti da noi e già inclusi nell’app. Quelli con il distintivo Beta sono ancora in prova.",
+    officialBadge: "Ufficiale",
+    betaBadge: "Beta",
+    betaNote: "In prova: usalo con cautela",
+    betaTitle: (name: string) => `Attivare “${name}”, che è ancora in prova?`,
+    betaText: "Ancora in prova: può non riuscire. Inizia con un pezzo piccolo e resta vicino alla stampante.",
+    betaAccept: "Ho capito, attiva",
+    careful: "Usalo con cautela.",
     community: "Della community",
     communityHint: "Fatti da altre persone. Ognuno fa solo ciò che hai autorizzato.",
     communityEmpty: "Non hai ancora installato plugin di altre persone.",
@@ -924,7 +938,6 @@ export const it = {
       printer: "Stampante",
     },
     by: (author: string) => `di ${author}`,
-    officialAuthor: "Ufficiale",
     turnOn: (name: string) => `Attiva ${name}`,
     needsNewerApp: "Richiede un’app più recente",
     needsNewerAppLong: "Questo plugin richiede una versione più recente dell’app. Aggiorna l’app per attivarlo.",
@@ -1326,7 +1339,10 @@ export const it = {
   },
   supportless: {
     floating: (count: number, mm: string) =>
-      count === 1 ? `Qualcosa nel pezzo inizia sospeso a ${mm} mm di altezza e cadrà senza supporto. Ruota il pezzo o disattiva “Stampa senza supporti”.` : `Il pezzo ha parti che iniziano sospese a ${count} altezze, la prima a ${mm} mm. Senza supporti cadono. Ruota il pezzo o disattiva “Stampa senza supporti”.`,
+      (count === 1 ? `Qualcosa nel pezzo inizia sospeso a ${mm} mm di altezza e cadrà senza supporto. Ruota il pezzo o attiva il pilastro sottile.` : `Il pezzo ha parti che iniziano sospese a ${count} altezze, la prima a ${mm} mm. Senza supporti cadono. Ruota il pezzo o attiva il pilastro sottile.`),
+    pillars: (count: number, mm: string) =>
+      (count === 1 ? `Una parte inizia sospesa a ${mm} mm di altezza. Lì un pilastro sottile regge l’inizio; staccalo dopo la stampa.` : `Alcune parti iniziano sospese a ${count} altezze, la prima a ${mm} mm. Lì dei pilastri sottili reggono l’inizio; staccali dopo la stampa.`),
+    farReach: (mm: string) => `Le onde avanzano di ${mm} mm nel vuoto e il bordo può incurvarsi. Usa PLA, resta vicino e fai prima una piccola prova.`,
     show: "Vedi dove",
   },
   launcher: {
@@ -1519,7 +1535,7 @@ export const it = {
         sell: (walls: number, infill: string) => `${walls} pareti e ${infill} di riempimento: resiste alla spedizione senza costare troppo.`,
       },
       supportsOn: "Supporti ad albero: ci sono parti sospese, e si tolgono lasciando meno segni.",
-      supportless: "Senza supporti, come hai attivato: le parti sospese si fanno piano, in archi.",
+      supportless: "Senza supporti, come hai scelto: le parti sospese escono a onde, piano.",
       supportsOff: "Senza supporti: niente è così sospeso da averne bisogno.",
       brim: "Brim intorno alla base: il pezzo tocca poco il piatto e potrebbe staccarsi.",
       turned: (count: number, less: number) =>

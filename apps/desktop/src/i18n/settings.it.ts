@@ -292,11 +292,23 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Riducila se il riempimento ha vuoti o poca plastica.",
     effect: "Più alta: meno passate e più veloce. 0 usa il massimo che l’ugello regge.",
   },
+  brixell_support_everything: {
+    label: "Supporto sotto tutto ciò che è inclinato",
+    what: "Di norma il supporto va solo dove il pezzo cadrebbe. Se attivo, va sotto tutto ciò che supera l’angolo limite, anche sotto ponti corti, fori e piccoli bordi che riescono bene da soli.",
+    when: "Attivala se una parte sotto è venuta male e vuoi reggere anche quella.",
+    effect: "Più filamento, più tempo e più segni da pulire.",
+  },
   brixell_supportless: {
     label: "Stampa senza supporti",
-    what: "Disattiva i supporti e stampa ogni parte sospesa come archi che crescono dal pezzo, uno attaccato all’altro, piano e con la ventola al massimo.",
-    when: "Attivala per cornicioni, bordi sporgenti, ponti lunghi e la parte sopra di una T o di un fungo. Non va bene per parti che iniziano nel vuoto senza nulla sotto, come la punta di un braccio rivolto in giù: Brixell avvisa quando il pezzo ne ha.",
-    effect: "Niente da staccare dopo e meno materiale; la parte sotto mostra segni ad arco e quegli strati richiedono più tempo.",
+    what: "Disattiva i supporti e stampa ogni parte sospesa come onde che crescono dal pezzo, una attaccata all’altra, piano e con la ventola al massimo.",
+    when: "Attivala per cornicioni, bordi sporgenti, ponti lunghi e la parte sopra di una T o di un fungo. Ancora in prova: inizia con un pezzo piccolo, in PLA, e resta vicino. Le sporgenze oltre 3 cm possono incurvarsi.",
+    effect: "Niente da staccare dopo e meno materiale; la parte sotto mostra segni a onda e quegli strati richiedono più tempo.",
+  },
+  brixell_supportless_pillars: {
+    label: "Pilastro sottile dove qualcosa inizia nel vuoto",
+    what: "Stampando senza supporti, mette un pilastro sottile solo dove una parte inizia nel vuoto senza nulla sotto, come la punta di un braccio rivolto in giù. Nessuna stampante può iniziare sul nulla.",
+    when: "Disattivala solo se hai disegnato tu un appoggio in quei punti.",
+    effect: "Regge l’inizio con un piccolo contatto, facile da staccare. Senza, quelle parti cadono.",
   },
   support_type: {
     label: "Tipo di supporto",

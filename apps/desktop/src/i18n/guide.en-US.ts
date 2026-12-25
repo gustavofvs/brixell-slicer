@@ -40,6 +40,8 @@ export const because = {
   curled: "Goes slower where the edge may curl up, so the nozzle doesn't bump into it.",
   supportsOn: "Some areas are in the air and would fall without support.",
   supportsOff: "Nothing hangs in the air enough to need supports.",
+  supportNeeded: "Support only goes where the part would fall; short bridges and holes print well on their own.",
+  offSupportless: "Only counts when printing without supports, which is off.",
   supportless: "You asked to print without supports.",
   treeSupport: "Tree supports use less and touch fewer places.",
   flatUnder: "There is a wide, flat face in the air: there the support is straight, which holds better and prints faster.",

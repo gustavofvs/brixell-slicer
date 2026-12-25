@@ -14,6 +14,7 @@ import { pluginHost, type LogLine } from "../runtime/host";
 import type { Installed } from "../types";
 import { usePlugins } from "../usePlugins";
 import { attempt } from "./attempt";
+import { Badges } from "./Badges";
 import { emptySettings } from "./describe";
 import { PluginSettings } from "./Fields";
 import { Grants } from "./Grants";
@@ -63,8 +64,13 @@ export function PluginDetail({ plugin, onClose }: { plugin: Installed; onClose: 
           <div className="min-w-0 flex-1">
             <DialogTitle className="truncate">{m.name}</DialogTitle>
             <DialogDescription>
-              {official ? t.plugins.officialAuthor : t.plugins.by(m.author.name)} · {m.version}
+              {t.plugins.by(m.author.name)} · {m.version}
             </DialogDescription>
+            {(official || m.beta) && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Badges official={official} beta={m.beta} />
+              </div>
+            )}
           </div>
           <Switch
             aria-label={t.plugins.turnOn(m.name)}
@@ -77,6 +83,13 @@ export function PluginDetail({ plugin, onClose }: { plugin: Installed; onClose: 
         <DialogBody className="flex flex-col gap-7">
           <p className="text-sm text-pretty">{m.description}</p>
 
+          {(m.beta || m.caution) && (
+            <Warning>
+              <span>
+                <strong className="font-medium">{t.plugins.careful}</strong> {m.caution ?? t.plugins.betaText}
+              </span>
+            </Warning>
+          )}
           {!plugin.compatible && <Warning>{t.plugins.needsNewerAppLong}</Warning>}
           {plugin.problem && <Warning>{t.plugins.stopped(plugin.problem)}</Warning>}
           {plugin.missing.length > 0 && (

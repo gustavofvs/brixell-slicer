@@ -133,6 +133,9 @@ describe("slicerBrixAdvisor", () => {
     const { result } = sliced.slice;
     const falls = { ...sliced, slice: { ...sliced.slice, result: { ...result, summary: { ...result.summary, floatingStarts: [7.2] } } } };
     expect(diagnosePlate(falls)).toMatchObject({ tone: "warn", headline: t.supportless.floating(1, "7,2") });
+    const far = (waveReach: number) => ({ ...sliced, slice: { ...sliced.slice, result: { ...result, summary: { ...result.summary, waveReach } } } }) as SlicerState;
+    expect(diagnosePlate(far(12)).tone).toBe("ok");
+    expect(diagnosePlate(far(41))).toMatchObject({ tone: "warn", headline: t.supportless.farReach("41") });
   });
 
   it("inspects mesh overhangs and recommends optimizing orientation or enabling supports", () => {
@@ -155,6 +158,8 @@ describe("slicerBrixAdvisor", () => {
     const st = makeState([makePart({ id: 10 })]);
     const diag = diagnosePlate(st, (id) => (id === 10 ? reducibleMesh : undefined));
     expect(diag.needsSupportIds).toEqual([10]);
+    // The engine looked at it and it holds itself: no warning, whatever the triangles say.
+    expect(diagnosePlate(st, () => reducibleMesh, () => false).needsSupportIds).toEqual([]);
     expect(diag.reducibleSupportIds).toEqual([10]);
     expect(answerSlicerQuestion("precisa de suporte?", st, (id) => (id === 10 ? reducibleMesh : undefined)).action?.id).toBe("orient");
 

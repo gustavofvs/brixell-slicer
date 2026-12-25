@@ -117,6 +117,8 @@ fn moves(job: &SliceJob) -> Result<String, String> {
 /// a third colour or painted parts, vase and list-order settings, and
 /// colour blocks, which need parts further apart.
 const SEEN_ELSEWHERE: &[&str] = &[
+    "brixell_support_everything",
+    "brixell_supportless_pillars",
     "line_width",
     "print_sequence",
     "wipe_speed",

@@ -33,7 +33,14 @@ function volumeOf(shape: unknown): number {
 describe("official plugins", () => {
   it("print without supports turns the engine's own mode on", async () => {
     const { rpc, manifest } = await runFolder(`${OFFICIAL}/supportless`);
-    expect(await rpc.call("modeSettings", [manifest.contributes.printModes[0]!.id, {}])).toEqual({ brixell_supportless: true, enable_support: false });
+    expect(manifest).toMatchObject({ beta: true, caution: expect.any(String) });
+    expect(await rpc.call("modeSettings", [manifest.contributes.printModes[0]!.id, {}])).toEqual({
+      brixell_supportless: true,
+      brixell_supportless_pillars: true,
+      enable_support: false,
+    });
+    const bare = await runFolder(`${OFFICIAL}/supportless`, { settings: { pillars: false } });
+    expect(await bare.rpc.call("modeSettings", ["supportless", {}])).toMatchObject({ brixell_supportless_pillars: false });
   });
 
   const square = [10, 10, 50, 10, 50, 50, 10, 50, 10, 10];

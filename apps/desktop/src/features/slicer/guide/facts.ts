@@ -1,5 +1,6 @@
 import { analyzeMeshPrintability, orientMatrix, type Placement } from "../geometry";
 import type { MeshBuffers } from "../preparePerfect";
+import type { Falls } from "../supportNeed";
 import type { MeshReport } from "../types";
 
 /** What Brix sees in the parts before choosing how to print them. */
@@ -110,6 +111,7 @@ export function readParts(
   meshLookup: (id: number) => MeshBuffers | undefined,
   overhangDeg: number,
   thinWalls: ReadonlyMap<number, number> = new Map(),
+  falls?: Falls,
 ): PartFacts {
   const facts: PartFacts = {
     largestMm: 0,
@@ -145,7 +147,7 @@ export function readParts(
     facts.flatUnderMm2 = Math.max(facts.flatUnderMm2, surface.flatUnder);
     facts.roundWalls ||= isRound(surface);
     const print = analyzeMeshPrintability(mesh.positions, mesh.indices, placement, overhangDeg);
-    facts.needsSupports ||= print.needsSupports;
+    facts.needsSupports ||= falls?.(part) ?? print.needsSupports;
     facts.lowAdhesion ||= print.lowAdhesion;
   }
   facts.slopedShare = total > 0 ? sloped / total : 0;

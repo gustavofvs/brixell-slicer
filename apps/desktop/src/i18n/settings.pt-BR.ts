@@ -297,11 +297,23 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Abaixe se o preenchimento sair falhado ou com pouco plástico.",
     effect: "Mais alto: menos passadas e mais rápido. 0 usa o máximo que o bico aguenta.",
   },
+  brixell_support_everything: {
+    label: "Suporte em tudo que inclina",
+    what: "Por padrão, o suporte só entra onde a peça cairia. Ligado, ele vai embaixo de tudo que passa do ângulo limite, também de pontes curtas, furos e beiradas pequenas que saem bem sozinhos.",
+    when: "Ligue se uma parte de baixo saiu feia e você quer apoio nela também.",
+    effect: "Mais filamento, mais tempo e mais marcas para limpar.",
+  },
   brixell_supportless: {
     label: "Imprimir sem suporte",
-    what: "Desliga os suportes e imprime cada parte solta como arcos que crescem a partir da peça, um encostado no outro, devagar e com a ventoinha no máximo.",
-    when: "Ligue para beirais, abas, pontes longas e o topo de um T ou de um cogumelo. Não serve para partes que começam no ar sem nada embaixo, como a ponta de um braço virado para baixo: o Brixell avisa quando a peça tem isso.",
-    effect: "Nada para arrancar depois e menos material; a parte de baixo fica com marcas de arco e essas camadas levam mais tempo.",
+    what: "Desliga os suportes e imprime cada parte solta como ondas que crescem a partir da peça, uma encostada na outra, devagar e com a ventoinha no máximo.",
+    when: "Ligue para beirais, abas, pontes longas e o topo de um T ou de um cogumelo. Ainda em teste: comece com uma peça pequena, em PLA, e fique por perto. Beirais de mais de 3 cm podem empenar.",
+    effect: "Nada para arrancar depois e menos material; a parte de baixo fica com marcas de onda e essas camadas levam mais tempo.",
+  },
+  brixell_supportless_pillars: {
+    label: "Pilar fino onde algo começa no ar",
+    what: "Ao imprimir sem suporte, põe um pilar fino só onde uma parte começa no ar sem nada embaixo, como a ponta de um braço virado para baixo. Nenhuma impressora consegue começar no vazio.",
+    when: "Desligue só se você mesmo desenhou um apoio nesses pontos.",
+    effect: "Segura o começo com um toque pequeno, fácil de soltar. Sem ele, essas partes caem.",
   },
   support_type: {
     label: "Tipo de suporte",

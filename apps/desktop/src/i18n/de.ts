@@ -858,14 +858,21 @@ export const de = {
     bundled: {
       supportless: {
         name: "Ohne Stützen drucken",
-        description: "Druckt frei hängende Bereiche als Bögen, die sich gegenseitig tragen, ohne Kunststoff für Stützen.",
+        description: "Druckt freie Bereiche als Wellen, die sich aneinander abstützen, ohne das Teil mit Stützen zu füllen.",
+        caution:
+          "Noch in Erprobung. Fang mit einem kleinen Teil aus PLA an und bleib in der Nähe des Druckers. Überhänge über 3 cm können sich verziehen, und die Unterseite behält Spuren.",
         modes: {
           supportless: {
             name: "Ohne Stützen drucken",
-            description: "Frei hängende Bereiche entstehen aus langsamen Bögen, jeder am vorigen haftend. Dauert länger und hinterlässt Spuren an der Unterseite.",
+            description: "Freie Bereiche entstehen aus langsamen Wellen, jede haftet an der vorigen. Es dauert länger und die Unterseite behält Spuren.",
           },
         },
-        settings: {},
+        settings: {
+          pillars: {
+            label: "Dünner Pfeiler, wo etwas in der Luft beginnt",
+            help: "In der Luft kann kein Druck beginnen. Nur an diesen Stellen hält ein dünner Pfeiler den Anfang; der Rest wird ohne Stützen gedruckt. Ausgeschaltet fallen diese Bereiche herunter.",
+          },
+        },
       },
       "wavy-walls": {
         name: "Wellenwand",
@@ -882,7 +889,7 @@ export const de = {
     },
     title: "Plugins",
     subtitle: "Neue Funktionen für den Slicer, von uns oder von anderen. Du schaltest nur ein, was du willst.",
-    tabs: { installed: "Installiert", catalog: "Aus der Community", create: "Eigenes erstellen" },
+    tabs: { installed: "Installiert", catalog: "Entdecken", create: "Eigenes erstellen" },
     add: "Hinzufügen",
     fromLink: "Von einer GitHub-Adresse…",
     fromFile: "Aus einer Datei…",
@@ -905,7 +912,14 @@ export const de = {
     desktopTitle: "Plugins laufen in der Desktop-App",
     desktopText: "Öffne Brixell auf Mac, Windows oder Linux, um sie zu installieren und zu nutzen.",
     official: "Offiziell",
-    officialHint: "Von uns gemacht und getestet. Schon in der App enthalten.",
+    officialHint: "Von uns gemacht und schon in der App enthalten. Die mit Beta-Zeichen sind noch in Erprobung.",
+    officialBadge: "Offiziell",
+    betaBadge: "Beta",
+    betaNote: "In Erprobung: mit Vorsicht verwenden",
+    betaTitle: (name: string) => `„${name}“ einschalten, obwohl es noch erprobt wird?`,
+    betaText: "Noch in Erprobung: Es kann schiefgehen. Fang mit einem kleinen Teil an und bleib in der Nähe des Druckers.",
+    betaAccept: "Verstanden, einschalten",
+    careful: "Mit Vorsicht verwenden.",
     community: "Aus der Community",
     communityHint: "Von anderen gemacht. Jedes tut nur, was du erlaubt hast.",
     communityEmpty: "Du hast noch keine Plugins von anderen installiert.",
@@ -924,7 +938,6 @@ export const de = {
       printer: "Drucker",
     },
     by: (author: string) => `von ${author}`,
-    officialAuthor: "Offiziell",
     turnOn: (name: string) => `${name} einschalten`,
     needsNewerApp: "Braucht eine neuere App-Version",
     needsNewerAppLong: "Dieses Plugin braucht eine neuere Version der App. Aktualisiere die App, um es einzuschalten.",
@@ -1326,7 +1339,10 @@ export const de = {
   },
   supportless: {
     floating: (count: number, mm: string) =>
-      count === 1 ? `Etwas am Teil beginnt in ${mm} mm Höhe frei in der Luft und fällt ohne Stütze herunter. Dreh das Teil oder schalte „Ohne Stützen drucken“ aus.` : `Das Teil hat in ${count} Höhen Bereiche, die frei in der Luft beginnen, der erste bei ${mm} mm. Ohne Stützen fallen sie herunter. Dreh das Teil oder schalte „Ohne Stützen drucken“ aus.`,
+      (count === 1 ? `Etwas am Teil beginnt in ${mm} mm Höhe frei in der Luft und fällt ohne Stütze herunter. Dreh das Teil oder schalte den dünnen Pfeiler ein.` : `Das Teil hat in ${count} Höhen Bereiche, die frei in der Luft beginnen, der erste bei ${mm} mm. Ohne Stützen fallen sie herunter. Dreh das Teil oder schalte den dünnen Pfeiler ein.`),
+    pillars: (count: number, mm: string) =>
+      (count === 1 ? `Ein Bereich beginnt in ${mm} mm Höhe frei in der Luft. Dort hält ein dünner Pfeiler den Anfang; brich ihn nach dem Druck ab.` : `In ${count} Höhen beginnen Bereiche frei in der Luft, der erste bei ${mm} mm. Dort halten dünne Pfeiler den Anfang; brich sie nach dem Druck ab.`),
+    farReach: (mm: string) => `Die Wellen reichen ${mm} mm in die Luft, der Rand kann sich verziehen. Nimm PLA, bleib in der Nähe und mach erst einen kleinen Test.`,
     show: "Zeigen",
   },
   launcher: {
@@ -1519,7 +1535,7 @@ export const de = {
         sell: (walls: number, infill: string) => `${walls} Wände und ${infill} Füllung: übersteht den Versand, ohne teuer zu werden.`,
       },
       supportsOn: "Baumstützen: Es gibt freie Bereiche, und sie lösen sich mit weniger Spuren.",
-      supportless: "Ohne Stützen, wie du es eingeschaltet hast: Freie Bereiche entstehen langsam in Bögen.",
+      supportless: "Ohne Stützen, wie gewählt: Freie Bereiche entstehen langsam in Wellen.",
       supportsOff: "Ohne Stützen: Nichts hängt weit genug über, um sie zu brauchen.",
       brim: "Brim um den Boden: Das Teil berührt das Bett kaum und könnte sich lösen.",
       turned: (count: number, less: number) =>

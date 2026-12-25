@@ -40,6 +40,8 @@ export const because = {
   curled: "Fährt langsamer, wo sich der Rand hochbiegen kann, damit die Düse nicht hängen bleibt.",
   supportsOn: "Einige Stellen hängen in der Luft und würden ohne Stütze fallen.",
   supportsOff: "Nichts hängt so weit in der Luft, dass es Stützen braucht.",
+  supportNeeded: "Stützen kommen nur dorthin, wo das Teil herunterfallen würde; kurze Brücken und Löcher gelingen von allein.",
+  offSupportless: "Zählt nur beim Drucken ohne Stützen, das ausgeschaltet ist.",
   supportless: "Du wolltest ohne Stützen drucken.",
   treeSupport: "Baumstützen brauchen weniger und berühren weniger Stellen.",
   flatUnder: "Da ist eine breite, flache Fläche in der Luft: Dort ist die Stütze gerade, das hält besser und druckt schneller.",

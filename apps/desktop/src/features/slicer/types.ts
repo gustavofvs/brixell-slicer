@@ -178,6 +178,10 @@ export interface GcodeSummary {
   purgeGrams?: number;
   /** Printing without supports: heights (mm) where a part starts in mid air. */
   floatingStarts?: number[];
+  /** Printing without supports: heights (mm) where a part starts in mid air and a thin pillar holds it. */
+  pillars?: number[];
+  /** Printing without supports: how far (mm) waves of plastic get from what holds them. */
+  waveReach?: number;
   /** The Brix that takes the prime tower's place, when asked, or why there is none. */
   primeFigure?: "printed" | "no room" | "too tall";
   maxZ: number;
@@ -190,6 +194,9 @@ export interface GcodeSummary {
   /** What "change colour less" did: "used", or why not (see colorChanges.ts). */
   colorBlocks?: string;
 }
+
+/** What printing without supports has to say about a slice. */
+export type InAir = Pick<GcodeSummary, "floatingStarts" | "pillars" | "waveReach">;
 
 /** One change of filament during the print. */
 export interface FilamentSwap {

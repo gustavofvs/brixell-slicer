@@ -4,6 +4,7 @@ import type { Installed } from "../types";
 interface BundledTexts {
   name: string;
   description: string;
+  caution?: string;
   modes: Record<string, { name: string; description: string } | undefined>;
   settings: Record<string, { label: string; help?: string; options?: Record<string, string> } | undefined>;
 }
@@ -19,6 +20,7 @@ export function inThisLanguage(plugin: Installed): Installed {
       ...m,
       name: words.name,
       description: words.description,
+      ...(words.caution && { caution: words.caution }),
       contributes: { ...m.contributes, printModes: m.contributes.printModes.map((mode) => ({ ...mode, ...words.modes[mode.id] })) },
       settings: m.settings.map((s) => {
         const own = words.settings[s.key];

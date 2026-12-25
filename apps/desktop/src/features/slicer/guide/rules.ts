@@ -282,7 +282,9 @@ export const RULES: Record<string, Rule> = {
 
   // Support
   enable_support: decided((c) => (c.now("brixell_supportless") === true ? "supportless" : supports(c) ? "supportsOn" : "supportsOff")),
+  brixell_support_everything: forSupports(() => ({ value: false, why: "supportNeeded" })),
   brixell_supportless: stay("yours"),
+  brixell_supportless_pillars: needs((c) => c.now("brixell_supportless") === true, "offSupportless", "supportless"),
   support_type: forSupports((c) => ({ why: tree(c) ? "treeSupport" : "profile" })),
   support_threshold_angle: forSupports(),
   support_style: forSupports(
@@ -420,6 +422,7 @@ export const PERSONS = new Set<string>([
   "slicing_mode",
   "print_flow_ratio",
   "brixell_supportless",
+  "brixell_supportless_pillars",
   "brixell_color_blocks",
   "enable_prime_tower",
   "brixell_prime_in",

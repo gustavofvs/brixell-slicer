@@ -893,14 +893,21 @@ export const ptBR = {
     bundled: {
       supportless: {
         name: "Imprimir sem suporte",
-        description: "Imprime partes no ar em arcos que se apoiam uns nos outros, sem gastar plástico com suporte.",
+        description: "Imprime partes no ar em ondas que se apoiam umas nas outras, sem encher a peça de suporte.",
+        caution:
+          "Ainda em teste. Faça primeiro uma peça pequena, em PLA, e fique perto da impressora. Beirais de mais de 3 cm podem empenar e a face de baixo fica com marcas.",
         modes: {
           supportless: {
             name: "Imprimir sem suporte",
-            description: "Partes no ar são feitas em arcos lentos, cada um grudado no anterior. Demora mais e a face de baixo fica com marcas.",
+            description: "Partes no ar são feitas em ondas lentas, cada uma grudada na anterior. Demora mais e a face de baixo fica com marcas.",
           },
         },
-        settings: {},
+        settings: {
+          pillars: {
+            label: "Pilar fino onde algo começa no ar",
+            help: "Nada começa a ser impresso no ar. Só nesses pontos, um pilar fino segura o começo; o resto sai sem suporte. Desligado, essas partes caem.",
+          },
+        },
       },
       "wavy-walls": {
         name: "Parede com ondas",
@@ -917,7 +924,7 @@ export const ptBR = {
     },
     title: "Plugins",
     subtitle: "Funções novas para o fatiador, feitas por nós ou por outras pessoas. Você liga só as que quiser.",
-    tabs: { installed: "Instalados", catalog: "Da comunidade", create: "Criar um" },
+    tabs: { installed: "Instalados", catalog: "Explorar", create: "Criar um" },
     add: "Adicionar",
     fromLink: "De um endereço do GitHub…",
     fromFile: "De um arquivo…",
@@ -940,7 +947,14 @@ export const ptBR = {
     desktopTitle: "Os plugins rodam no app do computador",
     desktopText: "Abra o Brixell no Mac, no Windows ou no Linux para instalar e usar.",
     official: "Oficiais",
-    officialHint: "Feitos e testados por nós. Já vêm com o app.",
+    officialHint: "Feitos por nós. Já vêm com o app; os que têm o selo Beta ainda estão em teste.",
+    officialBadge: "Oficial",
+    betaBadge: "Beta",
+    betaNote: "Em teste: cuidado ao usar",
+    betaTitle: (name: string) => `Ligar “${name}”, que ainda está em teste?`,
+    betaText: "Ainda em teste: pode falhar. Faça primeiro uma peça pequena e fique perto da impressora.",
+    betaAccept: "Entendi, ligar",
+    careful: "Cuidado ao usar.",
     community: "Da comunidade",
     communityHint: "Feitos por outras pessoas. Cada um só faz o que você permitiu.",
     communityEmpty: "Você ainda não instalou nenhum plugin de outras pessoas.",
@@ -959,7 +973,6 @@ export const ptBR = {
       printer: "Impressora",
     },
     by: (author: string) => `por ${author}`,
-    officialAuthor: "Oficial",
     turnOn: (name: string) => `Ligar ${name}`,
     needsNewerApp: "Precisa de uma versão mais nova do app",
     needsNewerAppLong: "Este plugin precisa de uma versão mais nova do app. Atualize o app para ligar.",
@@ -1366,8 +1379,13 @@ export const ptBR = {
   supportless: {
     floating: (count: number, mm: string) =>
       count === 1
-        ? `A peça tem algo que começa no ar, a ${mm} mm de altura, e vai cair sem suporte. Gire a peça ou desligue “Imprimir sem suporte”.`
-        : `A peça tem partes que começam no ar em ${count} alturas, a primeira a ${mm} mm, e elas vão cair sem suporte. Gire a peça ou desligue “Imprimir sem suporte”.`,
+        ? `A peça tem algo que começa no ar, a ${mm} mm de altura, e vai cair sem suporte. Gire a peça ou ligue o pilar fino.`
+        : `A peça tem partes que começam no ar em ${count} alturas, a primeira a ${mm} mm, e elas vão cair sem suporte. Gire a peça ou ligue o pilar fino.`,
+    pillars: (count: number, mm: string) =>
+      count === 1
+        ? `Uma parte começa no ar, a ${mm} mm de altura. Ali um pilar fino segura o começo; solte-o depois de imprimir.`
+        : `Partes começam no ar em ${count} alturas, a primeira a ${mm} mm. Ali pilares finos seguram o começo; solte-os depois de imprimir.`,
+    farReach: (mm: string) => `As ondas avançam ${mm} mm no ar e a borda pode empenar. Use PLA, fique por perto e faça antes um teste pequeno.`,
     show: "Ver onde",
   },
   launcher: {
@@ -1560,7 +1578,7 @@ export const ptBR = {
         sell: (walls: number, infill: string) => `${walls} paredes e miolo de ${infill}: aguenta o transporte sem ficar cara.`,
       },
       supportsOn: "Suportes em árvore: há partes no ar, e eles soltam com menos marca.",
-      supportless: "Sem suportes, como você ligou: as partes soltas saem em arcos, devagar.",
+      supportless: "Sem suportes, como você ligou: as partes soltas saem em ondas, devagar.",
       supportsOff: "Sem suportes: nada fica pendurado o bastante para precisar.",
       brim: "Aba em volta da base: a peça encosta pouco na mesa e poderia soltar.",
       turned: (count: number, less: number) =>

@@ -48,6 +48,10 @@ export interface Manifest {
   name: string;
   version: string;
   description: string;
+  /** Still being tried out. */
+  beta?: boolean;
+  /** What to be careful with. */
+  caution?: string;
   author: { name: string; url?: string };
   license: string;
   repository?: string;
@@ -113,6 +117,7 @@ export interface Listed {
   path: string | null;
   commit: string;
   adds: string[];
+  beta?: boolean;
 }
 
 export interface Catalog {

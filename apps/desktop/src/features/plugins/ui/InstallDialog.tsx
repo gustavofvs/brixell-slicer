@@ -58,6 +58,11 @@ export function InstallDialog({ offer, reviewed, onClose, onDone }: { offer: Off
             <dt className="text-muted-foreground">{t.plugins.from}</dt>
             <dd className="selectable break-all">{sourceText(offer.source)}</dd>
           </dl>
+          {(offer.manifest.beta || offer.manifest.caution) && (
+            <p className="rounded-2xl bg-warning/12 p-3 text-sm text-pretty">
+              <strong className="font-medium">{t.plugins.careful}</strong> {offer.manifest.caution ?? t.plugins.betaText}
+            </p>
+          )}
           {!reviewed && <p className="rounded-2xl bg-foreground/[0.045] p-3 text-sm text-pretty">{t.plugins.notReviewed}</p>}
           <section className="flex flex-col gap-3">
             <h3 className="text-sm font-semibold">{t.plugins.mayDo}</h3>

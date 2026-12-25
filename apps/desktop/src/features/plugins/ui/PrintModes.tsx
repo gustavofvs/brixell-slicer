@@ -6,10 +6,10 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { useSlicer } from "../../slicer/SlicerContext";
 import { Section } from "../../slicer/ui/sidebar/Section";
-import { pluginHost } from "../runtime/host";
 import type { Installed, PrintMode } from "../types";
 import { usePlugins } from "../usePlugins";
-import { attempt } from "./attempt";
+import { Badges } from "./Badges";
+import { switchMode } from "./caution";
 import { PluginSettings } from "./Fields";
 
 /** One way of printing with its switch; its own settings open under it when it is on. */
@@ -20,9 +20,12 @@ export function PrintModeRow({ plugin, mode }: { plugin: Installed; mode: PrintM
     <Collapsible open={on && plugin.enabled}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <label htmlFor={id} className="text-sm font-medium">
-            {mode.name}
-          </label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label htmlFor={id} className="text-sm font-medium">
+              {mode.name}
+            </label>
+            <Badges beta={plugin.manifest.beta} />
+          </div>
           <p id={`${id}-help`} className="text-xs text-pretty text-muted-foreground">
             {mode.description}
           </p>
@@ -33,7 +36,7 @@ export function PrintModeRow({ plugin, mode }: { plugin: Installed; mode: PrintM
           className="mt-0.5"
           checked={on}
           disabled={!plugin.enabled}
-          onCheckedChange={(v) => void attempt(() => pluginHost.setMode(plugin.manifest.id, mode.id, v))}
+          onCheckedChange={(v) => void switchMode(plugin, mode.id, v)}
         />
       </div>
       <CollapsibleContent>

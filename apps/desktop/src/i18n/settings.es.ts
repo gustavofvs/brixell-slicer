@@ -292,11 +292,23 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Bájala si el relleno sale con huecos o con poco plástico.",
     effect: "Más alta: menos pasadas y más rápido. 0 usa lo máximo que aguanta la boquilla.",
   },
+  brixell_support_everything: {
+    label: "Soporte en todo lo que se inclina",
+    what: "Normalmente el soporte solo va donde la pieza se caería. Activado, va debajo de todo lo que pasa del ángulo límite, también de puentes cortos, agujeros y bordes pequeños que salen bien solos.",
+    when: "Actívalo si una cara de abajo salió fea y quieres sujetarla también.",
+    effect: "Más filamento, más tiempo y más marcas que limpiar.",
+  },
   brixell_supportless: {
     label: "Imprimir sin soporte",
-    what: "Desactiva los soportes e imprime cada parte suelta como arcos que crecen desde la pieza, uno pegado al otro, despacio y con el ventilador al máximo.",
-    when: "Actívalo para aleros, salientes, puentes largos y la parte de arriba de una T o de una seta. No sirve para partes que empiezan en el aire sin nada debajo, como la punta de un brazo hacia abajo: Brixell avisa cuando la pieza tiene eso.",
-    effect: "Nada que arrancar después y menos material; la parte de abajo queda con marcas de arco y esas capas tardan más.",
+    what: "Desactiva los soportes e imprime cada parte suelta como ondas que crecen desde la pieza, una pegada a la otra, despacio y con el ventilador al máximo.",
+    when: "Actívalo para aleros, salientes, puentes largos y la parte de arriba de una T o de una seta. Aún en pruebas: empieza con una pieza pequeña, en PLA, y quédate cerca. Los voladizos de más de 3 cm pueden curvarse.",
+    effect: "Nada que arrancar después y menos material; la parte de abajo queda con marcas de onda y esas capas tardan más.",
+  },
+  brixell_supportless_pillars: {
+    label: "Pilar fino donde algo empieza en el aire",
+    what: "Al imprimir sin soporte, pone un pilar fino solo donde una parte empieza en el aire sin nada debajo, como la punta de un brazo hacia abajo. Ninguna impresora puede empezar en el vacío.",
+    when: "Desactívalo solo si tú mismo dibujaste un apoyo en esos puntos.",
+    effect: "Sujeta el comienzo con un toque pequeño, fácil de soltar. Sin él, esas partes se caen.",
   },
   support_type: {
     label: "Tipo de soporte",

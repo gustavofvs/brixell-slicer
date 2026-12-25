@@ -221,7 +221,9 @@ export const ORCA_LAYOUT: readonly { page: OrcaPage; groups: readonly OrcaGroup[
         id: "support",
         settings: [
           "enable_support",
+          "brixell_support_everything",
           "brixell_supportless",
+          "brixell_supportless_pillars",
           "support_type",
           "support_style",
           "support_threshold_angle",

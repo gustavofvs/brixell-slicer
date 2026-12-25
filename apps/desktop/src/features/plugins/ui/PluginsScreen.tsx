@@ -181,15 +181,21 @@ export function PluginsScreen() {
           {tab === "create" ? (
             <CreatePlugin onFolder={() => void fromFolder()} onMade={(path) => inspect({ type: "folder", path })} />
           ) : tab === "catalog" ? (
-            <CatalogList
-              query={query}
-              kind={kind}
-              installed={plugins ?? []}
-              busy={reading}
-              onClear={clear}
-              onInstall={(l) => void inspect({ type: "link", link: linkOf(l) }, l)}
-              onOpen={setOpenId}
-            />
+            <div className="flex flex-col gap-9">
+              {official.length > 0 && <Group title={t.plugins.official} hint={t.plugins.officialHint} list={official} onOpen={setOpenId} />}
+              <section className="flex flex-col gap-4">
+                <Heading title={t.plugins.community} hint={t.plugins.communityHint} />
+                <CatalogList
+                  query={query}
+                  kind={kind}
+                  installed={plugins ?? []}
+                  busy={reading}
+                  onClear={clear}
+                  onInstall={(l) => void inspect({ type: "link", link: linkOf(l) }, l)}
+                  onOpen={setOpenId}
+                />
+              </section>
+            </div>
           ) : !desktop ? (
             <Notice title={t.plugins.desktopTitle} body={t.plugins.desktopText} action={t.plugins.tabs.create} onAction={() => setTab("create")} />
           ) : error ? (
@@ -273,13 +279,19 @@ function Loading() {
   );
 }
 
+function Heading({ title, hint }: { title: string; hint: string }) {
+  return (
+    <div>
+      <h2 className="text-lg font-medium tracking-tight">{title}</h2>
+      <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{hint}</p>
+    </div>
+  );
+}
+
 function Group({ title, hint, list, onOpen }: { title: string; hint: string; list: Installed[]; onOpen: (id: string) => void }) {
   return (
     <section className="flex flex-col gap-4">
-      <div>
-        <h2 className="text-lg font-medium tracking-tight">{title}</h2>
-        <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{hint}</p>
-      </div>
+      <Heading title={title} hint={hint} />
       <div className={GRID}>
         {list.map((p) => (
           <PluginCard key={p.manifest.id} plugin={p} onOpen={() => onOpen(p.manifest.id)} />
@@ -355,6 +367,7 @@ function CatalogList({
             note={people[l.id] ? <p className="text-xs text-muted-foreground tabular-nums">{t.plugins.people(people[l.id]!)}</p> : undefined}
             description={l.description}
             kinds={KINDS.filter((k) => l.adds.includes(k))}
+            beta={l.beta}
             onOpen={() => (have && current ? onOpen(l.id) : onInstall(l))}
             corner={
               have && current ? (

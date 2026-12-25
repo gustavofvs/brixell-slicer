@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { pluginHost } from "../runtime/host";
 import type { Installed } from "../types";
 import { attempt } from "./attempt";
+import { Badges } from "./Badges";
 import { kindsOf, type Kind } from "./describe";
 import { PluginIcon } from "./PluginIcon";
 
@@ -16,6 +17,8 @@ export function CardFrame({
   author,
   description,
   kinds,
+  official,
+  beta,
   plugin,
   corner,
   note,
@@ -26,6 +29,8 @@ export function CardFrame({
   author: string;
   description: string;
   kinds: Kind[];
+  official?: boolean;
+  beta?: boolean;
   plugin?: Installed;
   corner: ReactNode;
   note?: ReactNode;
@@ -60,6 +65,7 @@ export function CardFrame({
       </div>
       <p className="line-clamp-2 min-h-10 text-sm break-words text-muted-foreground">{description}</p>
       <div className="mt-auto flex flex-wrap gap-1.5">
+        <Badges official={official} beta={beta} />
         {kinds.map((k) => (
           <span key={k} className="rounded-full bg-foreground/[0.06] px-2.5 py-1 text-2xs">
             {t.plugins.kinds[k]}
@@ -68,6 +74,15 @@ export function CardFrame({
       </div>
       {note}
     </article>
+  );
+}
+
+export function BetaNote() {
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
+      {t.plugins.betaNote}
+    </p>
   );
 }
 
@@ -84,9 +99,11 @@ export function PluginCard({ plugin, onOpen }: { plugin: Installed; onOpen: () =
     <CardFrame
       plugin={plugin}
       name={m.name}
-      author={plugin.official ? t.plugins.officialAuthor : t.plugins.by(m.author.name)}
+      author={t.plugins.by(m.author.name)}
       description={m.description}
       kinds={kindsOf(m)}
+      official={plugin.official}
+      beta={m.beta}
       onOpen={onOpen}
       corner={
         <Switch
@@ -97,11 +114,13 @@ export function PluginCard({ plugin, onOpen }: { plugin: Installed; onOpen: () =
         />
       }
       note={
-        problem && (
+        problem ? (
           <p className="flex items-center gap-1.5 text-xs text-warning">
             <TriangleAlert className="size-3.5 shrink-0" />
             {problem}
           </p>
+        ) : (
+          m.beta && <BetaNote />
         )
       }
     />

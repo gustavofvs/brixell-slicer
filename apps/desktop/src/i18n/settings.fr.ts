@@ -292,11 +292,23 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Baissez-la si le remplissage a des vides ou manque de plastique.",
     effect: "Plus haute : moins de passages et plus rapide. 0 utilise le maximum que la buse supporte.",
   },
+  brixell_support_everything: {
+    label: "Support sous tout ce qui penche",
+    what: "Normalement, le support ne va que là où la pièce tomberait. Activé, il va sous tout ce qui dépasse l’angle limite, même les ponts courts, les trous et les petits rebords qui s’impriment bien seuls.",
+    when: "À activer si un dessous est mal sorti et que vous voulez le tenir aussi.",
+    effect: "Plus de filament, plus de temps et plus de marques à nettoyer.",
+  },
   brixell_supportless: {
     label: "Imprimer sans support",
-    what: "Désactive les supports et imprime chaque partie en l’air en arcs qui partent de la pièce, collés l’un à l’autre, lentement et ventilateur au maximum.",
-    when: "À activer pour les avancées, les rebords, les longs ponts et le dessus d’un T ou d’un champignon. Ne convient pas aux parties qui commencent dans le vide sans rien dessous, comme le bout d’un bras qui pend : Brixell prévient quand la pièce en contient.",
-    effect: "Rien à arracher ensuite et moins de matière ; le dessous garde des marques d’arc et ces couches sont plus longues.",
+    what: "Désactive les supports et imprime chaque partie en l’air en vagues qui partent de la pièce, collées l’une à l’autre, lentement et ventilateur au maximum.",
+    when: "À activer pour les avancées, les rebords, les longs ponts et le dessus d’un T ou d’un champignon. Encore en test : commencez par une petite pièce, en PLA, et restez à côté. Les surplombs de plus de 3 cm peuvent se déformer.",
+    effect: "Rien à arracher ensuite et moins de matière ; le dessous garde des marques de vagues et ces couches sont plus longues.",
+  },
+  brixell_supportless_pillars: {
+    label: "Pilier fin là où quelque chose commence dans le vide",
+    what: "En imprimant sans support, place un pilier fin seulement là où une partie commence dans le vide sans rien dessous, comme le bout d’un bras qui pend. Aucune imprimante ne peut commencer sur du vide.",
+    when: "À désactiver seulement si vous avez dessiné vous-même un appui à ces endroits.",
+    effect: "Tient le début par un petit contact, facile à détacher. Sans lui, ces parties tombent.",
   },
   support_type: {
     label: "Type de support",

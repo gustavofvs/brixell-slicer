@@ -292,11 +292,23 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Lower it if the infill prints with gaps or too little plastic.",
     effect: "Higher: fewer passes and faster. 0 uses the most the nozzle can handle.",
   },
+  brixell_support_everything: {
+    label: "Support everything that leans",
+    what: "Normally support only goes where the part would fall. With this on, it goes under everything past the threshold angle, including short bridges, holes and small ledges that print well on their own.",
+    when: "Turn it on if an underside came out rough and you want it held too.",
+    effect: "More filament, more time and more marks to clean up.",
+  },
   brixell_supportless: {
     label: "Print without supports",
-    what: "Turns supports off and prints each hanging area as arcs that grow from the part, one against the other, slowly and with the fan at maximum.",
-    when: "Turn it on for eaves, ledges, long bridges and the top of a T or a mushroom. It doesn't work for areas that start in the air with nothing below, like the tip of an arm pointing down: Brixell warns you when the part has those.",
-    effect: "Nothing to tear off later and less material; the underside gets arc marks and those layers take longer.",
+    what: "Turns supports off and prints each hanging area as waves that grow from the part, one against the other, slowly and with the fan at maximum.",
+    when: "Turn it on for eaves, ledges, long bridges and the top of a T or a mushroom. Still being tested: start with a small part, in PLA, and stay nearby. Overhangs longer than 3 cm may curl.",
+    effect: "Nothing to tear off later and less material; the underside gets wave marks and those layers take longer.",
+  },
+  brixell_supportless_pillars: {
+    label: "Thin pillar where something starts in mid-air",
+    what: "When printing without supports, puts a thin pillar only where an area starts in mid-air with nothing below, like the tip of an arm pointing down. No printer can start on nothing.",
+    when: "Turn it off only if you drew something to hold those spots yourself.",
+    effect: "Holds the start with a small touch that comes off easily. Without it, those areas fall.",
   },
   support_type: {
     label: "Support type",

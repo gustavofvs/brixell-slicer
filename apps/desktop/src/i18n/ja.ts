@@ -858,14 +858,21 @@ export const ja = {
     bundled: {
       supportless: {
         name: "サポートなしでプリント",
-        description: "浮いた部分を、互いに支え合う円弧でプリントします。サポートに樹脂を使いません。",
+        description: "浮いた部分を、互いに支え合う波としてプリントします。パーツをサポートで埋めません。",
+        caution:
+          "まだテスト中です。まず PLA で小さなパーツを作り、プリンターのそばにいてください。3 cm を超える張り出しは反ることがあり、下面には跡が残ります。",
         modes: {
           supportless: {
             name: "サポートなしでプリント",
-            description: "浮いた部分を、前の線に付けながらゆっくり円弧でプリントします。時間は長くなり、下面に跡が残ります。",
+            description: "浮いた部分を、前の波にくっつくゆっくりした波で作ります。時間がかかり、下面には跡が残ります。",
           },
         },
-        settings: {},
+        settings: {
+          pillars: {
+            label: "空中から始まる部分に細い柱",
+            help: "何もない空中からプリントを始めることはできません。その場所だけ細い柱が始まりを支え、残りはサポートなしでプリントします。オフにすると、その部分は落ちます。",
+          },
+        },
       },
       "wavy-walls": {
         name: "波模様の壁",
@@ -882,7 +889,7 @@ export const ja = {
     },
     title: "プラグイン",
     subtitle: "私たちやほかの人が作った、スライサーの新しい機能です。使いたいものだけオンにできます。",
-    tabs: { installed: "インストール済み", catalog: "コミュニティから", create: "自分で作る" },
+    tabs: { installed: "インストール済み", catalog: "見つける", create: "自分で作る" },
     add: "追加",
     fromLink: "GitHub のアドレスから…",
     fromFile: "ファイルから…",
@@ -905,7 +912,14 @@ export const ja = {
     desktopTitle: "プラグインはデスクトップアプリで動きます",
     desktopText: "Mac、Windows、Linux で Brixell を開くと、インストールして使えます。",
     official: "公式",
-    officialHint: "私たちが作り、テストしたものです。アプリに付属しています。",
+    officialHint: "私たちが作り、アプリに付属しています。ベータの印があるものはまだテスト中です。",
+    officialBadge: "公式",
+    betaBadge: "ベータ",
+    betaNote: "テスト中：注意してお使いください",
+    betaTitle: (name: string) => `まだテスト中の「${name}」をオンにしますか？`,
+    betaText: "まだテスト中で、失敗することがあります。まず小さなパーツを作り、プリンターのそばにいてください。",
+    betaAccept: "わかりました、オンにする",
+    careful: "注意してお使いください。",
     community: "コミュニティ製",
     communityHint: "ほかの人が作ったものです。あなたが許可したことだけを行います。",
     communityEmpty: "ほかの人のプラグインはまだインストールされていません。",
@@ -924,7 +938,6 @@ export const ja = {
       printer: "プリンター",
     },
     by: (author: string) => `作者：${author}`,
-    officialAuthor: "公式",
     turnOn: (name: string) => `${name} をオンにする`,
     needsNewerApp: "新しいバージョンのアプリが必要です",
     needsNewerAppLong: "このプラグインには、新しいバージョンのアプリが必要です。オンにするにはアプリを更新してください。",
@@ -1326,7 +1339,10 @@ export const ja = {
   },
   supportless: {
     floating: (count: number, mm: string) =>
-      count === 1 ? `パーツに、高さ ${mm} mm の空中から始まる部分があり、サポートがないと落ちます。パーツを回すか、「サポートなしでプリント」をオフにしてください。` : `パーツに、空中から始まる部分が ${count} か所の高さにあり（最初は ${mm} mm）、サポートがないと落ちます。パーツを回すか、「サポートなしでプリント」をオフにしてください。`,
+      (count === 1 ? `パーツに、高さ ${mm} mm の空中から始まる部分があり、サポートがないと落ちます。パーツを回すか、細い柱をオンにしてください。` : `パーツに、空中から始まる部分が ${count} か所の高さにあり（最初は ${mm} mm）、サポートがないと落ちます。パーツを回すか、細い柱をオンにしてください。`),
+    pillars: (count: number, mm: string) =>
+      (count === 1 ? `高さ ${mm} mm の空中から始まる部分があります。そこは細い柱が始まりを支えます。プリント後に折り取ってください。` : `空中から始まる部分が ${count} か所の高さにあります（最初は ${mm} mm）。そこは細い柱が始まりを支えます。プリント後に折り取ってください。`),
+    farReach: (mm: string) => `波が空中へ ${mm} mm 伸びるため、端が反ることがあります。PLA を使い、そばにいて、まず小さなテストをしてください。`,
     show: "場所を見る",
   },
   launcher: {
@@ -1519,7 +1535,7 @@ export const ja = {
         sell: (walls: number, infill: string) => `壁 ${walls} 周、インフィル ${infill}：高くなりすぎず、配送に耐えます。`,
       },
       supportsOn: "ツリーサポート：浮いた部分があり、このサポートは跡が少なく外せます。",
-      supportless: "ご希望どおりサポートなし：浮いた部分は円弧でゆっくりプリントします。",
+      supportless: "ご希望どおりサポートなしです。浮いた部分は波でゆっくりプリントします。",
       supportsOff: "サポートなし：必要なほど浮いた部分はありません。",
       brim: "底にブリム：ベッドとの接触が少なく、はがれるおそれがあるためです。",
       turned: (count: number, less: number) =>

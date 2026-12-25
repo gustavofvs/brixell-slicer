@@ -399,6 +399,25 @@ pub async fn thinnest_wall(
         .map_err(|e| AppError::new("readFailed", e))
 }
 
+/// Surface (mm²) of the part, as it stands, that would fall without support.
+#[tauri::command]
+pub async fn support_need(
+    state: State<'_, AppState>,
+    id: u32,
+    matrix: [f32; 16],
+    angle: f64,
+) -> Result<f64, AppError> {
+    /// The answer hardly depends on it, so it does not follow the preset.
+    const LAYER: f64 = 0.2;
+    let mesh = lock(&state.workspace).mesh_of(id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let standing = mesh.transformed(&crate::workspace::from_three(&matrix));
+        brixell_engine::hold::support_need(&standing, LAYER, angle)
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))
+}
+
 // Simplify, reload and replace work outside the workspace lock (a big mesh
 // takes a while) and return a new model, so the old shape is there for undo.
 

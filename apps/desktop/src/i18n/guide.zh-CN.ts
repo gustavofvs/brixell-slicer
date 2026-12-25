@@ -40,6 +40,8 @@ export const because = {
   curled: "在边缘可能翘起的地方放慢，避免喷嘴碰到。",
   supportsOn: "有悬空的部分，没有支撑会掉落。",
   supportsOff: "没有悬空到需要支撑的地方。",
+  supportNeeded: "只在零件会掉落的地方加支撑；短桥和孔本身就能打印好。",
+  offSupportless: "只在无支撑打印时有效，而它没有开启。",
   supportless: "你要求不用支撑打印。",
   treeSupport: "树状支撑更省料，接触点也更少。",
   flatUnder: "有一个宽而平的悬空面：那里用直支撑，更稳也更快。",

@@ -126,7 +126,7 @@ export function PreviewOverlay({ layers, paths, upTo, onUpTo, moves, onMoves, co
           )}
         >
           <FloatingNotice
-            starts={summary.floatingStarts}
+            slice={summary}
             className="m-2 mb-0 shrink-0 text-xs"
             onShow={(z) => userUpTo(Math.max(0, layerZ.findIndex((h) => h >= z - 1e-3)))}
           />

@@ -295,7 +295,7 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
             objectNames={state.objects.map((o) => o.name)}
             stale={state.slice.stale}
             pauses={pausesOf(state.slice)}
-            floatingStarts={state.slice.result.summary.floatingStarts}
+            inAir={state.slice.result.summary}
             byHand={state.manualSwap ? { swaps: state.slice.result.summary.swaps?.length ?? 0, start: firstSlot(state.slice.result.summary) } : undefined}
             machine={machine?.name}
             model={machine?.model}

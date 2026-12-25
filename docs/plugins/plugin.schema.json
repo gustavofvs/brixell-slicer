@@ -11,6 +11,8 @@
     "name": { "type": "string", "minLength": 2, "maxLength": 50 },
     "version": { "$ref": "#/$defs/version" },
     "description": { "type": "string", "minLength": 10, "maxLength": 200 },
+    "beta": { "type": "boolean", "default": false, "description": "Still being tried out. The app marks it and asks before a print mode of it is turned on." },
+    "caution": { "type": "string", "minLength": 10, "maxLength": 300, "description": "What to be careful with. Shown before it is turned on." },
     "author": {
       "type": "object",
       "additionalProperties": false,

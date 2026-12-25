@@ -2,8 +2,10 @@
   "manifestVersion": 1,
   "id": "supportless",
   "name": "Imprimir sem suporte",
-  "version": "1.0.0",
-  "description": "Imprime partes no ar em arcos que se apoiam uns nos outros, sem gastar plástico com suporte.",
+  "version": "2.0.0",
+  "beta": true,
+  "description": "Imprime partes no ar em ondas que se apoiam umas nas outras, sem encher a peça de suporte.",
+  "caution": "Ainda em teste. Faça primeiro uma peça pequena, em PLA, e fique perto da impressora. Beirais de mais de 3 cm podem empenar e a face de baixo fica com marcas.",
   "author": { "name": "Brixell" },
   "license": "AGPL-3.0-only",
   "repository": "https://github.com/gustavofvs/brixell-slicer",
@@ -14,8 +16,18 @@
       {
         "id": "supportless",
         "name": "Imprimir sem suporte",
-        "description": "Partes no ar são feitas em arcos lentos, cada um grudado no anterior. Demora mais e a face de baixo fica com marcas."
+        "description": "Partes no ar são feitas em ondas lentas, cada uma grudada na anterior. Demora mais e a face de baixo fica com marcas."
       }
     ]
-  }
+  },
+  "settings": [
+    {
+      "key": "pillars",
+      "type": "toggle",
+      "label": "Pilar fino onde algo começa no ar",
+      "help": "Nada começa a ser impresso no ar. Só nesses pontos, um pilar fino segura o começo; o resto sai sem suporte. Desligado, essas partes caem.",
+      "default": true,
+      "mode": "supportless"
+    }
+  ]
 }

@@ -858,14 +858,21 @@ export const enUS = {
     bundled: {
       supportless: {
         name: "Print without supports",
-        description: "Prints hanging areas as arcs that rest on each other, without spending plastic on support.",
+        description: "Prints hanging areas as waves that lean on one another, without filling the part with supports.",
+        caution:
+          "Still being tested. Start with a small part, in PLA, and stay near the printer. Overhangs longer than 3 cm may curl, and the underside keeps marks.",
         modes: {
           supportless: {
             name: "Print without supports",
-            description: "Hanging areas are printed as slow arcs, each stuck to the previous one. Takes longer and leaves marks on the underside.",
+            description: "Hanging areas are made of slow waves, each stuck to the one before. It takes longer and the underside keeps marks.",
           },
         },
-        settings: {},
+        settings: {
+          pillars: {
+            label: "Thin pillar where something starts in mid-air",
+            help: "Nothing can start printing in mid-air. Only at those spots, a thin pillar holds the start; the rest prints without supports. With this off, those areas fall.",
+          },
+        },
       },
       "wavy-walls": {
         name: "Wavy walls",
@@ -882,7 +889,7 @@ export const enUS = {
     },
     title: "Plugins",
     subtitle: "New features for the slicer, made by us or by other people. You turn on only the ones you want.",
-    tabs: { installed: "Installed", catalog: "From the community", create: "Create one" },
+    tabs: { installed: "Installed", catalog: "Explore", create: "Create one" },
     add: "Add",
     fromLink: "From a GitHub address…",
     fromFile: "From a file…",
@@ -905,7 +912,14 @@ export const enUS = {
     desktopTitle: "Plugins run in the desktop app",
     desktopText: "Open Brixell on Mac, Windows or Linux to install and use them.",
     official: "Official",
-    officialHint: "Made and tested by us. They come with the app.",
+    officialHint: "Made by us and included in the app. The ones with a Beta badge are still being tested.",
+    officialBadge: "Official",
+    betaBadge: "Beta",
+    betaNote: "Being tested: use with care",
+    betaTitle: (name: string) => `Turn on “${name}”, which is still being tested?`,
+    betaText: "Still being tested: it can fail. Start with a small part and stay near the printer.",
+    betaAccept: "Got it, turn on",
+    careful: "Use with care.",
     community: "From the community",
     communityHint: "Made by other people. Each one does only what you allowed.",
     communityEmpty: "You haven't installed any plugins from other people yet.",
@@ -924,7 +938,6 @@ export const enUS = {
       printer: "Printer",
     },
     by: (author: string) => `by ${author}`,
-    officialAuthor: "Official",
     turnOn: (name: string) => `Turn on ${name}`,
     needsNewerApp: "Needs a newer version of the app",
     needsNewerAppLong: "This plugin needs a newer version of the app. Update the app to turn it on.",
@@ -1326,7 +1339,10 @@ export const enUS = {
   },
   supportless: {
     floating: (count: number, mm: string) =>
-      count === 1 ? `Something in the part starts in mid-air, ${mm} mm up, and will fall without support. Turn the part or switch off “Print without supports”.` : `The part has areas that start in mid-air at ${count} heights, the first at ${mm} mm, and they will fall without support. Turn the part or switch off “Print without supports”.`,
+      (count === 1 ? `Something in the part starts in mid-air, ${mm} mm up, and will fall without support. Turn the part or switch on the thin pillar.` : `The part has areas that start in mid-air at ${count} heights, the first at ${mm} mm, and they will fall without support. Turn the part or switch on the thin pillar.`),
+    pillars: (count: number, mm: string) =>
+      (count === 1 ? `One area starts in mid-air, ${mm} mm up. A thin pillar holds its start; break it off after printing.` : `Areas start in mid-air at ${count} heights, the first at ${mm} mm. Thin pillars hold their start; break them off after printing.`),
+    farReach: (mm: string) => `The waves reach ${mm} mm into the air, so the edge may curl. Use PLA, stay nearby and try a small test first.`,
     show: "See where",
   },
   launcher: {
@@ -1519,7 +1535,7 @@ export const enUS = {
         sell: (walls: number, infill: string) => `${walls} walls and ${infill} infill: survives shipping without getting expensive.`,
       },
       supportsOn: "Tree supports: some areas hang in the air, and these come off with fewer marks.",
-      supportless: "No supports, as you chose: hanging areas print as arcs, slowly.",
+      supportless: "No supports, as you chose: hanging areas come out in waves, slowly.",
       supportsOff: "No supports: nothing hangs far enough to need them.",
       brim: "Brim around the base: the part barely touches the bed and could come loose.",
       turned: (count: number, less: number) =>

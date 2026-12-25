@@ -50,12 +50,13 @@ import {
 } from "./projectTabs";
 import { askAboutNewParts } from "./guide/ask";
 import { adviceValues } from "./advice";
-import { planGuide, type GuidePlan } from "./guide/plan";
+import { ownAngle, planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
 import { allPrints, noteChoice, notePrint, noteSliced } from "../learn/prints";
 import { helps } from "../../lib/helpPrefs";
 import { pluginHost } from "../plugins/runtime/host";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
+import { askSupportNeed, knownFalls, standing, supportAngle } from "./supportNeed";
 import {
   allPlates,
   allSlices,
@@ -1765,16 +1766,22 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!latest.setup) return null;
     const used = usedSlots(latest.objects, colorsOf(latest.slice));
     const names = new Set(used.map((slot) => latest.slots[slot - 1]?.filament));
-    return planGuide(answers, latest.objects, meshCache.getLight, latest.setup, adviceValues(latest), {
+    const { setup } = latest;
+    const angle = supportAngle(ownAngle(setup, adviceValues(latest)));
+    const plan = () => planGuide(answers, latest.objects, meshCache.getLight, setup, adviceValues(latest), {
       slotColors: latest.slots.map((x) => x.color),
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),
+      falls: knownFalls(angle),
       thinWalls: new Map(s.objects.flatMap((o, i) => (typeof walls[i] === "number" ? [[o.id, walls[i]] as [number, number]] : []))),
-      filaments: latest.setup.filaments.filter((f) => names.has(f.name)),
+      filaments: setup.filaments.filter((f) => names.has(f.name)),
       spools: used.length,
       repaired,
       prints: helps("learn") ? allPrints() : [],
     });
+    // Where the parts will stand comes first; then the engine says which of them would fall.
+    await askSupportNeed(standing(latest.objects, plan().places), angle);
+    return plan();
   }, [repairOpenMeshes]);
 
   const guideSlice = useCallback((plan: GuidePlan, recipe: Recipe) => {
@@ -1811,11 +1818,16 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (!latest.setup || latest.objects.length === 0) return null;
 
     const currentVals = effectiveValues(latest);
-    const plan = planPerfectPlate(latest.objects, meshCache.getLight, latest.setup.machine, currentVals, {
+    const { machine } = latest.setup;
+    const angle = supportAngle(currentVals);
+    const planned = () => planPerfectPlate(latest.objects, meshCache.getLight, machine, currentVals, {
       slotColors: latest.slots.map((s) => s.color),
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),
+      falls: knownFalls(angle),
     });
+    await askSupportNeed([...latest.objects, ...standing(latest.objects, planned().places)], angle);
+    const plan = planned();
 
     const values = Object.fromEntries(Object.entries(plan.overrides).filter(([id, value]) => currentVals[id] !== value));
     dispatch({ type: "placeMany", places: plan.places, values });

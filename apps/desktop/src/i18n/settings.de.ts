@@ -292,11 +292,23 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Verringere sie, wenn die Füllung Lücken oder zu wenig Kunststoff hat.",
     effect: "Höher: weniger Durchgänge und schneller. 0 nutzt das Maximum, das die Düse schafft.",
   },
+  brixell_support_everything: {
+    label: "Alles Geneigte stützen",
+    what: "Normalerweise kommen Stützen nur dorthin, wo das Teil herunterfallen würde. Eingeschaltet kommen sie unter alles jenseits des Grenzwinkels, auch unter kurze Brücken, Löcher und kleine Kanten, die von allein gut gelingen.",
+    when: "Einschalten, wenn eine Unterseite unsauber wurde und auch dort Halt gewünscht ist.",
+    effect: "Mehr Filament, mehr Zeit und mehr Spuren zum Säubern.",
+  },
   brixell_supportless: {
     label: "Ohne Stützen drucken",
-    what: "Schaltet Stützen aus und druckt jeden freien Bereich als Bögen, die aus dem Teil wachsen, einer am anderen, langsam und mit voller Lüfterleistung.",
-    when: "Einschalten bei Dachkanten, Vorsprüngen, langen Brücken und der Oberseite eines T oder Pilzes. Nicht geeignet für Bereiche, die ohne alles darunter in der Luft beginnen, wie die Spitze eines herabhängenden Arms: Brixell weist darauf hin, wenn das Teil so etwas hat.",
-    effect: "Nichts zu entfernen und weniger Material; die Unterseite zeigt Bogenspuren und diese Schichten dauern länger.",
+    what: "Schaltet Stützen aus und druckt jeden freien Bereich als Wellen, die aus dem Teil wachsen, eine an der anderen, langsam und mit voller Lüfterleistung.",
+    when: "Einschalten bei Dachkanten, Vorsprüngen, langen Brücken und der Oberseite eines T oder Pilzes. Noch in Erprobung: Fang mit einem kleinen Teil aus PLA an und bleib in der Nähe. Überhänge über 3 cm können sich verziehen.",
+    effect: "Nichts zu entfernen und weniger Material; die Unterseite zeigt Wellenspuren und diese Schichten dauern länger.",
+  },
+  brixell_supportless_pillars: {
+    label: "Dünner Pfeiler, wo etwas in der Luft beginnt",
+    what: "Setzt beim Drucken ohne Stützen nur dort einen dünnen Pfeiler, wo ein Bereich ohne alles darunter in der Luft beginnt, wie die Spitze eines herabhängenden Arms. Kein Drucker kann im Leeren anfangen.",
+    when: "Nur ausschalten, wenn du an diesen Stellen selbst einen Halt gezeichnet hast.",
+    effect: "Hält den Anfang mit einer kleinen Berührung, die sich leicht löst. Ohne ihn fallen diese Bereiche herunter.",
   },
   support_type: {
     label: "Stützenart",

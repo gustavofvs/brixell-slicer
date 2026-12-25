@@ -28,6 +28,8 @@ import { signalBrix } from "../brixSignals";
 import { useGuideRequest } from "../guide/ask";
 import { meshCache } from "../meshCache";
 import { formatPreparePerfectSummary } from "../preparePerfect";
+import { effectiveValues } from "../state";
+import { knownFalls, supportAngle, useSupportNeed } from "../supportNeed";
 import { usePlugins } from "../../plugins/usePlugins";
 import { answerSlicerQuestion, diagnosePlate, type SlicerBrixActionId, type SlicerBrixReply } from "../slicerBrixAdvisor";
 import { useSlicer } from "../SlicerContext";
@@ -57,10 +59,13 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
   const [reply, setReply] = useState<SlicerBrixReply | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
+  const mascot = useHelp("mascot");
   // A print mode switched on or off changes the advice too.
   const plugins = usePlugins().plugins;
+  const angle = supportAngle(effectiveValues(state));
+  const answered = useSupportNeed(state.objects, angle, mascot);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const diagnosis = useMemo(() => diagnosePlate(state, meshCache.getLight), [state, plugins]);
+  const diagnosis = useMemo(() => diagnosePlate(state, meshCache.getLight, knownFalls(angle, false)), [state, plugins, angle, answered]);
   const busy = actionBusy || state.slice.status === "slicing";
   const mood: BrixMood = busy
     ? "busy"
@@ -83,7 +88,6 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
     else if (state.objects.length > before.parts) signalBrix("hop");
   }, [place, state.slice.status, state.objects.length]);
   const onPlate = state.slice.status === "slicing" && state.objects.length > 0 && !reduced;
-  const mascot = useHelp("mascot");
   const tips = useHelp("tips");
   const asking = useGuideRequest() !== null;
   const showWhisper = tips && !quiet && !asking && !open && dismissedTip !== diagnosis.headline;
@@ -197,7 +201,7 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
   const ask = (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed) return;
-    setReply(answerSlicerQuestion(trimmed, state, meshCache.getLight));
+    setReply(answerSlicerQuestion(trimmed, state, meshCache.getLight, knownFalls(angle)));
     setQuestion("");
   };
 

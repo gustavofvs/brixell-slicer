@@ -790,7 +790,9 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("acceleration"),
     int("slow_down_layers", Speed, Advanced, 0, 20).sec("firstLayer"),
     toggle("enable_support", Support, Simple).sec("supportType"),
+    toggle("brixell_support_everything", Support, Advanced).sec("supportType"),
     toggle("brixell_supportless", Support, Simple).sec("supportType"),
+    toggle("brixell_supportless_pillars", Support, Advanced).sec("supportType"),
     choice(
         "support_type",
         Support,
@@ -1726,6 +1728,7 @@ impl SettingDef {
 /// Values Orca uses when a profile predates the key.
 const MISSING_DEFAULTS: &[(&str, &str)] = &[
     ("brixell_prime_in", "tower"),
+    ("brixell_supportless_pillars", "1"),
     ("infill_combination_max_layer_height", "100%"),
     ("spiral_mode_smooth", "0"),
     ("spiral_mode_max_xy_smoothing", "200%"),

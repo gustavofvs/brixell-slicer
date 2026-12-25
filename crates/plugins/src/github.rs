@@ -167,6 +167,9 @@ pub struct Listed {
     /// What it brings, for the filters: `printMode`, `command`, `printer`…
     #[serde(default)]
     pub adds: Vec<String>,
+    /// As in its `plugin.json`.
+    #[serde(default)]
+    pub beta: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

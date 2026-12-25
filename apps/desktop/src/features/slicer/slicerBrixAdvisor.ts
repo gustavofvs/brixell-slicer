@@ -4,6 +4,7 @@ import { foldText, mentions } from "@/lib/text";
 import { analyzeMeshPrintability, bedOf, bestBaseNormal, checkFit, layOnFace, type MeshPrintability } from "./geometry";
 import { adviceValues } from "./advice";
 import { allPlates, type PlateObject, type SlicerState } from "./state";
+import { FAR_REACH, type Falls } from "./supportNeed";
 
 type SlicerTopic = keyof typeof t.assistant.topics;
 
@@ -79,7 +80,7 @@ function getMeshInsight(obj: PlateObject, mesh: MeshLike, overhangDeg: number): 
   return entry;
 }
 
-export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): PlateDiagnosis {
+export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup, falls?: Falls): PlateDiagnosis {
   const a = t.assistant;
   const platesCount = allPlates(state).length;
   const partsCount = state.objects.length;
@@ -138,7 +139,7 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
       const curPct = Math.round(current.overhangRatio * 100);
       const optPct = Math.round(optimal.overhangRatio * 100);
 
-      if (current.needsSupports && !supportless) {
+      if ((falls?.(obj) ?? current.needsSupports) && !supportless) {
         needsSupportIds.push(obj.id);
         if (curPct > maxOverhangPct) {
           maxOverhangPct = curPct;
@@ -215,6 +216,10 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
       stale: false,
     };
   }
+  const reach = state.slice.status === "done" ? (state.slice.result.summary.waveReach ?? 0) : 0;
+  if (reach > FAR_REACH) {
+    return { ...base, tone: "warn", badge: a.status.warning, headline: t.supportless.farReach(formatNumber(reach, 0)), stale: false };
+  }
   if (state.slice.status === "done") {
     return {
       ...base,
@@ -246,10 +251,10 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup): Plat
   };
 }
 
-export function answerSlicerQuestion(rawQuery: string, state: SlicerState, meshLookup?: MeshLookup): SlicerBrixReply {
+export function answerSlicerQuestion(rawQuery: string, state: SlicerState, meshLookup?: MeshLookup, falls?: Falls): SlicerBrixReply {
   const q = foldText(rawQuery.trim());
   const asks = (topic: SlicerTopic) => mentions(q, t.assistant.topics[topic]);
-  const d = diagnosePlate(state, meshLookup);
+  const d = diagnosePlate(state, meshLookup, falls);
   const a = t.assistant;
   const say = a.answers;
 

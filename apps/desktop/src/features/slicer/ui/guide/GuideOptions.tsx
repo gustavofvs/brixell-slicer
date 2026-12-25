@@ -69,7 +69,7 @@ export function GuideOptions({ answers, onChange, onClose }: { answers: Answers;
                 ))}
               </RadioGroup>
 
-              {run?.status === "done" && <FloatingNotice starts={run.result.summary.floatingStarts} />}
+              {run?.status === "done" && <FloatingNotice slice={run.result.summary} />}
               {notes.map((note) => (
                 <p key={note} className="flex items-start gap-2 text-sm text-pretty">
                   <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
