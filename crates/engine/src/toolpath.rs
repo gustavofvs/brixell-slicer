@@ -560,8 +560,15 @@ fn island_paths(
                 .min_by_key(|&(_, d)| d)
             {
                 Some((i, _)) if k > 0 && cfg.staggered_seams => {
-                    // Each wall going in starts a little further back.
-                    step_back(contour, i, k as f64 * 2.0 * cfg.nozzle)
+                    // Each wall going in starts a little further back. The
+                    // one next to the outer wall does not, unless it is the
+                    // only one: it would end away from the visible seam, and
+                    // the pull back and push out on the way there leave a
+                    // rough line down the corner.
+                    match if walls.len() > 2 { k - 1 } else { k } {
+                        0 => i,
+                        k => step_back(contour, i, k as f64 * 2.0 * cfg.nozzle),
+                    }
                 }
                 Some((i, _)) if k > 0 => i,
                 _ => pick_seam(cfg, contour, seam_target, index, island),
@@ -1121,9 +1128,24 @@ fn island_paths(
         );
     }
     let st = Config::spacing(w.top, h);
-    let (loops, sets) = skin_fill(&island.top, cfg.top_pattern, w.top);
+    // A narrow top (the edge of a plate) gets its lines along it: across,
+    // they are too short for the flow to settle and show gaps between them.
+    let mut wide: Shapes = Vec::new();
+    for shape in &island.top {
+        match (cfg.top_pattern, strip_angle(shape)) {
+            (Pattern::Monotonic | Pattern::MonotonicLine, Some(angle)) => fill(
+                &vec![shape.clone()],
+                Role::TopSurface,
+                w.top,
+                Source::Sweep(angle, st, true),
+                st * 1.9,
+            ),
+            _ => wide.push(shape.clone()),
+        }
+    }
+    let (loops, sets) = skin_fill(&wide, cfg.top_pattern, w.top);
     fill(
-        &island.top,
+        &wide,
         Role::TopSurface,
         w.top,
         loops.unwrap_or(Source::Sets(&sets)),
@@ -1169,6 +1191,41 @@ const NEXT_LINE: f64 = 2.0;
 
 /// Tops narrower than this (mm) are not ironed.
 const IRON_WIDTH: f64 = 5.0;
+
+/// A top up to this wide (mm), and at least this many times as long, is a strip.
+const STRIP_WIDTH: f64 = 5.0;
+const STRIP_RATIO: f64 = 2.5;
+
+/// Which way a narrow, straight strip runs, in degrees; `None` for any other
+/// shape.
+fn strip_angle(shape: &Shape) -> Option<f64> {
+    let outline = shape.first()?;
+    // The smallest box around it lies along one of its edges.
+    let (wide, long, angle) = outline
+        .iter()
+        .zip(outline.iter().cycle().skip(1))
+        .filter(|(a, b)| geom::dist2(**a, **b) >= MIN_STEP * MIN_STEP)
+        .map(|(a, b)| {
+            let angle = f64::from(b.y - a.y).atan2(f64::from(b.x - a.x));
+            let (sin, cos) = angle.sin_cos();
+            let side = |f: &dyn Fn(f64, f64) -> f64| {
+                let (lo, hi) = outline
+                    .iter()
+                    .map(|p| f(f64::from(p.x), f64::from(p.y)))
+                    .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+                (hi - lo) / geom::SCALE
+            };
+            let along = side(&|x, y| x * cos + y * sin);
+            let across = side(&|x, y| y * cos - x * sin);
+            if along >= across {
+                (across, along, angle)
+            } else {
+                (along, across, angle + std::f64::consts::FRAC_PI_2)
+            }
+        })
+        .min_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)))?;
+    (wide <= STRIP_WIDTH && long >= wide * STRIP_RATIO).then(|| angle.to_degrees())
+}
 
 /// Without supports: waves grown from the hold, line by line, printed before
 /// everything else on the island so the walls lean on them.
@@ -1924,6 +1981,60 @@ mod tests {
             p(0.0, 10.0),
         ]]];
         assert!(!point_inside_travel(&u, p(1.0, 9.0), p(9.0, 9.0)));
+    }
+
+    #[test]
+    fn a_narrow_top_is_printed_along_its_length() {
+        let turned = |w: f64, l: f64, deg: f64| -> Shape {
+            let (sin, cos) = deg.to_radians().sin_cos();
+            let p = |x: f64, y: f64| geom::point_mm(x * cos - y * sin, x * sin + y * cos);
+            vec![vec![p(0.0, 0.0), p(l, 0.0), p(l, w), p(0.0, w)]]
+        };
+        for deg in [0.0, 30.0, 90.0] {
+            let angle = strip_angle(&turned(2.0, 24.0, deg)).expect("a strip");
+            assert!(
+                (angle - deg)
+                    .rem_euclid(180.0)
+                    .min((deg - angle).rem_euclid(180.0))
+                    < 0.1
+            );
+        }
+        // Wide, or about square: the lines stay as they are.
+        assert!(strip_angle(&turned(8.0, 60.0, 0.0)).is_none());
+        assert!(strip_angle(&turned(2.0, 4.0, 0.0)).is_none());
+
+        // The edge of a plate 4 mm thick: a few long lines, not many short ones.
+        let mut cfg = config();
+        cfg.wall_loops = 2;
+        let layers = plan_layers(&cfg, 5.0);
+        let mut thin = brixell_mesh::Transform::IDENTITY;
+        thin.m[1][1] = 0.1;
+        let slices = slice_mesh(&cube(50.0, 50.0, 40.0, 5.0).transformed(&thin), &layers, 12);
+        let reg = regions::build(&cfg, &layers, &slices);
+        let paths = plan(&cfg, &layers, &reg, &slices, &[]);
+        let top: Vec<&Path> = (paths.last().unwrap().paths.iter())
+            .filter(|p| p.role == Role::TopSurface)
+            .collect();
+        assert!(!top.is_empty() && top.len() <= 2, "{}", top.len());
+    }
+
+    #[test]
+    fn staggered_seams_leave_the_visible_wall_right_after_its_neighbour() {
+        let mut cfg = config();
+        cfg.wall_loops = 4;
+        cfg.staggered_seams = true;
+        let layers = plan_layers(&cfg, 5.0);
+        let slices = slice_mesh(&cube(50.0, 50.0, 20.0, 5.0), &layers, 12);
+        let reg = regions::build(&cfg, &layers, &slices);
+        let paths = plan(&cfg, &layers, &reg, &slices, &[]);
+        let mid = &paths[12].paths;
+        let k = (mid.iter().position(|p| p.role == Role::OuterWall)).unwrap();
+        let gap = |a: &Path, b: &Path| {
+            (geom::dist2(*a.points.last().unwrap(), b.points[0]) as f64).sqrt() / geom::SCALE
+        };
+        assert!(gap(&mid[k - 1], &mid[k]) < cfg.retract_min_travel);
+        // The ones further in still start elsewhere.
+        assert!(gap(&mid[k - 2], &mid[k - 1]) > 1.0);
     }
 
     #[test]
