@@ -124,6 +124,10 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup, falls
   const needsSupportIds: number[] = [];
   const reducibleSupportIds: number[] = [];
   const lowAdhesionIds: number[] = [];
+  // Sliced with supports or a brim on: that is the answer, turning is no longer worth a warning.
+  const sliced = state.slice.status === "done";
+  const settled = sliced && supportsEnabled;
+  const held = sliced && values.brim_type !== undefined && values.brim_type !== "no_brim";
   let maxOverhangPct = 0;
   let bestOverhangPct = 0;
   let analyzedAnyMesh = false;
@@ -146,11 +150,11 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup, falls
           maxOverhangPct = curPct;
           bestOverhangPct = optPct;
         }
-        if (optimal.overhangAreaMm2 < current.overhangAreaMm2 * 0.65 && (current.overhangAreaMm2 - optimal.overhangAreaMm2) > 8) {
+        if (!settled && optimal.overhangAreaMm2 < current.overhangAreaMm2 * 0.65 && (current.overhangAreaMm2 - optimal.overhangAreaMm2) > 8) {
           reducibleSupportIds.push(obj.id);
         }
       }
-      if (current.lowAdhesion) {
+      if (current.lowAdhesion && !held) {
         lowAdhesionIds.push(obj.id);
       }
     }

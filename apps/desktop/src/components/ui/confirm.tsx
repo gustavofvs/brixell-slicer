@@ -94,7 +94,7 @@ export function ConfirmHost() {
 
           {layout === "stack" ? (
             <>
-              <div className="mt-5 flex max-h-72 flex-col gap-1.5 overflow-y-auto">
+              <div className="-mx-1 mt-4 flex max-h-72 flex-col gap-1.5 overflow-y-auto p-1">
                 {mainChoices.map((c, i) => {
                   const isDefault = c.variant === "default";
                   return (

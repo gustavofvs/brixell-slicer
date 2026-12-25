@@ -161,6 +161,22 @@ describe("slicerBrixAdvisor", () => {
     // The engine looked at it and it holds itself: no warning, whatever the triangles say.
     expect(diagnosePlate(st, () => reducibleMesh, () => false).needsSupportIds).toEqual([]);
     expect(diag.reducibleSupportIds).toEqual([10]);
+    // Sliced with supports on: the time and the cost, not the same advice again.
+    const settled: SlicerState = {
+      ...st,
+      overrides: { ...st.overrides, enable_support: true, brim_type: "auto_brim" },
+      slice: {
+        status: "done",
+        stale: false,
+        result: {
+          engine: { id: "orca", name: "Orca", version: "2.3.0" },
+          gcodePath: "/tmp/out.gcode",
+          summary: { printSeconds: 3600, layerCount: 1, mmPerFilament: [1], gramsPerFilament: [1], filamentChanges: 0, maxZ: 30 },
+          cost: { filament: 1, energy: 0, machineWear: 0, failures: 0, total: 1 },
+        },
+      },
+    };
+    expect(diagnosePlate(settled, () => reducibleMesh).badge).toBe(t.assistant.status.sliced);
     expect(answerSlicerQuestion("precisa de suporte?", st, (id) => (id === 10 ? reducibleMesh : undefined)).action?.id).toBe("orient");
 
     // Symmetric 3-axis jack (wide flat caps along ±X, ±Y and ±Z): every orientation leaves big overhangs -> enableSupports!
