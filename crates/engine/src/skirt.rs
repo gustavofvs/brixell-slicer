@@ -59,7 +59,7 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
         cfg.bed_max.1 - w / 2.0,
     );
     let mut laid: Shapes = Vec::new();
-    for object in 0..footprint.len() {
+    for (object, &area) in footprint.iter().enumerate() {
         let of = |mine: bool| -> Shapes {
             all.iter()
                 .filter(|(_, o)| (*o == object) == mine)
@@ -75,7 +75,7 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
             Brim::Outer => (true, false),
             Brim::Inner => (false, true),
             Brim::Both => (true, true),
-            Brim::Auto => (wants_auto_brim(height, footprint[object]), false),
+            Brim::Auto => (wants_auto_brim(height, area), false),
             Brim::None => (false, false),
         };
         if !outer && !inner {
@@ -123,7 +123,13 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
 /// Adds a brim loop, or what is left of it inside `room`.
 fn lay(contour: &Contour, room: &Shapes, w: f64, object: usize, out: &mut Vec<Path>) {
     let closed = loop_path(contour.clone(), Role::Brim, w, object);
-    let cut = curves::clip(&[closed.points.clone()], room, geom::SCALE, 0, true);
+    let cut = curves::clip(
+        std::slice::from_ref(&closed.points),
+        room,
+        geom::SCALE,
+        0,
+        true,
+    );
     let mut pieces: Vec<Vec<Point>> = cut
         .lines
         .iter()
