@@ -55,6 +55,7 @@ export const because = {
   interlock: "Different materials stick poorly to each other; teeth at the joint lock them together.",
   hotFlow: "A little hotter, the filament melts fast enough to keep up with the speed.",
   hotBond: "A little hotter, each layer sticks better to the next.",
+  noStrings: "The nozzle crosses gaps in this print: hotter, it would leave strings.",
   coolDetail: "Going slowly, a little less heat makes details sharper.",
   hotStart: "More heat at the start helps a small base stick.",
   lessFan: "Less fan lets layers bond better in this material.",

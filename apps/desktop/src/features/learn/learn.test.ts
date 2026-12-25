@@ -180,7 +180,7 @@ describe("the recipe after learning", () => {
   };
   const facts: PartFacts = { largestMm: 80, heightMm: 60, slopedShare: 0.1, flatTopMm2: 0,
   flatUnderMm2: 0,
-  slender: false, roundWalls: false, needsSupports: false, lowAdhesion: false, thinWallMm: null, holeMm: null, vessel: false, footMm2: 900, pointed: false, bulkMm2: 1200 };
+  slender: false, roundWalls: false, needsSupports: false, lowAdhesion: false, thinWallMm: null, holeMm: null, vessel: false, footMm2: 900, pointed: false, bulkMm2: 1200, apart: 0 };
   const pick = (levels: Levels, f: Partial<PartFacts> = {}, overrides: PlateAdvice["overrides"] = { enable_support: false, brim_type: "auto_brim" }) =>
     recipeFor({ purpose: "display", taste: "balanced" }, { ...facts, ...f }, setup, { overrides, turned: 0, overhangLess: 0 }, levels)!;
 

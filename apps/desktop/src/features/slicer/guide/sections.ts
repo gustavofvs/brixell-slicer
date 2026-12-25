@@ -12,9 +12,12 @@ export interface Sections {
   bulkMm2: number;
 }
 
-interface Loop {
+/** One closed line of a level. */
+export interface Loop {
   /** Signed: a hole is negative. */
   area: number;
+  /** Sums over the area, signed like it: x, y, x², y² and xy. */
+  sums: [x: number, y: number, xx: number, yy: number, xy: number];
   length: number;
   minX: number;
   maxX: number;
@@ -50,6 +53,21 @@ export function readSections(points: Float32Array, normals: Float32Array): Secti
     ...NEAR_TOP.map((share) => share * height),
   ].map((z) => floor + z);
 
+  const { loops, area } = cutLevels(points, normals, levels);
+  const foot = loops[0]!.filter((l) => l.area > CRUMB_MM2);
+  const upper = levels.flatMap((z, k) => (z - floor > TIP_FROM_MM && area[k]! > CRUMB_MM2 ? [area[k]!] : []));
+  const holes = loops.slice(1).flatMap((level) => level.filter(isRoundHole).map((l) => 2 * Math.sqrt(-l.area / Math.PI)));
+  return {
+    holeMm: holes.length > 0 ? Math.min(...holes) : null,
+    vessel: isVessel(loops),
+    footMm2: foot.length > 0 ? Math.min(...foot.map((l) => l.area)) : Math.max(0, area[0]!),
+    tipMm2: upper.length > 0 ? Math.min(...upper) : Math.max(0, area[0]!),
+    bulkMm2: Math.max(...area),
+  };
+}
+
+/** The closed lines and the area of the part at each height, lowest first. */
+export function cutLevels(points: Float32Array, normals: Float32Array, levels: readonly number[]): { loops: Loop[][]; area: Float64Array } {
   const area = new Float64Array(levels.length);
   const lines: number[][] = levels.map(() => []);
   const at = new Float64Array(4);
@@ -83,18 +101,7 @@ export function readSections(points: Float32Array, normals: Float32Array): Secti
       lines[k]!.push(ax, ay, bx, by);
     }
   }
-
-  const loops = lines.map(chain);
-  const foot = loops[0]!.filter((l) => l.area > CRUMB_MM2);
-  const upper = levels.flatMap((z, k) => (z - floor > TIP_FROM_MM && area[k]! > CRUMB_MM2 ? [area[k]!] : []));
-  const holes = loops.slice(1).flatMap((level) => level.filter(isRoundHole).map((l) => 2 * Math.sqrt(-l.area / Math.PI)));
-  return {
-    holeMm: holes.length > 0 ? Math.min(...holes) : null,
-    vessel: isVessel(loops),
-    footMm2: foot.length > 0 ? Math.min(...foot.map((l) => l.area)) : Math.max(0, area[0]!),
-    tipMm2: upper.length > 0 ? Math.min(...upper) : Math.max(0, area[0]!),
-    bulkMm2: Math.max(...area),
-  };
+  return { loops: lines.map(chain), area };
 }
 
 function firstOver(levels: readonly number[], z: number): number {
@@ -122,14 +129,20 @@ function chain(lines: number[]): Loop[] {
   const out: Loop[] = [];
   for (const [start, first] of from) {
     while (first.length > 0) {
-      const loop: Loop = { area: 0, length: 0, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, points: 0 };
+      const loop: Loop = { area: 0, sums: [0, 0, 0, 0, 0], length: 0, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, points: 0 };
       let next: string = start;
       let closed = false;
       for (;;) {
         const i = from.get(next)?.pop();
         if (i === undefined) break;
         const [ax, ay, bx, by] = [lines[i]!, lines[i + 1]!, lines[i + 2]!, lines[i + 3]!];
-        loop.area += (ax * by - bx * ay) / 2;
+        const cross = ax * by - bx * ay;
+        loop.area += cross / 2;
+        loop.sums[0] += ((ax + bx) * cross) / 6;
+        loop.sums[1] += ((ay + by) * cross) / 6;
+        loop.sums[2] += ((ax * ax + ax * bx + bx * bx) * cross) / 12;
+        loop.sums[3] += ((ay * ay + ay * by + by * by) * cross) / 12;
+        loop.sums[4] += ((ax * by + 2 * ax * ay + 2 * bx * by + bx * ay) * cross) / 24;
         loop.length += Math.hypot(bx - ax, by - ay);
         loop.minX = Math.min(loop.minX, ax);
         loop.maxX = Math.max(loop.maxX, ax);

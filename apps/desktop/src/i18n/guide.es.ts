@@ -55,6 +55,7 @@ export const because = {
   interlock: "Los materiales distintos se pegan mal entre sí; unos dientes en la unión los sujetan.",
   hotFlow: "Un poco más caliente, el filamento se funde a tiempo para seguir la velocidad.",
   hotBond: "Un poco más caliente, una capa se pega mejor a la otra.",
+  noStrings: "La boquilla cruza huecos en esta impresión: más caliente, dejaría hilos.",
   coolDetail: "Yendo despacio, un poco menos de calor deja los detalles más nítidos.",
   hotStart: "Más calor al principio ayuda a que una base pequeña se pegue.",
   lessFan: "Menos ventilador deja que las capas se unan mejor en este material.",

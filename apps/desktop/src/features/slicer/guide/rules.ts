@@ -3,7 +3,7 @@ import type { FilamentInfo, MachineInfo, SettingValue } from "../types";
 import type { PartFacts } from "./facts";
 import { isFilled, SHRINKS, SOFT, STICKY, windShy } from "./materials";
 import type { Answers } from "./recipe";
-import { wants } from "./wishes";
+import { wants, works } from "./wishes";
 
 /** Everything a rule may look at. */
 export interface Case extends Answers {
@@ -38,12 +38,12 @@ export const soft = family(SOFT);
 const pretty = (c: Case) => c.taste === "beautiful" || c.taste === "extreme";
 const extreme = (c: Case) => c.taste === "extreme";
 const fast = (c: Case) => c.taste === "fast";
-/** It will be pulled, bent or stood on. */
-const works = (c: Case) => c.purpose === "use" || wants(c, "strong");
 /** Its measures matter: something goes into it or it goes into something. */
 const exact = (c: Case) => c.purpose === "use" || wants(c, "fits");
 /** Not one gap may stay between the lines. */
 const tight = (c: Case) => works(c) || wants(c, "water");
+/** Crosses the air on enough layers for its threads to be seen. */
+const strings = (c: Case) => c.facts.apart > 0.2;
 const small = (c: Case) => c.facts.largestMm < 35;
 const slender = (c: Case) => c.facts.slender;
 const supports = (c: Case) => c.now("enable_support") === true;
@@ -458,6 +458,8 @@ export const GUIDED_SETTINGS: readonly string[] = Object.keys(RULES).filter((id)
 type MaterialRule = (c: Case, own: number, f: FilamentInfo) => { value?: number; why: Why };
 
 const warmer = (c: Case, own: number, f: FilamentInfo): ReturnType<MaterialRule> => {
+  // Hotter plastic drips on the way from one piece to the next.
+  if (tight(c) && strings(c)) return { why: "noStrings" };
   if (tight(c)) return { value: own + 5, why: "hotBond" };
   if (fast(c)) return { value: own + 5, why: "hotFlow" };
   // Shrinking materials crack between layers when cold, and filled ones block the nozzle.

@@ -47,6 +47,8 @@ export interface PreparePerfectOptions {
   keepSize?: boolean;
   /** Which parts would fall without support, from the engine; the triangles guess without it. */
   falls?: Falls;
+  /** The parts will be pulled or bent: they lie so that this does not part their layers. */
+  strong?: boolean;
   /** Space between parts, mm. */
   gap?: number;
 }
@@ -293,6 +295,7 @@ export function planPerfectPlate(
       isMulticolorPlate,
       layerHeightMm,
       purgeGramsPerSwap,
+      strong: options?.strong,
     };
 
     let nextPlacement: Placement = obj.placement;

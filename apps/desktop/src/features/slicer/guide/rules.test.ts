@@ -88,6 +88,7 @@ const part: PartFacts = {
   footMm2: 900,
   pointed: false,
   bulkMm2: 1200,
+  apart: 0,
 };
 const pick = (answers: Answers, facts: Partial<PartFacts> = {}, plate: Partial<PlateAdvice> = {}) =>
   recipeFor(answers, { ...part, ...facts }, setup, { overrides: {}, turned: 0, overhangLess: 0, filaments: [pla], ...plate })!;
@@ -161,6 +162,8 @@ describe("rules that look at the part, the goal and the material", () => {
   it("warms the nozzle for strength and cools it for detail, inside what the filament takes", () => {
     expect(pick(USE).tuning).toEqual({ PLA: { nozzle_temperature: 225 } });
     expect(pick(PRETTY).tuning.PLA!.nozzle_temperature).toBe(215);
+    // From one piece to the next, hotter plastic would leave strings.
+    expect(pick(USE, { apart: 0.8 }).tuning).toEqual({});
     const atTop = { ...pla, tunables: { nozzle_temperature: room(250, 240, 250) } };
     const { tuning, decisions } = pick(USE, {}, { filaments: [atTop] });
     expect(tuning).toEqual({});

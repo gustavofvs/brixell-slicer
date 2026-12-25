@@ -31,6 +31,7 @@ const part: PartFacts = {
   footMm2: 900,
   pointed: false,
   bulkMm2: 1200,
+  apart: 0,
 };
 const plate = { overrides: {}, turned: 0, overhangLess: 0 };
 const pick = (answers: Answers, facts: Partial<PartFacts> = {}) => recipeFor(answers, { ...part, ...facts }, setup, plate)!;

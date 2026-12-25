@@ -1,6 +1,7 @@
-import { analyzeMeshPrintability, orientMatrix, type Placement } from "../geometry";
+import { analyzeMeshPrintability, downLocalOf, orientMatrix, type Placement } from "../geometry";
 import type { MeshBuffers } from "../preparePerfect";
 import type { Falls } from "../supportNeed";
+import { postureOf } from "../posture";
 import type { ObjectVolume } from "../state";
 import type { MeshReport } from "../types";
 import { readSections, type Sections } from "./sections";
@@ -35,6 +36,8 @@ export interface PartFacts {
   pointed: boolean;
   /** Largest layer of one part, mm²: what pulls on the bed as it shrinks. */
   bulkMm2: number;
+  /** Share of the height (0–1) where the nozzle goes from one piece to another through the air, and may leave strings. */
+  apart: number;
 }
 
 const BINS = 36;
@@ -171,6 +174,7 @@ export function readParts(
     footMm2: 0,
     pointed: false,
     bulkMm2: 0,
+    apart: parts.length > 1 ? 1 : 0,
   };
   let total = 0;
   let sloped = 0;
@@ -196,6 +200,9 @@ export function readParts(
     const print = analyzeMeshPrintability(mesh.positions, mesh.indices, placement, overhangDeg);
     facts.needsSupports ||= falls?.(part) ?? print.needsSupports;
     facts.lowAdhesion ||= print.lowAdhesion;
+    const { scale, axes = [1, 1, 1], rotation } = placement;
+    const posture = postureOf(mesh.positions, mesh.indices, downLocalOf(rotation), [scale * axes[0], scale * axes[1], scale * axes[2]]);
+    facts.apart = Math.max(facts.apart, posture?.apart ?? 0);
     const cut = sectionsOf(mesh, part.report, placement);
     if (!cut) continue;
     if (cut.holeMm !== null) facts.holeMm = Math.min(facts.holeMm ?? Infinity, cut.holeMm);

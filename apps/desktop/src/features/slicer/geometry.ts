@@ -1,4 +1,5 @@
 import { Mat4, Quat, Vec3, type Vec3Like } from "./math3d";
+import { postureOf } from "./posture";
 import type { MeshReport } from "./types";
 
 /** Where an object sits on the bed and how it is turned and sized. */
@@ -190,6 +191,8 @@ export interface OrientationContext {
   layerHeightMm?: number;
   /** Estimated net purge grams per ACE tool change. */
   purgeGramsPerSwap?: number;
+  /** The part will be pulled or bent: its layers should not lie across the thin places. */
+  strong?: boolean;
 }
 
 export interface ColorBandEstimate {
@@ -846,6 +849,23 @@ function scoreOrientationMetrics(
   );
 }
 
+/** What strings between separate pieces weigh, for a part apart over its whole height. */
+const APART_WEIGHT = 0.25;
+/** Each doubling of how easily the layers part, over a solid block. */
+const WEAK_WEIGHT = 0.07;
+const WEAK_BLOCK = 6;
+const MOST_WEAK = 0.45;
+/** Directions close enough to the best for the above to change the choice, and how many of them to cut. */
+const POSTURE_REACH = APART_WEIGHT + MOST_WEAK;
+const POSTURE_TRIES = 8;
+
+function posturePenalty(positions: Float32Array, indices: Uint32Array, downLocal: Vec3Like, ctx?: OrientationContext): number {
+  const posture = postureOf(positions, indices, downLocal, ctx?.scale);
+  if (!posture) return 0;
+  const weak = ctx?.strong ? Math.min(MOST_WEAK, Math.max(0, Math.log2(posture.weak / WEAK_BLOCK)) * WEAK_WEIGHT) : 0;
+  return posture.apart * APART_WEIGHT + weak;
+}
+
 /** Local direction currently pointing straight down (-Z) for a given placement rotation. */
 export function downLocalOf(rotation: Placement["rotation"]): Vec3 {
   const [rx, ry, rz] = rotation;
@@ -868,7 +888,7 @@ export function evaluateOrientationScore(
   const paintedSwaps = hasPaintedExtras
     ? estimatePaintedColorBands(positions, indices, downLocal, scaleVec, baseFilament, ctx?.paintedColors, ctx?.layerHeightMm).estimatedSwaps
     : 0;
-  return scoreOrientationMetrics(stats, steepOverhangMm2, paintedSwaps, ctx);
+  return scoreOrientationMetrics(stats, steepOverhangMm2, paintedSwaps, ctx) + posturePenalty(positions, indices, downLocal, ctx);
 }
 
 /** Analyzes real printability (overhangs, support need, bed adhesion) for a placed mesh. */
@@ -980,16 +1000,21 @@ export function bestBaseNormal(
 
   const baseFilament = ctx?.baseFilament ?? 1;
   const hasPaintedExtras = Boolean(ctx?.paintedColors?.some(([, s]) => s !== baseFilament));
-  let bestDir = candidates[0]!;
-  let bestScore = Infinity;
-
-  for (const dir of candidates) {
+  const scored = candidates.map((dir) => {
     const { stats, steepOverhangMm2 } = evaluateOrientation(positions, indices, dir, scaleVec, overhangDeg);
     const paintedSwaps = hasPaintedExtras
       ? estimatePaintedColorBands(positions, indices, dir, scaleVec, baseFilament, ctx?.paintedColors, ctx?.layerHeightMm).estimatedSwaps
       : 0;
-    const score = scoreOrientationMetrics(stats, steepOverhangMm2, paintedSwaps, ctx);
-    if (score < bestScore) {
+    return { dir, score: scoreOrientationMetrics(stats, steepOverhangMm2, paintedSwaps, ctx) };
+  });
+  scored.sort((a, b) => a.score - b.score);
+  const least = scored[0]!.score;
+  let bestDir = scored[0]!.dir;
+  let bestScore = Infinity;
+  for (const { dir, score: base } of scored.slice(0, POSTURE_TRIES)) {
+    if (base > least + POSTURE_REACH) break;
+    const score = base + posturePenalty(positions, indices, dir, ctx);
+    if (score < bestScore - 1e-9) {
       bestScore = score;
       bestDir = dir;
     }

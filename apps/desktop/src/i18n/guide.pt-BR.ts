@@ -53,6 +53,7 @@ export const because = {
   interlock: "Materiais diferentes grudam mal um no outro; dentes na junção prendem os dois.",
   hotFlow: "Um pouco mais quente, o filamento derrete a tempo de acompanhar a velocidade.",
   hotBond: "Um pouco mais quente, uma camada gruda melhor na outra.",
+  noStrings: "O bico cruza vãos nesta impressão: mais quente, ele deixaria fios.",
   coolDetail: "Indo devagar, um pouco menos de calor deixa os detalhes mais nítidos.",
   hotStart: "Mais calor no começo ajuda uma base pequena a grudar.",
   lessFan: "Menos vento deixa as camadas se unirem melhor neste material.",

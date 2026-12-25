@@ -106,7 +106,13 @@ model above except the A1, A1 mini, A2L and P1P; Anycubic Kobra S1, Kobra S1 Max
 its printers with every material and answer, and fails if a choice breaks what the machine or filament allows.
 
 Wall thickness for strong parts (about 2 mm) is our choice, guided by
-[published strength tests](https://www.mdpi.com/2227-9717/13/9/2733). No choice has been confirmed with a real print yet.
+[published strength tests](https://www.mdpi.com/2227-9717/13/9/2733).
+
+**Which way a part lies.** Brix turns each part to leave the least surface in the air. Between positions that are about
+as good, he prefers the one printed in one piece (crossing from piece to piece leaves strings) and, for parts that will
+be pulled or bent, the one whose layers do not lie across the thin places. The first part printed with his settings, a
+small bracket on a Kobra 4, showed why: standing up, it came out with strings between its two tabs, and the tabs felt as
+if a very hard pull would break them.
 
 ## Where the data comes from
 

@@ -25,6 +25,7 @@ const plain: PartFacts = {
   footMm2: 900,
   pointed: false,
   bulkMm2: 1200,
+  apart: 0,
 };
 /** Parts that pull the decisions in different ways. */
 const PARTS: Partial<PartFacts>[] = [

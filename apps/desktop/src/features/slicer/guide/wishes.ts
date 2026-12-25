@@ -7,6 +7,9 @@ export type Wish = (typeof WISHES)[number];
 
 export const wants = (a: Pick<Answers, "wishes">, wish: Wish) => a.wishes?.includes(wish) === true;
 
+/** It will be pulled, bent or stood on. */
+export const works = (a: Pick<Answers, "purpose" | "wishes">) => a.purpose === "use" || wants(a, "strong");
+
 /** Asking for one takes the other away. */
 const OPPOSITE: Partial<Record<Wish, Wish>> = { strong: "light", light: "strong" };
 

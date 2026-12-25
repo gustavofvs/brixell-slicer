@@ -55,6 +55,7 @@ export const because = {
   interlock: "Verschiedene Materialien haften schlecht aneinander; Zähne an der Verbindung halten sie zusammen.",
   hotFlow: "Etwas heißer schmilzt das Filament schnell genug für das Tempo.",
   hotBond: "Etwas heißer haften die Schichten besser aneinander.",
+  noStrings: "Die Düse fährt hier über Lücken: Heißer würde sie Fäden ziehen.",
   coolDetail: "Bei langsamem Druck macht etwas weniger Hitze die Details schärfer.",
   hotStart: "Mehr Wärme am Anfang hilft einer kleinen Basis zu haften.",
   lessFan: "Weniger Lüfter lässt die Schichten bei diesem Material besser verbinden.",

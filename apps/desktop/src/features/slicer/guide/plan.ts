@@ -6,6 +6,7 @@ import type { PlateObject } from "../state";
 import type { FilamentInfo, PrinterSetup, SettingValue } from "../types";
 import { readParts, type PartFacts } from "./facts";
 import { cautionsFor, recipeFor, recipesFor, type Answers, type Caution, type Loaded, type Recipe } from "./recipe";
+import { works } from "./wishes";
 
 export interface GuidePlan {
   answers: Answers;
@@ -49,7 +50,7 @@ export function planGuide(
 ): GuidePlan {
   // Brix may have changed this one the last time: he looks at the parts with the printer's own.
   const values = ownAngle(setup, current);
-  const plate = planPerfectPlate(objects, meshLookup, setup.machine, values, { ...options, keepSize: true });
+  const plate = planPerfectPlate(objects, meshLookup, setup.machine, values, { ...options, keepSize: true, strong: works(answers) });
   const at = new Map(plate.places.map((p) => [p.id, p]));
   const placed = objects.filter((o) => o.printable !== false).map((o) => ({ ...o, ...at.get(o.id) }));
   const { inside, outside } = partsOnPlate(placed, bedOf(setup.machine), setup.machine.maxHeight);
