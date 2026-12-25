@@ -2858,6 +2858,23 @@ mod tests {
     }
 
     #[test]
+    fn more_walls_in_a_modifier_leave_no_gap() {
+        use brixell_core::engine::VolumeKind;
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        let mut m = volume(VolumeKind::Modifier, cube(90.0, 90.0, 40.0, 30.0));
+        m.settings
+            .insert("sparse_infill_density".into(), Value::String("100%".into()));
+        j.objects[0].extras.volumes.push(m);
+        let dense = run(&j).1.filament_mm;
+        j.objects[0].extras.volumes[0]
+            .settings
+            .insert("wall_loops".into(), Value::String("6".into()));
+        // The walls are the part's: the fill still reaches them.
+        assert!((run(&j).1.filament_mm - dense).abs() < 0.01);
+    }
+
+    #[test]
     fn support_volumes_add_and_remove_support() {
         use brixell_core::engine::VolumeKind;
         let dir = tempfile::tempdir().unwrap();

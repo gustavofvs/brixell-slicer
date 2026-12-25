@@ -330,6 +330,47 @@ pub const REGION_KEYS: &[&str] = &[
     "solid_infill_filament",
 ];
 
+/// What only the walls follow. A modifier fills the inside of the object and
+/// the walls stay the object's, so there these say nothing: more walls would
+/// just leave their room empty.
+const WALL_KEYS: &[&str] = &[
+    "wall_loops",
+    "outer_wall_speed",
+    "inner_wall_speed",
+    "enable_overhang_speed",
+    "overhang_1_4_speed",
+    "overhang_2_4_speed",
+    "overhang_3_4_speed",
+    "overhang_4_4_speed",
+    "outer_wall_acceleration",
+    "inner_wall_acceleration",
+    "fuzzy_skin",
+    "fuzzy_skin_thickness",
+    "fuzzy_skin_point_distance",
+    "fuzzy_skin_first_layer",
+    "seam_position",
+    "seam_gap",
+    "precise_outer_wall",
+    "seam_slope_type",
+    "seam_slope_conditional",
+    "seam_slope_entire_loop",
+    "seam_slope_inner_walls",
+    "seam_slope_min_length",
+    "seam_slope_start_height",
+    "seam_slope_steps",
+    "wall_direction",
+    "wall_sequence",
+    "is_infill_first",
+    "outer_wall_line_width",
+    "inner_wall_line_width",
+    "only_one_wall_first_layer",
+    "xy_contour_compensation",
+    "xy_hole_compensation",
+    "min_bead_width",
+    "min_feature_size",
+    "wall_filament",
+];
+
 fn same(a: &Value, b: &Value) -> bool {
     let text = |v: &Value| match v {
         Value::String(s) => s.trim().to_string(),
@@ -747,7 +788,9 @@ fn plan_object(
     let mut modifiers = Vec::new();
     for (k, v) in o.extras.volumes.iter().enumerate() {
         if v.kind == VolumeKind::Modifier {
-            let id = region(o.filament, with(&v.settings)?)?;
+            let mut fill = v.settings.clone();
+            fill.retain(|k, _| !WALL_KEYS.contains(&k.as_str()));
+            let id = region(o.filament, with(&fill)?)?;
             if id != base {
                 modifiers.push((k, id));
             }
