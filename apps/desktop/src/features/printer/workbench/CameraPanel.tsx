@@ -28,9 +28,13 @@ interface CameraPanelProps {
   canCheckBed?: boolean;
   /** Why the camera is closed to this app, and what opens it. */
   unavailableText?: string;
+  /** Laid over the stage, poster or live video: the running job. */
+  overlay?: React.ReactNode;
+  /** Taller stage, for when the part is the center of the panel. */
+  tall?: boolean;
 }
 
-export function CameraPanel({ printerId, online, supported, lightOn, onToggleLight, onCheckBed, paused, openSignal, jobBadge, poster, canCheckBed = true, unavailableText }: CameraPanelProps) {
+export function CameraPanel({ printerId, online, supported, lightOn, onToggleLight, onCheckBed, paused, openSignal, jobBadge, poster, canCheckBed = true, unavailableText, overlay, tall = false }: CameraPanelProps) {
   const { state, error, containerRef, start, stop } = useCameraStream(printerId);
   const [expanded, setExpanded] = useState(false);
   const [night, setNight] = useState(false);
@@ -72,21 +76,22 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
     >
       <div
         className={`relative w-full overflow-hidden ${
-          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : "aspect-[12/5] max-[1040px]:aspect-video"
+          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : tall ? "aspect-video" : "aspect-[12/5] max-[1040px]:aspect-video"
         }`}
       >
         <div ref={containerRef} className={`h-full w-full ${night && state === "live" ? NIGHT_VISION : ""}`} />
+        {state === "live" && overlay}
 
         {/* Top floating liquid glass HUD */}
         <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
           <div className="pointer-events-auto flex items-center gap-1.5">
-            {state === "live" && (
+            {state === "live" && !overlay && (
               <span className="glass inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-2xs font-medium text-foreground">
                 <span className="size-1.5 rounded-full bg-success" />
                 {t.printer.workbench.camera.live}
               </span>
             )}
-            {state === "live" && jobBadge && <span className="glass rounded-full px-2.5 py-1 font-num text-2xs text-foreground">{jobBadge}</span>}
+            {state === "live" && !overlay && jobBadge && <span className="glass rounded-full px-2.5 py-1 font-num text-2xs text-foreground">{jobBadge}</span>}
           </div>
 
           {state === "live" && (
@@ -158,6 +163,21 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-3 text-center">
             {state === "connecting" ? (
               <InlineLoader size="sm" label={t.printer.workbench.camera.connecting} className="glass rounded-full px-4 py-2 text-sm" />
+            ) : overlay ? (
+              <>
+                {poster && <div className="absolute inset-0">{poster}</div>}
+                {overlay}
+                <div className="absolute top-4 right-4 flex items-center gap-1.5">
+                  {canCheckBed && (
+                    <Button size="sm" variant="secondary" className="glass rounded-full text-foreground" disabled={!online || unavailable} onClick={onCheckBed}>
+                      {t.printer.workbench.camera.checkBed}
+                    </Button>
+                  )}
+                  <Button size="sm" variant="secondary" className="glass rounded-full font-semibold text-foreground" disabled={!online || unavailable} onClick={() => void start()} title={unavailableText ?? error ?? undefined}>
+                    {t.printer.workbench.camera.start}
+                  </Button>
+                </div>
+              </>
             ) : (
               <>
                 {poster && <div className="absolute inset-x-0 top-0 bottom-14">{poster}</div>}

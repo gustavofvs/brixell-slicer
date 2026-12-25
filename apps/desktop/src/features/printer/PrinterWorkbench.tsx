@@ -74,6 +74,7 @@ import type { BrixActionId } from "./workbench/brixAdvisor";
 import { BrixCopilot } from "./workbench/BrixCopilot";
 import { CameraPanel } from "./workbench/CameraPanel";
 import { PrintStage, TempDial } from "./workbench/LiveVisuals";
+import { JobOverlay } from "./workbench/JobOverlay";
 import { CurrentTaskCard, StatusDot } from "./workbench/CurrentTaskCard";
 import { DeviceInfoCard } from "./workbench/DeviceInfoCard";
 import { LubricationCard, LubricationNotice } from "./workbench/LubricationCard";
@@ -1052,6 +1053,7 @@ export function PrinterWorkbench() {
                       <LubricationNotice status={lubrication} printing={!!activeJob} onOpen={() => setActiveTab("device")} onSnooze={onSnoozeLubrication} />
                     )}
 
+                    {!activeJob && (
                     <Rise order={0} className={cn(panel, "min-w-0 overflow-hidden")}>
                       <CurrentTaskCard
                         job={shownJob}
@@ -1066,6 +1068,7 @@ export function PrinterWorkbench() {
                         onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
                       />
                     </Rise>
+                    )}
 
                     <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4 max-[1040px]:grid-cols-1">
                       <Rise order={1} className="min-w-0">
@@ -1096,6 +1099,21 @@ export function PrinterWorkbench() {
                               color={stageColor}
                               state={activeJob.state as "printing" | "paused" | "preparing"}
                               className="size-full bg-transparent"
+                            />
+                          ) : undefined
+                        }
+                        tall={!!activeJob}
+                        overlay={
+                          activeJob ? (
+                            <JobOverlay
+                              job={activeJob}
+                              prep={prep}
+                              colors={colors}
+                              stage={stageText}
+                              color={stageColor}
+                              canControl={!readOnly}
+                              onControl={onControl}
+                              onSpeedMode={onSpeedMode}
                             />
                           ) : undefined
                         }

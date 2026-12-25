@@ -191,7 +191,7 @@ describe("PrinterWorkbench", () => {
     expect(await screen.findByText(t.printer.workbench.signedOutTitle)).toBeInTheDocument();
   });
 
-  it("renders vertical side tabs, perforated 3D spools with tracked grams, drying cap, and device info", async () => {
+  it("renders vertical side tabs, flat spools with tracked grams, drying cap, and device info", async () => {
     const user = userEvent.setup();
     mockCloud(true);
     renderWorkbench();
