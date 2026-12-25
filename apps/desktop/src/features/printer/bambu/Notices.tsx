@@ -10,7 +10,7 @@ import { ModeGuideButton } from "./ModeGuide";
 const row = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-xl border px-3.5 py-2.5 text-sm";
 
 /** These need the printer linked again: with the code of now, or because another one answers there. */
-const LINK_AGAIN = ["bambuCode", "bambuCertificate", "bambuSerial", "bambuOffline"];
+export const LINK_AGAIN = ["bambuCode", "bambuCertificate", "bambuSerial", "bambuOffline"];
 
 /** Why there is no connection, in place of "turned off or without internet". */
 export function ConnectionNotice({ problem, onLinkAgain }: { problem: string | null; onLinkAgain: () => void }) {

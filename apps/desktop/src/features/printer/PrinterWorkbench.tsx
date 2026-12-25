@@ -45,7 +45,7 @@ import {
 } from "./cloudApi";
 import { printerApi } from "./printerApi";
 import { bambuApi, isBambu } from "./bambuApi";
-import { AlertsCard, ConnectionNotice, ReadOnlyNotice } from "./bambu/Notices";
+import { AlertsCard, ConnectionNotice, LINK_AGAIN, ReadOnlyNotice } from "./bambu/Notices";
 import { errorText } from "./cloudErrorText";
 import { modelKey, rgbCss } from "./mapping";
 import { colorPlanOf, colorProgress } from "./colorPlan";
@@ -148,6 +148,8 @@ export function PrinterWorkbench() {
   const [lightChannel, setLightChannel] = useState<LightChannelSelection>("auto");
   const [lightBrightness, setLightBrightness] = useState(100);
   const [error, setError] = useState<string | null>(null);
+  /** The error that only linking the Bambu Lab again solves. */
+  const [linkAgainFor, setLinkAgainFor] = useState<string | null>(null);
   /** Grows each time the accounts were read, so the list of printers is read again. */
   const [asked, setAsked] = useState(0);
   const [activeTab, setActiveTab] = useWorkbenchTab();
@@ -221,6 +223,7 @@ export function PrinterWorkbench() {
       const msg = errorText(err);
       if (!silent) toast.error(msg);
       setError(msg);
+      setLinkAgainFor(LINK_AGAIN.includes(err.code) ? msg : null);
     },
     [checkAuth],
   );
@@ -1024,9 +1027,14 @@ export function PrinterWorkbench() {
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex max-w-[1240px] flex-col gap-5 px-8 pt-5 pb-10">
             {error && (
-              <p role="alert" className="rounded-xl border border-destructive/40 px-3.5 py-2 text-sm text-destructive">
-                {error}
-              </p>
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-destructive/40 px-3.5 py-2 text-sm text-destructive">
+                <p className="min-w-[16rem] flex-1">{error}</p>
+                {linkAgainFor === error && (
+                  <Button size="sm" variant="outline" className="text-foreground" onClick={() => accounts.setLinking(true)}>
+                    {t.bambu.link.again}
+                  </Button>
+                )}
+              </div>
             )}
 
             {!shownDetail && !error && (

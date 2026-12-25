@@ -238,6 +238,17 @@ describe("PrinterWorkbench with a Bambu Lab", () => {
     expect(screen.getByRole("button", { name: t.bambu.link.again })).toBeInTheDocument();
   });
 
+  it("offers to link again when the saved code is gone", async () => {
+    network();
+    const answer = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((cmd: string, ...rest: unknown[]) =>
+      /detail/.test(cmd) ? Promise.reject({ code: "bambuCode", detail: "" }) : answer(cmd, ...rest),
+    );
+    show();
+    expect(await screen.findByText(t.printer.errors.bambuCode)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t.bambu.link.again })).toBeInTheDocument();
+  });
+
   it("lists the printer's notices with the maker's page and clears them", async () => {
     const user = userEvent.setup();
     const url = "https://wiki.bambulab.com/en/hms/home";
