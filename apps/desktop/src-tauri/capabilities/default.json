@@ -17,6 +17,10 @@
     "core:window:allow-set-position",
     "core:window:allow-is-maximized",
     "core:window:allow-is-fullscreen",
-    "dialog:allow-save"
+    "dialog:allow-save",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }]
+    }
   ]
 }
