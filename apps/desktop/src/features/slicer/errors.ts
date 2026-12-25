@@ -4,9 +4,10 @@ import type { AppError } from "./types";
 
 /** "a\nb" from Rust → “a” e “b”; copies with the same name are listed once. */
 function partNames(detail: string): string {
-  const names = [...new Set(detail.split("\n"))].map((n) => `“${n}”`);
-  return formatList(names);
+  return quoted([...new Set(detail.split("\n"))]);
 }
+
+const quoted = (names: string[]) => formatList(names.map((n) => `“${n}”`));
 
 /** Turns an error from Rust into a sentence for the user. */
 export function errorMessage(error: AppError): string {
@@ -35,7 +36,7 @@ export function errorMessage(error: AppError): string {
     case "nothingPrinted":
       return e.nothingPrinted(partNames(error.detail));
     case "tooCloseInTurns":
-      return e.tooCloseInTurns(partNames(error.detail));
+      return e.tooCloseInTurns(quoted(error.detail.split("\n")));
     case "tooTallInTurns":
       return e.tooTallInTurns(partNames(error.detail));
     case "emptyPlate":

@@ -332,6 +332,8 @@ export function plateMarks(s: Pick<SlicerState, "slice" | "plateSlices" | "plate
 function outdated(slice: SliceState): SliceState {
   if (slice.status === "done") return slice.stale ? slice : { ...slice, stale: true };
   if (slice.status === "slicing") return slice.changed ? slice : { ...slice, changed: true };
+  // What went wrong may be just what changed: the next slice says.
+  if (slice.status === "error") return { status: "idle", ...carry(pausesOf(slice), colorsOf(slice)) };
   return slice;
 }
 
@@ -981,6 +983,12 @@ function apply(state: SlicerState, action: Action): SlicerState {
 export function effectiveValues(state: SlicerState): Record<string, SettingValue> {
   const preset = state.setup?.processes.find((p) => p.name === state.process);
   return { ...(preset?.values ?? {}), ...state.overrides };
+}
+
+/** Printed one at a time, the parts need the head to fit between them; `spare` leaves room for a brim. */
+export function partGap(state: SlicerState, gap: number, spare = 2): number {
+  if (effectiveValues(state).print_sequence !== "by object") return gap;
+  return Math.max(gap, (state.setup?.machine.headRadius ?? 40) + spare);
 }
 
 /** Only the overrides that differ from the chosen preset. */

@@ -8,6 +8,7 @@ import {
   effectiveValues,
   idsInHistory,
   initialState,
+  partGap,
   reducer,
   slotCount,
   usedSlotCount,
@@ -46,6 +47,23 @@ const obj = (id: number, filament = 1): PlateObject =>
   }) as unknown as PlateObject;
 
 const result = {} as SliceResult;
+
+describe("parts printed one at a time", () => {
+  it("stand far enough apart for the head", () => {
+    const s = { ...initialState(), setup: { ...setup, machine: { ...setup.machine, headRadius: 60 } }, process: "0.20" };
+    expect(partGap(s, 5)).toBe(5);
+    expect(partGap({ ...s, overrides: { print_sequence: "by object" } }, 5)).toBe(62);
+  });
+
+  it("drop the old error once something changes", () => {
+    let s = reducer(initialState(), { type: "objectsAdded", objects: [obj(1), obj(2)] });
+    s = reducer(s, { type: "sliceStarted", at: 1 });
+    s = reducer(s, { type: "sliceFailed", at: 1, error: { code: "tooCloseInTurns", detail: "a\nb" } });
+    expect(s.slice.status).toBe("error");
+    s = reducer(s, { type: "placeMany", places: [{ id: 1, placement: { ...obj(1).placement, x: 90 }, footprint: obj(1).footprint }] });
+    expect(s.slice.status).toBe("idle");
+  });
+});
 
 describe("slicer state", () => {
   it("keeps a part's own settings and volumes, and their models alive", () => {

@@ -44,6 +44,8 @@ export interface PreparePerfectOptions {
   colorChanges?: readonly ColorChange[];
   /** Leaves parts too big for the printer at their size (off the plate) instead of shrinking them. */
   keepSize?: boolean;
+  /** Space between parts, mm. */
+  gap?: number;
 }
 
 export interface PreparePerfectSavings {
@@ -326,7 +328,7 @@ export function planPerfectPlate(
   });
 
   // Pack strictly using the freshly oriented & scaled footprints (never stale pre-orient state).
-  const packed = arrangeSmart(prepared, bedOf(machine), 5);
+  const packed = arrangeSmart(prepared, bedOf(machine), options?.gap ?? 5);
   const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
 
   const afterMap = new Map<number, { placement: Placement; footprint: Footprint }>();
