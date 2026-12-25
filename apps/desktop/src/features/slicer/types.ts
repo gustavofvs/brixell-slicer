@@ -15,7 +15,7 @@ export interface SettingDef {
   group: SettingGroup;
   level: "simple" | "advanced";
   kind: SettingKind;
-  /** Sub-heading inside the group's tab; the interface places settings with orcaLayout.ts. */
+  /** Sub-heading inside the group's tab; the interface places settings with settingsLayout.ts. */
   section: string;
 }
 

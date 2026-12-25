@@ -97,7 +97,7 @@ describe("CommunityScreen", () => {
     await user.click(await screen.findByRole("button", { name: "PLA forte" }));
     expect(calls).toHaveBeenCalledWith("community_gallery", { gallery: { printer: "Test printer", query: "", sort: "top", mine: false, offset: 0 } });
     const dialog = screen.getByRole("dialog", { name: "PLA forte" });
-    expect(within(dialog).getByRole("row", { name: /Paredes 2 4|paredes 2 4/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole("row", { name: /Voltas de parede 2 4/ })).toBeInTheDocument();
   });
 
   it("puts a setup on the plate", async () => {

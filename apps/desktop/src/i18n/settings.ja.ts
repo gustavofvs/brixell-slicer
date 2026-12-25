@@ -12,43 +12,39 @@
  */
 import type { SettingText } from "./settings.pt-BR";
 
-/** Pages and groups of the advanced settings, in OrcaSlicer's order (see orcaLayout.ts). */
-export const orcaPageLabels = {
+/** Pages and groups of the advanced settings, in Bambu Studio's order (see settingsLayout.ts). */
+export const settingPageLabels = {
   quality: "品質",
   strength: "強度",
   speed: "速度",
   support: "サポート",
-  multimaterial: "マルチマテリアル",
   others: "その他",
 } as const;
 
 /** Same pages where only a few letters fit. */
-export const orcaPageShort: Record<keyof typeof orcaPageLabels, string> = {
+export const settingPageShort: Record<keyof typeof settingPageLabels, string> = {
   quality: "品質",
   strength: "強度",
   speed: "速度",
   support: "サポート",
-  multimaterial: "多素材",
   others: "その他",
 };
 
-export const orcaGroupLabels: Record<string, string> = {
+export const settingGroupLabels: Record<string, string> = {
   layerHeight: "積層ピッチ",
   lineWidth: "線幅",
   seam: "シーム",
   precision: "精度",
   ironing: "アイロン",
   wallGenerator: "壁の生成方式",
-  wallsAndSurfaces: "壁と表面",
   bridging: "ブリッジ",
   overhangs: "オーバーハング",
   walls: "壁",
   shells: "上面と底面のシェル",
-  infill: "インフィル",
+  infill: "スパース インフィル",
   advanced: "詳細",
   firstLayerSpeed: "1 層目の速度",
   otherLayersSpeed: "その他の層の速度",
-  overhangSpeed: "オーバーハングの速度",
   travelSpeed: "移動速度",
   acceleration: "加速度",
   jerk: "ジャーク (XY)",
@@ -57,14 +53,65 @@ export const orcaGroupLabels: Record<string, string> = {
   treeSupport: "ツリーサポート",
   primeTower: "プライムタワー",
   flush: "フラッシュのオプション",
-  filamentForFeatures: "用途別のフィラメント",
-  painting: "色のペイント",
-  skirt: "スカート",
-  brim: "ブリム",
   specialMode: "特殊モード",
-  fuzzySkin: "ファジースキン",
+  bedAdhesion: "ベッド接着",
+  supportFilament: "サポート用フィラメント",
   gcodeOutput: "G-code 出力",
   more: "その他のオプション",
+};
+
+/** The name on the line inside its group, where the group already says the rest, as in Bambu Studio. */
+export const settingShort: Record<string, string> = {
+  line_width: "デフォルト",
+  initial_layer_line_width: "1 層目",
+  outer_wall_line_width: "外壁",
+  inner_wall_line_width: "内壁",
+  top_surface_line_width: "トップ面",
+  sparse_infill_line_width: "スパース インフィル",
+  internal_solid_infill_line_width: "内部ソリッド インフィル",
+  support_line_width: "サポート",
+  initial_layer_speed: "1 層目",
+  initial_layer_infill_speed: "1 層目のインフィル",
+  initial_layer_travel_speed: "1 層目の移動",
+  outer_wall_speed: "外壁",
+  inner_wall_speed: "内壁",
+  small_perimeter_speed: "小さな周囲",
+  sparse_infill_speed: "スパース インフィル",
+  internal_solid_infill_speed: "内部ソリッド インフィル",
+  top_surface_speed: "トップ面",
+  bridge_speed: "ブリッジ",
+  internal_bridge_speed: "内部ブリッジ",
+  gap_infill_speed: "隙間インフィル",
+  support_speed: "サポート",
+  support_interface_speed: "サポート接触面",
+  travel_speed: "移動",
+  travel_speed_z: "Z 移動",
+  default_acceleration: "通常造形",
+  travel_acceleration: "移動",
+  initial_layer_acceleration: "1 層目",
+  outer_wall_acceleration: "外壁",
+  inner_wall_acceleration: "内壁",
+  top_surface_acceleration: "トップ面",
+  sparse_infill_acceleration: "スパース インフィル",
+  internal_solid_infill_acceleration: "内部ソリッド インフィル",
+  bridge_acceleration: "ブリッジ",
+  default_jerk: "デフォルト",
+  outer_wall_jerk: "外壁",
+  inner_wall_jerk: "内壁",
+  infill_jerk: "インフィル",
+  top_surface_jerk: "トップ面",
+  initial_layer_jerk: "1 層目",
+  travel_jerk: "移動",
+  enable_support: "サポートを有効化",
+  support_type: "タイプ",
+  support_style: "スタイル",
+  support_threshold_angle: "閾値角度",
+  support_filament: "サポート/ラフトの本体",
+  support_interface_filament: "サポート/ラフトの接触面",
+  enable_prime_tower: "有効化",
+  prime_tower_width: "幅",
+  prime_tower_max_speed: "最高速度",
+  prime_tower_brim_width: "ブリム幅",
 };
 
 export const settingTexts: Record<string, SettingText> = {
