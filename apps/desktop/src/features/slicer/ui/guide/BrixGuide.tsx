@@ -8,17 +8,22 @@ import { tabPanelTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { closeGuide, lastAnswers, rememberAnswers, useGuideRequest } from "../../guide/ask";
 import { PURPOSES, TASTES, type Answers, type Purpose, type Taste } from "../../guide/recipe";
+import { WISHES, type Wish } from "../../guide/wishes";
 import { useSlicer } from "../../SlicerContext";
 import { GuideDirect } from "./GuideDirect";
 import { GuideOptions } from "./GuideOptions";
 import { LayerDome } from "./LayerDome";
 import { GUIDE_TOAST } from "./toast";
+import { Wishes } from "./Wishes";
 
 const PURPOSE_ICONS = { display: Amphora, use: Wrench, sell: ShoppingBag } as const;
 
 const isAnswers = (value: unknown): Answers | null => {
   const a = value as Partial<Answers> | null;
-  return a && PURPOSES.includes(a.purpose as Purpose) && TASTES.includes(a.taste as Taste) ? { purpose: a.purpose!, taste: a.taste! } : null;
+  if (!a || !PURPOSES.includes(a.purpose as Purpose) || !TASTES.includes(a.taste as Taste)) return null;
+  // Answers from before there were wishes have none.
+  const wishes = Array.isArray(a.wishes) ? WISHES.filter((w) => a.wishes!.includes(w)) : [];
+  return { purpose: a.purpose!, taste: a.taste!, wishes };
 };
 
 /** Brix's two questions and what comes of them. Shown on request or when a part arrives. */
@@ -56,13 +61,13 @@ function Guide({ focus }: { focus: boolean }) {
     setPurpose(null);
   };
 
-  if (answers && compare) return <GuideOptions answers={answers} onChange={change} onClose={closeGuide} />;
+  if (answers && compare) return <GuideOptions answers={answers} onChange={change} onWishes={(wishes) => answer({ ...answers, wishes })} onClose={closeGuide} />;
   return (
     <GuideCard>
       {answers ? (
         <GuideDirect answers={answers} onClose={closeGuide} />
       ) : (
-        <Questions focus={focus} purpose={purpose} onPurpose={setPurpose} onAnswer={answer} />
+        <Questions focus={focus} withWishes={!compare} purpose={purpose} onPurpose={setPurpose} onAnswer={answer} />
       )}
     </GuideCard>
   );
@@ -103,14 +108,17 @@ function GuideCard({ children }: { children: React.ReactNode }) {
 interface QuestionsProps {
   /** The person opened this: their keyboard goes to the first answer. */
   focus: boolean;
+  /** Without the comparison there is no later place to say what else matters. */
+  withWishes: boolean;
   purpose: Purpose | null;
   onPurpose: (p: Purpose | null) => void;
   onAnswer: (a: Answers) => void;
 }
 
-function Questions({ focus, purpose, onPurpose, onAnswer }: QuestionsProps) {
+function Questions({ focus, withWishes, purpose, onPurpose, onAnswer }: QuestionsProps) {
   const { state } = useSlicer();
   const last = useMemo(() => lastAnswers(isAnswers), []);
+  const [wishes, setWishes] = useState<Wish[]>([]);
   const first = useRef<HTMLButtonElement>(null);
   const answered = useRef(purpose);
   // New parts must not take the keyboard from what the person is doing; an answer moves it to the next question.
@@ -135,10 +143,11 @@ function Questions({ focus, purpose, onPurpose, onAnswer }: QuestionsProps) {
         )}
         <h2 className="text-base font-semibold">{question}</h2>
       </div>
+      {purpose && withWishes && <Wishes offered={WISHES} chosen={wishes} onChange={setWishes} className="mt-3" />}
       <div role="group" aria-label={question} className={cn("mt-3 grid gap-2", purpose ? "grid-cols-4" : "grid-cols-3")}>
         {purpose
           ? TASTES.map((taste, i) => (
-              <Tile key={taste} ref={i === 0 ? first : undefined} text={t.guide.tastes[taste]} onClick={() => onAnswer({ purpose, taste })}>
+              <Tile key={taste} ref={i === 0 ? first : undefined} text={t.guide.tastes[taste]} onClick={() => onAnswer({ purpose, taste, wishes })}>
                 <LayerDome taste={taste} />
               </Tile>
             ))
@@ -158,7 +167,7 @@ function Questions({ focus, purpose, onPurpose, onAnswer }: QuestionsProps) {
           className="mt-3 flex items-center gap-1.5 rounded-full px-1 text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
         >
           <History className="size-3.5" />
-          {t.guide.again(t.guide.purposes[last.purpose].label, t.guide.tastes[last.taste].label)}
+          {t.guide.again(t.guide.purposes[last.purpose].label, [t.guide.tastes[last.taste].label, ...(last.wishes ?? []).map((w) => t.guide.wishes[w])].join(", "))}
         </button>
       )}
     </motion.div>

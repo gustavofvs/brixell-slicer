@@ -10,16 +10,28 @@ import { useHelp } from "@/lib/helpPrefs";
 import { errorMessage } from "../../errors";
 import type { Answers, Recipe, Taste } from "../../guide/recipe";
 import { cautionText, reasonKey, reasonText } from "../../guide/texts";
+import { wishesFor, type Wish } from "../../guide/wishes";
 import { useSlicer } from "../../SlicerContext";
 import { FloatingNotice } from "../FloatingNotice";
 import { usePrintOut } from "../usePrintOut";
 import { AllDecisions } from "./AllDecisions";
 import { GuideTrouble, Looking } from "./GuideTrouble";
 import { runOf, useGuideRuns, type Run } from "./useGuideRuns";
+import { Wishes } from "./Wishes";
 
 /** What was asked for beside its quicker and prettier neighbours: pictures, time and cost instead of settings. */
-export function GuideOptions({ answers, onChange, onClose }: { answers: Answers; onChange: () => void; onClose: () => void }) {
-  const { actions } = useSlicer();
+export function GuideOptions({
+  answers,
+  onChange,
+  onWishes,
+  onClose,
+}: {
+  answers: Answers;
+  onChange: () => void;
+  onWishes: (wishes: Wish[]) => void;
+  onClose: () => void;
+}) {
+  const { state, dispatch, actions } = useSlicer();
   const out = usePrintOut();
   const explain = useHelp("explain");
   const { plan, runs, error, again } = useGuideRuns(answers, true);
@@ -31,7 +43,6 @@ export function GuideOptions({ answers, onChange, onClose }: { answers: Answers;
   const failures = recipes.map((r) => runOf(runs, r)).filter((r) => r.status === "failed");
   const failed = error ?? (recipes.length > 0 && failures.length === recipes.length ? failures[0]!.error : null);
   const trouble = failed !== null || (plan !== null && recipes.length === 0);
-  const notes = plan ? [...plan.cautions.map(cautionText), ...(plan.misfits.length > 0 ? [t.guide.cautions.misfits(plan.misfits.length)] : [])] : [];
 
   const choose = (print: boolean) => {
     if (!plan || !recipe || run?.status !== "done") return;
@@ -70,24 +81,29 @@ export function GuideOptions({ answers, onChange, onClose }: { answers: Answers;
               </RadioGroup>
 
               {run?.status === "done" && <FloatingNotice starts={run.result.summary.floatingStarts} />}
-              {notes.map((note) => (
-                <p key={note} className="flex items-start gap-2 text-sm text-pretty">
-                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-                  {note}
-                </p>
+              <Wishes offered={wishesFor(answers, plan.facts, recipe)} chosen={answers.wishes ?? []} onChange={onWishes} />
+
+              {plan.cautions.map((c) => (
+                <Note
+                  key={c.id}
+                  text={cautionText(c)}
+                  action={c.id === "heat" && c.better ? t.guide.wishes.useInstead(c.better.material) : undefined}
+                  onAction={() => {
+                    if (c.id !== "heat" || !c.better) return;
+                    dispatch({ type: "setObjectFilament", ids: state.objects.map((o) => o.id), filament: c.better.slot });
+                    again();
+                  }}
+                />
               ))}
               {plan.misfits.length > 0 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="-mt-3 ml-6 self-start"
-                  onClick={() => {
+                <Note
+                  text={t.guide.cautions.misfits(plan.misfits.length)}
+                  action={t.guide.shrink}
+                  onAction={() => {
                     for (const id of plan.misfits) actions.scaleObjectToFit(id);
                     again();
                   }}
-                >
-                  {t.guide.shrink}
-                </Button>
+                />
               )}
 
               {explain && recipe && (
@@ -127,6 +143,23 @@ export function GuideOptions({ answers, onChange, onClose }: { answers: Answers;
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Something to know before printing, and what solves it when one tap can. */
+function Note({ text, action, onAction }: { text: string; action?: string; onAction: () => void }) {
+  return (
+    <div className="flex items-start gap-2 text-sm text-pretty">
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div className="flex flex-col items-start gap-2">
+        <p>{text}</p>
+        {action && (
+          <Button variant="outline" size="sm" onClick={onAction}>
+            {action}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 

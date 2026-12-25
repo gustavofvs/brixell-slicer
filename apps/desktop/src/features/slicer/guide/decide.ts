@@ -1,6 +1,7 @@
 import type { Why } from "@/i18n";
 import type { FilamentInfo, PrinterSetup, ProcessInfo, SettingValue } from "../types";
 import type { PartFacts } from "./facts";
+import { LIMITS } from "./limits";
 import type { Answers } from "./recipe";
 import { MATERIAL_RULES, PERSONS, RULES, type Case } from "./rules";
 
@@ -70,8 +71,22 @@ export function decide(draft: Draft): { values: Record<string, SettingValue>; tu
       } else if (!given.has(id)) verdicts.set(id, verdict.why);
     }
   }
+  // Then what cannot go together, until nothing is left to put right.
+  const has = new Set(setup.settings.map((x) => x.id));
+  const limited = new Set<string>();
+  for (let round = 0, moved = true; moved && round < 4; round++) {
+    moved = false;
+    for (const { id, why, fix } of LIMITS) {
+      const value = has.has(id) && !PERSONS.has(id) ? fix(c) : undefined;
+      if (value === undefined) continue;
+      values[id] = value;
+      verdicts.set(id, why);
+      limited.add(id);
+      moved = true;
+    }
+  }
   for (const { id, group, kind } of setup.settings) {
-    const why = lessons.has(id) ? "learned" : verdicts.get(id);
+    const why = lessons.has(id) && !limited.has(id) ? "learned" : verdicts.get(id);
     // Profiles leave out our own switches: missing means off.
     const value = c.now(id) ?? (kind?.type === "toggle" ? false : undefined);
     if (!why || value === undefined) continue;

@@ -26,6 +26,11 @@ const part: PartFacts = {
   needsSupports: false,
   lowAdhesion: false,
   thinWallMm: null,
+  holeMm: null,
+  vessel: false,
+  footMm2: 900,
+  pointed: false,
+  bulkMm2: 1200,
 };
 const plate = { overrides: {}, turned: 0, overhangLess: 0 };
 const pick = (answers: Answers, facts: Partial<PartFacts> = {}) => recipeFor(answers, { ...part, ...facts }, setup, plate)!;
@@ -87,11 +92,17 @@ describe("the settings Brix chooses", () => {
     expect(new Set(tastes).size).toBe(tastes.length);
   });
 
-  it("warns about heat only for a part that works, and about walls the nozzle cannot draw", () => {
-    const materials = ["PLA"];
-    expect(cautionsFor({ purpose: "use", taste: "fast" }, part, setup, materials)).toEqual([{ id: "heat", material: "PLA" }]);
-    expect(cautionsFor({ purpose: "display", taste: "fast" }, part, setup, materials)).toEqual([]);
-    expect(cautionsFor({ purpose: "display", taste: "fast" }, { ...part, thinWallMm: 0.2 }, setup, [])).toEqual([{ id: "tooThin", mm: 0.2, nozzle: 0.4 }]);
+  it("warns about heat only when the part will meet it, offering a spool that takes it, and about walls the nozzle cannot draw", () => {
+    const pla = { ...setup.filaments[0]!, name: "PLA", material: "PLA" };
+    const petg = { ...pla, name: "PETG", material: "PETG" };
+    const hot = { purpose: "use", taste: "fast", wishes: ["heat"] } as const;
+    expect(cautionsFor(hot, part, setup, { filaments: [pla] })).toEqual([{ id: "heat", material: "PLA", celsius: 55 }]);
+    expect(cautionsFor(hot, part, setup, { filaments: [pla], slots: [{ slot: 1, filament: pla }, { slot: 3, filament: petg }] })).toEqual([
+      { id: "heat", material: "PLA", celsius: 55, better: { slot: 3, material: "PETG" } },
+    ]);
+    expect(cautionsFor(hot, part, setup, { filaments: [petg] })).toEqual([]);
+    expect(cautionsFor({ purpose: "use", taste: "fast" }, part, setup, { filaments: [pla] })).toEqual([]);
+    expect(cautionsFor({ purpose: "display", taste: "fast" }, { ...part, thinWallMm: 0.2 }, setup, { filaments: [] })).toEqual([{ id: "tooThin", mm: 0.2, nozzle: 0.4 }]);
   });
 
   it("makes no supports when the person prints without them, even after prints that hung", () => {
