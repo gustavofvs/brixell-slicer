@@ -28,18 +28,32 @@ if something is off.
 | X1E | 256 × 256 × 250 | 0.2, 0.4, 0.6, 0.8 | AMS |
 | X1 | 256 × 256 × 250 | 0.2, 0.4, 0.6, 0.8 | AMS |
 
-Bambu Lab printers take files only from Bambu Lab's own programs. After slicing you can:
+The app reaches these printers over your own network, with no Bambu Lab account. In the **Printer** tab, choose **Link a
+Bambu Lab** and type the access code shown on the printer's screen. What you can do then depends on a setting of the printer:
+
+| | Developer Mode off | Developer Mode on |
+|---|---|---|
+| Watch the print, temperatures, notices and AMS | yes | yes |
+| Camera and light | yes | yes |
+| Send and start a print | through Bambu Connect | from the app |
+| Pause, stop, speed, temperatures, fans, axes | no | yes |
+| Bambu Handy and Bambu Lab's cloud | work | off while the mode is on |
+
+Bambu Lab decides this, and only you can turn [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode)
+on, on the printer's screen. The app shows the steps. Without linking anything you can still:
 
 - **Open in Bambu Connect:** the app hands the plate to [Bambu Connect](https://wiki.bambulab.com/en/software/bambu-connect),
   which sends it. Install it once.
 - **Export `.gcode.3mf`:** for the memory card or USB drive, Bambu Studio or Bambu Connect.
 
+The **H2C, H2D, H2D Pro and X2D** print with both nozzles: choose the nozzle of each filament under **Filaments**.
+
 Limits for now:
 
-- The **H2D, H2D Pro, H2C and X2D** print with their main nozzle only. The strip of the bed it does not reach is
-  hatched, and parts there are left out.
+- Linking, camera, control, sending and printing with two nozzles were tried against a simulated H2D, never on a real
+  Bambu Lab.
+- The nozzle that waits stays hot, so it may ooze. The app does not cool and reheat it between turns yet.
 - The **H3C and P3C** print with their standard hotend only.
-- There is no live view or control of the printer.
 
 ## Anycubic
 

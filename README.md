@@ -17,7 +17,7 @@ A fast, lightweight 3D slicer with live printer control, a built-in 3D model hub
 Slices for **every Bambu Lab and Anycubic FDM printer** (39 models, with their photo, their own build plate and the makers' presets for each nozzle):
 
 - **Anycubic with Wi-Fi** (Kobra X, 4, 3, S1 and the larger Kobra 2 lines): sends and controls prints through the Anycubic Cloud.
-- **Bambu Lab**: writes the `.gcode.3mf` its printers take, and opens it in Bambu Connect, which sends it.
+- **Bambu Lab**: live panel and camera over your own network. With Developer Mode on, the app also controls the printer and starts prints; without it, prints go through Bambu Connect.
 - **Older Anycubic**: exports the G-code for the memory card.
 
 The full list and the current limits are in [Supported printers](docs/printers.md). Creality, Prusa, Elegoo, and Flashforge are planned for future releases.
@@ -39,7 +39,7 @@ You can also connect a printer yourself, with a [plugin](docs/plugins/README.md)
 
 ### Plugins
 - **Add anything to the slicer**: new ways of printing, tools, panels, file formats, steps in the slice, and printers.
-- **Official and community plugins, each with its own switch**. Official ones include printing without supports, with overhangs drawn as arcs that hold each other, and wavy walls.
+- **Official and community plugins, each with its own switch**. Official ones include printing without supports, with overhangs drawn as waves that hold each other, and wavy walls.
 - **Safe by design**: plugins run in a sandbox, show what they may do before installing, and have their G-code checked for temperature and position.
 - **Make your own** in plain JavaScript with two files, or have an AI write it: see the [plugin docs](docs/plugins/README.md).
 
@@ -48,7 +48,7 @@ You can also connect a printer yourself, with a [plugin](docs/plugins/README.md)
 - **Lightweight bulk downloads**: concurrent streaming downloads with UI-thread-free mesh parsing, offline cache management, and multi-file selection checkboxes.
 - **Personal library**: favorites, print queue, custom collections, saved plate variants, and a print journal with one-click reprint.
 
-### Live Printer Workbench (Anycubic Cloud)
+### Live Printer Workbench (Anycubic Cloud, and Bambu Lab on your network)
 - **Real-time monitoring**: current print progress, layers, elapsed/remaining time, ETA, filament used, speed modes, and pause/resume/cancel controls with confirmation.
 - **Encrypted live camera**: on-demand Agora RTC stream from the printer, with light control.
 - **Interactive 3D ACE Pro spools**: live remaining-gram tracking with real spool colors, perforated and classic spool styles (hold `Shift` and hover to rotate in true 3D), auto-feed controls, and a smart drying advisor with material presets.
@@ -66,8 +66,8 @@ You can also connect a printer yourself, with a [plugin](docs/plugins/README.md)
 
 ## On the roadmap
 
-- Control and monitor printers on your local network (LAN) and from the browser.
-- Live control of Bambu Lab printers, and Creality, Prusa, Elegoo, and Flashforge support.
+- Control Anycubic printers on your local network (LAN), and any printer from the browser.
+- Creality, Prusa, Elegoo, and Flashforge support.
 - Turn Shopee, Mercado Livre, and TikTok Shop orders into a production queue.
 - Track stock, filament, costs, and real profit per order.
 - Connect your own AI (Claude Code, Codex, Gemini CLI) through MCP to slice and create products and listings.
