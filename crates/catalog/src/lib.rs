@@ -3,6 +3,7 @@
 
 pub mod cache;
 pub mod library;
+mod mojibake;
 pub mod parser;
 pub mod provider;
 pub mod queue;

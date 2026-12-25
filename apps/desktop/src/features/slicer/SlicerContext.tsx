@@ -70,6 +70,7 @@ import {
   effectiveValues,
   initialState,
   keepsUpright,
+  partGap,
   reducer,
   slotCount,
   usedSlots,
@@ -491,7 +492,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const mesh = await fetchDisplayMesh(model);
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
-      const spot = findFreeSpot(fp, taken, bedOf(setup.machine));
+      const spot = findFreeSpot(fp, taken, bedOf(setup.machine), partGap(stateRef.current, 5));
       taken.push({
         minX: spot.x + fp.minX,
         maxX: spot.x + fp.maxX,
@@ -526,7 +527,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
       const { min, max } = model.report.bounds;
-      const spot = i < stay ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, bedOf(s.setup.machine));
+      const spot = i < stay ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, bedOf(s.setup.machine), partGap(s, 5));
       taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
       parts.push({ ...model, filament, placement: { ...base, ...spot }, footprint: fp, addedAt: performance.now() });
     }
@@ -1256,7 +1257,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
       return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
     });
-    const packed = arrangeSmart(withAlt, bedOf(s.setup.machine), gap);
+    const { machine } = s.setup;
+    // Room for brims too, when it all fits that way.
+    const roomy = arrangeSmart(withAlt, bedOf(machine), partGap(s, gap, 12));
+    const fits = partsOnPlate(roomy, bedOf(machine), machine.maxHeight).outside.length === 0;
+    const packed = fits ? roomy : arrangeSmart(withAlt, bedOf(machine), partGap(s, gap));
     const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
     dispatch({ type: "placeMany", places });
   }, [dispatch]);
@@ -1283,7 +1288,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         const placed: PlateObject = {
           ...object,
           ...copy,
-          placement: { ...object.placement, ...findFreeSpot(object.footprint, taken, bed) },
+          placement: { ...object.placement, ...findFreeSpot(object.footprint, taken, bed, partGap(s, 5)) },
           addedAt: performance.now(),
           instanceOf: object.instanceOf ?? object.id,
         };
@@ -1332,7 +1337,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       .filter((o) => o.id !== id)
       .map(boxOf);
 
-    const packed = packMaxCopies(fp0, fp90, otherTaken, bedOf(s.setup.machine), 4);
+    const packed = packMaxCopies(fp0, fp90, otherTaken, bedOf(s.setup.machine), partGap(s, 4));
     if (packed.copies.length === 0) return 0;
 
     const original = packed.original;
@@ -1682,7 +1687,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const setCost = useCallback((cost: CostInputs) => {
     localStorage.setItem(COST_KEY, JSON.stringify(cost));
     dispatch({ type: "setCost", cost });
-  }, [dispatch]);
+    // The workshop is one: projects open in other tabs use the same prices.
+    commitTabs(tabsRef.current.map((tab) => (tab.id === activeTabIdRef.current ? tab : { ...tab, state: reducer(tab.state, { type: "setCost", cost }) })));
+  }, [commitTabs, dispatch]);
 
   const choosePrinter = useCallback(async (name: string, edited?: string) => {
     try {
@@ -1825,6 +1832,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),
       falls: knownFalls(angle),
+      gap: partGap(latest, 5),
     });
     await askSupportNeed([...latest.objects, ...standing(latest.objects, planned().places)], angle);
     const plan = planned();
@@ -1972,7 +1980,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
               const base: Placement = { x: 0, y: 0, rotation, scale };
               const fp = scale === initialScale ? probeFp : footprint(mesh.positions, orientMatrix(model.report, base));
-              const spot = findFreeSpot(fp, taken, bedOf(setup.machine));
+              const spot = findFreeSpot(fp, taken, bedOf(setup.machine), partGap(stateRef.current, 5));
               taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
 
               prepared.push({
@@ -1995,7 +2003,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             const existing = allPlates(stateRef.current);
             const basePlates = existing.slice(0, -1);
             const activeCombined = [...(existing.at(-1) ?? []), ...prepared];
-            const packed = arrangeAcrossPlates(activeCombined, bedOf(setup.machine));
+            const packed = arrangeAcrossPlates(activeCombined, bedOf(setup.machine), partGap(stateRef.current, 6));
             const byId = new Map(activeCombined.map((o) => [o.id, o]));
             const nextNewPlates: PlateObject[][] = [];
             for (const entry of packed) {
@@ -2013,7 +2021,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
               const flatZ = Math.abs(o.placement.rotation[0]) < 0.01 && Math.abs(o.placement.rotation[1]) < 0.01;
               return { ...o, footprint90: flatZ ? rotateFootprint90(o.footprint) : o.footprint, turns: turnsOf(o) };
             });
-            const arranged = arrangeSmart(withAlt, bedOf(setup.machine), 5);
+            const arranged = arrangeSmart(withAlt, bedOf(setup.machine), partGap(stateRef.current, 5));
             const byId = new Map(arranged.map((a) => [a.id, a]));
             const placed = combined.map((o) => {
               const hit = byId.get(o.id);

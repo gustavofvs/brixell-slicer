@@ -1,22 +1,44 @@
 import {
+  Activity,
+  ArrowDownToLine,
   BookmarkPlus,
+  Box,
+  Cable,
   ChevronRight,
+  ChevronsUp,
   CircleSlash,
+  Disc3,
+  Droplets,
+  FileCode2,
+  Frame,
   Gauge,
+  GitCompareArrows,
   Grid2X2,
+  Grid3x3,
+  Heater,
   Layers,
   Layers3,
-  Palette,
+  Magnet,
+  Move,
+  MoveHorizontal,
+  PanelTop,
+  Ruler,
   Search,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
+  Spline,
+  SquareSquare,
+  TowerControl,
   Trash2,
+  TreePine,
+  TriangleRight,
   Wrench,
   Zap,
 } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -25,8 +47,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Hint } from "@/components/ui/tooltip";
 import { ActivePill, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { orcaGroupLabels, orcaPageLabels, orcaPageShort, settingTexts, strengthLabels, t } from "@/i18n";
+import { settingGroupLabels, settingPageLabels, settingPageShort, settingTexts, strengthLabels, t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { useHelpSwitches } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
@@ -34,15 +57,18 @@ import { cn } from "@/lib/utils";
 import { foldText } from "@/lib/text";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
-import { orcaHome, orcaPages, type OrcaPage } from "../../orcaLayout";
+import { OVERHANG_ROW, settingHome, settingPages, settingUse, type SettingPage } from "../../settingsLayout";
 import { ADHESION_CHOICES, isRecommended, matchChoice, presetKind, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
 import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
 import { changedOverrides, currentStrength, effectiveValues } from "../../state";
 import type { SettingDef, SettingValue } from "../../types";
+import { CompareProfiles } from "../CompareProfiles";
+import { NumberField } from "../NumberField";
+import { OBJECT_SETTINGS } from "../ObjectExtras";
 import { deleteProfile, saveProfile } from "../profiles";
 import { Section } from "./Section";
-import { SettingRow } from "./SettingRow";
+import { ResetButton, SettingRow } from "./SettingRow";
 
 export function ProcessSection() {
   const { state, dispatch } = useSlicer();
@@ -210,7 +236,7 @@ function SimpleProcess() {
                   </span>
                   {(walls !== undefined || infill !== undefined) && (
                     <span className="font-num text-[11px] font-medium text-muted-foreground group-data-[state=checked]/radio:text-foreground/85">
-                      {walls !== undefined ? `${String(walls)} paredes` : ""}
+                      {walls !== undefined ? `${t.simple.walls}: ${String(walls)}` : ""}
                       {walls !== undefined && infill !== undefined ? " · " : ""}
                       {infill !== undefined ? `${String(infill)}%` : ""}
                     </span>
@@ -303,128 +329,352 @@ function LayerGlyph({ lines }: { lines: number }) {
   );
 }
 
-const PAGE_ICONS: Record<OrcaPage, typeof Sparkles> = {
+const PAGE_ICONS: Record<SettingPage, typeof Sparkles> = {
   quality: Sparkles,
   strength: Grid2X2,
   speed: Gauge,
   support: Shield,
-  multimaterial: Palette,
   others: Wrench,
 };
 
-/** Every setting, on the pages and in the groups and order of OrcaSlicer. */
+const GROUP_ICONS: Record<string, typeof Sparkles> = {
+  layerHeight: Layers,
+  lineWidth: MoveHorizontal,
+  seam: Spline,
+  precision: Ruler,
+  ironing: Heater,
+  wallGenerator: Frame,
+  bridging: Cable,
+  overhangs: TriangleRight,
+  walls: SquareSquare,
+  shells: PanelTop,
+  infill: Grid3x3,
+  advanced: SlidersHorizontal,
+  firstLayerSpeed: ArrowDownToLine,
+  otherLayersSpeed: Gauge,
+  travelSpeed: Move,
+  acceleration: ChevronsUp,
+  jerk: Activity,
+  support: Shield,
+  raft: Layers3,
+  supportFilament: Disc3,
+  treeSupport: TreePine,
+  bedAdhesion: Magnet,
+  primeTower: TowerControl,
+  flush: Droplets,
+  specialMode: Sparkles,
+  gcodeOutput: FileCode2,
+  more: Wrench,
+};
+
+type Scope = "global" | "objects";
+
+/** Every setting, on the pages and in the groups and order of Bambu Studio, for the whole plate or for one part. */
 function AdvancedProcess() {
   const { state, dispatch } = useSlicer();
   const setup = state.setup!;
-  const pages = orcaPages(setup.settings, setup.machine.multiMaterial);
-  const [page, setPage] = useState<OrcaPage>(pages[0]?.page ?? "quality");
-  const values = effectiveValues(state);
+  const [wanted, setScope] = useState<Scope>("global");
+  const [page, setPage] = useState<SettingPage>("quality");
+  const pageTabs = useRef<HTMLDivElement>(null);
+  const tabsTop = useRef<number | null>(null);
+  // A page opens at its start: scrolled down, the last one would leave this one halfway.
+  const openPage = (next: string) => {
+    tabsTop.current = pageTabs.current?.firstElementChild?.getBoundingClientRect().top ?? null;
+    setPage(next as SettingPage);
+  };
+  useLayoutEffect(() => {
+    const el = pageTabs.current;
+    if (!el || tabsTop.current === null) return;
+    if (el.getBoundingClientRect().top < tabsTop.current - 1) el.scrollIntoView({ block: "start" });
+    tabsTop.current = null;
+  }, [page]);
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const preset = setup.processes.find((p) => p.name === state.process);
   const processes = [...setup.processes].sort((a, b) => b.layerHeight - a.layerHeight || Number(isRecommended(b)) - Number(isRecommended(a)));
-  const isModified = (id: string) => id in state.overrides && preset?.values[id] !== state.overrides[id];
-  const changed = Object.keys(state.overrides).filter(isModified).length;
-  const [query, setQuery] = useState("");
-  const found = searchSettings(setup.settings, query);
-  const row = (def: SettingDef) => (
+  const isChanged = (id: string) => id in state.overrides && preset?.values[id] !== state.overrides[id];
+  const changed = Object.keys(state.overrides).filter(isChanged).length;
+
+  // Objects: the parts picked on the plate or in the list get the values.
+  const scope: Scope = state.objects.length > 0 ? wanted : "global";
+  const picked = state.objects.filter((o) => state.selection.includes(o.id));
+  const first = picked[0];
+  const own: Record<string, SettingValue> = first?.settings ?? {};
+  const plate = effectiveValues(state);
+  const values = scope === "global" ? plate : { ...plate, ...own };
+  const isModified = scope === "global" ? isChanged : (id: string) => id in own;
+  const defs = scope === "global" ? setup.settings : first ? setup.settings.filter((d) => OBJECT_SETTINGS.has(d.id)) : [];
+
+  const change = (id: string, value: SettingValue) => {
+    if (scope === "global") return dispatch({ type: "setOverride", id, value });
+    for (const o of picked) dispatch({ type: "setObjectExtras", id: o.id, extras: { settings: { ...o.settings, [id]: value } } });
+  };
+  const reset = (id: string) => {
+    if (scope === "global") return dispatch({ type: "clearOverride", id });
+    for (const o of picked) {
+      const rest = Object.entries(o.settings ?? {}).filter(([key]) => key !== id);
+      dispatch({ type: "setObjectExtras", id: o.id, extras: { settings: Object.fromEntries(rest) } });
+    }
+  };
+
+  const pages = settingPages(defs, setup.machine.multiMaterial);
+  const shownPage = pages.some((p) => p.page === page) ? page : pages[0]?.page;
+  const found = searchSettings(defs, query);
+  const resetLabel = scope === "global" ? t.sidebar.reset : t.sidebar.backToGlobal;
+  const row = (def: SettingDef, inGroup = true) => (
     <SettingRow
       key={def.id}
       def={def}
       value={values[def.id]}
+      values={values}
+      use={settingUse(def.id, values)}
       modified={isModified(def.id)}
-      onChange={(value) => dispatch({ type: "setOverride", id: def.id, value })}
-      onReset={() => dispatch({ type: "clearOverride", id: def.id })}
+      inGroup={inGroup}
+      resetLabel={resetLabel}
+      onChange={(value) => change(def.id, value)}
+      onReset={() => reset(def.id)}
     />
   );
+  const closeSearch = () => {
+    setSearching(false);
+    setQuery("");
+  };
 
   return (
     <div className="flex flex-col gap-3 pt-1">
-      <div className="flex flex-col gap-1.5">
-        <span id="preset-label" className="sr-only">
-          {t.sidebar.preset}
-        </span>
-        <Select value={state.process} onValueChange={(process) => dispatch({ type: "setProcess", process })}>
-          <SelectTrigger aria-labelledby="preset-label" className={cn(changed > 0 && "font-semibold")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {processes.map((p) => (
-              <SelectItem key={p.name} value={p.name}>
-                {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${t.profiles.presetKinds[presetKind(p)] ?? presetKind(p)}`}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {(changed > 0 || preset?.user) && (
-          <div className="flex min-h-6 items-center justify-between gap-2">
-            <span className="text-xs text-primary dark:text-ring">
-              {changed > 0 && `${changed} ${changed === 1 ? "ajuste alterado" : "ajustes alterados"}`}
-            </span>
-            {changed > 0 ? <SavePreset /> : <DeletePreset name={state.process} />}
-          </div>
-        )}
+      <div className="flex items-center gap-1">
+        <Tabs value={scope} onValueChange={(v) => setScope(v as Scope)} className="min-w-0 flex-1">
+          <TabsList aria-label={t.sidebar.scope} className="grid w-full max-w-52 grid-cols-2">
+            <TabsTrigger value="global">{t.sidebar.scopeGlobal}</TabsTrigger>
+            <TabsTrigger value="objects" disabled={state.objects.length === 0}>
+              {t.sidebar.scopeObjects}
+              {state.objects.some((o) => Object.keys(o.settings ?? {}).length > 0) && <span aria-hidden="true" className="size-1.5 rounded-full bg-primary dark:bg-ring" />}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Hint label={t.profiles.compare}>
+          <Button variant="ghost" size="icon-sm" aria-label={t.profiles.compare} onClick={() => setComparing(true)}>
+            <GitCompareArrows />
+          </Button>
+        </Hint>
+        <Hint label={t.sidebar.findSetting}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t.sidebar.findSetting}
+            aria-expanded={searching}
+            className={cn(searching && "bg-accent text-foreground")}
+            onClick={() => (searching ? closeSearch() : setSearching(true))}
+          >
+            <Search />
+          </Button>
+        </Hint>
+        <CompareProfiles open={comparing} kind="process" first={state.process} names={processes.map((p) => p.name)} onClose={() => setComparing(false)} />
       </div>
 
-      <div className="relative">
-        <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t.sidebar.searchSettings}
-          aria-label={t.sidebar.searchSettings}
-          className="h-9 rounded-full pl-9 text-[13px]"
-        />
-      </div>
+      {searching && (
+        <div className="relative">
+          <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            autoFocus
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") closeSearch();
+            }}
+            placeholder={t.sidebar.searchSettings}
+            aria-label={t.sidebar.searchSettings}
+            className="h-9 rounded-full pl-9 text-[13px]"
+          />
+        </div>
+      )}
+
+      {scope === "global" ? (
+        <div className="flex flex-col gap-1.5">
+          <span id="preset-label" className="sr-only">
+            {t.sidebar.preset}
+          </span>
+          <Select value={state.process} onValueChange={(process) => dispatch({ type: "setProcess", process })}>
+            <SelectTrigger aria-labelledby="preset-label" className={cn(changed > 0 && "font-semibold")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {processes.map((p) => (
+                <SelectItem key={p.name} value={p.name}>
+                  {p.user ? p.name : `${formatNumber(p.layerHeight, 2)} mm · ${t.profiles.presetKinds[presetKind(p)] ?? presetKind(p)}`}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {(changed > 0 || preset?.user) && (
+            <div className="flex min-h-6 items-center justify-between gap-2">
+              <span className="text-xs text-primary dark:text-ring">{changed > 0 && t.profiles.changed(changed)}</span>
+              {changed > 0 ? <SavePreset /> : <DeletePreset name={state.process} />}
+            </div>
+          )}
+        </div>
+      ) : (
+        <PartPicker />
+      )}
 
       {query.trim() ? (
         <div className="flex flex-col">
           {found.length === 0 && <p className="py-3 text-xs text-muted-foreground">{t.sidebar.noSettingFound}</p>}
           {found.map((def) => {
-            const home = orcaHome(def.id);
+            const home = settingHome(def.id);
             return (
               <div key={def.id} className="mb-2 rounded-2xl bg-foreground/[0.045] px-3 py-2">
                 <p className="text-2xs text-muted-foreground">
-                  {orcaPageLabels[home.page]}, {orcaGroupLabels[home.group]}
+                  {settingPageLabels[home.page]}, {settingGroupLabels[home.group]}
                 </p>
-                {row(def)}
+                {row(def, false)}
               </div>
             );
           })}
         </div>
       ) : (
-        <Tabs value={page} onValueChange={(v) => setPage(v as OrcaPage)}>
-          <TabsList aria-label={t.sidebar.process} className="grid h-auto w-full auto-cols-fr grid-flow-col rounded-2xl">
-            {pages.map(({ page: id, groups }) => {
-              const Icon = PAGE_ICONS[id];
-              const dirty = groups.some((g) => g.defs.some((d) => isModified(d.id)));
-              return (
-                <TabsTrigger key={id} value={id} aria-label={orcaPageLabels[id]} title={orcaPageLabels[id]} className="h-12! min-w-0 rounded-[14px]! px-0! text-[10px]">
-                  <span className="flex min-w-0 flex-col items-center gap-0.5">
-                    <Icon aria-hidden="true" className="size-4" />
-                    <span className="max-w-full truncate">{orcaPageShort[id]}</span>
-                  </span>
-                  {dirty && <span aria-hidden="true" className="absolute -top-0.5 right-0 size-1.5 rounded-full bg-primary dark:bg-ring" />}
-                </TabsTrigger>
-              );
-            })}
-          </TabsList>
+        <Tabs ref={pageTabs} value={shownPage} onValueChange={openPage} className="scroll-mt-12">
+          {/* Stays in reach while the page scrolls, under the header of the block. */}
+          <div className="sticky top-12 z-[9] -mx-1 bg-popover px-1 pb-1">
+            <TabsList aria-label={t.sidebar.process} className="flex h-auto w-full rounded-2xl">
+              {pages.map(({ page: id, groups }) => {
+                const Icon = PAGE_ICONS[id];
+                const dirty = groups.some((g) => g.defs.some((d) => isModified(d.id)));
+                return (
+                  <TabsTrigger key={id} value={id} aria-label={settingPageLabels[id]} title={settingPageLabels[id]} className="h-12! min-w-0 flex-auto rounded-[14px]! px-1! text-[10.5px]">
+                    <span className="flex min-w-0 flex-col items-center gap-0.5">
+                      <Icon aria-hidden="true" className="size-4" />
+                      <span className="max-w-full truncate">{settingPageShort[id]}</span>
+                    </span>
+                    {dirty && <span aria-hidden="true" className="absolute -top-0.5 right-0 size-1.5 rounded-full bg-primary dark:bg-ring" />}
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+          </div>
           {pages.map(({ page: id, groups }) => (
-            <TabsContent key={id} value={id} className="flex flex-col gap-2 pt-3 outline-none">
-              {groups.map((g) => (
-                <Collapsible key={g.id} defaultOpen className="rounded-2xl bg-foreground/[0.045] px-3">
-                  <CollapsibleTrigger className="group flex h-11 w-full items-center gap-2 rounded-lg text-left">
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{orcaGroupLabels[g.id]}</span>
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-90" />
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <div className="flex flex-col gap-0.5 pb-3">{g.defs.map(row)}</div>
-                  </CollapsibleContent>
-                </Collapsible>
-              ))}
+            <TabsContent key={id} value={id} className="flex flex-col gap-2 pt-2 outline-none">
+              {groups.map((g) => {
+                const Icon = GROUP_ICONS[g.id] ?? Wrench;
+                const lines = g.defs.filter((d) => settingUse(d.id, values).state !== "hidden");
+                if (lines.length === 0) return null;
+                const overhangs = lines.filter((d) => OVERHANG_IDS.has(d.id));
+                return (
+                  <Collapsible key={g.id} defaultOpen className="rounded-2xl bg-foreground/[0.045] px-3">
+                    <CollapsibleTrigger className="group flex h-11 w-full items-center gap-2 rounded-lg text-left">
+                      <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{settingGroupLabels[g.id]}</span>
+                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-90" />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <div className="flex flex-col gap-0.5 pb-3">
+                        {lines.map((def) =>
+                          !OVERHANG_IDS.has(def.id) ? (
+                            row(def)
+                          ) : def === overhangs[0] ? (
+                            <OverhangRow key="overhangs" defs={overhangs} values={values} isModified={isModified} resetLabel={resetLabel} onChange={change} onReset={reset} />
+                          ) : null,
+                        )}
+                      </div>
+                    </CollapsibleContent>
+                  </Collapsible>
+                );
+              })}
             </TabsContent>
           ))}
         </Tabs>
       )}
+    </div>
+  );
+}
+
+const OVERHANG_IDS: ReadonlySet<string> = new Set(OVERHANG_ROW.map((o) => o.id));
+
+/** The five speeds by how much of the line is in the air, side by side as in Bambu Studio. */
+function OverhangRow({
+  defs,
+  values,
+  isModified,
+  resetLabel,
+  onChange,
+  onReset,
+}: {
+  defs: SettingDef[];
+  values: Record<string, SettingValue>;
+  isModified: (id: string) => boolean;
+  resetLabel: string;
+  onChange: (id: string, value: SettingValue) => void;
+  onReset: (id: string) => void;
+}) {
+  const modified = defs.filter((d) => isModified(d.id));
+  return (
+    <div role="group" aria-label={t.sidebar.overhangSpeeds} className="flex flex-col gap-1.5 py-1.5">
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <span className={cn("text-[13px]", modified.length > 0 ? "font-medium text-primary dark:text-ring" : "text-foreground/80")}>{t.sidebar.overhangSpeeds}</span>
+        {modified.length > 0 && <ResetButton label={`${resetLabel}: ${t.sidebar.overhangSpeeds}`} hint={resetLabel} onReset={() => modified.forEach((d) => onReset(d.id))} />}
+      </div>
+      <div className="flex gap-1">
+        {OVERHANG_ROW.map(({ id, from }) => {
+          const def = defs.find((d) => d.id === id);
+          if (def?.kind.type !== "number") return null;
+          const value = values[id];
+          return (
+            <div key={id} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+              <span aria-hidden="true" className={cn("font-num text-[10.5px]", isModified(id) ? "text-primary dark:text-ring" : "text-muted-foreground")}>
+                {from}
+              </span>
+              <NumberField
+                compact
+                hideLabel
+                label={settingTexts[id]?.label ?? id}
+                value={typeof value === "number" ? value : def.kind.min}
+                min={def.kind.min}
+                max={def.kind.max}
+                step={def.kind.step}
+                digits={1}
+                className="w-full"
+                onCommit={(v) => onChange(id, v)}
+              />
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-[11px] leading-snug text-pretty text-muted-foreground">{t.sidebar.overhangSpeedsHint}</p>
+    </div>
+  );
+}
+
+/** The parts on the plate; the ones marked get the settings below. */
+function PartPicker() {
+  const { state, dispatch } = useSlicer();
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs text-pretty text-muted-foreground">{t.sidebar.objectsHint}</p>
+      <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-2xl bg-foreground/[0.045] p-1">
+        {state.objects.map((o) => {
+          const active = state.selection.includes(o.id);
+          const count = Object.keys(o.settings ?? {}).length;
+          return (
+            <li key={o.id}>
+              <button
+                type="button"
+                aria-pressed={active}
+                onClick={(e) => dispatch({ type: "select", id: o.id, additive: e.metaKey || e.ctrlKey || e.shiftKey })}
+                className={cn(
+                  "flex h-8 w-full items-center gap-2 rounded-xl px-2.5 text-left text-[13px] text-foreground/80 transition-colors duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-ring",
+                  active && "bg-foreground/[0.1] font-medium text-foreground hover:bg-foreground/[0.1]",
+                )}
+              >
+                <Box aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                {count > 0 && <span className="text-[11px] text-primary dark:text-ring">{t.profiles.changed(count)}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -434,13 +684,13 @@ function fold(s: string): string {
   return foldText(s);
 }
 
-/** Settings whose name, explanation or Orca id contain every word typed. */
+/** Settings whose name, explanation or setting id contain every word typed. */
 export function searchSettings(defs: SettingDef[], query: string): SettingDef[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   return defs.filter((d) => {
     const text = settingTexts[d.id];
-    const hay = fold(`${text?.label ?? ""} ${text?.what ?? ""} ${d.id.replace(/_/g, " ")} ${orcaGroupLabels[orcaHome(d.id).group] ?? ""}`);
+    const hay = fold(`${text?.label ?? ""} ${text?.what ?? ""} ${d.id.replace(/_/g, " ")} ${settingGroupLabels[settingHome(d.id).group] ?? ""}`);
     return words.every((w) => hay.includes(w));
   });
 }

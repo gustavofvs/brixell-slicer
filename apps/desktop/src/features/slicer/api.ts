@@ -51,7 +51,7 @@ export const api = {
   /** The part's thinnest wall in mm as drawn, when under `limit`. */
   thinnestWall: (id: number, limit: number) => invoke<number | null>("thinnest_wall", { id, limit }),
   /** Surface (mm²) of the part, standing as in `matrix`, that would fall without support. */
-  supportNeed: (id: number, matrix: number[], angle: number) => invoke<number>("support_need", { id, matrix, angle }),
+  supportNeed: (solids: { id: number; matrix: number[]; negative: boolean }[], angle: number) => invoke<number>("support_need", { solids, angle }),
   simplifyModel: (id: number, share: number) => invoke<ModelInfo>("simplify_model", { id, share }),
   /** Reads the part's file again. */
   reloadModel: (id: number) => invoke<ModelInfo>("reload_model", { id }),

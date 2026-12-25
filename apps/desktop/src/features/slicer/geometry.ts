@@ -1317,6 +1317,11 @@ interface Triangles {
 }
 
 /** A part's mesh with the parts attached to it, in its own coordinates: what rests on the bed and takes up room. */
+/** Turn and size of an attached volume, in the frame of [`orientMatrix`] of its part. */
+export function orientAttached(placement: Placement, a: Attached & { report: MeshReport }): Mat4 {
+  return placementTurn(placement).multiply(attachedMatrix(a)).multiply(centering(a.report.bounds));
+}
+
 export function withAttached(mesh: Triangles, report: MeshReport, attached: (Attached & { report: MeshReport; mesh: Triangles })[]): Triangles {
   if (attached.length === 0) return mesh;
   const all = [mesh, ...attached.map((a) => a.mesh)];

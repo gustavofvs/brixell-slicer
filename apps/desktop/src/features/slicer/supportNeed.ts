@@ -1,7 +1,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api } from "./api";
-import { orientMatrix, type Placement } from "./geometry";
+import { orientAttached, orientMatrix, type Placement } from "./geometry";
+import type { ObjectVolume } from "./state";
 import type { MeshReport, SettingValue } from "./types";
+import { isSolid } from "./volumes";
 
 /**
  * Whether a part would fall without support, answered by the engine with the
@@ -13,6 +15,8 @@ export interface StandingPart {
   id: number;
   report: MeshReport;
   placement: Placement;
+  /** What is attached to it: the solid ones change what holds what. */
+  volumes?: ObjectVolume[];
 }
 
 /** True or false once the engine answered; undefined leaves it to the triangles. */
@@ -30,8 +34,13 @@ const asked = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 let version = 0;
 
-const keyOf = ({ id, placement: p }: StandingPart, angle: number) =>
-  [id, ...p.rotation.map((r) => r.toFixed(1)), p.scale.toFixed(3), ...(p.axes ?? [1, 1, 1]), angle].join(",");
+const solidsOf = (part: StandingPart) => (part.volumes ?? []).filter(isSolid);
+
+const keyOf = (part: StandingPart, angle: number) => {
+  const p = part.placement;
+  const attached = solidsOf(part).flatMap((v) => [v.id, v.kind, ...v.offset, ...v.rotation, ...v.scale]);
+  return [part.id, ...p.rotation.map((r) => r.toFixed(1)), p.scale.toFixed(3), ...(p.axes ?? [1, 1, 1]), angle, ...attached].join(",");
+};
 
 /** Slope from which supports are asked for, as the engine reads it. */
 export const supportAngle = (values: Record<string, SettingValue>) => {
@@ -42,7 +51,7 @@ export const supportAngle = (values: Record<string, SettingValue>) => {
 /** The parts as a plan leaves them. */
 export const standing = (parts: readonly StandingPart[], places: readonly { id: number; placement: Placement }[]): StandingPart[] => {
   const at = new Map(places.map((p) => [p.id, p.placement]));
-  return parts.map(({ id, report, placement }) => ({ id, report, placement: at.get(id) ?? placement }));
+  return parts.map(({ id, report, placement, volumes }) => ({ id, report, volumes, placement: at.get(id) ?? placement }));
 };
 
 /** Asks the engine about parts it has not looked at this way up. */
@@ -56,7 +65,13 @@ export async function askSupportNeed(parts: readonly StandingPart[], angle: numb
       const ask = (async () => {
         let need: number | null = null;
         try {
-          const answer: unknown = await api.supportNeed(part.id, orientMatrix(part.report, part.placement).toArray(), angle);
+          const answer: unknown = await api.supportNeed(
+            [
+              { id: part.id, matrix: orientMatrix(part.report, part.placement).toArray(), negative: false },
+              ...solidsOf(part).map((v) => ({ id: v.id, matrix: orientAttached(part.placement, v).toArray(), negative: v.kind === "negative" })),
+            ],
+            angle,
+          );
           if (typeof answer === "number") need = answer;
         } catch {
           // Without an answer the triangles decide, as before.

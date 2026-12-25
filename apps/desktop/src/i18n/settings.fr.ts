@@ -12,34 +12,31 @@
  */
 import type { SettingText } from "./settings.pt-BR";
 
-/** Pages and groups of the advanced settings, in OrcaSlicer's order (see orcaLayout.ts). */
-export const orcaPageLabels = {
+/** Pages and groups of the advanced settings, in Bambu Studio's order (see settingsLayout.ts). */
+export const settingPageLabels = {
   quality: "Qualité",
   strength: "Solidité",
   speed: "Vitesse",
   support: "Supports",
-  multimaterial: "Multimatériau",
   others: "Autres",
 } as const;
 
 /** Same pages where only a few letters fit. */
-export const orcaPageShort: Record<keyof typeof orcaPageLabels, string> = {
+export const settingPageShort: Record<keyof typeof settingPageLabels, string> = {
   quality: "Qualité",
   strength: "Solidité",
   speed: "Vitesse",
   support: "Supports",
-  multimaterial: "Multi",
   others: "Autres",
 };
 
-export const orcaGroupLabels: Record<string, string> = {
+export const settingGroupLabels: Record<string, string> = {
   layerHeight: "Hauteur de couche",
   lineWidth: "Largeur de ligne",
   seam: "Couture",
   precision: "Précision",
   ironing: "Lissage",
   wallGenerator: "Générateur de parois",
-  wallsAndSurfaces: "Parois et surfaces",
   bridging: "Ponts",
   overhangs: "Surplombs",
   walls: "Parois",
@@ -48,7 +45,6 @@ export const orcaGroupLabels: Record<string, string> = {
   advanced: "Avancé",
   firstLayerSpeed: "Vitesse de la première couche",
   otherLayersSpeed: "Vitesse des autres couches",
-  overhangSpeed: "Vitesse dans les surplombs",
   travelSpeed: "Vitesse de déplacement",
   acceleration: "Accélération",
   jerk: "Jerk (XY)",
@@ -57,14 +53,65 @@ export const orcaGroupLabels: Record<string, string> = {
   treeSupport: "Supports arborescents",
   primeTower: "Tour de purge",
   flush: "Options de purge",
-  filamentForFeatures: "Filament par fonction",
-  painting: "Peinture des couleurs",
-  skirt: "Jupe",
-  brim: "Bordure",
   specialMode: "Mode spécial",
-  fuzzySkin: "Surface irrégulière",
+  bedAdhesion: "Adhérence au plateau",
+  supportFilament: "Filament des supports",
   gcodeOutput: "Sortie G-code",
   more: "Plus d’options",
+};
+
+/** The name on the line inside its group, where the group already says the rest, as in Bambu Studio. */
+export const settingShort: Record<string, string> = {
+  line_width: "Par défaut",
+  initial_layer_line_width: "Première couche",
+  outer_wall_line_width: "Paroi extérieure",
+  inner_wall_line_width: "Paroi intérieure",
+  top_surface_line_width: "Surface supérieure",
+  sparse_infill_line_width: "Remplissage",
+  internal_solid_infill_line_width: "Remplissage solide interne",
+  support_line_width: "Supports",
+  initial_layer_speed: "Première couche",
+  initial_layer_infill_speed: "Remplissage de la première couche",
+  initial_layer_travel_speed: "Déplacement de la première couche",
+  outer_wall_speed: "Paroi extérieure",
+  inner_wall_speed: "Paroi intérieure",
+  small_perimeter_speed: "Petits périmètres",
+  sparse_infill_speed: "Remplissage",
+  internal_solid_infill_speed: "Remplissage solide interne",
+  top_surface_speed: "Surface supérieure",
+  bridge_speed: "Pont",
+  internal_bridge_speed: "Pont interne",
+  gap_infill_speed: "Remplissage des vides",
+  support_speed: "Supports",
+  support_interface_speed: "Interface des supports",
+  travel_speed: "Déplacement",
+  travel_speed_z: "Déplacement en Z",
+  default_acceleration: "Impression normale",
+  travel_acceleration: "Déplacement",
+  initial_layer_acceleration: "Première couche",
+  outer_wall_acceleration: "Paroi extérieure",
+  inner_wall_acceleration: "Paroi intérieure",
+  top_surface_acceleration: "Surface supérieure",
+  sparse_infill_acceleration: "Remplissage",
+  internal_solid_infill_acceleration: "Remplissage solide interne",
+  bridge_acceleration: "Pont",
+  default_jerk: "Par défaut",
+  outer_wall_jerk: "Paroi extérieure",
+  inner_wall_jerk: "Paroi intérieure",
+  infill_jerk: "Remplissage",
+  top_surface_jerk: "Surface supérieure",
+  initial_layer_jerk: "Première couche",
+  travel_jerk: "Déplacement",
+  enable_support: "Activer les supports",
+  support_type: "Type",
+  support_style: "Style",
+  support_threshold_angle: "Angle de seuil",
+  support_filament: "Base des supports et du radeau",
+  support_interface_filament: "Interface des supports et du radeau",
+  enable_prime_tower: "Activer",
+  prime_tower_width: "Largeur",
+  prime_tower_max_speed: "Vitesse max.",
+  prime_tower_brim_width: "Largeur de la bordure",
 };
 
 export const settingTexts: Record<string, SettingText> = {
@@ -324,9 +371,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "Angle seuil du support",
-    what: "À partir de quelle inclinaison une partie reçoit du support (0° est vertical, 90° couché).",
-    when: "Augmentez-le pour moins de support si votre imprimante réussit bien les parties inclinées.",
-    effect: "Un angle plus grand utilise moins de support, au risque de parties affaissées.",
+    what: "Les parties plus couchées que cet angle reçoivent du support (0° est couché, 90° est vertical).",
+    when: "Diminuez-le pour moins de support si votre imprimante réussit bien les parties inclinées.",
+    effect: "Un angle plus petit utilise moins de support, au risque de parties affaissées.",
   },
   support_on_build_plate_only: {
     label: "Seulement depuis le plateau",

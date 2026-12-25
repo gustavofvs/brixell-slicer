@@ -34,6 +34,7 @@ mod order;
 mod overhang;
 mod paint;
 pub mod picture;
+mod planner;
 mod prime;
 mod regions;
 mod sequence;
@@ -46,6 +47,7 @@ mod template;
 mod thumbnail;
 pub use thumbnail::picture;
 mod toolpath;
+mod tour;
 mod tree;
 mod vars;
 
@@ -281,13 +283,26 @@ impl BrixellEngine {
             )));
         }
         // Every object shares the plate's layers: where parts ask for
-        // different heights, the finest wins, so none prints coarser.
+        // different heights, the finest wins, so none prints coarser. A part
+        // with no heights of its own asks for the preset's.
+        let varies = |o: &brixell_core::engine::PlacedObject| !o.extras.layer_heights.is_empty();
+        let plain_top = job
+            .objects
+            .iter()
+            .filter(|o| !varies(o))
+            .filter_map(|o| o.mesh.bounds())
+            .map(|b| f64::from(b.max.z))
+            .fold(0.0, f64::max);
+        let plain = [(0.0, cfg.layer_height), (plain_top, cfg.layer_height)];
         let mut profiles: Vec<&[(f64, f64)]> = job
             .objects
             .iter()
+            .filter(|o| varies(o))
             .map(|o| o.extras.layer_heights.as_slice())
-            .filter(|p| !p.is_empty())
             .collect();
+        if !profiles.is_empty() && plain_top > 0.0 {
+            profiles.push(&plain);
+        }
         profiles.dedup();
         let profile = slicer::finest(&profiles);
         let refuse = |code: &'static str, parts: &[usize]| {
@@ -592,6 +607,7 @@ impl BrixellEngine {
                 retracted: i > 0 && ends_retracted && !gcode::spirals(&cfg, paths[i - 1].index),
                 tool,
                 last: i + 1 == paths.len(),
+                picture: 0.0,
                 at: i,
                 raised,
             });
@@ -618,7 +634,7 @@ impl BrixellEngine {
             Ok(_) => Some("printed"),
             Err(why) => why.note(),
         };
-        let (text, layers) = write_gcode(
+        let (text, layers, seconds) = write_gcode(
             &cfg,
             job,
             (&slices, (&floating, reach), note),
@@ -630,7 +646,7 @@ impl BrixellEngine {
         lap(&mut stats, "gcode");
 
         stats.layers = layers.len();
-        stats.print_seconds = layers.iter().map(|m| m.seconds).sum();
+        stats.print_seconds = seconds;
         stats.filament_mm = layers.iter().map(|m| m.filament_mm).sum();
         stats.grams = per_tool_mm(&tools, &layers)
             .iter()
@@ -764,18 +780,19 @@ fn change_costs(
 }
 
 /// What Bambu Lab's printers and apps look for at the top of the file.
-fn bambu_header(cfgs: &[Config], used: &[u8], seconds: f64) -> String {
+fn bambu_header(cfgs: &[Config], used: &[u8], (printing, total): (f64, f64)) -> String {
     let each = |f: fn(&Config) -> f64| {
         let all: Vec<String> = cfgs.iter().map(|c| gcode::trim(f(c), 3)).collect();
         all.join(",")
     };
     let slots: Vec<String> = used.iter().map(|t| (t + 1).to_string()).collect();
-    let time = gcode::duration(seconds);
     format!(
-        "; model printing time: {time}; total estimated time: {time}\n\
+        "; model printing time: {}; total estimated time: {}\n\
          ; filament_density: {}\n\
          ; filament_diameter: {}\n\
          ; filament: {}\n",
+        gcode::duration(printing),
+        gcode::duration(total),
         each(|c| c.density_g_cm3),
         each(|c| c.filament_diameter),
         slots.join(","),
@@ -895,7 +912,7 @@ fn write_gcode(
     starts: &[gcode::Start],
     tools: &gcode::Tools,
     plan: &colors::Plan,
-) -> Result<(String, Vec<gcode::LayerMoves>), SliceError> {
+) -> Result<(String, Vec<gcode::LayerMoves>, f64), SliceError> {
     let parts = slices
         .first()
         .and_then(|s| geom::bounds(s))
@@ -1049,6 +1066,10 @@ fn write_gcode(
         push_block(&mut s, &block);
         s
     };
+    let middle = (
+        (parts.0.0 + parts.1.0) / 2.0 + cfg.origin.0,
+        (parts.0.1 + parts.1.1) / 2.0 + cfg.origin.1,
+    );
     // The moves of a layer only live until its text is written: all of them at
     // once take more memory than the rest of a slice.
     let (layers, bodies): (Vec<gcode::LayerMoves>, Vec<(String, Option<usize>)>) = paths
@@ -1056,7 +1077,6 @@ fn write_gcode(
         .zip(starts)
         .enumerate()
         .map(|(i, (lp, &start))| {
-            let mut l = gcode::layer_moves(cfg, tools, lp, start);
             let now = moment(i);
             let text = |t: &str| fill(t, &now).unwrap_or_default();
             // Nothing to photograph before the first layer, and a spiral
@@ -1072,6 +1092,11 @@ fn write_gcode(
                 },
                 from: (start.x, start.y),
             };
+            let start = gcode::Start {
+                picture: colors::trip_seconds(&scripts.picture, middle),
+                ..start
+            };
+            let mut l = gcode::layer_moves(cfg, tools, lp, start);
             let mut s = String::with_capacity(l.moves.len() * 40 + 256);
             let progress = gcode::write_layer(
                 cfg,
@@ -1086,7 +1111,9 @@ fn write_gcode(
             (l, (s, progress))
         })
         .unzip();
-    let total: f64 = layers.iter().map(|l| l.seconds).sum();
+    let printing: f64 = layers.iter().map(|l| l.seconds).sum();
+    let prepare = cfg.prepare_seconds + colors::change_seconds(&start, 0.0);
+    let total = prepare + printing;
     let per_tool = per_tool_mm(tools, &layers);
     let per_tool_g: Vec<f64> = per_tool
         .iter()
@@ -1149,7 +1176,7 @@ fn write_gcode(
             )
         },
         bambu = if cfg.bambu {
-            bambu_header(&tools.cfgs, &used, total)
+            bambu_header(&tools.cfgs, &used, (printing, total))
         } else {
             String::new()
         },
@@ -1221,7 +1248,7 @@ fn write_gcode(
         );
     }
     out.push_str("M106 S0\n");
-    let mut elapsed = 0.0_f64;
+    let mut elapsed = prepare;
     for (l, (body, progress)) in layers.iter().zip(bodies) {
         let (before, after) = body.split_at(progress.filter(|_| cfg.emit_m73).unwrap_or(0));
         // Only now is it known when each layer starts.
@@ -1370,7 +1397,7 @@ fn write_gcode(
     if cfg.line_numbers {
         out = numbered(&out);
     }
-    Ok((out, layers))
+    Ok((out, layers, total))
 }
 
 /// Stands for the time of a swap by hand until every layer before it is timed.
@@ -1832,6 +1859,11 @@ mod tests {
         let mut j = one_part(part, dir.path(), false);
         j.process
             .insert("enable_support".into(), Value::String("0".into()));
+        // Cooling gives every quick layer the same time, whatever its lines do.
+        j.filaments[0].insert(
+            "slow_down_for_layer_cooling".into(),
+            Value::String("0".into()),
+        );
         let (_, plain) = run(&j);
         j.process.insert(
             "slowdown_for_curled_perimeters".into(),
@@ -2304,7 +2336,7 @@ mod tests {
     fn support_goes_only_where_a_part_would_fall() {
         let dir = tempfile::tempdir().unwrap();
         let held = |mesh: brixell_mesh::Mesh| {
-            let need = hold::support_need(&mesh, 0.2, 30.0);
+            let need = hold::support_need(std::slice::from_ref(&mesh), &[], 0.2, 30.0);
             let (text, _) = run(&one_part(mesh, dir.path(), false));
             let has = text.contains(";TYPE:Support");
             assert_eq!(has, need > 0.0, "{need} mm² and support {has}");
@@ -2320,6 +2352,19 @@ mod tests {
         // A plain box, a door frame, a lip of a millimetre.
         assert!(!held(slab(100.0, 100.0, 0.0, 120.0, 120.0, 6.0)));
         assert!(!held(gate(10.0)));
+        // What is attached counts: a post holds a shelf up, a cut takes it away.
+        let shelf = [
+            slab(100.0, 100.0, 0.0, 105.0, 120.0, 8.0),
+            slab(100.0, 100.0, 6.0, 125.0, 120.0, 8.0),
+        ];
+        let post = slab(115.0, 100.0, 0.0, 125.0, 120.0, 7.0);
+        let need = |solids: &[_], cuts: &[_]| hold::support_need(solids, cuts, 0.2, 30.0);
+        assert!(need(&shelf, &[]) > 0.0);
+        let mut posted = shelf.to_vec();
+        posted.push(post.clone());
+        assert_eq!(need(&posted, &[]), 0.0);
+        let cut = slab(114.0, 99.0, -1.0, 126.0, 121.0, 5.0);
+        assert!(need(&posted, &[cut]) > 0.0);
         // Asked for under everything, the door frame gets it too.
         let mut all = one_part(gate(10.0), dir.path(), false);
         all.process.insert(
@@ -2994,6 +3039,23 @@ mod tests {
     }
 
     #[test]
+    fn more_walls_in_a_modifier_leave_no_gap() {
+        use brixell_core::engine::VolumeKind;
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        let mut m = volume(VolumeKind::Modifier, cube(90.0, 90.0, 40.0, 30.0));
+        m.settings
+            .insert("sparse_infill_density".into(), Value::String("100%".into()));
+        j.objects[0].extras.volumes.push(m);
+        let dense = run(&j).1.filament_mm;
+        j.objects[0].extras.volumes[0]
+            .settings
+            .insert("wall_loops".into(), Value::String("6".into()));
+        // The walls are the part's: the fill still reaches them.
+        assert!((run(&j).1.filament_mm - dense).abs() < 0.01);
+    }
+
+    #[test]
     fn support_volumes_add_and_remove_support() {
         use brixell_core::engine::VolumeKind;
         let dir = tempfile::tempdir().unwrap();
@@ -3043,6 +3105,22 @@ mod tests {
         let (_, stats) = run(&j);
         // 5 mm at 0.1, then 15 mm at 0.28.
         assert!((98..=108).contains(&stats.layers), "{}", stats.layers);
+    }
+
+    #[test]
+    fn a_part_next_to_a_variable_one_keeps_the_preset_height() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        // The 20 mm cube has no heights of its own.
+        let mut low = j.objects[0].clone();
+        low.mesh = cube(50.0, 50.0, 10.0, 5.0);
+        low.extras.layer_heights = vec![(0.0, 0.28), (5.0, 0.28)];
+        j.objects.push(low.clone());
+        assert_eq!(run(&j).1.layers, 100, "never coarser than the preset");
+        // Finer only up to where the low part ends.
+        j.objects[1].extras.layer_heights = vec![(0.0, 0.1), (5.0, 0.1)];
+        let layers = run(&j).1.layers;
+        assert!((122..=126).contains(&layers), "{layers}");
     }
 
     #[test]

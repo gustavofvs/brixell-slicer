@@ -399,20 +399,37 @@ pub async fn thinnest_wall(
         .map_err(|e| AppError::new("readFailed", e))
 }
 
+/// A solid of a part, as it stands; `negative` ones are cut out of the others.
+#[derive(serde::Deserialize)]
+pub struct StandingSolid {
+    id: u32,
+    matrix: [f32; 16],
+    negative: bool,
+}
+
 /// Surface (mm²) of the part, as it stands, that would fall without support.
 #[tauri::command]
 pub async fn support_need(
     state: State<'_, AppState>,
-    id: u32,
-    matrix: [f32; 16],
+    solids: Vec<StandingSolid>,
     angle: f64,
 ) -> Result<f64, AppError> {
     /// The answer hardly depends on it, so it does not follow the preset.
     const LAYER: f64 = 0.2;
-    let mesh = lock(&state.workspace).mesh_of(id)?;
+    let meshes = {
+        let ws = lock(&state.workspace);
+        solids
+            .iter()
+            .map(|s| ws.mesh_of(s.id))
+            .collect::<Result<Vec<_>, _>>()?
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        let standing = mesh.transformed(&crate::workspace::from_three(&matrix));
-        brixell_engine::hold::support_need(&standing, LAYER, angle)
+        let (mut parts, mut cuts) = (Vec::new(), Vec::new());
+        for (s, mesh) in solids.iter().zip(&meshes) {
+            let standing = mesh.transformed(&crate::workspace::from_three(&s.matrix));
+            if s.negative { &mut cuts } else { &mut parts }.push(standing);
+        }
+        brixell_engine::hold::support_need(&parts, &cuts, LAYER, angle)
     })
     .await
     .map_err(|e| AppError::new("readFailed", e))

@@ -32,9 +32,10 @@ export const LANGUAGES: Record<LocaleId, () => Promise<Language>> = {
 
 export let t: Messages = ptBR;
 export let settingTexts: SettingsMessages["settingTexts"] = settingsPtBR.settingTexts;
-export let orcaPageLabels: SettingsMessages["orcaPageLabels"] = settingsPtBR.orcaPageLabels;
-export let orcaPageShort: SettingsMessages["orcaPageShort"] = settingsPtBR.orcaPageShort;
-export let orcaGroupLabels: SettingsMessages["orcaGroupLabels"] = settingsPtBR.orcaGroupLabels;
+export let settingPageLabels: SettingsMessages["settingPageLabels"] = settingsPtBR.settingPageLabels;
+export let settingPageShort: SettingsMessages["settingPageShort"] = settingsPtBR.settingPageShort;
+export let settingGroupLabels: SettingsMessages["settingGroupLabels"] = settingsPtBR.settingGroupLabels;
+export let settingShort: SettingsMessages["settingShort"] = settingsPtBR.settingShort;
 export let strengthLabels: SettingsMessages["strengthLabels"] = settingsPtBR.strengthLabels;
 export let because: GuideMessages["because"] = guidePtBR.because;
 export let guideLabels: GuideMessages["guideLabels"] = guidePtBR.guideLabels;
@@ -42,6 +43,6 @@ export let guideUnits: GuideMessages["guideUnits"] = guidePtBR.guideUnits;
 
 export function applyLanguage({ messages, settings, guide }: Language): void {
   t = messages;
-  ({ settingTexts, orcaPageLabels, orcaPageShort, orcaGroupLabels, strengthLabels } = settings);
+  ({ settingTexts, settingPageLabels, settingPageShort, settingGroupLabels, settingShort, strengthLabels } = settings);
   ({ because, guideLabels, guideUnits } = guide);
 }

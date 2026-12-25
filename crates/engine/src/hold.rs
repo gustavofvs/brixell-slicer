@@ -124,21 +124,44 @@ pub fn falls(
 }
 
 /// Surface (mm²) of a part, as it stands, that would fall or sag without
-/// support: 0 when it prints well with none. `angle` as in [`falls`].
-pub fn support_need(mesh: &Mesh, layer_height: f64, angle: f64) -> f64 {
-    let Some(b) = mesh.bounds() else {
+/// support: 0 when it prints well with none. The part is all of `solids`
+/// joined, less `cuts`. `angle` as in [`falls`].
+pub fn support_need(solids: &[Mesh], cuts: &[Mesh], layer_height: f64, angle: f64) -> f64 {
+    let bounds: Vec<_> = solids.iter().filter_map(Mesh::bounds).collect();
+    let floor = bounds.iter().map(|b| b.min.z).fold(f32::INFINITY, f32::min);
+    let top = bounds
+        .iter()
+        .map(|b| b.max.z)
+        .fold(f32::NEG_INFINITY, f32::max);
+    if floor >= top {
         return 0.0;
-    };
-    let height = f64::from(b.max.z - b.min.z);
+    }
+    let height = f64::from(top - floor);
     // Tall parts are looked at in thicker layers: the answer is the same and
     // it stays quick.
     let h = layer_height.clamp(0.1, 0.4).max(height / 800.0);
     let layers = even_layers(height, h);
-    let mut standing = mesh.clone();
-    for v in &mut standing.vertices {
-        v.z -= b.min.z;
+    let slice = |mesh: &Mesh| {
+        let mut standing = mesh.clone();
+        for v in &mut standing.vertices {
+            v.z -= floor;
+        }
+        crate::slicer::slice_mesh(&standing, &layers, 20)
+    };
+    let mut slices = vec![Shapes::new(); layers.len()];
+    for (meshes, cut) in [(solids, false), (cuts, true)] {
+        for mesh in meshes {
+            for (all, one) in slices.iter_mut().zip(slice(mesh)) {
+                if cut {
+                    *all = geom::difference(all, &one);
+                } else if all.is_empty() {
+                    *all = one;
+                } else {
+                    *all = geom::union(all, &one);
+                }
+            }
+        }
     }
-    let slices = crate::slicer::slice_mesh(&standing, &layers, 20);
     let width = 0.42;
     (1..layers.len())
         .into_par_iter()

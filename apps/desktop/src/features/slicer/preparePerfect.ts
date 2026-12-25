@@ -21,7 +21,7 @@ import {
 } from "./geometry";
 import { keepsUpright, type ColorChange, type PlateObject } from "./state";
 import { paintedColors } from "./paint";
-import { wholeMesh } from "./volumes";
+import { outerMesh, wholeMesh } from "./volumes";
 import type { Falls } from "./supportNeed";
 import type { MachineInfo, SettingValue } from "./types";
 
@@ -47,6 +47,8 @@ export interface PreparePerfectOptions {
   keepSize?: boolean;
   /** Which parts would fall without support, from the engine; the triangles guess without it. */
   falls?: Falls;
+  /** Space between parts, mm. */
+  gap?: number;
 }
 
 export interface PreparePerfectSavings {
@@ -144,7 +146,8 @@ function measurePlateMetrics(
     const mesh = meshLookup(obj.id);
     if (!mesh || mesh.positions.length < 9 || mesh.indices.length < 3) continue;
 
-    const stats = analyzeMeshPrintability(mesh.positions, mesh.indices, placed.placement, overhangDeg);
+    const outer = outerMesh(obj, meshLookup) ?? mesh;
+    const stats = analyzeMeshPrintability(outer.positions, outer.indices, placed.placement, overhangDeg);
     overhangAreaMm2 += stats.overhangAreaMm2;
     overhangVolumeMm3 += stats.overhangVolumeMm3;
     bedContactMm2 += stats.bedContactMm2;
@@ -331,7 +334,7 @@ export function planPerfectPlate(
   });
 
   // Pack strictly using the freshly oriented & scaled footprints (never stale pre-orient state).
-  const packed = arrangeSmart(prepared, bedOf(machine), 5);
+  const packed = arrangeSmart(prepared, bedOf(machine), options?.gap ?? 5);
   const places = packed.map(({ id, placement, footprint: fp }) => ({ id, placement, footprint: fp }));
 
   const afterMap = new Map<number, { placement: Placement; footprint: Footprint }>();

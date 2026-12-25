@@ -3,6 +3,7 @@ import { formatDuration, formatGrams, formatMoney, formatNumber } from "@/lib/fo
 import { foldText, mentions } from "@/lib/text";
 import { analyzeMeshPrintability, bedOf, bestBaseNormal, checkFit, layOnFace, type MeshPrintability } from "./geometry";
 import { adviceValues } from "./advice";
+import { outerMesh } from "./volumes";
 import { allPlates, type PlateObject, type SlicerState } from "./state";
 import { FAR_REACH, type Falls } from "./supportNeed";
 
@@ -132,7 +133,7 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup, falls
     const focused = state.selectedId !== null ? state.objects.filter((o) => o.id === state.selectedId) : state.objects;
     const inspectList = focused.length > 0 ? focused : state.objects;
     for (const obj of inspectList) {
-      const mesh = meshLookup(obj.id);
+      const mesh = outerMesh(obj, meshLookup);
       if (!mesh || mesh.indices.length < 3) continue;
       analyzedAnyMesh = true;
       const { current, optimal } = getMeshInsight(obj, mesh, overhangDeg);

@@ -176,7 +176,7 @@ pub const ORCA: &[(&str, &str)] = &[
 pub const BAMBU: &[(&str, &str)] = &[
     ("accel_to_decel_enable", "0"),
     ("bridge_acceleration", "100%"),
-    ("gap_fill_target", "everywhere"),
+    ("gap_fill_target", "topbottom"),
     ("internal_bridge_speed", "100%"),
     ("internal_solid_infill_pattern", "rectilinear"),
     ("precise_outer_wall", "0"),
