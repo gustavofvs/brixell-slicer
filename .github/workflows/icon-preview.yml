@@ -1,0 +1,24 @@
+name: Icon preview (temporary)
+on:
+  push:
+    branches: [claude/project-thread-n0qpy5]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          xcodebuild -version; actool --version --output-format=human-readable-text || true
+          I=apps/desktop/src-tauri/icons/AppIcon.icon
+          T=$(ls -d /Applications/Xcode*.app/Contents/Applications/Icon\ Composer.app/Contents/Executables/ictool | tail -1)
+          echo "$T"; mkdir out
+          for r in Default Dark TintedLight TintedDark ClearLight ClearDark; do
+            "$T" $I --export-image --output-file out/$r.png --platform macOS --rendition $r --width 384 --height 384 --scale 1
+          done
+          "$T" $I --export-image --output-file out/Small.png --platform macOS --rendition Default --width 32 --height 32 --scale 1
+          "$T" $I --export-image --output-file out/SmallDark.png --platform macOS --rendition Dark --width 32 --height 32 --scale 1
+          mkdir c; actool $I --compile c --app-icon AppIcon --output-partial-info-plist c/p.plist --minimum-deployment-target 26.0 --platform macosx --target-device mac --notices --warnings --output-format human-readable-text
+          ls -la c; plutil -p c/p.plist; xcrun assetutil --info c/Assets.car | grep -E '"(AssetType|Appearance|Name)"' | sort | uniq -c
+          for f in out/*.png; do echo "PNG $(basename $f) $(base64 -i $f | tr -d '\n')"; done
