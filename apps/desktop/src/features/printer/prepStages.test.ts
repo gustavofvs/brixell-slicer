@@ -52,9 +52,11 @@ describe("prepStages", () => {
     expect(settleJob(job(2, "finished"), detail())?.state).toBe("finished");
   });
 
-  it("does not call it printing while the nozzle waits at probing temperature", () => {
+  it("does not call it printing before the first layer", () => {
     expect(settleJob(job(1, "printing"), detail({ targetNozzle: 140 }))?.state).toBe("preparing");
-    expect(settleJob(job(1, "printing"), detail({ targetNozzle: 220 }))?.state).toBe("printing");
+    expect(settleJob(job(1, "printing"), detail({ targetNozzle: 220 }))?.state).toBe("preparing");
+    expect(settleJob(job(1, "printing", { currentLayer: 1 }), detail({ targetNozzle: 220 }))?.state).toBe("printing");
+    expect(settleJob(job(1, "printing", { currentLayer: null }), detail({ targetNozzle: 220 }))?.state).toBe("printing");
     expect(settleJob(job(1, "printing", { currentLayer: 3 }), detail({ targetNozzle: 140 }))?.state).toBe("printing");
   });
 

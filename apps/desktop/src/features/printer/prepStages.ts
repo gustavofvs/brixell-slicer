@@ -40,7 +40,8 @@ interface Live {
   samples: Sample[];
 }
 
-export const PREP_HISTORY_KEY = "brixell.printer.prepRuns";
+/** The first key held times that ended when the nozzle got hot, minutes before the first line. */
+export const PREP_HISTORY_KEY = "brixell.printer.prepRuns2";
 const MAX_RUNS = 5;
 /** Longer than this between two readings and the moment a stage changed is unknown. */
 const MAX_GAP_MS = 25_000;
@@ -58,14 +59,14 @@ export function resetPrepTracking(): void {
 
 /**
  * The cloud uses status codes it never published for some steps before the print, and can already
- * say "printing" while the nozzle waits at probing temperature. The printer being busy settles both.
+ * say "printing" minutes before the first layer, while it probes, heats and purges. The printer being
+ * busy settles the first; the layer count settles the second.
  */
 export function settleJob(job: CloudJob | null, detail: PrinterDetail | null): CloudJob | null {
   if (!job || !detail || job.printerId !== detail.printer.id || !detail.printer.busy) return job;
   const started = job.currentLayer !== null ? job.currentLayer > 0 : job.progress > 0;
   if (job.state === "unknown") return { ...job, state: started ? "printing" : "preparing" };
-  const target = detail.temperatures.targetNozzle ?? 0;
-  if (job.state === "printing" && !started && job.progress === 0 && target > 0 && target <= STANDBY_MAX) return { ...job, state: "preparing" };
+  if (job.state === "printing" && job.currentLayer === 0 && job.progress === 0) return { ...job, state: "preparing" };
   return job;
 }
 
