@@ -1,12 +1,13 @@
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import { ChevronRight } from "@/components/icons";
 import { useState, type ReactNode } from "react";
+import { BrickIcon, type BrickIconName } from "@/components/brand/BrickIcon";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import type { LessonTarget } from "../../../welcome/tourSteps";
 
 interface Props {
   title: string;
-  icon: LucideIcon;
+  icon: BrickIconName;
   /** Shown on the right of the header (a count, a switch…). */
   aside?: ReactNode;
   defaultOpen?: boolean;
@@ -17,7 +18,7 @@ interface Props {
 }
 
 /** A sidebar block that folds away, like Printer / Filament / Process in Orca and Anycubic Slicer Next. */
-export function Section({ title, icon: Icon, aside, defaultOpen = true, children, className, lesson }: Props) {
+export function Section({ title, icon, aside, defaultOpen = true, children, className, lesson }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
@@ -25,7 +26,7 @@ export function Section({ title, icon: Icon, aside, defaultOpen = true, children
         <div className="sticky top-0 z-10 flex h-12 items-center gap-1.5 bg-popover pr-3 pl-2">
           <CollapsibleTrigger className="group flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full px-2 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring">
             <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-soft group-data-[state=open]:rotate-90" />
-            <Icon className="size-4 shrink-0 text-muted-foreground" />
+            <BrickIcon name={icon} />
             <span className="truncate text-[15px] font-semibold tracking-[-0.015em]">{title}</span>
           </CollapsibleTrigger>
           {aside}

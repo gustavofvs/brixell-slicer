@@ -1,4 +1,4 @@
-import { XIcon } from "lucide-react";
+import { X } from "@/components/icons";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
@@ -41,7 +41,7 @@ export function DialogContent({
             aria-label={closeLabel}
             className="absolute top-4 right-4 z-10 flex size-8 items-center justify-center rounded-full border border-border bg-foreground/[0.05] text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/10 hover:text-foreground active:scale-90"
           >
-            <XIcon className="size-4" />
+            <X className="size-4" />
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>

@@ -14,7 +14,7 @@ import {
   Scaling,
   Trash2,
   X,
-} from "lucide-react";
+} from "@/components/icons";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -369,7 +369,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
             className={pillBtn(summary.isFavorite ? "active" : "default")}
             onClick={() => void toggleFavorite(summary)}
           >
-            <Heart className={cn("size-4", summary.isFavorite && "fill-destructive text-destructive")} />
+            <Heart className={cn("size-4", summary.isFavorite ? "text-destructive" : "opacity-50")} />
             <span className="max-[680px]:hidden">{t.hub.detail.favorite}</span>
           </Button>
           <Button

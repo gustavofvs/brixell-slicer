@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/components/icons";
 import { motion } from "motion/react";
 import { useState } from "react";
 import quickFilamentsImg from "@/assets/printers/quick-filaments.webp";

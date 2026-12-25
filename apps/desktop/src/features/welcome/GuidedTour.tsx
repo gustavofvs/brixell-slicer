@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Layers2, Loader2, Plus, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Layers2, Loader2, Plus, UserRound } from "@/components/icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";

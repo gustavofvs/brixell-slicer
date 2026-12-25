@@ -1,4 +1,4 @@
-import { Amphora, ArrowLeft, History, ShoppingBag, Wrench, X } from "lucide-react";
+import { Amphora, ArrowLeft, History, ShoppingBag, Wrench, X } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";

@@ -1,4 +1,4 @@
-import { Check, Globe, Monitor } from "lucide-react";
+import { Check, Globe, Monitor } from "@/components/icons";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { FlagIcon } from "@/components/FlagIcon";

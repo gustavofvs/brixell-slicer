@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { Check, ChevronRight } from "@/components/icons";
 import { DropdownMenu as MenuPrimitive } from "radix-ui";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
@@ -26,7 +26,7 @@ export function DropdownMenuRadioItem({ className, children, ...props }: React.C
     <MenuPrimitive.RadioItem className={cn(menuItem, "pr-8", className)} {...props}>
       {children}
       <MenuPrimitive.ItemIndicator className="absolute right-2 flex items-center">
-        <CheckIcon className="size-4 text-primary" />
+        <Check className="size-4 text-primary" />
       </MenuPrimitive.ItemIndicator>
     </MenuPrimitive.RadioItem>
   );
@@ -50,7 +50,7 @@ export function DropdownMenuSubTrigger({ className, children, ...props }: React.
   return (
     <MenuPrimitive.SubTrigger className={cn(menuItem, "pr-7 data-[state=open]:bg-accent", className)} {...props}>
       {children}
-      <ChevronRightIcon className="absolute right-2 size-3.5" />
+      <ChevronRight className="absolute right-2 size-3.5" />
     </MenuPrimitive.SubTrigger>
   );
 }
@@ -67,7 +67,7 @@ export function DropdownMenuCheckboxItem({ className, children, ...props }: Reac
   return (
     <MenuPrimitive.CheckboxItem className={cn(menuItem, "pl-7", className)} {...props}>
       <MenuPrimitive.ItemIndicator className="absolute left-2 flex items-center">
-        <CheckIcon className="size-4 text-primary" />
+        <Check className="size-4 text-primary" />
       </MenuPrimitive.ItemIndicator>
       {children}
     </MenuPrimitive.CheckboxItem>

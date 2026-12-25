@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, RefreshCw, Tag } from "lucide-react";
+import { AlertTriangle, Check, RefreshCw, Tag } from "@/components/icons";
 import { RadioGroup as RadioPrimitive } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";

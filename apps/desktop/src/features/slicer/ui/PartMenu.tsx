@@ -16,7 +16,7 @@ import {
   PackagePlus,
   SlidersHorizontal,
   Waves,
-  Grid3x3,
+  LayoutGrid,
   LayoutPanelLeft,
   Maximize2,
   Ruler,
@@ -24,7 +24,7 @@ import {
   Shapes,
   Trash2,
   Wand2,
-} from "lucide-react";
+} from "@/components/icons";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -149,7 +149,7 @@ export function PartMenu({
             <DropdownMenuShortcut>{mod}D</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void actions.fillPlate(object.id).then((n) => toast(t.partMenu.filled(n)))}>
-            <Grid3x3 />
+            <LayoutGrid />
             {t.partMenu.fill}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => actions.fitToBed(object.id)}>

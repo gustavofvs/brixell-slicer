@@ -39,14 +39,14 @@ import {
   Trash2,
   Undo2,
   Wand2,
-  type LucideIcon,
+  type Icon,
   UserRound,
   SlidersHorizontal,
   Minus,
   Shapes,
   Plus,
   Users,
-} from "lucide-react";
+} from "@/components/icons";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -83,7 +83,7 @@ interface LauncherAction {
   /** One of many: listed only once something is typed. */
   onSearch?: boolean;
   label: string;
-  icon: LucideIcon;
+  icon: Icon;
   keys?: string;
   /** Extra words that should find it (cmdk fuzzy matches these too). */
   keywords?: readonly string[];

@@ -1,4 +1,4 @@
-import { Box, Layers2, Play } from "lucide-react";
+import { Box, Layers2, Play } from "@/components/icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/i18n";

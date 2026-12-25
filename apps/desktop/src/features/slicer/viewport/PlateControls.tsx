@@ -1,5 +1,5 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
-import type { LucideIcon } from "lucide-react";
+import type { Icon } from "@/components/icons";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CanvasTexture, ExtrudeGeometry, Group, Shape, SRGBColorSpace, Vector3 } from "three";
@@ -9,7 +9,7 @@ export interface PlateButton {
   id: string;
   label: string;
   keys?: string;
-  icon: LucideIcon;
+  icon: Icon;
   onClick: () => void;
   disabled?: boolean;
   /** The main action (slice): filled with the accent color. */
@@ -61,8 +61,8 @@ function shadowTexture(): CanvasTexture | null {
   return new CanvasTexture(c);
 }
 
-/** A lucide icon drawn into a texture (white strokes, tinted by the material). */
-function useIconTexture(icon: LucideIcon): CanvasTexture | null {
+/** An icon drawn into a texture (in white, tinted by the material). */
+function useIconTexture(icon: Icon): CanvasTexture | null {
   const [tex, setTex] = useState<CanvasTexture | null>(null);
   useEffect(() => {
     const img = new Image();
@@ -83,7 +83,7 @@ function useIconTexture(icon: LucideIcon): CanvasTexture | null {
     const read = (svg: SVGSVGElement | null) => {
       if (svg) img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
     };
-    root.render(createElement(icon, { ref: read, size: 128, color: "#ffffff", strokeWidth: 2 }));
+    root.render(createElement(icon, { ref: read, size: 128, color: "#ffffff" }));
     return () => {
       live = false;
       // Not while the page itself is being drawn.

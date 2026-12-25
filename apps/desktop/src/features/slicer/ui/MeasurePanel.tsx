@@ -1,4 +1,4 @@
-import { Ruler } from "lucide-react";
+import { Ruler } from "@/components/icons";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";

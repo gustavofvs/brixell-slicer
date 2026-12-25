@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check } from "@/components/icons";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PREP_STAGES, type PrepView } from "../prepStages";

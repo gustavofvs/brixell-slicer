@@ -1,4 +1,4 @@
-import { Box, Loader2, Plus, X } from "lucide-react";
+import { Box, Loader2, Plus, X } from "@/components/icons";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { ActivePill } from "@/components/ui/tabs";

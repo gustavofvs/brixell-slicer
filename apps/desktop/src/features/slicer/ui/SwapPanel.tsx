@@ -1,4 +1,4 @@
-import { ArrowRight, Hand, LayoutGrid, TriangleAlert } from "lucide-react";
+import { ArrowRight, Hand, LayoutGrid, TriangleAlert } from "@/components/icons";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

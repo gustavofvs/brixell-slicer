@@ -1,4 +1,4 @@
-import { Scissors } from "lucide-react";
+import { Scissors } from "@/components/icons";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";

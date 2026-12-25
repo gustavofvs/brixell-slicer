@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Info, Pencil, Printer } from "lucide-react";
+import { ChevronsUpDown, Info, Pencil, Printer } from "@/components/icons";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
@@ -25,7 +25,7 @@ export function PrinterSection() {
   const photo = printerPhoto(machine.model);
   const choose = (name: string) => void actions.choosePrinter(name);
   return (
-    <Section title={t.sidebar.printer} icon={Printer}>
+    <Section title={t.sidebar.printer} icon="printer">
       <div className="flex items-center gap-1">
         <button
           type="button"

@@ -16,7 +16,7 @@ import {
   Sparkles,
   UserRound,
   X,
-} from "lucide-react";
+} from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";

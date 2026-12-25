@@ -1,4 +1,4 @@
-import { Check, Heart } from "lucide-react";
+import { Check, Heart } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -102,7 +102,7 @@ export function LikeButton({ item, onLike, className }: { item: SharedItem; onLi
       className={cn("rounded-full px-2.5 tabular-nums", className)}
       onClick={onLike}
     >
-      <Heart className={cn("size-4", item.liked && "fill-current text-destructive")} />
+      <Heart className={cn("size-4", item.liked ? "text-destructive" : "opacity-50")} />
       {item.likes}
     </Button>
   );

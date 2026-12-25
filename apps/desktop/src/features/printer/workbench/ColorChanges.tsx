@@ -1,4 +1,4 @@
-import { Hand, LoaderCircle } from "lucide-react";
+import { Hand, LoaderCircle } from "@/components/icons";
 import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";

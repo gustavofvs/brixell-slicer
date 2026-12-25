@@ -1,4 +1,4 @@
-import { AlertTriangle, FolderInput } from "lucide-react";
+import { AlertTriangle, FolderInput } from "@/components/icons";
 import { useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";

@@ -1,6 +1,7 @@
-import { Check, ChevronDown, Download, ExternalLink, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "lucide-react";
+import { Check, ChevronDown, Download, ExternalLink, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
+import { BrickIcon } from "@/components/brand/BrickIcon";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useLens } from "@/components/glass/useLens";
 import { LanguageMenu } from "@/components/LanguageMenu";
@@ -27,17 +28,8 @@ import { pausesOf, type View } from "../state";
 import { firstSlot } from "../swaps";
 import { useShell } from "./ShellContext";
 import { usePrintOut } from "./usePrintOut";
-import { CommunityTabIcon, HomeTabIcon, HubTabIcon, PluginsTabIcon, PrepareTabIcon, PreviewTabIcon, PrinterTabIcon, type TopBarIconProps } from "./TopBarIcons";
 
-const TABS: { view: View; Icon: (props: TopBarIconProps) => React.ReactNode }[] = [
-  { view: "home", Icon: HomeTabIcon },
-  { view: "hub", Icon: HubTabIcon },
-  { view: "community", Icon: CommunityTabIcon },
-  { view: "plugins", Icon: PluginsTabIcon },
-  { view: "prepare", Icon: PrepareTabIcon },
-  { view: "preview", Icon: PreviewTabIcon },
-  { view: "printer", Icon: PrinterTabIcon },
-];
+const TABS: readonly View[] = ["home", "hub", "community", "plugins", "prepare", "preview", "printer"];
 
 const swap = {
   initial: { opacity: 0, y: -4 },
@@ -100,7 +92,7 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
       <div ref={lens} className="glass inline-flex h-10 shrink-0 items-center gap-0.5 rounded-full px-1">
         <Tabs value={state.view} onValueChange={(v) => dispatch({ type: "setView", view: v as View })}>
           <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0">
-            {TABS.map(({ view, Icon }) => {
+            {TABS.map((view) => {
               const disabled = view === "preview" && !sliced;
               const active = state.view === view;
               const trigger = (
@@ -121,7 +113,7 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
                       animate={{ scale: active ? 1.07 : 1, y: active ? -0.5 : 0 }}
                       transition={APPLE_SPRING}
                     >
-                      <Icon active={active} />
+                      <BrickIcon name={view} build={active} className="size-5.5!" />
                     </motion.span>
                     {/* Folded, not removed: screen readers still read the name. */}
                     <span

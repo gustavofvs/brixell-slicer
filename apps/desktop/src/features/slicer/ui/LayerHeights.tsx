@@ -1,4 +1,4 @@
-import { Eraser, Sparkles, Waves } from "lucide-react";
+import { Eraser, Sparkles, Waves } from "@/components/icons";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
