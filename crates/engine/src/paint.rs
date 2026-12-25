@@ -314,27 +314,33 @@ pub fn split_colors(
                 return vec![(slot, area.clone())];
             }
             // Wavefront: every colour grows a step at a time into what is left.
+            // Only what it took last can reach further: the rest of what is
+            // near the older part is taken already.
+            let mut fronts: Vec<Shapes> = grown.iter().map(|(_, s)| s.clone()).collect();
             let taken: Shapes = grown.iter().flat_map(|(_, s)| s.clone()).collect();
             let mut left = geom::difference(area, &taken);
             let mut rounds = 0;
             while !left.is_empty() && rounds < 200 {
                 rounds += 1;
                 let mut moved = false;
-                for (_, s) in &mut grown {
-                    if s.is_empty() {
+                for ((_, s), front) in grown.iter_mut().zip(&mut fronts) {
+                    if front.is_empty() {
                         continue;
                     }
-                    let add = geom::intersect(&geom::offset(s, to_units(step)), &left);
-                    if add.is_empty() {
+                    *front = geom::intersect(&geom::offset(front, to_units(step)), &left);
+                    if front.is_empty() {
                         continue;
                     }
-                    left = geom::difference(&left, &add);
-                    *s = geom::union(s, &add);
+                    left = geom::difference(&left, front);
+                    s.extend(front.iter().cloned());
                     moved = true;
                 }
                 if !moved {
                     break;
                 }
+            }
+            for (_, s) in &mut grown {
+                *s = geom::union_all(s);
             }
             if !left.is_empty() {
                 match grown.iter_mut().find(|(s, _)| *s == default) {
