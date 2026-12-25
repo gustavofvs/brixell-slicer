@@ -13,7 +13,6 @@ import {
   Frame,
   Gauge,
   GitCompareArrows,
-  Grid2X2,
   Grid3x3,
   Heater,
   Layers,
@@ -329,13 +328,19 @@ function LayerGlyph({ lines }: { lines: number }) {
   );
 }
 
-const PAGE_ICONS: Record<SettingPage, typeof Sparkles> = {
-  quality: Sparkles,
-  strength: Grid2X2,
-  speed: Gauge,
-  support: Shield,
-  others: Wrench,
-};
+/** Names in a row, as in Bambu Studio: all five stay readable, with no icon to learn. */
+function PageTabs({ pages }: { pages: { id: SettingPage; dirty: boolean }[] }) {
+  return (
+    <TabsList variant="line" aria-label={t.sidebar.process} className="-mx-2 flex h-9 justify-between gap-0 border-0 @[290px]:-mx-1">
+      {pages.map(({ id, dirty }) => (
+        <TabsTrigger key={id} value={id} aria-label={settingPageLabels[id]} className="rounded-md text-[11.5px] tracking-[-0.01em] @[290px]:text-xs">
+          {settingPageShort[id]}
+          {dirty && <span aria-hidden="true" className="absolute -top-0.5 -right-1.5 size-1.5 rounded-full bg-primary dark:bg-ring" />}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  );
+}
 
 const GROUP_ICONS: Record<string, typeof Sparkles> = {
   layerHeight: Layers,
@@ -537,22 +542,8 @@ function AdvancedProcess() {
       ) : (
         <Tabs ref={pageTabs} value={shownPage} onValueChange={openPage} className="scroll-mt-12">
           {/* Stays in reach while the page scrolls, under the header of the block. */}
-          <div className="sticky top-12 z-[9] -mx-1 bg-popover px-1 pb-1">
-            <TabsList aria-label={t.sidebar.process} className="flex h-auto w-full rounded-2xl">
-              {pages.map(({ page: id, groups }) => {
-                const Icon = PAGE_ICONS[id];
-                const dirty = groups.some((g) => g.defs.some((d) => isModified(d.id)));
-                return (
-                  <TabsTrigger key={id} value={id} aria-label={settingPageLabels[id]} title={settingPageLabels[id]} className="h-12! min-w-0 flex-auto rounded-[14px]! px-1! text-[10.5px]">
-                    <span className="flex min-w-0 flex-col items-center gap-0.5">
-                      <Icon aria-hidden="true" className="size-4" />
-                      <span className="max-w-full truncate">{settingPageShort[id]}</span>
-                    </span>
-                    {dirty && <span aria-hidden="true" className="absolute -top-0.5 right-0 size-1.5 rounded-full bg-primary dark:bg-ring" />}
-                  </TabsTrigger>
-                );
-              })}
-            </TabsList>
+          <div className="@container sticky top-12 z-[9] -mx-1 bg-popover px-1 pb-1">
+            <PageTabs pages={pages.map(({ page: id, groups }) => ({ id, dirty: groups.some((g) => g.defs.some((d) => isModified(d.id))) }))} />
           </div>
           {pages.map(({ page: id, groups }) => (
             <TabsContent key={id} value={id} className="flex flex-col gap-2 pt-2 outline-none">

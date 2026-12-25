@@ -24,8 +24,8 @@ export const settingPageLabels = {
 /** Same pages where only a few letters fit. */
 export const settingPageShort: Record<keyof typeof settingPageLabels, string> = {
   quality: "Calidad",
-  strength: "Resist.",
-  speed: "Veloc.",
+  strength: "Resistencia",
+  speed: "Velocidad",
   support: "Soporte",
   others: "Otros",
 };
