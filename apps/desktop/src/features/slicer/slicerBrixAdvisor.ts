@@ -137,6 +137,8 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup, falls
     const focused = state.selectedId !== null ? state.objects.filter((o) => o.id === state.selectedId) : state.objects;
     const inspectList = focused.length > 0 ? focused : state.objects;
     for (const obj of inspectList) {
+      // A calibration tower is thin on purpose: turning it or holding it up would spoil the test.
+      if (obj.calibration) continue;
       const mesh = outerMesh(obj, meshLookup);
       if (!mesh || mesh.indices.length < 3) continue;
       analyzedAnyMesh = true;

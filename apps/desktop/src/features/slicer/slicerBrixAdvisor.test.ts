@@ -161,6 +161,9 @@ describe("slicerBrixAdvisor", () => {
     // The engine looked at it and it holds itself: no warning, whatever the triangles say.
     expect(diagnosePlate(st, () => reducibleMesh, () => false).needsSupportIds).toEqual([]);
     expect(diag.reducibleSupportIds).toEqual([10]);
+    // A calibration tower is that shape on purpose: no advice to turn it or hold it up.
+    const tower = makeState([makePart({ id: 10, calibration: { bands: [] } as never })]);
+    expect(diagnosePlate(tower, () => reducibleMesh)).toMatchObject({ needsSupportIds: [], reducibleSupportIds: [], lowAdhesionIds: [] });
     // Sliced with supports on: the time and the cost, not the same advice again.
     const settled: SlicerState = {
       ...st,
