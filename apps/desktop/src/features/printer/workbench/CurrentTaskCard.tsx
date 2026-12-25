@@ -197,7 +197,7 @@ export function CurrentTaskCard({ job, prep, colors = null, online, busy, canCon
       {job.speedModes.length > 0 && (
         <div>
           <p className="mb-1.5 text-xs text-muted-foreground">{t.printer.workbench.task.speedMode}</p>
-          <div role="group" aria-label={t.printer.workbench.task.speedMode} className="flex gap-0.5 rounded-full bg-muted p-0.5">
+          <div role="group" aria-label={t.printer.workbench.task.speedMode} className="flex flex-wrap gap-0.5 rounded-[1.125rem] bg-muted p-0.5">
             {job.speedModes.map((m) => {
               const on = job.speedMode === m.mode;
               return (
@@ -209,7 +209,7 @@ export function CurrentTaskCard({ job, prep, colors = null, online, busy, canCon
                   disabled={!canControl}
                   onClick={() => !on && void onSpeedMode(m.mode)}
                   className={cn(
-                    "h-8 min-w-0 flex-1 truncate rounded-full px-1.5 text-xs font-medium transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default",
+                    "h-8 flex-auto rounded-full px-2 text-xs whitespace-nowrap font-medium transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default",
                     on ? "bg-card text-foreground shadow-xs dark:bg-white/[0.12]" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
