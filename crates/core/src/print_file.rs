@@ -142,6 +142,20 @@ impl PrintFile {
         })
     }
 
+    /// The printer it was sliced for, by its own code.
+    pub fn model_id(&self) -> &str {
+        &self.model_id
+    }
+
+    /// The nozzle of each filament as the printer counts them: 0 the right
+    /// one, 1 the left one. Empty on a printer with one nozzle.
+    pub fn nozzles(&self) -> Vec<u8> {
+        if self.extruders < 2 {
+            return Vec::new();
+        }
+        vec![u8::from(self.extruder == 1); self.filaments.len()]
+    }
+
     /// Slots, from 0, the printer has to find: those that print something, with
     /// their grams and millimetres. Swapped by hand it never changes filament by
     /// itself, so it only knows the first one, which stands for all.

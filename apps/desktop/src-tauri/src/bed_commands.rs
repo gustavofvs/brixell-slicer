@@ -5,6 +5,7 @@
 //! only started with a fresh "clear" given here, used once: the window can't
 //! make one up.
 
+use crate::bambu_commands::BambuState;
 use crate::cloud_commands::CloudState;
 use crate::workspace::AppError;
 use brixell_bed_check::{
@@ -262,10 +263,16 @@ pub fn bed_outlines(setup: PlateSetup, positions: Vec<f64>) -> Vec<Option<[[f64;
 pub async fn bed_start(
     state: State<'_, BedState>,
     cloud: State<'_, CloudState>,
+    bambu: State<'_, BambuState>,
     printer_id: i64,
 ) -> Result<Uuid, AppError> {
     state.spend(printer_id);
-    let last_job = cloud.idle_printer(printer_id).await?;
+    // Printers of this network have negative numbers.
+    let last_job = if printer_id < 0 {
+        bambu.idle(printer_id).await?
+    } else {
+        cloud.idle_printer(printer_id).await?
+    };
     let id = Uuid::new_v4();
     lock(&state.guard).session = Some(Session {
         id,

@@ -24,7 +24,7 @@ pub mod send;
 mod state;
 pub mod view;
 
-pub use link::{Access, Link, Pins, Ports, identify};
+pub use link::{Access, Link, Pins, Ports, identify, is_serial};
 pub use models::Model;
 
 /// Why something with a printer did not work. The app has its own text for

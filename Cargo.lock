@@ -662,6 +662,7 @@ version = "0.3.3"
 dependencies = [
  "brixell-account",
  "brixell-anycubic-cloud",
+ "brixell-bambu",
  "brixell-bed-check",
  "brixell-catalog",
  "brixell-core",

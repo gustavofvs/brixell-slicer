@@ -184,6 +184,26 @@ pub fn find(code: &str) -> Option<&'static Model> {
     MODELS.iter().find(|m| m.code == code)
 }
 
+/// The model by how its serial number begins, for the ones this is known of.
+/// Used when the address was typed and the printer did not say its model.
+pub fn of_serial(serial: &str) -> Option<&'static Model> {
+    find(match serial.get(..3)? {
+        "00M" => "BL-P001",
+        "00W" => "BL-P002",
+        "03W" => "C13",
+        "01S" => "C11",
+        "01P" => "C12",
+        "22E" => "N7",
+        "030" => "N1",
+        "039" => "N2S",
+        "093" => "O1S",
+        "094" => "O1D",
+        "239" => "O1E",
+        "31B" => "O1C2",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,7 @@
 //! Desktop entry point. `main.rs` stays thin; all app wiring lives here.
 
 mod account_commands;
+mod bambu_commands;
 mod bed_commands;
 mod catalog_commands;
 mod cloud_commands;
@@ -81,6 +82,7 @@ pub fn run() {
             app.manage(catalog_state);
             app.manage(bed_commands::BedState::load(app.handle()));
             app.manage(cloud_commands::CloudState::default());
+            app.manage(bambu_commands::BambuState::load(app.handle()));
             app.manage(account_commands::AccountState::default());
             app.manage(plugin_commands::PluginState::load(app.handle()));
             app.manage(UnsavedChanges::default());
@@ -154,6 +156,30 @@ pub fn run() {
             cloud_commands::cloud_update_printer_firmware,
             cloud_commands::cloud_update_ace_firmware,
             cloud_commands::cloud_open_camera,
+            bambu_commands::bambu_models,
+            bambu_commands::bambu_discover,
+            bambu_commands::bambu_add,
+            bambu_commands::bambu_remove,
+            bambu_commands::bambu_printers,
+            bambu_commands::bambu_printer_detail,
+            bambu_commands::bambu_job,
+            bambu_commands::bambu_control,
+            bambu_commands::bambu_set_temperature,
+            bambu_commands::bambu_set_fan,
+            bambu_commands::bambu_set_speed_mode,
+            bambu_commands::bambu_move_axis,
+            bambu_commands::bambu_disengage_motors,
+            bambu_commands::bambu_set_light,
+            bambu_commands::bambu_feed_filament,
+            bambu_commands::bambu_set_slot,
+            bambu_commands::bambu_set_drying,
+            bambu_commands::bambu_refresh,
+            bambu_commands::bambu_set_ai_settings,
+            bambu_commands::bambu_rename,
+            bambu_commands::bambu_clear_error,
+            bambu_commands::bambu_camera,
+            bambu_commands::bambu_camera_stop,
+            bambu_commands::bambu_send_print,
             bed_commands::bed_calibration,
             bed_commands::bed_forget_calibration,
             bed_commands::bed_outlines,

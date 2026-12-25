@@ -22,6 +22,7 @@ brixell-orca-bridge = { workspace = true }
 brixell-engine = { workspace = true }
 brixell-catalog = { workspace = true }
 brixell-anycubic-cloud = { workspace = true }
+brixell-bambu = { workspace = true }
 brixell-account = { workspace = true }
 brixell-bed-check = { workspace = true }
 brixell-mac-quit = { workspace = true }

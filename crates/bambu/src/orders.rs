@@ -1,7 +1,7 @@
 //! The messages a printer understands. [`crate::Link`] numbers and sends them.
 
 use crate::models::Model;
-use crate::state::Tray;
+pub use crate::state::Tray;
 use crate::view::{AiSettings, FanChannel, JobControl, MoveAxis, MoveDirection};
 use crate::{BambuError, Result};
 use serde_json::{Value, json};

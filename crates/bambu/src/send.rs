@@ -7,6 +7,7 @@ use crate::view::{Control, PrintOptions, SlotMapping};
 use crate::{BambuError, Result};
 use brixell_plugins::ftps;
 use brixell_plugins::manifest::Protocol;
+use md5::{Digest, Md5};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,6 +24,22 @@ pub struct Print<'a> {
     /// Nozzle of each filament (0 right, 1 left), on a printer with two.
     pub nozzles: &'a [u8],
     pub options: PrintOptions,
+}
+
+/// MD5 of a file, as the printer checks it.
+pub fn md5(file: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut from = std::fs::File::open(file)?;
+    let mut sum = Md5::new();
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        let n = from.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        sum.update(&buf[..n]);
+    }
+    Ok(sum.finalize().iter().map(|b| format!("{b:02X}")).collect())
 }
 
 /// Name of the file on the printer: plain letters, so every firmware reads it.

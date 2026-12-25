@@ -3,6 +3,9 @@
 <!-- Merged by Tauri. Without a language of its own, macOS shows its open and save windows in English. -->
 <plist version="1.0">
 <dict>
+  <!-- Without these, macOS 15 keeps the app away from printers of the same network. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Finds and controls the 3D printers of your own network.</string>
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleLocalizations</key>
