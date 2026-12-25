@@ -160,9 +160,15 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
               <InlineLoader size="sm" label={t.printer.workbench.camera.connecting} className="glass rounded-full px-4 py-2 text-sm" />
             ) : (
               <>
-                {poster && <div className="flex min-h-0 w-full flex-1 items-center justify-center">{poster}</div>}
-                <div className="flex max-w-sm flex-col items-center gap-4">
-                  <p role={error ? "alert" : undefined} className={`text-sm text-pretty ${error ? "text-destructive" : "text-muted-foreground"}`}>
+                {poster && <div className="absolute inset-x-0 top-0 bottom-14">{poster}</div>}
+                <div
+                  className={
+                    poster
+                      ? "glass relative mt-auto flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-full py-2 pr-2 pl-5 text-left"
+                      : "flex max-w-sm flex-col items-center gap-4"
+                  }
+                >
+                  <p role={error ? "alert" : undefined} className={`text-sm text-pretty ${poster ? "min-w-[12rem] flex-1" : ""} ${error ? "text-destructive" : poster ? "text-foreground" : "text-muted-foreground"}`}>
                     {unavailableText ?? error ?? (unavailable ? t.printer.workbench.camera.unavailable : (canCheckBed ? t.printer.workbench.camera.idleHint : t.bambu.camera.idle))}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">

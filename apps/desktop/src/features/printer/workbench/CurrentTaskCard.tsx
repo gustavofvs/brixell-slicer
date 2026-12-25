@@ -12,6 +12,7 @@ import type { ColorProgress } from "../colorPlan";
 import type { PrepView } from "../prepStages";
 import { ColorChanges } from "./ColorChanges";
 import { primaryBtn } from "./pillStyles";
+import { AnimatedNumber } from "./LiveVisuals";
 import { PrepSteps } from "./PrepSteps";
 
 interface CurrentTaskCardProps {
@@ -110,10 +111,9 @@ export function CurrentTaskCard({
 
   return (
     <section className="@container p-5">
-      <div className="grid gap-x-8 gap-y-4 @3xl:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className="grid gap-x-7 gap-y-4 @3xl:grid-cols-[minmax(0,1fr)_17rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <div className="flex items-center gap-3">
-            {job.imageUrl && <img src={job.imageUrl} alt="" className="size-12 shrink-0 rounded-2xl bg-muted object-cover" draggable={false} />}
             <div className="min-w-0 flex-1">
               <h3 className="truncate text-base font-semibold" title={job.name}>
                 {job.name || t.printer.workbench.task.title}
@@ -138,7 +138,7 @@ export function CurrentTaskCard({
               <div>
                 <div className="flex items-end justify-between gap-3">
                   <span className="font-num text-6xl leading-[0.9] font-medium tracking-[-0.06em]">
-                    {job.progress}
+                    <AnimatedNumber value={job.progress} />
                     <span className="text-3xl text-muted-foreground">%</span>
                   </span>
                   {job.remainingMinutes !== null && (
@@ -165,10 +165,12 @@ export function CurrentTaskCard({
                         ? "bg-amber-500"
                         : "bg-[linear-gradient(90deg,var(--primary),color-mix(in_oklab,var(--primary)_55%,white))] shadow-[0_0_14px_var(--primary)]",
                     )}
-                    initial={false}
+                    initial={{ scaleX: 0 }}
                     animate={{ scaleX: job.progress / 100 }}
-                    transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
-                  />
+                    transition={{ duration: 1.2, ease: [0.23, 1, 0.32, 1] }}
+                  >
+                    {!paused && <span className="progress-sheen block size-full rounded-full" />}
+                  </motion.div>
                 </div>
               </div>
 

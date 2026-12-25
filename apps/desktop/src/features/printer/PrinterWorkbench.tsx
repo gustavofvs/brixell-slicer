@@ -47,7 +47,7 @@ import { printerApi } from "./printerApi";
 import { bambuApi, isBambu } from "./bambuApi";
 import { AlertsCard, ConnectionNotice, ReadOnlyNotice } from "./bambu/Notices";
 import { errorText } from "./cloudErrorText";
-import { modelKey } from "./mapping";
+import { modelKey, rgbCss } from "./mapping";
 import { colorPlanOf, colorProgress } from "./colorPlan";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { AcePanel } from "./workbench/AcePanel";
@@ -71,6 +71,7 @@ import { bedReportText } from "./workbench/bedText";
 import type { BrixActionId } from "./workbench/brixAdvisor";
 import { BrixCopilot } from "./workbench/BrixCopilot";
 import { CameraPanel } from "./workbench/CameraPanel";
+import { PrintStage, TempDial } from "./workbench/LiveVisuals";
 import { CurrentTaskCard, StatusDot } from "./workbench/CurrentTaskCard";
 import { DeviceInfoCard } from "./workbench/DeviceInfoCard";
 import { LubricationCard, LubricationNotice } from "./workbench/LubricationCard";
@@ -783,6 +784,14 @@ export function PrinterWorkbench() {
   // The left one first, as they sit on the printer.
   const nozzles: NozzleReading[] = [...(shownDetail?.temperatures.nozzles ?? [])].sort((a, b) => b.id - a.id);
   const allSlots = shownDetail?.ace.flatMap((b) => b.slots) ?? [];
+  const nozzleTarget = shownDetail
+    ? preparing
+      ? shownDetail.temperatures.targetNozzle || activeJob?.targetNozzleTemp
+      : (activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle)
+    : null;
+  const bedTarget = shownDetail ? activeJob?.targetBedTemp || shownDetail.temperatures.targetBed : null;
+  const feedingSlot = activeJob ? shownDetail?.ace.map((box) => box.slots[box.loadedSlot ?? -1]).find(Boolean) : undefined;
+  const stageColor = rgbCss((feedingSlot ?? allSlots.find((sl) => sl.loaded))?.color ?? [59, 130, 246]);
   const lowSpoolCount = allSlots.filter((s) => {
     if (!s.loaded) return false;
     const entry = activeSpools[String(s.index)];
@@ -1024,7 +1033,7 @@ export function PrinterWorkbench() {
                       <LubricationNotice status={lubrication} printing={!!activeJob} onOpen={() => setActiveTab("device")} onSnooze={onSnoozeLubrication} />
                     )}
 
-                    <div className={cn(panel, "min-w-0 overflow-hidden")}>
+                    <Rise order={0} className={cn(panel, "min-w-0 overflow-hidden")}>
                       <CurrentTaskCard
                         job={shownJob}
                         prep={prep}
@@ -1037,9 +1046,10 @@ export function PrinterWorkbench() {
                         onSpeedMode={onSpeedMode}
                         onGoPrepare={() => dispatch({ type: "setView", view: "prepare" })}
                       />
-                    </div>
+                    </Rise>
 
                     <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4 max-[1040px]:grid-cols-1">
+                      <Rise order={1} className="min-w-0">
                       <CameraPanel
                         printerId={shownDetail.printer.id}
                         online={online}
@@ -1050,11 +1060,23 @@ export function PrinterWorkbench() {
                         paused={bedOpen}
                         openSignal={openSignal}
                         jobBadge={jobBadge}
+                        poster={
+                          activeJob ? (
+                            <PrintStage
+                              progress={activeJob.progress}
+                              imageUrl={activeJob.imageUrl}
+                              color={stageColor}
+                              state={activeJob.state as "printing" | "paused" | "preparing"}
+                              className="size-full bg-transparent"
+                            />
+                          ) : undefined
+                        }
                         canCheckBed={!local}
                         unavailableText={local?.cameraOff ? t.bambu.camera.off : undefined}
                       />
+                      </Rise>
 
-                      <div className="flex min-w-0 flex-col gap-4">
+                      <Rise order={2} className="flex min-w-0 flex-col gap-4">
                         <button
                           type="button"
                           onClick={() => setActiveTab("thermal")}
@@ -1065,40 +1087,31 @@ export function PrinterWorkbench() {
                           )}
                         >
                           <span className="text-sm font-medium">{t.printer.workbench.tabs.thermal}</span>
-                          {nozzles.length > 0 ? (
-                            nozzles.map((n) => (
-                              <Reading key={n.id} label={t.bambu.nozzle[n.id] ?? ""} current={n.temp} target={n.target} max={320} working={false} mark={n.active ? t.bambu.nozzleInUse : undefined} />
-                            ))
-                          ) : (
-                            <Reading
-                              label={t.printer.workbench.thermal.nozzle}
-                              current={shownDetail.temperatures.nozzle}
-                              target={
-                                preparing
-                                  ? shownDetail.temperatures.targetNozzle || activeJob.targetNozzleTemp
-                                  : (activeJob?.targetNozzleTemp ?? shownDetail.temperatures.targetNozzle)
-                              }
-                              max={320}
-                              working={!!activeJob}
+                          <span className="grid grid-cols-2 gap-x-2 gap-y-4">
+                            {nozzles.length > 0 ? (
+                              nozzles.map((n) => (
+                                <TempDial key={n.id} label={t.bambu.nozzle[n.id] ?? ""} current={n.temp} target={n.target} max={320} sub={targetText(n.target, false)} mark={n.active ? t.bambu.nozzleInUse : undefined} />
+                              ))
+                            ) : (
+                              <TempDial label={t.printer.workbench.thermal.nozzle} current={shownDetail.temperatures.nozzle} target={nozzleTarget} max={320} sub={targetText(nozzleTarget, !!activeJob)} />
+                            )}
+                            <TempDial
+                              label={t.printer.workbench.thermal.bed}
+                              current={shownDetail.temperatures.bed}
+                              target={bedTarget}
+                              max={120}
+                              sub={targetText(bedTarget, !!activeJob)}
                             />
-                          )}
-                          <Reading
-                            label={t.printer.workbench.thermal.bed}
-                            current={shownDetail.temperatures.bed}
-                            target={activeJob?.targetBedTemp || shownDetail.temperatures.targetBed}
-                            max={120}
-                            working={!!activeJob}
-                          />
-                          {shownDetail.temperatures.chamber != null && (
-                            <Reading
-                              label={t.bambu.chamber}
-                              current={shownDetail.temperatures.chamber}
-                              target={shownDetail.temperatures.targetChamber}
-                              max={65}
-                              passive={!shownDetail.temperatures.chamberLimit}
-                              working={false}
-                            />
-                          )}
+                            {shownDetail.temperatures.chamber != null && (
+                              <TempDial
+                                label={t.bambu.chamber}
+                                current={shownDetail.temperatures.chamber}
+                                target={shownDetail.temperatures.targetChamber}
+                                max={65}
+                                sub={shownDetail.temperatures.chamberLimit ? targetText(shownDetail.temperatures.targetChamber, false) : "\u00a0"}
+                              />
+                            )}
+                          </span>
                         </button>
 
                         <button
@@ -1118,7 +1131,7 @@ export function PrinterWorkbench() {
                           </span>
                           <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                         </button>
-                      </div>
+                      </Rise>
                     </div>
 
                     {bedOpen && (
@@ -1128,6 +1141,7 @@ export function PrinterWorkbench() {
                     )}
 
                     {allSlots.length > 0 && (
+                      <Rise order={3}>
                       <section className={cn(panel, "p-5")}>
                         <div className="mb-3 flex items-center justify-between gap-2">
                           <h3 className="text-sm font-medium">{t.printer.workbench.ace.title}</h3>
@@ -1136,7 +1150,7 @@ export function PrinterWorkbench() {
                           </Button>
                         </div>
                         <div className="grid grid-cols-4 gap-2 max-[720px]:grid-cols-2">
-                          {allSlots.slice(0, 8).map((slot) => {
+                          {allSlots.slice(0, 8).map((slot, order) => {
                             const feeding = !!activeJob && shownDetail.ace.some((box) => box.slots[box.loadedSlot ?? -1]?.index === slot.index);
                             const tracked = activeSpools[String(slot.index)];
                             const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
@@ -1153,7 +1167,8 @@ export function PrinterWorkbench() {
                                 key={slot.index}
                                 type="button"
                                 onClick={() => setActiveTab("ace")}
-                                className="flex items-center gap-3 rounded-2xl bg-muted/50 p-2.5 pr-3 text-left transition-colors outline-none hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring"
+                                style={{ animationDelay: `${380 + order * 60}ms` }}
+                                className="plate-tile flex items-center gap-3 rounded-2xl bg-muted/50 p-2.5 pr-3 text-left transition-[background-color,translate] duration-200 hover:-translate-y-0.5 outline-none hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring"
                               >
                                 <FilamentSpool
                                   color={slot.color}
@@ -1182,6 +1197,7 @@ export function PrinterWorkbench() {
                           })}
                         </div>
                       </section>
+                      </Rise>
                     )}
                   </motion.div>
                 </TabsPrimitive.Content>
@@ -1350,45 +1366,21 @@ function EmptyStage({
   );
 }
 
-interface ReadingProps {
-  label: string;
-  current: number | null;
-  target: number | null | undefined;
-  /** Top of the bar, a bit above the highest the heater reaches. */
-  max: number;
-  /** During a job a missing target means the cloud left it out, not that the heater is off. */
-  working: boolean;
-  /** Only measures, never heats. */
-  passive?: boolean;
-  /** A word beside the name, like which nozzle is printing. */
-  mark?: string;
+/** What sits under a temperature: its target, or why there is none. */
+function targetText(target: number | null | undefined, working: boolean): string {
+  return target ? t.printer.workbench.thermal.target(target) : working ? t.printer.workbench.thermal.noTarget : t.printer.workbench.thermal.off;
 }
 
-/** One temperature: the number, its target, and a slim bar with a tick where the target is. */
-function Reading({ label, current, target, max, working, passive = false, mark }: ReadingProps) {
-  const pct = (v: number) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
-  const reached = !!target && current !== null && Math.abs(current - target) <= 3;
+/** Blocks of the overview come up one after the other, like the rest of the app's panels. */
+function Rise({ order, className, children }: { order: number; className?: string; children: React.ReactNode }) {
   return (
-    <span className="block">
-      <span className="flex items-baseline justify-between gap-3">
-        <span className="flex min-w-0 items-baseline gap-2 text-sm text-muted-foreground">
-          <span className="truncate">{label}</span>
-          {mark && <span className="shrink-0 text-xs font-medium text-primary">{mark}</span>}
-        </span>
-        <span className="shrink-0 font-num text-2xl leading-none font-medium tracking-[-0.03em]">{current === null ? "—" : `${current}°`}</span>
-      </span>
-      <span className="relative mt-2 block h-1.5 rounded-full bg-muted">
-        {current !== null && (
-          <span
-            className={cn("absolute inset-y-0 left-0 rounded-full transition-[width] duration-500", !target ? "bg-muted-foreground/40" : reached ? "bg-success" : "bg-primary")}
-            style={{ width: pct(current) }}
-          />
-        )}
-        {!!target && <span className="absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground/70" style={{ left: pct(target) }} />}
-      </span>
-      <span className="mt-1.5 block text-xs text-muted-foreground tabular-nums">
-        {passive ? "\u00a0" : target ? t.printer.workbench.thermal.target(target) : working ? t.printer.workbench.thermal.noTarget : t.printer.workbench.thermal.off}
-      </span>
-    </span>
+    <motion.div
+      className={className}
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: 0.06 + order * 0.07, duration: 0.5, ease: BRIXELL_EASE }}
+    >
+      {children}
+    </motion.div>
   );
 }

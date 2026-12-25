@@ -682,3 +682,19 @@
 .dark .brick-icon [data-face="top"] { fill: currentColor; }
 .dark .brick-icon [data-face="left"] { fill: color-mix(in srgb, currentColor 62%, var(--brick-seam)); }
 .dark .brick-icon [data-face="right"] { fill: color-mix(in srgb, currentColor 34%, var(--brick-seam)); }
+
+/* Light sweeping along a running progress bar (printer panel). */
+@keyframes progress-sheen {
+  from { background-position: 200% 0; }
+  to { background-position: -100% 0; }
+}
+.progress-sheen {
+  background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.45) 50%, transparent 70%);
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: progress-sheen 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-sheen { animation: none; }
+}
+:root[data-fx="light"] .progress-sheen { animation: none; }

@@ -1,4 +1,6 @@
+import { motion } from "motion/react";
 import { useId } from "react";
+import { BRIXELL_EASE } from "@/lib/motion";
 import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
 import { cn } from "@/lib/utils";
 import { rgbCss } from "../mapping";
@@ -69,7 +71,8 @@ export function FilamentSpool({
       <svg viewBox="0 0 100 100" className={cn("size-full", feeding && "motion-safe:animate-[spin_6s_linear_infinite]")}>
         <defs>
           <clipPath id={clipId}>
-            <circle cx="50" cy="50" r={coilOuter} />
+            {/* The filament winds on when the spool appears and follows the grams after. */}
+            <motion.circle cx="50" cy="50" initial={{ r: HUB }} animate={{ r: coilOuter }} transition={{ duration: 0.9, ease: BRIXELL_EASE }} />
           </clipPath>
         </defs>
         {/* Flange */}
