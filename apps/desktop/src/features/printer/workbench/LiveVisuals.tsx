@@ -117,8 +117,8 @@ export function TempDial({
 
 /**
  * The job drawn as it is being built: the part's picture fills in color from the plate up to the
- * current progress, with the nozzle sweeping along the layer it is on. Without a picture, a stack
- * of layers in the filament color does the same.
+ * current progress, with the nozzle sweeping along the layer it is on. Used when the job was not
+ * sent from here, with the picture the printer's cloud gives.
  */
 export function PrintStage({
   progress,
@@ -136,10 +136,6 @@ export function PrintStage({
   const reduce = useReducedMotion();
   const p = Math.max(0, Math.min(100, progress));
   const moving = state === "printing" && !reduce;
-  const LAYERS = 26;
-  const done = Math.round((p / 100) * LAYERS);
-  // Layer widths of a simple vase, widest at the shoulder.
-  const width = (i: number) => 52 + Math.sin((i / (LAYERS - 1)) * Math.PI * 0.85 + 0.25) * 30;
   const lineColor = state === "paused" ? "#f59e0b" : color;
 
   return (
@@ -154,7 +150,7 @@ export function PrintStage({
       <div className="absolute bottom-[9%] left-1/2 aspect-[6/1] h-[5%] max-w-[90%] -translate-x-1/2 rounded-full bg-foreground/12 [box-shadow:0_6px_18px_rgb(0_0_0/0.25)]" />
 
       <div className="absolute top-[10%] bottom-[13%] left-1/2 aspect-[4/5] max-w-[84%] -translate-x-1/2">
-        {imageUrl ? (
+        {imageUrl && (
           <>
             <img src={imageUrl} alt="" draggable={false} className="absolute inset-0 size-full object-contain opacity-25 grayscale" />
             <motion.img
@@ -167,35 +163,6 @@ export function PrintStage({
               transition={{ duration: 1.2, ease: BRIXELL_EASE }}
             />
           </>
-        ) : (
-          <div className="absolute inset-0 flex flex-col-reverse items-center justify-start">
-            {Array.from({ length: LAYERS }, (_, i) => {
-              const built = i < done;
-              return (
-                <motion.span
-                  key={i}
-                  className={cn(
-                    "block shrink-0 rounded-[3px]",
-                    !built && "rounded-none border-x border-dashed border-foreground/20",
-                    !built && i === LAYERS - 1 && "border-t",
-                  )}
-                  style={{
-                    width: `${width(i)}%`,
-                    height: `${100 / LAYERS}%`,
-                    backgroundColor: built ? color : "transparent",
-                    // Light from the left, so the stack reads as a round part.
-                    boxShadow: built ? "inset 0 -1px 0 rgb(0 0 0 / 0.2)" : undefined,
-                    backgroundImage: built
-                      ? "linear-gradient(90deg, rgb(0 0 0 / 0.22), rgb(255 255 255 / 0.18) 38%, transparent 60%, rgb(0 0 0 / 0.28))"
-                      : undefined,
-                  }}
-                  initial={built ? { opacity: 0, scaleX: 0.4 } : false}
-                  animate={{ opacity: built ? (i === done - 1 ? 1 : 0.92) : 1, scaleX: 1 }}
-                  transition={{ delay: built ? i * 0.035 : 0, duration: 0.35, ease: BRIXELL_EASE }}
-                />
-              );
-            })}
-          </div>
         )}
 
         {/* Current layer line and the nozzle riding it */}

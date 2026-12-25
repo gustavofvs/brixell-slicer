@@ -49,6 +49,8 @@ import { AlertsCard, ConnectionNotice, ReadOnlyNotice } from "./bambu/Notices";
 import { errorText } from "./cloudErrorText";
 import { modelKey, rgbCss } from "./mapping";
 import { colorPlanOf, colorProgress } from "./colorPlan";
+import { loadPartPaths, partOf, printedLayer } from "./livePart";
+import type { PreviewPaths } from "../slicer/types";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
@@ -105,6 +107,7 @@ import { useWorkbenchTab, type WorkbenchSideTab } from "./workbench/workbenchNav
 type Phase = { kind: "checking" } | { kind: "signedOut" } | { kind: "ready"; status: CloudStatus };
 type SideTab = WorkbenchSideTab;
 
+const LivePart = lazy(() => import("./workbench/LivePart"));
 const BedCheckDialog = lazy(() => import("./workbench/BedCheckDialog").then((m) => ({ default: m.BedCheckDialog })));
 
 const busyStates = new Set<CloudJob["state"]>(["preparing", "printing", "paused"]);
@@ -292,6 +295,22 @@ export function PrinterWorkbench() {
   const lightOn = local?.lightOn ?? lightSent;
   const activeJob = shownJob && (shownJob.state === "printing" || shownJob.state === "paused" || shownJob.state === "preparing") ? shownJob : null;
   const colorPlan = useMemo(() => (activeJob ? colorPlanOf(activeJob) : null), [activeJob]);
+  // The real part, when this job was sent from here: drawn from its own G-code.
+  const keptPart = useMemo(() => (activeJob ? partOf(activeJob) : null), [activeJob]);
+  const partKey = keptPart && activeJob ? `${activeJob.printerId}:${activeJob.projectId}` : null;
+  const [partPaths, setPartPaths] = useState<{ key: string; paths: PreviewPaths } | null>(null);
+  useEffect(() => {
+    if (!partKey) return;
+    let live = true;
+    const printer = Number(partKey.split(":")[0]);
+    loadPartPaths(printer)
+      .then((paths) => live && paths.layers.length > 0 && setPartPaths({ key: partKey, paths }))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [partKey]);
+  const shownPart = partPaths && partPaths.key === partKey ? partPaths.paths : null;
   const colors = colorPlan && activeJob && shownDetail ? colorProgress(colorPlan, activeJob, shownDetail) : null;
   const dryingActive = !!shownDetail?.ace.some((b) => b.drying?.active);
   const pollMs = activeJob || dryingActive ? POLL_ACTIVE_MS : POLL_IDLE_MS;
@@ -1061,7 +1080,16 @@ export function PrinterWorkbench() {
                         openSignal={openSignal}
                         jobBadge={jobBadge}
                         poster={
-                          activeJob ? (
+                          activeJob && shownPart && keptPart ? (
+                            <Suspense fallback={null}>
+                              <LivePart
+                                paths={shownPart}
+                                upTo={printedLayer(activeJob, shownPart.layers.length)}
+                                slotColors={keptPart.colors}
+                                nozzleColor={stageColor}
+                              />
+                            </Suspense>
+                          ) : activeJob?.imageUrl ? (
                             <PrintStage
                               progress={activeJob.progress}
                               imageUrl={activeJob.imageUrl}

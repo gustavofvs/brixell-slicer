@@ -126,6 +126,8 @@ pub fn run() {
             commands::slice,
             commands::cancel_slice,
             commands::get_toolpaths,
+            commands::keep_printing_gcode,
+            commands::printing_toolpaths,
             commands::get_gcode_lines,
             commands::slice_pictures,
             commands::release_preview_cache,

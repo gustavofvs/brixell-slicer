@@ -36,6 +36,7 @@ import { printerApi } from "./printerApi";
 import { bambuApi, useBambuPrinters } from "./bambuApi";
 import { ModeGuideButton } from "./bambu/ModeGuide";
 import { useAccounts } from "../accounts/AccountsContext";
+import { keepPart } from "./livePart";
 import { keepColorPlan } from "./colorPlan";
 import { FilamentPicker } from "./send/FilamentPicker";
 import { buildMapping, feedsNozzle, isOtherModel, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
@@ -428,6 +429,14 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
       setSentOnce(true);
       const jobBefore = job?.printerId === printerId ? job.projectId : null;
       notePrint(props.gcode, printerId, jobBefore);
+      void keepPart(printerId, props.gcode, {
+        name: jobName(props.objectNames),
+        jobBefore,
+        colors: props.plateMaterials.map((_, i) => {
+          const fed = mapping.find((m) => m.filament === i);
+          return fed ? rgbCss(fed.color) : (plateColors[i] ?? "#9ca3af");
+        }),
+      });
       keepColorPlan(printerId, {
         name: jobName(props.objectNames),
         jobBefore,
