@@ -11,6 +11,8 @@ use std::collections::HashMap;
 /// What a change costs besides its purge, as mm³ of filament. It keeps the
 /// number of changes, each about a minute on the Kobra, ahead of the purge.
 const CHANGE: f64 = 300.0;
+/// The same between two nozzles, where the filament stays loaded.
+const SWITCH: f64 = 60.0;
 /// Steps with more filaments than this keep their slot order: the search
 /// doubles with each one.
 const MOST: usize = 8;
@@ -21,12 +23,24 @@ pub struct Costs<'a> {
     pub multiplier: f64,
     /// Used where the matrix has no value.
     pub fallback: f64,
+    /// The nozzle of each filament; empty with a single one.
+    pub nozzles: &'a [usize],
 }
 
 impl Costs<'_> {
     fn of(&self, from: u8, to: u8) -> f64 {
         if from == to {
             return 0.0;
+        }
+        let nozzle = |t: u8| self.nozzles.get(usize::from(t));
+        if nozzle(from) != nozzle(to) {
+            // Free when the nozzle still holds it. When others share that
+            // nozzle, count on the cheapest of them being there.
+            let shared = (0..self.nozzles.len() as u8)
+                .filter(|&t| t != to && nozzle(t) == nozzle(to))
+                .map(|t| self.of(t, to))
+                .reduce(f64::min);
+            return SWITCH + shared.unwrap_or(0.0);
         }
         let n = self.volumes.len().isqrt();
         let (f, t) = (usize::from(from), usize::from(to));
@@ -176,6 +190,7 @@ mod tests {
             volumes: &volumes,
             multiplier: 1.0,
             fallback: 280.0,
+            nozzles: &[],
         };
         let sets = [vec![0, 1, 2], vec![0, 2], vec![], vec![0, 1, 2], vec![1]];
         let best = cheapest(&sets, &costs);
@@ -202,6 +217,7 @@ mod tests {
             volumes: &[],
             multiplier: 1.0,
             fallback: 280.0,
+            nozzles: &[],
         };
         let sets = vec![vec![0, 1]; 3];
         assert_eq!(

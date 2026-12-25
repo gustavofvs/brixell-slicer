@@ -858,9 +858,16 @@ pub struct Config {
     /// Bambu Lab's firmware: its start code heats and loads the filament by
     /// itself, and its screen reads marks of its own.
     pub bambu: bool,
-    /// Nozzles on the head, and the one everything prints with (from 0).
+    /// Nozzles on the head, and the one this filament prints with (0 is the
+    /// left one).
     pub extruders: usize,
-    pub main_extruder: usize,
+    pub nozzle_at: usize,
+    /// The part of the bed, as `bed_min` and `bed_max`, that every nozzle
+    /// this print uses reaches: where its tower may stand.
+    pub reach_min: (f64, f64),
+    pub reach_max: (f64, f64),
+    /// The nozzle of every filament of the plate; empty with one nozzle.
+    pub nozzle_of: Vec<usize>,
     /// Run after each layer change for the printer's timelapse camera.
     pub timelapse_gcode: String,
     /// `timelapse_type` smooth: the head leaves the part for each picture,
@@ -1116,6 +1123,13 @@ pub fn not_followed(job: &SliceJob) -> Option<String> {
 }
 
 impl Config {
+    /// Leaves the tower only what the nozzle of `other` reaches as well.
+    pub fn share_reach(&mut self, other: &Self) {
+        let (lo, hi) = (other.reach_min, other.reach_max);
+        self.reach_min = (self.reach_min.0.max(lo.0), self.reach_min.1.max(lo.1));
+        self.reach_max = (self.reach_max.0.min(hi.0), self.reach_max.1.min(hi.1));
+    }
+
     pub fn from_job(job: &SliceJob) -> Self {
         let filament = job.filaments.first();
         let l = Lookup {
@@ -1156,6 +1170,17 @@ impl Config {
 
         let (origin, far) = bed_box(job.machine.get("printable_area"));
         let (bed_min, bed_max) = ((0.0, 0.0), (far.0 - origin.0, far.1 - origin.1));
+        let nozzle_at = filament.map_or_else(
+            || brixell_core::vendor::main_extruder(&job.machine),
+            |f| brixell_core::vendor::nozzle_of(&job.machine, f),
+        );
+        let (reach_min, reach_max) = brixell_core::profiles::nozzle_reach(&job.machine, nozzle_at)
+            .map_or((bed_min, bed_max), |[x0, y0, x1, y1]| {
+                (
+                    (x0 - origin.0, y0 - origin.1),
+                    (x1 - origin.0, y1 - origin.1),
+                )
+            });
         // The app shows and edits one bed temperature, `hot_plate_temp`.
         let bed_key = l
             .str("curr_bed_type")
@@ -1326,7 +1351,11 @@ impl Config {
             default_accel,
             layer_height,
             first_layer_height,
-            max_height: l.num("printable_height", 250.0),
+            max_height: {
+                let whole = l.num("printable_height", 250.0);
+                brixell_core::profiles::nozzle_height(&job.machine, nozzle_at)
+                    .map_or(whole, |h| h.min(whole))
+            },
             first_layer_width: width("initial_layer_line_width"),
             outer_wall_width: width("outer_wall_line_width"),
             inner_wall_width,
@@ -1746,13 +1775,11 @@ impl Config {
             bed_max,
             origin,
             bambu,
-            extruders: job
-                .machine
-                .get("physical_extruder_map")
-                .and_then(Value::as_array)
-                .map_or(1, Vec::len)
-                .max(1),
-            main_extruder: brixell_core::vendor::main_extruder(&job.machine),
+            extruders: brixell_core::vendor::nozzles(&job.machine),
+            nozzle_at,
+            reach_min,
+            reach_max,
+            nozzle_of: Vec::new(),
             timelapse_gcode: l.str("time_lapse_gcode").unwrap_or("").to_owned(),
             timelapse_smooth: l.str("timelapse_type") == Some("1"),
             slow_curled: l.flag("slowdown_for_curled_perimeters", false),

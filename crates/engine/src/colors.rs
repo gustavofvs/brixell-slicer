@@ -41,6 +41,7 @@ pub fn costs(cfg: &Config) -> order::Costs<'_> {
         volumes: &cfg.flush_volumes,
         multiplier: cfg.flush_multiplier,
         fallback: crate::DEFAULT_FLUSH,
+        nozzles: &cfg.nozzle_of,
     }
 }
 
@@ -231,12 +232,12 @@ impl TowerShape {
         let brim = t.brim_width;
         // Keep it, brim included, on the bed.
         let x0 = t.x.clamp(
-            cfg.bed_min.0 + brim,
-            (cfg.bed_max.0 - t.width - brim).max(cfg.bed_min.0),
+            cfg.reach_min.0 + brim,
+            (cfg.reach_max.0 - t.width - brim).max(cfg.reach_min.0 + brim),
         );
         let y0 = t.y.clamp(
-            cfg.bed_min.1 + brim,
-            (cfg.bed_max.1 - depth - brim).max(cfg.bed_min.1),
+            cfg.reach_min.1 + brim,
+            (cfg.reach_max.1 - depth - brim).max(cfg.reach_min.1 + brim),
         );
         let (x1, y1) = (x0 + t.width, y0 + depth);
         let mut outline = vec![geom::rect(x0, y0, x1, y1)];
@@ -269,10 +270,10 @@ impl TowerShape {
                     .collect();
             }
             let bed = vec![geom::rect(
-                cfg.bed_min.0 + brim,
-                cfg.bed_min.1 + brim,
-                cfg.bed_max.0 - brim,
-                cfg.bed_max.1 - brim,
+                cfg.reach_min.0 + brim,
+                cfg.reach_min.1 + brim,
+                cfg.reach_max.0 - brim,
+                cfg.reach_max.1 - brim,
             )];
             outline = geom::intersect(&outline, &bed);
         }

@@ -411,13 +411,17 @@ fn changes(
     Ok(out)
 }
 
-/// The job's settings with one filament, without copying the meshes.
+/// The job's settings with one filament and its nozzle, without copying the
+/// meshes.
 pub fn settings_only(job: &SliceJob, filament: &Map<String, Value>) -> SliceJob {
+    let (mut machine, mut process) = (job.machine.clone(), job.process.clone());
+    let mut filament = filament.clone();
+    brixell_core::vendor::use_nozzle(&mut machine, &mut process, &mut filament);
     SliceJob {
         objects: Vec::new(),
-        machine: job.machine.clone(),
-        process: job.process.clone(),
-        filaments: vec![filament.clone()],
+        machine,
+        process,
+        filaments: vec![filament],
         work_dir: job.work_dir.clone(),
         plate: job.plate.clone(),
     }

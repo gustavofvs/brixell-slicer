@@ -27,6 +27,8 @@ pub enum Kind {
     /// Swap to another filament (the printer's change G-code goes here).
     ToolChange {
         from: u8,
+        /// What the nozzle of `to` printed last: `from`, with one nozzle.
+        was: u8,
         to: u8,
     },
 }
@@ -80,7 +82,8 @@ pub struct ChangeCost {
 /// The settings of every filament on the plate and what each change costs.
 pub struct Tools {
     pub cfgs: Vec<Config>,
-    /// Cost for a change, `[from * n + to]`.
+    /// Cost of a change, `[(from * n + was) * n + to]`: `was` is what the
+    /// nozzle of `to` last held, which is `from` with a single nozzle.
     pub costs: Vec<ChangeCost>,
     /// Settings of the paths with `region` n > 0 (index 0 is unused).
     pub regions: Vec<Config>,
@@ -109,12 +112,32 @@ impl Default for Tweak {
 }
 
 impl Tools {
-    pub fn cost(&self, from: u8, to: u8) -> ChangeCost {
+    pub fn cost(&self, from: u8, was: u8, to: u8) -> ChangeCost {
         let n = self.cfgs.len();
         self.costs
-            .get(usize::from(from) * n + usize::from(to))
+            .get((usize::from(from) * n + usize::from(was)) * n + usize::from(to))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Which nozzle a filament prints with.
+    pub fn nozzle(&self, tool: u8) -> usize {
+        self.cfgs.get(usize::from(tool)).map_or(0, |c| c.nozzle_at)
+    }
+}
+
+/// The filament each nozzle last printed with. A nozzle that has not printed
+/// yet holds its first one, which the printer loads before starting.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Held([Option<u8>; 2]);
+
+impl Held {
+    /// Puts `tool` in its nozzle and tells what was there.
+    pub fn load(&mut self, tools: &Tools, tool: u8) -> u8 {
+        match self.0.get_mut(tools.nozzle(tool)) {
+            Some(slot) => slot.replace(tool).unwrap_or(tool),
+            None => tool,
+        }
     }
 }
 
@@ -129,6 +152,8 @@ pub struct Start {
     pub lift: Option<f64>,
     /// Filament loaded when the layer starts.
     pub tool: u8,
+    /// What each nozzle holds by then.
+    pub held: Held,
     /// The print's last layer.
     pub last: bool,
     /// Seconds the trip to the timelapse camera takes on this layer.
@@ -333,6 +358,7 @@ fn accel_for(cfg: &Config, role: Role, first: bool) -> f64 {
 /// Builds the moves of one layer.
 pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) -> LayerMoves {
     let mut tool = start.tool;
+    let mut held = start.held;
     let mut cfg = tools.cfgs.get(usize::from(tool)).unwrap_or(base);
     let mut per_tool = vec![0.0; tools.cfgs.len().max(usize::from(tool) + 1)];
     let mut purge_per_tool = vec![0.0; tools.cfgs.len().max(usize::from(tool) + 1)];
@@ -446,8 +472,13 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 (x, y) =
                     retract_with_wipe(cfg, &mut moves, (last, last_speed), (x, y, z), travel_accel);
             }
+            let was = held.load(tools, t);
             moves.push(Move {
-                kind: Kind::ToolChange { from: tool, to: t },
+                kind: Kind::ToolChange {
+                    from: tool,
+                    was,
+                    to: t,
+                },
                 x,
                 y,
                 z: if swaps_up { z.max(clear) } else { z },
@@ -455,7 +486,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
                 speed: 0.0,
                 accel: 0.0,
             });
-            let cost = tools.cost(tool, t);
+            let cost = tools.cost(tool, was, t);
             change_seconds += cost.seconds;
             if let Some(slot) = per_tool.get_mut(usize::from(t)) {
                 *slot += cost.consumed_mm;
@@ -1364,7 +1395,7 @@ pub fn end_point(cfg: &Config, lp: &LayerPaths, fallback: (f64, f64)) -> (f64, f
 
 /// The G-code of one filament change: (from, to), its place among the layer's
 /// changes (from 0), the move where it happens.
-pub type ChangeText<'a> = dyn Fn((u8, u8), usize, &Move) -> String + 'a;
+pub type ChangeText<'a> = dyn Fn((u8, u8, u8), usize, &Move) -> String + 'a;
 
 /// The printer's own G-code for one layer, already filled in.
 #[derive(Debug, Default)]
@@ -1554,12 +1585,12 @@ pub fn write_layer(
                 let s = boost.unwrap_or(0).max(fan);
                 let _ = writeln!(out, "M106 S{s}");
             }
-            Kind::ToolChange { from, to } => {
+            Kind::ToolChange { from, was, to } => {
                 // Never inside an object: skipping it would skip the change.
                 if let Some(prev) = label.take() {
                     close(out, prev);
                 }
-                push_block(out, &change((from, to), changes, m));
+                push_block(out, &change((from, was, to), changes, m));
                 changes += 1;
                 // The change code may move and set its own speeds and fan.
                 feed = -1.0;

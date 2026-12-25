@@ -303,3 +303,217 @@ fn a_quick_layer_prints_at_one_speed_and_the_time_counts_the_preparation() {
         summary.print_seconds
     );
 }
+
+/// `parts` blocks on a printer with two nozzles, `nozzles[i]` (0 the left one)
+/// being the one of filament `i`.
+fn two_nozzle_job(lib: &ProfileLibrary, m: &Profile, nozzles: &[usize]) -> SliceJob {
+    let process = preset(lib, ProfileKind::Process, m);
+    let filament = preset(lib, ProfileKind::Filament, m);
+    let all = vec![filament; nozzles.len()];
+    let mut job = job(m, process, &all, nozzles.len());
+    for (f, n) in job.filaments.iter_mut().zip(nozzles) {
+        f.insert("brixell_nozzle".into(), n.to_string().into());
+    }
+    job
+}
+
+/// How much each change asks the printer to flush, by the filament it goes to.
+fn flushes(text: &str) -> Vec<(usize, f64)> {
+    let mut asked = 0.0;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let word = |c: char| {
+            line.split_whitespace()
+                .find_map(|w| w.strip_prefix(c)?.parse::<f64>().ok())
+        };
+        if line.starts_with("M620.10 A1 ") {
+            asked = word('L').unwrap_or(-1.0);
+        }
+        // The start script loads the first filament with a `T` of its own.
+        if let Some(t) = line.strip_prefix('T')
+            && let Some(Ok(t)) = t.split_whitespace().next().map(str::parse::<usize>)
+            && t < 16
+        {
+            out.push((t, asked));
+        }
+    }
+    out
+}
+
+fn two_nozzle_machines(lib: &ProfileLibrary) -> Vec<(&Profile, MachineInfo)> {
+    let all: Vec<_> = lib
+        .of_kind(ProfileKind::Machine)
+        .map(|m| (m, MachineInfo::from_profile(m).expect("printer reads")))
+        .filter(|(_, info)| info.nozzles == 2)
+        .collect();
+    assert!(all.len() >= 12, "{}", all.len());
+    all
+}
+
+#[test]
+fn a_filament_on_each_nozzle_needs_no_flush() {
+    let lib = library();
+    let bad: Vec<String> = two_nozzle_machines(&lib)
+        .par_iter()
+        .flat_map_iter(|(m, info)| {
+            let main = info.main_nozzle;
+            let job = two_nozzle_job(&lib, m, &[main, 1 - main]);
+            let mut bad = Vec::new();
+            match slice(&job) {
+                Ok(text) => {
+                    keep(&format!("{} both nozzles", m.name), &text);
+                    bad = complaints(info, &job, &text);
+                    let map = format!("; filament_map = {},{}\n", main + 1, 2 - main);
+                    if !text.contains(&map) {
+                        bad.push(format!("no {map}"));
+                    }
+                    let print = text.split("; CHANGE_LAYER").skip(1).collect::<String>();
+                    let changes = flushes(&print);
+                    if changes.len() < 5 || changes.iter().any(|c| c.1 != 0.0) {
+                        bad.push(format!("flushes {changes:?}"));
+                    }
+                    let s = gcode::summarize(&text);
+                    let one = gcode::summarize(
+                        &slice(&two_nozzle_job(&lib, m, &[main, main])).expect("slices"),
+                    );
+                    if s.purge_grams >= one.purge_grams || s.print_seconds >= one.print_seconds {
+                        bad.push(format!("no better than one nozzle: {s:?} {one:?}"));
+                    }
+                }
+                Err(e) => bad.push(e),
+            }
+            let name = m.name.clone();
+            bad.into_iter().map(move |b| format!("{name}: {b}"))
+        })
+        .collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_nozzle_with_two_filaments_flushes_only_its_own() {
+    let lib = library();
+    let bad: Vec<String> = two_nozzle_machines(&lib)
+        .par_iter()
+        .filter(|(m, _)| m.name.contains("0.4"))
+        .filter_map(|(m, info)| {
+            let (main, other) = (info.main_nozzle, 1 - info.main_nozzle);
+            let text = match slice(&two_nozzle_job(&lib, m, &[main, other, other])) {
+                Ok(text) => text,
+                Err(e) => return Some(format!("{}: {e}", m.name)),
+            };
+            let print = text.split("; CHANGE_LAYER").skip(1).collect::<String>();
+            let changes = flushes(&print);
+            let mut held = None;
+            for &(to, asked) in &changes {
+                // Filament 0 is alone in its nozzle. Another one is flushed
+                // when its nozzle last held the third, also after a stop at
+                // the first.
+                let clean = to == 0 || held == Some(to);
+                let unsure = to != 0 && held.is_none();
+                if !unsure && clean != (asked == 0.0) {
+                    return Some(format!("{}: {changes:?}", m.name));
+                }
+                if to != 0 {
+                    held = Some(to);
+                }
+            }
+            (!changes.iter().any(|c| c.1 > 0.0)).then(|| format!("{}: never flushes", m.name))
+        })
+        .collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_part_must_be_where_its_nozzle_reaches() {
+    let lib = library();
+    let name = "Bambu Lab H2D 0.4 nozzle";
+    let m = lib.get(ProfileKind::Machine, name).expect("listed");
+    let at = |x: f32, height: f32, nozzle: usize| {
+        let mut job = two_nozzle_job(&lib, m, &[nozzle]);
+        job.objects[0].mesh = block(x, 150.0, 10.0, height);
+        slice(&job).map(|_| ())
+    };
+    assert_eq!(at(5.0, 1.0, 0), Ok(()));
+    assert_eq!(at(335.0, 1.0, 1), Ok(()));
+    let error = |code: &str| Err(format!("{code}: block 0"));
+    assert_eq!(at(5.0, 1.0, 1), error("nozzleReach"));
+    assert_eq!(at(335.0, 1.0, 0), error("nozzleReach"));
+    assert_eq!(at(150.0, 323.0, 0), error("nozzleHeight"));
+
+    // Each part in the zone of its own nozzle, the tower between them.
+    let mut job = two_nozzle_job(&lib, m, &[0, 1]);
+    job.objects[0].mesh = block(5.0, 150.0, 10.0, 1.0);
+    job.objects[1].mesh = block(335.0, 150.0, 10.0, 1.0);
+    let text = slice(&job).expect("slices");
+    let tower: Vec<f32> = {
+        let mut inside = false;
+        text.lines()
+            .filter_map(|l| {
+                if let Some(f) = l.strip_prefix("; FEATURE: ") {
+                    inside = f == "Prime tower";
+                }
+                let x = l.split_whitespace().find_map(|w| w.strip_prefix('X'))?;
+                (inside && l.starts_with("G1 ") && l.contains(" E")).then(|| x.parse().ok())?
+            })
+            .collect()
+    };
+    assert!(!tower.is_empty());
+    assert!(tower.iter().all(|x| (25.0..=325.0).contains(x)));
+}
+
+#[test]
+fn a_nozzle_refuses_what_its_maker_keeps_out_of_it() {
+    let lib = library();
+    let name = "Bambu Lab H2C 0.4 nozzle";
+    let m = lib.get(ProfileKind::Machine, name).expect("listed");
+    let mut job = two_nozzle_job(&lib, m, &[0]);
+    job.filaments[0].insert("filament_type".into(), "TPU".into());
+    assert_eq!(slice(&job), Err("nozzleRefuses: TPU".into()));
+    job.filaments[0].insert("brixell_nozzle".into(), "1".into());
+    assert!(slice(&job).is_ok());
+}
+
+/// The right nozzle of the X2D is fed from afar: its maker prints slower with
+/// it. What the person set by hand holds for both.
+#[test]
+fn the_other_nozzle_prints_with_its_own_settings() {
+    let lib = library();
+    let name = "Bambu Lab X2D 0.4 nozzle";
+    let m = lib.get(ProfileKind::Machine, name).expect("listed");
+    let retracts = |job: &SliceJob| {
+        let text = slice(job).expect("slices");
+        let print = text.split("; CHANGE_LAYER").nth(3).expect("has layers");
+        let pulled: f64 = print
+            .lines()
+            .filter_map(|l| {
+                l.split(" E-")
+                    .nth(1)?
+                    .split_whitespace()
+                    .next()?
+                    .parse()
+                    .ok()
+            })
+            .fold(0.0, f64::max);
+        pulled
+    };
+    let (left, right) = (
+        retracts(&two_nozzle_job(&lib, m, &[0])),
+        retracts(&two_nozzle_job(&lib, m, &[1])),
+    );
+    assert!(left < 1.0 && right > 1.0, "{left} {right}");
+
+    // What a person sets by hand holds for both nozzles.
+    let mut own = two_nozzle_job(&lib, m, &[1]);
+    let speed = |job: &SliceJob| job.process["outer_wall_speed"].clone();
+    let profile = speed(&own);
+    let use_right = |job: &mut SliceJob| {
+        let f = &mut job.filaments[0];
+        brixell_core::vendor::use_nozzle(&mut job.machine, &mut job.process, f);
+    };
+    let mut plain = own.clone();
+    use_right(&mut plain);
+    assert_ne!(speed(&plain), profile);
+    own.process.insert("outer_wall_speed".into(), "33".into());
+    use_right(&mut own);
+    assert_eq!(speed(&own), "33");
+}

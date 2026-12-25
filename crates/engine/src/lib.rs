@@ -29,6 +29,7 @@ mod hook;
 mod infill;
 mod interlock;
 mod noise;
+mod nozzles;
 mod objects;
 mod order;
 mod overhang;
@@ -192,6 +193,9 @@ impl BrixellEngine {
             .collect();
         let manual = job.plate.manual_changes;
         let mut cfgs = cfgs;
+        if cfgs[0].extruders > 1 {
+            nozzles::share(job, &mut cfgs)?;
+        }
         if manual {
             // The person purges while swapping the spool, off the plate.
             for c in &mut cfgs {
@@ -549,7 +553,7 @@ impl BrixellEngine {
             used.extend(painted_tools.iter().map(|s| s.saturating_sub(1)));
             used.sort_unstable();
             used.dedup();
-            change_costs(&cfg, job, &cfgs, &used, &plan)?
+            change_costs(&cfg, job, &cfgs, &used, &plan, &paths)?
         } else {
             Vec::new()
         };
@@ -581,6 +585,8 @@ impl BrixellEngine {
         let mut starts = Vec::with_capacity(paths.len());
         let mut at = (cfg.bed_min.0, cfg.bed_min.1);
         let mut tool = plan.first_tool;
+        let mut held = gcode::Held::default();
+        held.load(&tools, tool);
         // Every layer but the first starts retracted when the layer change
         // retracts (the layer before ends with it).
         let ends_retracted = cfg.retract_on_layer_change && cfg.retract_length > 0.0;
@@ -606,6 +612,7 @@ impl BrixellEngine {
                 // A vase layer ends mid-spiral, not retracted.
                 retracted: i > 0 && ends_retracted && !gcode::spirals(&cfg, paths[i - 1].index),
                 tool,
+                held,
                 last: i + 1 == paths.len(),
                 picture: 0.0,
                 at: i,
@@ -615,8 +622,11 @@ impl BrixellEngine {
                 raised = raised.max(hook::top(lp));
             }
             at = gcode::end_point(&cfg, lp, at);
-            if let Some(t) = lp.paths.iter().rev().find_map(|p| p.tool) {
-                tool = t;
+            for t in lp.paths.iter().filter_map(|p| p.tool) {
+                if t != tool {
+                    tool = t;
+                    held.load(&tools, t);
+                }
             }
         }
         // Without supports, parts that start in mid air cannot print.
@@ -716,11 +726,13 @@ fn change_costs(
     cfgs: &[Config],
     used: &[u8],
     plan: &colors::Plan,
+    paths: &[toolpath::LayerPaths],
 ) -> Result<Vec<gcode::ChangeCost>, SliceError> {
     let n = cfgs.len();
     let facts = vars::Facts {
         used,
         first_tool: plan.first_tool,
+        first_of: nozzles::first_of(cfgs, paths),
         first_layer: Default::default(),
         parts: Default::default(),
         tower: plan.tower,
@@ -729,25 +741,38 @@ fn change_costs(
     };
     let vars = vars::Vars::new(job, cfgs, &facts);
     // What the printer takes to pull one filament back and push the next.
-    let swap = if cfg.bambu {
-        ["machine_load_filament_time", "machine_unload_filament_time"]
-            .iter()
+    let takes = |keys: &[&str]| -> f64 {
+        keys.iter()
+            .filter(|_| cfg.bambu)
             .filter_map(|k| job.machine.get(*k))
             .filter_map(|v| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
             .sum()
-    } else {
-        0.0
     };
+    let swap = takes(&["machine_load_filament_time", "machine_unload_filament_time"]);
+    let switch = takes(&["machine_switch_extruder_time"]);
     let m = (cfg.flush_volumes.len() as f64).sqrt() as usize;
-    let mut costs = vec![gcode::ChangeCost::default(); n * n];
-    for &from in used {
-        for &to in used {
-            if from == to {
-                continue;
+    let nozzle = |t: u8| cfgs[usize::from(t)].nozzle_at;
+    let mut costs = vec![gcode::ChangeCost::default(); n * n * n];
+    for (&from, &to) in used.iter().flat_map(|f| used.iter().map(move |t| (f, t))) {
+        if from == to {
+            continue;
+        }
+        let stays = nozzle(from) == nozzle(to);
+        // The nozzle still has the old colour in it, or on the other nozzle
+        // whatever it printed last, `to` itself included.
+        let could = used.iter().copied().filter(|&w| {
+            if stays {
+                w == from
+            } else {
+                nozzle(w) == nozzle(to)
             }
-            let (f, t) = (usize::from(from), usize::from(to));
-            let volume = if f < m && t < m {
-                cfg.flush_volumes[f * m + t]
+        });
+        for was in could {
+            let (f, w, t) = (usize::from(from), usize::from(was), usize::from(to));
+            let volume = if was == to {
+                0.0
+            } else if w < m && t < m {
+                cfg.flush_volumes[w * m + t]
             } else {
                 DEFAULT_FLUSH
             } * cfg.flush_multiplier;
@@ -769,8 +794,10 @@ fn change_costs(
                 )
                 .map_err(SliceError::Engine)?;
             let consumed = colors::change_filament_mm(&text).unwrap_or(purge);
-            costs[f * n + t] = gcode::ChangeCost {
-                seconds: colors::change_seconds(&text, 0.2) + swap,
+            costs[(f * n + w) * n + t] = gcode::ChangeCost {
+                seconds: colors::change_seconds(&text, 0.2)
+                    + if stays { 0.0 } else { switch }
+                    + if was == to { 0.0 } else { swap },
                 flush_mm: purge,
                 consumed_mm: consumed,
             };
@@ -956,6 +983,7 @@ fn write_gcode(
         &vars::Facts {
             used: &used,
             first_tool: plan.first_tool,
+            first_of: nozzles::first_of(&tools.cfgs, paths),
             first_layer,
             parts,
             tower: plan.tower,
@@ -1003,7 +1031,7 @@ fn write_gcode(
 
     let manual = job.plate.manual_changes;
     let pause = pause_gcode(job);
-    let change = |(from, to): (u8, u8), i: usize, nth: usize, m: &gcode::Move| -> String {
+    let change = |(from, was, to): (u8, u8, u8), i: usize, nth: usize, m: &gcode::Move| -> String {
         let (old, new) = (&tools.cfgs[usize::from(from)], &tools.cfgs[usize::from(to)]);
         let now = |tool: u8| vars::Moment::new(tool, moment(i).layer);
         let temp = |c: &Config| {
@@ -1037,7 +1065,7 @@ fn write_gcode(
         let what = vars::Change {
             from,
             to,
-            purge: tools.cost(from, to).flush_mm,
+            purge: tools.cost(from, was, to).flush_mm,
             at: (m.x, m.y, m.z),
             count: places[i].1 + nth + 1,
         };

@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::gcode::trim;
 use crate::template;
 use brixell_core::engine::SliceJob;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 
 /// Hotend number in Bambu Lab's commands when the printer picks it itself.
@@ -24,11 +24,22 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("fins_extrude_safe_temp", "0"),
 ];
 
+/// Printer settings the scripts look up by nozzle, not by filament.
+const BY_NOZZLE: &[&str] = &[
+    "hotend_cooling_rate",
+    "hotend_cooling_rate_on_rack",
+    "hotend_heating_rate",
+    "nozzle_volume",
+    "retract_length_toolchange",
+];
+
 /// What is known about the whole print when its text is written.
 pub struct Facts<'a> {
     /// Filaments that print, as slots from 0.
     pub used: &'a [u8],
     pub first_tool: u8,
+    /// The first filament of each nozzle, the left one first.
+    pub first_of: Vec<Option<u8>>,
     /// Front-left and back-right corners of the first layer, tower included.
     pub first_layer: ((f64, f64), (f64, f64)),
     /// The same without the tower.
@@ -72,6 +83,10 @@ pub struct Change {
 pub struct Vars<'a> {
     job: &'a SliceJob,
     cfgs: &'a [Config],
+    /// The settings with each filament in its nozzle, and the printer's for
+    /// each nozzle. Empty with a single one, where the job's own do.
+    own: Vec<SliceJob>,
+    nozzles: Vec<Map<String, Value>>,
     first_tool: u8,
     /// One value for the print; a list is indexed by what the name says.
     print: HashMap<&'static str, Vec<String>>,
@@ -113,10 +128,17 @@ impl<'a> Vars<'a> {
         let mut v = Self {
             job,
             cfgs,
+            own: Vec::new(),
+            nozzles: Vec::new(),
             first_tool: facts.first_tool,
             print: HashMap::new(),
             filament: HashMap::new(),
         };
+        if cfgs[0].extruders > 1 {
+            let own = |f| crate::objects::settings_only(job, f);
+            v.own = job.filaments.iter().map(own).collect();
+            v.nozzles = brixell_core::vendor::each_nozzle(&job.machine);
+        }
         v.of_filaments();
         v.of_print(facts);
         v
@@ -142,7 +164,6 @@ impl<'a> Vars<'a> {
         let first_nozzle = per(&|_, c| trim(c.first_layer_nozzle_temp, 0));
         let nozzle = per(&|_, c| trim(c.nozzle_temp, 0));
         let first_bed = per(&|_, c| trim(c.first_layer_bed_temp, 0));
-        let nozzle_number = self.cfg().main_extruder + 1;
         let mut all = vec![
             ("bed_temperature", per(&|_, c| trim(c.bed_temp, 0))),
             ("temperature", nozzle.clone()),
@@ -152,7 +173,7 @@ impl<'a> Vars<'a> {
             ("first_layer_bed_temperature", first_bed.clone()),
             ("bed_temperature_initial_layer", first_bed),
             ("filament_type", per(&|_, c| c.filament_type.clone())),
-            ("filament_map", per(&|_, _| nozzle_number.to_string())),
+            ("filament_map", per(&|_, c| (c.nozzle_at + 1).to_string())),
             (
                 "filament_ids",
                 per(&|i, _| self.setting("filament_id", Some(i), i).unwrap_or_default()),
@@ -229,24 +250,16 @@ impl<'a> Vars<'a> {
             .any(|&t| self.cfgs[usize::from(t)].filament_type == "TPU");
         let first = facts.first_tool.to_string();
         // Bambu Lab's scripts ask for the first filament of each nozzle, by
-        // its place on the head: only the main one prints.
-        let place = self
-            .job
-            .machine
-            .get("physical_extruder_map")
-            .and_then(|v| item(v, cfg.main_extruder))
-            .and_then(|s| s.trim().parse::<usize>().ok())
-            .unwrap_or(0);
+        // its place on the head.
+        let place = self.place(facts.first_tool);
         let nozzles = cfg.extruders.max(place + 1);
-        let by_nozzle: Vec<String> = (0..nozzles)
-            .map(|n| {
-                if n == place {
-                    first.clone()
-                } else {
-                    "-1".into()
-                }
-            })
-            .collect();
+        let mut by_nozzle = vec!["-1".to_owned(); nozzles];
+        for t in facts.first_of.iter().flatten() {
+            if let Some(slot) = by_nozzle.get_mut(self.place(*t)) {
+                *slot = t.to_string();
+            }
+        }
+        by_nozzle[place].clone_from(&first);
         let centre = (
             (facts.parts.0.0 + facts.parts.1.0) / 2.0,
             (facts.parts.0.1 + facts.parts.1.1) / 2.0,
@@ -297,7 +310,6 @@ impl<'a> Vars<'a> {
             ("next_nozzle_id", one("0".into())),
             ("nozzle_diameter_at_nozzle_id", one(nozzle)),
             ("nozzle_volume_types", one("Standard".into())),
-            ("curr_physical_extruder_id", one(place.to_string())),
             ("most_used_physical_extruder_id", one(place.to_string())),
             (
                 "curr_bed_type",
@@ -377,6 +389,16 @@ impl<'a> Vars<'a> {
         }
     }
 
+    /// Where on the head the nozzle of filament `tool` sits, as Bambu Lab's
+    /// firmware counts: 0 on the right.
+    fn place(&self, tool: u8) -> usize {
+        let at = self.cfgs[usize::from(tool).min(self.cfgs.len() - 1)].nozzle_at;
+        let map = self.job.machine.get("physical_extruder_map");
+        map.and_then(|v| item(v, at))
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0)
+    }
+
     /// The X1 and P1 cut the filament at the front left and drop it at the
     /// back. Three points that lead there down a column with nothing printed
     /// in it, as near the bin as there is one.
@@ -449,14 +471,25 @@ impl<'a> Vars<'a> {
     /// A value as the profiles have it, `slot` being the filament meant when
     /// there is no index.
     fn setting(&self, name: &str, index: Option<usize>, slot: usize) -> Option<String> {
+        if BY_NOZZLE.contains(&name) && !self.nozzles.is_empty() {
+            let own = self.cfgs[slot.min(self.cfgs.len() - 1)].nozzle_at;
+            let machine = self.nozzles.get(index.unwrap_or(own));
+            return item(machine?.get(name)?, 0);
+        }
         // `nozzle_temperature[1]`: the value of the plate's second filament.
-        let own = self.job.filaments.get(index.unwrap_or(slot));
-        own.into_iter()
-            .chain(self.job.filaments.first())
+        let at = index.unwrap_or(slot);
+        let filament = |at: usize| match self.own.get(at) {
+            Some(own) => own.filaments.first(),
+            None => self.job.filaments.get(at),
+        };
+        let job = self.own.get(at).unwrap_or(self.job);
+        filament(at)
+            .into_iter()
+            .chain(filament(0))
             .find_map(|f| f.get(name))
             .and_then(|v| item(v, 0))
             .or_else(|| {
-                [&self.job.process, &self.job.machine]
+                [&job.process, &job.machine]
                     .into_iter()
                     .find_map(|m| m.get(name))
                     .and_then(|v| item(v, index.unwrap_or(0)))
@@ -478,6 +511,9 @@ impl<'a> Vars<'a> {
         }
         if let "current_extruder" | "current_filament_id" = name {
             return Some(now.tool.to_string());
+        }
+        if name == "curr_physical_extruder_id" {
+            return Some(self.place(now.tool).to_string());
         }
         // Settings per filament, also written without the "s" for the loaded one.
         for (one, list) in [
@@ -648,6 +684,14 @@ pub fn config_block(job: &SliceJob) -> String {
         }
     }
     all.retain(|k, _| !brixell_core::vendor::is_ours(k));
+    if brixell_core::vendor::nozzles(&job.machine) > 1 {
+        let each: Vec<String> = job
+            .filaments
+            .iter()
+            .map(|f| (brixell_core::vendor::nozzle_of(&job.machine, f) + 1).to_string())
+            .collect();
+        all.insert("filament_map", each.join(","));
+    }
     let mut out = String::from("; CONFIG_BLOCK_START\n");
     for (k, v) in all {
         let ours = k.starts_with("brixell_");

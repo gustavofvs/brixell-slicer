@@ -15,9 +15,9 @@ use std::io::{Seek, Write};
 pub struct PrintFile {
     model_id: String,
     nozzle: String,
-    /// Which nozzle prints, from 1.
-    extruder: usize,
-    extruders: usize,
+    /// How each nozzle is fed, in Bambu Studio's numbers: 0 straight from the
+    /// head, 1 from afar. One entry per nozzle.
+    feeds: Vec<&'static str>,
     layer_height: f64,
     support: bool,
     by_object: bool,
@@ -34,6 +34,8 @@ struct Filament {
     id: String,
     kind: String,
     colour: String,
+    /// The nozzle it prints with, 0 the left one.
+    nozzle: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -82,6 +84,13 @@ fn settings(job: &SliceJob) -> String {
         all.insert(key.clone(), Value::Array(each));
     }
     all.retain(|k, _| !vendor::is_ours(k));
+    if vendor::nozzles(&job.machine) > 1 {
+        let each = job
+            .filaments
+            .iter()
+            .map(|f| Value::from((vendor::nozzle_of(&job.machine, f) + 1).to_string()));
+        all.insert("filament_map".into(), Value::Array(each.collect()));
+    }
     for (key, value) in [("name", "project_settings"), ("from", "project")] {
         all.insert(key.into(), value.into());
     }
@@ -105,6 +114,7 @@ impl PrintFile {
                     .filter(|c| c.starts_with('#'))
                     .unwrap_or("#FFFFFF")
                     .to_owned(),
+                nozzle: vendor::nozzle_of(&job.machine, f),
             })
             .collect();
         let objects = job
@@ -123,11 +133,12 @@ impl PrintFile {
             nozzle: first(&job.machine, "nozzle_diameter")
                 .unwrap_or("0.4")
                 .to_owned(),
-            extruder: vendor::main_extruder(&job.machine) + 1,
-            extruders: match job.machine.get("physical_extruder_map") {
-                Some(Value::Array(list)) => list.len().max(1),
-                _ => 1,
-            },
+            feeds: (0..vendor::nozzles(&job.machine))
+                .map(|n| match job.machine.get("extruder_type") {
+                    Some(Value::Array(t)) if t.get(n) == Some(&"Bowden".into()) => "1",
+                    _ => "0",
+                })
+                .collect(),
             layer_height: first(&job.process, "layer_height")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0.2),
@@ -147,13 +158,31 @@ impl PrintFile {
         &self.model_id
     }
 
+    /// Filaments the plate was sliced with, the unused ones too.
+    pub fn filaments(&self) -> usize {
+        self.filaments.len()
+    }
+
     /// The nozzle of each filament as the printer counts them: 0 the right
     /// one, 1 the left one. Empty on a printer with one nozzle.
     pub fn nozzles(&self) -> Vec<u8> {
-        if self.extruders < 2 {
+        if self.feeds.len() < 2 {
             return Vec::new();
         }
-        vec![u8::from(self.extruder == 1); self.filaments.len()]
+        self.filaments
+            .iter()
+            .map(|f| u8::from(f.nozzle == 0))
+            .collect()
+    }
+
+    /// Bambu Studio's `filament_maps`: the nozzle of each filament, from 1.
+    fn maps(&self) -> String {
+        let each: Vec<String> = self
+            .filaments
+            .iter()
+            .map(|f| (f.nozzle + 1).to_string())
+            .collect();
+        each.join(" ")
     }
 
     /// Slots, from 0, the printer has to find: those that print something, with
@@ -181,12 +210,20 @@ impl PrintFile {
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n  <header>\n    \
              <header_item key=\"X-BBL-Client-Type\" value=\"slicer\"/>\n  </header>\n  <plate>\n",
         );
-        let zeros = vec!["0"; self.extruders].join(" ");
-        let nozzles = vec![self.nozzle.as_str(); self.extruders].join(",");
-        let maps = vec![self.extruder.to_string(); self.filaments.len()].join(" ");
+        let zeros = vec!["0"; self.feeds.len()].join(" ");
+        let nozzles = vec![self.nozzle.as_str(); self.feeds.len()].join(",");
+        // The nozzles that print, in order: the group of a filament is the
+        // place of its nozzle here.
+        let mut groups: Vec<usize> = self
+            .used(s)
+            .iter()
+            .map(|u| self.filaments[u.0].nozzle)
+            .collect();
+        groups.sort_unstable();
+        groups.dedup();
         for (key, value) in [
             ("index", "1".to_owned()),
-            ("extruder_type", zeros.clone()),
+            ("extruder_type", self.feeds.join(" ")),
             ("nozzle_volume_type", zeros),
             ("printer_model_id", self.model_id.clone()),
             ("nozzle_diameters", nozzles),
@@ -197,7 +234,7 @@ impl PrintFile {
             ("outside", "false".to_owned()),
             ("support_used", self.support.to_string()),
             ("label_object_enabled", "false".to_owned()),
-            ("filament_maps", maps),
+            ("filament_maps", self.maps()),
         ] {
             let _ = writeln!(
                 out,
@@ -219,13 +256,14 @@ impl PrintFile {
             let _ = writeln!(
                 out,
                 "    <filament id=\"{}\" tray_info_idx=\"{}\" type=\"{}\" color=\"{}\" \
-                 used_m=\"{metres:.2}\" used_g=\"{:.2}\" group_id=\"0\" nozzle_diameter=\"{}\" \
+                 used_m=\"{metres:.2}\" used_g=\"{:.2}\" group_id=\"{}\" nozzle_diameter=\"{}\" \
                  volume_type=\"Standard\"/>",
                 i + 1,
                 escape(&f.id),
                 escape(&f.kind),
                 escape(&f.colour),
                 grams,
+                groups.iter().position(|n| *n == f.nozzle).unwrap_or(0),
                 escape(&self.nozzle),
             );
         }
@@ -234,7 +272,7 @@ impl PrintFile {
     }
 
     fn model_settings(&self) -> String {
-        let maps = vec![self.extruder.to_string(); self.filaments.len()].join(" ");
+        let maps = self.maps();
         let mut out =
             String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n  <plate>\n");
         for (key, value) in [

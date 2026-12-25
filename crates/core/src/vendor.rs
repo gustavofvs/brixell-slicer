@@ -6,7 +6,7 @@
 //! memory for the few that one printer needs. So a list is read when something
 //! asks for that kind, and each profile is put together when it is first used.
 
-use crate::profiles::{Profile, ProfileError, ProfileKind};
+use crate::profiles::{Profile, ProfileError, ProfileKind, nozzle_refuses};
 use crate::vendor_defaults as defaults;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -22,6 +22,12 @@ pub const MODEL_ID_KEY: &str = "brixell_model_id";
 pub const PLATE_KEY: &str = "brixell_plate";
 pub const ORDER_KEY: &str = "brixell_order";
 pub const ENCLOSED_KEY: &str = "brixell_enclosed";
+/// On a filament of the plate: the nozzle it prints with, 0 the left one.
+/// Without it, the main one.
+pub const NOZZLE_KEY: &str = "brixell_nozzle";
+/// What a profile says about the nozzle that is not the main one, as JSON:
+/// `{key: [main nozzle's value, other nozzle's value]}`.
+const OTHER_NOZZLE_KEY: &str = "brixell_other_nozzle";
 
 /// Whether a setting is one of the notes above, which no printer knows.
 pub fn is_ours(key: &str) -> bool {
@@ -37,6 +43,8 @@ const KINDS: [ProfileKind; 3] = [
 /// The hotend every printer comes with. The presets also carry values for the
 /// high-flow ones sold apart, which the app does not offer yet.
 const HOTEND: &str = "Direct Drive Standard";
+/// The same on a nozzle fed from afar: the right one of the X2D.
+const BOWDEN: &str = "Bowden Standard";
 
 /// Printer values with one entry per nozzle and hotend; the `machine_max_`
 /// ones have two, for the normal and the silent mode.
@@ -100,21 +108,113 @@ pub fn main_extruder(machine: &Map<String, Value>) -> usize {
         .map_or(0, |n| n.saturating_sub(1))
 }
 
+/// How many nozzles the head has.
+pub fn nozzles(machine: &Map<String, Value>) -> usize {
+    match machine.get("physical_extruder_map") {
+        Some(Value::Array(list)) => list.len().max(1),
+        _ => 1,
+    }
+}
+
+/// Which nozzle (0 is the left one) a filament of the plate prints with.
+pub fn nozzle_of(machine: &Map<String, Value>, filament: &Map<String, Value>) -> usize {
+    texts(filament, NOZZLE_KEY)
+        .first()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|n| *n < nozzles(machine))
+        .unwrap_or_else(|| {
+            let main = main_extruder(machine);
+            let kind = texts(filament, "filament_type");
+            let refused = |n| {
+                let banned = nozzle_refuses(machine, n);
+                kind.first().is_some_and(|k| banned.iter().any(|b| b == k))
+            };
+            // Nobody chose: the one that takes the material.
+            match nozzles(machine) {
+                2 if refused(main) && !refused(1 - main) => 1 - main,
+                _ => main,
+            }
+        })
+}
+
+/// Settings compare as the numbers or words they hold: `200` is `["200"]`.
+fn same_value(a: &Value, b: &Value) -> bool {
+    fn words(v: &Value) -> Vec<String> {
+        match v {
+            Value::Array(items) => items.iter().flat_map(words).collect(),
+            Value::String(s) => vec![s.trim().parse::<f64>().map_or(s.clone(), |n| n.to_string())],
+            Value::Number(n) => vec![n.as_f64().map_or(n.to_string(), |n| n.to_string())],
+            Value::Bool(b) => vec![if *b { "1" } else { "0" }.to_owned()],
+            _ => Vec::new(),
+        }
+    }
+    words(a) == words(b)
+}
+
+/// The values of a profile for the nozzle that is not the main one. A value
+/// the person changed stays: it was meant for the whole print.
+fn on_other_nozzle(values: &mut Map<String, Value>) {
+    let Some(Value::String(note)) = values.get(OTHER_NOZZLE_KEY) else {
+        return;
+    };
+    let note: HashMap<String, [Value; 2]> = serde_json::from_str(note).unwrap_or_default();
+    for (key, [main, other]) in note {
+        if values.get(&key).is_some_and(|now| same_value(now, &main)) {
+            values.insert(key, other);
+        }
+    }
+}
+
+/// Puts the settings of one filament's nozzle in place of the main one's.
+pub fn use_nozzle(
+    machine: &mut Map<String, Value>,
+    process: &mut Map<String, Value>,
+    filament: &mut Map<String, Value>,
+) {
+    if nozzle_of(machine, filament) == main_extruder(machine) {
+        return;
+    }
+    let bowden = |m: &Map<String, Value>| texts(m, "printer_extruder_variant") == [BOWDEN];
+    let before = bowden(machine);
+    on_other_nozzle(machine);
+    on_other_nozzle(process);
+    // Filaments only tell one way of feeding from the other.
+    if bowden(machine) != before {
+        on_other_nozzle(filament);
+    }
+}
+
+/// One value per nozzle, for what the printer's scripts look up by nozzle.
+pub fn each_nozzle(machine: &Map<String, Value>) -> Vec<Map<String, Value>> {
+    let main = main_extruder(machine);
+    (0..nozzles(machine))
+        .map(|n| {
+            let mut values = machine.clone();
+            if n != main {
+                on_other_nozzle(&mut values);
+            }
+            values
+        })
+        .collect()
+}
+
 /// Place of the standard hotend of nozzle `extruder` in the lists of a
 /// profile, by its lists of nozzles (`ids`) and hotends (`names`).
-fn hotend_at(ids: &[&str], names: &[&str], extruder: usize) -> Option<usize> {
+fn hotend_at(ids: &[&str], names: &[&str], extruder: usize, kind: &str) -> Option<usize> {
     let id = (extruder + 1).to_string();
-    (0..names.len()).find(|&i| names[i] == HOTEND && ids.get(i).is_none_or(|x| *x == id))
+    (0..names.len()).find(|&i| names[i] == kind && ids.get(i).is_none_or(|x| *x == id))
 }
 
 /// Keeps entry `at` of the lists `per_hotend` picks, which have one entry for
-/// each of the `count` hotends (or a multiple of it).
+/// each of the `count` hotends (or a multiple of it). Where entry `other`
+/// differs, a note keeps both.
 fn keep_hotend(
     values: &mut Map<String, Value>,
     count: usize,
-    at: usize,
+    (at, other): (usize, Option<usize>),
     per_hotend: impl Fn(&str) -> bool,
 ) {
+    let mut note = Map::new();
     for (key, value) in values.iter_mut() {
         if let Value::Array(list) = value
             && count > 1
@@ -123,8 +223,22 @@ fn keep_hotend(
             && per_hotend(key)
         {
             let each = list.len() / count;
-            *list = list[at * each..(at + 1) * each].to_vec();
+            let of = |i: usize| list[i * each..(i + 1) * each].to_vec();
+            let kept = of(at);
+            if let Some(other) = other.map(of).filter(|o| *o != kept) {
+                note.insert(
+                    key.clone(),
+                    Value::Array(vec![kept.clone().into(), other.into()]),
+                );
+            }
+            *list = kept;
         }
+    }
+    if !note.is_empty() {
+        values.insert(
+            OTHER_NOZZLE_KEY.to_owned(),
+            Value::Object(note).to_string().into(),
+        );
     }
 }
 
@@ -459,9 +573,9 @@ impl Vendor {
         self.index.models.iter().any(|m| m.model_id.is_some())
     }
 
-    /// Bambu Lab lists some values once per nozzle and hotend. The app prints
-    /// with one of them, so only its values stay. `None`: a filament for a
-    /// special hotend only.
+    /// Bambu Lab lists some values once per nozzle and hotend. The main
+    /// nozzle's stay, with a note of what differs on the other one. `None`: a
+    /// filament for a special hotend only.
     fn pick_hotend(
         &self,
         kind: ProfileKind,
@@ -488,8 +602,18 @@ impl Vendor {
         if count == 0 {
             return Some(());
         }
-        let at = hotend_at(&texts(values, ids), &names_list, extruder)?;
-        keep_hotend(values, count, at, |key| {
+        let ids_list = texts(values, ids);
+        let at = hotend_at(&ids_list, &names_list, extruder, HOTEND)?;
+        // A filament has no list of nozzles, only of ways to feed them.
+        let other = if kind == ProfileKind::Filament {
+            hotend_at(&[], &names_list, 0, BOWDEN)
+        } else {
+            let other = 1 - extruder.min(1);
+            [HOTEND, BOWDEN]
+                .iter()
+                .find_map(|kind| hotend_at(&ids_list, &names_list, other, kind))
+        };
+        keep_hotend(values, count, (at, other), |key| {
             key == ids
                 || key == names
                 || match kind {

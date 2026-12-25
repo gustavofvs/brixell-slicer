@@ -1015,6 +1015,15 @@ pub fn toolpaths_key(
         h.add_word(t.map_or(0, |t| u64::from(t) + 1));
     }
     h.add_word(u64::from(cfg.interface_not_for_body));
+    cfg.nozzle_of.hash(&mut h);
+    for v in [
+        cfg.reach_min.0,
+        cfg.reach_min.1,
+        cfg.reach_max.0,
+        cfg.reach_max.1,
+    ] {
+        hash_f64(&mut h, v);
+    }
     object_tool.hash(&mut h);
     h.add_word(color_changes.len() as u64);
     for &(z, slot) in color_changes {

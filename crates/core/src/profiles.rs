@@ -172,8 +172,12 @@ pub struct MachineInfo {
     /// Prints what the Anycubic cloud sends. The older ones have no network,
     /// and Bambu Lab's take files only from Bambu Lab's own programs.
     pub cloud: bool,
-    /// Nozzles on its head. The app prints with the main one only.
+    /// Nozzles on its head.
     pub nozzles: usize,
+    /// Which of them prints when nobody chooses (0 is the left one).
+    pub main_nozzle: usize,
+    /// What each nozzle reaches, the left one first; empty with only one.
+    pub each_nozzle: Vec<NozzleInfo>,
     /// File name of its build plate among the app's bed models.
     pub plate: Option<String>,
     /// Place among the vendor's printers, newest line first.
@@ -186,6 +190,65 @@ pub struct MachineInfo {
     pub nozzle_hardness: Option<f64>,
     /// One the user saved.
     pub user: bool,
+}
+
+/// One of the nozzles of a printer with two.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NozzleInfo {
+    /// Like [`MachineInfo::blocked`], when this nozzle prints.
+    pub blocked: Vec<[f64; 4]>,
+    pub max_height: f64,
+    /// Materials its maker keeps out of it, as in `filament_type`.
+    pub refuses: Vec<String>,
+}
+
+/// The materials the maker keeps out of nozzle `nozzle`.
+pub fn nozzle_refuses(machine: &Map<String, Value>, nozzle: usize) -> Vec<String> {
+    match machine.get("unprintable_filament_types") {
+        Some(Value::Array(list)) => list
+            .get(nozzle)
+            .and_then(Value::as_str)
+            .into_iter()
+            .flat_map(|s| s.split(','))
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// How high nozzle `nozzle` prints; the two of a printer do not match.
+pub fn nozzle_height(machine: &Map<String, Value>, nozzle: usize) -> Option<f64> {
+    let list = machine.get("extruder_printable_height")?.as_array()?;
+    list.get(nozzle)?.as_str()?.trim().parse().ok()
+}
+
+/// The box `x0, y0, x1, y1` nozzle `nozzle` reaches, in the printer's own
+/// coordinates. `None` with one nozzle, which reaches the whole bed.
+pub fn nozzle_reach(machine: &Map<String, Value>, nozzle: usize) -> Option<[f64; 4]> {
+    let areas = machine.get("extruder_printable_area")?.as_array()?;
+    if areas.len() < 2 {
+        return None;
+    }
+    let reach: Vec<_> = areas
+        .get(nozzle)?
+        .as_str()?
+        .split(',')
+        .filter_map(corner)
+        .collect();
+    (reach.len() > 2).then(|| {
+        reach
+            .iter()
+            .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, c| {
+                [
+                    b[0].min(c[0]),
+                    b[1].min(c[1]),
+                    b[2].max(c[0]),
+                    b[3].max(c[1]),
+                ]
+            })
+    })
 }
 
 impl MachineInfo {
@@ -222,22 +285,36 @@ impl MachineInfo {
         let changer = known(vendor::CHANGER_KEY)
             .or_else(|| (anycubic && feeds_many).then(|| "ACE 2 Pro".to_owned()));
         let bed_size = [hi[0] - lo[0], hi[1] - lo[1]];
+        let max_height = p
+            .get_f64("printable_height")
+            .ok_or_else(|| invalid("missing printable_height"))?;
+        let nozzles = p
+            .values
+            .get("extruder_printable_area")
+            .and_then(Value::as_array)
+            .map_or(1, |a| a.len().max(1));
+        let main_nozzle = vendor::main_extruder(&p.values);
+        let each_nozzle: Vec<NozzleInfo> = (0..nozzles)
+            .filter(|_| nozzles > 1)
+            .map(|n| NozzleInfo {
+                blocked: blocked_boxes(p, n, &bed_polygon, lo, hi),
+                max_height: nozzle_height(&p.values, n).map_or(max_height, |h| h.min(max_height)),
+                refuses: nozzle_refuses(&p.values, n),
+            })
+            .collect();
         let brand = known(vendor::VENDOR_KEY)
             .or_else(|| anycubic.then(|| "Anycubic".to_owned()))
             .unwrap_or_default();
         Ok(Self {
             name: p.name.clone(),
-            blocked: blocked_boxes(p, &bed_polygon, lo, hi),
+            blocked: blocked_boxes(p, main_nozzle, &bed_polygon, lo, hi),
             multi_material: changer.is_some() || (!ours && feeds_many),
             cloud: brand == "Anycubic" && p.get_str("gcode_flavor") == Some("klipper"),
             vendor: brand,
             changer,
             gcode_3mf: p.values.contains_key(vendor::MODEL_ID_KEY),
-            nozzles: p
-                .values
-                .get("extruder_printable_area")
-                .and_then(Value::as_array)
-                .map_or(1, |a| a.len().max(1)),
+            nozzles,
+            main_nozzle,
             plate: known(vendor::PLATE_KEY),
             order: known(vendor::ORDER_KEY)
                 .and_then(|s| s.parse().ok())
@@ -251,9 +328,10 @@ impl MachineInfo {
                 .map(|c| [c[0] - lo[0], c[1] - lo[1]])
                 .collect(),
             bed_origin: lo,
-            max_height: p
-                .get_f64("printable_height")
-                .ok_or_else(|| invalid("missing printable_height"))?,
+            max_height: each_nozzle
+                .get(main_nozzle)
+                .map_or(max_height, |n| n.max_height),
+            each_nozzle,
             nozzle_diameter: p
                 .get_f64("nozzle_diameter")
                 .ok_or_else(|| invalid("missing nozzle_diameter"))?,
@@ -326,7 +404,13 @@ fn strips_around(lo: [f64; 2], hi: [f64; 2], keep: [f64; 4]) -> Vec<[f64; 4]> {
     .collect()
 }
 
-fn blocked_boxes(p: &Profile, bed: &[[f64; 2]], lo: [f64; 2], hi: [f64; 2]) -> Vec<[f64; 4]> {
+fn blocked_boxes(
+    p: &Profile,
+    nozzle: usize,
+    bed: &[[f64; 2]],
+    lo: [f64; 2],
+    hi: [f64; 2],
+) -> Vec<[f64; 4]> {
     let list = |key: &str| p.values.get(key).and_then(Value::as_array);
     let mut out = Vec::new();
 
@@ -357,18 +441,9 @@ fn blocked_boxes(p: &Profile, bed: &[[f64; 2]], lo: [f64; 2], hi: [f64; 2]) -> V
         }
     }
 
-    // On a printer with two nozzles, what the main one does not reach.
-    if let Some(areas) = list("extruder_printable_area").filter(|a| a.len() > 1)
-        && let Some(area) = areas
-            .get(vendor::main_extruder(&p.values))
-            .and_then(Value::as_str)
-    {
-        let reach: Vec<_> = area.split(',').filter_map(corner).collect();
-        if reach.len() > 2 {
-            let (x0, x1) = range(&mut reach.iter().map(|c| c[0]));
-            let (y0, y1) = range(&mut reach.iter().map(|c| c[1]));
-            out.extend(strips_around(lo, hi, [x0, y0, x1, y1]));
-        }
+    // On a printer with two nozzles, what this one does not reach.
+    if let Some(reach) = nozzle_reach(&p.values, nozzle) {
+        out.extend(strips_around(lo, hi, reach));
     }
 
     // A round bed: steps that follow the circle in each corner.

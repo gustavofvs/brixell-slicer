@@ -121,7 +121,12 @@ pub fn too_thin(plan: &crate::colors::Plan) -> bool {
 /// The Brix that takes the place of the prime tower on this plate. `taller`:
 /// his whole head reaches the last change, not just the antenna.
 pub fn figure(job: &SliceJob, taller: bool) -> Result<PlacedObject, NoFigure> {
-    let cfg = Config::from_job(job);
+    let mut cfg = Config::from_job(job);
+    if cfg.extruders > 1 {
+        for f in &job.filaments {
+            cfg.share_reach(&Config::from_job(&crate::objects::settings_only(job, f)));
+        }
+    }
     // In turns there is no tower to replace, and no layer whole.
     let in_turns = job.objects.len() > 1 && (cfg.by_object || cfg.color_blocks);
     if cfg.prime_in != PrimeIn::Brix
@@ -229,8 +234,8 @@ fn free_spot(job: &SliceJob, cfg: &Config, w: f64, d: f64) -> Option<(f64, f64)>
         (0..n).map(move |k| lo + 2.0 * k as f64)
     };
     let mut best: Option<(f64, (f64, f64))> = None;
-    for y in steps(cfg.bed_min.1 + hd, cfg.bed_max.1 - hd) {
-        for x in steps(cfg.bed_min.0 + hw, cfg.bed_max.0 - hw) {
+    for y in steps(cfg.reach_min.1 + hd, cfg.reach_max.1 - hd) {
+        for x in steps(cfg.reach_min.0 + hw, cfg.reach_max.0 - hw) {
             let far = (x - mx).hypot(y - my);
             if best.is_some_and(|b| b.0 <= far) {
                 continue;
