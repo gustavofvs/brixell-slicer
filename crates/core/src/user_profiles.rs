@@ -76,6 +76,7 @@ const fn field(
 
 const BED_WIDTH: &str = "bed_width";
 const BED_DEPTH: &str = "bed_depth";
+const PRESSURE_ADVANCE: &str = "pressure_advance";
 
 pub const MATERIALS: &[&str] = &[
     "PLA", "PLA-CF", "PETG", "PETG-CF", "ABS", "ASA", "TPU", "PA", "PA-CF", "PC", "PVA", "HIPS",
@@ -182,7 +183,14 @@ pub const FIELDS: &[ProfileField] = &[
         "filament_max_volumetric_speed",
         F,
         "flow",
-        num(1.0, 60.0, 0.5, "mm³/s"),
+        num(0.5, 60.0, 0.5, "mm³/s"),
+    ),
+    field(PRESSURE_ADVANCE, F, "flow", num(0.0, 2.0, 0.001, "")),
+    field(
+        "filament_retraction_length",
+        F,
+        "flow",
+        num(0.0, 10.0, 0.05, "mm"),
     ),
     field("fan_min_speed", F, "cooling", num(0.0, 100.0, 1.0, "%")),
     field("fan_max_speed", F, "cooling", num(0.0, 100.0, 1.0, "%")),
@@ -206,6 +214,10 @@ pub fn read_fields(p: &Profile) -> Map<String, Value> {
     fields_for(p.kind)
         .filter_map(|f| {
             let v = match (f.id, f.kind) {
+                // Switched off, whatever number the vendor left there.
+                (PRESSURE_ADVANCE, _) if p.get_str("enable_pressure_advance") != Some("1") => {
+                    number(0.0)
+                }
                 (BED_WIDTH, _) => number(bed.as_ref()?.bed_size[0]),
                 (BED_DEPTH, _) => number(bed.as_ref()?.bed_size[1]),
                 (_, FieldKind::Number { .. } | FieldKind::Integer { .. }) => {
@@ -298,6 +310,16 @@ pub fn apply_fields(
                 let variants = nozzle_variants(values, key);
                 for v in variants {
                     set_keeping_shape(values, &v, text.clone());
+                }
+                // Slicers read a filament's values as lists, one per nozzle.
+                if kind == ProfileKind::Filament && !values.contains_key(key) {
+                    values.insert(key.to_owned(), Value::Array(Vec::new()));
+                }
+                // The value only counts with its switch on; 0 is the way to turn it off.
+                if key == PRESSURE_ADVANCE {
+                    let on = if text == "0" { "0" } else { "1" };
+                    let switch = Value::Array(vec![Value::String(on.to_owned())]);
+                    values.insert("enable_pressure_advance".to_owned(), switch);
                 }
                 set_keeping_shape(values, key, text)
             }
@@ -507,6 +529,20 @@ mod tests {
         }
         assert_ne!(values["nozzle_temperature_initial_layer"], json!(["212"]));
         assert_eq!(values["filament_flow_ratio"], json!(["0.95"]));
+    }
+
+    #[test]
+    fn measured_values_reach_the_slicer() {
+        let mut values = changes(json!({"enable_pressure_advance": ["0"]}));
+        let measured = json!({"pressure_advance": 0.042, "filament_retraction_length": 0.45});
+        apply_fields(&mut values, ProfileKind::Filament, &changes(measured)).unwrap();
+        assert_eq!(values["enable_pressure_advance"], json!(["1"]));
+        assert_eq!(values["pressure_advance"], json!(["0.042"]));
+        assert_eq!(values["filament_retraction_length"], json!(["0.45"]));
+
+        let off = changes(json!({"pressure_advance": 0}));
+        apply_fields(&mut values, ProfileKind::Filament, &off).unwrap();
+        assert_eq!(values["enable_pressure_advance"], json!(["0"]));
     }
 
     #[test]

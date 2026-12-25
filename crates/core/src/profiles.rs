@@ -485,6 +485,8 @@ pub struct FilamentInfo {
     /// own roll prices (in R$) replace it once the user registers rolls.
     pub cost_per_kg: f64,
     pub nozzle_temp: f64,
+    /// Coldest and hottest the maker says it prints at; `None` when the profile does not tell.
+    pub nozzle_range: Option<[f64; 2]>,
     pub bed_temp: f64,
     /// Rockwell hardness the nozzle needs; 0 when any will do.
     pub needs_hardness: f64,
@@ -511,6 +513,11 @@ impl FilamentInfo {
                 .get_f64("nozzle_temperature_HS")
                 .or_else(|| p.get_f64("nozzle_temperature"))
                 .unwrap_or(0.0),
+            nozzle_range: p
+                .get_f64("nozzle_temperature_range_low")
+                .zip(p.get_f64("nozzle_temperature_range_high"))
+                .filter(|(low, high)| *low > 0.0 && low < high)
+                .map(|(low, high)| [low, high]),
             bed_temp: p.get_f64("hot_plate_temp").unwrap_or(0.0),
             needs_hardness: p.get_f64("required_nozzle_HRC").unwrap_or(0.0),
             for_supports: p.get_str("filament_is_support") == Some("1"),
