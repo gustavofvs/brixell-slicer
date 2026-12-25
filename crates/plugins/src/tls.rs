@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 pub struct Pin {
     expected: Option<String>,
     seen: Mutex<Option<String>>,
+    name: Mutex<Option<String>>,
     provider: Arc<CryptoProvider>,
 }
 
@@ -25,6 +26,15 @@ impl Pin {
     /// The mark of the certificate the device showed.
     pub fn seen(&self) -> Option<String> {
         self.seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The name in the certificate the device showed. Bambu Lab printers put
+    /// their serial number there.
+    pub fn name(&self) -> Option<String> {
+        self.name
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
@@ -42,6 +52,7 @@ pub fn device(expected: Option<String>) -> (Arc<ClientConfig>, Arc<Pin>) {
     let pin = Arc::new(Pin {
         expected,
         seen: Mutex::new(None),
+        name: Mutex::new(None),
         provider: Arc::clone(&provider),
     });
     let config = ClientConfig::builder_with_provider(provider)
@@ -71,6 +82,7 @@ pub fn settings(
     let pin = Pin {
         expected: None,
         seen: Mutex::new(None),
+        name: Mutex::new(None),
         provider,
     };
     Ok((Arc::new(config), Arc::new(pin)))
@@ -94,6 +106,10 @@ impl ServerCertVerifier for Pin {
             .seen
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(mark.clone());
+        *self
+            .name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = common_name(cert);
         if self.expected.as_ref().is_some_and(|e| *e != mark) {
             return Err(Error::General("another certificate".into()));
         }
@@ -185,6 +201,29 @@ impl<'a> PublicKey<'a> {
             bits,
         })
     }
+}
+
+/// The common name (`CN`) of who the certificate is for.
+fn common_name(cert: &[u8]) -> Option<String> {
+    /// 2.5.4.3, with its own tag and length.
+    const COMMON_NAME: [u8; 5] = [0x06, 0x03, 0x55, 0x04, 0x03];
+    let (_, cert, _) = take(cert, SEQUENCE)?;
+    let (_, mut rest, _) = take(cert, SEQUENCE)?;
+    if rest.first() == Some(&VERSION) {
+        rest = take(rest, VERSION)?.2;
+    }
+    rest = take(rest, INTEGER)?.2;
+    // Signature algorithm, issuer, validity.
+    for _ in 0..3 {
+        rest = take(rest, SEQUENCE)?.2;
+    }
+    let (_, subject, _) = take(rest, SEQUENCE)?;
+    let at = subject
+        .windows(COMMON_NAME.len())
+        .position(|w| w == COMMON_NAME)?;
+    let value = &subject[at + COMMON_NAME.len()..];
+    let (_, text, _) = take(value, *value.first()?)?;
+    String::from_utf8(text.to_vec()).ok()
 }
 
 /// One DER item with this tag: all of it, what is inside, and what follows.
@@ -281,6 +320,20 @@ pub mod tests {
         let server = acceptor(&[&rustls::version::TLS13]);
         let (ok, pin) = greet_with(server, settings(false, None).unwrap()).await;
         assert!(!ok && pin.seen().is_none());
+    }
+
+    #[test]
+    fn reads_the_name_in_a_certificate() {
+        let mut asked = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        asked
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "00M00A000000001");
+        let key = rcgen::KeyPair::generate().unwrap();
+        let der = asked.self_signed(&key).unwrap().der().to_vec();
+        assert_eq!(common_name(&der).as_deref(), Some("00M00A000000001"));
+        for cut in 0..der.len() {
+            let _ = common_name(&der[..cut]);
+        }
     }
 
     #[test]

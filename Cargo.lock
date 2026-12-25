@@ -598,6 +598,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "brixell-bambu"
+version = "0.3.3"
+dependencies = [
+ "base64 0.23.1",
+ "brixell-plugins",
+ "md-5",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "socket2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
 name = "brixell-bed-check"
 version = "0.3.3"
 dependencies = [
