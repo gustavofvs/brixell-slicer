@@ -799,6 +799,11 @@ pub struct Config {
     pub first_layer_accel: f64,
     pub max_accel: f64,
     pub square_corner_velocity: f64,
+    /// What each axis can do, on Marlin-like firmware; Klipper has only the
+    /// cornering speed above.
+    pub axes: Option<crate::planner::Limits>,
+    /// Heating, homing and levelling before the start code's own moves, s.
+    pub prepare_seconds: f64,
     /// Share of the acceleration the printer may use to reach cruise speed
     /// on short moves (Klipper's accel-to-decel / minimum cruise ratio);
     /// `None` leaves the printer's own.
@@ -1653,6 +1658,8 @@ impl Config {
             max_accel: l.num("machine_max_acceleration_extruding", 20000.0),
             // Klipper's cornering limit; Orca sends the default jerk as it.
             square_corner_velocity: l.num("default_jerk", 5.0).clamp(1.0, 20.0),
+            axes: (l.str("gcode_flavor") != Some("klipper")).then(|| axis_limits(&l)),
+            prepare_seconds: l.num("machine_prepare_compensation_time", 0.0).max(0.0),
             accel_to_decel: l
                 .flag("accel_to_decel_enable", false)
                 .then(|| (l.num("accel_to_decel_factor", 50.0) / 100.0).clamp(0.05, 1.0)),
@@ -1929,6 +1936,28 @@ impl Config {
             return speed;
         }
         speed.min(self.max_volumetric / Self::line_area(width, height))
+    }
+}
+
+/// The axes' limits; what a profile leaves out does not limit.
+fn axis_limits(l: &Lookup<'_>) -> crate::planner::Limits {
+    let known = |key: &str, default: f64| {
+        let v = l.num(key, 0.0);
+        if v > 0.0 { v } else { default }
+    };
+    let axes = |what: &str, default: [f64; 4]| {
+        let mut out = default;
+        for (v, axis) in out.iter_mut().zip(["x", "y", "z", "e"]) {
+            *v = known(&format!("machine_max_{what}_{axis}"), *v);
+        }
+        out
+    };
+    crate::planner::Limits {
+        speed: axes("speed", [f64::MAX; 4]),
+        accel: axes("acceleration", [f64::MAX; 4]),
+        // Marlin's own.
+        jerk: axes("jerk", [10.0, 10.0, 0.4, 5.0]),
+        travel_accel: known("machine_max_acceleration_travel", f64::MAX),
     }
 }
 

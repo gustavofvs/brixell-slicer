@@ -263,3 +263,43 @@ fn the_cut_filament_goes_around_the_parts() {
     }
     assert!(text.contains("; filament: 1,2\n"));
 }
+
+/// A block small enough that every layer is slowed to cool.
+#[test]
+fn a_quick_layer_prints_at_one_speed_and_the_time_counts_the_preparation() {
+    let lib = library();
+    let name = "Bambu Lab A1 0.4 nozzle";
+    let m = lib.get(ProfileKind::Machine, name).expect("listed");
+    let process = preset(&lib, ProfileKind::Process, m);
+    let filament = preset(&lib, ProfileKind::Filament, m);
+    let mut job = job(m, process, &[filament], 1);
+    job.objects[0].mesh = block(118.0, 118.0, 20.0, 6.0);
+    let text = slice(&job).expect("slices");
+
+    let middle = text.split("; CHANGE_LAYER").nth(15).expect("has layers");
+    let mut speeds = std::collections::BTreeMap::new();
+    let (mut feature, mut feed) = ("", "");
+    for line in middle.lines() {
+        if let Some(f) = line.strip_prefix("; FEATURE: ") {
+            feature = f;
+        }
+        if let Some(f) = line.split(" F").nth(1).filter(|_| line.starts_with('G')) {
+            feed = f;
+        }
+        let word = line.split_whitespace().find_map(|w| w.strip_prefix('E'));
+        if line.contains(" X") && word.is_some_and(|e| !e.starts_with('-')) {
+            speeds.insert(feature, feed);
+        }
+    }
+    assert!(speeds.contains_key("Sparse infill"), "{speeds:?}");
+    assert_eq!(speeds["Outer wall"], speeds["Inner wall"], "{speeds:?}");
+    assert_eq!(speeds["Outer wall"], speeds["Sparse infill"], "{speeds:?}");
+
+    // 30 layers of at least 6 s, and more than 4 minutes to get ready.
+    let summary = gcode::summarize(&text);
+    assert!(
+        (30 * 6 + 260..30 * 9 + 420).contains(&summary.print_seconds),
+        "{}",
+        summary.print_seconds
+    );
+}

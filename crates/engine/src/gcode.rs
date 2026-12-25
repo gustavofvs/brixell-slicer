@@ -131,6 +131,8 @@ pub struct Start {
     pub tool: u8,
     /// The print's last layer.
     pub last: bool,
+    /// Seconds the trip to the timelapse camera takes on this layer.
+    pub picture: f64,
     /// Position of the layer in the print.
     pub at: usize,
     /// Top of the lines a hook raised over their layer so far (absolute, mm):
@@ -1018,36 +1020,55 @@ fn retract_with_wipe(
 
 /// Slows a quick layer so it has time to cool, and picks the fan speed:
 /// each filament follows its own cooling settings.
+///
+/// Like the other slicers, a layer is judged by its time at the set speeds,
+/// before acceleration, and the trip to the timelapse camera counts in it:
+/// that is how the makers tuned their times. The camera is mostly off, so the
+/// layer must also really take that long.
 fn cool((base, cfgs): (&Config, &[Config]), layer: &mut LayerMoves, start: Start) {
-    // Like Orca, judge the layer by its time at the set speeds, before
-    // acceleration: the printer's real layer comes out a little longer.
     let (extrude_time, t) = nominal_seconds(&layer.moves, start.x, start.y);
-    let factors: Vec<f64> = cfgs
-        .iter()
-        .map(|cfg| {
-            if cfg.slow_down && t > 0.0 && t < cfg.slow_down_layer_time {
-                let extrude_time = extrude_time.max(1e-6);
-                extrude_time / (extrude_time + (cfg.slow_down_layer_time - t))
-            } else {
-                1.0
-            }
-        })
-        .collect();
-    if factors.iter().any(|&f| f < 1.0) {
-        let mut tool = usize::from(start.tool);
-        for m in &mut layer.moves {
-            match m.kind {
-                Kind::ToolChange { to, .. } => tool = usize::from(to),
-                Kind::Extrude(role) if can_slow(role) => {
-                    let (Some(cfg), Some(&factor)) = (cfgs.get(tool), factors.get(tool)) else {
-                        continue;
-                    };
-                    m.speed = (m.speed * factor).max(cfg.slow_down_min_speed.min(m.speed));
+    let quick = |cfg: &Config| cfg.slow_down && t > 0.0 && t < cfg.slow_down_layer_time;
+    if cfgs.iter().any(quick) {
+        let speeds: Vec<f64> = layer.moves.iter().map(|m| m.speed).collect();
+        let lines = slowable(&layer.moves, start.x, start.y);
+        let mut credit = start.picture;
+        for _ in 0..4 {
+            // The fastest lines give way first, so the walls and what is
+            // inside end up at one even speed.
+            let caps: Vec<f64> = cfgs
+                .iter()
+                .map(|cfg| {
+                    let missing = cfg.slow_down_layer_time - credit - t;
+                    if quick(cfg) && missing > 0.0 {
+                        speed_cap(&lines, extrude_time + missing)
+                    } else {
+                        f64::MAX
+                    }
+                })
+                .collect();
+            let mut tool = usize::from(start.tool);
+            for (m, &speed) in layer.moves.iter_mut().zip(&speeds) {
+                match m.kind {
+                    Kind::ToolChange { to, .. } => tool = usize::from(to),
+                    Kind::Extrude(role) if can_slow(role) => {
+                        if let (Some(cfg), Some(&cap)) = (cfgs.get(tool), caps.get(tool)) {
+                            m.speed = speed.min(cap.max(cfg.slow_down_min_speed));
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
+            layer.seconds = estimate(base, &layer.moves, start.x, start.y);
+            let short = cfgs
+                .iter()
+                .filter(|c| quick(c))
+                .map(|c| c.slow_down_layer_time - layer.seconds)
+                .fold(0.0, f64::max);
+            if credit <= 0.0 || short <= 0.02 {
+                break;
+            }
+            credit = (credit - short).max(0.0);
         }
-        layer.seconds = estimate(base, &layer.moves, start.x, start.y);
     }
 
     let fan = |cfg: &Config| {
@@ -1065,6 +1086,37 @@ fn cool((base, cfgs): (&Config, &[Config]), layer: &mut LayerMoves, start: Start
         (percent.clamp(0.0, 100.0) * 2.55).round() as u8
     };
     layer.fans = cfgs.iter().map(fan).collect();
+}
+
+/// Speed and length of every line that may be slowed, fastest first.
+fn slowable(moves: &[Move], mut x: f64, mut y: f64) -> Vec<(f64, f64)> {
+    let mut lines = Vec::with_capacity(moves.len());
+    for m in moves {
+        if let Kind::Travel | Kind::Extrude(_) | Kind::Wipe = m.kind {
+            if matches!(m.kind, Kind::Extrude(role) if can_slow(role)) {
+                lines.push((m.speed.max(1e-9), (m.x - x).hypot(m.y - y)));
+            }
+            (x, y) = (m.x, m.y);
+        }
+    }
+    lines.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+    lines
+}
+
+/// The speed that, when no line is faster, makes `lines` (fastest first) take
+/// `seconds`.
+fn speed_cap(lines: &[(f64, f64)], seconds: f64) -> f64 {
+    let mut slower: f64 = lines.iter().map(|&(v, len)| len / v).sum();
+    let mut capped = 0.0;
+    for (i, &(v, len)) in lines.iter().enumerate() {
+        capped += len;
+        slower -= len / v;
+        let cap = capped / (seconds - slower).max(1e-9);
+        if lines.get(i + 1).is_none_or(|next| cap >= next.0) {
+            return cap.min(v);
+        }
+    }
+    f64::MAX
 }
 
 /// Lines over air keep their speed when a quick layer is slowed: a bridge
@@ -1105,8 +1157,12 @@ fn nominal_seconds(moves: &[Move], x0: f64, y0: f64) -> (f64, f64) {
     (extrude, total)
 }
 
-/// Time of a list of moves, with acceleration and cornering like Klipper.
+/// Time of a list of moves, with acceleration and cornering like the
+/// printer's firmware.
 pub fn estimate(cfg: &Config, moves: &[Move], x0: f64, y0: f64) -> f64 {
+    if let Some(axes) = &cfg.axes {
+        return estimate_by_axis(cfg, axes, moves, (x0, y0));
+    }
     let mut total = 0.0;
     let (mut x, mut y) = (x0, y0);
     let mut z: Option<f64> = None;
@@ -1141,6 +1197,41 @@ pub fn estimate(cfg: &Config, moves: &[Move], x0: f64, y0: f64) -> f64 {
     }
     flush(&mut run, &mut total);
     total
+}
+
+fn estimate_by_axis(
+    cfg: &Config,
+    axes: &crate::planner::Limits,
+    moves: &[Move],
+    (mut x, mut y): (f64, f64),
+) -> f64 {
+    let mut total = 0.0;
+    let mut z: Option<f64> = None;
+    let mut run = Vec::with_capacity(moves.len());
+    for m in moves {
+        let delta = match m.kind {
+            Kind::Travel | Kind::Extrude(_) | Kind::Wipe => {
+                [m.x - x, m.y - y, z.map_or(0.0, |z| m.z - z), m.e]
+            }
+            Kind::Retract | Kind::Unretract => [0.0, 0.0, 0.0, m.e],
+            Kind::Z => [0.0, 0.0, z.map_or(cfg.layer_height, |z| m.z - z), 0.0],
+            Kind::Object(_) | Kind::Fan(_) | Kind::FanExact(_) => continue,
+            Kind::ToolChange { .. } => {
+                total += axes.seconds(&run);
+                run.clear();
+                continue;
+            }
+        };
+        let accel = match m.kind {
+            Kind::Extrude(_) => m.accel,
+            _ => m.accel.min(axes.travel_accel),
+        };
+        run.extend(axes.block(delta, m.speed, accel, jerk_for(cfg, m.kind, false)));
+        if !matches!(m.kind, Kind::Retract | Kind::Unretract) {
+            (x, y, z) = (m.x, m.y, Some(m.z));
+        }
+    }
+    total + axes.seconds(&run)
 }
 
 /// Trapezoid planning over moves that flow into each other.
@@ -1649,6 +1740,20 @@ mod tests {
         };
         let t = estimate(&cfg, &[slow], 0.0, 0.0);
         assert!((t - 1.1).abs() < 0.01, "{t}");
+    }
+
+    #[test]
+    fn the_fastest_lines_give_way_first() {
+        // 1 s at each speed; one more second is missing.
+        let lines = [(300.0, 300.0), (200.0, 200.0), (50.0, 50.0)];
+        let cap = speed_cap(&lines, 4.0);
+        assert!((cap - 500.0 / 3.0).abs() < 1e-9, "{cap}");
+        // Only the fastest has to change.
+        let cap = speed_cap(&lines, 3.2);
+        assert!((cap - 250.0).abs() < 1e-9, "{cap}");
+        // Everything as slow as it takes.
+        let cap = speed_cap(&lines, 55.0);
+        assert!((cap - 10.0).abs() < 1e-9, "{cap}");
     }
 
     #[test]
