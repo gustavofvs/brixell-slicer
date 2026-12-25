@@ -1,4 +1,4 @@
-import { Lightbulb, Maximize2, Minimize2, Moon, ScanLine, Video, VideoOff } from "@/components/icons";
+import { Lightbulb, Maximize2, Minimize2, Moon, VideoOff } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
@@ -89,7 +89,6 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
             <div className="pointer-events-auto invisible flex items-center gap-1 opacity-0 transition-[opacity,visibility] duration-200 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100">
               {online && !unavailable && (
                 <Button size="xs" variant="secondary" className="glass rounded-full text-foreground" onClick={onCheckBed}>
-                  <ScanLine />
                   {t.printer.workbench.camera.checkBed}
                 </Button>
               )}
@@ -164,11 +163,9 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button size="sm" variant="ghost" className={pillBtn()} disabled={!online || unavailable} onClick={onCheckBed}>
-                      <ScanLine />
                       {t.printer.workbench.camera.checkBed}
                     </Button>
                     <Button size="sm" className={primaryBtn} disabled={!online || unavailable} onClick={() => void start()}>
-                      <Video />
                       {t.printer.workbench.camera.start}
                     </Button>
                   </div>

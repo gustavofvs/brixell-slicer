@@ -1,22 +1,7 @@
 import printerArtDark from "@/assets/banners/printer-dark.webp";
 import printerArtLight from "@/assets/banners/printer-light.webp";
 import { ThemedArt } from "@/components/brand/ThemedArt";
-import {
-  ChevronRight,
-  Cpu,
-  Disc3,
-  Flame,
-  LayoutGrid,
-  Lightbulb,
-  Move,
-  RefreshCw,
-  Repeat,
-  Search,
-  SlidersHorizontal,
-  Sparkles,
-  UserRound,
-  X,
-} from "@/components/icons";
+import { ChevronRight, Lightbulb, RefreshCw, Search, X } from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -121,27 +106,27 @@ const BedCheckDialog = lazy(() => import("./workbench/BedCheckDialog").then((m) 
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 10_000;
 
-const NAV_GROUPS: { groupKey: keyof typeof t.printer.workbench.groups; items: { id: SideTab; Icon: typeof LayoutGrid }[] }[] = [
+const NAV_GROUPS: { groupKey: keyof typeof t.printer.workbench.groups; items: { id: SideTab }[] }[] = [
   {
     groupKey: "monitor",
     items: [
-      { id: "overview", Icon: LayoutGrid },
-      { id: "ace", Icon: Disc3 },
-      { id: "brix", Icon: Sparkles },
+      { id: "overview" },
+      { id: "ace" },
+      { id: "brix" },
     ],
   },
   {
     groupKey: "control",
     items: [
-      { id: "thermal", Icon: Flame },
-      { id: "axis", Icon: Move },
+      { id: "thermal" },
+      { id: "axis" },
     ],
   },
   {
     groupKey: "printer",
     items: [
-      { id: "settings", Icon: SlidersHorizontal },
-      { id: "device", Icon: Cpu },
+      { id: "settings" },
+      { id: "device" },
     ],
   },
 ];
@@ -676,7 +661,6 @@ export function PrinterWorkbench() {
       >
         {desktop && (
           <Button className={cn("h-11 rounded-xl px-5 text-base", primaryBtn)} onClick={() => accounts.setOpen(true)}>
-            <UserRound />
             {t.printer.workbench.openAccounts}
           </Button>
         )}
@@ -700,7 +684,6 @@ export function PrinterWorkbench() {
         body={t.printer.noPrinters}
       >
         <Button variant="ghost" className="glass h-10 rounded-xl px-4 text-foreground hover:bg-accent" onClick={checkAuth}>
-          <RefreshCw />
           {t.printer.refresh}
         </Button>
       </EmptyStage>
@@ -743,7 +726,7 @@ export function PrinterWorkbench() {
               if (!tabMatch && subMatches.length === 0) return null;
               return { ...item, subMatches };
             })
-            .filter((x): x is { id: SideTab; Icon: typeof LayoutGrid; subMatches: WorkbenchFeature[] } => x !== null),
+            .filter((x): x is { id: SideTab; subMatches: WorkbenchFeature[] } => x !== null),
         };
       }).filter((g) => g.items.length > 0)
     : NAV_GROUPS.map((group) => ({
@@ -844,7 +827,7 @@ export function PrinterWorkbench() {
                     {t.printer.workbench.groups[groupKey]}
                   </span>
                 )}
-                {items.map(({ id, Icon, subMatches }) => (
+                {items.map(({ id, subMatches }) => (
                   <div key={id} className="flex flex-col gap-0.5">
                     <TabsPrimitive.Trigger
                       value={id}
@@ -852,7 +835,6 @@ export function PrinterWorkbench() {
                     >
                       {activeTab === id && <ActivePill layoutId="printer-workbench-pill" variant="nav" />}
                       <span className="relative z-10 flex items-center gap-2.5 truncate">
-                        <Icon className="size-4 shrink-0" />
                         <span className="truncate">{t.printer.workbench.tabs[id]}</span>
                       </span>
                       {id === "ace" && lowSpoolCount > 0 && (
@@ -901,7 +883,6 @@ export function PrinterWorkbench() {
             {shownDetail && shownDetail.ace.length > 0 && state.setup && (activeTab === "overview" || activeTab === "ace") && (
               <Hint label={t.printer.workbench.syncAceHint}>
                 <Button size="sm" variant="ghost" className={pillBtn()} onClick={syncAce}>
-                  <Repeat />
                   {t.printer.workbench.syncAce}
                 </Button>
               </Hint>

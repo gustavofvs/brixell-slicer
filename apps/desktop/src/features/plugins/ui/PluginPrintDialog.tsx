@@ -1,4 +1,4 @@
-import { RefreshCw, Send, TriangleAlert } from "@/components/icons";
+import { TriangleAlert } from "@/components/icons";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -95,12 +95,10 @@ export function PluginPrintDialog({ plugin, result, name, pauses, machine, stale
           </Button>
           {view.phase === "failed" ? (
             <Button variant="outline" onClick={() => void pluginHost.openPrinter(id).catch(() => {})}>
-              <RefreshCw />
               {t.plugins.retry}
             </Button>
           ) : (
             <Button disabled={sending || !ready} onClick={() => void print()}>
-              <Send />
               {t.plugins.printer.print}
             </Button>
           )}

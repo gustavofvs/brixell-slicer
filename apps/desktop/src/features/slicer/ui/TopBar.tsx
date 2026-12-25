@@ -1,7 +1,6 @@
-import { Check, ChevronDown, Download, ExternalLink, Layers2, Printer, RefreshCw, Search, Settings, UserRound } from "@/components/icons";
+import { Check, ChevronDown, Download, RefreshCw, Search, Settings, UserRound } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
-import { BrickIcon } from "@/components/brand/BrickIcon";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useLens } from "@/components/glass/useLens";
 import { LanguageMenu } from "@/components/LanguageMenu";
@@ -12,9 +11,8 @@ import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
-import { APPLE_SPRING, BRIXELL_EASE } from "@/lib/motion";
+import { BRIXELL_EASE } from "@/lib/motion";
 import { isMac, modKeyLabel } from "@/lib/platform";
-import { cn } from "@/lib/utils";
 import { useAccounts } from "../../accounts/AccountsContext";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
 import { PrinterQuickMenu } from "../../printer/PrinterQuickMenu";
@@ -58,11 +56,10 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
   const mod = modKeyLabel();
   const accounts = useAccounts();
   const lens = useLens({ bezel: 12, strength: 18 });
-  // Slicing and sending need room on the right: there, only the open tab keeps its name.
   const working = state.view === "prepare" || state.view === "preview";
   const small = useNarrower(1180);
-  const medium = useNarrower(1640);
-  const compact = small || (working && medium);
+  // Every tab keeps its name, so in a small window what the settings also hold steps aside for slicing and sending.
+  const tight = small && working;
 
   const out = usePrintOut();
   const machine = state.setup?.machine;
@@ -85,7 +82,7 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
       <div data-tauri-drag-region className="flex min-w-max flex-1 items-center">
         <span data-tauri-drag-region className="flex items-center gap-2 text-sm font-semibold tracking-tight">
           <Logo />
-          {!(small && working) && "Brixell"}
+          {!tight && "Brixell"}
         </span>
       </div>
 
@@ -94,11 +91,11 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
           <TabsList variant="pill" aria-label={t.nav.home} className="h-auto border-0 bg-transparent p-0">
             {TABS.map((view) => {
               const disabled = view === "preview" && !sliced;
-              const active = state.view === view;
               const trigger = (
                 <TabsTrigger aria-controls={undefined}
                   data-lesson={`tab-${view}`}
                   value={view}
+                  className={tight ? "px-2.5! text-[13px]!" : undefined}
                   disabled={disabled}
                   onPointerEnter={() => shell.prefetchView(view)}
                   onFocus={() => shell.prefetchView(view)}
@@ -108,27 +105,12 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
                     whileTap={disabled ? undefined : { scale: 0.96 }}
                     transition={{ duration: 0.12 }}
                   >
-                    <motion.span
-                      className={`inline-flex ${active ? "text-foreground" : "text-current transition-colors duration-200"}`}
-                      animate={{ scale: active ? 1.07 : 1, y: active ? -0.5 : 0 }}
-                      transition={APPLE_SPRING}
-                    >
-                      <BrickIcon name={view} build={active} className="size-5.5!" />
-                    </motion.span>
-                    {/* Folded, not removed: screen readers still read the name. */}
-                    <span
-                      className={cn(
-                        "grid transition-[grid-template-columns,opacity] duration-200 ease-out motion-reduce:transition-none",
-                        compact && !active ? "grid-cols-[0fr] opacity-0" : "grid-cols-[1fr]",
-                      )}
-                    >
-                      <span className="min-w-0 overflow-hidden pl-1.5 whitespace-nowrap">{t.nav[view]}</span>
-                    </span>
+                    {t.nav[view]}
                   </motion.span>
                 </TabsTrigger>
               );
               return (
-                <Hint key={view} label={disabled ? t.nav.sliceFirst : t.nav[view]} off={!disabled && (!compact || active)}>
+                <Hint key={view} label={t.nav.sliceFirst} off={!disabled}>
                   <span role="presentation">{trigger}</span>
                 </Hint>
               );
@@ -162,16 +144,16 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
           {mode === "export" && (
             <motion.div key="export" data-lesson="send" {...swap} className="flex items-center gap-1.5">
               {state.slice.status === "done" && state.slice.stale && (
-                <Button variant="outline" size="sm" className="h-8.5 rounded-full px-3" onClick={() => void actions.slice()}>
-                  <RefreshCw />
-                  {t.slice.again}
-                </Button>
+                <Hint label={t.slice.again} off={!tight}>
+                  <Button variant="outline" size="sm" className="h-8.5 rounded-full px-3" aria-label={t.slice.again} onClick={() => void actions.slice()}>
+                    {tight ? <RefreshCw /> : t.slice.again}
+                  </Button>
+                </Hint>
               )}
               {/* Only what this printer can do: most have no way in from here but a file. */}
               {out.way === "file" ? (
                 <Hint label={t.printer.fileOnly}>
                   <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={out.save}>
-                    <Download />
                     {t.slice.export}
                   </Button>
                 </Hint>
@@ -189,7 +171,6 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
                     </Button>
                   </Hint>
                   <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={() => out.print("manual")}>
-                    {out.way === "bambu" ? <ExternalLink /> : <Printer />}
                     {out.way === "bambu" ? t.printer.bambuConnect : t.printer.send}
                   </Button>
                 </>
@@ -222,26 +203,29 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
             <motion.div key="slice" data-lesson="slice" {...swap}>
               <Hint label={t.slice.button} keys={`${mod}R`}>
                 <Button size="sm" className="h-8.5 rounded-full px-3.5" disabled={!state.setup || state.objects.length === 0} onClick={() => void actions.slice()}>
-                  <Layers2 />
                   {t.slice.button}
                 </Button>
               </Hint>
             </motion.div>
           )}
         </AnimatePresence>
-        <LanguageMenu />
-        <Hint label={t.accounts.title}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t.accounts.title}
-            className="relative size-8.5 rounded-full bg-transparent hover:bg-accent/70"
-            onClick={() => accounts.setOpen(true)}
-          >
-            <UserRound />
-            {accounts.connectedCount > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-success" />}
-          </Button>
-        </Hint>
+        {!tight && (
+          <>
+            <LanguageMenu />
+            <Hint label={t.accounts.title}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t.accounts.title}
+                className="relative size-8.5 rounded-full bg-transparent hover:bg-accent/70"
+                onClick={() => accounts.setOpen(true)}
+              >
+                <UserRound />
+                {accounts.connectedCount > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-success" />}
+              </Button>
+            </Hint>
+          </>
+        )}
         <Hint label={t.nav.settings} keys={`${mod},`}>
           <Button
             variant="ghost"

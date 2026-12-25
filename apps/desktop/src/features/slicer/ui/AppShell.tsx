@@ -1,9 +1,9 @@
+import { BrickIcon } from "@/components/brand/BrickIcon";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { exit } from "@tauri-apps/plugin-process";
-import { FileDown } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -420,7 +420,7 @@ export function AppShell() {
                       animate={{ scale: 1 }}
                       className="glass flex items-center gap-2 rounded-2xl px-5 py-3 text-lg font-semibold"
                     >
-                      <FileDown className="size-5 text-primary" />
+                      <BrickIcon name="plate" build className="size-9!" />
                       {t.plate.drop}
                     </motion.p>
                   </motion.div>

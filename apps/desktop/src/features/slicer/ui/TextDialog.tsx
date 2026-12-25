@@ -1,4 +1,3 @@
-import { Type } from "@/components/icons";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -142,7 +141,6 @@ export function TextDialog({ target, onClose }: { target: TextTarget | null; onC
             {t.text.cancel}
           </Button>
           <Button className="px-5" onClick={() => void run()} disabled={busy || !opts.text.trim() || !opts.font}>
-            <Type />
             {t.text.add}
           </Button>
         </DialogFooter>

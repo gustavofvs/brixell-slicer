@@ -1,20 +1,4 @@
-import {
-  AlertTriangle,
-  Compass,
-  CopyPlus,
-  Eraser,
-  FolderPlus,
-  Layers2,
-  LayoutGrid,
-  Maximize2,
-  RotateCw,
-  Send,
-  ShieldCheck,
-  Sparkles,
-  Wand2,
-  Wrench,
-  X,
-} from "@/components/icons";
+import { AlertTriangle, Send, X } from "@/components/icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -273,19 +257,19 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
               {(hasIssues || diagnosis.stale) && (
                 <div className="flex flex-wrap gap-1.5">
                   {diagnosis.outOfBoundsIds.length > 0 && (
-                    <QuickFixPill icon={<Maximize2 className="size-3" />} label={t.assistant.actions.fit} onClick={() => void runAction("fitOutOfBounds")} />
+                    <QuickFixPill label={t.assistant.actions.fit} onClick={() => void runAction("fitOutOfBounds")} />
                   )}
                   {diagnosis.openMeshIds.length > 0 && (
-                    <QuickFixPill icon={<Wrench className="size-3" />} label={t.assistant.actions.repair} onClick={() => void runAction("repairOpenMeshes")} />
+                    <QuickFixPill label={t.assistant.actions.repair} onClick={() => void runAction("repairOpenMeshes")} />
                   )}
                   {(diagnosis.reducibleSupportIds.length > 0 || diagnosis.lowAdhesionIds.length > 0) && (
-                    <QuickFixPill icon={<RotateCw className="size-3" />} label={t.assistant.actions.optimizeOrient} onClick={() => void runAction("orient")} />
+                    <QuickFixPill label={t.assistant.actions.optimizeOrient} onClick={() => void runAction("orient")} />
                   )}
                   {diagnosis.needsSupportIds.length > 0 && !diagnosis.supportsEnabled && (
-                    <QuickFixPill icon={<ShieldCheck className="size-3" />} label={t.assistant.actions.enableSupports} onClick={() => void runAction("enableSupports")} />
+                    <QuickFixPill label={t.assistant.actions.enableSupports} onClick={() => void runAction("enableSupports")} />
                   )}
                   {diagnosis.stale && (
-                    <QuickFixPill icon={<Layers2 className="size-3" />} label={t.assistant.actions.sliceAgain} onClick={() => void runAction("slice")} />
+                    <QuickFixPill label={t.assistant.actions.sliceAgain} onClick={() => void runAction("slice")} />
                   )}
                 </div>
               )}
@@ -296,36 +280,30 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
               <ActionTile
                 primary={hasParts}
                 disabled={!hasParts || busy}
-                icon={<Wand2 className="size-3.5" />}
                 label={t.assistant.actions.smartPrep}
                 onClick={() => void runAction("smartPrep")}
               />
               <ActionTile
                 disabled={!hasParts || busy}
-                icon={<Layers2 className="size-3.5" />}
                 label={diagnosis.stale ? t.assistant.actions.sliceAgain : t.assistant.actions.slice}
                 onClick={() => void runAction("slice")}
               />
               <ActionTile
                 disabled={!hasParts}
-                icon={<LayoutGrid className="size-3.5" />}
                 label={t.assistant.actions.arrange}
                 onClick={() => void runAction("arrange")}
               />
               <ActionTile
                 disabled={!hasParts}
-                icon={<RotateCw className="size-3.5" />}
                 label={t.assistant.actions.optimizeOrient}
                 onClick={() => void runAction("orient")}
               />
               <ActionTile
                 disabled={!hasParts || busy}
-                icon={<CopyPlus className="size-3.5" />}
                 label={t.assistant.actions.fillCopies}
                 onClick={() => void runAction("fillCopies")}
               />
               <ActionTile
-                icon={<Sparkles className="size-3.5" />}
                 label={t.assistant.actions.openPrinter}
                 onClick={() => void runAction("openPrinter")}
               />
@@ -339,7 +317,6 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
                   onClick={() => void runAction("addFile")}
                   className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground"
                 >
-                  <FolderPlus className="size-3" />
                   {t.assistant.actions.addFile}
                 </button>
                 <button
@@ -347,7 +324,6 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
                   onClick={() => void runAction("openHub")}
                   className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground"
                 >
-                  <Compass className="size-3" />
                   {t.assistant.actions.openHub}
                 </button>
               </div>
@@ -357,7 +333,6 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
                   onClick={() => void runAction("clear")}
                   className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-destructive/12 hover:text-destructive"
                 >
-                  <Eraser className="size-3" />
                   {t.assistant.actions.clear}
                 </button>
               )}
@@ -495,7 +470,6 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
                   onClick={() => setOpen(true)}
                   className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/25 bg-primary/12 px-2.5 py-0.5 text-2xs font-semibold text-primary transition-colors hover:bg-primary/20"
                 >
-                  <Sparkles className="size-2.5" />
                   {t.assistant.openHint}
                 </button>
               )}
@@ -517,13 +491,11 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
 }
 
 function ActionTile({
-  icon,
   label,
   onClick,
   disabled = false,
   primary = false,
 }: {
-  icon: React.ReactNode;
   label: string;
   onClick: () => void;
   disabled?: boolean;
@@ -541,20 +513,18 @@ function ActionTile({
           : "border-border-strong/70 bg-background/35 text-foreground/90 hover:border-border-strong hover:bg-accent/65",
       )}
     >
-      <span className="shrink-0">{icon}</span>
       <span className="truncate">{label}</span>
     </button>
   );
 }
 
-function QuickFixPill({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+function QuickFixPill({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/12 px-2.5 py-1 text-2xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/22 dark:text-amber-300"
     >
-      {icon}
       {label}
     </button>
   );

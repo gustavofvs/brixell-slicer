@@ -1,4 +1,3 @@
-import { Scissors } from "@/components/icons";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -80,7 +79,6 @@ export function CutPanel({
       }}
     >
       <div className="flex items-center gap-2">
-        <Scissors className="size-4 text-muted-foreground" />
         <p className="min-w-0 flex-1 truncate text-sm font-semibold" title={object.name}>
           {t.cut.title}: {object.name}
         </p>
@@ -137,7 +135,6 @@ export function CutPanel({
       </div>
 
       <Button onClick={() => void run()} disabled={busy || top <= MARGIN * 2}>
-        <Scissors />
         {t.cut.run}
       </Button>
     </motion.aside>

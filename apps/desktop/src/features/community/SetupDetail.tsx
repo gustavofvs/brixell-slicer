@@ -1,5 +1,5 @@
 import { save } from "@tauri-apps/plugin-dialog";
-import { Download, EyeOff, Eye, Flag, Trash2 } from "@/components/icons";
+import { EyeOff, Eye } from "@/components/icons";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -123,17 +123,14 @@ export function SetupDetail({ item, view, defs, staff, onLike, onAuthor, withAcc
                 <Uses item={item} />
               </span>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void saveFile()}>
-                <Download />
                 {t.community.saveFile}
               </Button>
               {item.mine ? (
                 <Button size="sm" variant="ghost" disabled={busy} className="text-destructive" onClick={() => void unpublish(item.id)}>
-                  <Trash2 />
                   {t.community.remove}
                 </Button>
               ) : (
                 <Button size="sm" variant="ghost" aria-expanded={reporting} onClick={() => setReporting((r) => !r)}>
-                  <Flag />
                   {t.community.report}
                 </Button>
               )}

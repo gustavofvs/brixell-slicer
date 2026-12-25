@@ -1,4 +1,3 @@
-import { Ruler } from "@/components/icons";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -19,7 +18,6 @@ export function MeasurePanel({ points, onClear }: { points: MeasurePoint[]; onCl
       className="glass pointer-events-auto absolute top-[4.25rem] right-3 z-20 flex w-64 flex-col gap-3 rounded-3xl p-3.5"
     >
       <div className="flex items-center gap-2">
-        <Ruler className="size-4 text-muted-foreground" />
         <p className="flex-1 text-sm font-semibold">{t.measure.title}</p>
         {points.length > 0 && (
           <Button variant="ghost" size="xs" onClick={onClear}>

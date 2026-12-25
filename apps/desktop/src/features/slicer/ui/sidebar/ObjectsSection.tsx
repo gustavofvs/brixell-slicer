@@ -1,4 +1,4 @@
-import { Layers, SlidersHorizontal, Trash2, TriangleAlert, Waves } from "@/components/icons";
+import { Trash2, TriangleAlert } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
@@ -31,7 +31,6 @@ export function ObjectsSection({
   return (
     <Section
       title={t.sidebar.objects}
-      icon="objects"
       aside={<span className="rounded-full bg-muted px-2 text-xs text-muted-foreground tabular-nums">{state.objects.length}</span>}
     >
       {state.objects.length === 0 ? (
@@ -100,19 +99,16 @@ export function ObjectsSection({
                     <div className="flex w-full flex-wrap gap-1 pb-1 pl-7">
                       {Object.keys(o.settings ?? {}).length > 0 && (
                         <button type="button" onClick={() => onExtras({ id: o.id, tab: "settings" })} className={CHIP}>
-                          <SlidersHorizontal className="size-3" />
                           {t.extras.ownSettings}
                         </button>
                       )}
                       {o.layerHeights && (
                         <button type="button" onClick={() => onExtras({ id: o.id, tab: "layers" })} className={CHIP}>
-                          <Waves className="size-3" />
                           {t.layers.chip}
                         </button>
                       )}
                       {(o.ranges ?? []).map((r, i) => (
                         <button key={`r${i}`} type="button" onClick={() => onExtras({ id: o.id, tab: "ranges" })} className={CHIP}>
-                          <Layers className="size-3" />
                           {t.extras.rangeLabel(r.from, r.to)}
                         </button>
                       ))}

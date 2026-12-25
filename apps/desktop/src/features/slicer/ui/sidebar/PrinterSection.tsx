@@ -25,7 +25,7 @@ export function PrinterSection() {
   const photo = printerPhoto(machine.model);
   const choose = (name: string) => void actions.choosePrinter(name);
   return (
-    <Section title={t.sidebar.printer} icon="printer">
+    <Section title={t.sidebar.printer}>
       <div className="flex items-center gap-1">
         <button
           type="button"

@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Layers2, Loader2, Plus, UserRound } from "@/components/icons";
+import { ArrowLeft, ArrowRight, Loader2, Plus, UserRound } from "@/components/icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -282,7 +282,6 @@ export function GuidedTour() {
                   )}
                   {step.id === "slice" && !failed ? (
                     <Button onClick={() => void actions.slice()}>
-                      <Layers2 />
                       {t.slice.button}
                     </Button>
                   ) : step.id === "name" && !has.part ? null : (

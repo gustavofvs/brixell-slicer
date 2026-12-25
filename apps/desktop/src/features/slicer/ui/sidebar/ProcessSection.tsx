@@ -1,22 +1,7 @@
-import {
-  BookmarkPlus,
-  Box,
-  ChevronRight,
-  CircleSlash,
-  GitCompareArrows,
-  Layers,
-  Layers3,
-  Search,
-  Shield,
-  ShieldCheck,
-  Sparkles,
-  Trash2,
-  Zap,
-} from "@/components/icons";
+import { ChevronRight, CircleSlash, GitCompareArrows, Layers, Layers3, Search, Shield, ShieldCheck, Sparkles, Zap } from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { GROUP_ICONS } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -54,7 +39,6 @@ export function ProcessSection() {
   return (
     <Section
       title={t.sidebar.process}
-      icon="process"
       lesson="process"
       className="border-b-0"
       aside={
@@ -115,7 +99,6 @@ function SimpleProcess() {
               openGuide();
             }}
           >
-            <Sparkles />
             {t.guide.open}
           </Button>
           <p className="text-center text-xs text-muted-foreground">{t.guide.openHint}</p>
@@ -496,14 +479,12 @@ function AdvancedProcess() {
           {pages.map(({ page: id, groups }) => (
             <TabsContent key={id} value={id} className="flex flex-col gap-2 pt-2 outline-none">
               {groups.map((g) => {
-                const Icon = GROUP_ICONS[g.id] ?? GROUP_ICONS.more!;
                 const lines = g.defs.filter((d) => settingUse(d.id, values).state !== "hidden");
                 if (lines.length === 0) return null;
                 const overhangs = lines.filter((d) => OVERHANG_IDS.has(d.id));
                 return (
                   <Collapsible key={g.id} defaultOpen className="rounded-2xl bg-foreground/[0.045] px-3">
                     <CollapsibleTrigger className="group flex h-11 w-full items-center gap-2 rounded-lg text-left">
-                      <Icon className="size-4.5 shrink-0" />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{settingGroupLabels[g.id]}</span>
                       <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-90" />
                     </CollapsibleTrigger>
@@ -606,7 +587,6 @@ function PartPicker() {
                   active && "bg-foreground/[0.1] font-medium text-foreground hover:bg-foreground/[0.1]",
                 )}
               >
-                <Box aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">{o.name}</span>
                 {count > 0 && <span className="text-[11px] text-primary dark:text-ring">{t.profiles.changed(count)}</span>}
               </button>
@@ -650,7 +630,6 @@ function DeletePreset({ name }: { name: string }) {
   };
   return (
     <Button variant="ghost" size="xs" onClick={() => void remove()}>
-      <Trash2 />
       {t.profiles.deletePreset}
     </Button>
   );
@@ -690,7 +669,6 @@ function SavePreset() {
     >
       <PopoverTrigger asChild>
         <Button variant="ghost" size="xs">
-          <BookmarkPlus />
           {t.profiles.savePreset}
         </Button>
       </PopoverTrigger>

@@ -1,4 +1,4 @@
-import { ExternalLink, Hand, Loader2, LogIn, Pause, Play, Send, Square } from "@/components/icons";
+import { ExternalLink, Hand, Loader2, Pause, Play, Send, Square } from "@/components/icons";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -160,7 +160,6 @@ function Body(props: SendToPrinterProps) {
             <Busy label={t.printer.waitingLogin} />
           ) : (
             <Button className="self-start" onClick={() => void signIn()}>
-              <LogIn />
               {t.printer.signIn}
             </Button>
           )}

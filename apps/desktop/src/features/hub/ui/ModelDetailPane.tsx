@@ -1,20 +1,5 @@
-import {
-  AlertTriangle,
-  BookmarkCheck,
-  Box,
-  Check,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  Heart,
-  Loader2,
-  Minus,
-  RotateCw,
-  Scaling,
-  Trash2,
-  X,
-} from "@/components/icons";
+import { AlertTriangle, BookmarkCheck, Box, Check, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Heart, Loader2, Minus, Trash2, X } from "@/components/icons";
+import { BrickIcon } from "@/components/brand/BrickIcon";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -457,7 +442,7 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                       <InlineLoader vertical size="md" label={t.hub.detail.importing} />
                     ) : (
                       <>
-                        <Box className="size-8 opacity-40" />
+                        <BrickIcon name="plate" className="size-12!" />
                         <span className="max-w-sm text-xs">{t.hub.detail.previewHint}</span>
                       </>
                     )}
@@ -481,7 +466,6 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                           {t.hub.detail.overflowsBed}
                         </span>
                         <Button size="sm" variant="ghost" className="glass text-foreground" onClick={() => setPreviewScale(previewFit.fitScale)}>
-                          <Scaling className="size-3.5" />
                           {t.hub.detail.scaleToFit}
                         </Button>
                       </>
@@ -919,7 +903,6 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                       setMediaMode("3d");
                     }}
                   >
-                    <RotateCw className="size-3.5" />
                     <span className="truncate">{t.hub.detail.applyOrientation}</span>
                   </Button>
                 )}

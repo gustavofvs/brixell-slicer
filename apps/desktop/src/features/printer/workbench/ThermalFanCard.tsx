@@ -1,4 +1,4 @@
-import { Fan, Snowflake } from "@/components/icons";
+import { Fan } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -76,7 +76,6 @@ export function ThermalFanCard({ temperatures, jobTargetNozzle, jobTargetBed, jo
             </Button>
           ))}
           <Button size="sm" variant="ghost" disabled={!online} className={pillBtn()} onClick={() => void onSetTemperature(0, 0)}>
-            <Snowflake />
             {tx.coolDown}
           </Button>
         </div>

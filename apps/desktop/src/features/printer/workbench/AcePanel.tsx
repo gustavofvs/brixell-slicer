@@ -1,4 +1,4 @@
-import { AlertTriangle, Droplets, Flame, Play, RefreshCw, Tag, Thermometer, Undo2 } from "@/components/icons";
+import { AlertTriangle, Droplets, Play, Tag, Thermometer } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -179,11 +179,9 @@ function AceBoxView({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="ghost" disabled={!online} className={pillBtn()} onClick={() => void onRefreshAce()}>
-            <RefreshCw />
             {t.printer.workbench.ace.refreshSensors}
           </Button>
           <Button size="sm" variant="ghost" disabled={!online || printing} className={pillBtn()} onClick={() => void onRetract(box.id)}>
-            <Undo2 />
             {t.printer.workbench.ace.retract}
           </Button>
           {box.autoFeed !== null && (
@@ -337,7 +335,6 @@ function AceBoxView({
                   className="w-20"
                 />
                 <Button disabled={!online} className={primaryBtn} onClick={() => void onSetDrying(box.id, true, dryTemp, dryHours * 60)}>
-                  <Flame />
                   {t.printer.workbench.ace.drying.start}
                 </Button>
               </div>

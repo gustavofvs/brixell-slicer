@@ -1,4 +1,4 @@
-import { ArrowLeft, Camera, X } from "@/components/icons";
+import { ArrowLeft, X } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -172,7 +172,6 @@ export function AnswerPrint({ record, focus = false, onHold, onDone }: Props) {
         )}
         {!photo && (
           <Button size="sm" variant="ghost" className="ml-auto" title={t.learn.photoHint} onClick={() => pick.current?.click()}>
-            <Camera />
             {t.learn.photo}
           </Button>
         )}

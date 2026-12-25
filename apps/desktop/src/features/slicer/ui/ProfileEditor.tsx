@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Disc3, FileDown, GitCompareArrows, Printer, Trash2, UserRound } from "@/components/icons";
+import { UserRound } from "@/components/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -160,7 +160,6 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
         <DialogTitle className="px-2 text-base">{t.profiles.title}</DialogTitle>
         <div role="tablist" aria-label={t.profiles.title} className="grid grid-cols-2 gap-1 rounded-full bg-foreground/[0.06] p-1">
           {(["machine", "filament"] as const).map((kind) => {
-            const Icon = kind === "machine" ? Printer : Disc3;
             const active = target.kind === kind;
             return (
               <button
@@ -178,7 +177,6 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
                   active && "bg-card text-foreground shadow-card",
                 )}
               >
-                <Icon className="size-3.5" />
                 {t.profiles.kinds[kind]}
               </button>
             );
@@ -189,11 +187,9 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
           <ProfileList title={t.profiles.vendor} items={list.vendor} target={target} onPick={onTargetChange} />
         </ScrollArea>
         <Button variant="ghost" size="sm" className="justify-start" onClick={() => setComparing(true)}>
-          <GitCompareArrows />
           {t.profiles.compare}
         </Button>
         <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => void importFile()}>
-          <FileDown />
           {t.profiles.import}
         </Button>
         <CompareProfiles
@@ -247,7 +243,6 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
         <footer className="flex items-center gap-2 border-t border-border px-7 py-4">
           {detail?.user && (
             <Button variant="destructive" size="sm" disabled={busy} onClick={() => void remove()}>
-              <Trash2 />
               {t.profiles.delete}
             </Button>
           )}

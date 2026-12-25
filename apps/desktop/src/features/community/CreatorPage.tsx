@@ -1,4 +1,4 @@
-import { ArrowLeft, Link2, Upload } from "@/components/icons";
+import { ArrowLeft } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -57,12 +57,10 @@ export function CreatorHeader({ name, own, onPublish, onBack }: { name: string; 
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" className="rounded-full" onClick={() => void copy()}>
-            <Link2 />
             {t.community.creator.copy}
           </Button>
           {own && (
             <Button className="rounded-full" onClick={onPublish}>
-              <Upload />
               {t.community.publish}
             </Button>
           )}

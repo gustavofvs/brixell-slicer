@@ -1,4 +1,3 @@
-import { Eraser, Sparkles, Waves } from "@/components/icons";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -117,18 +116,15 @@ export function LayerHeights({ object }: { object: PlateObject }) {
             <span>{t.layers.finer}</span>
           </div>
           <Button variant="secondary" size="sm" className="w-fit" disabled={busy} onClick={() => void adaptive()}>
-            <Sparkles />
             {t.layers.adaptive}
           </Button>
         </div>
         <NumberField label={t.layers.radius} value={radius} min={0.5} max={Math.max(1, top)} step={0.5} unit="mm" onCommit={setRadius} />
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={() => save(smooth(list, 3))}>
-            <Waves />
             {t.layers.smooth}
           </Button>
           <Button variant="ghost" size="sm" disabled={!object.layerHeights} onClick={() => dispatch({ type: "setObjectExtras", id: object.id, extras: { layerHeights: undefined } })}>
-            <Eraser />
             {t.layers.reset}
           </Button>
         </div>
