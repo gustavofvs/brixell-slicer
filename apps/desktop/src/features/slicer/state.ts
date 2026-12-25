@@ -6,6 +6,7 @@ import { keepPauses } from "./pauses";
 import { DEFAULT_FLUSH, dropSlot, type FlushSettings } from "./flush";
 import { bedOf, boxOf, boxOverlaps, findFreeSpot, type Footprint, type Placement } from "./geometry";
 import type { Tuning } from "./guide/decide";
+import { machineFor, twoNozzles } from "./nozzles";
 import { GUIDED_SETTINGS } from "./guide/rules";
 import type { AppError, CostInputs, ModelInfo, ModelOrigin, PlateMarks, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
 
@@ -68,6 +69,8 @@ export interface AceSlot {
   filament: string;
   /** Color shown in the 3D view, as #rrggbb. */
   color: string;
+  /** The nozzle that prints it on a printer with two, 0 the left one; missing lets the app choose. */
+  nozzle?: number;
 }
 
 /** From the layer at `z` mm on, everything prints with ACE slot `slot` (from 1): Orca's "change filament" on the layer slider. */
@@ -516,7 +519,15 @@ function joined(plate: PlateObject[], moving: PlateObject[], setup: PrinterSetup
   return [...plate, ...parts];
 }
 
+/** Every change ends here: which part of the bed is free follows the nozzles in use. */
 export function reducer(state: SlicerState, action: Action): SlicerState {
+  const next = reduce(state, action);
+  if (next === state || !next.setup) return next;
+  const machine = machineFor(next, next.objects, colorsOf(next.slice));
+  return machine === next.setup.machine ? next : { ...next, setup: { ...next.setup, machine } };
+}
+
+function reduce(state: SlicerState, action: Action): SlicerState {
   if (action.type === "restoreSession") {
     const swapChanged = action.session.manualSwap !== state.manualSwap;
     const session = {
@@ -610,6 +621,7 @@ function withSetup(state: SlicerState, setup: PrinterSetup, edited?: string): Sl
   const slots = Array.from({ length: Math.min(MAX_SLOTS, Math.max(ACE_SLOTS, state.slots.length)) }, (_, i) => ({
     filament: filamentOn(state.slots[i]?.filament, setup, material(state.slots[i]?.filament)),
     color: state.slots[i]?.color ?? SLOT_COLORS[i] ?? "#cccccc",
+    ...(state.slots[i]?.nozzle !== undefined && twoNozzles(setup.machine) ? { nozzle: state.slots[i].nozzle } : {}),
   }));
   const next = {
     ...state,
@@ -772,7 +784,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       return {
         ...state,
         slots: state.slots.map((s, i) => (i === action.slot ? { ...s, ...action.patch } : s)),
-        ...(action.patch.filament ? staleAll(state) : {}),
+        ...(action.patch.filament || "nozzle" in action.patch ? staleAll(state) : {}),
       };
     case "addSlot": {
       if (!state.setup || state.slots.length >= MAX_SLOTS) return state;
@@ -819,7 +831,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const read = action.slots.slice(0, MAX_SLOTS);
       const marks = allSlices(state).flatMap(colorsOf);
       const slots = [...read, ...state.slots.slice(read.length, slotCount(state, allPlates(state).flat(), marks))];
-      const changed = slots.length !== state.slots.length || slots.some((s, i) => s.filament !== state.slots[i]?.filament);
+      const changed = slots.length !== state.slots.length || slots.some((s, i) => s.filament !== state.slots[i]?.filament || s.nozzle !== state.slots[i]?.nozzle);
       return { ...state, slots, ...(changed ? staleAll(state) : {}) };
     }
     case "setFlush":

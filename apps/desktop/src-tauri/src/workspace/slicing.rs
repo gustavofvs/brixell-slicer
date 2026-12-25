@@ -14,6 +14,7 @@ use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{MachineInfo, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides};
 use brixell_core::tuning::tune;
+use brixell_core::vendor::NOZZLE_KEY;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -172,6 +173,16 @@ impl Workspace {
                 use_nozzle_values(&mut values, &machine_profile.values);
                 if let Some(tuning) = req.tuning.get(slot) {
                     tune(&mut values, &machine_profile.values, tuning);
+                }
+                // Swapped by hand, the spools take turns in a single nozzle.
+                let nozzle = if req.manual_changes {
+                    let main = u8::try_from(machine.main_nozzle).unwrap_or(0);
+                    req.nozzles.first().copied().flatten().or(Some(main))
+                } else {
+                    req.nozzles.get(slot).copied().flatten()
+                };
+                if let Some(n) = nozzle.filter(|_| machine.nozzles > 1) {
+                    values.insert(NOZZLE_KEY.into(), n.to_string().into());
                 }
                 if let Some(colour) = req.colors.get(slot) {
                     let colour = Value::String(colour.clone());

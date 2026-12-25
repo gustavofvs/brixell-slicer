@@ -4,9 +4,9 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
 import { cn } from "@/lib/utils";
-import { externalName } from "../workbench/AcePanel";
+import { externalShort } from "../workbench/AcePanel";
 import type { CloudAceBox, CloudAceSlot } from "../cloudApi";
-import { rgbCss, type UsedFilament } from "../mapping";
+import { type Feeds, rgbCss, type UsedFilament } from "../mapping";
 import { FilamentSpool } from "../workbench/FilamentSpool";
 import { formatGrams, type SpoolInventory } from "../workbench/filamentTracker";
 
@@ -20,6 +20,10 @@ interface Props {
   /** Material and color each filament was sliced with. */
   plateMaterials: string[];
   plateColors: string[];
+  /** Nozzle each was sliced for, 0 the left one, on a printer with two. */
+  plateNozzles?: number[];
+  /** Whether a slot is on the filament's nozzle. */
+  feeds: Feeds;
   /** Slots without enough filament left. */
   low: { slotIndex: number; remaining: number; needed: number }[];
   /** False while two filaments share a slot or one has none. */
@@ -30,10 +34,10 @@ interface Props {
 const hex = ([r, g, b]: [number, number, number]) => `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
 
 /** Which spool of the ACE feeds each filament: the spools themselves, to be picked by looking. */
-export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMaterials, plateColors, low, complete, onRefresh }: Props) {
+export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMaterials, plateColors, plateNozzles, feeds, low, complete, onRefresh }: Props) {
   const tx = t.printer;
   const slots = boxes.flatMap((b) => b.slots);
-  const outside = new Map(boxes.filter((b) => b.external).flatMap((b) => b.slots.map((s) => [s.index, externalName(b)] as const)));
+  const outside = new Map(boxes.filter((b) => b.external).flatMap((b) => b.slots.map((s) => [s.index, externalShort(b)] as const)));
   const short = (s: CloudAceSlot) => outside.get(s.index) ?? tx.slotShort(s.index + 1);
   const loaded = slots.filter((s) => s.loaded);
   const only = used.length === 1;
@@ -44,13 +48,20 @@ export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMat
     const other = used.find((u) => u.filament !== filament && chosen[u.filament] === slot);
     if (other) {
       const left = chosen[filament];
-      if (left === undefined) delete next[other.filament];
+      const spare = slots.find((s) => s.index === left);
+      if (left === undefined || !spare || !feeds(other.filament, spare)) delete next[other.filament];
       else next[other.filament] = left;
     }
     onChosen(next);
   };
 
   const details = (s: CloudAceSlot) => [outside.has(s.index) ? [short(s), s.material].filter(Boolean).join(" · ") : tx.slotN(s.index + 1, s.material), spools[String(s.index)] && formatGrams(spools[String(s.index)]!.remainingGrams)].filter(Boolean).join(" · ");
+  /** The nozzle's name, on a printer with two. */
+  const nozzle = (filament: number) => {
+    const n = plateNozzles?.[filament];
+    return n === undefined ? undefined : t.bambu.nozzle[1 - n];
+  };
+  const unfed = used.filter(({ filament }) => loaded.length > 0 && !loaded.some((s) => feeds(filament, s)));
   const mismatches = used.flatMap(({ filament }) => {
     const slot = loaded.find((s) => s.index === chosen[filament]);
     const want = plateMaterials[filament] ?? "";
@@ -87,7 +98,7 @@ export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMat
               />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium">{tx.filamentN(filament + 1, formatGrams(grams))}</span>
-                <span className="block truncate text-xs text-muted-foreground">{only ? plateMaterials[filament] : slot ? details(slot) : tx.guided.filamentSlots}</span>
+                <span className="block truncate text-xs text-muted-foreground">{[nozzle(filament), only ? plateMaterials[filament] : slot ? details(slot) : tx.guided.filamentSlots].filter(Boolean).join(" · ")}</span>
               </span>
             </div>
           );
@@ -99,9 +110,10 @@ export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMat
                   <RadioPrimitive.Item
                     key={s.index}
                     value={String(s.index)}
-                    disabled={!s.loaded}
+                    disabled={!s.loaded || !feeds(filament, s)}
                     aria-label={s.loaded ? details(s) : `${short(s)} · ${tx.slotEmpty}`}
-                    className="group relative flex min-w-0 flex-col items-center gap-0.5 rounded-2xl px-1.5 pt-2.5 pb-2 text-center outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.98] disabled:pointer-events-none data-[state=checked]:bg-foreground/[0.12]"
+                    className="group relative flex min-w-0 flex-col items-center gap-0.5 rounded-2xl px-1.5 pt-2.5 pb-2 text-center outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.98] disabled:pointer-events-none data-[state=checked]:bg-foreground/[0.12] data-[loaded]:disabled:opacity-35"
+                    data-loaded={s.loaded ? "" : undefined}
                   >
                     <FilamentSpool
                       color={s.color}
@@ -134,7 +146,7 @@ export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMat
                   <RadioPrimitive.Item
                     key={s.index}
                     value={String(s.index)}
-                    disabled={!s.loaded}
+                    disabled={!s.loaded || !feeds(filament, s)}
                     aria-label={s.loaded ? details(s) : `${short(s)} · ${tx.slotEmpty}`}
                     title={s.loaded ? details(s) : `${short(s)} · ${tx.slotEmpty}`}
                     className="group flex size-10 items-center justify-center rounded-xl outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/[0.08] focus-visible:outline-2 focus-visible:outline-ring active:scale-95 disabled:pointer-events-none disabled:opacity-35 data-[state=checked]:bg-foreground/[0.16]"
@@ -156,7 +168,10 @@ export function FilamentPicker({ used, boxes, chosen, onChosen, spools, plateMat
         })
       )}
 
-      {loaded.length > 0 && !complete && <p className="text-xs text-destructive">{tx.duplicateSlot}</p>}
+      {unfed.map(({ filament }) => (
+        <Warning key={`n${filament}`}>{t.bambu.send.wrongNozzle(filament + 1, nozzle(filament) ?? "")}</Warning>
+      ))}
+      {loaded.length > 0 && !complete && unfed.length === 0 && <p className="text-xs text-destructive">{tx.duplicateSlot}</p>}
       {mismatches.map((m) => (
         <Warning key={`m${m.filament}`}>{tx.otherMaterial(m.filament + 1, m.want, m.has)}</Warning>
       ))}

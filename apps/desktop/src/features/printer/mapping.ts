@@ -1,4 +1,4 @@
-import type { CloudAceSlot, PrinterDetail, SlotMapping } from "./cloudApi";
+import type { CloudAceBox, CloudAceSlot, PrinterDetail, SlotMapping } from "./cloudApi";
 
 /** A filament the G-code uses: its number (from 0) and grams. */
 export interface UsedFilament {
@@ -32,12 +32,28 @@ export function hexRgb(hex: string | undefined): [number, number, number] | null
 const SAME_COLOR = 40;
 const sameColor = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!) <= SAME_COLOR;
 
+/** Whether a slot can feed a filament. */
+export type Feeds = (filament: number, slot: CloudAceSlot) => boolean;
+
+/**
+ * On a printer with two nozzles, a box feeds only its own. `nozzles` is the
+ * one each filament was sliced for, 0 the left one; the box counts from the right.
+ */
+export function feedsNozzle(boxes: CloudAceBox[], nozzles: number[] | undefined): Feeds {
+  const side = new Map(boxes.flatMap((b) => b.slots.map((s) => [s.index, b.nozzle] as const)));
+  return (filament, slot) => {
+    const box = side.get(slot.index);
+    const wants = nozzles?.[filament];
+    return box == null || wants === undefined || box === 1 - wants;
+  };
+}
+
 /**
  * First guess for each filament: the loaded slot with its material and color,
  * the same number first (the plate's slot 1 is the ACE's slot 1); then the one
  * with the same number, one with the same material, or any free loaded slot.
  */
-export function suggestSlots(used: UsedFilament[], slots: CloudAceSlot[], plateMaterials: string[], plateColors: string[] = []): Record<number, number> {
+export function suggestSlots(used: UsedFilament[], slots: CloudAceSlot[], plateMaterials: string[], plateColors: string[] = [], feeds: Feeds = () => true): Record<number, number> {
   const taken = new Set<number>();
   const pick: Record<number, number> = {};
   const free = (s: CloudAceSlot) => !taken.has(s.index);
@@ -45,7 +61,7 @@ export function suggestSlots(used: UsedFilament[], slots: CloudAceSlot[], plateM
   for (const { filament } of used) {
     const color = hexRgb(plateColors[filament]);
     const want = plateMaterials[filament] ?? "";
-    const same = color ? slots.filter((s) => free(s) && s.material.toUpperCase() === want && sameColor(s.color, color)) : [];
+    const same = color ? slots.filter((s) => free(s) && feeds(filament, s) && s.material.toUpperCase() === want && sameColor(s.color, color)) : [];
     const slot = same.find((s) => s.index === filament) ?? same[0];
     if (slot) {
       pick[filament] = slot.index;
@@ -55,8 +71,8 @@ export function suggestSlots(used: UsedFilament[], slots: CloudAceSlot[], plateM
   for (const { filament } of used) {
     if (pick[filament] !== undefined) continue;
     const want = plateMaterials[filament] ?? "";
-    const slot =
-      slots.find((s) => s.index === filament && free(s)) ?? slots.find((s) => free(s) && want !== "" && s.material.toUpperCase() === want) ?? slots.find(free);
+    const open = slots.filter((s) => free(s) && feeds(filament, s));
+    const slot = open.find((s) => s.index === filament) ?? open.find((s) => want !== "" && s.material.toUpperCase() === want) ?? open[0];
     if (slot) {
       pick[filament] = slot.index;
       taken.add(slot.index);
@@ -65,13 +81,19 @@ export function suggestSlots(used: UsedFilament[], slots: CloudAceSlot[], plateM
   return pick;
 }
 
-/** Mapping to send, or null while a filament has no slot or two share one. */
-export function buildMapping(used: UsedFilament[], slots: CloudAceSlot[], chosen: Record<number, number>, plateMaterials: string[] = []): SlotMapping[] | null {
+/** Mapping to send, or null while a filament has no slot that feeds it or two share one. */
+export function buildMapping(
+  used: UsedFilament[],
+  slots: CloudAceSlot[],
+  chosen: Record<number, number>,
+  plateMaterials: string[] = [],
+  feeds: Feeds = () => true,
+): SlotMapping[] | null {
   const seen = new Set<number>();
   const out: SlotMapping[] = [];
   for (const { filament, grams } of used) {
     const slot = slots.find((s) => s.index === chosen[filament]);
-    if (!slot || seen.has(slot.index)) return null;
+    if (!slot || seen.has(slot.index) || !feeds(filament, slot)) return null;
     seen.add(slot.index);
     out.push({ filament, slot: slot.index, material: slot.material || plateMaterials[filament] || "PLA", color: slot.color, grams });
   }

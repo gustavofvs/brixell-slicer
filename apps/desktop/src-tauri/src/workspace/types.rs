@@ -172,6 +172,10 @@ pub struct SliceRequest {
     pub overrides: Overrides,
     /// Filament profile per ACE slot, slot 1 first.
     pub filaments: Vec<String>,
+    /// The nozzle of each on a printer with two, 0 the left one. Missing:
+    /// the one that takes the material, the main one first.
+    #[serde(default)]
+    pub nozzles: Vec<Option<u8>>,
     /// What this print changes in each of those filaments: temperatures, fan.
     #[serde(default)]
     pub tuning: Vec<Tuning>,

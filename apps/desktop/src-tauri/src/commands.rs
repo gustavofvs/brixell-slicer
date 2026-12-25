@@ -14,6 +14,7 @@ use crate::workspace::{
 use brixell_core::engine::{CancelToken, SliceError, SliceJob, SliceOutput, SlicerEngine};
 use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{MachineInfo, ProfileKind, ProfileLibrary};
+use brixell_core::vendor::NOZZLE_KEY;
 use brixell_engine::{BrixellEngine, ENGINE_ID};
 use brixell_mesh::Primitive;
 use brixell_orca_bridge::{OrcaEngine, find_installations};
@@ -967,6 +968,8 @@ pub async fn slice(
                 if fallback.is_some()
                     && !job.plate.manual_changes
                     && job.plate.hooks.is_empty()
+                    // It does not know which nozzle the person chose either.
+                    && !job.filaments.iter().any(|f| f.contains_key(NOZZLE_KEY))
                     && !cancel_run.is_cancelled() =>
             {
                 fallback.expect("checked").slice(&job, &cancel_run)

@@ -35,6 +35,12 @@ export function errorMessage(error: AppError): string {
       return e.sliceFailed;
     case "nothingPrinted":
       return e.nothingPrinted(partNames(error.detail));
+    case "nozzleReach":
+      return e.nozzleReach(partNames(error.detail));
+    case "nozzleHeight":
+      return e.nozzleHeight(partNames(error.detail));
+    case "nozzleRefuses":
+      return e.nozzleRefuses(error.detail.split("\n").join(", "));
     case "tooCloseInTurns":
       return e.tooCloseInTurns(quoted(error.detail.split("\n")));
     case "tooTallInTurns":
@@ -148,6 +154,9 @@ export const SELF_EXPLAINING = new Set([
   "tooTall",
   "layerTooThick",
   "nothingPrinted",
+  "nozzleReach",
+  "nozzleHeight",
+  "nozzleRefuses",
   "tooCloseInTurns",
   "tooTallInTurns",
   "emptyPlate",

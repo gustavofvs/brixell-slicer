@@ -48,6 +48,7 @@ fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
         process: PROCESS.into(),
         overrides: Default::default(),
         filaments: vec![FILAMENT.into()],
+        nozzles: Vec::new(),
         objects,
         cost: Default::default(),
         color_changes: Default::default(),

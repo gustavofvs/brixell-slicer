@@ -46,8 +46,12 @@ export interface MachineInfo {
   gcode3mf?: boolean;
   /** Can print from the Anycubic cloud. */
   cloud?: boolean;
-  /** Nozzles on its head; the app prints with the main one. */
+  /** Nozzles on its head. */
   nozzles?: number;
+  /** The one that prints when nobody chooses, 0 the left one. */
+  mainNozzle?: number;
+  /** What each nozzle reaches, the left one first; empty with only one. */
+  eachNozzle?: NozzleInfo[];
   /** Name of its build plate in assets/beds. */
   plate?: string | null;
   /** Closed on all sides; null when nothing says (missing in old fixtures). */
@@ -55,6 +59,15 @@ export interface MachineInfo {
   /** Rockwell hardness of the nozzle; null when unknown (missing in old fixtures). */
   nozzleHardness?: number | null;
   user: boolean;
+}
+
+/** One nozzle of a printer with two. */
+export interface NozzleInfo {
+  /** Like the printer's `blocked`, when this nozzle prints. */
+  blocked: [number, number, number, number][];
+  maxHeight: number;
+  /** Materials its maker keeps out of it. */
+  refuses: string[];
 }
 
 export interface FilamentInfo {

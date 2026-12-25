@@ -38,7 +38,7 @@ import { ModeGuideButton } from "./bambu/ModeGuide";
 import { useAccounts } from "../accounts/AccountsContext";
 import { keepColorPlan } from "./colorPlan";
 import { FilamentPicker } from "./send/FilamentPicker";
-import { buildMapping, isOtherModel, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
+import { buildMapping, feedsNozzle, isOtherModel, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
 import { notePrint } from "../learn/prints";
 import { bedApi, type BedCalibration } from "./workbench/bedApi";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
@@ -60,6 +60,8 @@ export interface SendToPrinterProps {
   plateMaterials: string[];
   /** Color of each plate slot, to find the spool that matches. */
   plateColors?: string[];
+  /** Nozzle each filament was sliced for, 0 the left one, on a printer with two. */
+  plateNozzles?: number[];
   printSeconds?: number;
   /** Every filament change of the print, and the layers of its file, to follow them while it prints. */
   changes?: FilamentSwap[];
@@ -339,11 +341,13 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   }, [printerId, running]);
 
   const slots = useMemo(() => (detail ? loadedSlots(detail) : []), [detail]);
+  const nozzleKey = props.plateNozzles?.join();
+  const feeds = useMemo(() => feedsNozzle(detail?.ace ?? [], nozzleKey?.split(",").map(Number)), [detail, nozzleKey]);
   // Looking at the printer again keeps what the person picked, unless a spool of it is gone.
   const chosen = useMemo(() => {
     const own = picked?.printerId === printerId ? picked.slots : null;
-    return own && buildMapping(used, slots, own) ? own : suggestSlots(used, slots, plateMaterials, plateColors);
-  }, [picked, printerId, used, slots, plateMaterials, plateColors]);
+    return own && buildMapping(used, slots, own, [], feeds) ? own : suggestSlots(used, slots, plateMaterials, plateColors, feeds);
+  }, [picked, printerId, used, slots, plateMaterials, plateColors, feeds]);
   const spools = useMemo(() => (printerId !== null && detail ? loadSpoolInventory(printerId) : {}), [printerId, detail]);
   const lowSlotWarnings = useMemo(() => {
     if (!detail || !checkFilament || used.length === 0) return [];
@@ -367,7 +371,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const load = swapLoad(byHand?.swaps ?? 0);
   // A connected ACE takes the filament from its own slots, so nothing would be left to swap by hand.
   const handReady = !byHand || (!hasAce && (byHand.swaps === 0 || willStay));
-  const mapping = hasAce ? buildMapping(used, slots, chosen, plateMaterials) : [];
+  const mapping = hasAce ? buildMapping(used, slots, chosen, plateMaterials, feeds) : [];
   const printer = printers?.find((p) => p.id === printerId) ?? null;
   // Busy when the cloud says so or a job is still running: Anycubic Slicer Next blocks the send then too.
   const busyNow = !!detail && (detail.printer.busy || running);
@@ -625,6 +629,8 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             spools={spools}
             plateMaterials={plateMaterials}
             plateColors={plateColors}
+            plateNozzles={props.plateNozzles}
+            feeds={feeds}
             low={lowSlotWarnings}
             complete={mapping !== null}
             onRefresh={() => printerId !== null && void loadDetail(printerId)}

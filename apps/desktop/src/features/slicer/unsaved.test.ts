@@ -40,7 +40,7 @@ describe("unsaved changes", () => {
   });
 
   it("undoing back to what was saved leaves nothing to save", () => {
-    const setup = { filaments: [{ name: "PLA" }], processes: [{ name: "Normal", values: {} }], defaultFilament: "PLA", defaultProcess: "Normal" };
+    const setup = { machine: {}, filaments: [{ name: "PLA" }], processes: [{ name: "Normal", values: {} }], defaultFilament: "PLA", defaultProcess: "Normal" };
     let s = { ...initialState(), setup: setup as never, process: "Normal", slots: [{ filament: "PLA", color: "#fff" }] };
     s = reducer(s, { type: "objectsAdded", objects: [obj(1)] }) as typeof s;
     s.history.last = null;

@@ -1,4 +1,5 @@
 import { CircleAlert, CircleCheck, Ellipsis, LoaderCircle, Minus, Plus, RefreshCw } from "@/components/icons";
+import { RadioGroup as RadioPrimitive } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -14,6 +15,7 @@ import { printerApi } from "../../../printer/printerApi";
 import { useLastGlance } from "../../../printer/usePrinterGlance";
 import { isOtherModel } from "../../../printer/mapping";
 import { errorText } from "../../../printer/cloudErrorText";
+import { nozzleOf, nozzleRefuses, twoNozzles } from "../../nozzles";
 import { useSlicer } from "../../SlicerContext";
 import { MAX_SLOTS, severalFilaments, type AceSlot } from "../../state";
 import { CalibrationDialog } from "../CalibrationDialog";
@@ -55,7 +57,7 @@ export function FilamentSection() {
     changer && seen?.printer.online && (state.setup.machine.cloud || state.setup.machine.gcode3mf) && !isOtherModel(seen.printer.model, state.setup.machine.model, models)
       ? slotsFromAce(seen, state.setup.filaments, state.slots, state.setup.defaultFilament)
       : [];
-  const others = loaded.length > 0 && JSON.stringify(loaded) !== JSON.stringify(state.slots.map(({ filament, color }) => ({ filament, color })));
+  const others = loaded.length > 0 && JSON.stringify(loaded) !== JSON.stringify(state.slots.map(({ filament, color, nozzle }) => ({ filament, color, ...(nozzle === undefined ? {} : { nozzle }) })));
 
   return (
     <Section
@@ -135,7 +137,8 @@ function SlotRow({ index: i, slot, canRemove, canCopy }: { index: number; slot: 
   const { state, dispatch } = useSlicer();
   const shell = useShell();
   const colorRef = useRef<HTMLInputElement>(null);
-  const filaments = state.setup?.filaments ?? [];
+  const { setup } = state;
+  const filaments = setup?.filaments ?? [];
   const f = t.filamentPanel;
   const name = t.sidebar.slot(i + 1);
   // Said once, on the first spool of that filament.
@@ -206,6 +209,38 @@ function SlotRow({ index: i, slot, canRemove, canCopy }: { index: number; slot: 
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {setup && !state.manualSwap && twoNozzles(setup.machine) && (
+        <RadioPrimitive.Root
+          orientation="horizontal"
+          aria-label={f.nozzleFor(i + 1)}
+          value={String(nozzleOf(state, i))}
+          onValueChange={(v) => dispatch({ type: "setSlot", slot: i, patch: { nozzle: Number(v) } })}
+          className="mt-1 ml-10 flex w-fit items-center gap-0.5 rounded-full bg-foreground/[0.05] p-0.5 text-xs"
+        >
+          {[0, 1].map((n) => {
+            const refused = nozzleRefuses(setup, slot.filament, n);
+            const item = (
+              <RadioPrimitive.Item
+                key={n}
+                value={String(n)}
+                aria-label={t.bambu.nozzle[1 - n]}
+                disabled={refused}
+                className="rounded-full px-2.5 py-0.5 text-muted-foreground transition-[background-color,color,transform] duration-150 outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 data-[state=checked]:bg-background data-[state=checked]:text-foreground data-[state=checked]:shadow-card"
+              >
+                {t.bambu.nozzleShort[1 - n]}
+              </RadioPrimitive.Item>
+            );
+            // A disabled button hears no pointer: the reason hangs on a wrapper.
+            return refused ? (
+              <Hint key={n} label={f.nozzleRefuses}>
+                <span className="cursor-default">{item}</span>
+              </Hint>
+            ) : (
+              item
+            );
+          })}
+        </RadioPrimitive.Root>
+      )}
       {tuned && (
         <p className="mt-1 flex items-center gap-1 pl-10 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1">{t.guide.tuned.text(nozzle === undefined ? null : `${nozzle} °C`)}</span>

@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { AceSlot } from "../slicer/state";
 import { asAppError } from "../slicer/api";
 import type { FilamentInfo } from "../slicer/types";
-import { pickPrinter, rememberPrinter, type CloudAceSlot, type CloudPrinter, type PrinterDetail } from "./cloudApi";
+import { pickPrinter, rememberPrinter, type CloudAceBox, type CloudAceSlot, type CloudPrinter, type PrinterDetail } from "./cloudApi";
 import { isBambu } from "./bambuApi";
 import { printerApi } from "./printerApi";
 
@@ -49,15 +49,21 @@ export function pickFilament(material: string, filaments: FilamentInfo[], curren
  * order. A slot with no spool keeps what the plate had there.
  */
 export function slotsFromAce(detail: PrinterDetail, filaments: FilamentInfo[], current: AceSlot[], fallback: string): AceSlot[] {
-  // A spool hanging outside only counts where there is no box.
+  // A spool hanging outside only counts where its nozzle has no box.
   const boxes = detail.ace.filter((b) => !b.external);
-  const ace: CloudAceSlot[] = (boxes.length > 0 ? boxes : detail.ace).flatMap((b) => b.slots).sort((a, b) => a.index - b.index);
+  const outside = detail.ace.filter(
+    (b) => b.external && (boxes.length === 0 || (b.nozzle != null && boxes.every((x) => x.nozzle != null && x.nozzle !== b.nozzle) && b.slots.some((s) => s.loaded))),
+  );
+  // The printer counts nozzles from the right, the plate from the left.
+  const side = (b: CloudAceBox) => (b.nozzle == null ? {} : { nozzle: 1 - b.nozzle });
+  const ace = [...boxes, ...outside].flatMap((b) => b.slots.map((s): CloudAceSlot & { side: { nozzle?: number } } => ({ ...s, side: side(b) }))).sort((a, b) => a.index - b.index);
   return ace.map((s, i) => {
     const before = current[i];
-    if (!s.loaded) return before ?? { filament: fallback, color: "#cccccc" };
+    if (!s.loaded) return { ...(before ?? { filament: fallback, color: "#cccccc" }), ...s.side };
     return {
       filament: pickFilament(s.material, filaments, before?.filament) ?? fallback,
       color: hexOf(s.color),
+      ...s.side,
     };
   });
 }

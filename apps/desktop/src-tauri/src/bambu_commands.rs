@@ -712,7 +712,6 @@ pub struct SendArgs {
     printer_id: i64,
     gcode: Option<String>,
     file_name: String,
-    filaments: usize,
     mapping: Vec<SlotMapping>,
     #[serde(default)]
     pauses: Vec<f64>,
@@ -757,6 +756,7 @@ pub async fn bambu_send_print(
         return Err(AppError::new("bambuOtherModel", link.access().model.name));
     }
     let nozzles = file.nozzles();
+    let file_filaments = file.filaments();
     let title = args
         .file_name
         .rsplit(['/', '\\'])
@@ -767,7 +767,7 @@ pub async fn bambu_send_print(
     let print = |package| Print {
         file: package,
         title: &title,
-        filaments: args.filaments,
+        filaments: file_filaments,
         mapping: &args.mapping,
         nozzles: &nozzles,
         options: args.options,

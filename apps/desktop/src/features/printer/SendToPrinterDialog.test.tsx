@@ -106,6 +106,28 @@ function open(stale = false, guided = false, byHand?: { swaps: number; start: nu
   );
 }
 
+/** The same printer with a box on each nozzle; the plate was sliced for the left one. */
+async function openTwoNozzles(leftLoaded: boolean) {
+  const box = (id: number, nozzle: number, loaded: boolean) => ({ ...detail.ace[0]!, id, nozzle, slots: [{ index: id * 4, material: "PETG", color: [0, 0, 0], loaded, rfid: true }] });
+  const real = invokeMock.getMockImplementation()!;
+  invokeMock.mockImplementation(async (cmd: string) => (cmd === "cloud_printer_detail" ? { ...detail, ace: [box(0, 0, true), box(1, 1, leftLoaded)] } : real(cmd)));
+  render(
+    <SendToPrinterDialog
+      open
+      onOpenChange={() => {}}
+      gcode="/cache/plate.gcode"
+      gramsPerFilament={[0, 7.5]}
+      plateMaterials={["Anycubic PLA", "Anycubic PETG"]}
+      plateNozzles={[1, 0]}
+      stale={false}
+      pauses={[]}
+      objectNames={["vaso.stl"]}
+      machine="Anycubic Kobra 4 0.4 nozzle"
+      knownModels={["Anycubic Kobra 4"]}
+    />,
+  );
+}
+
 describe("send to printer", () => {
   beforeEach(() => {
     invokeMock.mockReset();
@@ -378,5 +400,20 @@ describe("error texts", () => {
     expect(problemText("cameraUnavailable")).toBe(t.printer.problems.cameraUnavailable);
     expect(refusedText("Printer is busy, unable to initiate printing")).toBe(t.printer.problems.busy);
     expect(problemText("???")).toBe(t.printer.errors.cloudInvalid);
+  });
+
+  it("takes the spool of the nozzle the plate was sliced for", async () => {
+    cloud(true);
+    await openTwoNozzles(true);
+    const radios = await screen.findAllByRole("radio", { name: /PETG/ });
+    expect(radios.filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(1);
+    expect(radios[0]).toBeDisabled();
+    expect(radios[1]).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("says so when no spool reaches that nozzle", async () => {
+    cloud(true);
+    await openTwoNozzles(false);
+    expect(await screen.findByText(t.bambu.send.wrongNozzle(2, t.bambu.nozzle[1]!))).toBeInTheDocument();
   });
 });

@@ -42,6 +42,9 @@ const nozzleName = (box: CloudAceBox) => (box.nozzle == null ? null : (t.bambu.n
 /** "External spool", with its nozzle on a printer that has two. */
 export const externalName = (box: CloudAceBox) => [t.bambu.external, nozzleName(box)].filter(Boolean).join(" · ");
 
+/** The same for narrow places: "External spool", or only the side of its nozzle. */
+export const externalShort = (box: CloudAceBox) => (box.nozzle == null ? t.bambu.external : `${t.bambu.externalShort} · ${t.bambu.nozzleShort[box.nozzle] ?? ""}`);
+
 const COLOR_SWATCHES: [number, number, number][] = [
   [255, 255, 255],
   [24, 24, 27],

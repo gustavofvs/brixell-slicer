@@ -42,4 +42,22 @@ describe("ACE sync", () => {
     expect(slots.map((s) => s.filament)).toEqual([filaments[0]!.name, filaments[2]!.name, filaments[0]!.name, filaments[2]!.name]);
     expect(hexOf([300, -4, 15.6])).toBe("#ff0010");
   });
+
+  it("brings the nozzle each box feeds, and the spool outside when no box feeds that one", () => {
+    const one = (index: number) => [{ index, material: "PLA", color: [index, 0, 0], loaded: true, rfid: true }];
+    const sync = (ace: unknown[]) => slotsFromAce({ ace } as PrinterDetail, filaments, [], filaments[0]!.name).map((s) => [s.color, s.nozzle]);
+    // The printer counts from the right, the plate from the left.
+    const right = { id: 0, nozzle: 0, slots: one(0) };
+    const outsideLeft = { id: 254, nozzle: 1, external: true, slots: one(254) };
+    expect(sync([right, outsideLeft])).toEqual([
+      ["#000000", 1],
+      ["#fe0000", 0],
+    ]);
+    const left = { id: 1, nozzle: 1, slots: one(4) };
+    expect(sync([right, left, outsideLeft])).toEqual([
+      ["#000000", 1],
+      ["#040000", 0],
+    ]);
+    expect(sync([{ id: 0, slots: one(0) }])).toEqual([["#000000", undefined]]);
+  });
 });

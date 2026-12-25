@@ -21,6 +21,7 @@ const PluginPrintDialog = lazy(() => import("../../plugins/ui/PluginPrintDialog"
 const SendToPrinterDialog = lazy(() => import("../../printer/SendToPrinterDialog").then((m) => ({ default: m.SendToPrinterDialog })));
 import { jobName } from "../../printer/mapping";
 import { setSendTo } from "../../plugins/sendTo";
+import { nozzleOf, twoNozzles } from "../nozzles";
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
 import { firstSlot } from "../swaps";
@@ -290,6 +291,7 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
             gramsPerFilament={state.slice.result.summary.gramsPerFilament}
             plateMaterials={state.slots.map((s) => s.filament)}
             plateColors={state.slots.map((s) => s.color)}
+            plateNozzles={machine && twoNozzles(machine) ? state.slots.map((_, i) => nozzleOf(state, i)) : undefined}
             printSeconds={state.slice.result.summary.printSeconds}
             changes={state.slice.result.summary.changes}
             fileLayers={state.slice.result.summary.fileLayers}

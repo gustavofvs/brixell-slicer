@@ -63,6 +63,7 @@ fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
         process: DEFAULT_PROCESS.into(),
         overrides: Overrides::from([("wall_loops".into(), SettingValue::Number(3.0))]),
         filaments: vec![DEFAULT_FILAMENT.into()],
+        nozzles: Vec::new(),
         objects,
         cost: CostInputs::default(),
         color_changes: Default::default(),
@@ -70,6 +71,46 @@ fn request(objects: Vec<PlacedRequest>) -> SliceRequest {
         calibration: Default::default(),
         flush: None,
     }
+}
+
+#[test]
+fn each_filament_goes_to_the_nozzle_the_person_chose() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.open(&write_cube(dir.path(), "c.stl", 10.0)).unwrap()[0].id;
+    let mut req = request(vec![PlacedRequest {
+        id,
+        matrix: translate(150.0, 150.0, 0.0),
+        filament: 1,
+        extras: Default::default(),
+    }]);
+    let nozzles = |req: &SliceRequest| -> Vec<Option<String>> {
+        let job = ws.build_job(req, dir.path().join("w")).unwrap();
+        job.filaments
+            .iter()
+            .map(|f| Some(f.get("brixell_nozzle")?.as_str()?.to_owned()))
+            .collect()
+    };
+
+    // One nozzle: nothing to choose, whatever the request says.
+    req.nozzles = vec![Some(1)];
+    assert_eq!(nozzles(&req), [None]);
+
+    let h2d = "Bambu Lab H2D 0.4 nozzle";
+    let setup = ws.printer_setup(h2d).unwrap();
+    assert_eq!(setup.machine.each_nozzle.len(), 2);
+    req.machine = h2d.into();
+    req.process = setup.default_process.clone();
+    req.filaments = vec![setup.default_filament.clone(); 3];
+    req.nozzles = vec![Some(0), None, Some(1)];
+    let s = |n: &str| Some(n.to_owned());
+    assert_eq!(nozzles(&req), [s("0"), None, s("1")]);
+
+    // Swapped by hand, they all pass through one.
+    req.manual_changes = true;
+    assert_eq!(nozzles(&req), [s("0"), s("0"), s("0")]);
+    req.nozzles.clear();
+    assert_eq!(nozzles(&req), [s("1"), s("1"), s("1")]);
 }
 
 #[test]
@@ -479,6 +520,7 @@ fn saves_edits_and_deletes_user_profiles() {
         process: DEFAULT_PROCESS.into(),
         overrides: Overrides::new(),
         filaments: vec!["Meu PLA".into()],
+        nozzles: Vec::new(),
         objects: vec![],
         cost: CostInputs::default(),
         color_changes: Default::default(),

@@ -39,6 +39,7 @@ import { carryVolumes, isSolid, reaches, wholeFootprint, wholeMesh } from "./vol
 import { finePieces, isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
 import type { OneByOnePlan } from "./swaps";
 import { flushRequest } from "./flush";
+import { machineFor, nozzleOf, twoNozzles } from "./nozzles";
 import {
   activeTabModelIds,
   allLiveModelIds,
@@ -375,10 +376,11 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
   if (!s.setup) throw new Error("no printer");
   // Parts marked not printable stay on the plate but out of the G-code, and so
   // do parts off the plate or too tall: only what fits gets sliced.
+  const machine = machineFor(s, all, colors);
   const { inside: objects } = partsOnPlate(
     all.filter((o) => o.printable !== false),
-    bedOf(s.setup.machine),
-    s.setup.machine.maxHeight,
+    bedOf(machine),
+    machine.maxHeight,
   );
   if (objects.length === 0) throw { code: "emptyPlate", detail: "" } satisfies AppError;
   const plugins = await pluginHost.beforeSlice(s, objects);
@@ -391,6 +393,7 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
       process: s.process,
       overrides: { ...overrides, ...plugins },
       filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
+      ...(twoNozzles(machine) ? { nozzles: s.slots.slice(0, slots).map((_, i) => nozzleOf(s, i)) } : {}),
       // A calibration print is for finding these values: it starts from the profile.
       ...(plateCalibration(objects) ? {} : { tuning: s.slots.slice(0, slots).map((slot) => s.tuning[slot.filament] ?? {}) }),
       colors: s.slots.slice(0, slots).map((slot) => slot.color),
