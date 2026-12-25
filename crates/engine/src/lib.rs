@@ -280,13 +280,26 @@ impl BrixellEngine {
             )));
         }
         // Every object shares the plate's layers: where parts ask for
-        // different heights, the finest wins, so none prints coarser.
+        // different heights, the finest wins, so none prints coarser. A part
+        // with no heights of its own asks for the preset's.
+        let varies = |o: &brixell_core::engine::PlacedObject| !o.extras.layer_heights.is_empty();
+        let plain_top = job
+            .objects
+            .iter()
+            .filter(|o| !varies(o))
+            .filter_map(|o| o.mesh.bounds())
+            .map(|b| f64::from(b.max.z))
+            .fold(0.0, f64::max);
+        let plain = [(0.0, cfg.layer_height), (plain_top, cfg.layer_height)];
         let mut profiles: Vec<&[(f64, f64)]> = job
             .objects
             .iter()
+            .filter(|o| varies(o))
             .map(|o| o.extras.layer_heights.as_slice())
-            .filter(|p| !p.is_empty())
             .collect();
+        if !profiles.is_empty() && plain_top > 0.0 {
+            profiles.push(&plain);
+        }
         profiles.dedup();
         let profile = slicer::finest(&profiles);
         let refuse = |code: &'static str, parts: &[usize]| {
@@ -2894,6 +2907,22 @@ mod tests {
         let (_, stats) = run(&j);
         // 5 mm at 0.1, then 15 mm at 0.28.
         assert!((98..=108).contains(&stats.layers), "{}", stats.layers);
+    }
+
+    #[test]
+    fn a_part_next_to_a_variable_one_keeps_the_preset_height() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        // The 20 mm cube has no heights of its own.
+        let mut low = j.objects[0].clone();
+        low.mesh = cube(50.0, 50.0, 10.0, 5.0);
+        low.extras.layer_heights = vec![(0.0, 0.28), (5.0, 0.28)];
+        j.objects.push(low.clone());
+        assert_eq!(run(&j).1.layers, 100, "never coarser than the preset");
+        // Finer only up to where the low part ends.
+        j.objects[1].extras.layer_heights = vec![(0.0, 0.1), (5.0, 0.1)];
+        let layers = run(&j).1.layers;
+        assert!((122..=126).contains(&layers), "{layers}");
     }
 
     #[test]
