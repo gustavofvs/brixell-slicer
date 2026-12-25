@@ -281,10 +281,13 @@ describe("HomeScreen", () => {
   });
 
   it("builds the lighthouse with the running print, and only for a printer it can read", async () => {
+    const mini = { ...setup.machine, name: "Bambu Lab A1 mini 0.4 nozzle", model: "A1 mini", cloud: false };
+    let chosen = setup;
     invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_printer_setup") return chosen;
       if (cmd === "catalog_token_status") return { configured: false, source: "none" };
       if (cmd === "catalog_library_get") return { version: 1, savedThings: [], collections: [], journal: [], variants: [] };
-      if (cmd === "list_printers") return [setup.machine];
+      if (cmd === "list_printers") return [setup.machine, mini];
       return null;
     });
     const printer = { id: 7, name: "Kobra", model: "Anycubic Kobra 4", online: true, busy: true };
@@ -299,7 +302,39 @@ describe("HomeScreen", () => {
     await waitFor(() => expect(kobra.container.querySelector("[data-stage]")).toHaveAttribute("data-stage", "7"));
     kobra.unmount();
 
-    const other = renderHome(vi.fn(), { ...setup, machine: { ...setup.machine, name: "Bambu Lab A1 mini 0.4 nozzle", model: "A1 mini", cloud: false } });
-    expect(other.container.querySelector("[data-stage]")).toBeNull();
+    chosen = { ...setup, machine: mini };
+    const other = renderHome(vi.fn(), chosen);
+    await waitFor(() => expect(cloudApi.printerDetail).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(other.container.querySelector("[data-stage]")).toBeNull());
+    vi.restoreAllMocks();
+  });
+
+  it("follows a linked Bambu Lab only when it is the printer chosen", async () => {
+    const h2d = { ...setup.machine, name: "Bambu Lab H2D 0.4 nozzle", model: "H2D", vendor: "Bambu Lab", cloud: false, gcode3mf: true };
+    let used: PrinterSetup = { ...setup, machine: h2d };
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_printer_setup") return used;
+      if (cmd === "catalog_token_status") return { configured: false, source: "none" };
+      if (cmd === "catalog_library_get") return { version: 1, savedThings: [], collections: [], journal: [], variants: [] };
+      if (cmd === "list_printers") return [setup.machine, h2d];
+      return null;
+    });
+    const printer = { id: 7, name: "Oficina", model: "Bambu Lab H2D", online: true, busy: true };
+    vi.spyOn(cloudApi, "status").mockResolvedValue({ signedIn: true } as Awaited<ReturnType<typeof cloudApi.status>>);
+    vi.spyOn(cloudApi, "printers").mockResolvedValue([printer]);
+    const job = { id: 1, name: "vaso", state: "printing", statusCode: null, progress: 52, remainingMinutes: 41 };
+    vi.spyOn(cloudApi, "job").mockResolvedValue(job as unknown as Awaited<ReturnType<typeof cloudApi.job>>);
+    const detail = { printer, device: {}, temperatures: {}, ace: [] };
+    vi.spyOn(cloudApi, "printerDetail").mockResolvedValue(detail as unknown as Awaited<ReturnType<typeof cloudApi.printerDetail>>);
+
+    const chosen = renderHome(vi.fn(), used);
+    await waitFor(() => expect(screen.getByText("52%")).toBeInTheDocument());
+    chosen.unmount();
+
+    used = setup;
+    renderHome();
+    await waitFor(() => expect(screen.queryByText("52%")).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: setup.machine.model })).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 });

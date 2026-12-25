@@ -22,7 +22,8 @@ import { useAccounts } from "../../accounts/AccountsContext";
 import { hubApi } from "../../hub/api";
 import { HomeCatalogStrip } from "../../hub/ui/HomeCatalogStrip";
 import { hexOf } from "../../printer/aceSync";
-import { runningJob, useLastGlance, usePrinterGlance } from "../../printer/usePrinterGlance";
+import { isOtherModel } from "../../printer/mapping";
+import { runningJob, useLastGlance, usePrinterGlance, type PrinterGlance } from "../../printer/usePrinterGlance";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
 import { useSlicer } from "../SlicerContext";
 import { HomeWorld } from "./HomeWorld";
@@ -78,11 +79,24 @@ export function HomeScreen({ onCovered }: { onCovered?: (covered: boolean) => vo
   );
 }
 
+/**
+ * The last reading, only when it is of the printer chosen here: a linked Bambu Lab
+ * must not lend its print to a Kobra, nor the other way round.
+ */
+function useChosenGlance(glance: PrinterGlance | null): PrinterGlance | null {
+  const { state, printers } = useSlicer();
+  const machine = state.setup?.machine;
+  if (!machine) return null;
+  if (!glance?.detail) return glance;
+  // Until the list of models is here, only the same name counts as the same printer.
+  const known = printers.length > 0 ? printers.map((p) => p.model) : [glance.detail.printer.model];
+  return isOtherModel(glance.detail.printer.model, machine.model, known) ? null : glance;
+}
+
 /** The landscape, with the lighthouse as tall as the print that is running. */
 function World() {
-  const { state } = useSlicer();
-  const glance = useLastGlance();
-  const job = state.setup?.machine.cloud !== false ? runningJob(glance?.job) : null;
+  const glance = useChosenGlance(useLastGlance());
+  const job = runningJob(glance?.job);
   return <HomeWorld progress={job ? job.progress : null} />;
 }
 
@@ -159,19 +173,22 @@ function PrinterPanel() {
   const { state, dispatch, actions, printers, setupError } = useSlicer();
   const shell = useShell();
   const accounts = useAccounts();
-  const { glance } = usePrinterGlance(true, PRINTER_REFRESH_MS);
+  const { glance: seen } = usePrinterGlance(true, PRINTER_REFRESH_MS);
+  const glance = useChosenGlance(seen);
   const machine = state.setup?.machine;
   const project = severalFilaments(state) ? state.slots : state.slots.slice(0, 1);
   const [picking, setPicking] = useState(false);
-  // The live panel is the Anycubic cloud's: with another printer chosen here it would show the wrong one.
-  const live = machine?.cloud !== false;
-  const detail = live ? (glance?.detail ?? null) : null;
-  const job = live ? runningJob(glance?.job) : null;
+  const detail = glance?.detail ?? null;
+  const job = runningJob(glance?.job);
+  // Without a reading of its own, only one of the Anycubic Cloud has something to connect here.
+  const live = detail !== null || (machine?.cloud !== false && !seen?.detail);
   const prepStage = job?.state === "preparing" ? glance?.prep?.stage : null;
   const photo = printerPhoto(machine?.model);
   const online = detail?.printer.online ?? false;
   // What is in the printer beats what the project is set for.
   const ace = (online ? (detail?.ace ?? []) : []).flatMap((b) => b.slots).sort((a, b) => a.index - b.index);
+  // Two AMS or more: small keys without the material under them, or the card would not fit.
+  const many = ace.length > 4;
 
   return (
     <aside
@@ -196,7 +213,7 @@ function PrinterPanel() {
         )
       ) : (
         <>
-          <h2 id="home-printer" className="truncate text-base font-semibold">
+          <h2 id="home-printer" className="shrink-0 truncate text-base font-semibold">
             {detail?.printer.name ?? machine.model}
           </h2>
           <p className="text-xs text-muted-foreground tabular-nums">
@@ -260,7 +277,7 @@ function PrinterPanel() {
 
           <div className="mt-auto pt-3">
             <p className="text-xs text-muted-foreground">{ace.length > 0 ? t.home.aceNow : t.home.projectFilaments}</p>
-            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+            <div className={cn("mt-1.5 grid gap-1.5", many ? "grid-cols-5 gap-y-1" : "grid-cols-4")}>
               {ace.map((slot) => {
                 const hint = t.home.aceSlotHint(slot.index + 1, slot.loaded ? slot.material : null);
                 return (
@@ -275,12 +292,12 @@ function PrinterPanel() {
                       className="flex min-w-0 flex-col items-center gap-1 rounded-xl p-0.5 outline-none focus-visible:outline-2 focus-visible:outline-ring"
                     >
                       <span
-                        className={cn("flex h-10 w-full items-center justify-center rounded-xl text-sm font-semibold tabular-nums", slot.loaded ? "keycap" : "bg-foreground/10 text-muted-foreground")}
+                        className={cn(many ? "h-8" : "h-10", "flex w-full items-center justify-center rounded-xl text-sm font-semibold tabular-nums", slot.loaded ? "keycap" : "bg-foreground/10 text-muted-foreground")}
                         style={slot.loaded ? ({ "--key": hexOf(slot.color), color: readableOn(hexOf(slot.color)) } as React.CSSProperties) : undefined}
                       >
                         {slot.index + 1}
                       </span>
-                      <span className="w-full truncate text-center text-2xs text-muted-foreground">{slot.loaded ? slot.material : t.home.aceEmpty}</span>
+                      {!many && <span className="w-full truncate text-center text-2xs text-muted-foreground">{slot.loaded ? slot.material : t.home.aceEmpty}</span>}
                     </button>
                   </Hint>
                 );
