@@ -340,6 +340,10 @@ impl Printer {
 
     /// Plays the video over and over, in packets of at most 1400 bytes.
     async fn film<W: AsyncWrite + Unpin>(&self, w: &mut W) -> std::io::Result<()> {
+        if self.video.is_empty() {
+            // Nothing to show: hang up, instead of a loop that never rests.
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
         let (mut number, mut time) = (0u16, 0u32);
         loop {
             for picture in &self.video {
