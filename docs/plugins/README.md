@@ -32,7 +32,7 @@ Plugins from an address or a file were not reviewed by anyone, so install only t
 
 ## Make one
 
-The quickest start is inside the app: open **Plugins › Criar um** (Make one), write what you want, and it makes a folder with a
+The quickest start is inside the app: open **Plugins › Create one**, write what you want, and it makes a folder with a
 small plugin that already works, or a request ready to paste in a chat with an AI.
 
 | You want to | Read |
@@ -46,15 +46,24 @@ small plugin that already works, or a request ready to paste in a chat with an A
 
 ### Examples
 
+The app comes with these, turned off, under **Plugins › Examples to learn from** (from version 0.5.0). Open one to read its code. **Copy to a folder**
+gives you the same files under your own name, already installed, for you to change.
+
 | Example | Shows |
 |---|---|
+| [gentle-start](examples/gentle-start) | The smallest useful one: a print mode that changes the lines of each layer |
+| [tall-parts](examples/tall-parts) | A look at the plate before slicing, which changes settings for that slice or stops it with a message |
+| [twisted-vase](examples/twisted-vase) | A part drawn with maths, and settings changed to match it |
 | [box-with-lid](examples/box-with-lid) | A command that asks for sizes and adds parts to the plate |
 | [print-price](examples/print-price) | A panel with settings, updated after each slice |
 | [layer-on-screen](examples/layer-on-screen) | A change to the finished G-code |
 | [open-off-files](examples/open-off-files) | An importer for a new file format |
-| [bambu-a1-mini](examples/bambu-a1-mini) | A printer over MQTT and FTPS. Tested against a simulated printer only |
+| [bambu-a1-mini](examples/bambu-a1-mini) (not in the app) | A printer over MQTT and FTPS. Tested against a simulated printer only |
 | [supportless](../../resources/plugins/supportless) (official) | A print mode that only changes settings |
 | [wavy-walls](../../resources/plugins/wavy-walls) (official) | A print mode that redraws the lines of each layer |
+
+They were checked in the app and by automated tests, not with a real print yet. Those with a `words.json` speak the eight languages of the app: copy
+that idea if you want yours to do the same.
 
 ## What keeps you safe
 

@@ -21,8 +21,9 @@ In the app's repository these are next to this skill, one folder up. Elsewhere, 
 
 | The person wants | Example |
 |---|---|
-| A new way of printing | `../../resources/plugins/wavy-walls` (changes lines), `../../resources/plugins/supportless` (changes settings) |
-| A command that makes or changes parts | `examples/box-with-lid` |
+| A new way of printing | `examples/gentle-start` (the smallest one), `../../resources/plugins/wavy-walls` (changes lines), `../../resources/plugins/supportless` (changes settings) |
+| A command that makes or changes parts | `examples/box-with-lid`, `examples/twisted-vase` (also changes the print settings) |
+| A check before slicing | `examples/tall-parts` |
 | Numbers or buttons on screen | `examples/print-price` |
 | A change to the G-code | `examples/layer-on-screen` |
 | To open a file type | `examples/open-off-files` |
@@ -48,7 +49,7 @@ If the format cannot do it (cameras, USB, Bluetooth, WebSocket, raw TCP, sign-in
 - Only the permissions and connections the code uses. Each one is shown to the person before installing.
 - Passwords, tokens and access codes are `secret` settings, used as `{key}` in `password`, `username` or `headers`.
 - Give numbers a `min` and a `max`, and every setting a good `default`.
-- Write what people read in their language.
+- Write what people read in their language. For more than one, keep the texts in a `words.json` and pick with `brixell.language`, as `examples/tall-parts` does.
 
 ### 3. Write `main.js`
 
@@ -95,7 +96,7 @@ each answer:
 Check `plugin.json` against the schema. If you can run commands, run `node --check main.js`, and try the functions with a small fake `brixell`: normal
 values, the smallest and the largest settings, an empty plate, a cancelled question, a wrong answer from the printer.
 
-Then have the person install it: **Plugins › Adicionar › De uma pasta** (Add › From a folder). After each change, **Recarregar da pasta** (Reload).
+Then have the person install it: **Plugins › Add › From a folder**. After each change, **Reload from folder**.
 Errors are in the log on the plugin's page; ask them to paste it.
 
 If you could not run anything, say so.

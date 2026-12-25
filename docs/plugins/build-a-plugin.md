@@ -1,10 +1,10 @@
 # Build a plugin
 
 This guide makes a plugin that prints the first layers slower, first with a setting and then by changing the lines themselves.
-You need the app and a text editor. The app's interface is in Portuguese for now, so the names on screen are given in both.
+You need the app and a text editor. The names on screen are given in English; use the globe at the top of the app to switch.
 
-To skip the typing, **Plugins › Criar um** (Make one) in the app writes the two files for you, with a small plugin of the kind you
-pick. This guide explains what is in them.
+To skip the typing, **Plugins › Create one** in the app writes the two files for you, with a small plugin of the kind you
+pick. This guide explains what is in them. The finished plugin is also in the app, as the example [Gentle start](examples/gentle-start).
 
 ## 1. Two files in a folder
 
@@ -59,12 +59,12 @@ The ids match: `gentle` in `plugin.json` is `printModes.gentle` in the code. The
 
 ## 2. Try it
 
-1. In the app, open **Plugins**, then **Adicionar › De uma pasta** (Add › From a folder), and pick `gentle-start`.
+1. In the app, open **Plugins**, then **Add › From a folder**, and pick `gentle-start`.
 2. Read what it asks for and install it.
-3. On the plate, turn on **Gentle start** under **Jeitos de imprimir** (Print modes) and slice.
+3. On the plate, turn on **Gentle start** under **Print modes** and slice.
 4. In the preview, color the lines by speed: the first layers are slower.
 
-A plugin installed from a folder is read where it is. After a change, open its page and choose **Recarregar da pasta** (Reload).
+A plugin installed from a folder is read where it is. After a change, open its page and choose **Reload from folder**.
 `console.log` and errors show up in the log on the same page.
 
 ## 3. Ask for only what you need

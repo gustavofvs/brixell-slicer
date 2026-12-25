@@ -42,6 +42,7 @@ You can also connect a printer yourself, with a [plugin](docs/plugins/README.md)
 - **Official and community plugins, each with its own switch**. Official ones include printing without supports, with overhangs drawn as waves that hold each other, and wavy walls.
 - **Safe by design**: plugins run in a sandbox, show what they may do before installing, and have their G-code checked for temperature and position.
 - **Make your own** in plain JavaScript with two files, or have an AI write it: see the [plugin docs](docs/plugins/README.md).
+- **Examples inside the app**: open one, read its code and copy it as the start of yours. There are examples of [print settings](docs/community-settings.md) too.
 
 ### Built-in 3D Model Hub (Thingiverse)
 - **MakerWorld-style detail modal**: photo gallery, community stats, rich formatted descriptions, structured author print settings, printability pre-analysis, and live 3D preview directly on the slicer's PEI build plate.
