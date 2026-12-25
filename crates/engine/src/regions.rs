@@ -234,7 +234,19 @@ fn compensate(cfg: &Config, shapes: &Shapes, index: usize) -> Shapes {
 
 /// Walls and fill areas for every layer.
 pub fn build(cfg: &Config, layers: &[Layer], slices: &[Shapes]) -> Vec<LayerRegions> {
-    let regions = walled(cfg, layers, slices, slices);
+    let regions = walled(cfg, layers, slices, slices, false);
+    fill(cfg, layers, slices, regions)
+}
+
+/// The same when `sized` already holds the outlines after the size
+/// corrections, made together with what stands beside it.
+pub fn build_sized(
+    cfg: &Config,
+    layers: &[Layer],
+    slices: &[Shapes],
+    sized: &[Shapes],
+) -> Vec<LayerRegions> {
+    let regions = walled(cfg, layers, sized, slices, true);
     fill(cfg, layers, slices, regions)
 }
 
@@ -249,8 +261,13 @@ pub fn build_colors(
     colors: &[(u8, Vec<Shapes>)],
 ) -> Vec<LayerRegions> {
     let mut regions = vec![LayerRegions::default(); layers.len()];
-    for (slot, slices) in colors {
-        for (layer, add) in regions.iter_mut().zip(walled(cfg, layers, slices, whole)) {
+    let sized = size_together(cfg, whole, colors);
+    for (k, (slot, slices)) in colors.iter().enumerate() {
+        let (slices, done) = sized.as_ref().map_or((slices, false), |s| (&s[k], true));
+        for (layer, add) in regions
+            .iter_mut()
+            .zip(walled(cfg, layers, slices, whole, done))
+        {
             layer.islands.extend(add.islands.into_iter().map(|mut isl| {
                 isl.tool = Some(slot.saturating_sub(1));
                 isl
@@ -260,12 +277,70 @@ pub fn build_colors(
     fill(cfg, layers, whole, regions)
 }
 
-/// The islands of every layer with their walls. `whole` is what stands over them.
+/// The size corrections belong to the whole part: colours grown or shrunk one
+/// by one would run into each other, or leave a gap where they meet. `None`
+/// when there is nothing to correct.
+pub fn size_together(
+    cfg: &Config,
+    whole: &[Shapes],
+    colors: &[(u8, Vec<Shapes>)],
+) -> Option<Vec<Vec<Shapes>>> {
+    let xy = cfg.xy_contour != 0.0 || cfg.xy_hole != 0.0;
+    if !xy && cfg.elephant_foot <= 0.0 {
+        return None;
+    }
+    let reach = to_units(cfg.xy_contour.max(-cfg.xy_hole).max(0.0));
+    let by_layer: Vec<Vec<Shapes>> = whole
+        .par_iter()
+        .enumerate()
+        .map(|(i, whole)| {
+            let of = |k: usize| colors[k].1.get(i).cloned().unwrap_or_default();
+            if !xy && i >= cfg.elephant_foot_layers.max(1) {
+                return (0..colors.len()).map(of).collect();
+            }
+            let right = compensate(cfg, whole, i);
+            // What the part gains goes to the colour next to it.
+            let mut gained = if reach > 0 {
+                geom::difference(&right, whole)
+            } else {
+                Vec::new()
+            };
+            (0..colors.len())
+                .map(|k| {
+                    let own = of(k);
+                    if own.is_empty() {
+                        return own;
+                    }
+                    let kept = geom::intersect(&own, &right);
+                    if gained.is_empty() {
+                        return kept;
+                    }
+                    // Mitred corners reach further than the sides.
+                    let near = geom::offset(&own, reach + 1);
+                    let take = geom::intersect(&gained, &near);
+                    gained = geom::difference(&gained, &near);
+                    geom::union(&kept, &take)
+                })
+                .collect()
+        })
+        .collect();
+    let mut out = vec![Vec::with_capacity(whole.len()); colors.len()];
+    for layer in by_layer {
+        for (k, shapes) in layer.into_iter().enumerate() {
+            out[k].push(shapes);
+        }
+    }
+    Some(out)
+}
+
+/// The islands of every layer with their walls. `whole` is what stands over
+/// them; `sized` when the size corrections are already in the slices.
 fn walled(
     cfg: &Config,
     layers: &[Layer],
     slices: &[Shapes],
     whole: &[Shapes],
+    sized: bool,
 ) -> Vec<LayerRegions> {
     layers
         .par_iter()
@@ -273,7 +348,11 @@ fn walled(
         .enumerate()
         .map(|(i, (layer, shapes))| {
             let w = Widths::for_layer(cfg, i);
-            let shapes = compensate(cfg, shapes, i);
+            let shapes = if sized {
+                shapes.clone()
+            } else {
+                compensate(cfg, shapes, i)
+            };
             let loops = if i == 0 && cfg.one_wall_first_layer {
                 cfg.wall_loops.min(1)
             } else if cfg.alternate_extra_wall && i % 2 == 1 {
@@ -463,7 +542,14 @@ fn hang_free(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
                         &geom::intersect(&geom::offset(&gap, 2 * step), &island.fill_area),
                         &island.bridge,
                     );
-                    for area in [&mut island.solid, &mut island.gaps, &mut island.sparse] {
+                    // The top too: a skin one layer thick over air is a wave.
+                    for area in [
+                        &mut island.solid,
+                        &mut island.gaps,
+                        &mut island.sparse,
+                        &mut island.top,
+                        &mut island.bottom,
+                    ] {
                         *area = geom::difference(area, &strip);
                     }
                     hanging = geom::union(&hanging, &strip);
@@ -1041,6 +1127,29 @@ mod tests {
             assert_eq!(a.sparse, b.sparse, "layer {i}");
             assert_eq!(a.solid, b.solid, "layer {i}");
             assert_eq!(a.top, b.top, "layer {i}");
+        }
+    }
+
+    #[test]
+    fn size_corrections_keep_colours_together() {
+        let layers = plan_layers(&config(), 4.0);
+        let n = layers.len();
+        let whole = vec![vec![geom::rect(0.0, 0.0, 20.0, 10.0)]; n];
+        let side = |x: f64| vec![vec![geom::rect(x, 0.0, x + 10.0, 10.0)]; n];
+        let colors = [(1, side(0.0)), (2, side(10.0))];
+        for (xy, foot) in [(0.3, 0.0), (-0.3, 0.0), (0.0, 0.2)] {
+            let mut cfg = config();
+            (cfg.xy_contour, cfg.elephant_foot) = (xy, foot);
+            let parts = size_together(&cfg, &whole, &colors).unwrap();
+            let right = compensate(&cfg, &whole[0], 0);
+            let both = geom::union(&parts[0][0], &parts[1][0]);
+            let sum = geom::area_mm2(&parts[0][0]) + geom::area_mm2(&parts[1][0]);
+            assert!((geom::area_mm2(&both) - geom::area_mm2(&right)).abs() < 0.02);
+            assert!(
+                (sum - geom::area_mm2(&right)).abs() < 0.02,
+                "{xy} {foot} {sum}"
+            );
+            assert_eq!(both.len(), 1, "no gap where they meet");
         }
     }
 

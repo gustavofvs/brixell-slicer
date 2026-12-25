@@ -998,7 +998,8 @@ fn build_plain_disjoint(
             }
             let mut taken: Vec<Shapes> = vec![Vec::new(); n];
             let mut out = vec![LayerRegions::default(); n];
-            for (k, (_, members)) in by_filament.iter().enumerate() {
+            let mut sides: Vec<(u8, Vec<Shapes>)> = Vec::with_capacity(by_filament.len());
+            for (k, (f, members)) in by_filament.iter().enumerate() {
                 let mut slices: Vec<Shapes> = vec![Vec::new(); n];
                 for &id in members {
                     merge(&mut slices, &per_object[id], Op::Union);
@@ -1006,10 +1007,20 @@ fn build_plain_disjoint(
                 if k > 0 {
                     merge(&mut slices, &taken, Op::Difference);
                 }
-                if k + 1 < by_filament.len() {
-                    merge(&mut taken, &slices, Op::Union);
-                }
-                let mut r = regions::build(cfg, layers, &slices);
+                merge(&mut taken, &slices, Op::Union);
+                sides.push((*f, slices));
+            }
+            let sized = if sides.len() > 1 {
+                regions::size_together(cfg, &taken, &sides)
+            } else {
+                None
+            };
+            for (k, (_, members)) in by_filament.iter().enumerate() {
+                let slices = &sides[k].1;
+                let mut r = match &sized {
+                    Some(s) => regions::build_sized(cfg, layers, slices, &s[k]),
+                    None => regions::build(cfg, layers, slices),
+                };
                 let subset: Vec<Vec<Shapes>> = members
                     .iter()
                     .map(|&id| per_object[id].as_ref().clone())
