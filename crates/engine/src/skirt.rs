@@ -120,6 +120,35 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
     out
 }
 
+/// The plate the brim covers. Supports stand on it instead of going through.
+pub fn covered(brim: &[Path]) -> Shapes {
+    let mut out: Shapes = Vec::new();
+    for p in brim {
+        let half = p.width * geom::SCALE / 2.0;
+        for s in p.points.windows(2) {
+            let (dx, dy) = (f64::from(s[1].x - s[0].x), f64::from(s[1].y - s[0].y));
+            let len = dx.hypot(dy);
+            if len <= 0.0 {
+                continue;
+            }
+            let (ux, uy) = (dx / len * half, dy / len * half);
+            let at = |q: Point, along: f64, side: f64| {
+                Point::new(
+                    (f64::from(q.x) + ux * along - uy * side).round() as i32,
+                    (f64::from(q.y) + uy * along + ux * side).round() as i32,
+                )
+            };
+            out.push(vec![vec![
+                at(s[0], -1.0, -1.0),
+                at(s[1], 1.0, -1.0),
+                at(s[1], 1.0, 1.0),
+                at(s[0], -1.0, 1.0),
+            ]]);
+        }
+    }
+    geom::union_all(&out)
+}
+
 /// Adds a brim loop, or what is left of it inside `room`.
 fn lay(contour: &Contour, room: &Shapes, w: f64, object: usize, out: &mut Vec<Path>) {
     let closed = loop_path(contour.clone(), Role::Brim, w, object);
@@ -283,6 +312,10 @@ mod tests {
         let w = Widths::for_layer(&cfg, 0).outer;
         let expected = (3.0 / Config::spacing(w, cfg.first_layer_height)).floor() as usize;
         assert_eq!(b.len(), expected);
+        // What it covers is the ring around the cube, corners included.
+        let ring = geom::area_mm2(&covered(&b));
+        let wide = 20.0 + 2.0 * expected as f64 * Config::spacing(w, cfg.first_layer_height);
+        assert!((ring - (wide * wide - 400.0)).abs() < 15.0, "{ring} {wide}");
         // Innermost first, each one longer.
         assert!(path_length(&b[0].points) < path_length(&b[1].points));
         assert!(path_length(&b[0].points) > 80.0);

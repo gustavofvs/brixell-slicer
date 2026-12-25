@@ -189,6 +189,25 @@ pub fn plan_with(
         }
         _ => (Vec::new(), Vec::new()),
     };
+    // Supports beside the part stand on its brim, not through it.
+    let footing = supports.first().filter(|_| !brim.is_empty()).map(|sup| {
+        let brim = skirt::covered(&brim);
+        let less = |area: &Shapes| {
+            if area.is_empty() {
+                return Vec::new();
+            }
+            geom::open(
+                &geom::difference(area, &brim),
+                to_units(cfg.first_layer_width / 2.0),
+            )
+        };
+        SupportLayer {
+            base: less(&sup.base),
+            interface: less(&sup.interface),
+            bottom: less(&sup.bottom),
+            top: less(&sup.top),
+        }
+    });
     let tallest = heights.iter().copied().fold(0.0, f64::max);
     layers
         .par_iter()
@@ -228,7 +247,8 @@ pub fn plan_with(
                 (below, two_below),
                 (&heights, &centers),
             ));
-            if let Some(sup) = supports.get(index) {
+            let sup = footing.as_ref().filter(|_| index == 0);
+            if let Some(sup) = sup.or(supports.get(index)) {
                 let at = paths
                     .last()
                     .and_then(|p| p.points.last().copied())

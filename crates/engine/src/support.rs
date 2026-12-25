@@ -466,10 +466,21 @@ pub fn paths(cfg: &Config, layer: &SupportLayer, index: usize, start: Point) -> 
             }
             if pattern == SupportBase::Honeycomb && index > 0 {
                 let density = (spacing / pitch).clamp(0.05, 1.0);
-                for p in
-                    crate::curves::honeycomb(&inside, Point::new(0, 0), sup.angle, spacing, density)
-                {
-                    push(Role::Support, p, &mut pos);
+                // It fills the whole box around the area: only what is inside counts.
+                let cells = crate::curves::honeycomb(
+                    &inside,
+                    Point::new(0, 0),
+                    sup.angle,
+                    spacing,
+                    density,
+                );
+                let cut = crate::curves::clip(&cells, &inside, w * geom::SCALE, 0, true);
+                for (l, mid) in cut.lines.iter().zip(cut.inner) {
+                    push(
+                        Role::Support,
+                        [vec![l.a], mid, vec![l.b]].concat(),
+                        &mut pos,
+                    );
                 }
             } else {
                 let lines = infill::lines(&inside, angle, to_units(pitch), to_units(w), 0);
@@ -814,7 +825,13 @@ mod tests {
             SupportBase::Lightning,
             SupportBase::Hollow,
         ] {
-            assert_ne!(draw(&|s| s.base_pattern = b, 3), plain, "{b:?}");
+            let lines = draw(&|s| s.base_pattern = b, 3);
+            assert_ne!(lines, plain, "{b:?}");
+            // Nothing of it beside the support, where the part may be.
+            let room = crate::overhang::ShapeIndex::new(&geom::offset(&s[3].base, 10));
+            for p in lines.iter().flatten() {
+                assert!(room.contains(*p), "{b:?} {p:?}");
+            }
         }
         let hollow = draw(&|s| s.base_pattern = SupportBase::Hollow, 3);
         assert!(hollow.len() < plain.len());
