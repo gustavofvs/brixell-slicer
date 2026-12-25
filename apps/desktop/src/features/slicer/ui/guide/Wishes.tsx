@@ -1,4 +1,4 @@
-import { Droplets, Dumbbell, Feather, Hand, Puzzle, Sun, VolumeX } from "lucide-react";
+import { Droplets, Dumbbell, Feather, Hand, Puzzle, Sun, VolumeX } from "@/components/icons";
 import { useId } from "react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -32,7 +32,7 @@ export function Wishes({ offered, chosen, onChange, className }: { offered: read
                 on ? "bg-primary text-primary-foreground" : "bg-foreground/[0.05] hover:bg-foreground/[0.1]",
               )}
             >
-              <Icon aria-hidden="true" className="size-4" strokeWidth={1.75} />
+              <Icon aria-hidden="true" className="size-4" />
               {t.guide.wishes[wish]}
             </button>
           );
