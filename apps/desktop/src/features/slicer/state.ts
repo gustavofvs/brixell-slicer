@@ -1,4 +1,5 @@
 import { getCurrency, startingPrices } from "@/lib/currency";
+import { costOf } from "./cost";
 import type { CalibrationExtras } from "./calibration";
 import { moveSlots, paintedColors, type ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
@@ -359,6 +360,11 @@ export function allSlices(s: Pick<SlicerState, "slice" | "plateSlices" | "plate"
 }
 
 const IDLE: SliceState = { status: "idle" };
+
+/** A finished slice with today's prices: they don't change what is printed, so it stays up to date. */
+function priced(slice: SliceState, cost: CostInputs): SliceState {
+  return slice.status === "done" ? { ...slice, result: { ...slice.result, cost: costOf(slice.result.summary, cost) } } : slice;
+}
 
 /** A slice that ended, with the pauses and filament changes set on it. */
 function ended(slice: SliceState, action: Extract<Action, { type: "sliceDone" | "sliceFailed" | "sliceCancelled" }>): SliceState {
@@ -819,7 +825,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
     case "pluginsChanged":
       return { ...state, ...staleAll(state) };
     case "setCost":
-      return { ...state, cost: action.cost };
+      return { ...state, cost: action.cost, slice: priced(state.slice, action.cost), plateSlices: state.plateSlices.map((sl) => priced(sl, action.cost)) };
     case "sliceStarted":
       return { ...state, slice: { status: "slicing", startedAt: action.at, ...carry(pausesOf(state.slice), colorsOf(state.slice)) } };
     case "sliceDone":

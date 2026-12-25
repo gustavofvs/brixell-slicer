@@ -1681,7 +1681,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const setCost = useCallback((cost: CostInputs) => {
     localStorage.setItem(COST_KEY, JSON.stringify(cost));
     dispatch({ type: "setCost", cost });
-  }, [dispatch]);
+    // The workshop is one: projects open in other tabs use the same prices.
+    commitTabs(tabsRef.current.map((tab) => (tab.id === activeTabIdRef.current ? tab : { ...tab, state: reducer(tab.state, { type: "setCost", cost }) })));
+  }, [commitTabs, dispatch]);
 
   const choosePrinter = useCallback(async (name: string, edited?: string) => {
     try {
