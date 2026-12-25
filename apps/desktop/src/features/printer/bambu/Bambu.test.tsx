@@ -161,6 +161,12 @@ describe("LinkDialog", () => {
     expect(openPanel).toHaveBeenCalled();
   });
 
+  it("picks the only printer there is, also to link it again", async () => {
+    network({ answers: { bambu_discover: [{ ...found, linked: true }], bambu_models: [], bambu_add: h2d } });
+    open();
+    expect(await screen.findByRole("radio", { name: /H2D da oficina/ })).toBeChecked();
+  });
+
   it("asks for the serial number when the printer does not tell it", async () => {
     const user = userEvent.setup();
     network({

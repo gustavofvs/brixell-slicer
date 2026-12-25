@@ -4,7 +4,7 @@ import { ThemedArt } from "@/components/brand/ThemedArt";
 import { ChevronRight, Lightbulb, RefreshCw, Search, X } from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Button } from "@/components/ui/button";
@@ -276,6 +276,14 @@ export function PrinterWorkbench() {
     rememberPrinter(printerId);
     void loadSnapshot(printerId);
   }, [phase.kind, printerId, loadSnapshot]);
+
+  // Linked again: the old reason for having no connection goes away now, not at the next round.
+  const { linking } = accounts;
+  const wasLinking = useRef(false);
+  useEffect(() => {
+    if (wasLinking.current && !linking && printerId !== null) void loadSnapshot(printerId);
+    wasLinking.current = linking;
+  }, [linking, printerId, loadSnapshot]);
 
   const shownDetail = detail && detail.printer.id === printerId ? detail : null;
   const shownJob = job && job.printerId === printerId ? job : null;

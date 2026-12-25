@@ -59,8 +59,11 @@ function Form({ onClose, onLinked }: { onClose: () => void; onLinked: (to: { pri
             if (!alive.current) return;
             const list = found ?? [];
             setNearby(list);
-            const free = list.filter((p) => !p.linked && p.model !== null);
-            setSerial((cur) => cur || (free.length === 1 ? free[0]!.serial : ""));
+            const known = list.filter((p) => p.model !== null);
+            const free = known.filter((p) => !p.linked);
+            // With none left to link, the person came to link one again.
+            const likely = free.length > 0 ? free : known;
+            setSerial((cur) => cur || (likely.length === 1 ? likely[0]!.serial : ""));
           },
           (e: unknown) => {
             if (!alive.current) return;
