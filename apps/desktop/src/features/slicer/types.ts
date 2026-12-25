@@ -78,6 +78,8 @@ export interface FilamentInfo {
   diameterMm: number;
   costPerKg: number;
   nozzleTemp: number;
+  /** Coldest and hottest the maker says it prints at (missing in old fixtures). */
+  nozzleRange?: [number, number] | null;
   bedTemp: number;
   /** Rockwell hardness the nozzle needs; 0 when any will do (missing in old fixtures). */
   needsHardness?: number;

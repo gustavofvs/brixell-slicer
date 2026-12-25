@@ -149,6 +149,8 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
   for (const f of detail?.fields ?? []) {
     // The ACE swap G-code only matters with several filaments.
     if (f.id === "change_filament_gcode" && !multiMaterial) continue;
+    // Some filaments leave the retraction to the printer: there is no number to show.
+    if (detail?.values[f.id] === undefined && f.kind.type === "number") continue;
     const g = groups.find((x) => x.group === f.group);
     if (g) g.fields.push(f);
     else groups.push({ group: f.group, fields: [f] });

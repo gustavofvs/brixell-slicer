@@ -33,6 +33,9 @@ export function pickFilament(material: string, filaments: FilamentInfo[], curren
   const sameName = (f: FilamentInfo) => [`anycubic${want}`, `bambu${want}`, `bambu${want}basic`].includes(squash(base(f.name))) || squash(base(f.name)) === want;
   const sameKind = (f: FilamentInfo) => f.material.toUpperCase() === kind;
   const now = filaments.find((f) => f.name === current);
+  // Their own copy of that profile ("Anycubic PLA Silk (meu)") carries what they measured on the spool.
+  const mine = (f: FilamentInfo) => f.user && [`anycubic${want}`, `bambu${want}`, `bambu${want}basic`].some((n) => squash(base(f.name)).startsWith(`${n}(`) || squash(base(f.name)).startsWith(`${n}（`));
+  if (now && mine(now)) return now.name;
   if (now && (sameName(now) || (sameKind(now) && squash(kind) === want))) return now.name;
   return (
     filaments.find((f) => !f.user && sameName(f))?.name ??

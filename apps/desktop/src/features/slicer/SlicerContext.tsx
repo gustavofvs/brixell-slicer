@@ -33,7 +33,7 @@ import {
 } from "./geometry";
 import { jobName } from "../printer/mapping";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
-import { calibrationItems, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
+import { calibrationItems, calibrationOverrides, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
 import { brixPaint } from "./brixPaint";
 import { carryVolumes, isSolid, reaches, wholeFootprint, wholeMesh } from "./volumes";
 import { finePieces, isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
@@ -53,7 +53,7 @@ import { askAboutNewParts } from "./guide/ask";
 import { adviceValues } from "./advice";
 import { ownAngle, planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
-import { allPrints, noteChoice, notePrint, noteSliced } from "../learn/prints";
+import { allPrints, noteChoice, notePrint, noteCalibration, noteSliced } from "../learn/prints";
 import { helps } from "../../lib/helpPrefs";
 import { pluginHost } from "../plugins/runtime/host";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
@@ -180,8 +180,8 @@ export interface Actions {
   applyVolumes: (id: number) => Promise<void>;
   /** Orca's "split to parts": loose pieces stay one object, the others attached as parts. Returns how many pieces. */
   splitToParts: (id: number) => Promise<number>;
-  /** Puts a calibration test (Orca's Calibration menu) on the plate. */
-  addCalibration: (kind: CalibrationKind, sweep: Sweep) => Promise<void>;
+  /** Puts a calibration test on a plate of its own, in the filament of `slot`. False when nothing was added. */
+  addCalibration: (kind: CalibrationKind, sweep: Sweep, slot: number, run: string) => Promise<boolean>;
   /** 3D text as a new part, or attached to a part (embossed as a part, engraved as a negative). */
   addText: (options: TextOptions, attach?: { id: number; kind: VolumeKind }) => Promise<void>;
   /** Splits a part into its loose pieces, each where it was. Returns how many. */
@@ -383,10 +383,12 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
     machine.maxHeight,
   );
   if (objects.length === 0) throw { code: "emptyPlate", detail: "" } satisfies AppError;
-  const plugins = await pluginHost.beforeSlice(s, objects);
+  const calibration = plateCalibration(objects);
+  // Plugins and some project settings would turn a calibration test into another print.
+  const plugins = calibration ? {} : await pluginHost.beforeSlice(s, objects);
   const redraws = pluginHost.redraws();
   const slots = slotCount(s, objects, colors);
-  const overrides = changedOverrides(s);
+  const overrides = calibration ? calibrationOverrides(changedOverrides(s)) : changedOverrides(s);
   const result = await api.slice(
     {
       machine: s.setup.machine.name,
@@ -395,7 +397,7 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
       filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
       ...(twoNozzles(machine) ? { nozzles: s.slots.slice(0, slots).map((_, i) => nozzleOf(s, i)) } : {}),
       // A calibration print is for finding these values: it starts from the profile.
-      ...(plateCalibration(objects) ? {} : { tuning: s.slots.slice(0, slots).map((slot) => s.tuning[slot.filament] ?? {}) }),
+      ...(calibration ? {} : { tuning: s.slots.slice(0, slots).map((slot) => s.tuning[slot.filament] ?? {}) }),
       colors: s.slots.slice(0, slots).map((slot) => slot.color),
       objects: objects.map((o) => ({
         id: o.id,
@@ -406,11 +408,16 @@ async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorCha
       cost: { ...s.cost, pricePerKg: Array.from({ length: slots }, (_, i) => s.cost.pricePerKg[i] ?? s.cost.pricePerKg[0] ?? 100) },
       colorChanges: colors.map((c) => [c.z, c.slot] as [number, number]),
       ...(s.manualSwap ? { manualChanges: true } : {}),
-      ...(plateCalibration(objects) ? { calibration: plateCalibration(objects) } : {}),
+      ...(calibration ? { calibration } : {}),
       ...(flushFor(s, slots) ? { flush: flushFor(s, slots) } : {}),
     },
     getSlicerPath(),
   );
+  const run = objects.find((o) => o.calibration?.run)?.calibration?.run;
+  if (run) {
+    noteCalibration(result.gcodePath, run, { name: jobName(objects.map((o) => o.name)), machine: s.setup.machine.name, printSeconds: result.summary.printSeconds });
+    return result;
+  }
   // With something a plugin changed, how it comes out says little about the preset.
   if (Object.keys(plugins).length === 0 && !redraws) {
     const filaments = [...new Set(objects.map((o) => s.slots[o.filament - 1]?.filament).filter((f) => f !== undefined))];
@@ -669,11 +676,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   );
 
   const addCalibration = useCallback(
-    async (kind: CalibrationKind, sweep: Sweep) => {
+    async (kind: CalibrationKind, sweep: Sweep, slot: number, run: string) => {
       const items = calibrationItems(kind, sweep, stateRef.current.setup?.machine.nozzleDiameter || 0.4);
       const models: ModelInfo[] = [];
       for (const item of items) models.push(await api.addCalibration(item.shape, item.labels, item.height, item.name));
-      const parts = await placeModels(models, 0, [], 1);
+      // What changes along the height would change the other parts too.
+      if (stateRef.current.objects.length > 0) dispatch({ type: "addPlate" });
+      const parts = await placeModels(models, 0, [], slot + 1);
       const objects = parts.map((p, i) => {
         const item = items[i]!;
         return {
@@ -681,10 +690,12 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           ...(item.settings ? { settings: item.settings } : {}),
           ...(item.ranges ? { ranges: item.ranges } : {}),
           ...(item.layerHeights ? { layerHeights: item.layerHeights } : {}),
-          ...(item.calibration ? { calibration: item.calibration } : {}),
+          ...(item.calibration ? { calibration: { ...item.calibration, run } } : {}),
         };
       });
-      if (objects.length > 0) dispatch({ type: "objectsAdded", objects });
+      if (objects.length === 0) return false;
+      dispatch({ type: "objectsAdded", objects });
+      return true;
     },
     [dispatch, placeModels],
   );

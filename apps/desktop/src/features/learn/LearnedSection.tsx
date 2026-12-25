@@ -1,5 +1,5 @@
 import { Trash2 } from "@/components/icons";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
 import { t } from "@/i18n";
@@ -15,7 +15,9 @@ const GROUP = "divide-y divide-border overflow-hidden rounded-3xl bg-foreground/
 
 /** What Brix learned and from which prints; all of it can be taken back. */
 export function LearnedSection() {
-  const prints = usePrints();
+  const every = usePrints();
+  // Calibration tests are answered in their own window.
+  const prints = useMemo(() => every.filter((r) => !r.calibration), [every]);
   const learn = useHelp("learn");
   const [all, setAll] = useState(false);
   const lessons = lessonsOf(prints);

@@ -44,6 +44,8 @@ export interface PrintRecord extends PrintMade {
   photo: boolean;
   /** Its settings, to count it for who shared them or to share them. `preset` is their name here. */
   origin?: Origin & { preset: string };
+  /** A calibration test (slicer/calibrationRuns.ts): the question is which level came out best. */
+  calibration?: string;
   /** Sharing these settings was already offered. */
   offered?: boolean;
 }
@@ -137,6 +139,18 @@ export function noteSliced(gcode: string, made: Pick<PrintMade, "name" | "machin
     tuned, made: { ...made, own: true, purpose: "use", taste: "balanced", lowAdhesion: false, learned: {} }, source });
 }
 
+const tests = new Map<string, { made: PrintMade; run: string }>();
+
+/** The G-code of a calibration test. */
+export function noteCalibration(gcode: string, run: string, made: Pick<PrintMade, "name" | "machine" | "printSeconds">) {
+  tests.set(gcode, { run, made: { ...made, materials: [], own: true, purpose: "use", taste: "balanced", lowAdhesion: false, learned: {} } });
+}
+
+/** The test was read, or given up: nothing more to ask about its print. */
+export function settleCalibration(run: string, now = Date.now()) {
+  for (const r of allPrints()) if (r.calibration === run && !r.answer) answerPrint(r.id, true, [], now);
+}
+
 const sameChanges = (a: Origin, b: Origin) => JSON.stringify(a.changes) === JSON.stringify(b.changes);
 
 /** Every print Brix configures differs a little: without a pause he would ask after each one. */
@@ -158,6 +172,11 @@ export function noteOffered(id: string) {
 /** A G-code went to a printer (`printerId`) or to a file (null). */
 export function notePrint(gcode: string | undefined, printerId: number | null, jobBefore: number | null = null, now = Date.now()) {
   if (gcode === undefined) return;
+  const test = tests.get(gcode);
+  if (test) {
+    add(test.made, printerId, jobBefore, now, { calibration: test.run });
+    return;
+  }
   const made = chosen.get(gcode);
   const from = sliced.get(gcode);
   const id = made && add(made, printerId, jobBefore, now);

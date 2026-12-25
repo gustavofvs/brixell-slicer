@@ -21,6 +21,7 @@ import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import { allSlices, type PlateObject, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
+import { CalibrationHost } from "./calibration/CalibrationDialog";
 import { HowItWent } from "../../learn/HowItWent";
 import { HubProvider } from "../../hub/HubContext";
 import { pluginHost } from "../../plugins/runtime/host";
@@ -443,6 +444,7 @@ export function AppShell() {
               <ProfileEditor target={profiles} onTargetChange={setProfiles} />
             </Suspense>
           )}
+          <CalibrationHost />
           <LessonHost />
           <PluginWindows />
           <Toaster />

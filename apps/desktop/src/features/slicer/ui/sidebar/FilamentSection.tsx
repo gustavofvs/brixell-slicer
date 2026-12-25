@@ -17,8 +17,8 @@ import { isOtherModel } from "../../../printer/mapping";
 import { errorText } from "../../../printer/cloudErrorText";
 import { nozzleOf, nozzleRefuses, twoNozzles } from "../../nozzles";
 import { useSlicer } from "../../SlicerContext";
+import { openCalibration, useRuns, waitingRuns } from "../../calibrationRuns";
 import { MAX_SLOTS, severalFilaments, type AceSlot } from "../../state";
-import { CalibrationDialog } from "../CalibrationDialog";
 import { BrixTowerToggle, ColorBlocksToggle } from "../ColorBlocksToggle";
 import { FlushDialog } from "../FlushDialog";
 import { ManualSwapToggle } from "../ManualSwapToggle";
@@ -32,7 +32,7 @@ import { Section } from "./Section";
  */
 export function FilamentSection() {
   const { state, dispatch, printers } = useSlicer();
-  const [calibrating, setCalibrating] = useState(false);
+  const toRead = waitingRuns(useRuns())[0];
   const [flushing, setFlushing] = useState(false);
   const { setup, slots: current } = state;
   const apply = useCallback(
@@ -124,10 +124,9 @@ export function FilamentSection() {
       {multi && state.slots.length > 1 && <ColorBlocksToggle />}
       {changer && state.slots.length > 1 && <BrixTowerToggle />}
       <ManualSwapToggle />
-      <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => setCalibrating(true)}>
-        {t.calibration.open}
+      <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => openCalibration(toRead && { run: toRead.id })}>
+        {toRead ? t.calibration.openWaiting : t.calibration.open}
       </Button>
-      <CalibrationDialog open={calibrating} onClose={() => setCalibrating(false)} />
       <FlushDialog open={flushing} onClose={() => setFlushing(false)} />
     </Section>
   );

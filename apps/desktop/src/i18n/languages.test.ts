@@ -38,6 +38,7 @@ const SAME_WORDS: Partial<Record<LocaleId, number>> = { es: 4, it: 4, fr: 3 };
 /** Names, searches sent to an English site, and a Spanish label that is spelled the same. */
 const SAME_ON_PURPOSE = new Set([
   "messages.calibration.kinds.pressureAdvance",
+  "messages.profiles.fields.pressure_advance.label",
   "messages.plugins.printer.ways.bambu",
   "messages.hub.ideas.4.1",
   "messages.appSettings.lifetime",

@@ -1,16 +1,18 @@
 import { X } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { useHelp } from "@/lib/helpPrefs";
 import { cn } from "@/lib/utils";
 import { useGuideRequest } from "../slicer/guide/ask";
 import { BrixFace } from "../slicer/ui/Brix";
 import { useLessonPhase } from "../welcome/lesson";
+import { openCalibration, useCalibrationRequest } from "../slicer/calibrationRuns";
 import { AnswerPrint } from "./AnswerPrint";
 import { useBrixellAccount } from "../accounts/BrixellAccount";
 import { useSendUses } from "../community/counting";
-import { printToAsk, putOff, usePrints, type PrintRecord } from "./prints";
+import { notPrintedYet, printToAsk, putOff, usePrints, type PrintRecord } from "./prints";
 import { usePrintFollower } from "./usePrintFollower";
 
 /** Follows the prints Brix configured and asks about each one when it is over. `belowTools` leaves the plate's toolbar in reach. */
@@ -19,7 +21,9 @@ export function HowItWent({ belowTools = false }: { belowTools?: boolean }) {
   const mascot = useHelp("mascot");
   const prints = usePrints();
   // One conversation with Brix at a time.
-  const asking = useGuideRequest() !== null;
+  const guiding = useGuideRequest() !== null;
+  const calibrating = useCalibrationRequest() !== null;
+  const asking = guiding || calibrating;
   const teaching = useLessonPhase() !== "closed";
   const [now, setNow] = useState(Date.now);
   // Answered, with one more thing to say about it.
@@ -55,14 +59,18 @@ export function HowItWent({ belowTools = false }: { belowTools?: boolean }) {
         >
           {mascot && <BrixFace size={44} />}
           <div className="min-w-0 flex-1">
-            <AnswerPrint
-              record={record}
-              onHold={() => setHeld(record)}
-              onDone={() => {
-                setHeld(null);
-                setNow(Date.now());
-              }}
-            />
+            {record.calibration ? (
+              <TestOver record={record} run={record.calibration} />
+            ) : (
+              <AnswerPrint
+                record={record}
+                onHold={() => setHeld(record)}
+                onDone={() => {
+                  setHeld(null);
+                  setNow(Date.now());
+                }}
+              />
+            )}
           </div>
           <button
             type="button"
@@ -76,5 +84,26 @@ export function HowItWent({ belowTools = false }: { belowTools?: boolean }) {
         </motion.section>
       )}
     </AnimatePresence>
+  );
+}
+
+/** A calibration test came off the printer: the question is another one. */
+function TestOver({ record, run }: { record: PrintRecord; run: string }) {
+  const c = t.calibration;
+  return (
+    <div>
+      <h2 className="min-h-7 pr-8 text-base font-semibold">{record.state === "cancelled" ? c.over.stopped : c.over.title}</h2>
+      <p className="text-sm text-pretty text-muted-foreground">{c.over.text}</p>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => openCalibration({ run })}>
+          {c.pick}
+        </Button>
+        {record.printerId === null && (
+          <Button size="sm" variant="ghost" onClick={() => notPrintedYet(record.id)}>
+            {c.notYet}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
