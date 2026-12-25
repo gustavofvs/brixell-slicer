@@ -312,9 +312,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "Angolo soglia del supporto",
-    what: "Da quale inclinazione una parte riceve supporto (0° è verticale, 90° sdraiata).",
-    when: "Aumentalo per usare meno supporto se la tua stampante fa bene le parti inclinate.",
-    effect: "Un angolo maggiore usa meno supporto, con il rischio di parti cadute.",
+    what: "Le parti più sdraiate di questo angolo ricevono supporto (0° è sdraiato, 90° è verticale).",
+    when: "Abbassalo per usare meno supporto se la tua stampante fa bene le parti inclinate.",
+    effect: "Un angolo minore usa meno supporto, con il rischio di parti cadute.",
   },
   support_on_build_plate_only: {
     label: "Solo dal piatto",

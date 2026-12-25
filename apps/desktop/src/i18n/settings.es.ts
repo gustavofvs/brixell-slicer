@@ -312,9 +312,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "Ángulo umbral del soporte",
-    what: "A partir de qué inclinación una parte recibe soporte (0° es vertical, 90° tumbado).",
-    when: "Súbelo para usar menos soporte si tu impresora hace bien las partes inclinadas.",
-    effect: "Un ángulo mayor usa menos soporte, con riesgo de partes caídas.",
+    what: "Las partes más tumbadas que este ángulo reciben soporte (0° es tumbado, 90° es vertical).",
+    when: "Bájalo para usar menos soporte si tu impresora hace bien las partes inclinadas.",
+    effect: "Un ángulo menor usa menos soporte, con riesgo de partes caídas.",
   },
   support_on_build_plate_only: {
     label: "Solo desde la cama",

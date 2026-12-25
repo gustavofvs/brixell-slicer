@@ -312,9 +312,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "Support threshold angle",
-    what: "From what tilt an area gets support (0° is vertical, 90° is flat).",
-    when: "Raise it to use less support if your printer handles slanted areas well.",
-    effect: "A larger angle uses less support, with the risk of drooping areas.",
+    what: "Areas flatter than this angle get support (0° is flat, 90° is upright).",
+    when: "Lower it to use less support if your printer handles slanted areas well.",
+    effect: "A smaller angle uses less support, with the risk of drooping areas.",
   },
   support_on_build_plate_only: {
     label: "On build plate only",

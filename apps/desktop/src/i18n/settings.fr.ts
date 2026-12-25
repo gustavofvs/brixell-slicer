@@ -312,9 +312,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "Angle seuil du support",
-    what: "À partir de quelle inclinaison une partie reçoit du support (0° est vertical, 90° couché).",
-    when: "Augmentez-le pour moins de support si votre imprimante réussit bien les parties inclinées.",
-    effect: "Un angle plus grand utilise moins de support, au risque de parties affaissées.",
+    what: "Les parties plus couchées que cet angle reçoivent du support (0° est couché, 90° est vertical).",
+    when: "Diminuez-le pour moins de support si votre imprimante réussit bien les parties inclinées.",
+    effect: "Un angle plus petit utilise moins de support, au risque de parties affaissées.",
   },
   support_on_build_plate_only: {
     label: "Seulement depuis le plateau",

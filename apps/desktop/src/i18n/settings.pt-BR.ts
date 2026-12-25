@@ -317,9 +317,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "Ângulo para criar suporte",
-    what: "A partir de que inclinação uma parte recebe suporte (0° é na vertical, 90° deitado).",
-    when: "Suba para usar menos suporte se a sua impressora imprime bem partes inclinadas.",
-    effect: "Ângulo maior usa menos suporte, com risco de partes caídas.",
+    what: "Partes mais deitadas que este ângulo recebem suporte (0° é deitado, 90° é em pé).",
+    when: "Baixe para usar menos suporte se a sua impressora imprime bem partes inclinadas.",
+    effect: "Ângulo menor usa menos suporte, com risco de partes caídas.",
   },
   support_on_build_plate_only: {
     label: "Suporte só a partir da mesa",

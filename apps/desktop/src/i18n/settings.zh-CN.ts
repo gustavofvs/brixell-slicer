@@ -312,9 +312,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "支撑阈值角度",
-    what: "从多大的倾斜开始生成支撑（0° 为竖直，90° 为水平）。",
-    when: "打印机能打好倾斜部分时调高，以减少支撑。",
-    effect: "角度越大支撑越少，但有部分掉落的风险。",
+    what: "比此角度更平的部分会生成支撑（0° 为水平，90° 为竖直）。",
+    when: "打印机能打好倾斜部分时调低，以减少支撑。",
+    effect: "角度越小支撑越少，但有部分掉落的风险。",
   },
   support_on_build_plate_only: {
     label: "仅从热床生成",

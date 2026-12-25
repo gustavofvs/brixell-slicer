@@ -312,9 +312,9 @@ export const settingTexts: Record<string, SettingText> = {
   },
   support_threshold_angle: {
     label: "Grenzwinkel für Stützen",
-    what: "Ab welcher Neigung ein Bereich Stützen bekommt (0° ist senkrecht, 90° liegend).",
-    when: "Erhöhe ihn für weniger Stützen, wenn dein Drucker schräge Bereiche gut schafft.",
-    effect: "Ein größerer Winkel braucht weniger Stützen, mit dem Risiko absackender Bereiche.",
+    what: "Bereiche, die flacher als dieser Winkel liegen, bekommen Stützen (0° ist liegend, 90° ist senkrecht).",
+    when: "Verringere ihn für weniger Stützen, wenn dein Drucker schräge Bereiche gut schafft.",
+    effect: "Ein kleinerer Winkel braucht weniger Stützen, mit dem Risiko absackender Bereiche.",
   },
   support_on_build_plate_only: {
     label: "Nur vom Druckbett",
