@@ -478,7 +478,8 @@ fn island_paths(
         &painted
     };
     let mut wall_order: Vec<usize> = (0..walls.len()).rev().collect();
-    if cfg.outer_wall_first {
+    // A wall over air leans on the one inside it, which must be there.
+    if cfg.outer_wall_first && !cfg.supportless {
         wall_order.reverse();
     }
     // The outer wall's seams; inner loops start right next to them, so
@@ -1114,7 +1115,7 @@ fn island_paths(
         fill(&area, Role::Ironing, iron.spacing, src, iron.spacing * 1.9);
     }
     if cfg.supportless && !island.overhang_fill.is_empty() {
-        supportless_arcs(island, w, h, out, island_start);
+        supportless_waves(cfg, island, out, island_start);
     }
 }
 
@@ -1124,41 +1125,24 @@ const NEXT_LINE: f64 = 2.0;
 /// Tops narrower than this (mm) are not ironed.
 const IRON_WIDTH: f64 = 5.0;
 
-/// Without supports: arcs grown from the hold, ring by ring, printed before
+/// Without supports: waves grown from the hold, line by line, printed before
 /// everything else on the island so the walls lean on them.
-fn supportless_arcs(island: &Island, w: Widths, h: f64, out: &mut Vec<Path>, start: usize) {
-    let s = to_units(Config::spacing(w.inner, h));
-    let mut rings = Vec::new();
-    for k in 1..=2000 {
-        let grown = geom::offset(&island.overhang_anchor, k * s - s / 2);
-        for c in grown.iter().flatten() {
-            if c.len() >= 3 {
-                let mut l = c.clone();
-                l.push(c[0]);
-                rings.push(l);
-            }
-        }
-        if geom::difference(&island.overhang_fill, &grown).is_empty() {
-            break;
-        }
-    }
+fn supportless_waves(cfg: &Config, island: &Island, out: &mut Vec<Path>, start: usize) {
+    use crate::supportless;
+    let step = to_units(supportless::pitch(cfg.nozzle));
+    let waves = supportless::waves(&island.overhang_anchor, &island.overhang_room, step);
     let from = out
         .get(start.wrapping_sub(1))
         .and_then(|p| p.points.last().copied())
-        .unwrap_or_else(|| rings.first().map_or(Point::new(0, 0), |r| r[0]));
-    let arcs = crate::supportless::ordered_arcs(
-        &rings,
-        &island.overhang_fill,
-        f64::from(to_units(w.inner)),
-        from,
-    );
+        .or_else(|| waves.first().map(|r| r.1[0]))
+        .unwrap_or_else(|| Point::new(0, 0));
+    let lines = supportless::in_order(&waves, &island.overhang_fill, f64::from(step), from);
     let end = out.len();
-    out.extend(arcs.into_iter().map(|points| Path {
+    out.extend(lines.into_iter().map(|points| Path {
         role: Role::OverhangWall,
-        width: w.inner,
+        width: supportless::strand(cfg.nozzle),
         points,
-        // All in air: the overhang fan runs.
-        overhang: crate::overhang::IN_AIR,
+        overhang: crate::overhang::WAVE,
         widths: Vec::new(),
         travel_inside: false,
         tool: None,

@@ -223,6 +223,9 @@ pub struct Support {
     pub interface_loops: bool,
     /// Only floating islands and long cantilevers get support.
     pub critical_only: bool,
+    /// Support under all that leans past the threshold, as Orca does, also
+    /// where the part holds itself (`brixell_support_everything`).
+    pub everything: bool,
     /// Bridges (held at both ends) shorter than [`Support::max_bridge_length`]
     /// get no support.
     pub bridge_no_support: bool,
@@ -260,6 +263,7 @@ impl Default for Support {
             base_pattern: SupportBase::Default,
             interface_pattern: SupportInterface::Auto,
             interface_loops: false,
+            everything: true,
             critical_only: false,
             bridge_no_support: false,
             max_bridge_length: 0.0,
@@ -660,6 +664,9 @@ pub struct Config {
     /// and skin over air is printed as arcs grown from what holds it (see
     /// `supportless.rs`).
     pub supportless: bool,
+    /// `brixell_supportless_pillars`: thin pillars under what starts in mid
+    /// air, where nothing else can begin.
+    pub pillars: bool,
     /// `infill_combination`: sparse infill is printed once every few layers,
     /// as thick as those layers together, up to this height (mm).
     pub infill_combination: Option<f64>,
@@ -1183,7 +1190,13 @@ impl Config {
         let travel_speed = l.num("travel_speed", 200.0);
 
         // Support settings, also used by the raft when supports are off.
-        let kind = l.str("support_type").unwrap_or("normal(auto)");
+        let supportless = l.flag("brixell_supportless", false);
+        // Without supports only thin pillars are left, and those are trees.
+        let kind = if supportless {
+            "tree(auto)"
+        } else {
+            l.str("support_type").unwrap_or("normal(auto)")
+        };
         let support_settings = {
             let top_layers = l.num("support_interface_top_layers", 2.0).max(0.0) as usize;
             let bottom = l.num("support_interface_bottom_layers", -1.0);
@@ -1285,6 +1298,7 @@ impl Config {
                     l.str("support_interface_pattern").unwrap_or("auto"),
                 ),
                 interface_loops: l.flag("support_interface_loop_pattern", false),
+                everything: l.flag("brixell_support_everything", false),
                 critical_only: l.flag("support_critical_regions_only", false),
                 bridge_no_support: l.flag("bridge_no_support", false),
                 max_bridge_length: l.num("max_bridge_length", 10.0).max(0.0),
@@ -1375,7 +1389,8 @@ impl Config {
             thick_bridges: l.flag("thick_bridges", false),
             thick_internal_bridges: l.flag("thick_internal_bridges", false),
             overhang_perimeters: l.flag("extra_perimeters_on_overhangs", false),
-            supportless: l.flag("brixell_supportless", false),
+            supportless,
+            pillars: supportless && l.flag("brixell_supportless_pillars", true),
             infill_combination: l.flag("infill_combination", false).then(|| {
                 let key = "infill_combination_max_layer_height";
                 // Older profiles lack it: Orca reads that as 100% of the nozzle.
@@ -1544,9 +1559,8 @@ impl Config {
             support: {
                 // "manual" types only support painted areas, and nothing is
                 // painted yet.
-                let on = l.flag("enable_support", false)
-                    && !kind.contains("manual")
-                    && !l.flag("brixell_supportless", false);
+                let on =
+                    l.flag("enable_support", false) && !kind.contains("manual") && !supportless;
                 on.then(|| support_settings.clone())
             },
             support_rules: support_settings.clone(),

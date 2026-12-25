@@ -29,6 +29,14 @@ pub struct GcodeSummary {
     /// air, which that mode cannot print.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub floating_starts: Vec<f64>,
+    /// Printing without supports: heights (mm) where a part starts in mid
+    /// air and a thin pillar holds it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pillars: Vec<f64>,
+    /// Printing without supports: how far (mm) waves of plastic get from
+    /// what holds them. Past a few centimetres they may curl.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wave_reach: Option<f64>,
     /// The Brix that stands in for the prime tower, when asked: "printed", or
     /// why there is none ("no room", "too tall").
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -152,6 +160,10 @@ pub fn summarize(gcode: &str) -> GcodeSummary {
                     }
                     "filament used [g]" => s.grams_per_filament = list(value),
                     "supportless floating starts" => s.floating_starts = list(value),
+                    "supportless pillars" => s.pillars = list(value),
+                    "supportless reach" => {
+                        s.wave_reach = value.parse().ok().filter(|r: &f64| r.is_finite());
+                    }
                     "prime figure" => s.prime_figure = Some(value.to_owned()),
                     "color blocks" => s.color_blocks = Some(value.to_owned()),
                     "filament used [mm]" => s.mm_per_filament = list(value),

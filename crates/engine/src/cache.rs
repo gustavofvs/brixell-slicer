@@ -641,7 +641,7 @@ pub fn regions_cfg_hash(cfg: &Config) -> u64 {
     hash_f64(&mut h, cfg.resolution);
     h.add_word(u64::from(cfg.extra_bridge.0) | u64::from(cfg.extra_bridge.1) << 1);
     h.add_word(u64::from(cfg.overhang_perimeters));
-    h.add_word(u64::from(cfg.supportless));
+    h.add_word(u64::from(cfg.supportless) | u64::from(cfg.pillars) << 1);
     hash_f64(&mut h, cfg.infill_combination.unwrap_or(0.0));
     format!("{:?}", cfg.interlock).hash(&mut h);
     hash_f64(&mut h, cfg.bridge_angle);
@@ -733,7 +733,7 @@ fn hash_support(h: &mut FastHash, s: &Support) {
     s.base_pattern.hash(h);
     s.interface_pattern.hash(h);
     h.add_word(u64::from(s.interface_loops));
-    h.add_word(u64::from(s.critical_only));
+    h.add_word(u64::from(s.critical_only) | u64::from(s.everything) << 1);
     h.add_word(u64::from(s.bridge_no_support));
     hash_f64(h, s.max_bridge_length);
     h.add_word(s.enforce_layers as u64);
@@ -869,7 +869,7 @@ fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
     format!("{:?}", cfg.overhang_reverse).hash(h);
     hash_f64(h, cfg.spiral_smooth.unwrap_or(-1.0));
     h.add_word(u64::from(cfg.slow_curled));
-    h.add_word(u64::from(cfg.supportless));
+    h.add_word(u64::from(cfg.supportless) | u64::from(cfg.pillars) << 1);
     h.add_word(u64::from(cfg.staggered_seams));
     h.add_word(u64::from(cfg.thick_bridges));
     h.add_word(u64::from(cfg.thick_internal_bridges));

@@ -44,6 +44,9 @@ pub struct Island {
     /// and the part of the layer below that holds it.
     pub overhang_fill: Shapes,
     pub overhang_anchor: Shapes,
+    /// Without supports: all that hangs around `overhang_fill`, walls too,
+    /// which is where the waves may run.
+    pub overhang_room: Shapes,
     pub solid: Shapes,
     pub sparse: Shapes,
     /// Part of `sparse` printed for the layers below too
@@ -327,7 +330,9 @@ fn fill(
     }
     shells(cfg, &mut regions);
     internal_bridges(cfg, &mut regions);
-    if cfg.overhang_perimeters || cfg.supportless {
+    if cfg.supportless {
+        hang_free(cfg, slices, &mut regions);
+    } else if cfg.overhang_perimeters {
         overhang_perimeters(cfg, slices, &mut regions);
     }
     if cfg.extra_bridge != (false, false) {
@@ -408,16 +413,7 @@ fn overhang_perimeters(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegi
                     let touch =
                         geom::intersect(&geom::offset(std::slice::from_ref(&piece), w), below);
                     // Two separate holds: a real bridge. One: a cantilever.
-                    // Without supports, a bridge too long to span straight
-                    // grows from all its holds as well.
-                    let long = cfg.supportless
-                        && touch.len() > 1
-                        && !geom::difference(
-                            std::slice::from_ref(&piece),
-                            &geom::offset(&touch, to_units(crate::supportless::STRAIGHT_REACH)),
-                        )
-                        .is_empty();
-                    if touch.len() == 1 || long {
+                    if touch.len() == 1 {
                         hanging.push(piece);
                         anchors.extend(touch);
                     } else {
@@ -427,6 +423,78 @@ fn overhang_perimeters(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegi
                 island.bridge = held;
                 island.overhang_fill = hanging;
                 island.overhang_anchor = anchors;
+            }
+        });
+}
+
+/// Without supports: skin that straight strands cannot span grows in waves
+/// from what holds it (see `supportless.rs`).
+fn hang_free(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
+    use crate::supportless::{self, STRAIGHT};
+    regions
+        .par_iter_mut()
+        .enumerate()
+        .skip(1)
+        .for_each(|(i, layer)| {
+            let below = &slices[i - 1];
+            let open_air = geom::difference(&slices[i], below);
+            if open_air.is_empty() {
+                return;
+            }
+            let width = Widths::for_layer(cfg, i).inner;
+            let w = to_units(width);
+            let step = to_units(supportless::pitch(cfg.nozzle));
+            let seeds = supportless::seeds(&slices[i], below);
+            for island in &mut layer.islands {
+                let (mut hanging, held): (Shapes, Shapes) = std::mem::take(&mut island.bridge)
+                    .into_iter()
+                    .partition(|p| {
+                        let one = std::slice::from_ref(p);
+                        !crate::hold::spans(one, below, STRAIGHT, width)
+                    });
+                island.bridge = held;
+                // A lip so wide that even its innermost wall is in the air:
+                // waves fill the gap first, or that wall has no neighbour.
+                let mut gap = geom::intersect(&island.fill_area, &open_air);
+                gap = geom::difference(&gap, &geom::offset(&island.bridge, w));
+                gap = geom::open(&geom::difference(&gap, &hanging), w / 8);
+                if !gap.is_empty() {
+                    let strip = geom::difference(
+                        &geom::intersect(&geom::offset(&gap, 2 * step), &island.fill_area),
+                        &island.bridge,
+                    );
+                    for area in [&mut island.solid, &mut island.gaps, &mut island.sparse] {
+                        *area = geom::difference(area, &strip);
+                    }
+                    hanging = geom::union(&hanging, &strip);
+                }
+                if hanging.is_empty() {
+                    continue;
+                }
+                // What rests on the layer below is plain solid infill, but
+                // for the strip where the first wave is laid.
+                let firm = geom::offset(below, -step);
+                let resting = geom::open(&geom::intersect(&hanging, &firm), w / 2);
+                if !resting.is_empty() {
+                    island.solid = geom::union(&island.solid, &resting);
+                }
+                island.overhang_fill = geom::difference(&hanging, &resting);
+                let mut room = open_air.clone();
+                room.retain(|s| {
+                    let one = std::slice::from_ref(s);
+                    !geom::boxes_disjoint(one, &hanging)
+                        && !geom::intersect(one, &hanging).is_empty()
+                });
+                let around = geom::offset(&room, 2 * w);
+                let mut anchor = geom::intersect(&around, below);
+                for seed in &seeds {
+                    let start = supportless::disc(*seed, supportless::SEED_START);
+                    if !geom::intersect(std::slice::from_ref(&start), &room).is_empty() {
+                        anchor.push(start);
+                    }
+                }
+                island.overhang_anchor = anchor;
+                island.overhang_room = room;
             }
         });
 }
@@ -667,6 +735,7 @@ pub fn translate_regions(
                     extra_angles: isl.extra_angles,
                     overhang_fill: geom::translate_shapes(&isl.overhang_fill, dx, dy),
                     overhang_anchor: geom::translate_shapes(&isl.overhang_anchor, dx, dy),
+                    overhang_room: geom::translate_shapes(&isl.overhang_room, dx, dy),
                     solid: geom::translate_shapes(&isl.solid, dx, dy),
                     sparse: geom::translate_shapes(&isl.sparse, dx, dy),
                     sparse_thick: geom::translate_shapes(&isl.sparse_thick, dx, dy),

@@ -214,7 +214,11 @@ fn speed_for(cfg: &Config, path: &Path, first: bool) -> f64 {
             } else {
                 cfg.bridge_speed
             };
-            base.min(crate::supportless::ARC_SPEED)
+            base.min(if path.overhang == crate::overhang::WAVE {
+                crate::supportless::WAVE_SPEED
+            } else {
+                crate::supportless::WALL_SPEED
+            })
         }
         Role::OverhangWall if cfg.overhang_totally_speed > 0.0 => cfg.overhang_totally_speed,
         Role::OverhangWall => cfg.bridge_speed,
@@ -626,7 +630,8 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             }
             // A round strand as wide as the nozzle, whatever the layer.
             _ if (path.role == Role::Bridge && cfg.thick_bridges)
-                || (path.role == Role::InternalBridge && cfg.thick_internal_bridges) =>
+                || (path.role == Role::InternalBridge && cfg.thick_internal_bridges)
+                || path.overhang == crate::overhang::WAVE =>
             {
                 let r = cfg.filament_diameter / 2.0;
                 (path.width / 2.0).powi(2) * cfg.flow_ratio / (r * r) * flow

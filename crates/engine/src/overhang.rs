@@ -61,7 +61,7 @@ impl ShapeIndex {
     }
 
     /// Distance from `p` to the closest border, when that is under `reach` µm.
-    fn border_within(&self, p: Point, reach: f64) -> Option<f64> {
+    pub fn border_within(&self, p: Point, reach: f64) -> Option<f64> {
         let r = reach.ceil() as i32;
         let row_at = |y: i32| i64::from(y - self.min_y).div_euclid(i64::from(self.band));
         let (first, last) = (row_at(p.y - r).max(0), row_at(p.y + r));
@@ -85,7 +85,7 @@ impl ShapeIndex {
 }
 
 /// Squared distance from `p` to the segment `a`–`b`.
-fn segment_dist2(a: Point, b: Point, p: Point) -> f64 {
+pub fn segment_dist2(a: Point, b: Point, p: Point) -> f64 {
     let (dx, dy) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
     let (px, py) = (f64::from(p.x - a.x), f64::from(p.y - a.y));
     let len2 = dx * dx + dy * dy;
@@ -101,6 +101,8 @@ fn segment_dist2(a: Point, b: Point, p: Point) -> f64 {
 /// Share of the line past the layer below (%) that means nothing holds it: an
 /// overhang wall, printed like a bridge.
 pub const IN_AIR: u8 = 100;
+/// A line of the waves that go out over air without supports.
+pub const WAVE: u8 = 101;
 /// How hanging a wall over a curled edge counts as.
 const CURLED: u8 = 50;
 

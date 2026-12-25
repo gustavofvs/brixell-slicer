@@ -264,7 +264,7 @@ fn contacts(sup: &Support, layers: &[Layer], slices: &[Shapes], masks: &Masks) -
             let mut ov = if masks.only_enforced {
                 Vec::new()
             } else {
-                overhang(sup, i, &layers[i], &slices[i], &slices[i - 1])
+                overhang(sup, i, layers, slices)
             };
             if let Some(e) = masks.enforce.get(i).filter(|e| !e.is_empty()) {
                 let free = geom::difference(&slices[i], &slices[i - 1]);
@@ -313,7 +313,8 @@ pub fn layers_in(distance: f64, layer_height: f64) -> usize {
 }
 
 /// What of `slice` sticks out past `below` further than the angle allows.
-fn overhang(sup: &Support, index: usize, layer: &Layer, slice: &Shapes, below: &Shapes) -> Shapes {
+fn overhang(sup: &Support, index: usize, layers: &[Layer], slices: &[Shapes]) -> Shapes {
+    let (layer, slice, below) = (&layers[index], &slices[index], &slices[index - 1]);
     let reach = if index < sup.enforce_layers {
         // The first layers get support under anything that hangs.
         0.0
@@ -355,6 +356,12 @@ fn overhang(sup: &Support, index: usize, layer: &Layer, slice: &Shapes, below: &
             let anchors = geom::intersect(&geom::offset(one, touch), below);
             let narrow = geom::open(one, half).is_empty();
             !(anchors.len() >= 2 && narrow)
+        });
+    }
+    if !sup.everything && index >= sup.enforce_layers {
+        // Short bridges, ledges and the tops of holes hold themselves.
+        out.retain(|s| {
+            crate::hold::falls(s, index, layers, slices, sup.threshold_angle, sup.width)
         });
     }
     if sup.expansion != 0.0 && !out.is_empty() {

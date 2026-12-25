@@ -24,6 +24,7 @@ mod gapfill;
 mod gcode;
 mod geom;
 mod guides;
+pub mod hold;
 mod hook;
 mod infill;
 mod interlock;
@@ -388,6 +389,15 @@ impl BrixellEngine {
         check()?;
 
         // 3. Supports (Stage 3 cache), then printing order (Stage 4 cache).
+        // Without supports, pillars go only under what starts in mid air.
+        if cfg.pillars {
+            let spots = supportless::pillar_spots(&slices);
+            for (all, add) in cut.masks.enforce.iter_mut().zip(spots) {
+                if !add.is_empty() {
+                    *all = geom::union(all, &add);
+                }
+            }
+        }
         // Enforcers ask for support even when it is off.
         if cfg.support.is_none() && cut.masks.enforce.iter().any(|e| !e.is_empty()) {
             cfg.support = Some(cfg.support_rules.clone());
@@ -599,6 +609,11 @@ impl BrixellEngine {
         } else {
             Vec::new()
         };
+        let reach = if cfg.supportless {
+            wave_reach(&slices, &paths)
+        } else {
+            0.0
+        };
         let note = match figure {
             Ok(_) => Some("printed"),
             Err(why) => why.note(),
@@ -606,7 +621,7 @@ impl BrixellEngine {
         let (text, layers) = write_gcode(
             &cfg,
             job,
-            (&slices, &floating, note),
+            (&slices, (&floating, reach), note),
             &paths,
             &starts,
             &tools,
@@ -624,6 +639,32 @@ impl BrixellEngine {
             .sum();
         Ok(Some((text, stats)))
     }
+}
+
+/// How far (mm) the waves printed without supports get from what holds them.
+fn wave_reach(slices: &[geom::Shapes], paths: &[toolpath::LayerPaths]) -> f64 {
+    paths
+        .par_iter()
+        .filter(|lp| lp.index > 0 && lp.index < slices.len())
+        .map(|lp| {
+            let waves = || {
+                lp.paths
+                    .iter()
+                    .filter(|p| p.overhang == overhang::WAVE)
+                    .flat_map(|p| p.points.iter().copied())
+            };
+            // Some hundred points tell as much as all of them.
+            let step = waves().count() / 300 + 1;
+            if waves().next().is_none() {
+                return 0.0;
+            }
+            supportless::reach(
+                &slices[lp.index],
+                &slices[lp.index - 1],
+                waves().step_by(step),
+            )
+        })
+        .reduce(|| 0.0, f64::max)
 }
 
 /// Filament per slot over the whole print, purges included.
@@ -849,7 +890,7 @@ fn grams(cfg: &Config, filament_mm: f64) -> f64 {
 fn write_gcode(
     cfg: &Config,
     job: &SliceJob,
-    (slices, floating, figure): (&[geom::Shapes], &[f64], Option<&str>),
+    (slices, (floating, reach), figure): (&[geom::Shapes], (&[f64], f64), Option<&str>),
     paths: &[toolpath::LayerPaths],
     starts: &[gcode::Start],
     tools: &gcode::Tools,
@@ -1071,6 +1112,7 @@ fn write_gcode(
          ; estimated printing time (normal mode) = {time}\n\
          {bambu}\
          {floating}\
+         {reach}\
          {blocks}\
          {figure}\
          ; HEADER_BLOCK_END\n\n",
@@ -1083,7 +1125,17 @@ fn write_gcode(
             String::new()
         } else {
             let z: Vec<String> = floating.iter().map(|z| format!("{z:.2}")).collect();
-            format!("; supportless floating starts = {}\n", z.join(","))
+            let what = if cfg.pillars {
+                "pillars"
+            } else {
+                "floating starts"
+            };
+            format!("; supportless {what} = {}\n", z.join(","))
+        },
+        reach = if reach > 0.0 {
+            format!("; supportless reach = {reach:.1}\n")
+        } else {
+            String::new()
         },
         n = layers.len(),
         // Tells the preview where the app's zero is on this printer.
@@ -2113,7 +2165,7 @@ mod tests {
     }
 
     #[test]
-    fn without_supports_a_shelf_grows_as_arcs_before_its_walls() {
+    fn without_supports_a_shelf_grows_as_waves_before_its_walls() {
         let dir = tempfile::tempdir().unwrap();
         // A post with a shelf 12 mm out of one side.
         let mesh = joined(vec![
@@ -2140,7 +2192,7 @@ mod tests {
         assert!(
             moves
                 .iter()
-                .all(|m| m.2 <= 60.0 * supportless::ARC_SPEED + 1e-6)
+                .all(|m| m.2 <= 60.0 * supportless::WAVE_SPEED + 1e-6)
         );
         let reach: Vec<f64> = moves.iter().map(|m| m.0).collect();
         let mut far = 0.0f64;
@@ -2152,7 +2204,7 @@ mod tests {
     }
 
     #[test]
-    fn without_supports_long_bridges_grow_arcs_and_short_ones_stay() {
+    fn without_supports_long_bridges_grow_waves_and_short_ones_stay() {
         let dir = tempfile::tempdir().unwrap();
         let span = |gap: f32| {
             joined(vec![
@@ -2177,7 +2229,13 @@ mod tests {
             slab(110.0, 110.0, 0.0, 120.0, 120.0, 4.0),
             slab(130.0, 110.0, 7.0, 140.0, 120.0, 10.0),
         ]);
-        let (text, _) = run(&one_part(mesh.clone(), dir.path(), true));
+        let mut bare = one_part(mesh.clone(), dir.path(), true);
+        bare.process.insert(
+            "brixell_supportless_pillars".into(),
+            Value::String("0".into()),
+        );
+        let (text, _) = run(&bare);
+        assert!(!text.contains(";TYPE:Support"));
         let summary = brixell_core::gcode::summarize(&text);
         assert_eq!(
             summary.floating_starts.len(),
@@ -2186,12 +2244,103 @@ mod tests {
             summary.floating_starts
         );
         assert!((summary.floating_starts[0] - 7.2).abs() < 0.25);
-        let (plain, _) = run(&one_part(mesh, dir.path(), false));
+        let (plain, _) = run(&one_part(mesh.clone(), dir.path(), false));
         assert!(
             brixell_core::gcode::summarize(&plain)
                 .floating_starts
                 .is_empty()
         );
+        // With pillars, a thin one holds the middle and the rest is waves.
+        let (held, _) = run(&one_part(mesh.clone(), dir.path(), true));
+        let summary = brixell_core::gcode::summarize(&held);
+        assert!(summary.floating_starts.is_empty());
+        assert_eq!(summary.pillars.len(), 1, "{:?}", summary.pillars);
+        assert!(
+            (3.0..8.0).contains(&summary.wave_reach.unwrap()),
+            "{:?}",
+            summary.wave_reach
+        );
+        let plastic = |text: &str| -> f64 {
+            blocks(text, "Support")
+                .iter()
+                .flat_map(|b| b.windows(2))
+                .map(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1))
+                .sum()
+        };
+        let full = plastic(&plain);
+        let thin = plastic(&held);
+        assert!(thin > 0.0 && thin < full * 0.5, "{thin} mm of {full} mm");
+    }
+
+    #[test]
+    fn waves_go_round_a_hole_and_start_on_the_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        // A post with a shelf out of it, and a hole 6 mm wide through it.
+        let mesh = joined(vec![
+            slab(110.0, 100.0, 0.0, 116.0, 120.0, 6.0),
+            slab(110.0, 100.0, 6.0, 120.0, 120.0, 8.0),
+            slab(126.0, 100.0, 6.0, 132.0, 120.0, 8.0),
+            slab(120.0, 100.0, 6.0, 126.0, 107.0, 8.0),
+            slab(120.0, 113.0, 6.0, 126.0, 120.0, 8.0),
+        ]);
+        let (text, _) = run(&one_part(mesh, dir.path(), true));
+        let layer = text
+            .split(";LAYER_CHANGE")
+            .find(|l| l.contains(";TYPE:Overhang wall"))
+            .expect("waves");
+        let waves = blocks(layer, "Overhang wall").remove(0);
+        // The first line lies on the post, not beside it.
+        assert!(waves[0].0 < 116.0, "starts at x={}", waves[0].0);
+        // All the shelf is reached, and no line crosses the hole.
+        assert!(waves.iter().any(|m| m.0 > 130.0));
+        assert!(
+            !waves
+                .iter()
+                .any(|m| (120.1..125.9).contains(&m.0) && (107.1..112.9).contains(&m.1))
+        );
+    }
+
+    #[test]
+    fn support_goes_only_where_a_part_would_fall() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = |mesh: brixell_mesh::Mesh| {
+            let need = hold::support_need(&mesh, 0.2, 30.0);
+            let (text, _) = run(&one_part(mesh, dir.path(), false));
+            let has = text.contains(";TYPE:Support");
+            assert_eq!(has, need > 0.0, "{need} mm² and support {has}");
+            has
+        };
+        let gate = |gap: f32| {
+            joined(vec![
+                slab(100.0, 110.0, 0.0, 105.0, 120.0, 6.0),
+                slab(105.0 + gap, 110.0, 0.0, 110.0 + gap, 120.0, 6.0),
+                slab(100.0, 110.0, 6.0, 110.0 + gap, 120.0, 8.0),
+            ])
+        };
+        // A plain box, a door frame, a lip of a millimetre.
+        assert!(!held(slab(100.0, 100.0, 0.0, 120.0, 120.0, 6.0)));
+        assert!(!held(gate(10.0)));
+        // Asked for under everything, the door frame gets it too.
+        let mut all = one_part(gate(10.0), dir.path(), false);
+        all.process.insert(
+            "brixell_support_everything".into(),
+            Value::String("1".into()),
+        );
+        assert!(run(&all).0.contains(";TYPE:Support"));
+        assert!(!held(joined(vec![
+            slab(100.0, 100.0, 0.0, 120.0, 120.0, 6.0),
+            slab(99.0, 99.0, 6.0, 121.0, 121.0, 8.0),
+        ])));
+        // A 40 mm span, a shelf, a block in mid air.
+        assert!(held(gate(40.0)));
+        assert!(held(joined(vec![
+            slab(110.0, 110.0, 0.0, 120.0, 120.0, 8.0),
+            slab(110.0, 110.0, 6.0, 132.0, 120.0, 8.0),
+        ])));
+        assert!(held(joined(vec![
+            slab(110.0, 110.0, 0.0, 120.0, 120.0, 4.0),
+            slab(130.0, 110.0, 7.0, 140.0, 120.0, 10.0),
+        ])));
     }
 
     #[test]
