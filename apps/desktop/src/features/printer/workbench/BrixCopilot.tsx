@@ -1,4 +1,4 @@
-import { ArrowUp, RotateCcw } from "lucide-react";
+import { ArrowUp, RotateCcw } from "@/components/icons";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

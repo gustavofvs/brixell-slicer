@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, Eraser, Paintbrush, PaintBucket, Rows3, Sparkles, Stamp } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Eraser, Paintbrush, PaintBucket, Rows3, Sparkles, Stamp } from "@/components/icons";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";

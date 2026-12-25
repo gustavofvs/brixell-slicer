@@ -1,4 +1,4 @@
-import { ArrowLeft, Link2, Upload } from "lucide-react";
+import { ArrowLeft, Link2, Upload } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

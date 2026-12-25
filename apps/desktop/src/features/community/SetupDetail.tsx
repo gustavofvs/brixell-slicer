@@ -1,5 +1,5 @@
 import { save } from "@tauri-apps/plugin-dialog";
-import { Download, EyeOff, Eye, Flag, Trash2 } from "lucide-react";
+import { Download, EyeOff, Eye, Flag, Trash2 } from "@/components/icons";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

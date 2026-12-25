@@ -1,15 +1,15 @@
-import { Box, FileCode, FolderOpen, Globe, PenLine, Printer, Router, Settings2, Waypoints, type LucideIcon } from "lucide-react";
+import { Box, FileCode, FolderOpen, Globe, PenLine, Printer, Router, Settings2, Waypoints, type Icon } from "@/components/icons";
 import { t } from "@/i18n";
 import type { Installed, Manifest } from "../types";
 
 export interface GrantText {
   id: string;
-  icon: LucideIcon;
+  icon: Icon;
   title: string;
   detail: string;
 }
 
-const ICONS: Record<string, LucideIcon> = {
+const ICONS: Record<string, Icon> = {
   "plate.read": Box,
   "plate.edit": PenLine,
   "settings.edit": Settings2,

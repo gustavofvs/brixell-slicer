@@ -1,4 +1,4 @@
-import { Check, Layers, Plus, X } from "lucide-react";
+import { Check, Layers, Plus, X } from "@/components/icons";
 import { useLens } from "@/components/glass/useLens";
 import { toast } from "sonner";
 import { confirm } from "@/components/ui/confirm";

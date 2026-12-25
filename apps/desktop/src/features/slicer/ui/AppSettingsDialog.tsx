@@ -1,5 +1,5 @@
 import { useEffects, type EffectsPreference } from "@/lib/effects";
-import { Calculator, Compass, GraduationCap, Info, Monitor, Moon, Palette, Sparkles, Sun, UserRound } from "lucide-react";
+import { Calculator, Compass, GraduationCap, Info, Monitor, Moon, Palette, Sparkles, Sun, UserRound } from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";

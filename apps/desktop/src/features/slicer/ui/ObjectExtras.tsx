@@ -1,4 +1,4 @@
-import { Box, Cone, Cylinder, FileInput, Layers, Plus, SlidersHorizontal, Torus, Trash2, Waves } from "lucide-react";
+import { Box, Cone, Cylinder, FileInput, Layers, Plus, SlidersHorizontal, Torus, Trash2, Waves } from "@/components/icons";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

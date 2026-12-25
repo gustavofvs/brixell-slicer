@@ -1,44 +1,22 @@
 import {
-  Activity,
-  ArrowDownToLine,
   BookmarkPlus,
   Box,
-  Cable,
   ChevronRight,
-  ChevronsUp,
   CircleSlash,
-  Disc3,
-  Droplets,
-  FileCode2,
-  Frame,
-  Gauge,
   GitCompareArrows,
-  Grid3x3,
-  Heater,
   Layers,
   Layers3,
-  Magnet,
-  Move,
-  MoveHorizontal,
-  PanelTop,
-  Ruler,
   Search,
   Shield,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
-  Spline,
-  SquareSquare,
-  TowerControl,
   Trash2,
-  TreePine,
-  TriangleRight,
-  Wrench,
   Zap,
-} from "lucide-react";
+} from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { GROUP_ICONS } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -76,7 +54,7 @@ export function ProcessSection() {
   return (
     <Section
       title={t.sidebar.process}
-      icon={Layers3}
+      icon="process"
       lesson="process"
       className="border-b-0"
       aside={
@@ -342,36 +320,6 @@ function PageTabs({ pages }: { pages: { id: SettingPage; dirty: boolean }[] }) {
   );
 }
 
-const GROUP_ICONS: Record<string, typeof Sparkles> = {
-  layerHeight: Layers,
-  lineWidth: MoveHorizontal,
-  seam: Spline,
-  precision: Ruler,
-  ironing: Heater,
-  wallGenerator: Frame,
-  bridging: Cable,
-  overhangs: TriangleRight,
-  walls: SquareSquare,
-  shells: PanelTop,
-  infill: Grid3x3,
-  advanced: SlidersHorizontal,
-  firstLayerSpeed: ArrowDownToLine,
-  otherLayersSpeed: Gauge,
-  travelSpeed: Move,
-  acceleration: ChevronsUp,
-  jerk: Activity,
-  support: Shield,
-  raft: Layers3,
-  supportFilament: Disc3,
-  treeSupport: TreePine,
-  bedAdhesion: Magnet,
-  primeTower: TowerControl,
-  flush: Droplets,
-  specialMode: Sparkles,
-  gcodeOutput: FileCode2,
-  more: Wrench,
-};
-
 type Scope = "global" | "objects";
 
 /** Every setting, on the pages and in the groups and order of Bambu Studio, for the whole plate or for one part. */
@@ -548,14 +496,14 @@ function AdvancedProcess() {
           {pages.map(({ page: id, groups }) => (
             <TabsContent key={id} value={id} className="flex flex-col gap-2 pt-2 outline-none">
               {groups.map((g) => {
-                const Icon = GROUP_ICONS[g.id] ?? Wrench;
+                const Icon = GROUP_ICONS[g.id] ?? GROUP_ICONS.more!;
                 const lines = g.defs.filter((d) => settingUse(d.id, values).state !== "hidden");
                 if (lines.length === 0) return null;
                 const overhangs = lines.filter((d) => OVERHANG_IDS.has(d.id));
                 return (
                   <Collapsible key={g.id} defaultOpen className="rounded-2xl bg-foreground/[0.045] px-3">
                     <CollapsibleTrigger className="group flex h-11 w-full items-center gap-2 rounded-lg text-left">
-                      <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                      <Icon className="size-4.5 shrink-0" />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{settingGroupLabels[g.id]}</span>
                       <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-90" />
                     </CollapsibleTrigger>

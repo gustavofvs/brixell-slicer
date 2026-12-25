@@ -2,7 +2,7 @@ import emptyLibraryDark from "@/assets/banners/empty-library-dark.webp";
 import emptyLibraryLight from "@/assets/banners/empty-library-light.webp";
 import emptyQueueDark from "@/assets/banners/empty-queue-dark.webp";
 import emptyQueueLight from "@/assets/banners/empty-queue-light.webp";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "@/components/icons";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";

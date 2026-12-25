@@ -1,4 +1,4 @@
-import { Lightbulb, Maximize2, Minimize2, Moon, ScanLine, Video, VideoOff } from "lucide-react";
+import { Lightbulb, Maximize2, Minimize2, Moon, ScanLine, Video, VideoOff } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";

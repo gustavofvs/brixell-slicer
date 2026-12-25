@@ -2,7 +2,6 @@ import {
   CircleAlert,
   CircleCheck,
   Copy,
-  Disc3,
   Droplets,
   Ellipsis,
   FlaskConical,
@@ -13,7 +12,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
-} from "lucide-react";
+} from "@/components/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -73,7 +72,7 @@ export function FilamentSection() {
   return (
     <Section
       title={t.sidebar.filaments}
-      icon={Disc3}
+      icon="filaments"
       lesson="filaments"
       aside={
         changer && (

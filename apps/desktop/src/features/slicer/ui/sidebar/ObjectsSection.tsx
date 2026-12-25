@@ -1,4 +1,4 @@
-import { Box, Layers, SlidersHorizontal, Trash2, TriangleAlert, Waves } from "lucide-react";
+import { Layers, SlidersHorizontal, Trash2, TriangleAlert, Waves } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
@@ -31,7 +31,7 @@ export function ObjectsSection({
   return (
     <Section
       title={t.sidebar.objects}
-      icon={Box}
+      icon="objects"
       aside={<span className="rounded-full bg-muted px-2 text-xs text-muted-foreground tabular-nums">{state.objects.length}</span>}
     >
       {state.objects.length === 0 ? (

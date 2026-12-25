@@ -1,4 +1,4 @@
-import { FolderOpen, Type } from "lucide-react";
+import { FolderOpen, Type } from "@/components/icons";
 import type { ReactNode } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n";

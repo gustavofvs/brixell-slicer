@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Eye } from "lucide-react";
+import { Check, CircleAlert, Eye } from "@/components/icons";
 import { t } from "@/i18n";
 
 const tx = () => t.printer.guided;

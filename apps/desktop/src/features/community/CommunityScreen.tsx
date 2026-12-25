@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { Check, FileInput, Search, Upload, UserRound, X } from "lucide-react";
+import { Check, FileInput, Search, Upload, UserRound, X } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
