@@ -365,7 +365,7 @@ fn overhang(sup: &Support, index: usize, layers: &[Layer], slices: &[Shapes]) ->
         });
     }
     if sup.expansion != 0.0 && !out.is_empty() {
-        out = geom::offset(&out, to_units(sup.expansion));
+        out = geom::offset_round(&out, to_units(sup.expansion));
     }
     out
 }
@@ -558,7 +558,7 @@ pub fn with_raft(
     if let Some(sup) = supports.get(r) {
         under = geom::union(&under, &geom::union(&sup.base, &sup.interface));
     }
-    let area = geom::offset(&under, to_units(raft.expansion));
+    let area = geom::offset_round(&under, to_units(raft.expansion));
     let interface = raft
         .support
         .top_interface_layers
@@ -566,7 +566,7 @@ pub fn with_raft(
         .min(r.saturating_sub(1));
     for (k, layer) in supports.iter_mut().enumerate().take(r) {
         let here = if k == 0 {
-            geom::offset(&area, to_units(raft.first_expansion))
+            geom::offset_round(&area, to_units(raft.first_expansion))
         } else {
             area.clone()
         };

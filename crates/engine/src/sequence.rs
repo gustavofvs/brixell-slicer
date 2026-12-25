@@ -99,7 +99,7 @@ pub fn by_object(
     // Each footprint grown by half the head's radius must not touch another.
     let grown: Vec<_> = hulls
         .iter()
-        .map(|h| geom::offset(&[vec![h.clone()]], to_units(cfg.clearance_radius / 2.0)))
+        .map(|h| geom::offset_round(&[vec![h.clone()]], to_units(cfg.clearance_radius / 2.0)))
         .collect();
     for (i, &a) in order.iter().enumerate() {
         for &b in &order[i + 1..] {

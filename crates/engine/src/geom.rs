@@ -62,6 +62,17 @@ pub fn shape_area_mm2(shape: &Shape) -> f64 {
 /// letting the boolean pass trim them) makes the edges of a dense outline
 /// cross each other by the hundreds, which is what used to cost the time.
 pub fn offset(shapes: &[Shape], delta: i32) -> Shapes {
+    moved(shapes, delta, false)
+}
+
+/// Like [`offset`], but outer corners come out round: nothing ends up farther
+/// than `delta` from the shape. For wide margins around a part, where a sharp
+/// corner would grow a spike many times as long.
+pub fn offset_round(shapes: &[Shape], delta: i32) -> Shapes {
+    moved(shapes, delta, true)
+}
+
+fn moved(shapes: &[Shape], delta: i32, round: bool) -> Shapes {
     if shapes.is_empty() {
         return Vec::new();
     }
@@ -71,7 +82,7 @@ pub fn offset(shapes: &[Shape], delta: i32) -> Shapes {
     let moved: Shape = shapes
         .iter()
         .flatten()
-        .map(|c| moved_loop(c, f64::from(delta)))
+        .map(|c| moved_loop(c, f64::from(delta), round))
         .filter(|c| c.len() >= 3)
         .collect();
     if moved.is_empty() {
@@ -83,9 +94,11 @@ pub fn offset(shapes: &[Shape], delta: i32) -> Shapes {
 
 /// The border `c` with every edge moved `delta` µm to its right, before the
 /// parts that crossed each other are cut away.
-fn moved_loop(c: &[Point], delta: f64) -> Contour {
+fn moved_loop(c: &[Point], delta: f64, round: bool) -> Contour {
     // Corners sharper than ~20° are clipped instead of growing a long spike.
     const SHARPEST: f64 = 0.35;
+    // Turn between two points of a round corner.
+    const TURN: f64 = 0.2;
     let mut pts: Contour = Vec::with_capacity(c.len());
     for &p in c {
         if pts.last() != Some(&p) {
@@ -131,7 +144,14 @@ fn moved_loop(c: &[Point], delta: f64) -> Contour {
         };
         let opens = (cross > 0.0) == (delta > 0.0) || cross == 0.0;
         let meet = |k: f64| at(p, (uy + vy) * k, -(ux + vx) * k);
-        if opens {
+        if opens && round && dot < TURN.cos() {
+            let (from, turn) = ((-ux).atan2(uy), cross.atan2(dot));
+            let steps = (turn.abs() / TURN).ceil().max(1.0) as usize;
+            for k in 0..=steps {
+                let a = from + turn * k as f64 / steps as f64;
+                out.push(at(p, a.cos() * delta, a.sin() * delta));
+            }
+        } else if opens {
             if reach <= clip {
                 out.push(meet(delta / (1.0 + dot)));
             } else {
@@ -219,8 +239,26 @@ pub fn convex_hull(points: impl IntoIterator<Item = Point>) -> Contour {
 }
 
 /// Shrinks then grows back: removes every part thinner than `2 × width`.
+/// A blunt tip can come back as a longer, sharp one: what then sticks out of
+/// the original is cut away.
 pub fn open(shapes: &[Shape], width: i32) -> Shapes {
-    tidy(offset(&tidy(offset(shapes, -width)), width))
+    let core = tidy(offset(shapes, -width));
+    let back = tidy(offset(&core, width));
+    if core.iter().flatten().any(|c| has_tip(c)) {
+        return intersect(&back, shapes);
+    }
+    back
+}
+
+/// Whether a border has a corner that points outwards, sharper than square.
+fn has_tip(c: &[Point]) -> bool {
+    let n = c.len();
+    (0..n).any(|i| {
+        let (a, b, d) = (c[(i + n - 1) % n], c[i], c[(i + 1) % n]);
+        let (ux, uy) = (i64::from(b.x - a.x), i64::from(b.y - a.y));
+        let (vx, vy) = (i64::from(d.x - b.x), i64::from(d.y - b.y));
+        ux * vy > uy * vx && ux * vx + uy * vy < 0
+    })
 }
 
 fn overlay(a: &[Shape], b: &[Shape], rule: OverlayRule) -> Shapes {
@@ -488,6 +526,44 @@ pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 40 mm long wedge whose 4 mm wide tip is cut flat.
+    fn wedge() -> Shapes {
+        vec![vec![vec![
+            point_mm(0.0, -8.0),
+            point_mm(40.0, -2.0),
+            point_mm(40.0, 2.0),
+            point_mm(0.0, 8.0),
+        ]]]
+    }
+
+    #[test]
+    fn a_wide_margin_has_no_spikes() {
+        let spike = vec![vec![vec![
+            point_mm(0.0, -5.0),
+            point_mm(25.0, 0.0),
+            point_mm(0.0, 5.0),
+        ]]];
+        let far = |s: &Shapes| to_mm(bounds(s).unwrap().1.x);
+        assert!(far(&offset(&spike, to_units(5.0))) > 45.0);
+        let round = offset_round(&spike, to_units(5.0));
+        assert!((far(&round) - 30.0).abs() < 0.1, "{}", far(&round));
+        // Holes shrink the same way as before.
+        let plate = difference(
+            &[rect(0.0, 0.0, 30.0, 30.0)],
+            &[rect(10.0, 10.0, 20.0, 20.0)],
+        );
+        let grown = offset_round(&plate, to_units(1.0));
+        assert_eq!(grown[0].len(), 2);
+        assert!((area_mm2(&grown) - (900.0 + 120.0 + 3.13 - 64.0)).abs() < 0.2);
+    }
+
+    #[test]
+    fn opening_never_grows_a_shape() {
+        let opened = open(&wedge(), to_units(2.5));
+        assert!(!opened.is_empty());
+        assert!(area_mm2(&difference(&opened, &wedge())) < 0.01);
+    }
 
     #[test]
     fn offsets_shrink_and_grow() {
