@@ -83,6 +83,11 @@ const part: PartFacts = {
   needsSupports: false,
   lowAdhesion: false,
   thinWallMm: null,
+  holeMm: null,
+  vessel: false,
+  footMm2: 900,
+  pointed: false,
+  bulkMm2: 1200,
 };
 const pick = (answers: Answers, facts: Partial<PartFacts> = {}, plate: Partial<PlateAdvice> = {}) =>
   recipeFor(answers, { ...part, ...facts }, setup, { overrides: {}, turned: 0, overhangLess: 0, filaments: [pla], ...plate })!;

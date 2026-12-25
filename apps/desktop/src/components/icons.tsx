@@ -187,6 +187,9 @@ export const GraduationCap = icon(s("M10 3l9 4.2-9 4.2-9-4.200Z"), dim(s("M4.4 1
 export const Calculator = icon(s("M4 2h12a.8.8 0 0 1 .8.800v14.400a.8.8 0 0 1-.8.800H4a.8.8 0 0 1-.8-.800V2.800A.8.8 0 0 1 4 2ZM5.4 4.200v3.200h9.200V4.200ZM5.4 9.400v2.200h2.200V9.400ZM8.9 9.400v2.200h2.200V9.400ZM12.4 9.400v2.200h2.200V9.400ZM5.4 13.400v2.200h2.200v-2.200ZM8.9 13.400v2.200h5.700v-2.200Z"));
 export const ShoppingBag = icon(s("M3.2 7.200h13.600l.8 10.400H2.400Z"), dim(s("M6 6V4.800a4 4 0 0 1 8 0V6h-2.200V4.900a1.8 1.8 0 0 0-3.6 0V6Z")));
 export const BadgeDollarSign = icon(dim(b(2, 4, 16, 12)), s("M10 6.400a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.200ZM3.6 5.600h2v2h-2ZM14.4 12.400h2v2h-2Z"));
+export const Dumbbell = icon(b(3.6, 4, 3.6, 12), b(12.8, 4, 3.6, 12), dim(b(1, 7, 2.2, 6, 0.8), b(16.8, 7, 2.2, 6, 0.8), b(7.6, 8.8, 4.8, 2.4, 0.4)));
+export const Feather = icon(s("M17.4 2.6c-6.200 0-11 3.400-11 8.800v2.200h2.200c5.400 0 8.800-4.800 8.800-11Z"), dim(l("M2.8 17.200l4.400-4.400", 2.3)));
+export const VolumeX = icon(s("M2 7.200h3.200L10 3v14l-4.800-4.200H2Z"), dim(l("M12.600 7.400l5.200 5.200M17.800 7.400l-5.200 5.200", 2.2)));
 export const Puzzle = icon(dim(b(4, 3.4, 4, 4), b(12, 3.4, 4, 4)), b(2, 6.8, 16, 10));
 
 // Media, network and the account

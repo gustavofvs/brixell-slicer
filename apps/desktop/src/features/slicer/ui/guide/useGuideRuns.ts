@@ -19,6 +19,7 @@ export interface Runs {
   again: () => void;
 }
 
+const NONE: Runs["runs"] = {};
 const WAITING: Run = { status: "waiting" };
 /** Drawn at twice the size of a card, for sharp screens. */
 const PICTURE = { width: 640, height: 480, closeup: 280 };
@@ -32,7 +33,7 @@ export const runOf = (runs: Runs["runs"], recipe: Recipe): Run => runs[recipe.ta
 export function useGuideRuns(answers: Answers, compare: boolean): Runs {
   const { state, actions } = useSlicer();
   const [plan, setPlan] = useState<GuidePlan | null>(null);
-  const [runs, setRuns] = useState<Runs["runs"]>({});
+  const [made, setMade] = useState<{ answers: Answers; runs: Runs["runs"] }>({ answers, runs: {} });
   const [error, setError] = useState<AppError | null>(null);
   const [attempt, setAttempt] = useState(0);
   const { guidePlan, guideSlice } = actions;
@@ -43,7 +44,8 @@ export function useGuideRuns(answers: Answers, compare: boolean): Runs {
     let live = true;
     let busy = false;
     const urls: string[] = [];
-    const put = (taste: Taste, run: Run) => live && setRuns((r) => ({ ...r, [taste]: run }));
+    const put = (taste: Taste, run: Run) => 
+      live && setMade((m) => ({ answers, runs: { ...(m.answers === answers ? m.runs : {}), [taste]: run } }));
     const url = (file: Blob | null) => {
       if (!file) return null;
       const made = URL.createObjectURL(file);
@@ -60,6 +62,16 @@ export function useGuideRuns(answers: Answers, compare: boolean): Runs {
       }
       if (!live || !next) return;
       setPlan(next);
+      const slice = async (recipe: Recipe) => {
+        const result = await guideSlice(next, recipe);
+        // Looking at the lines finds what looking at the shape missed: something that would fall. One try with supports.
+        if (!result.summary.floatingStarts?.length || !live) return { recipe, result };
+        const propped = next.propped(recipe);
+        if (!propped) return { recipe, result };
+        const better = await guideSlice(next, propped);
+        if (live) setPlan((p) => p && { ...p, recipes: p.recipes.map((r) => (r.taste === propped.taste ? propped : r)) });
+        return { recipe: propped, result: better };
+      };
       const asked = next.recipes.filter((r) => r.taste === answers.taste);
       const others = compare ? next.recipes.filter((r) => r.taste !== answers.taste) : [];
       for (const recipe of [...asked, ...others]) {
@@ -67,7 +79,7 @@ export function useGuideRuns(answers: Answers, compare: boolean): Runs {
         busy = true;
         let result: SliceResult;
         try {
-          result = await guideSlice(next, recipe);
+          ({ result } = await slice(recipe));
         } catch (e) {
           if (!live) return;
           put(recipe.taste, { status: "failed", error: asAppError(e) });
@@ -95,10 +107,11 @@ export function useGuideRuns(answers: Answers, compare: boolean): Runs {
 
   const again = useCallback(() => {
     setPlan(null);
-    setRuns({});
+    setMade((m) => ({ ...m, runs: {} }));
     setError(null);
     setAttempt((n) => n + 1);
   }, []);
 
-  return { plan, runs, error, again };
+  // What was sliced for other answers no longer counts.
+  return { plan, runs: made.answers === answers ? made.runs : NONE, error, again };
 }

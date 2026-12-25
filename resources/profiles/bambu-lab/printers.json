@@ -10,7 +10,8 @@
       "modelId": "N10",
       "changer": "AMS",
       "order": 0,
-      "plate": "bbl-3dp-h3c"
+      "plate": "bbl-3dp-h3c",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab H2D",
@@ -18,7 +19,8 @@
       "modelId": "O1D",
       "changer": "AMS",
       "order": 1,
-      "plate": "bbl-3dp-h2d"
+      "plate": "bbl-3dp-h2d",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab H2D Pro",
@@ -26,7 +28,8 @@
       "modelId": "O1E",
       "changer": "AMS",
       "order": 2,
-      "plate": "bbl-3dp-h2d"
+      "plate": "bbl-3dp-h2d",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab H2C",
@@ -34,7 +37,8 @@
       "modelId": "O1C2",
       "changer": "AMS",
       "order": 3,
-      "plate": "bbl-3dp-h2c"
+      "plate": "bbl-3dp-h2c",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab H2S",
@@ -42,7 +46,8 @@
       "modelId": "O1S",
       "changer": "AMS",
       "order": 4,
-      "plate": "bbl-3dp-o1s"
+      "plate": "bbl-3dp-o1s",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab X2D",
@@ -50,7 +55,8 @@
       "modelId": "N6",
       "changer": "AMS",
       "order": 5,
-      "plate": "bbl-3dp-x1"
+      "plate": "bbl-3dp-x1",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab P3C",
@@ -58,7 +64,8 @@
       "modelId": "N11",
       "changer": "AMS",
       "order": 6,
-      "plate": "bbl-3dp-x1"
+      "plate": "bbl-3dp-x1",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab P2S",
@@ -66,7 +73,8 @@
       "modelId": "N7",
       "changer": "AMS",
       "order": 7,
-      "plate": "bbl-3dp-x1"
+      "plate": "bbl-3dp-x1",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab A2L",
@@ -74,7 +82,8 @@
       "modelId": "N9",
       "changer": "AMS",
       "order": 8,
-      "plate": "bbl-3dp-h2c"
+      "plate": "bbl-3dp-h2c",
+      "enclosed": false
     },
     {
       "model": "Bambu Lab A1",
@@ -82,7 +91,8 @@
       "modelId": "N2S",
       "changer": "AMS lite",
       "order": 9,
-      "plate": "bbl-3dp-x1"
+      "plate": "bbl-3dp-x1",
+      "enclosed": false
     },
     {
       "model": "Bambu Lab A1 mini",
@@ -90,7 +100,8 @@
       "modelId": "N1",
       "changer": "AMS lite",
       "order": 10,
-      "plate": "bbl-3dp-a1m"
+      "plate": "bbl-3dp-a1m",
+      "enclosed": false
     },
     {
       "model": "Bambu Lab P1S",
@@ -98,7 +109,8 @@
       "modelId": "C12",
       "changer": "AMS",
       "order": 11,
-      "plate": "bbl-3dp-x1"
+      "plate": "bbl-3dp-x1",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab P1P",
@@ -106,7 +118,8 @@
       "modelId": "C11",
       "changer": "AMS",
       "order": 12,
-      "plate": "bbl-3dp-x1"
+      "plate": "bbl-3dp-x1",
+      "enclosed": false
     },
     {
       "model": "Bambu Lab X1 Carbon",
@@ -114,7 +127,8 @@
       "modelId": "BL-P001",
       "changer": "AMS",
       "order": 13,
-      "plate": "bbl-3dp-x1"
+      "plate": "bbl-3dp-x1",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab X1E",
@@ -122,7 +136,8 @@
       "modelId": "C13",
       "changer": "AMS",
       "order": 14,
-      "plate": "bbl-3dp-x1"
+      "plate": "bbl-3dp-x1",
+      "enclosed": true
     },
     {
       "model": "Bambu Lab X1",
@@ -130,7 +145,8 @@
       "modelId": "BL-P002",
       "changer": "AMS",
       "order": 15,
-      "plate": "bbl-3dp-x1"
+      "plate": "bbl-3dp-x1",
+      "enclosed": true
     }
   ]
 }

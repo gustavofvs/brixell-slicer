@@ -16,8 +16,9 @@ const success = vi.fn();
 vi.mock("sonner", () => ({ toast: { success, warning: vi.fn(), dismiss: vi.fn() } }));
 
 const recipe = (taste: Taste): Recipe => ({ taste, process: taste, values: {}, tuning: {}, decisions: [], learned: {}, reasons: [{ id: "supports", on: false }] });
+const propped = vi.fn<(r: Recipe) => Recipe | null>(() => null);
 const planFor = (answers: Answers): GuidePlan =>
-  ({ answers, recipes: (["balanced", "beautiful", "extreme"] as const).map(recipe), places: [], cautions: [], misfits: [], repaired: 0 }) as unknown as GuidePlan;
+  ({ answers, recipes: (["balanced", "beautiful", "extreme"] as const).map(recipe), places: [], cautions: [], misfits: [], repaired: 0, facts: { holeMm: null, vessel: true }, propped }) as unknown as GuidePlan;
 const resultOf = (r: Recipe) =>
   ({ gcodePath: `/${r.taste}.gcode`, summary: { printSeconds: 3600, gramsPerFilament: [12] }, cost: { total: 3 } }) as unknown as SliceResult;
 
@@ -29,9 +30,10 @@ const actions = {
   openInBambuConnect: vi.fn(async () => undefined),
 };
 const setPrinting = vi.fn();
+const dispatch = vi.fn();
 const part = { id: 1, name: "vaso", filament: 1 } as PlateObject;
 const shared: { state: SlicerState; activeProjectTabId: string } = { state: initialState(), activeProjectTabId: "a" };
-vi.mock("../../SlicerContext", () => ({ useSlicer: () => ({ ...shared, actions }) }));
+vi.mock("../../SlicerContext", () => ({ useSlicer: () => ({ ...shared, actions, dispatch }) }));
 vi.mock("../ShellContext", () => ({ useShell: () => ({ setPrinting }) }));
 
 const { BrixGuide } = await import("./BrixGuide");
@@ -83,6 +85,40 @@ describe("Brix's questions", () => {
     expect(actions.guideChoose).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ taste: "balanced" }), resultOf(recipe("balanced")));
     expect(setPrinting).toHaveBeenCalledWith("guided");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("takes what else matters and works it out again, one against the other", async () => {
+    render(<BrixGuide />);
+    await answerAll();
+    await click(t.guide.wishes.strong);
+    await waitFor(() => expect(actions.guidePlan).toHaveBeenLastCalledWith({ purpose: "display", taste: "extreme", wishes: ["strong"] }));
+    await click(t.guide.wishes.light);
+    await waitFor(() => expect(actions.guidePlan).toHaveBeenLastCalledWith({ purpose: "display", taste: "extreme", wishes: ["light"] }));
+    expect(screen.getByRole("button", { name: t.guide.wishes.light })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: t.guide.wishes.strong })).toHaveAttribute("aria-pressed", "false");
+    // Offered for this open part; easy supports, only where there are supports.
+    expect(screen.getByRole("button", { name: t.guide.wishes.water })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t.guide.wishes.release })).toBeNull();
+  });
+
+  it("puts supports under what the slice shows starting in the air, before showing it", async () => {
+    setHelp("compare", false);
+    propped.mockImplementationOnce((r) => ({ ...r, reasons: [{ id: "propped" }] }));
+    actions.guideSlice.mockImplementationOnce(async (_, r) => ({ ...resultOf(r), summary: { ...resultOf(r).summary, floatingStarts: [4] } }) as SliceResult);
+    render(<BrixGuide />);
+    await answerAll();
+    await waitFor(() => expect(actions.guideChoose).toHaveBeenCalled());
+    expect(actions.guideSlice).toHaveBeenCalledTimes(2);
+    expect(actions.guideChoose.mock.calls[0]![1]).toMatchObject({ reasons: [{ id: "propped" }] });
+  });
+
+  it("offers the loaded spool that takes the heat", async () => {
+    actions.guidePlan.mockImplementation(async (a) => ({ ...planFor(a), cautions: [{ id: "heat", material: "PLA", celsius: 55, better: { slot: 3, material: "PETG" } }] }));
+    render(<BrixGuide />);
+    await answerAll();
+    await userEvent.click(await screen.findByRole("button", { name: t.guide.wishes.useInstead("PETG") }));
+    expect(dispatch).toHaveBeenCalledWith({ type: "setObjectFilament", ids: [1], filament: 3 });
+    actions.guidePlan.mockImplementation(async (a) => planFor(a));
   });
 
   it("hands the file to Bambu Connect when the printer has no cloud here", async () => {

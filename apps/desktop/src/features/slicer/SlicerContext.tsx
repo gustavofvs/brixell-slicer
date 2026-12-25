@@ -1783,6 +1783,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       thinWalls: new Map(s.objects.flatMap((o, i) => (typeof walls[i] === "number" ? [[o.id, walls[i]] as [number, number]] : []))),
       filaments: setup.filaments.filter((f) => names.has(f.name)),
       spools: used.length,
+      // Changing the spool of a part in several colours would lose them.
+      loaded:
+        used.length > 1
+          ? []
+          : latest.slots.flatMap((s, i) => {
+              const filament = latest.setup!.filaments.find((f) => f.name === s.filament);
+              return filament ? [{ slot: i + 1, filament }] : [];
+            }),
       repaired,
       prints: helps("learn") ? allPrints() : [],
     });

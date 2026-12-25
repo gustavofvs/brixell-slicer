@@ -1,7 +1,9 @@
 import type { Why } from "@/i18n";
 import type { FilamentInfo, MachineInfo, SettingValue } from "../types";
 import type { PartFacts } from "./facts";
+import { isFilled, SHRINKS, SOFT, STICKY, windShy } from "./materials";
 import type { Answers } from "./recipe";
+import { wants } from "./wishes";
 
 /** Everything a rule may look at. */
 export interface Case extends Answers {
@@ -28,9 +30,6 @@ export interface Verdict {
 }
 export type Rule = (c: Case) => Verdict;
 
-const SHRINKS = /^(ABS|ASA|PC(?!TG)|PA|PPA|PPS|PP|PE(?![A-Z])|HIPS|SBS)/i;
-const STICKY = /^(PET|PETG|PCTG|TPU|TPE|PEBA|EVA)\b/i;
-const SOFT = /^(TPU|TPE|PEBA|EVA)\b/i;
 const family = (re: RegExp) => (c: Pick<Case, "filaments">) => c.filaments.some((f) => re.test(f.material));
 export const shrinks = family(SHRINKS);
 export const sticky = family(STICKY);
@@ -39,7 +38,12 @@ export const soft = family(SOFT);
 const pretty = (c: Case) => c.taste === "beautiful" || c.taste === "extreme";
 const extreme = (c: Case) => c.taste === "extreme";
 const fast = (c: Case) => c.taste === "fast";
-const works = (c: Case) => c.purpose === "use";
+/** It will be pulled, bent or stood on. */
+const works = (c: Case) => c.purpose === "use" || wants(c, "strong");
+/** Its measures matter: something goes into it or it goes into something. */
+const exact = (c: Case) => c.purpose === "use" || wants(c, "fits");
+/** Not one gap may stay between the lines. */
+const tight = (c: Case) => works(c) || wants(c, "water");
 const small = (c: Case) => c.facts.largestMm < 35;
 const slender = (c: Case) => c.facts.slender;
 const supports = (c: Case) => c.now("enable_support") === true;
@@ -50,9 +54,15 @@ const mixed = (c: Case) => new Set(c.filaments.map((f) => f.material)).size > 1;
 const brim = (c: Case) => c.now("brim_type") !== "no_brim";
 const ironing = (c: Case) => c.now("ironing_type") !== "no ironing";
 const ramp = (c: Case) => c.now("seam_slope_type") !== "none";
+/** The person's own: a single wall that climbs, and a rough skin. */
+export const vase = (c: Case) => c.now("spiral_mode") === true;
+export const fuzzy = (c: Case) => ![undefined, "none"].includes(c.now("fuzzy_skin") as string | undefined);
+/** Stands on something so small that a tug of the nozzle takes it along. */
+const SMALL_FOOT_MM2 = 80;
+const tippy = (c: Case) => c.facts.footMm2 > 0 && c.facts.footMm2 < SMALL_FOOT_MM2 && c.facts.heightMm > 20;
 const thinLines = (c: Case) => c.now("wall_generator") === "arachne";
 /** A start the bed may not hold. */
-const gentle = (c: Case) => c.facts.lowAdhesion || slender(c) || (shrinks(c) && c.facts.largestMm > 60);
+const gentle = (c: Case) => c.facts.lowAdhesion || slender(c) || tippy(c) || (shrinks(c) && c.facts.largestMm > 60);
 /** Corners that lift as it cools. */
 const warps = (c: Case) => shrinks(c) && gentle(c);
 /** A flat face this large in the air prints better on straight supports. */
@@ -79,6 +89,12 @@ const needs = (test: (c: Case) => boolean, off: Why, on: Why | Rule = "profile")
 /** No faster than this. 0 follows another setting and stays. */
 const atMost = (id: string, limit: number) => (c: Case) => {
   const v = c.now(id);
+  return typeof v === "number" && v > limit ? limit : undefined;
+};
+/** This share of the printer's own speed, between the two limits: 60 mm/s is slow for one and full speed for another. */
+const share = (id: string, part: number, low: number, high: number) => (c: Case) => {
+  const [v, own] = [c.now(id), Number(c.own(id))];
+  const limit = Math.min(high, Math.max(low, Math.round((own * part) / 5) * 5));
   return typeof v === "number" && v > limit ? limit : undefined;
 };
 const atLeast = (id: string, limit: number) => (c: Case) => {
@@ -140,10 +156,10 @@ export const RULES: Record<string, Rule> = {
   xy_contour_compensation: stay("measured"),
   elefant_foot_compensation: stay("measured"),
   elefant_foot_compensation_layers: stay("measured"),
-  precise_z_height: when(works, true, "exactHeight"),
-  hole_to_polyhole: when(works, true, "holes", "profile"),
-  hole_to_polyhole_threshold: needs(works, "offHoles"),
-  hole_to_polyhole_twisted: needs(works, "offHoles"),
+  precise_z_height: when(exact, true, "exactHeight"),
+  hole_to_polyhole: when(exact, true, "holes", "profile"),
+  hole_to_polyhole_threshold: needs(exact, "offHoles"),
+  hole_to_polyhole_twisted: needs(exact, "offHoles"),
   slice_closing_radius: stay("profile"),
   slicing_mode: stay("yours"),
   ironing_type: decided((c) => (ironing(c) ? "ironing" : "profile")),
@@ -183,7 +199,7 @@ export const RULES: Record<string, Rule> = {
     (c) => (c.now("enable_extra_bridge_layer") === "apply_to_all" ? undefined : "internal_bridge_only"),
     "bridgeLayer",
   ),
-  gap_fill_target: when(works, "everywhere", "solid"),
+  gap_fill_target: when(tight, "everywhere", "solid"),
   filter_out_gap_fill: stay("profile"),
   print_flow_ratio: stay("measured"),
   top_solid_infill_flow_ratio: stay("flowIsRight"),
@@ -203,8 +219,8 @@ export const RULES: Record<string, Rule> = {
   bottom_surface_pattern: stay("profile"),
   sparse_infill_density: decided(() => "strength"),
   sparse_infill_pattern: decided((c) => PATTERN_WHY[String(c.now("sparse_infill_pattern"))] ?? "profile"),
-  infill_combination: when(combines, true, "combine"),
-  infill_combination_max_layer_height: when(combines, COMBINED * 100, "combine", "offCombine"),
+  infill_combination: when((c) => combines(c) && !tight(c), true, "combine"),
+  infill_combination_max_layer_height: when((c) => combines(c) && !tight(c), COMBINED * 100, "combine", "offCombine"),
   infill_direction: stay("profile"),
   infill_wall_overlap: when(works, atLeast("infill_wall_overlap", 20), "bond"),
   top_bottom_infill_wall_overlap: stay("profile"),
@@ -228,13 +244,13 @@ export const RULES: Record<string, Rule> = {
   initial_layer_travel_speed: stay("profile"),
   slow_down_layers: when(gentle, atLeast("slow_down_layers", 3), "gentleStart"),
   outer_wall_speed: decided((c) => (pretty(c) ? "calmWall" : "profile")),
-  inner_wall_speed: when(extreme, atMost("inner_wall_speed", 150), "calmInside"),
+  inner_wall_speed: when(extreme, share("inner_wall_speed", 0.7, 40, 150), "calmInside"),
   small_perimeter_speed: stay("profile"),
-  small_perimeter_threshold: when((c) => works(c) || extreme(c), atLeast("small_perimeter_threshold", 6.5), "smallHoles"),
+  small_perimeter_threshold: when((c) => exact(c) || extreme(c), atLeast("small_perimeter_threshold", 6.5), "smallHoles"),
   sparse_infill_speed: stay("profile"),
   internal_solid_infill_speed: stay("profile"),
-  top_surface_speed: when(extreme, atMost("top_surface_speed", 60), "slowTop"),
-  gap_infill_speed: when(extreme, atMost("gap_infill_speed", 100), "calmInside"),
+  top_surface_speed: when(extreme, share("top_surface_speed", 0.7, 25, 60), "slowTop"),
+  gap_infill_speed: when(extreme, share("gap_infill_speed", 0.7, 25, 100), "calmInside"),
   bridge_speed: stay("bridgeSpeed"),
   internal_bridge_speed: stay("bridgeSpeed"),
   enable_overhang_speed: when((c) => c.now("enable_overhang_speed") === false, true, "curled", "overhangSpeed"),
@@ -298,11 +314,12 @@ export const RULES: Record<string, Rule> = {
   support_expansion: forSupports(),
   support_top_z_distance: forSupports(
     when(
-      (c) => sticky(c) && !c.learned("support_top_z_distance"),
+      (c) => (sticky(c) || wants(c, "release")) && !c.learned("support_top_z_distance"),
       (c) => {
         const own = Number(c.own("support_top_z_distance"));
+        const more = (sticky(c) ? 0.05 : 0) + (wants(c, "release") ? 0.05 : 0);
         // At 0 the supports are of another material, which lets go by itself.
-        return own > 0 ? Math.round((own + 0.05) * 100) / 100 : undefined;
+        return own > 0 ? Math.round((own + more) * 100) / 100 : undefined;
       },
       "easyRelease",
     ),
@@ -322,7 +339,7 @@ export const RULES: Record<string, Rule> = {
   support_interface_loop_pattern: forSupports(),
   support_bottom_interface_spacing: forSupports(),
   support_interface_bottom_layers: forSupports(),
-  support_interface_spacing: forSupports(when(pretty, atMost("support_interface_spacing", 0.2), "smoothUnder")),
+  support_interface_spacing: forSupports(when((c) => pretty(c) && !wants(c, "release"), atMost("support_interface_spacing", 0.2), "smoothUnder")),
   support_interface_speed: forSupports(),
   tree_support_branch_angle: forTree(),
   tree_support_branch_distance: forTree(),
@@ -341,7 +358,8 @@ export const RULES: Record<string, Rule> = {
   // Adhesion
   brim_type: (c) => {
     if (c.now("brim_type") === "outer_only") return { why: warps(c) ? "warpBrim" : "brim" };
-    return warps(c) ? { value: "outer_only", why: "warpBrim" } : { why: "noBrim" };
+    if (warps(c)) return { value: "outer_only", why: "warpBrim" };
+    return tippy(c) ? { value: "outer_only", why: "brim" } : { why: "noBrim" };
   },
   brim_width: when(warps, atLeast("brim_width", 8), "warpBrim", (c) => ({ why: c.now("brim_type") === "outer_only" ? "brim" : "noBrim" })),
   brim_object_gap: needs(brim, "offBrim"),
@@ -440,16 +458,14 @@ export const GUIDED_SETTINGS: readonly string[] = Object.keys(RULES).filter((id)
 type MaterialRule = (c: Case, own: number, f: FilamentInfo) => { value?: number; why: Why };
 
 const warmer = (c: Case, own: number, f: FilamentInfo): ReturnType<MaterialRule> => {
-  if (works(c)) return { value: own + 5, why: "hotBond" };
+  if (tight(c)) return { value: own + 5, why: "hotBond" };
   if (fast(c)) return { value: own + 5, why: "hotFlow" };
-  // Shrinking materials crack between layers when cold.
-  if (extreme(c) && !SHRINKS.test(f.material)) return { value: own - 5, why: "coolDetail" };
+  // Shrinking materials crack between layers when cold, and filled ones block the nozzle.
+  if (extreme(c) && !SHRINKS.test(f.material) && !isFilled(f)) return { value: own - 5, why: "coolDetail" };
   return { why: "material" };
 };
-/** Materials whose layers part when the fan blows hard. PLA wants all the air it can get. */
-const windShy = (f: FilamentInfo) => SHRINKS.test(f.material) || /^(PET|PETG|PCTG)\b/i.test(f.material);
 const calmer = (c: Case, own: number, f: FilamentInfo): ReturnType<MaterialRule> =>
-  works(c) && windShy(f) && own > 0 ? { value: Math.round(own * 0.75), why: "lessFan" } : { why: "material" };
+  tight(c) && windShy(f.material) && own > 0 ? { value: Math.round(own * 0.75), why: "lessFan" } : { why: "material" };
 
 /** The same for what belongs to the filament; Rust holds the values to its limits (`core::tuning`). */
 export const MATERIAL_RULES: Record<string, MaterialRule> = {
@@ -463,7 +479,7 @@ export const MATERIAL_RULES: Record<string, MaterialRule> = {
   overhang_fan_speed: () => ({ why: "material" }),
   close_fan_the_first_x_layers: () => ({ why: "material" }),
   fan_cooling_layer_time: () => ({ why: "material" }),
-  slow_down_layer_time: (c, own) => (extreme(c) && (small(c) || slender(c)) ? { value: own + 3, why: "coolLayers" } : { why: "material" }),
+  slow_down_layer_time: (c, own) => (c.facts.pointed || (extreme(c) && (small(c) || slender(c))) ? { value: own + 3, why: "coolLayers" } : { why: "material" }),
   slow_down_min_speed: () => ({ why: "material" }),
   filament_flow_ratio: () => ({ why: "spool" }),
   filament_max_volumetric_speed: () => ({ why: "spool" }),

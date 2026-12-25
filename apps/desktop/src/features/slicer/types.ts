@@ -50,6 +50,10 @@ export interface MachineInfo {
   nozzles?: number;
   /** Name of its build plate in assets/beds. */
   plate?: string | null;
+  /** Closed on all sides; null when nothing says (missing in old fixtures). */
+  enclosed?: boolean | null;
+  /** Rockwell hardness of the nozzle; null when unknown (missing in old fixtures). */
+  nozzleHardness?: number | null;
   user: boolean;
 }
 
@@ -62,6 +66,10 @@ export interface FilamentInfo {
   costPerKg: number;
   nozzleTemp: number;
   bedTemp: number;
+  /** Rockwell hardness the nozzle needs; 0 when any will do (missing in old fixtures). */
+  needsHardness?: number;
+  /** Made for supports (missing in old fixtures). */
+  forSupports?: boolean;
   /** What a print may change in it on this printer, and how far (missing in old fixtures). */
   tunables?: Record<string, { value: number; min: number; max: number }>;
   user: boolean;

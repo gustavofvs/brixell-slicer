@@ -620,7 +620,7 @@ impl BrixellEngine {
             }
         }
         // Without supports, parts that start in mid air cannot print.
-        let floating = if cfg.supportless {
+        let floating = if (cfg.supportless || cfg.support.is_none()) && !cfg.spiral {
             supportless::floating_starts(&layers, &slices)
         } else {
             Vec::new()
@@ -2276,6 +2276,15 @@ mod tests {
             summary.floating_starts
         );
         assert!((summary.floating_starts[0] - 7.2).abs() < 0.25);
+        // The same with supports merely off: nobody asked for arcs, but it falls all the same.
+        let mut off = one_part(mesh.clone(), dir.path(), false);
+        off.process
+            .insert("enable_support".into(), Value::String("0".into()));
+        let (off, _) = run(&off);
+        assert_eq!(
+            brixell_core::gcode::summarize(&off).floating_starts.len(),
+            1
+        );
         let (plain, _) = run(&one_part(mesh.clone(), dir.path(), false));
         assert!(
             brixell_core::gcode::summarize(&plain)

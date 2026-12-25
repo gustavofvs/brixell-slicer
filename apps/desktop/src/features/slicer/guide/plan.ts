@@ -5,7 +5,7 @@ import { planPerfectPlate, type MeshBuffers, type PreparePerfectOptions } from "
 import type { PlateObject } from "../state";
 import type { FilamentInfo, PrinterSetup, SettingValue } from "../types";
 import { readParts, type PartFacts } from "./facts";
-import { cautionsFor, recipesFor, type Answers, type Caution, type Recipe } from "./recipe";
+import { cautionsFor, recipeFor, recipesFor, type Answers, type Caution, type Loaded, type Recipe } from "./recipe";
 
 export interface GuidePlan {
   answers: Answers;
@@ -18,6 +18,8 @@ export interface GuidePlan {
   misfits: number[];
   repaired: number;
   materials: readonly string[];
+  /** The same recipe with supports, for a slice that came out with something starting in the air. */
+  propped: (recipe: Recipe) => Recipe | null;
 }
 
 /** The settings with the printer's own angle for supports. */
@@ -39,6 +41,8 @@ export function planGuide(
     filaments: readonly FilamentInfo[];
     spools: number;
     repaired: number;
+    /** What each slot holds, to offer one that suits better. */
+    loaded?: Loaded["slots"];
     /** Earlier prints, to learn from. */
     prints?: readonly PrintRecord[];
   },
@@ -68,9 +72,16 @@ export function planGuide(
     facts,
     recipes: inside.length > 0 ? recipesFor(answers, facts, setup, advice, learned) : [],
     places: plate.places,
-    cautions: cautionsFor(answers, facts, setup, materials),
+    cautions: cautionsFor(answers, facts, setup, { filaments, slots: options.loaded }),
     misfits: outside.map((o) => o.id),
     repaired: options.repaired,
     materials,
+    propped: ({ taste }) => {
+      if (advice.supportless) return null;
+      const one = { ...answers, taste };
+      const overrides = { ...advice.overrides, enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: false };
+      const made = recipeFor(one, facts, setup, { ...advice, overrides }, learned(one));
+      return made && { ...made, reasons: made.reasons.map((r) => (r.id === "supports" ? { id: "propped" as const } : r)) };
+    },
   };
 }

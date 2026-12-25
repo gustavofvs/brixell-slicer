@@ -35,6 +35,11 @@ const CHANGERS = {
   "Anycubic Kobra S1 Max": "ACE 2 Pro",
   "Anycubic Kobra X": "ACE",
 };
+/** Closed on all sides; the profiles do not say it, and ABS cracks on an open one (docs/printers.md). */
+const ENCLOSED = new Set([
+  ...["H3C", "H2D", "H2D Pro", "H2C", "H2S", "X2D", "P3C", "P2S", "P1S", "X1 Carbon", "X1E", "X1"].map((m) => `Bambu Lab ${m}`),
+  ...["Kobra S1", "Kobra S1 Max", "4Max Pro", "4Max Pro 2"].map((m) => `Anycubic ${m}`),
+]);
 /** Order of the list the person picks from: newest lines first. */
 const ORDER = [
   ...["H3C", "H2D", "H2D Pro", "H2C", "H2S", "X2D", "P3C", "P2S", "A2L", "A1", "A1 mini", "P1S", "P1P", "X1 Carbon", "X1E", "X1"].map((m) => `Bambu Lab ${m}`),
@@ -90,6 +95,7 @@ function write(folder, vendor, source, found, filaments) {
     changer: folder === "bambu-lab" ? (CHANGERS[m.name] ?? "AMS") : (CHANGERS[m.name] ?? null),
     order: ORDER.indexOf(m.name),
     plate: slug(m.bed_model.replace(/(_buildplate_model)?\.stl$/i, "")),
+    enclosed: ENCLOSED.has(m.name),
   }));
   for (const m of models) if (m.order < 0) throw new Error(`give ${m.model} a place in ORDER`);
   models.sort((a, b) => a.order - b.order);

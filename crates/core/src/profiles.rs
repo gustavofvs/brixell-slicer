@@ -178,6 +178,12 @@ pub struct MachineInfo {
     pub plate: Option<String>,
     /// Place among the vendor's printers, newest line first.
     pub order: u32,
+    /// Closed on all sides, so the air around the part stays warm. None when
+    /// nothing says.
+    pub enclosed: Option<bool>,
+    /// Rockwell hardness of the nozzle; None when nothing says what it is
+    /// made of. Fibres and glitter wear down a soft one.
+    pub nozzle_hardness: Option<f64>,
     /// One the user saved.
     pub user: bool,
 }
@@ -236,6 +242,8 @@ impl MachineInfo {
             order: known(vendor::ORDER_KEY)
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0),
+            enclosed: enclosed(p),
+            nozzle_hardness: nozzle_hardness(p),
             model,
             bed_size,
             bed_polygon: bed_polygon
@@ -260,6 +268,33 @@ impl MachineInfo {
             user: p.user,
         })
     }
+}
+
+/// Whether the printer is closed: what its maker's list says, else what its
+/// frame tells. A bed that moves back and forth has no walls around it.
+fn enclosed(p: &Profile) -> Option<bool> {
+    match p.get_str(vendor::ENCLOSED_KEY) {
+        Some("1") => return Some(true),
+        Some("0") => return Some(false),
+        _ => {}
+    }
+    match p.get_str("printer_structure") {
+        Some("i3" | "delta") => Some(false),
+        _ => (p.get_f64("support_chamber_temp_control") == Some(1.0)).then_some(true),
+    }
+}
+
+/// From the profile's number, else from what the nozzle is made of.
+fn nozzle_hardness(p: &Profile) -> Option<f64> {
+    p.get_f64("nozzle_hrc")
+        .filter(|h| *h > 0.0)
+        .or_else(|| match p.get_str("nozzle_type")? {
+            "hardened_steel" => Some(55.0),
+            "stainless_steel" => Some(20.0),
+            "tungsten_carbide" => Some(85.0),
+            "brass" => Some(2.0),
+            _ => None,
+        })
 }
 
 /// The limit both X and Y take.
@@ -376,6 +411,10 @@ pub struct FilamentInfo {
     pub cost_per_kg: f64,
     pub nozzle_temp: f64,
     pub bed_temp: f64,
+    /// Rockwell hardness the nozzle needs; 0 when any will do.
+    pub needs_hardness: f64,
+    /// Made to hold parts up and let go of them.
+    pub for_supports: bool,
     /// What a print may change in it, and how far. Depends on the printer:
     /// empty until [`Self::for_machine`].
     pub tunables: BTreeMap<String, Tunable>,
@@ -398,6 +437,8 @@ impl FilamentInfo {
                 .or_else(|| p.get_f64("nozzle_temperature"))
                 .unwrap_or(0.0),
             bed_temp: p.get_f64("hot_plate_temp").unwrap_or(0.0),
+            needs_hardness: p.get_f64("required_nozzle_HRC").unwrap_or(0.0),
+            for_supports: p.get_str("filament_is_support") == Some("1"),
             tunables: BTreeMap::new(),
             user: p.user,
         }
@@ -636,6 +677,26 @@ pub(crate) mod tests {
         let f = FilamentInfo::from_profile(pla);
         assert_eq!(f.material, "PLA");
         assert!(f.density > 1.0 && f.density < 1.5);
+        assert_eq!(info.enclosed, Some(false));
+        assert_eq!(info.nozzle_hardness, Some(55.0));
+    }
+
+    #[test]
+    fn every_printer_says_whether_it_is_closed() {
+        let lib = bundled();
+        for p in lib.of_kind(ProfileKind::Machine) {
+            let info = MachineInfo::from_profile(p).unwrap();
+            assert!(info.enclosed.is_some(), "{} does not say", p.name);
+        }
+        let closed = |name: &str| {
+            MachineInfo::from_profile(lib.get(ProfileKind::Machine, name).unwrap())
+                .unwrap()
+                .enclosed
+        };
+        assert_eq!(closed("Bambu Lab P1S 0.4 nozzle"), Some(true));
+        assert_eq!(closed("Bambu Lab P1P 0.4 nozzle"), Some(false));
+        assert_eq!(closed("Anycubic Kobra S1 0.4 nozzle"), Some(true));
+        assert_eq!(closed("Anycubic Vyper 0.4 nozzle"), Some(false));
     }
 
     #[test]

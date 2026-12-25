@@ -4,7 +4,9 @@ import { isExtreme, qualityLevels } from "../simple";
 import type { FilamentInfo, PrinterSetup, ProcessInfo, SettingValue, StrengthId } from "../types";
 import { decide, type Decision, type Tuning } from "./decide";
 import type { PartFacts } from "./facts";
+import { drinksWater, givesWayAt, isFilled, jamsChanger, SHRINKS, standsSun, unmixable, wearsNozzle } from "./materials";
 import { soft } from "./rules";
+import { wants, type Wish } from "./wishes";
 
 export { GUIDED_SETTINGS } from "./rules";
 
@@ -19,12 +21,19 @@ export type Taste = (typeof TASTES)[number];
 export interface Answers {
   purpose: Purpose;
   taste: Taste;
+  /** What else matters, when the person said so. */
+  wishes?: readonly Wish[];
 }
 
 /** One choice of Brix and why, in one sentence (`t.guide.reasons`). */
 export type Reason =
-  | { id: "layer"; mm: number; why: "small" | "sloped" | "straight" | "big" | "fast" | "balanced" | "fine" }
+  | { id: "layer"; mm: number; why: "small" | "sloped" | "straight" | "big" | "fast" | "balanced" | "fine" | "thick" }
   | { id: "strength"; walls: number; infill: number; purpose: Purpose; light: boolean }
+  | { id: "vase" }
+  | { id: "wish"; wish: Exclude<Wish, "heat"> }
+  | { id: "standsHeat"; material: string }
+  /** The slice showed something starting in the air. */
+  | { id: "propped" }
   | { id: "supports"; on: boolean }
   | { id: "supportless" }
   | { id: "brim" }
@@ -48,7 +57,17 @@ export type Learned =
   | { id: "learned"; axis: "strength"; walls: number; infill: number };
 
 /** Something the person should know, which no setting solves. */
-export type Caution = { id: "heat"; material: string } | { id: "tooThin"; mm: number; nozzle: number };
+export type Caution =
+  | { id: "tooThin"; mm: number; nozzle: number }
+  | { id: "unmixable"; one: string; other: string }
+  | { id: "clogs"; material: string; nozzle: number }
+  /** `sure` when the printer says what its nozzle is made of. */
+  | { id: "wears"; material: string; sure: boolean }
+  /** `slot` holds a filament that takes the heat, when one is loaded. */
+  | { id: "heat"; material: string; celsius: number; better?: { slot: number; material: string } }
+  | { id: "open"; material: string }
+  | { id: "byHand"; material: string; changer: string }
+  | { id: "dry"; material: string };
 
 export interface Recipe {
   taste: Taste;
@@ -88,6 +107,16 @@ const CALM_WALL = 100;
 const SLOWEST_WALL = 30;
 const SLOWEST_START = 20;
 const MOST_INFILL = 60;
+/** Thickness of wall that takes most of what more of it can give (docs/printers.md). */
+const STRONG_WALL_MM = 2;
+/** Water finds its way through less than this. */
+const TIGHT_WALL_MM = 1.6;
+const TIGHT_SHELL_MM = 1.2;
+const MOST_WALLS = 8;
+/** Longer than this, ironing is only for someone who does not look at the clock. */
+const LONG_IRONING_S = 45 * 60;
+/** Grains need room to pass, at 0.4 mm of nozzle. */
+const FILLED_LAYER = 0.15;
 
 function layerFor(taste: Taste, facts: PartFacts): { mm: number; why: Extract<Reason, { id: "layer" }>["why"] } {
   const [normal, detailed] = LAYER[taste];
@@ -101,7 +130,10 @@ function layerFor(taste: Taste, facts: PartFacts): { mm: number; why: Extract<Re
   return { mm: normal, why: taste === "fast" ? "fast" : taste === "balanced" ? "balanced" : "fine" };
 }
 
-function strengthFor({ purpose, taste }: Answers): StrengthId {
+function strengthFor(answers: Answers): StrengthId {
+  const { purpose, taste } = answers;
+  if (wants(answers, "strong")) return "strong";
+  if (wants(answers, "light")) return purpose === "use" ? "standard" : "light";
   if (purpose === "use") return "strong";
   if (purpose === "display" && taste === "fast") return "light";
   return "standard";
@@ -131,11 +163,16 @@ export interface PlateAdvice {
 export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, plate: PlateAdvice, levels: Levels = {}): Recipe | null {
   const { purpose, taste } = answers;
   // The Extreme preset is about time and has a light inside; here the answers decide that.
-  const presets = qualityLevels(
+  const all = qualityLevels(
     setup.processes.filter((p) => !isExtreme(p)),
     setup.machine.nozzleDiameter,
     setup.defaultProcess,
   ).map((l) => l.process);
+  const { filaments = [], current = {} } = plate;
+  const nozzle = setup.machine.nozzleDiameter || 0.4;
+  const filled = filaments.some(isFilled);
+  const prints = all.filter(({ layerHeight: x }) => x <= nozzle * 0.8 + 1e-6 && (!filled || x >= FILLED_LAYER * (nozzle / 0.4) - 1e-6));
+  const presets = prints.length > 0 ? prints : all;
   // Only settings this printer has.
   const known = new Set(setup.settings.map((s) => s.id));
   const learned: Levels = {};
@@ -146,8 +183,12 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
     learned[lesson.axis] = level;
     lessons.push(lesson);
   };
-  const nozzle = setup.machine.nozzleDiameter || 0.4;
   const layer = layerFor(taste, facts);
+  // Thicker layers hold on to each other better; only looks would want them thinner.
+  if (wants(answers, "strong") && (taste === "fast" || taste === "balanced") && layer.mm < LAYER.balanced[0]) {
+    layer.mm = LAYER.balanced[0];
+    layer.why = "thick";
+  }
   const wanted = layer.mm * (nozzle / 0.4);
   const usual = presets.reduce<ProcessInfo | null>(
     (best, p) => (best && Math.abs(best.layerHeight - wanted) <= Math.abs(p.layerHeight - wanted) ? best : p),
@@ -169,13 +210,17 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   const strength = strengthFor(answers);
   const inside = setup.strengths.find((s) => s.id === strength)?.values ?? {};
   Object.assign(values, inside);
-  const { filaments = [], current = {} } = plate;
   // Slower to print, but it bends the same way everywhere, which is what a soft material is for.
   if (soft({ filaments }) && values.sparse_infill_pattern !== "lightning") values.sparse_infill_pattern = "gyroid";
   // Opens up in the middle of a large part: a tenth of the time and a sixth of the plastic of a 140 mm block.
   else if (taste === "fast" && purpose === "sell" && facts.largestMm > BIG_MM) values.sparse_infill_pattern = "adaptivecubic";
+  /** Walls that add up to this much, for the nozzle in place. */
+  const wallsOf = (mm: number) => Math.min(MOST_WALLS, Math.ceil(mm / (nozzle * 1.05) - 1e-6));
   const stronger = step("strength", "wall_loops", "sparse_infill_density");
   let walls = Math.max(Number(inside.wall_loops ?? own("wall_loops")), purpose === "sell" || taste === "extreme" ? 3 : 0);
+  if (wants(answers, "strong")) walls = Math.max(walls + 1, wallsOf(STRONG_WALL_MM));
+  if (wants(answers, "light")) walls = Math.min(walls, purpose === "use" ? 3 : 2);
+  if (wants(answers, "water")) walls = Math.max(walls, wallsOf(TIGHT_WALL_MM));
   if (stronger > 0) {
     walls += stronger;
     const infill = Number(values.sparse_infill_density ?? own("sparse_infill_density"));
@@ -183,14 +228,15 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
     learn(stronger, { id: "learned", axis: "strength", walls, infill: values.sparse_infill_density });
   }
   values.wall_loops = walls;
+  const tight = wants(answers, "water");
   // Thin layers need more of them for the same closed top and bottom.
-  values.top_shell_layers = Math.max(own("top_shell_layers"), Number(inside.top_shell_layers ?? 0), Math.ceil(TOP_MM / h - 1e-6));
+  values.top_shell_layers = Math.max(own("top_shell_layers"), Number(inside.top_shell_layers ?? 0), Math.ceil((tight ? TIGHT_SHELL_MM : TOP_MM) / h - 1e-6));
   const thicker = step("top", "top_shell_layers");
   if (thicker > 0) {
     values.top_shell_layers += thicker;
     learn(thicker, { id: "learned", axis: "top", layers: values.top_shell_layers });
   }
-  values.bottom_shell_layers = Math.max(own("bottom_shell_layers"), Number(inside.bottom_shell_layers ?? 0), Math.ceil(BOTTOM_MM / h - 1e-6));
+  values.bottom_shell_layers = Math.max(own("bottom_shell_layers"), Number(inside.bottom_shell_layers ?? 0), Math.ceil((tight ? TIGHT_SHELL_MM : BOTTOM_MM) / h - 1e-6));
   reasons.push({
     id: "strength",
     walls,
@@ -226,21 +272,25 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   if (values.brim_type === "outer_only") reasons.push({ id: "brim" });
 
   const pretty = taste === "beautiful" || taste === "extreme";
-  const ironing = pretty && purpose !== "use" && facts.flatTopMm2 >= FLAT_TOP_MM2;
-  values.ironing_type = ironing ? (taste === "extreme" ? "top" : "topmost") : "no ironing";
-  if (ironing) reasons.push({ id: "ironing", all: taste === "extreme" });
+  const ironingTime = facts.flatTopMm2 / ((own("ironing_spacing") || 0.15) * (own("ironing_speed") || 20));
+  const ironing = pretty && purpose !== "use" && facts.flatTopMm2 >= FLAT_TOP_MM2 && (taste === "extreme" || ironingTime <= LONG_IRONING_S);
+  const ironAll = taste === "extreme" && ironingTime <= LONG_IRONING_S;
+  values.ironing_type = ironing ? (ironAll ? "top" : "topmost") : "no ironing";
+  if (ironing) reasons.push({ id: "ironing", all: ironAll });
 
   const ramp = taste === "extreme" && facts.roundWalls;
   values.seam_slope_type = ramp ? "external" : "none";
   if (ramp) reasons.push({ id: "seam" });
 
-  const precise = purpose === "use" || taste === "extreme";
+  const precise = purpose === "use" || taste === "extreme" || wants(answers, "fits");
   values.precise_outer_wall = precise;
   if (precise) reasons.push({ id: "precise" });
 
-  if (pretty) {
-    const limit = taste === "extreme" ? SLOW_WALL : CALM_WALL;
-    const speed = Math.min(own("outer_wall_speed") || limit, limit);
+  if (pretty || wants(answers, "fits")) {
+    const usually = own("outer_wall_speed");
+    // Slow is relative: 60 mm/s is a crawl for one printer and all another has.
+    const [limit, part] = taste === "extreme" ? [SLOW_WALL, 0.7] : [CALM_WALL, 0.85];
+    const speed = usually ? Math.min(usually, limit, Math.max(SLOWEST_WALL, Math.round((usually * part) / 5) * 5)) : limit;
     values.outer_wall_speed = speed;
     reasons.push({ id: "slowWall", speed });
   }
@@ -269,7 +319,18 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
     spools: plate.spools ?? 1,
   });
   const told = new Set(settled.decisions.filter((d) => d.usual !== undefined && HEADLINES.has(d.why)).map((d) => d.why));
+  if (facts.holeMm === null) told.delete("holes");
   for (const why of told) reasons.push({ id: "because", why });
+  // Each request gets its answer, first of all.
+  const granted = (answers.wishes ?? []).flatMap((wish): Reason[] => {
+    // The other case is a caution.
+    if (wish === "heat") return filaments[0] && filaments.every((f) => standsSun(f.material)) ? [{ id: "standsHeat", material: filaments[0].material }] : [];
+    // Walls that hold water take the plastic it would save.
+    if (wish === "light" && wants(answers, "water")) return [];
+    return wish === "release" && settled.values.enable_support !== true ? [] : [{ id: "wish", wish }];
+  });
+  const now = (id: string) => settled.values[id] ?? current[id] ?? process.values[id];
+  const vase = current.spiral_mode === true;
 
   // Only what differs from its preset.
   const changed = Object.entries(settled.values).filter(([id, v]) => known.has(id) && process.values[id] !== v);
@@ -281,11 +342,14 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
     tuning: settled.tuning,
     decisions: settled.decisions,
     learned,
-    reasons: [...lessons, ...reasons].filter((r) => {
+    reasons: (vase ? [...granted, { id: "vase" } as const] : [...lessons, ...granted, ...reasons]).filter((r) => {
       if (r.id in SAME_AS && learned[SAME_AS[r.id]!] !== undefined) return false;
-      if (r.id === "ironing") return applied("ironing_type");
-      if (r.id === "seam") return applied("seam_slope_type");
-      if (r.id === "precise") return applied("precise_outer_wall");
+      // What the person asked for says it already.
+      if (r.id === "strength" && (wants(answers, "strong") || wants(answers, "light"))) return false;
+      if (r.id === "precise" && wants(answers, "fits")) return false;
+      if (r.id === "ironing") return applied("ironing_type") && now("ironing_type") !== "no ironing";
+      if (r.id === "seam") return applied("seam_slope_type") && now("seam_slope_type") !== "none";
+      if (r.id === "precise") return applied("precise_outer_wall") && now("precise_outer_wall") === true;
       if (r.id === "slowWall") return applied("outer_wall_speed");
       if (r.id === "thinWalls") return applied("wall_generator");
       return true;
@@ -309,6 +373,8 @@ const HEADLINES: ReadonlySet<Why> = new Set<Why>([
   "coolDetail",
   "lessFan",
   "coolLayers",
+  "warpInfill",
+  "noIroning",
 ]);
 
 /** What each lesson changes. */
@@ -349,14 +415,45 @@ export function recipesFor(
   return out;
 }
 
-/** Glass transition around 60 °C: a PLA part left in a parked car bends. */
-const SOFTENS_EARLY = /\bPLA\b/i;
+/** Warps and cracks in the cold air of a room; a small part has little to pull with. */
+const DRAFTY_MM = 40;
 
-export function cautionsFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, materials: readonly string[]): Caution[] {
+export interface Loaded {
+  /** Filaments of this print. */
+  filaments: readonly FilamentInfo[];
+  /** What each slot holds, from 1. */
+  slots?: readonly { slot: number; filament: FilamentInfo }[];
+}
+
+/** Its material, or its name when only that says what is mixed in it ("PLA Glow"). */
+const called = (f: FilamentInfo) => (isFilled({ ...f, name: "", needsHardness: 0 }) ? f.material : f.name.split("@")[0]!.trim());
+
+/** What would go wrong whatever the settings, the surest failure first. */
+export function cautionsFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, { filaments, slots = [] }: Loaded): Caution[] {
   const out: Caution[] = [];
-  const nozzle = setup.machine.nozzleDiameter || 0.4;
+  const { machine } = setup;
+  const nozzle = machine.nozzleDiameter || 0.4;
   if (facts.thinWallMm !== null && facts.thinWallMm < nozzle * 0.75) out.push({ id: "tooThin", mm: facts.thinWallMm, nozzle });
-  const soft = answers.purpose === "use" ? materials.find((m) => SOFTENS_EARLY.test(m)) : undefined;
-  if (soft) out.push({ id: "heat", material: soft });
+  const pair = unmixable(filaments);
+  if (pair) out.push({ id: "unmixable", one: pair[0], other: pair[1] });
+  const grainy = filaments.find(isFilled);
+  if (grainy && nozzle < 0.4 - 1e-6) out.push({ id: "clogs", material: called(grainy), nozzle });
+  const hard = machine.nozzleHardness ?? null;
+  const rough = filaments.find((f) => wearsNozzle(f) && (hard === null || hard < Math.max(40, f.needsHardness ?? 0)));
+  if (rough) out.push({ id: "wears", material: called(rough), sure: hard !== null });
+  if (wants(answers, "heat"))
+    for (const f of filaments) {
+      const celsius = givesWayAt(f.material);
+      if (celsius === null || standsSun(f.material)) continue;
+      const better = slots.find((s) => standsSun(s.filament.material) && !(machine.enclosed === false && SHRINKS.test(s.filament.material)));
+      out.push({ id: "heat", material: f.material, celsius, ...(better ? { better: { slot: better.slot, material: better.filament.material } } : {}) });
+      break;
+    }
+  const drafty = machine.enclosed === false && facts.largestMm > DRAFTY_MM ? filaments.find((f) => SHRINKS.test(f.material)) : undefined;
+  if (drafty) out.push({ id: "open", material: drafty.material });
+  const limp = machine.changer ? filaments.find(jamsChanger) : undefined;
+  if (limp) out.push({ id: "byHand", material: limp.material, changer: machine.changer! });
+  const thirsty = filaments.find((f) => drinksWater(f.material));
+  if (thirsty) out.push({ id: "dry", material: thirsty.material });
   return out;
 }

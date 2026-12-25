@@ -3,6 +3,7 @@ import type { MeshBuffers } from "../preparePerfect";
 import type { Falls } from "../supportNeed";
 import type { ObjectVolume } from "../state";
 import type { MeshReport } from "../types";
+import { readSections, type Sections } from "./sections";
 import { outerMesh } from "../volumes";
 
 /** What Brix sees in the parts before choosing how to print them. */
@@ -24,6 +25,16 @@ export interface PartFacts {
   lowAdhesion: boolean;
   /** Thinnest wall under two line widths, mm; null when every wall is thicker. */
   thinWallMm: number | null;
+  /** Smallest upright round hole, mm; null when there is none. */
+  holeMm: number | null;
+  /** Open on top with a closed bottom: a cup, a pot, a tray. */
+  vessel: boolean;
+  /** Smallest separate foot on the bed, mm²; 0 when unknown. */
+  footMm2: number;
+  /** Ends in a tip so small that each layer needs time to cool. */
+  pointed: boolean;
+  /** Largest layer of one part, mm²: what pulls on the bed as it shrinks. */
+  bulkMm2: number;
 }
 
 const BINS = 36;
@@ -32,6 +43,9 @@ const SLENDER_MM = 60;
 const SLENDER_RATIO = 5;
 /** Triangles looked at per part: enough for shares, quick on dense ones. */
 const SAMPLES = 60_000;
+/** Denser than this is not cut level by level: a light copy stands in for dense parts anyway. */
+const MOST_CUT = 600_000;
+const TIP_MM2 = 30;
 
 interface Surface {
   total: number;
@@ -42,6 +56,31 @@ interface Surface {
   walls: Float64Array;
 }
 
+const mirrorOf = (placement: Placement) => ((placement.axes?.[0] ?? 1) * (placement.axes?.[1] ?? 1) * (placement.axes?.[2] ?? 1) < 0 ? -1 : 1);
+
+/** The part as it stands on the plate, cut level by level. */
+function sectionsOf(mesh: MeshBuffers, report: MeshReport, placement: Placement): Sections | null {
+  const { positions, indices } = mesh;
+  const count = Math.floor(indices.length / 3);
+  if (count > MOST_CUT) return null;
+  const m = orientMatrix(report, placement).elements;
+  const mirrored = mirrorOf(placement);
+  const points = new Float32Array(count * 9);
+  const normals = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) {
+    const o = i * 9;
+    for (let k = 0; k < 3; k++) {
+      const v = indices[i * 3 + k]! * 3;
+      for (let a = 0; a < 3; a++) points[o + k * 3 + a] = m[a]! * positions[v]! + m[4 + a]! * positions[v + 1]! + m[8 + a]! * positions[v + 2]!;
+    }
+    const [ux, uy, uz] = [points[o + 3]! - points[o]!, points[o + 4]! - points[o + 1]!, points[o + 5]! - points[o + 2]!];
+    const [vx, vy, vz] = [points[o + 6]! - points[o]!, points[o + 7]! - points[o + 1]!, points[o + 8]! - points[o + 2]!];
+    normals[i * 2] = (uy * vz - uz * vy) * mirrored;
+    normals[i * 2 + 1] = (uz * vx - ux * vz) * mirrored;
+  }
+  return readSections(points, normals);
+}
+
 /** Areas of a part as it stands on the plate, by which way they face. */
 function surfaceOf(mesh: MeshBuffers, report: MeshReport, placement: Placement): Surface {
   const m = orientMatrix(report, placement).elements;
@@ -49,7 +88,7 @@ function surfaceOf(mesh: MeshBuffers, report: MeshReport, placement: Placement):
   const out: Surface = { total: 0, sloped: 0, flatTop: 0, flatUnder: 0, walls: new Float64Array(BINS) };
   const count = Math.floor(indices.length / 3);
   const step = Math.max(1, Math.ceil(count / SAMPLES));
-  const mirrored = (placement.axes?.[0] ?? 1) * (placement.axes?.[1] ?? 1) * (placement.axes?.[2] ?? 1) < 0 ? -1 : 1;
+  const mirrored = mirrorOf(placement);
   const p = new Float64Array(9);
   /** Flat undersides by height: the lowest ones are the base, known only at the end. */
   const under: [z: number, area: number][] = [];
@@ -127,6 +166,11 @@ export function readParts(
     needsSupports: false,
     lowAdhesion: false,
     thinWallMm: null,
+    holeMm: null,
+    vessel: false,
+    footMm2: 0,
+    pointed: false,
+    bulkMm2: 0,
   };
   let total = 0;
   let sloped = 0;
@@ -152,6 +196,13 @@ export function readParts(
     const print = analyzeMeshPrintability(mesh.positions, mesh.indices, placement, overhangDeg);
     facts.needsSupports ||= falls?.(part) ?? print.needsSupports;
     facts.lowAdhesion ||= print.lowAdhesion;
+    const cut = sectionsOf(mesh, part.report, placement);
+    if (!cut) continue;
+    if (cut.holeMm !== null) facts.holeMm = Math.min(facts.holeMm ?? Infinity, cut.holeMm);
+    facts.vessel ||= cut.vessel;
+    if (cut.footMm2 > 0) facts.footMm2 = Math.min(facts.footMm2 || Infinity, cut.footMm2);
+    facts.pointed ||= cut.tipMm2 < TIP_MM2;
+    facts.bulkMm2 = Math.max(facts.bulkMm2, cut.bulkMm2);
   }
   facts.slopedShare = total > 0 ? sloped / total : 0;
   return facts;

@@ -9,62 +9,60 @@ const mm = (n: number) => `${formatNumber(n, 2)}\u00a0mm`;
 
 function learnedText(r: Learned): string {
   const tx = t.guide.reasons.learned;
-  switch (r.axis) {
-    case "grip":
-      return tx.grip(`${formatNumber(r.mm)}\u00a0mm`, r.slow);
-    case "layer":
-      return tx.layer(mm(r.mm));
-    case "wall":
-      return tx.wall(r.speed);
-    case "gap":
-      return r.closer ? tx.closer(mm(r.mm)) : tx.farther(mm(r.mm));
-    case "top":
-      return tx.top(r.layers);
-    case "strength":
-      return tx.strength(r.walls, `${formatNumber(r.infill)}%`);
-  }
+  return r.axis === "gap" ? (r.closer ? tx.closer : tx.farther) : tx[r.axis];
 }
 
-export const reasonKey = (r: Reason) => (r.id === "learned" ? `learned-${r.axis}` : r.id === "because" ? `because-${r.why}` : r.id);
+export const reasonKey = (r: Reason) =>
+  r.id === "learned" ? `learned-${r.axis}` : r.id === "because" ? `because-${r.why}` : r.id === "wish" ? `wish-${r.wish}` : r.id;
 
-/** A choice of Brix in one sentence. */
+/** A choice of Brix in one sentence, without numbers or names of settings: those are in the full list. */
 export function reasonText(r: Reason): string {
   const tx = t.guide.reasons;
   switch (r.id) {
     case "layer":
-      return tx.layer[r.why](mm(r.mm));
-    case "strength": {
-      const infill = `${formatNumber(r.infill)}%`;
-      if (r.light) return tx.strength.light(infill);
-      return r.purpose === "display" ? tx.strength.display(infill) : tx.strength[r.purpose](r.walls, infill);
-    }
+      return tx.layer[r.why];
+    case "strength":
+      return tx.strength[r.light ? "light" : r.purpose];
+    case "wish":
+      return tx.wish[r.wish];
+    case "standsHeat":
+      return tx.standsHeat(r.material);
     case "supports":
       return r.on ? tx.supportsOn : tx.supportsOff;
-    case "supportless":
-      return tx.supportless;
-    case "brim":
-      return tx.brim;
     case "turned":
       return tx.turned(r.count, r.less);
     case "ironing":
       return r.all ? tx.ironingAll : tx.ironingLast;
-    case "seam":
-      return tx.seam;
-    case "precise":
-      return tx.precise;
-    case "slowWall":
-      return tx.slowWall(r.speed);
-    case "thinWalls":
-      return tx.thinWalls(mm(r.mm));
     case "because":
       return because[r.why];
     case "learned":
       return learnedText(r);
+    default:
+      return tx[r.id];
   }
 }
 
 export function cautionText(c: Caution): string {
-  return c.id === "heat" ? t.guide.cautions.heat(c.material) : t.guide.cautions.tooThin(mm(c.mm), mm(c.nozzle));
+  const tx = t.guide.cautions;
+  switch (c.id) {
+    case "tooThin":
+      return tx.tooThin(mm(c.mm), mm(c.nozzle));
+    case "unmixable":
+      return tx.unmixable(c.one, c.other);
+    case "clogs":
+      return tx.clogs(c.material, mm(c.nozzle));
+    case "wears":
+      return c.sure ? tx.wears(c.material) : tx.mayWear(c.material);
+    case "heat": {
+      const text = tx.heat(c.material, `${formatNumber(c.celsius)}\u00a0°C`);
+      // Languages without spaces between sentences end them with a full-width stop.
+      return c.better ? text : `${text}${text.endsWith("。") ? "" : " "}${tx.heatNoSpool}`;
+    }
+    case "byHand":
+      return tx.byHand(c.material, c.changer);
+    default:
+      return tx[c.id](c.material);
+  }
 }
 
 /** Only the decimals there are: 225, not 225,000. */
