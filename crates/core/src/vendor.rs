@@ -21,6 +21,7 @@ pub const CHANGER_KEY: &str = "brixell_changer";
 pub const MODEL_ID_KEY: &str = "brixell_model_id";
 pub const PLATE_KEY: &str = "brixell_plate";
 pub const ORDER_KEY: &str = "brixell_order";
+pub const ENCLOSED_KEY: &str = "brixell_enclosed";
 
 /// Whether a setting is one of the notes above, which no printer knows.
 pub fn is_ours(key: &str) -> bool {
@@ -246,6 +247,7 @@ struct Model {
     changer: Option<String>,
     plate: String,
     order: u32,
+    enclosed: Option<bool>,
 }
 
 /// What finding a profile takes; the rest of its line waits.
@@ -520,6 +522,9 @@ impl Vendor {
         set(CHANGER_KEY, m.changer.as_deref().unwrap_or(""));
         set(PLATE_KEY, &m.plate);
         set(ORDER_KEY, &m.order.to_string());
+        if let Some(closed) = m.enclosed {
+            set(ENCLOSED_KEY, if closed { "1" } else { "0" });
+        }
         if let Some(id) = &m.model_id {
             set(MODEL_ID_KEY, id);
         }

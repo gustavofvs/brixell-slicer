@@ -73,6 +73,27 @@ Printers on the Anycubic Cloud receive prints, and are followed and controlled, 
 network: export the G-code and take it on the memory card. Sending was built and tried with a Kobra 4; the others use the
 same service but have not been tried. The app does not send a plate sliced for one model to another.
 
+## How Brix fits its choices to each printer
+
+Brix has no list of values per model. It reads the printer's own profile and works from it:
+
+| It reads | It decides |
+|---|---|
+| Layer heights the maker ships for that nozzle | which one to use |
+| Speeds and accelerations of the profile | slower or calmer ones, never faster than the maker's |
+| Melt limit of the filament | how fast the outer wall may go |
+| Nozzle size and hardness | wall count, glitter and fibre filaments |
+| Closed or open frame | whether ABS, ASA, nylon and polycarbonate need a warning |
+
+The profiles do not say whether a printer is closed, so `printers.json` does (`enclosed`). Closed: every Bambu Lab
+model above except the A1, A1 mini, A2L and P1P; Anycubic Kobra S1, Kobra S1 Max, 4Max Pro and 4Max Pro 2.
+
+**Adding a brand:** put its folder in `resources/profiles`. A test (`guide/printers.test.ts`) then runs Brix over each of
+its printers with every material and answer, and fails if a choice breaks what the machine or filament allows.
+
+Wall thickness for strong parts (about 2 mm) is our choice, guided by
+[published strength tests](https://www.mdpi.com/2227-9717/13/9/2733). No choice has been confirmed with a real print yet.
+
 ## Where the data comes from
 
 - **Presets, plate models and photos:** BambuStudio, OrcaSlicer and Anycubic Slicer Next, all AGPL-3.0 like this
