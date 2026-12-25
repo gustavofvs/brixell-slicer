@@ -654,3 +654,27 @@ fn compares_what_filaments_print_with() {
     assert!(!diff.iter().any(|d| d.key.ends_with("_HS")));
     assert!(!diff.iter().any(|d| d.key.ends_with("_BRASS")));
 }
+
+#[test]
+fn every_example_of_ours_slices_as_it_says() {
+    let (_d, dir) = work_dir();
+    let mut ws = workspace();
+    let part = ws.add_primitive(Primitive::Cylinder, 20.0).unwrap();
+    let m = matrix(100.0, 100.0, -part.report.bounds.min.z, 1.0);
+    let examples = ws.shared_examples(DEFAULT_MACHINE).unwrap();
+    assert_eq!(examples.len(), 6);
+    for (id, view) in examples {
+        let mut req = request(vec![placed(part.id, m, ExtrasRequest::default())]);
+        req.process = view.setup.process.base.clone();
+        req.overrides = view.setup.process.values.clone();
+        let gcode = slice(&ws, &req, &dir.join(&id));
+        let layers = gcode.matches(";LAYER_CHANGE").count();
+        let has = |feature: &str| gcode.contains(&format!(";TYPE:{feature}"));
+        match id.as_str() {
+            "vase" => assert!(!has("Inner wall") && !has("Sparse infill")),
+            "smoothTop" => assert!(has("Ironing")),
+            "draft" => assert!(layers < 80, "{layers}"),
+            _ => assert!(has("Inner wall") && has("Sparse infill"), "{id}"),
+        }
+    }
+}

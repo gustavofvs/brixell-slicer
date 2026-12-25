@@ -866,7 +866,103 @@ export const es = {
   },
   plugins: {
     /** The plugins that ship with the app; the ones people write bring their own words. */
+    examples: {
+      title: "Ejemplos para aprender",
+      hint: "Pequeños, hechos por nosotros y apagados hasta que los quieras. Abre uno para ver el código y empezar el tuyo.",
+      badge: "Ejemplo",
+      see: "Ver ejemplos listos",
+      inside: "Cómo está hecho",
+      mine: "Hacer el mío a partir de este",
+      name: "Nombre de tu plugin",
+      copy: "Copiar a una carpeta",
+      copyHint: "La app crea una carpeta con estos archivos y la instala. Cambia lo que quieras y recárgala desde la carpeta.",
+      notPrinted: "Comprobamos este ejemplo en la app, pero aún no pasó por una impresión real.",
+      teaches: {
+        "gentle-start": "Muestra cómo cambiar las líneas de cada capa, con poco código.",
+        "tall-parts": "Muestra cómo mirar la placa antes de laminar, cambiar ajustes solo esa vez o parar con un aviso.",
+        "twisted-vase": "Muestra cómo dibujar una pieza con cálculos, pedir medidas y cambiar los ajustes de la placa.",
+        "box-with-lid": "Muestra cómo construir una pieza punto a punto, recordar las últimas medidas y ponerlo todo en la placa.",
+        "print-price": "Muestra cómo hacer un panel con cuentas y campos, sin pedir ningún permiso.",
+        "layer-on-screen": "Muestra cómo cambiar el G-code terminado. La app comprueba cada línea nueva antes de usarla.",
+        "open-off-files": "Muestra cómo enseñar a la app a abrir un tipo de archivo nuevo.",
+      },
+    },
     bundled: {
+      "gentle-start": {
+        name: "Inicio suave",
+        description: "Imprime las primeras capas más despacio, para que la pieza se agarre a la cama.",
+        modes: {
+          gentle: {
+            name: "Inicio suave",
+            description: "Primeras capas más lentas. Bueno para piezas pequeñas que se sueltan.",
+          },
+        },
+        settings: {
+          layers: {
+            label: "Capas",
+          },
+          speed: {
+            label: "Velocidad",
+          },
+        },
+      },
+      "tall-parts": {
+        name: "Sujetar piezas altas",
+        description: "Mira la placa antes de laminar. Si una pieza es alta y delgada, añade un borde o se detiene y avisa.",
+        settings: {
+          action: {
+            label: "Cuando haya una",
+            options: {
+              brim: "Añadir un borde",
+              stop: "Parar y avisarme",
+            },
+          },
+          ratio: {
+            label: "Alta quiere decir",
+            help: "Cuántas veces la altura es mayor que el lado más estrecho.",
+          },
+        },
+      },
+      "twisted-vase": {
+        name: "Jarrón torcido",
+        description: "Dibuja un jarrón con las ondas y la torsión que elijas, listo para imprimir con una sola pared.",
+        commands: {
+          "new-vase": "Nuevo jarrón torcido",
+        },
+      },
+      "box-with-lid": {
+        name: "Caja con tapa",
+        description: "Hace una caja del tamaño que pidas, con una tapa que encaja.",
+        commands: {
+          "new-box": "Nueva caja con tapa",
+        },
+      },
+      "print-price": {
+        name: "Precio de la impresión",
+        description: "Muestra cuánto cobrar por la placa que acabas de laminar.",
+        panels: {
+          price: "Precio",
+        },
+        settings: {
+          kilo: {
+            label: "Filamento, por kg",
+          },
+          hour: {
+            label: "Máquina, por hora",
+          },
+          margin: {
+            label: "Ganancia",
+          },
+        },
+      },
+      "layer-on-screen": {
+        name: "Capa en la pantalla",
+        description: "Escribe la capa actual en la pantalla de la impresora mientras imprime.",
+      },
+      "open-off-files": {
+        name: "Abrir archivos OFF",
+        description: "Abre modelos OFF, un formato de texto simple usado en investigación y enseñanza.",
+      },
       supportless: {
         name: "Imprimir sin soporte",
         description: "Imprime las partes en el aire en ondas que se apoyan unas en otras, sin llenar la pieza de soportes.",
@@ -1741,6 +1837,85 @@ export const es = {
     windowShakeHint: "Mueve suavemente la ventana de la aplicación (Windows y macOS) durante la animación.",
   },
   community: {
+    examples: {
+      title: "Ejemplos de Brixell",
+      hint: "Hechos por nosotros, para usar o para aprender. Abre uno: cada ajuste dice por qué cambió.",
+      notPrintedShort: "Aún sin probar en una impresión real",
+      notPrinted: "Comprobamos este ejemplo laminando piezas, pero aún no pasó por una impresión real. Empieza con una pieza pequeña.",
+      how: "Para hacer la tuya",
+      steps: [
+        "Usa este ejemplo o parte del perfil que ya usas.",
+        "En Preparar, cambia un ajuste cada vez e imprime la misma pieza para comparar.",
+        "Cuando salga bien, publícala y cuenta para qué sirve y con qué filamento la probaste.",
+      ],
+      all: {
+        strong: {
+          name: "Pieza resistente",
+          description: "Para ganchos, soportes de pared y todo lo que lleva peso. La fuerza viene de las paredes, así que suben primero; el relleno solo las sujeta.",
+          why: {
+            wall_loops: "Es lo que más fuerza añade.",
+            sparse_infill_density: "Sujeta las paredes. Mucho más gasta plástico y ayuda poco.",
+            sparse_infill_pattern: "Aguanta fuerza desde todos los lados.",
+            top_shell_layers: "Una tapa más gruesa, que no se hunde.",
+            bottom_shell_layers: "Un fondo tan firme como la parte de arriba.",
+          },
+        },
+        vase: {
+          name: "Jarrón de una pared",
+          description: "La pared sube en una sola línea, sin parar, por eso no tiene costura. Para jarrones y lámparas sin tapa. El modelo debe ser macizo: es el laminador quien lo deja vacío por dentro.",
+          why: {
+            spiral_mode: "Activa el jarrón: una sola pared que sube sin parar.",
+            spiral_mode_smooth: "Suaviza el paso de una vuelta a la otra.",
+            outer_wall_line_width: "Línea más ancha que la boquilla: pared más gruesa, que gotea menos.",
+            outer_wall_speed: "Despacio, para que una línea ancha pegue bien.",
+            bottom_shell_layers: "Fondo firme, porque el resto es fino.",
+          },
+        },
+        smoothTop: {
+          name: "Tapa lisa",
+          description: "Para tapas, placas y letreros vistos desde arriba. Después de la última capa, la boquilla caliente pasa otra vez y une las líneas. Solo ayuda en superficies planas.",
+          why: {
+            ironing_type: "Pasa la boquilla caliente por encima, como una plancha.",
+            top_shell_layers: "Más capas esconden el relleno de abajo.",
+            top_surface_speed: "Más despacio, las líneas salen iguales.",
+            only_one_wall_top: "Deja más superficie para alisar.",
+          },
+        },
+        draft: {
+          name: "Borrador rápido",
+          description: "Para comprobar tamaño y forma antes de la impresión final. Capas gruesas y casi nada por dentro. Las capas se notan y la pieza se rompe con facilidad.",
+          why: {
+            layer_height: "Menos capas: es lo que más tiempo ahorra.",
+            wall_loops: "Lo mínimo para que la pieza se sostenga.",
+            sparse_infill_density: "Solo lo justo para sujetar la parte de arriba.",
+            sparse_infill_pattern: "Crece solo debajo de lo que necesita apoyo.",
+            top_shell_layers: "Las capas gruesas cierran con menos.",
+            top_shell_thickness: "Deja que valga el número de capas de arriba.",
+          },
+        },
+        fit: {
+          name: "Piezas que encajan",
+          description: "Para cajas con tapa, pines y agujeros. Mantiene el exterior cerca de la medida del dibujo. Imprime antes una prueba pequeña: cada impresora y plástico pide su propio número en los agujeros.",
+          why: {
+            precise_outer_wall: "La pared interior no empuja a la exterior.",
+            outer_wall_speed: "Más despacio, las esquinas quedan en su sitio.",
+            elefant_foot_compensation: "Encoge la primera capa, que la cama caliente ensancha.",
+            xy_hole_compensation: "Abre los agujeros, que siempre salen más pequeños.",
+            seam_position: "Junta la costura atrás, lejos del encaje.",
+          },
+        },
+        texture: {
+          name: "Piel rugosa",
+          description: "Una textura que esconde las líneas de las capas y no resbala en la mano. Para mangos, fundas y decoración. Evítala en piezas que encajan, porque la pared engorda.",
+          why: {
+            fuzzy_skin: "La boquilla tiembla en la pared exterior y crea la textura.",
+            fuzzy_skin_thickness: "Cuánto tiembla. Poco, para un tacto fino.",
+            fuzzy_skin_point_distance: "Puntos más juntos, grano más fino.",
+            wall_loops: "Una pared más, porque la exterior queda irregular.",
+          },
+        },
+      },
+    },
     title: "Comunidad",
     subtitle: "Los mejores ajustes, hechos por quienes tienen la misma impresora.",
     search: "Buscar por nombre, material o autor",

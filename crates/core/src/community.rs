@@ -11,6 +11,7 @@ use crate::settings::{self, Overrides, SettingValue};
 use crate::user_profiles::{self, read_fields};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 /// Goes up when an older app could no longer read the files correctly.
 pub const FORMAT: u32 = 1;
@@ -345,6 +346,70 @@ fn same(a: &SettingValue, b: &SettingValue) -> bool {
     }
 }
 
+/// A setup of ours that shows how to make one. It holds for any printer: the
+/// values that depend on the nozzle are kept as a part of its size.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Example {
+    pub id: String,
+    /// In English; the interface has its own words for each `id`.
+    pub name: String,
+    pub description: String,
+    pub values: Overrides,
+    #[serde(default)]
+    pub times_nozzle: BTreeMap<String, f64>,
+}
+
+/// Public name on our examples. The account server gives nobody a name with it.
+pub const OURS: &str = "brixell";
+
+pub fn examples() -> Vec<Example> {
+    serde_json::from_str(include_str!("../../../resources/community/examples.json"))
+        .unwrap_or_default()
+}
+
+impl Example {
+    /// The example as a setup for `printer`, starting from `base`. What the
+    /// base already has stays out, so what is left is what really changes.
+    pub fn for_printer(
+        &self,
+        library: &ProfileLibrary,
+        printer: &str,
+        base: &str,
+    ) -> Result<SharedSetup, CommunityError> {
+        let machine = library
+            .get(ProfileKind::Machine, printer)
+            .map_err(|_| CommunityError::Printer(printer.to_owned()))?;
+        let profile = bundled(library, ProfileKind::Process, base, printer)?;
+        let nozzle = machine.get_f64("nozzle_diameter").unwrap_or(0.4);
+        let sized = self.times_nozzle.iter().map(|(id, times)| {
+            let mm = (times * nozzle * 100.0).round() / 100.0;
+            (id.clone(), SettingValue::Number(mm))
+        });
+        let values = self.values.clone().into_iter().chain(sized);
+        let values = values
+            .filter(|(id, value)| {
+                let was = settings::find(id).and_then(|d| d.read(profile));
+                !was.is_some_and(|was| same(&was, value))
+            })
+            .collect();
+        let card = Card {
+            name: self.name.clone(),
+            author: OURS.to_owned(),
+            description: self.description.clone(),
+        };
+        let changes = Changes {
+            printer: printer.to_owned(),
+            process: SharedProcess {
+                base: base.to_owned(),
+                values,
+            },
+            filament: None,
+        };
+        share(library, &card, changes)
+    }
+}
+
 /// The file's text.
 pub fn to_text(setup: &SharedSetup) -> String {
     let mut text = serde_json::to_string_pretty(setup).unwrap_or_default();
@@ -499,5 +564,38 @@ mod tests {
             ),
             Err(CommunityError::Nothing)
         );
+    }
+
+    #[test]
+    fn our_examples_fit_every_printer_and_every_value_changes_something() {
+        let lib = library();
+        let all = examples();
+        assert_eq!(all.len(), 6);
+        let mut printers = 0;
+        for m in lib.of_kind(ProfileKind::Machine) {
+            let base = m.get_str("default_print_profile").unwrap_or_default();
+            let base = lib
+                .compatible(ProfileKind::Process, &m.name)
+                .find(|p| p.name == base)
+                .or_else(|| lib.compatible(ProfileKind::Process, &m.name).next())
+                .unwrap();
+            printers += 1;
+            for e in &all {
+                let setup = e
+                    .for_printer(&lib, &m.name, &base.name)
+                    .unwrap_or_else(|why| panic!("{} on {}: {why}", e.id, m.name));
+                let was = |id: &str| settings::find(id).unwrap().read(base);
+                for (id, value) in &setup.process.values {
+                    assert!(!was(id).is_some_and(|w| same(&w, value)), "{id}");
+                }
+                let limit = m.get_f64("max_layer_height").unwrap_or(f64::MAX);
+                if let Some(SettingValue::Number(mm)) = setup.process.values.get("layer_height")
+                    && limit > 0.0
+                {
+                    assert!(*mm <= limit + 1e-9, "{} on {}: {mm}", e.id, m.name);
+                }
+            }
+        }
+        assert!(printers > 20, "{printers}");
     }
 }

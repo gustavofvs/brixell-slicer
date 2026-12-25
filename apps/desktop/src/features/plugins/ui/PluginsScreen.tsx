@@ -83,7 +83,8 @@ export function PluginsScreen() {
     [plugins, query, kind],
   );
   const opened = plugins?.find((p) => p.manifest.id === openId);
-  const official = shown.filter((p) => p.official);
+  const official = shown.filter((p) => p.official && !p.example);
+  const examples = shown.filter((p) => p.example);
   const community = shown.filter((p) => !p.official);
   const filtered = query !== "" || kind !== null;
   const clear = () => {
@@ -176,10 +177,11 @@ export function PluginsScreen() {
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-8 pt-2 pb-16">
           {tab === "create" ? (
-            <CreatePlugin onFolder={() => void fromFolder()} onMade={(path) => inspect({ type: "folder", path })} />
+            <CreatePlugin onExamples={() => setTab("catalog")} onFolder={() => void fromFolder()} onMade={(path) => inspect({ type: "folder", path })} />
           ) : tab === "catalog" ? (
             <div className="flex flex-col gap-9">
               {official.length > 0 && <Group title={t.plugins.official} hint={t.plugins.officialHint} list={official} onOpen={setOpenId} />}
+              {examples.length > 0 && <Group title={t.plugins.examples.title} hint={t.plugins.examples.hint} list={examples} onOpen={setOpenId} />}
               <section className="flex flex-col gap-4">
                 <Heading title={t.plugins.community} hint={t.plugins.communityHint} />
                 <CatalogList
@@ -217,6 +219,7 @@ export function PluginsScreen() {
                   </section>
                 )
               )}
+              {examples.length > 0 && <Group title={t.plugins.examples.title} hint={t.plugins.examples.hint} list={examples} onOpen={setOpenId} />}
               {broken.length > 0 && (
                 <section className="flex flex-col gap-3">
                   <h2 className="text-lg font-medium tracking-tight">{t.plugins.broken}</h2>
@@ -242,7 +245,17 @@ export function PluginsScreen() {
         </div>
       </ScrollArea>
 
-      {opened && <PluginDetail key={opened.manifest.id} plugin={opened} onClose={() => setOpenId(null)} />}
+      {opened && (
+        <PluginDetail
+          key={opened.manifest.id}
+          plugin={opened}
+          onClose={() => setOpenId(null)}
+          onMade={(path) => {
+            setOpenId(null);
+            void inspect({ type: "folder", path });
+          }}
+        />
+      )}
       {linking && (
         <LinkDialog
           busy={reading}

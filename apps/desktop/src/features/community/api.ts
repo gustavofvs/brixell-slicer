@@ -25,6 +25,11 @@ export interface SharedView {
   summary: Record<string, SettingValue>;
 }
 
+/** One of ours that shows how to make one, ready for a printer. */
+export interface ExampleView extends SharedView {
+  id: string;
+}
+
 export interface SharedItem extends SharedView {
   id: string;
   author: string;
@@ -98,6 +103,7 @@ export interface Origin {
 
 export const communityApi = {
   gallery: (gallery: GalleryQuery) => invoke<GalleryPage>("community_gallery", { gallery }),
+  examples: (machine: string) => invoke<ExampleView[]>("community_examples", { machine }),
   changes: (source: Source) => invoke<Changes>("community_changes", { source }),
   origin: (source: Source) => invoke<Origin>("community_origin", { source }),
   /** With a name already used, it is refused as `communityReplace` unless `replace` is set. */

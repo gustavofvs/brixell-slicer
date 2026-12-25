@@ -54,6 +54,11 @@ export function kindsOf({ contributes: c }: Manifest): Kind[] {
   return KINDS.filter((k) => has[k]);
 }
 
+/** One of our examples that changes what is printed: people should know nobody printed with it yet. */
+export function notPrintedYet(p: Installed): boolean {
+  return p.example && kindsOf(p.manifest).some((k) => k === "printMode" || k === "command" || k === "hook");
+}
+
 /** Required settings still empty; secrets count only when `secrets` tells which are saved. */
 export function emptySettings(p: Installed, secrets?: string[]): string[] {
   return p.manifest.settings

@@ -32,7 +32,7 @@ export function aiRequest(kind: Kind, name: string, idea: string): string {
 }
 
 /** From an idea to a plugin that already runs: a folder to change by hand, or a request for an AI. */
-export function CreatePlugin({ onFolder, onMade }: { onFolder: () => void; onMade: (path: string) => Promise<unknown> }) {
+export function CreatePlugin({ onExamples, onFolder, onMade }: { onExamples: () => void; onFolder: () => void; onMade: (path: string) => Promise<unknown> }) {
   const { account } = useBrixellAccount();
   const [kind, setKind] = useState<Kind>("printMode");
   const [name, setName] = useState("");
@@ -73,6 +73,9 @@ export function CreatePlugin({ onFolder, onMade }: { onFolder: () => void; onMad
         <div>
           <h2 className="text-lg font-medium tracking-tight">{c.title}</h2>
           <p className="mt-1 text-sm text-pretty text-muted-foreground">{c.intro}</p>
+          <Button type="button" variant="outline" size="sm" className="mt-3" onClick={onExamples}>
+            {t.plugins.examples.see}
+          </Button>
         </div>
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-idea`} className="text-sm font-medium">

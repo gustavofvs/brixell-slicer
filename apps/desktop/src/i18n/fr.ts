@@ -866,7 +866,103 @@ export const fr = {
   },
   plugins: {
     /** The plugins that ship with the app; the ones people write bring their own words. */
+    examples: {
+      title: "Exemples pour apprendre",
+      hint: "Petits, faits par nous et désactivés jusqu'à ce que vous en vouliez. Ouvrez-en un pour voir le code et commencer le vôtre.",
+      badge: "Exemple",
+      see: "Voir des exemples prêts",
+      inside: "Comment c'est fait",
+      mine: "Faire le mien à partir de celui-ci",
+      name: "Nom de votre plugin",
+      copy: "Copier dans un dossier",
+      copyHint: "L'app crée un dossier avec ces fichiers et l'installe. Modifiez ce que vous voulez, puis rechargez-le.",
+      notPrinted: "Nous avons vérifié cet exemple dans l'app, mais il n'a pas encore été imprimé pour de vrai.",
+      teaches: {
+        "gentle-start": "Montre comment changer les lignes de chaque couche, en peu de code.",
+        "tall-parts": "Montre comment regarder le plateau avant la découpe, changer des réglages pour cette fois ou s'arrêter avec un message.",
+        "twisted-vase": "Montre comment dessiner une pièce par le calcul, demander des dimensions et changer les réglages du plateau.",
+        "box-with-lid": "Montre comment construire une pièce point par point, retenir les dernières dimensions et tout poser sur le plateau.",
+        "print-price": "Montre comment faire un panneau avec des calculs et des champs, sans demander d'autorisation.",
+        "layer-on-screen": "Montre comment modifier le G-code terminé. L'app vérifie chaque nouvelle ligne avant de l'utiliser.",
+        "open-off-files": "Montre comment apprendre à l'app à ouvrir un nouveau type de fichier.",
+      },
+    },
     bundled: {
+      "gentle-start": {
+        name: "Départ en douceur",
+        description: "Imprime les premières couches plus lentement, pour qu'elles tiennent au plateau.",
+        modes: {
+          gentle: {
+            name: "Départ en douceur",
+            description: "Ralentit les premières couches. Bien pour les petites pièces qui se décollent.",
+          },
+        },
+        settings: {
+          layers: {
+            label: "Couches",
+          },
+          speed: {
+            label: "Vitesse",
+          },
+        },
+      },
+      "tall-parts": {
+        name: "Tenir les pièces hautes",
+        description: "Regarde le plateau avant la découpe. Si une pièce est haute et fine, ajoute une bordure ou s'arrête et vous prévient.",
+        settings: {
+          action: {
+            label: "Quand il y en a une",
+            options: {
+              brim: "Ajouter une bordure",
+              stop: "S'arrêter et me prévenir",
+            },
+          },
+          ratio: {
+            label: "Haute veut dire",
+            help: "Combien de fois la hauteur dépasse le côté le plus étroit.",
+          },
+        },
+      },
+      "twisted-vase": {
+        name: "Vase torsadé",
+        description: "Dessine un vase avec les ondulations et la torsion que vous choisissez, prêt à imprimer avec une seule paroi.",
+        commands: {
+          "new-vase": "Nouveau vase torsadé",
+        },
+      },
+      "box-with-lid": {
+        name: "Boîte avec couvercle",
+        description: "Fait une boîte à la taille demandée, avec un couvercle adapté.",
+        commands: {
+          "new-box": "Nouvelle boîte avec couvercle",
+        },
+      },
+      "print-price": {
+        name: "Prix de l'impression",
+        description: "Montre combien facturer pour le plateau que vous venez de découper.",
+        panels: {
+          price: "Prix",
+        },
+        settings: {
+          kilo: {
+            label: "Filament, par kg",
+          },
+          hour: {
+            label: "Machine, par heure",
+          },
+          margin: {
+            label: "Bénéfice",
+          },
+        },
+      },
+      "layer-on-screen": {
+        name: "Couche à l'écran",
+        description: "Écrit la couche en cours sur l'écran de l'imprimante pendant l'impression.",
+      },
+      "open-off-files": {
+        name: "Ouvrir les fichiers OFF",
+        description: "Ouvre les modèles OFF, un format de texte simple utilisé dans la recherche et l'enseignement.",
+      },
       supportless: {
         name: "Imprimer sans support",
         description: "Imprime les parties en l’air en vagues qui s’appuient les unes sur les autres, sans remplir la pièce de supports.",
@@ -1741,6 +1837,85 @@ export const fr = {
     windowShakeHint: "Fait doucement bouger la fenêtre de l’application (Windows et macOS) pendant l’animation.",
   },
   community: {
+    examples: {
+      title: "Exemples de Brixell",
+      hint: "Faits par nous, à utiliser ou pour apprendre. Ouvrez-en un : chaque réglage explique pourquoi il a changé.",
+      notPrintedShort: "Pas encore testé en impression réelle",
+      notPrinted: "Nous avons vérifié cet exemple en découpant des pièces, mais il n'a pas encore été imprimé pour de vrai. Commencez par une petite pièce.",
+      how: "Pour faire la vôtre",
+      steps: [
+        "Utilisez cet exemple ou partez du profil que vous utilisez déjà.",
+        "Dans Préparer, changez un seul réglage à la fois et imprimez la même pièce pour comparer.",
+        "Quand le résultat est bon, publiez-la en disant à quoi elle sert et avec quel filament vous l'avez testée.",
+      ],
+      all: {
+        strong: {
+          name: "Pièce solide",
+          description: "Pour les crochets, les supports et tout ce qui porte du poids. La solidité vient des parois : on les augmente d'abord, le remplissage ne fait que les tenir.",
+          why: {
+            wall_loops: "C'est ce qui renforce le plus.",
+            sparse_infill_density: "Tient les parois. Bien au-delà, on use du plastique pour peu d'effet.",
+            sparse_infill_pattern: "Résiste aux efforts de tous les côtés.",
+            top_shell_layers: "Un dessus plus épais, qui ne s'enfonce pas.",
+            bottom_shell_layers: "Un dessous aussi ferme que le dessus.",
+          },
+        },
+        vase: {
+          name: "Vase à une paroi",
+          description: "La paroi monte en une seule ligne, sans arrêt, donc sans couture. Pour les vases et abat-jour sans couvercle. Le modèle doit être plein : c'est le slicer qui le laisse vide à l'intérieur.",
+          why: {
+            spiral_mode: "Active le vase : une seule paroi qui monte sans arrêt.",
+            spiral_mode_smooth: "Adoucit le passage d'un tour à l'autre.",
+            outer_wall_line_width: "Ligne plus large que la buse : paroi plus épaisse, qui fuit moins.",
+            outer_wall_speed: "Lentement, pour qu'une ligne large colle bien.",
+            bottom_shell_layers: "Un fond ferme, car le reste est mince.",
+          },
+        },
+        smoothTop: {
+          name: "Couvercle lisse",
+          description: "Pour les couvercles, plaques et panneaux vus de dessus. Après la dernière couche, la buse chaude repasse et fond les lignes ensemble. N'aide que sur un dessus plat.",
+          why: {
+            ironing_type: "Passe la buse chaude sur le dessus, comme un fer à repasser.",
+            top_shell_layers: "Plus de couches cachent le remplissage en dessous.",
+            top_surface_speed: "Plus lentement, les lignes sont régulières.",
+            only_one_wall_top: "Laisse plus de surface à lisser.",
+          },
+        },
+        draft: {
+          name: "Brouillon rapide",
+          description: "Pour vérifier la taille et la forme avant l'impression finale. Couches épaisses et presque rien à l'intérieur. Les couches se voient et la pièce casse facilement.",
+          why: {
+            layer_height: "Moins de couches : c'est le plus grand gain de temps.",
+            wall_loops: "Le minimum pour que la pièce tienne debout.",
+            sparse_infill_density: "Juste assez pour tenir le dessus.",
+            sparse_infill_pattern: "Ne pousse que sous ce qui a besoin d'appui.",
+            top_shell_layers: "Des couches épaisses ferment avec moins.",
+            top_shell_thickness: "Laisse s'appliquer le nombre de couches ci-dessus.",
+          },
+        },
+        fit: {
+          name: "Pièces qui s'emboîtent",
+          description: "Pour les boîtes à couvercle, les axes et les trous. L'extérieur reste proche de la cote du dessin. Imprimez d'abord un petit test : chaque imprimante et chaque plastique demande sa propre valeur pour les trous.",
+          why: {
+            precise_outer_wall: "La paroi intérieure ne pousse pas l'extérieure.",
+            outer_wall_speed: "Plus lentement, les angles tombent juste.",
+            elefant_foot_compensation: "Rétrécit la première couche, que le plateau chaud élargit.",
+            xy_hole_compensation: "Agrandit les trous, qui sortent toujours plus petits.",
+            seam_position: "Met la couture à l'arrière, loin de l'emboîtement.",
+          },
+        },
+        texture: {
+          name: "Peau rugueuse",
+          description: "Une texture qui cache les lignes de couche et offre une meilleure prise. Pour les poignées, coques et décorations. À éviter sur les pièces qui s'emboîtent, car la paroi s'épaissit.",
+          why: {
+            fuzzy_skin: "La buse tremble sur la paroi extérieure et crée la texture.",
+            fuzzy_skin_thickness: "L'ampleur du tremblement. Faible, pour un toucher fin.",
+            fuzzy_skin_point_distance: "Points plus proches, grain plus fin.",
+            wall_loops: "Une paroi de plus, car l'extérieure devient irrégulière.",
+          },
+        },
+      },
+    },
     title: "Communauté",
     subtitle: "Les meilleurs réglages de ceux qui ont la même imprimante que vous.",
     search: "Chercher par nom, matériau ou auteur",

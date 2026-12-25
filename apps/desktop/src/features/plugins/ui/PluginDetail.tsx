@@ -15,9 +15,10 @@ import type { Installed } from "../types";
 import { usePlugins } from "../usePlugins";
 import { attempt } from "./attempt";
 import { Badges } from "./Badges";
-import { emptySettings } from "./describe";
+import { emptySettings, notPrintedYet } from "./describe";
 import { PluginSettings } from "./Fields";
 import { Grants } from "./Grants";
+import { HowItIsMade } from "./HowItIsMade";
 import { sourceText } from "./InstallDialog";
 import { PluginIcon } from "./PluginIcon";
 import { PrintModeRow } from "./PrintModes";
@@ -25,7 +26,7 @@ import { PrintModeRow } from "./PrintModes";
 const NO_LINES: LogLine[] = [];
 
 /** Everything about one installed plugin: what it adds, its settings, what it may do and what it said. */
-export function PluginDetail({ plugin, onClose }: { plugin: Installed; onClose: () => void }) {
+export function PluginDetail({ plugin, onClose, onMade }: { plugin: Installed; onClose: () => void; onMade?: (folder: string) => void }) {
   const { state, dispatch } = useSlicer();
   const { logs } = usePlugins();
   const { manifest: m, official, enabled } = plugin;
@@ -68,7 +69,7 @@ export function PluginDetail({ plugin, onClose }: { plugin: Installed; onClose: 
             </DialogDescription>
             {(official || m.beta) && (
               <div className="mt-2 flex flex-wrap gap-1.5">
-                <Badges official={official} beta={m.beta} />
+                <Badges official={official} example={plugin.example} beta={m.beta} />
               </div>
             )}
           </div>
@@ -90,6 +91,7 @@ export function PluginDetail({ plugin, onClose }: { plugin: Installed; onClose: 
               </span>
             </Warning>
           )}
+          {notPrintedYet(plugin) && <p className="rounded-2xl bg-foreground/[0.045] p-3 text-sm text-pretty text-muted-foreground">{t.plugins.examples.notPrinted}</p>}
           {!plugin.compatible && <Warning>{t.plugins.needsNewerAppLong}</Warning>}
           {plugin.problem && <Warning>{t.plugins.stopped(plugin.problem)}</Warning>}
           {plugin.missing.length > 0 && (
@@ -179,6 +181,13 @@ export function PluginDetail({ plugin, onClose }: { plugin: Installed; onClose: 
                   </Button>
                 )}
               </div>
+            </Block>
+          )}
+
+          {plugin.example && onMade && (
+            <Block title={t.plugins.examples.inside}>
+              <p className="text-sm text-pretty text-muted-foreground">{(t.plugins.examples.teaches as Record<string, string | undefined>)[m.id]}</p>
+              <HowItIsMade plugin={plugin} onMade={onMade} />
             </Block>
           )}
 

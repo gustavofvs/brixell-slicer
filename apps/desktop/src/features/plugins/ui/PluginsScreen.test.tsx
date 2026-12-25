@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -43,6 +43,7 @@ const manifest = (id: string, name: string, more: Partial<Manifest> = {}): Manif
 const installed = (m: Manifest, more: Partial<Installed> = {}): Installed => ({
   manifest: m,
   official: false,
+  example: false,
   enabled: true,
   source: { type: "file" },
   grants: [],
@@ -235,5 +236,41 @@ describe("PluginsScreen", () => {
     const stop = pluginHost.connect();
     await waitFor(() => expect(pluginHost.get("spy")?.enabled).toBe(false));
     stop();
+  });
+});
+
+describe("examples", () => {
+  const raw = readFileSync(resolve(import.meta.dirname, "../../../../../../docs/plugins/examples/tall-parts/plugin.json"), "utf8");
+  const source = JSON.parse(raw) as Manifest & { repository?: string };
+  const example = installed(manifest("tall-parts", source.name, { ...source, icon: undefined, contributes: { ...manifest("", "").contributes, ...source.contributes } }), {
+    official: true,
+    example: true,
+    enabled: false,
+    source: { type: "official" },
+  });
+  const files: Record<string, string> = { "plugin.json": raw, "main.js": "brixell.register({});" };
+
+  it("stands apart, shows its code and becomes someone's own plugin", async () => {
+    answers.plugins_list = () => ({ plugins: [arcs, example], broken: [] });
+    answers.plugin_file = (a) => new TextEncoder().encode(files[a.path as string]).buffer;
+    answers.plugin_copy = () => "/p/meu-aviso";
+    const user = userEvent.setup();
+    await show();
+    const group = screen.getByRole("heading", { name: t.plugins.examples.title }).closest("section")!;
+    expect(within(group).queryByText("Arcos")).toBeNull();
+    await user.click(within(group).getByRole("button", { name: "Segurar peças altas" }));
+    expect(screen.getByText(t.plugins.examples.notPrinted)).toBeInTheDocument();
+    expect(await screen.findByText("brixell.register({});")).toBeInTheDocument();
+    await user.type(screen.getByLabelText(t.plugins.examples.mine), "Meu aviso");
+    await user.click(screen.getByRole("button", { name: t.plugins.examples.copy }));
+    await waitFor(() => expect(calls).toHaveBeenCalledWith("plugin_inspect", { from: { type: "folder", path: "/p/meu-aviso" } }));
+    const sent = calls.mock.calls.find(([c]) => c === "plugin_copy")![1] as { id: string; parent: string; name: string; manifest: string };
+    expect(sent).toMatchObject({ id: "tall-parts", parent: "/p", name: "Meu aviso" });
+    const mine = JSON.parse(sent.manifest) as Manifest;
+    expect(mine).toMatchObject({ id: "{{id}}", name: "Meu aviso", permissions: source.permissions });
+    // In the words this person reads, and with nothing else changed.
+    expect(mine.settings.map((x) => x.label)).toEqual(["Quando tiver uma", "Alta quer dizer"]);
+    expect(mine.settings[1]).toMatchObject({ key: "ratio", default: 5, min: 2 });
+    expect(Object.keys(mine)).toEqual(Object.keys(source));
   });
 });

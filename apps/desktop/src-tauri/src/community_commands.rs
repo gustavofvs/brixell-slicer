@@ -126,6 +126,28 @@ pub fn community_changes(app: State<'_, AppState>, source: Source) -> Result<Cha
     source.changes(&workspace(&app))
 }
 
+/// One of our examples, ready for a printer.
+#[derive(Debug, Serialize)]
+pub struct ExampleSetup {
+    id: String,
+    #[serde(flatten)]
+    view: SharedView,
+}
+
+/// Setups of ours that show how to make one. They ship with the app, so they
+/// are there without internet too.
+#[tauri::command(async)]
+pub fn community_examples(
+    app: State<'_, AppState>,
+    machine: String,
+) -> Result<Vec<ExampleSetup>, AppError> {
+    let found = workspace(&app).shared_examples(&machine)?;
+    Ok(found
+        .into_iter()
+        .map(|(id, view)| ExampleSetup { id, view })
+        .collect())
+}
+
 /// Where the settings of a print came from.
 #[derive(Debug, Serialize)]
 pub struct Origin {

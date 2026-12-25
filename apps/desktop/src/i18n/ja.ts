@@ -866,7 +866,103 @@ export const ja = {
   },
   plugins: {
     /** The plugins that ship with the app; the ones people write bring their own words. */
+    examples: {
+      title: "学べるサンプル",
+      hint: "私たちが作った小さなプラグインです。使うまではオフになっています。開くとコードが見られ、そこから自分のものを作れます。",
+      badge: "サンプル",
+      see: "完成済みのサンプルを見る",
+      inside: "作り方",
+      mine: "これをもとに自分のものを作る",
+      name: "プラグインの名前",
+      copy: "フォルダーにコピー",
+      copyHint: "これらのファイルを入れたフォルダーを作り、インストールします。好きなところを変えて、フォルダーから読み込み直してください。",
+      notPrinted: "この例はアプリで確認しましたが、実際の印刷はまだです。",
+      teaches: {
+        "gentle-start": "短いコードで各層の線を変える方法が分かります。",
+        "tall-parts": "スライス前にプレートを調べ、その回だけ設定を変えたり、メッセージを出して止めたりする方法が分かります。",
+        "twisted-vase": "計算で形を作り、寸法をたずね、プレートの設定を変える方法が分かります。",
+        "box-with-lid": "点を一つずつ並べて形を作り、前回の寸法を覚え、プレートに置く方法が分かります。",
+        "print-price": "計算と入力欄のあるパネルを、許可なしで作る方法が分かります。",
+        "layer-on-screen": "完成した G-code を変える方法が分かります。新しい行は、使う前にアプリが一行ずつ確認します。",
+        "open-off-files": "新しい種類のファイルを開けるようにする方法が分かります。",
+      },
+    },
     bundled: {
+      "gentle-start": {
+        name: "ゆっくりスタート",
+        description: "最初の数層をゆっくり印刷し、ベッドにしっかり付けます。",
+        modes: {
+          gentle: {
+            name: "ゆっくりスタート",
+            description: "最初の層を遅くします。はがれやすい小さなパーツ向けです。",
+          },
+        },
+        settings: {
+          layers: {
+            label: "層の数",
+          },
+          speed: {
+            label: "速度",
+          },
+        },
+      },
+      "tall-parts": {
+        name: "高いパーツを支える",
+        description: "スライス前にプレートを調べます。高くて細いパーツがあれば、ブリムを付けるか、止めて知らせます。",
+        settings: {
+          action: {
+            label: "見つけたとき",
+            options: {
+              brim: "ブリムを付ける",
+              stop: "止めて知らせる",
+            },
+          },
+          ratio: {
+            label: "「高い」の目安",
+            help: "一番狭い辺に対して、高さが何倍かを示します。",
+          },
+        },
+      },
+      "twisted-vase": {
+        name: "ねじれた花瓶",
+        description: "好きな波とねじれの花瓶を作ります。一重の壁でそのまま印刷できます。",
+        commands: {
+          "new-vase": "ねじれた花瓶を作る",
+        },
+      },
+      "box-with-lid": {
+        name: "ふた付きの箱",
+        description: "好きな大きさの箱と、それに合うふたを作ります。",
+        commands: {
+          "new-box": "ふた付きの箱を作る",
+        },
+      },
+      "print-price": {
+        name: "印刷の価格",
+        description: "スライスしたばかりのプレートの請求額を表示します。",
+        panels: {
+          price: "価格",
+        },
+        settings: {
+          kilo: {
+            label: "フィラメント（1 kg あたり）",
+          },
+          hour: {
+            label: "機械（1 時間あたり）",
+          },
+          margin: {
+            label: "利益",
+          },
+        },
+      },
+      "layer-on-screen": {
+        name: "画面に層を表示",
+        description: "印刷中に、今の層をプリンターの画面に表示します。",
+      },
+      "open-off-files": {
+        name: "OFF ファイルを開く",
+        description: "研究や教育で使われるテキスト形式、OFF モデルを開きます。",
+      },
       supportless: {
         name: "サポートなしでプリント",
         description: "浮いた部分を、互いに支え合う波としてプリントします。パーツをサポートで埋めません。",
@@ -1741,6 +1837,85 @@ export const ja = {
     windowShakeHint: "アニメーションの間、アプリのウィンドウを軽く揺らします（Windows と macOS）。",
   },
   community: {
+    examples: {
+      title: "Brixell のお手本",
+      hint: "私たちが作ったお手本です。そのまま使うことも、学ぶこともできます。開くと、各設定を変えた理由が分かります。",
+      notPrintedShort: "実際の印刷はまだ試していません",
+      notPrinted: "この例はスライスで確認しましたが、実際の印刷はまだです。まず小さなパーツで試してください。",
+      how: "自分の設定を作るには",
+      steps: [
+        "この例を使うか、いつものプロファイルから始めます。",
+        "「準備」で設定を一つずつ変え、同じパーツを印刷して比べます。",
+        "うまくいったら公開し、用途と試したフィラメントを書きます。",
+      ],
+      all: {
+        strong: {
+          name: "丈夫なパーツ",
+          description: "フックやブラケットなど、重さがかかるパーツ向けです。強さは壁で決まるので、まず壁を増やします。インフィルは壁を支えるだけです。",
+          why: {
+            wall_loops: "強さに一番効きます。",
+            sparse_infill_density: "壁を支えます。これより大きく増やしても、材料が増えるだけで効果はわずかです。",
+            sparse_infill_pattern: "どの方向からの力にも耐えます。",
+            top_shell_layers: "上面が厚くなり、へこみにくくなります。",
+            bottom_shell_layers: "底も上面と同じくらいしっかりします。",
+          },
+        },
+        vase: {
+          name: "一重の壁の花瓶",
+          description: "壁が一本の線で止まらずに上がるので、継ぎ目ができません。ふたのない花瓶やランプシェード向けです。モデルは中身の詰まったものにしてください。中を空にするのはスライサーです。",
+          why: {
+            spiral_mode: "花瓶をオンにします。壁は一枚で、止まらずに上がります。",
+            spiral_mode_smooth: "周回ごとのつながりをなめらかにします。",
+            outer_wall_line_width: "ノズルより太い線にします。壁が厚くなり、水が漏れにくくなります。",
+            outer_wall_speed: "太い線がよく付くように、ゆっくり動かします。",
+            bottom_shell_layers: "ほかの部分が薄いので、底をしっかりさせます。",
+          },
+        },
+        smoothTop: {
+          name: "なめらかなふた",
+          description: "上から見るふた、看板、プレート向けです。最後の層のあと、熱いノズルがもう一度通って線をなじませます。平らな上面にだけ効きます。",
+          why: {
+            ironing_type: "熱いノズルをアイロンのように上面にかけます。",
+            top_shell_layers: "層を増やすと、下のインフィルが見えなくなります。",
+            top_surface_speed: "ゆっくりにすると、線がそろいます。",
+            only_one_wall_top: "ならせる面積が広がります。",
+          },
+        },
+        draft: {
+          name: "すばやい試作",
+          description: "本番の印刷の前に大きさと形を確かめるためのものです。層は厚く、中はほとんど空です。層の跡が見え、壊れやすくなります。",
+          why: {
+            layer_height: "層が減り、時間が一番短くなります。",
+            wall_loops: "パーツが立っていられる最小限です。",
+            sparse_infill_density: "上面を支えるのに足りるだけにします。",
+            sparse_infill_pattern: "支えが必要なところの下だけに伸びます。",
+            top_shell_layers: "層が厚いので、少ない枚数でふさがります。",
+            top_shell_thickness: "上の層数の設定が効くようにします。",
+          },
+        },
+        fit: {
+          name: "ぴったりはまるパーツ",
+          description: "ふた付きの箱、ピン、穴のあるパーツ向けです。外側を図面の寸法に近づけます。先に小さなテストを印刷してください。穴の値はプリンターと材料ごとに違います。",
+          why: {
+            precise_outer_wall: "内側の壁が外側の壁を押し出しません。",
+            outer_wall_speed: "ゆっくりにすると、角が正しい位置に出ます。",
+            elefant_foot_compensation: "熱いベッドで広がる最初の層を縮めます。",
+            xy_hole_compensation: "穴は小さめに出るので、少し広げます。",
+            seam_position: "継ぎ目を後ろに集め、はめ合わせから離します。",
+          },
+        },
+        texture: {
+          name: "ざらざらの表面",
+          description: "層の線を隠し、手にすべりにくい質感です。取っ手、ケース、飾り向けです。壁が厚くなるので、はめ合わせるパーツには使わないでください。",
+          why: {
+            fuzzy_skin: "ノズルが外側の壁で細かく揺れて、質感を作ります。",
+            fuzzy_skin_thickness: "揺れの大きさです。小さくすると、手ざわりが細かくなります。",
+            fuzzy_skin_point_distance: "点を近づけると、粒が細かくなります。",
+            wall_loops: "外側の壁が不規則になるので、壁を一枚増やします。",
+          },
+        },
+      },
+    },
     title: "コミュニティ",
     subtitle: "同じプリンターを使う人が作った、最良の設定です。",
     search: "名前、素材、作者で検索",

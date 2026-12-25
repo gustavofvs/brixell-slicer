@@ -866,7 +866,103 @@ export const it = {
   },
   plugins: {
     /** The plugins that ship with the app; the ones people write bring their own words. */
+    examples: {
+      title: "Esempi per imparare",
+      hint: "Piccoli, fatti da noi e spenti finché non li vuoi. Aprine uno per vedere il codice e iniziare il tuo.",
+      badge: "Esempio",
+      see: "Vedi esempi pronti",
+      inside: "Com'è fatto",
+      mine: "Creare il mio da questo",
+      name: "Nome del tuo plugin",
+      copy: "Copia in una cartella",
+      copyHint: "L'app crea una cartella con questi file e la installa. Cambia quello che vuoi, poi ricaricala dalla cartella.",
+      notPrinted: "Abbiamo controllato questo esempio nell'app, ma non è ancora passato per una stampa reale.",
+      teaches: {
+        "gentle-start": "Mostra come cambiare le linee di ogni strato, con poco codice.",
+        "tall-parts": "Mostra come guardare il piatto prima dello slicing, cambiare impostazioni solo per quella volta o fermarsi con un avviso.",
+        "twisted-vase": "Mostra come disegnare un pezzo con i calcoli, chiedere le misure e cambiare le impostazioni del piatto.",
+        "box-with-lid": "Mostra come costruire un pezzo punto per punto, ricordare le ultime misure e mettere tutto sul piatto.",
+        "print-price": "Mostra come fare un pannello con conti e campi, senza chiedere permessi.",
+        "layer-on-screen": "Mostra come modificare il G-code finito. L'app controlla ogni riga nuova prima di usarla.",
+        "open-off-files": "Mostra come insegnare all'app ad aprire un nuovo tipo di file.",
+      },
+    },
     bundled: {
+      "gentle-start": {
+        name: "Partenza dolce",
+        description: "Stampa i primi strati più lentamente, così aderiscono al piatto.",
+        modes: {
+          gentle: {
+            name: "Partenza dolce",
+            description: "Rallenta i primi strati. Utile per i pezzi piccoli che si staccano.",
+          },
+        },
+        settings: {
+          layers: {
+            label: "Strati",
+          },
+          speed: {
+            label: "Velocità",
+          },
+        },
+      },
+      "tall-parts": {
+        name: "Tenere i pezzi alti",
+        description: "Guarda il piatto prima dello slicing. Se un pezzo è alto e sottile, aggiunge un brim o si ferma e ti avvisa.",
+        settings: {
+          action: {
+            label: "Quando ce n'è uno",
+            options: {
+              brim: "Aggiungere un brim",
+              stop: "Fermarsi e avvisarmi",
+            },
+          },
+          ratio: {
+            label: "Alto significa",
+            help: "Quante volte l'altezza supera il lato più stretto.",
+          },
+        },
+      },
+      "twisted-vase": {
+        name: "Vaso ritorto",
+        description: "Disegna un vaso con le onde e la torsione che scegli, pronto per la stampa con una sola parete.",
+        commands: {
+          "new-vase": "Nuovo vaso ritorto",
+        },
+      },
+      "box-with-lid": {
+        name: "Scatola con coperchio",
+        description: "Crea una scatola della misura che chiedi, con un coperchio adatto.",
+        commands: {
+          "new-box": "Nuova scatola con coperchio",
+        },
+      },
+      "print-price": {
+        name: "Prezzo della stampa",
+        description: "Mostra quanto chiedere per il piatto appena elaborato.",
+        panels: {
+          price: "Prezzo",
+        },
+        settings: {
+          kilo: {
+            label: "Filamento, al kg",
+          },
+          hour: {
+            label: "Macchina, all'ora",
+          },
+          margin: {
+            label: "Guadagno",
+          },
+        },
+      },
+      "layer-on-screen": {
+        name: "Strato sullo schermo",
+        description: "Scrive lo strato attuale sullo schermo della stampante mentre stampa.",
+      },
+      "open-off-files": {
+        name: "Aprire file OFF",
+        description: "Apre modelli OFF, un formato di testo semplice usato in ricerca e insegnamento.",
+      },
       supportless: {
         name: "Stampa senza supporti",
         description: "Stampa le parti sospese a onde che si appoggiano l’una all’altra, senza riempire il pezzo di supporti.",
@@ -1741,6 +1837,85 @@ export const it = {
     windowShakeHint: "Fa oscillare dolcemente la finestra dell’app (Windows e macOS) durante l’animazione.",
   },
   community: {
+    examples: {
+      title: "Esempi di Brixell",
+      hint: "Fatti da noi, da usare o per imparare. Aprine uno: ogni impostazione spiega perché è cambiata.",
+      notPrintedShort: "Non ancora provato in una stampa reale",
+      notPrinted: "Abbiamo controllato questo esempio con lo slicing, ma non è ancora stato stampato davvero. Inizia con un pezzo piccolo.",
+      how: "Per fare la tua",
+      steps: [
+        "Usa questo esempio o parti dal profilo che usi già.",
+        "In Prepara, cambia un'impostazione alla volta e stampa lo stesso pezzo per confrontare.",
+        "Quando viene bene, pubblicala e racconta a cosa serve e con quale filamento l'hai provata.",
+      ],
+      all: {
+        strong: {
+          name: "Pezzo resistente",
+          description: "Per ganci, staffe e tutto ciò che regge peso. La forza viene dalle pareti, quindi aumentano per prime; il riempimento le tiene solo in posizione.",
+          why: {
+            wall_loops: "È ciò che aggiunge più resistenza.",
+            sparse_infill_density: "Sostiene le pareti. Molto di più consuma plastica e aiuta poco.",
+            sparse_infill_pattern: "Regge la forza da ogni lato.",
+            top_shell_layers: "Una parte superiore più spessa, che non cede.",
+            bottom_shell_layers: "Un fondo solido quanto la parte superiore.",
+          },
+        },
+        vase: {
+          name: "Vaso a una parete",
+          description: "La parete sale in un'unica linea che non si ferma, quindi non c'è cucitura. Per vasi e paralumi senza coperchio. Il modello deve essere pieno: è lo slicer a lasciarlo vuoto dentro.",
+          why: {
+            spiral_mode: "Attiva il vaso: una sola parete che sale senza fermarsi.",
+            spiral_mode_smooth: "Ammorbidisce il passaggio da un giro all'altro.",
+            outer_wall_line_width: "Linea più larga dell'ugello: parete più spessa, che perde meno.",
+            outer_wall_speed: "Lento, così una linea larga aderisce bene.",
+            bottom_shell_layers: "Un fondo solido, perché il resto è sottile.",
+          },
+        },
+        smoothTop: {
+          name: "Coperchio liscio",
+          description: "Per coperchi, targhe e insegne visti dall'alto. Dopo l'ultimo strato, l'ugello caldo ripassa e fonde le linee. Aiuta solo le superfici piane.",
+          why: {
+            ironing_type: "Passa l'ugello caldo sopra, come un ferro da stiro.",
+            top_shell_layers: "Più strati nascondono il riempimento sotto.",
+            top_surface_speed: "Più lentamente, le linee escono uniformi.",
+            only_one_wall_top: "Lascia più superficie da lisciare.",
+          },
+        },
+        draft: {
+          name: "Bozza veloce",
+          description: "Per controllare misura e forma prima della stampa finale. Strati spessi e quasi nulla dentro. Gli strati si vedono e il pezzo si rompe facilmente.",
+          why: {
+            layer_height: "Meno strati: è ciò che fa risparmiare più tempo.",
+            wall_loops: "Il minimo perché il pezzo stia in piedi.",
+            sparse_infill_density: "Quanto basta per reggere la parte superiore.",
+            sparse_infill_pattern: "Cresce solo sotto ciò che va sostenuto.",
+            top_shell_layers: "Gli strati spessi chiudono con meno.",
+            top_shell_thickness: "Lascia valere il numero di strati sopra.",
+          },
+        },
+        fit: {
+          name: "Pezzi che si incastrano",
+          description: "Per scatole con coperchio, perni e fori. Mantiene l'esterno vicino alla misura del disegno. Stampa prima una piccola prova: ogni stampante e plastica richiede un valore proprio per i fori.",
+          why: {
+            precise_outer_wall: "La parete interna non spinge quella esterna.",
+            outer_wall_speed: "Più lentamente, gli angoli escono al loro posto.",
+            elefant_foot_compensation: "Riduce il primo strato, che il piatto caldo allarga.",
+            xy_hole_compensation: "Allarga i fori, che escono sempre più piccoli.",
+            seam_position: "Tiene la cucitura dietro, lontano dall'incastro.",
+          },
+        },
+        texture: {
+          name: "Superficie ruvida",
+          description: "Una trama che nasconde le linee degli strati e non scivola in mano. Per maniglie, custodie e decorazioni. Evitala nei pezzi a incastro, perché la parete si ispessisce.",
+          why: {
+            fuzzy_skin: "L'ugello vibra sulla parete esterna e crea la trama.",
+            fuzzy_skin_thickness: "Quanto vibra. Poco, per un tocco fine.",
+            fuzzy_skin_point_distance: "Punti più vicini, grana più fine.",
+            wall_loops: "Una parete in più, perché quella esterna è irregolare.",
+          },
+        },
+      },
+    },
     title: "Community",
     subtitle: "Le migliori impostazioni di chi ha la tua stessa stampante.",
     search: "Cerca per nome, materiale o autore",
