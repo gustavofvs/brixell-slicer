@@ -1,5 +1,6 @@
 import { formatNumber } from "@/lib/format";
 import { hexOf } from "../aceSync";
+import { colorPlanOf } from "../colorPlan";
 import type { CloudAceSlot, CloudJob, PrinterDetail } from "../cloudApi";
 
 export type SpoolFillTier = "empty" | "low" | "quarter" | "half" | "full";
@@ -228,6 +229,24 @@ export function reconcileInventory(
           changed = true;
         }
       }
+    }
+  }
+
+  // The end of a print nobody watched: what is left to count belongs to the spool that was feeding it.
+  // With several colors there is no telling which one, so those stay as last seen.
+  if (job && (job.state === "finished" || job.state === "cancelled") && job.filamentUsedMm !== null && !colorPlanOf(job)) {
+    const fed = Object.entries(next).filter(([, s]) => s.lastJobId === job.projectId);
+    const [key, entry] = fed[0] ?? [];
+    if (fed.length === 1 && key && entry && job.filamentUsedMm > entry.lastJobMm) {
+      ensureMutated();
+      const usedGrams = mmToGrams(job.filamentUsedMm - entry.lastJobMm, entry.material);
+      next[key] = {
+        ...entry,
+        remainingGrams: roundTenth(Math.max(0, entry.remainingGrams - usedGrams)),
+        lastJobMm: job.filamentUsedMm,
+        updatedAt: now || entry.updatedAt,
+      };
+      changed = true;
     }
   }
 

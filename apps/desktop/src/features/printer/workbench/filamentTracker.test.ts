@@ -152,6 +152,16 @@ describe("filamentTracker", () => {
     expect(used(inv, "1")).toBeCloseTo(mmToGrams(1_000, "PETG"), 0);
   });
 
+  it("counts the rest of a print that ended while nobody watched", () => {
+    const start = reconcileInventory({}, makeDetail(), makeJob(9, 1_000), 1).inventory;
+    const over = { ...makeJob(9, 4_000), state: "finished" as const };
+    const end = reconcileInventory(start, makeDetail(), over, 2);
+    expect(1000 - end.inventory["0"]!.remainingGrams).toBeCloseTo(mmToGrams(4_000, "PLA"), 0);
+    expect(reconcileInventory(end.inventory, makeDetail(), over, 3).changed).toBe(false);
+    // One that was never followed says nothing about the spools.
+    expect(reconcileInventory(start, makeDetail(), { ...over, projectId: 10 }, 3).changed).toBe(false);
+  });
+
   it("persists and clamps manual spool weight updates in localStorage", () => {
     const slot = makeDetail().ace[0]!.slots[0]!;
     const updated = updateSpoolWeight({}, slot, 1500, 1000, 5000);
