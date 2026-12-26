@@ -90,6 +90,10 @@ export const api = {
   exportPlate: (path: string, objects: { id: number; matrix: number[] }[]) => invoke<void>("export_plate", { path, objects }),
   /** null when the 3MF has no Brixell settings (open it as models instead). */
   openProject: (path: string) => invoke<{ app: ProjectFile; models: ModelInfo[] } | null>("open_project", { path }),
+  /** Links of sites (`brixell://open?url=…`) that wait to be opened; `host` is empty for a broken one. */
+  takeOpenLinks: () => invoke<{ url: string; host: string }[]>("take_open_links"),
+  /** Fetches the file of a link into a temporary folder. */
+  downloadLink: (url: string) => invoke<string>("download_link", { url }),
   findSlicers: (customPath?: string | null) => invoke<SlicerInstall[]>("find_slicers", { customPath }),
   slice: (request: SliceRequest, slicerPath?: string | null) => invoke<SliceResult>("slice", { args: { request, slicerPath } }),
   cancelSlice: () => invoke<void>("cancel_slice"),

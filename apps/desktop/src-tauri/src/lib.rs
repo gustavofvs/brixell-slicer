@@ -10,6 +10,7 @@ mod community_commands;
 #[cfg(test)]
 mod flow_tests;
 mod open_files;
+mod open_links;
 mod plugin_commands;
 mod plugin_hooks;
 mod secrets;
@@ -87,12 +88,15 @@ pub fn run() {
             app.manage(plugin_commands::PluginState::load(app.handle()));
             app.manage(UnsavedChanges::default());
             app.manage(open_files::OpenFiles::from_launch());
+            app.manage(open_links::OpenLinks::from_launch());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             set_unsaved_changes,
             open_files::take_open_files,
+            open_links::take_open_links,
+            open_links::download_link,
             commands::get_printer_setup,
             commands::get_profile,
             commands::save_user_profile,
@@ -282,6 +286,7 @@ pub fn run() {
             tauri::RunEvent::Opened { urls } => {
                 let files = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
                 open_files::add(app, files);
+                open_links::add(app, open_links::links(urls.into_iter().map(String::from)));
             }
             // A quit the user started (no exit code); the app's own exit(0) goes through.
             tauri::RunEvent::ExitRequested {

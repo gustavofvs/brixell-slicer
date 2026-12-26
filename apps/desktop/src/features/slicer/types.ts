@@ -357,7 +357,10 @@ export interface ProjectFile {
   printer: string;
   process: string;
   overrides: Record<string, SettingValue>;
-  slots: { filament: string; color: string }[];
+  /** `name` is what the author calls the color, for the question of `askColors`. */
+  slots: { filament: string; color: string; name?: string }[];
+  /** Made for another person's printer: ask which slot has each color when it opens. */
+  askColors?: boolean;
   /** Filament values changed for this project, by profile. */
   tuning?: import("./guide/decide").Tuning;
   flush?: import("./flush").FlushSettings;

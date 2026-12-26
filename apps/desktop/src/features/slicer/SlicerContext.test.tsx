@@ -107,6 +107,28 @@ describe("SlicerProvider", () => {
     expect(slicer.current.projectTabs.map((tab) => tab.path)).toEqual(["/tmp/b.3mf"]);
   });
 
+  it("opens the project of a site in a tab of its own, not saved yet", async () => {
+    const { slicer, add } = await start();
+    await add();
+    const plain = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args: unknown) => {
+      if (command === "download_link") return "/tmp/brixell-links/1/order 42.3mf";
+      if (command === "open_project")
+        return {
+          app: { printer: setup.machine.name, process: "0.20", overrides: {}, slots: [], objects: [{ filament: 1, placement: { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 } }] },
+          models: [model("cup")],
+        };
+      return plain(command, args);
+    });
+    await act(() => slicer.current.actions.openLink("https://shop.example/order"));
+    expect(calls("download_link")).toEqual([{ url: "https://shop.example/order" }]);
+    expect(slicer.current.projectTabs.map((tab) => [tab.title, tab.path, tab.partCount])).toEqual([
+      [slicer.current.projectTabs[0]!.title, null, 1],
+      ["order 42", null, 1],
+    ]);
+    expect(slicer.current.recent).toEqual([]);
+  });
+
   it("remembers a part Brix configured when its G-code is saved, and only then", async () => {
     const { slicer, add } = await start();
     await add();

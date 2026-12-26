@@ -21,6 +21,12 @@ export function errorMessage(error: AppError): string {
       return e.emptyModel;
     case "sourceMissing":
       return e.sourceMissing(error.detail);
+    case "linkFailed":
+      return e.linkFailed;
+    case "linkTooBig":
+      return e.linkTooBig;
+    case "linkNotModel":
+      return e.linkNotModel;
     case "readFailed":
       return e.readFailed;
     case "invalidModel":

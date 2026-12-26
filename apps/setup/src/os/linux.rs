@@ -16,6 +16,8 @@ const APP: &str = "Brixell-Slicer.AppImage";
 const UNINSTALLER: &str = "uninstall";
 const ICON: &[u8] = include_bytes!("../../../desktop/src-tauri/icons/128x128@2x.png");
 const TYPES: &str = "model/stl;model/3mf;model/obj;model/step;application/x-amf;";
+/// `brixell://` links, that sites use to open a file in the app.
+const LINKS: &str = "x-scheme-handler/brixell";
 
 fn data() -> PathBuf {
     dirs::data_dir().unwrap_or_default()
@@ -140,14 +142,10 @@ fn entry(dir: &Path, files: bool, fuse: bool) -> String {
     } else {
         "env APPIMAGE_EXTRACT_AND_RUN=1 "
     };
-    let types = if files {
-        format!("MimeType={TYPES}\n")
-    } else {
-        String::new()
-    };
+    let types = format!("MimeType={}{LINKS};\n", if files { TYPES } else { "" });
     format!(
         "[Desktop Entry]\nType=Application\nName={NAME}\nGenericName=3D slicer\nGenericName[pt]=Fatiador 3D\n\
-         Comment=Prepare 3D prints\nComment[pt]=Prepare impressões 3D\nExec={env}{} %F\nIcon={IDENTIFIER}\n\
+         Comment=Prepare 3D prints\nComment[pt]=Prepare impressões 3D\nExec={env}{} %U\nIcon={IDENTIFIER}\n\
          Terminal=false\nCategories=Graphics;3DGraphics;Engineering;\nKeywords=3d;print;slicer;stl;3mf;gcode;fatiador;impressora;\n\
          StartupWMClass=brixell-desktop\n{types}Actions=remove;\n\n\
          [Desktop Action remove]\nName=Remove Brixell\nName[pt]=Remover o Brixell\nExec={}\n",
@@ -218,6 +216,10 @@ pub fn install(payload: &Payload, choices: &Choices, report: Report) -> io::Resu
         let _ = fs::remove_file(file_types(&data));
     }
     refresh(&data);
+    tool(
+        "xdg-mime",
+        &["default", &format!("{IDENTIFIER}.desktop"), LINKS],
+    );
     if choices.files {
         // Takes only the types no other program opens.
         for kind in TYPES.split_terminator(';') {
@@ -359,10 +361,13 @@ mod tests {
             true,
         );
         assert!(text.contains(
-            "Exec=\"/home/ana/.local/share/brixell-slicer/Brixell-Slicer.AppImage\" %F\n"
+            "Exec=\"/home/ana/.local/share/brixell-slicer/Brixell-Slicer.AppImage\" %U\n"
         ));
         assert!(text.contains("\nMimeType=model/stl;"));
-        assert!(!entry(Path::new("/x"), false, true).contains("MimeType"));
+        // Without the file types, links from sites still open the app.
+        assert!(
+            entry(Path::new("/x"), false, true).contains("\nMimeType=x-scheme-handler/brixell;\n")
+        );
         assert!(
             entry(Path::new("/x"), false, false)
                 .contains("Exec=env APPIMAGE_EXTRACT_AND_RUN=1 \"/x/")

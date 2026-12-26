@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@/components/ui/confirm";
 import { inDesktopApp } from "../../lib/tauri";
 import { hasUnsavedChanges, projectSnapshot, type ProjectSnapshot } from "./unsaved";
+import { askColorSlots } from "./colorSlots";
 import { api, asAppError } from "./api";
 import {
   arrangeAcrossPlates,
@@ -161,7 +162,9 @@ export interface CatalogImportOptions {
 }
 
 export interface Actions {
-  openFiles: (paths?: string[]) => Promise<void>;
+  openFiles: (paths?: string[], options?: { fromSite?: boolean }) => Promise<void>;
+  /** Fetches a file a site offered and opens it as a project not saved yet. */
+  openLink: (url: string) => Promise<void>;
   addPrimitive: (kind: PrimitiveKind) => Promise<void>;
   /** Attaches a shape (or the first part of a file) to a part, at its center. */
   addVolume: (id: number, kind: VolumeKind, shape: PrimitiveKind | "file") => Promise<ObjectVolume | null>;
@@ -895,7 +898,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     [newProjectTab, snapshotActiveInto, switchProjectTab],
   );
 
-  const loadProject = useCallback(async (path: string, app: ProjectFile, models: ModelInfo[]) => {
+  const loadProject = useCallback(async (path: string, app: ProjectFile, models: ModelInfo[], fromSite = false) => {
     if (app.printer && app.printer !== stateRef.current.setup?.machine.name) await choosePrinterRef.current(app.printer);
     const plates: PlateObject[][] = [[]];
     // Models after the parts are their attached volumes (older files have none).
@@ -940,10 +943,20 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (setup && app.process && !setup.processes.some((p) => p.name === app.process)) gone.push(app.process);
     if (gone.length > 0) toast.warning(t.projects.profilesGone(gone.map((n) => n.replace(/ @.*$/, "")).join(", ")), { duration: 10_000 });
     markSavedNext.current = gone.length === 0;
-    dispatch({ type: "projectLoaded", plates, marks: app.plates, process: app.process, overrides: app.overrides ?? {}, slots: app.slots ?? [], tuning: app.tuning, flush: app.flush });
+    const asked = app.slots ?? [];
+    const slots = asked.map((slot) => ({ ...slot, name: undefined }));
+    dispatch({ type: "projectLoaded", plates, marks: app.plates, process: app.process, overrides: app.overrides ?? {}, slots, tuning: app.tuning, flush: app.flush });
+    if (app.askColors && asked.length > 0 && setup?.machine.multiMaterial) askColorSlots(asked);
+    if (fromSite) {
+      // Its file is in a temporary folder: saving asks for a place, and the list of recents skips it.
+      updateProjectPath(null);
+      const title = deriveTabTitle({ path, untitledLabel: "" });
+      if (title) commitTabs(tabsRef.current.map((tab) => (tab.id === activeTabIdRef.current ? { ...tab, untitledLabel: title } : tab)));
+      return;
+    }
     updateProjectPath(path);
     setRecent(rememberFiles([path]));
-  }, [dispatch, updateProjectPath]);
+  }, [commitTabs, dispatch, updateProjectPath]);
 
   const saveProject = useCallback(
     async (as = false) => {
@@ -1084,7 +1097,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   }, [withSolid]);
 
   const openFiles = useCallback(
-    async (paths?: string[]) => {
+    async (paths?: string[], { fromSite = false }: { fromSite?: boolean } = {}) => {
       let files = paths;
       if (!files) {
         const theirs = pluginHost.importExtensions();
@@ -1119,10 +1132,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
               const hasContent =
                 allPlates(stateRef.current).some((p) => p.length > 0) || projectPathRef.current !== null;
               if (hasContent) {
+                // Without a tab of its own it would take the place of the open project.
+                if (waitForWork()) {
+                  for (const m of project.models) void api.removeModel(m.id);
+                  continue;
+                }
                 newProjectTab();
               }
               await withModelLoading({ label: t.plate.loadingProject, detail: fileBasename(path) }, () =>
-                loadProject(path, project.app, project.models),
+                loadProject(path, project.app, project.models, fromSite),
               );
             }
           }
@@ -1144,7 +1162,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             setOpenErrors(result.errors);
             const failed = new Set(result.errors.map((e) => e.path));
             const opened = files.filter((f) => !failed.has(f));
-            if (opened.length > 0) setRecent(rememberFiles(opened));
+            if (opened.length > 0 && !fromSite) setRecent(rememberFiles(opened));
             await addModels(result.models);
             if (result.models.length > 0) askAboutNewParts();
           },
@@ -1153,7 +1171,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
       }
     },
-    [addModels, loadProject, withModelLoading, snapshotActiveInto, switchProjectTab, newProjectTab, pickImportTarget],
+    [addModels, loadProject, withModelLoading, snapshotActiveInto, switchProjectTab, newProjectTab, pickImportTarget, waitForWork],
+  );
+
+  const openLink = useCallback(
+    async (url: string) => {
+      const path = await withModelLoading({ label: t.links.downloading }, () => api.downloadLink(url));
+      await openFiles([path], { fromSite: true });
+    },
+    [openFiles, withModelLoading],
   );
 
   const addPrimitive = useCallback(
@@ -2067,6 +2093,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   const actions = useMemo<Actions>(
     () => ({
       openFiles,
+      openLink,
       addPrimitive,
       addVolume,
       place,
@@ -2125,6 +2152,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }),
     [
       openFiles,
+      openLink,
       addPrimitive,
       addVolume,
       place,

@@ -35,8 +35,10 @@ tauri = { workspace = true }
 tauri-plugin-dialog = { workspace = true }
 tauri-plugin-opener = { workspace = true }
 percent-encoding = { workspace = true }
+reqwest = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+url = { workspace = true }
 uuid = { workspace = true }
 
 # Sign-in tokens live in the system's credential store. On macOS the app goes

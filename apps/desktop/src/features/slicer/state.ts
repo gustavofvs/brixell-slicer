@@ -3,7 +3,7 @@ import { costOf } from "./cost";
 import type { CalibrationExtras } from "./calibration";
 import { moveSlots, paintedColors, type ObjectPaint } from "./paint";
 import { keepPauses } from "./pauses";
-import { DEFAULT_FLUSH, dropSlot, type FlushSettings } from "./flush";
+import { DEFAULT_FLUSH, dropSlot, moveFlush, type FlushSettings } from "./flush";
 import { bedOf, boxOf, boxOverlaps, findFreeSpot, type Footprint, type Placement } from "./geometry";
 import type { Tuning } from "./guide/decide";
 import { machineFor, twoNozzles } from "./nozzles";
@@ -238,6 +238,8 @@ export type Action =
   | { type: "removeSlot"; slot: number }
   /** Slots read from the printer's ACE. */
   | { type: "syncSlots"; slots: AceSlot[] }
+  /** Moves the plate's slots (from 0) to `places`, with everything that names them, and sets what each place has. */
+  | { type: "placeSlots"; places: number[]; slots: AceSlot[] }
   | { type: "setFlush"; flush: FlushSettings }
   | { type: "setManualSwap"; on: boolean }
   /** A plugin that takes part in the slice changed: every plate has to be sliced again. */
@@ -483,6 +485,7 @@ function undoKey(action: Action): string | null {
     case "addSlot":
     case "removeSlot":
     case "syncSlots":
+    case "placeSlots":
     case "useRecipe":
     case "setPaints":
       return `${action.type}:${Date.now()}`;
@@ -797,32 +800,26 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const k = action.slot + 1;
       if (state.slots.length <= 1 || action.slot < 0 || action.slot >= state.slots.length) return state;
       const move = (f: number) => (f === k ? 1 : f > k ? f - 1 : f);
-      const settings = (v: Record<string, SettingValue>) => moveSettingSlots(v, move, k);
-      const fix = (o: PlateObject): PlateObject => {
-        const paint = o.paint && (paintedColors(o.paint) ?? []).length > 0 ? moveSlots(o.paint, move) : o.paint;
-        return {
-          ...o,
-          filament: move(o.filament),
-          ...(paint ? { paint } : {}),
-          ...(o.settings ? { settings: settings(o.settings) } : {}),
-          ...(o.ranges ? { ranges: o.ranges.map((r) => ({ ...r, settings: settings(r.settings) })) } : {}),
-          ...(o.volumes ? { volumes: o.volumes.map((v) => ({ ...v, settings: settings(v.settings) })) } : {}),
-        };
-      };
-      const colors = (sl: SliceState): SliceState => {
-        const list = colorsOf(sl);
-        return list.length === 0 ? sl : { ...sl, colors: list.map((c) => ({ ...c, slot: move(c.slot) })) };
-      };
-      const old = staleAll(state);
       return {
-        ...state,
+        ...withMovedSlots(state, move, k),
         slots: state.slots.filter((_, i) => i !== action.slot),
-        objects: state.objects.map(fix),
-        plates: state.plates.map((p) => p.map(fix)),
-        overrides: settings(state.overrides),
         flush: dropSlot(state.flush, action.slot),
-        slice: colors(old.slice),
-        plateSlices: old.plateSlices.map(colors),
+      };
+    }
+    case "placeSlots": {
+      const { slots } = action;
+      const n = Math.min(MAX_SLOTS, Math.max(slots.length, state.slots.length));
+      const wanted = action.places.slice(0, state.slots.length);
+      if (new Set(wanted).size !== wanted.length || wanted.some((p) => !Number.isInteger(p) || p < 0 || p >= n)) return state;
+      // Slots nobody asked about take the places that are left, in order.
+      const free = Array.from({ length: n }, (_, i) => i).filter((i) => !wanted.includes(i));
+      const to = Array.from({ length: n }, (_, i) => wanted[i] ?? free.shift()!);
+      const next = Array.from({ length: n }, (_, i) => slots[i] ?? state.slots[to.indexOf(i)]!);
+      const move = (f: number) => (to[f - 1] ?? f - 1) + 1;
+      return {
+        ...withMovedSlots(state, move),
+        slots: slotsOn(next, state.setup),
+        flush: moveFlush(state.flush, to, next.map((s) => s.color)),
       };
     }
     case "syncSlots": {
@@ -1039,9 +1036,42 @@ const SUPPORT_SLOTS = ["support_filament", "support_interface_filament"];
 const PART_SLOTS = ["wall_filament", "sparse_infill_filament", "solid_infill_filament"];
 const SLOT_SETTINGS = [...SUPPORT_SLOTS, ...PART_SLOTS, "wipe_tower_filament"];
 
-/** Settings after slot `gone` was taken away: the ones that named it go back to the preset. */
-function moveSettingSlots(values: Record<string, SettingValue>, move: (slot: number) => number, gone: number): Record<string, SettingValue> {
-  if (!SLOT_SETTINGS.some((id) => Number(values[id]) >= gone)) return values;
+/**
+ * The plates with every filament slot (from 1) that parts, paint, settings and
+ * filament changes name moved to another. Settings that named slot `gone` go
+ * back to the preset. The slots themselves are up to the caller.
+ */
+function withMovedSlots(state: SlicerState, move: (slot: number) => number, gone?: number): SlicerState {
+  const settings = (v: Record<string, SettingValue>) => moveSettingSlots(v, move, gone);
+  const fix = (o: PlateObject): PlateObject => {
+    const paint = o.paint && (paintedColors(o.paint) ?? []).length > 0 ? moveSlots(o.paint, move) : o.paint;
+    return {
+      ...o,
+      filament: move(o.filament),
+      ...(paint ? { paint } : {}),
+      ...(o.settings ? { settings: settings(o.settings) } : {}),
+      ...(o.ranges ? { ranges: o.ranges.map((r) => ({ ...r, settings: settings(r.settings) })) } : {}),
+      ...(o.volumes ? { volumes: o.volumes.map((v) => ({ ...v, settings: settings(v.settings) })) } : {}),
+    };
+  };
+  const colors = (sl: SliceState): SliceState => {
+    const list = colorsOf(sl);
+    return list.length === 0 ? sl : { ...sl, colors: list.map((c) => ({ ...c, slot: move(c.slot) })) };
+  };
+  const old = staleAll(state);
+  return {
+    ...state,
+    objects: state.objects.map(fix),
+    plates: state.plates.map((p) => p.map(fix)),
+    overrides: settings(state.overrides),
+    slice: colors(old.slice),
+    plateSlices: old.plateSlices.map(colors),
+  };
+}
+
+/** Settings after slots moved: the ones that named slot `gone` go back to the preset. */
+function moveSettingSlots(values: Record<string, SettingValue>, move: (slot: number) => number, gone?: number): Record<string, SettingValue> {
+  if (!SLOT_SETTINGS.some((id) => Number(values[id]) >= (gone ?? 1))) return values;
   return Object.fromEntries(
     Object.entries(values).flatMap(([id, v]) => (!SLOT_SETTINGS.includes(id) || !(Number(v) > 0) ? [[id, v]] : Number(v) === gone ? [] : [[id, move(Number(v))]])),
   );

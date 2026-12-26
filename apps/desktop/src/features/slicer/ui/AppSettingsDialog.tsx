@@ -16,10 +16,11 @@ import { useLocale } from "@/i18n/language";
 import { CURRENCIES, currencySymbol, useCurrency, type Currency } from "@/lib/currency";
 import { LOCALES, type LocaleId } from "@/lib/locale";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
+import { forgetSites, trustedSites } from "@/lib/linkSites";
 import { HELPS, setHelp, useHelpSwitches } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
-import { formatNumber } from "@/lib/format";
+import { formatList, formatNumber } from "@/lib/format";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -264,6 +265,7 @@ function Appearance() {
 /** What Brix does on his own, each with its switch, for whoever only wants the slicer. */
 function HelpSection() {
   const on = useHelpSwitches();
+  const [sites, setSites] = useState(trustedSites);
   const row = (key: "all" | (typeof HELPS)[number] | "filament" | "bed", disabled = false) => (
     <Row key={key} className="py-2.5">
       <div className={cn("min-w-0 transition-opacity", disabled && "opacity-50")}>
@@ -290,6 +292,27 @@ function HelpSection() {
         <PageTitle title={t.learn.learnedTitle} hint={t.learn.learnedHint} />
         <LearnedSection />
       </div>
+      {sites.length > 0 && (
+        <div className="mt-6">
+          <PageTitle title={t.links.sites} hint={t.links.sitesHint} />
+          <div className={group}>
+            <Row>
+              <p className="min-w-0 text-sm break-words">{formatList(sites)}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="shrink-0 rounded-full"
+                onClick={() => {
+                  forgetSites();
+                  setSites([]);
+                }}
+              >
+                {t.links.forget}
+              </Button>
+            </Row>
+          </div>
+        </div>
+      )}
     </>
   );
 }

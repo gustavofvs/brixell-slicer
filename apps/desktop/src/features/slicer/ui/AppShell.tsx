@@ -17,6 +17,8 @@ import { t } from "@/i18n";
 import { onLocaleChange } from "@/i18n/language";
 import { BRIXELL_EASE, panelUnveil, screenTransition } from "@/lib/motion";
 import { inDesktopApp } from "@/lib/tauri";
+import { trustedSites, trustSite } from "@/lib/linkSites";
+import { api, asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import { allSlices, type PlateObject, type Tool, type View } from "../state";
@@ -29,6 +31,7 @@ import { PluginWindows } from "../../plugins/ui/PluginWindows";
 import { LessonHost } from "../../welcome/LessonHost";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
 import { preloadBrix } from "./BrixModel";
+import { ColorSlotsDialog } from "./ColorSlotsDialog";
 import type { ProfileTarget } from "./ProfileEditor";
 import { HomeScreen } from "./HomeScreen";
 import { ShellContext, type PrintWindow, type SettingsSection, type Shell } from "./ShellContext";
@@ -183,6 +186,46 @@ export function AppShell() {
       await openFilesRef.current(files);
     };
     const stop = listen("brixell://open-files", () => void take());
+    void stop.then(take);
+    return () => void stop.then((end) => end());
+  }, [desktop, dispatch]);
+
+  // Links of sites (brixell://open?url=…): the site is named before anything is fetched.
+  const openLinkRef = useRef(actions.openLink);
+  useEffect(() => {
+    openLinkRef.current = actions.openLink;
+  }, [actions.openLink]);
+  useEffect(() => {
+    if (!desktop) return;
+    const take = async () => {
+      for (const { url, host } of await api.takeOpenLinks()) {
+        if (!host) {
+          toast.error(t.links.broken);
+          continue;
+        }
+        if (!trustedSites().includes(host)) {
+          const answer = await confirm({
+            title: t.links.title(host),
+            description: t.links.description,
+            tone: "info",
+            choices: [
+              { id: "no", label: t.links.no, variant: "ghost" },
+              { id: "always", label: t.links.always, variant: "outline" },
+              { id: "yes", label: t.links.yes },
+            ],
+          });
+          if (answer !== "yes" && answer !== "always") continue;
+          if (answer === "always") trustSite(host);
+        }
+        dispatch({ type: "setView", view: "prepare" });
+        try {
+          await openLinkRef.current(url);
+        } catch (err) {
+          toast.error(t.links.failed(host), { description: errorMessage(asAppError(err)), duration: 8000 });
+        }
+      }
+    };
+    const stop = listen("brixell://open-links", () => void take());
     void stop.then(take);
     return () => void stop.then((end) => end());
   }, [desktop, dispatch]);
@@ -448,6 +491,7 @@ export function AppShell() {
           <LessonHost />
           <PluginWindows />
           <Toaster />
+          <ColorSlotsDialog />
           <ConfirmHost />
         </TooltipProvider>
       </ShellContext.Provider>

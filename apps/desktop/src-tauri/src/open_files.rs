@@ -4,9 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
+use url::Url;
+
+use crate::open_links;
 
 /// The same kinds the window takes when dropped on it.
-const EXTENSIONS: [&str; 7] = ["stl", "3mf", "obj", "amf", "svg", "step", "stp"];
+pub const EXTENSIONS: [&str; 7] = ["stl", "3mf", "obj", "amf", "svg", "step", "stp"];
 
 /// Files waiting for the window to take them.
 #[derive(Default)]
@@ -16,7 +19,14 @@ pub struct OpenFiles(Mutex<Vec<PathBuf>>);
 fn models(args: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<PathBuf> {
     args.into_iter()
         .skip(1)
-        .map(|arg| cwd.join(arg))
+        // Some file managers of Linux hand over file:// addresses.
+        .map(|arg| {
+            Url::parse(&arg)
+                .ok()
+                .filter(|url| url.scheme() == "file")
+                .and_then(|url| url.to_file_path().ok())
+                .unwrap_or_else(|| cwd.join(arg))
+        })
         .filter(|path| {
             let ext = path
                 .extension()
@@ -59,6 +69,7 @@ pub fn second_launch(app: &AppHandle, args: Vec<String>, cwd: &str) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+    open_links::add(app, open_links::links(args.iter().skip(1).cloned()));
     add(app, models(args, Path::new(cwd)));
 }
 
@@ -79,6 +90,9 @@ mod tests {
             std::fs::write(dir.path().join(name), "x").unwrap();
         }
         let args = ["brixell", "peça um.STL", "foto.png", "gone.3mf", "--flag"].map(String::from);
+        assert_eq!(models(args, dir.path()), [dir.path().join("peça um.STL")]);
+        let address = Url::from_file_path(dir.path().join("peça um.STL")).unwrap();
+        let args = ["brixell".into(), address.into()];
         assert_eq!(models(args, dir.path()), [dir.path().join("peça um.STL")]);
     }
 }

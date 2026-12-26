@@ -64,6 +64,14 @@ export function dropSlot(flush: FlushSettings, slot: number): FlushSettings {
   return { ...flush, volumes };
 }
 
+/** The user's matrix with each slot (from 0) moved to where `to` says, for as many slots as `colors`. */
+export function moveFlush(flush: FlushSettings, to: number[], colors: string[]): FlushSettings {
+  if (!flush.volumes) return flush;
+  const from = colors.map((_, i) => to.indexOf(i));
+  const volumes = colors.map((a, i) => colors.map((b, j) => (i === j ? 0 : (flush.volumes![from[i]!]?.[from[j]!] ?? flushBetween(a, b)))));
+  return { ...flush, volumes };
+}
+
 /** What the slicer gets for the first `count` slots, or nothing with one filament. */
 export function flushRequest(flush: FlushSettings, colors: string[], count: number): { volumes: number[]; multiplier: number } | undefined {
   if (count < 2) return undefined;
