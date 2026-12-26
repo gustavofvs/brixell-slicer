@@ -78,7 +78,11 @@ async fn follows_and_orders_a_printer() {
     assert_eq!(link.control(), Control::Unknown);
 
     link.light(false).await.unwrap();
-    assert_eq!(link.detail(-1, "x").local.light_on, Some(false));
+    // A report that was already on its way may still tell the old state.
+    until("the light", || {
+        link.detail(-1, "x").local.light_on == Some(false)
+    })
+    .await;
     p.change(|s| {
         s["gcode_state"] = "RUNNING".into();
         s["stg_cur"] = 0.into();
