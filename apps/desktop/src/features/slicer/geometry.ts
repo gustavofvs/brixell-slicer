@@ -427,6 +427,26 @@ export function turnOnPlate(rotation: Placement["rotation"], axis: number, degre
   return toDegrees(Quat.fromEulerXYZ(rotation[0] * DEG, rotation[1] * DEG, rotation[2] * DEG).multiplyLeft(Quat.fromEulerXYZ(...turn)));
 }
 
+/**
+ * The angles the panel shows: turns around the plate's own X, then Y, then Z, so that changing
+ * Z only spins the part, also when it lies on its side.
+ */
+export function plateAngles(rotation: Placement["rotation"]): Placement["rotation"] {
+  if (rotation.filter((r) => r !== 0).length < 2) return rotation;
+  const turn = Quat.fromEulerXYZ(rotation[0] * DEG, rotation[1] * DEG, rotation[2] * DEG).invert();
+  const [x, y, z] = toDegrees(turn).map((r) => 0 - r) as Placement["rotation"];
+  // Two sets of angles tell the same turn: the smaller one is easier to read.
+  const half = (r: number) => (r > 0 ? r - 180 : r + 180);
+  const other: Placement["rotation"] = [half(x), y > 0 ? 180 - y : -180 - y, half(z)];
+  const sum = (a: Placement["rotation"]) => a.reduce((n, r) => n + Math.abs(r), 0);
+  return sum(other) < sum([x, y, z]) - 0.01 ? other : [x, y, z];
+}
+
+/** The rotation that `plateAngles` tells as these angles. */
+export function fromPlateAngles([x, y, z]: Placement["rotation"]): Placement["rotation"] {
+  return toDegrees(Quat.fromEulerXYZ(-x * DEG, -y * DEG, -z * DEG).invert());
+}
+
 function centerPackedGroup(spots: PackedSpot[], fp0: Footprint, fp90: Footprint, bed: BedArea): PackedSpot[] {
   if (spots.length === 0) return spots;
   let minX = Infinity;

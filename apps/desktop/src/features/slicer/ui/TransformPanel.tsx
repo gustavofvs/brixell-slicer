@@ -8,7 +8,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
 import { formatMm, formatNumber } from "@/lib/format";
-import { bedOf, turnOnPlate, type Placement } from "../geometry";
+import { bedOf, fromPlateAngles, plateAngles, turnOnPlate, type Placement } from "../geometry";
 import { useSlicer } from "../SlicerContext";
 import type { PlateObject } from "../state";
 import type { MeshReport } from "../types";
@@ -44,6 +44,7 @@ export function TransformPanel({ object }: { object: PlateObject }) {
     next[i] = -next[i]!;
     set({ axes: next });
   };
+  const angles = plateAngles(p.rotation);
   const rotate = (axis: number, by: number) => {
     set({ rotation: turnOnPlate(p.rotation, axis, by).map((r) => (r + 360) % 360) as Placement["rotation"] });
   };
@@ -80,11 +81,12 @@ export function TransformPanel({ object }: { object: PlateObject }) {
                     label={axis}
                     unit="°"
                     digits={1}
-                    value={p.rotation[i]!}
+                    value={angles[i]!}
                     onCommit={(v) => {
-                      const rotation = [...p.rotation] as Placement["rotation"];
-                      rotation[i] = v;
-                      set({ rotation });
+                      const next = [...angles] as Placement["rotation"];
+                      next[i] = v;
+                      // A single angle stays as typed.
+                      set({ rotation: next.filter((r) => r !== 0).length < 2 ? next : fromPlateAngles(next) });
                     }}
                   />
                   <Button variant="outline" size="xs" aria-label={t.object.rotate90(axis)} onClick={() => rotate(i, 90)}>

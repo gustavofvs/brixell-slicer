@@ -25,6 +25,8 @@ import {
   detachFrom,
   volumeMatrix,
   turnOnPlate,
+  plateAngles,
+  fromPlateAngles,
   withAttached,
   type Placement,
 } from "./geometry";
@@ -55,6 +57,17 @@ describe("placement geometry", () => {
     expect(spun.height).toBeCloseTo(side.height);
     expect(spun.maxX - spun.minX).toBeCloseTo(side.maxY - side.minY);
     expect(turnOnPlate([0, 0, 0], 2, 90)).toEqual([0, 0, 90]);
+  });
+
+  it("reads and takes angles that spin a lying part on the plate", () => {
+    expect(plateAngles([0, 120, 0])).toEqual([0, 120, 0]);
+    const side = footprint(positions, orientMatrix(report, place({ rotation: [90, 0, 0] })));
+    const rotation = fromPlateAngles([90, 0, 30]);
+    expect(footprint(positions, orientMatrix(report, place({ rotation }))).height).toBeCloseTo(side.height, 2);
+    for (const angles of [[90, 0, 30], [10, 20, 30], [0, 120, 30], [-45, 0, 200]] as [number, number, number][]) {
+      const back = plateAngles(fromPlateAngles(angles));
+      back.forEach((r, i) => expect((((r - angles[i]!) % 360) + 540) % 360 - 180).toBeCloseTo(0, 0));
+    }
   });
 
   it("turns, grows and mirrors a volume with its part", () => {
