@@ -20,6 +20,7 @@ use crate::curves;
 use crate::geom::{self, Point, Shape, Shapes, to_units};
 use crate::overhang::ShapeIndex;
 use crate::slicer::Layer;
+use rayon::prelude::*;
 
 /// Straight bridges go up to this far (mm): they hold fine and print much
 /// faster than waves.
@@ -146,16 +147,16 @@ pub fn in_order(
 
 /// The parts of a layer with nothing at all under them.
 fn floating<'a>(slice: &'a Shapes, below: &'a Shapes) -> impl Iterator<Item = &'a Shape> {
-    slice.iter().filter(move |s| {
-        geom::shape_area_mm2(s) >= SPECK
-            && geom::intersect(std::slice::from_ref(s), below).is_empty()
-    })
+    slice
+        .iter()
+        .filter(move |s| geom::shape_area_mm2(s) >= SPECK && !geom::overlaps(s, below))
 }
 
 /// Heights (mm) of the layers where some part starts with nothing at all
 /// under it.
 pub fn floating_starts(layers: &[Layer], slices: &[Shapes]) -> Vec<f64> {
     (1..slices.len().min(layers.len()))
+        .into_par_iter()
         .filter(|&i| floating(&slices[i], &slices[i - 1]).next().is_some())
         .map(|i| layers[i].print_z)
         .collect()

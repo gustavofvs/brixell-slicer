@@ -375,10 +375,8 @@ fn walled(
                         // skin room, when the top is wide enough to count.
                         let uncovered = cfg.one_wall_top
                             && i > 0
-                            && above.is_none_or(|a| {
-                                geom::intersect(std::slice::from_ref(s), a).is_empty()
-                            })
-                            && !geom::open(std::slice::from_ref(s), min_top).is_empty();
+                            && above.is_none_or(|a| !geom::overlaps(s, a))
+                            && geom::survives_open(s, min_top);
                         let loops = if uncovered { loops.min(1) } else { loops };
                         walls(cfg, s, layer, w, loops)
                     })
@@ -1103,7 +1101,7 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
                 if !open_strips.is_empty() && !keep.is_empty() {
                     keep = geom::union(&keep, &open_strips);
                     // A strip on its own holds no lines.
-                    keep.retain(|s| !geom::open(std::slice::from_ref(s), sliver).is_empty());
+                    keep.retain(|s| geom::survives_open(s, sliver));
                 }
                 geom::tidy(keep)
             } else {

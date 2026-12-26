@@ -4,6 +4,7 @@
 //! every computer. One unit is 1 µm, so a 260 mm bed is 260 000 units, far
 //! inside the safe range of `i32`.
 
+use crate::overhang::segment_dist2;
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::Overlay;
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -248,6 +249,71 @@ pub fn open(shapes: &[Shape], width: i32) -> Shapes {
         return intersect(&back, shapes);
     }
     back
+}
+
+/// Whether `shape` covers any part of `area`.
+///
+/// Most shapes that do have a corner well inside it, which takes one pass
+/// over the borders to see; only the rest are cut to know.
+pub fn overlaps(shape: &Shape, area: &[Shape]) -> bool {
+    const TRIES: usize = 8;
+    let one = std::slice::from_ref(shape);
+    if boxes_disjoint(one, area) {
+        return false;
+    }
+    shape.iter().any(|c| {
+        c.iter()
+            .step_by(c.len() / TRIES + 1)
+            .any(|&p| well_inside(p, area))
+    }) || !intersect(one, area).is_empty()
+}
+
+/// Whether `p` is in `area` and at least 50 µm from its borders.
+fn well_inside(p: Point, area: &[Shape]) -> bool {
+    const MARGIN: i32 = 50;
+    let mut inside = false;
+    for c in area.iter().flatten() {
+        for (&a, &b) in c.iter().zip(c.iter().cycle().skip(1)) {
+            let near = |a: i32, b: i32, p: i32| a.min(b) - MARGIN <= p && p <= a.max(b) + MARGIN;
+            if !near(a.y, b.y, p.y) {
+                continue;
+            }
+            let reach = f64::from(MARGIN);
+            if near(a.x, b.x, p.x) && segment_dist2(a, b, p) < reach * reach {
+                return false;
+            }
+            if (a.y > p.y) != (b.y > p.y) {
+                let t = f64::from(p.y - a.y) / f64::from(b.y - a.y);
+                if f64::from(p.x) < f64::from(a.x) + t * f64::from(b.x - a.x) {
+                    inside = !inside;
+                }
+            }
+        }
+    }
+    inside
+}
+
+/// Whether [`open`] with the same `width` leaves something, without drawing it.
+pub fn survives_open(shape: &Shape, width: i32) -> bool {
+    // What a border can reach within `width` covers no more than its length
+    // times that, plus a disc for its corners: a shape with more area than
+    // all its borders reach has a middle, and most need no closer look.
+    let w = f64::from(width);
+    let reached: f64 = shape
+        .iter()
+        .map(|c| w * loop_length(c) + std::f64::consts::PI * w * w)
+        .sum();
+    shape_area_mm2(shape) * 1e6 > reached * 1.05
+        || !tidy(offset(std::slice::from_ref(shape), -width)).is_empty()
+}
+
+/// Length of a closed border, µm.
+fn loop_length(c: &[Point]) -> f64 {
+    let next = c.iter().cycle().skip(1);
+    c.iter()
+        .zip(next)
+        .map(|(a, b)| (f64::from(b.x) - f64::from(a.x)).hypot(f64::from(b.y) - f64::from(a.y)))
+        .sum()
 }
 
 /// Whether a border has a corner that points outwards, sharper than square.
@@ -563,6 +629,35 @@ mod tests {
         let opened = open(&wedge(), to_units(2.5));
         assert!(!opened.is_empty());
         assert!(area_mm2(&difference(&opened, &wedge())) < 0.01);
+    }
+
+    #[test]
+    fn quick_answers_match_the_full_cut() {
+        let plate = difference(
+            &[rect(0.0, 0.0, 30.0, 30.0)],
+            &[rect(10.0, 10.0, 20.0, 20.0)],
+        );
+        // Inside, in the hole, round the plate, across a side, touching it,
+        // a hair over it, far away.
+        for (shape, covers) in [
+            (rect(2.0, 2.0, 5.0, 5.0), true),
+            (rect(12.0, 12.0, 18.0, 18.0), false),
+            (rect(-5.0, -5.0, 40.0, 40.0), true),
+            (rect(-5.0, 14.0, 5.0, 16.0), true),
+            (rect(30.0, 0.0, 40.0, 30.0), false),
+            (rect(29.98, 0.0, 40.0, 30.0), true),
+            (rect(50.0, 0.0, 60.0, 30.0), false),
+        ] {
+            assert_eq!(overlaps(&shape, &plate), covers, "{shape:?}");
+            assert_eq!(!intersect(&[shape], &plate).is_empty(), covers);
+        }
+        for shape in plate.iter().chain(&wedge()) {
+            for w in [0.1, 1.0, 3.0, 4.9, 5.1, 7.0, 9.0] {
+                let w = to_units(w);
+                let left = !open(std::slice::from_ref(shape), w).is_empty();
+                assert_eq!(survives_open(shape, w), left, "{w}");
+            }
+        }
     }
 
     #[test]
