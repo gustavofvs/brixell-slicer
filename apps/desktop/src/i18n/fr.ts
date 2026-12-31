@@ -2967,10 +2967,14 @@ export const fr = {
       title: "Quelle pièce a échoué ?",
       body: "Cliquez dessus. L'imprimante la laisse de côté et termine les autres.",
       screenBody: "Sur cette imprimante, les pièces s'ignorent depuis son propre écran. Cliquez sur la pièce ici pour savoir laquelle choisir là-bas.",
+      /** For a Bambu Lab that only lets itself be watched. */
+      bambuBody:
+        "Sans le mode développeur, les pièces s'ignorent depuis l'écran de l'imprimante ou l'application Bambu Handy. Cliquez sur la pièce ici pour savoir laquelle choisir là-bas.",
+      bambuStep: "Sur l'écran de l'imprimante ou dans l'application Bambu Handy, ouvrez l'impression et touchez l'icône pour ignorer des pièces.",
       front: "Avant du plateau",
       skipped: "Ignorée",
       noUndo: "Impossible de revenir en arrière : la pièce reste inachevée.",
-      lastOne: "Une pièce doit continuer. Pour ne plus rien imprimer, utilisez Arrêter.",
+      lastOne: "Une pièce doit continuer. Pour ne plus rien imprimer, annulez l'impression.",
       loose: "Si la pièce s'est décollée, mettez en pause et retirez-la d'abord du plateau, pour que la buse ne la traîne pas.",
       cancel: "Annuler",
       confirm: (n: number) => (n === 1 ? "Ignorer cette pièce" : `Ignorer ${n} pièces`),

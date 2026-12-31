@@ -2967,10 +2967,14 @@ export const es = {
       title: "¿Qué pieza salió mal?",
       body: "Haz clic en ella. La impresora la deja de lado y termina las demás.",
       screenBody: "En esta impresora, las piezas se omiten desde su propia pantalla. Haz clic en la pieza aquí para saber cuál elegir allí.",
+      /** For a Bambu Lab that only lets itself be watched. */
+      bambuBody:
+        "Sin el Modo Desarrollador, las piezas se omiten desde la pantalla de la impresora o la app Bambu Handy. Haz clic en la pieza aquí para saber cuál elegir allí.",
+      bambuStep: "En la pantalla de la impresora o en la app Bambu Handy, abre la impresión y toca el icono de omitir piezas.",
       front: "Frente de la cama",
       skipped: "Omitida",
       noUndo: "No se puede deshacer: la pieza queda a medias.",
-      lastOne: "Una pieza tiene que seguir. Para no imprimir nada más, usa Detener.",
+      lastOne: "Una pieza tiene que seguir. Para no imprimir nada más, cancela la impresión.",
       loose: "Si la pieza se soltó, pausa y retírala de la cama antes, para que la boquilla no la arrastre.",
       cancel: "Cancelar",
       confirm: (n: number) => (n === 1 ? "Omitir esta pieza" : `Omitir ${n} piezas`),

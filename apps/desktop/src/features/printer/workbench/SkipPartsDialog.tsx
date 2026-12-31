@@ -14,13 +14,15 @@ interface SkipPartsDialogProps {
   bed: [number, number];
   /** False when only the printer's own screen can do it: the map says which part to touch there. */
   fromHere: boolean;
+  /** A Bambu Lab, whose phone app can do it as well as the screen. */
+  bambu?: boolean;
   /** Says whether the printer took it. */
   onSkip: (ids: number[]) => Promise<boolean>;
   onClose: () => void;
 }
 
 /** The plate from above: the person touches what failed and the printer goes on without it. */
-export function SkipPartsDialog({ parts, skipped, bed, fromHere, onSkip, onClose }: SkipPartsDialogProps) {
+export function SkipPartsDialog({ parts, skipped, bed, fromHere, bambu = false, onSkip, onClose }: SkipPartsDialogProps) {
   const [chosen, setChosen] = useState<number[]>([]);
   const [sending, setSending] = useState(false);
   const stripes = useId();
@@ -54,7 +56,7 @@ export function SkipPartsDialog({ parts, skipped, bed, fromHere, onSkip, onClose
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>{tx.title}</DialogTitle>
-          <DialogDescription>{fromHere ? tx.body : tx.screenBody}</DialogDescription>
+          <DialogDescription>{fromHere ? tx.body : bambu ? tx.bambuBody : tx.screenBody}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-5 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <figure className="flex min-w-0 flex-col gap-2">
@@ -71,7 +73,7 @@ export function SkipPartsDialog({ parts, skipped, bed, fromHere, onSkip, onClose
               </defs>
               {parts.map((p, i) => {
                 const gone = skipped.includes(p.id);
-                const on = chosen.includes(p.id);
+                const on = !gone && chosen.includes(p.id);
                 const [cx, cy] = middle(p.outline);
                 return (
                   <g key={p.id} onClick={() => toggle(p.id)} className={cn(!gone && !lastOne && "group cursor-pointer")}>
@@ -111,7 +113,7 @@ export function SkipPartsDialog({ parts, skipped, bed, fromHere, onSkip, onClose
             <ul className="flex flex-col gap-1.5">
               {parts.map((p, i) => {
                 const gone = skipped.includes(p.id);
-                const on = chosen.includes(p.id);
+                const on = !gone && chosen.includes(p.id);
                 return (
                   <li key={p.id}>
                     <button
@@ -137,8 +139,8 @@ export function SkipPartsDialog({ parts, skipped, bed, fromHere, onSkip, onClose
             </ul>
             {!fromHere && (
               <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm text-pretty">
-                {tx.screenSteps(picked[0] ? parts.indexOf(picked[0]) + 1 : null).map((step) => (
-                  <li key={step}>{step}</li>
+                {tx.screenSteps(picked[0] ? parts.indexOf(picked[0]) + 1 : null).map((step, i) => (
+                  <li key={step}>{bambu && i === 0 ? tx.bambuStep : step}</li>
                 ))}
               </ol>
             )}

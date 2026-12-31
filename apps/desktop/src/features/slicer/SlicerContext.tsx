@@ -32,6 +32,7 @@ import {
   type Placement,
   bedOf,
 } from "./geometry";
+import { expectHanded } from "../printer/bambu/handed";
 import { jobName } from "../printer/mapping";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
 import { calibrationItems, calibrationOverrides, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
@@ -1721,8 +1722,19 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const s = stateRef.current;
     if (!s.setup || s.slice.status !== "done") return;
     const name = jobName(s.objects.map((o) => o.name));
-    await api.openInBambuConnect(s.plates.length > 1 ? `${name}-placa-${s.plate + 1}` : name, s.slice.result.gcodePath, pausesOf(s.slice), s.setup.machine.name);
-    notePrint(s.slice.result.gcodePath, null);
+    const plate = s.plates.length > 1 ? `${name}-placa-${s.plate + 1}` : name;
+    const { gcodePath, summary } = s.slice.result;
+    await api.openInBambuConnect(plate, gcodePath, pausesOf(s.slice), s.setup.machine.name);
+    notePrint(gcodePath, null);
+    void expectHanded(s.setup.machine.model, {
+      name: plate,
+      gcode: gcodePath,
+      colors: s.slots.map((slot) => slot.color),
+      byHand: s.manualSwap,
+      layers: summary.fileLayers ?? 0,
+      seconds: summary.printSeconds,
+      changes: summary.changes ?? [],
+    });
   }, []);
 
   const setCost = useCallback((cost: CostInputs) => {

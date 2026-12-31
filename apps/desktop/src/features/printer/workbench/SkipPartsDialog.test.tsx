@@ -56,6 +56,13 @@ describe("SkipPartsDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /Base/ }));
     expect(screen.getByText(tx.screenSteps(3)[1]!)).toBeInTheDocument();
   });
+
+  it("names the phone app when a Bambu Lab only lets itself be watched", () => {
+    render(<SkipPartsDialog {...base} skipped={[]} fromHere={false} bambu onSkip={vi.fn()} />);
+    expect(screen.getByText(tx.bambuBody)).toBeInTheDocument();
+    expect(screen.getByText(tx.bambuStep)).toBeInTheDocument();
+    expect(screen.queryByText(tx.screenSteps(null)[0]!)).toBeNull();
+  });
 });
 
 describe("the map", () => {

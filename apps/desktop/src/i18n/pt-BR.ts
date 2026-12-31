@@ -3013,10 +3013,14 @@ export const ptBR = {
       title: "Qual peça deu errado?",
       body: "Toque nela. A impressora deixa essa peça de lado e termina as outras.",
       screenBody: "Nesta impressora, quem pula a peça é a tela dela. Toque na peça aqui para saber qual escolher lá.",
+      /** For a Bambu Lab that only lets itself be watched. */
+      bambuBody:
+        "Sem o Modo Desenvolvedor, quem pula a peça é a tela da impressora ou o app Bambu Handy. Toque na peça aqui para saber qual escolher lá.",
+      bambuStep: "Na tela da impressora ou no app Bambu Handy, abra a impressão e toque no ícone de pular peças.",
       front: "Frente da mesa",
       skipped: "Pulada",
       noUndo: "Não dá para voltar atrás: a peça fica pela metade.",
-      lastOne: "Uma peça precisa continuar. Para não imprimir mais nada, use Parar.",
+      lastOne: "Uma peça precisa continuar. Para não imprimir mais nada, cancele a impressão.",
       loose: "Se a peça soltou, pause e tire ela da mesa antes, para o bico não arrastar.",
       cancel: "Cancelar",
       confirm: (n: number) => (n === 1 ? "Pular esta peça" : `Pular ${n} peças`),

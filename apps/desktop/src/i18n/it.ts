@@ -2967,10 +2967,14 @@ export const it = {
       title: "Quale pezzo è venuto male?",
       body: "Fai clic sul pezzo. La stampante lo lascia da parte e finisce gli altri.",
       screenBody: "Su questa stampante i pezzi si saltano dal suo schermo. Fai clic sul pezzo qui per sapere quale scegliere lì.",
+      /** For a Bambu Lab that only lets itself be watched. */
+      bambuBody:
+        "Senza la Modalità sviluppatore, i pezzi si saltano dallo schermo della stampante o dall'app Bambu Handy. Fai clic sul pezzo qui per sapere quale scegliere lì.",
+      bambuStep: "Sullo schermo della stampante o nell'app Bambu Handy, apri la stampa e tocca l'icona per saltare i pezzi.",
       front: "Lato anteriore del piatto",
       skipped: "Saltato",
       noUndo: "Non si può annullare: il pezzo resta a metà.",
-      lastOne: "Un pezzo deve continuare. Per non stampare più nulla, usa Ferma.",
+      lastOne: "Un pezzo deve continuare. Per non stampare più nulla, annulla la stampa.",
       loose: "Se il pezzo si è staccato, metti in pausa e toglilo prima dal piatto, così l'ugello non lo trascina.",
       cancel: "Annulla",
       confirm: (n: number) => (n === 1 ? "Salta questo pezzo" : `Salta ${n} pezzi`),

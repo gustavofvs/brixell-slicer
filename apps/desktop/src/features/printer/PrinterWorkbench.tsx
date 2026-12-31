@@ -1402,7 +1402,8 @@ export function PrinterWorkbench() {
                           parts={parts}
                           skipped={activeJob.skipped ?? []}
                           bed={[shownDetail.device.buildVolume?.[0] ?? 260, shownDetail.device.buildVolume?.[1] ?? 260]}
-                          fromHere={printerApi.canSkipParts(activeJob.printerId)}
+                          fromHere={printerApi.canSkipParts(activeJob.printerId) && !readOnly}
+                          bambu={isBambu(activeJob.printerId)}
                           onSkip={onSkipParts}
                           onClose={() => setSkipFor(null)}
                         />
