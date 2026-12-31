@@ -934,7 +934,7 @@ pub async fn slice(
             return Err(AppError::new("pluginEngine", &engine_id));
         }
         let after = (steps.gcode, plugin_hooks::limits(&job));
-        let file = PrintFile::new(&job, |size| brixell_engine::picture(&job, size));
+        let file = PrintFile::new(&job, |view, size| brixell_engine::picture(&job, view, size));
         let hit = {
             let mut cache = lock(&cache);
             let at = cache

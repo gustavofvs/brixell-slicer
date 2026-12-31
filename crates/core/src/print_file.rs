@@ -10,6 +10,21 @@ use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 use std::io::{Seek, Write};
 
+/// How a picture of the plate looks at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlateView {
+    /// From the front and a little above, close to the parts.
+    Angled,
+    /// The whole plate, straight from above.
+    Top,
+    /// The same, each part in the flat colour that is its number: the red byte
+    /// is the lowest. The printer finds in it the part a finger touched.
+    Pick,
+}
+
+/// Parts a printer can tell apart when it leaves one out.
+const SKIP_MOST: usize = 64;
+
 /// What one sliced plate needs besides its G-code.
 #[derive(Debug, Clone)]
 pub struct PrintFile {
@@ -27,6 +42,9 @@ pub struct PrintFile {
     settings: String,
     /// The plate as PNG, 512 and 128 pixels wide.
     pictures: [Vec<u8>; 2],
+    /// From above and with the parts' numbers, when there are parts to choose
+    /// one to leave out.
+    skip_pictures: Option<[Vec<u8>; 2]>,
 }
 
 #[derive(Debug, Clone)]
@@ -40,6 +58,8 @@ struct Filament {
 
 #[derive(Debug, Clone)]
 struct Footprint {
+    /// The same number the marks in the G-code have.
+    id: usize,
     name: String,
     /// x0, y0, x1, y1 on the plate, mm.
     bbox: [f32; 4],
@@ -100,7 +120,7 @@ fn settings(job: &SliceJob) -> String {
 impl PrintFile {
     /// `None` for a printer that takes plain G-code. `picture` draws the plate
     /// as a square PNG so many pixels wide.
-    pub fn new(job: &SliceJob, picture: impl Fn(u32) -> Vec<u8>) -> Option<Self> {
+    pub fn new(job: &SliceJob, picture: impl Fn(PlateView, u32) -> Vec<u8>) -> Option<Self> {
         let model_id = first(&job.machine, vendor::MODEL_ID_KEY)?.to_owned();
         let on = |key: &str| first(&job.process, key) == Some("1");
         let filaments = job
@@ -120,9 +140,11 @@ impl PrintFile {
         let objects = job
             .objects
             .iter()
-            .filter_map(|o| {
+            .enumerate()
+            .filter_map(|(i, o)| {
                 let b = o.mesh.bounds()?;
                 Some(Footprint {
+                    id: i + 1,
                     name: o.name.clone(),
                     bbox: [b.min.x, b.min.y, b.max.x, b.max.y],
                 })
@@ -149,7 +171,10 @@ impl PrintFile {
             filaments,
             objects,
             settings: settings(job),
-            pictures: [picture(512), picture(128)],
+            pictures: [512, 128].map(|size| picture(PlateView::Angled, size)),
+            skip_pictures: (2..=SKIP_MOST)
+                .contains(&job.objects.len())
+                .then(|| [PlateView::Top, PlateView::Pick].map(|view| picture(view, 512))),
         })
     }
 
@@ -242,11 +267,11 @@ impl PrintFile {
                 escape(&value)
             );
         }
-        for (i, o) in self.objects.iter().enumerate() {
+        for o in &self.objects {
             let _ = writeln!(
                 out,
                 "    <object identify_id=\"{}\" name=\"{}\" skipped=\"false\" />",
-                i + 1,
+                o.id,
                 escape(&o.name)
             );
         }
@@ -271,7 +296,7 @@ impl PrintFile {
         out
     }
 
-    fn model_settings(&self) -> String {
+    fn model_settings(&self, marked: bool) -> String {
         let maps = self.maps();
         let mut out =
             String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n  <plate>\n");
@@ -286,6 +311,11 @@ impl PrintFile {
             ("pattern_bbox_file", PLATE_JSON),
         ] {
             let _ = writeln!(out, "    <metadata key=\"{key}\" value=\"{value}\"/>");
+        }
+        if marked && self.skip_pictures.is_some() {
+            for (key, value) in [("top_file", TOP_PICTURE), ("pick_file", PICK_PICTURE)] {
+                let _ = writeln!(out, "    <metadata key=\"{key}\" value=\"{value}\"/>");
+            }
         }
         out.push_str("  </plate>\n</config>\n");
         out
@@ -309,12 +339,12 @@ impl PrintFile {
         };
         json!({
             "bbox_all": around(&mut self.objects.iter().map(|o| o.bbox)),
-            "bbox_objects": self.objects.iter().enumerate().map(|(i, o)| {
+            "bbox_objects": self.objects.iter().map(|o| {
                 let [x0, y0, x1, y1] = o.bbox;
                 json!({
                     "area": (x1 - x0) * (y1 - y0),
                     "bbox": o.bbox,
-                    "id": i + 1,
+                    "id": o.id,
                     "layer_height": self.layer_height,
                     "name": o.name,
                 })
@@ -347,12 +377,13 @@ impl PrintFile {
             .map(|b| format!("{b:02X}"))
             .collect();
         let model = MODEL.replace("{version}", env!("CARGO_PKG_VERSION"));
+        let marked = gcode.contains("\n; model label id: ");
         let (info, setup, plate) = (
-            self.slice_info(s, pauses, gcode.contains("\n; model label id: ")),
-            self.model_settings(),
+            self.slice_info(s, pauses, marked),
+            self.model_settings(marked),
             self.plate(s),
         );
-        let files: [(&str, &[u8], SimpleFileOptions); 12] = [
+        let mut files: Vec<(&str, &[u8], SimpleFileOptions)> = vec![
             ("[Content_Types].xml", CONTENT_TYPES.as_bytes(), packed),
             ("_rels/.rels", RELS.as_bytes(), packed),
             ("3D/3dmodel.model", model.as_bytes(), packed),
@@ -374,6 +405,13 @@ impl PrintFile {
             ("Metadata/plate_1.gcode.md5", md5.as_bytes(), packed),
             (GCODE, gcode.as_bytes(), packed),
         ];
+        if let Some([top, pick]) = self.skip_pictures.as_ref().filter(|_| marked) {
+            // Near the start, with the other pictures.
+            files.splice(
+                5..5,
+                [(TOP_PICTURE, &top[..], plain), (PICK_PICTURE, pick, plain)],
+            );
+        }
         let mut zip = zip::ZipWriter::new(out);
         for (name, bytes, options) in files {
             zip.start_file(name, options)
@@ -387,6 +425,8 @@ impl PrintFile {
 
 const GCODE: &str = "Metadata/plate_1.gcode";
 const PICTURE: &str = "Metadata/plate_1.png";
+const TOP_PICTURE: &str = "Metadata/top_1.png";
+const PICK_PICTURE: &str = "Metadata/pick_1.png";
 const PLATE_JSON: &str = "Metadata/plate_1.json";
 
 const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -470,7 +510,7 @@ mod tests {
 
     #[test]
     fn packs_what_the_printer_reads() {
-        let file = PrintFile::new(&job(Some("N2S")), |w| vec![w as u8]).expect("a Bambu Lab");
+        let file = PrintFile::new(&job(Some("N2S")), |_, w| vec![w as u8]).expect("a Bambu Lab");
         let summary = GcodeSummary {
             print_seconds: 90,
             grams_per_filament: vec![0.0, 2.5],
@@ -506,8 +546,35 @@ mod tests {
     }
 
     #[test]
+    fn says_which_part_is_where_when_one_can_be_left_out() {
+        let mut two = job(Some("N2S"));
+        // A part with nothing in it takes a number all the same.
+        two.objects.insert(0, two.objects[0].clone());
+        two.objects[0].mesh = Mesh::default();
+        let file = PrintFile::new(&two, |view, _| format!("{view:?}").into_bytes()).unwrap();
+        let packed = |gcode: &str| {
+            let mut out = Cursor::new(Vec::new());
+            file.write(&mut out, gcode, &GcodeSummary::default(), 0)
+                .unwrap();
+            out.into_inner()
+        };
+        let read = |bytes: &[u8], name: &str| {
+            read_3mf_extra(Cursor::new(bytes), name).map(|b| String::from_utf8(b).unwrap())
+        };
+        let marked = packed("\n; model label id: 1,2\n");
+        assert_eq!(read(&marked, TOP_PICTURE).as_deref(), Some("Top"));
+        assert_eq!(read(&marked, PICK_PICTURE).as_deref(), Some("Pick"));
+        let setup = read(&marked, "Metadata/model_settings.config").unwrap();
+        assert!(setup.contains("key=\"pick_file\" value=\"Metadata/pick_1.png\""));
+        let info = read(&marked, "Metadata/slice_info.config").unwrap();
+        assert!(info.contains("identify_id=\"2\"") && !info.contains("identify_id=\"1\""));
+        let plain = packed("\n");
+        assert_eq!(read(&plain, PICK_PICTURE), None);
+    }
+
+    #[test]
     fn swapped_by_hand_asks_for_one_filament() {
-        let file = PrintFile::new(&job(Some("N2S")), |_| Vec::new()).expect("a Bambu Lab");
+        let file = PrintFile::new(&job(Some("N2S")), |_, _| Vec::new()).expect("a Bambu Lab");
         let summary = GcodeSummary {
             grams_per_filament: vec![1.0, 2.5],
             mm_per_filament: vec![300.0, 830.0],
@@ -526,6 +593,6 @@ mod tests {
 
     #[test]
     fn other_printers_take_plain_gcode() {
-        assert!(PrintFile::new(&job(None), |_| Vec::new()).is_none());
+        assert!(PrintFile::new(&job(None), |_, _| Vec::new()).is_none());
     }
 }
