@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n";
 import { useHelp } from "@/lib/helpPrefs";
 import type { Answers } from "../../guide/recipe";
@@ -38,5 +37,5 @@ export function GuideDirect({ answers, onClose }: { answers: Answers; onClose: (
 
   const failed = error ?? (run?.status === "failed" ? run.error : null);
   if (failed || (plan && !recipe)) return <GuideTrouble plan={plan} error={failed} again={again} />;
-  return plan ? <InlineLoader size="md" label={t.guide.slicing} /> : <Looking />;
+  return <Looking answers={answers} slicing={plan !== null} />;
 }

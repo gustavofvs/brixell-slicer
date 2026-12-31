@@ -2,13 +2,12 @@ import { TriangleAlert } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { RadioCard, RadioDot, RadioGroup } from "@/components/ui/radio-group";
 import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney } from "@/lib/format";
 import { useHelp } from "@/lib/helpPrefs";
 import { errorMessage } from "../../errors";
-import type { Answers, Recipe, Taste } from "../../guide/recipe";
+import type { Answers, Purpose, Recipe, Taste } from "../../guide/recipe";
 import { cautionText, reasonKey, reasonText } from "../../guide/texts";
 import { wishesFor, type Wish } from "../../guide/wishes";
 import { useSlicer } from "../../SlicerContext";
@@ -16,6 +15,7 @@ import { FloatingNotice } from "../FloatingNotice";
 import { usePrintOut } from "../usePrintOut";
 import { AllDecisions } from "./AllDecisions";
 import { GuideTrouble, Looking } from "./GuideTrouble";
+import { LayerFigure } from "./LayerFigure";
 import { runOf, useGuideRuns, type Run } from "./useGuideRuns";
 import { Wishes } from "./Wishes";
 
@@ -55,7 +55,7 @@ export function GuideOptions({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-5xl" closeLabel={t.guide.close}>
         <DialogHeader>
-          <DialogTitle>{t.guide.title}</DialogTitle>
+          <DialogTitle className="font-display text-2xl tracking-[-0.03em]">{t.guide.title}</DialogTitle>
           <DialogDescription>{t.guide.subtitle}</DialogDescription>
         </DialogHeader>
 
@@ -63,8 +63,8 @@ export function GuideOptions({
           {trouble ? (
             <GuideTrouble plan={plan} error={failed} again={again} />
           ) : !plan ? (
-            <div className="flex h-80 items-center justify-center" role="status">
-              <Looking />
+            <div className="flex h-80 items-center justify-center">
+              <Looking answers={answers} />
             </div>
           ) : (
             <>
@@ -76,7 +76,7 @@ export function GuideOptions({
                 style={{ gridTemplateColumns: `repeat(${recipes.length}, minmax(0, ${recipes.length === 1 ? "26rem" : "1fr"}))` }}
               >
                 {recipes.map((r) => (
-                  <Option key={r.taste} recipe={r} run={runOf(runs, r)} asked={r.taste === answers.taste} />
+                  <Option key={r.taste} recipe={r} run={runOf(runs, r)} purpose={answers.purpose} asked={r.taste === answers.taste} />
                 ))}
               </RadioGroup>
 
@@ -161,11 +161,11 @@ function Note({ text, action, onAction }: { text: string; action?: string; onAct
   );
 }
 
-function Option({ recipe, run, asked }: { recipe: Recipe; run: Run; asked: boolean }) {
+function Option({ recipe, run, purpose, asked }: { recipe: Recipe; run: Run; purpose: Purpose; asked: boolean }) {
   const { label } = t.guide.tastes[recipe.taste];
   const done = run.status === "done" ? run : null;
   return (
-    <RadioCard value={recipe.taste} className="gap-3 rounded-3xl p-2">
+    <RadioCard value={recipe.taste} className="gap-3 rounded-3xl bg-card/70 p-2 shadow-[inset_0_0_0_1px_var(--border)] hover:bg-card data-[state=checked]:bg-primary/12 data-[state=checked]:shadow-[inset_0_0_0_2px_var(--ring)]">
       <span className="stage relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-2xl">
         {done?.whole ? (
           <img src={done.whole} alt={t.guide.pictureOf(label)} className="size-full animate-in object-contain p-2 duration-300 fade-in" />
@@ -174,7 +174,10 @@ function Option({ recipe, run, asked }: { recipe: Recipe; run: Run; asked: boole
             {t.guide.failed}. {errorMessage(run.error)}
           </span>
         ) : (
-          <InlineLoader size="sm" label={t.guide.slicing} />
+          <span role="status" className="flex flex-col items-center gap-3">
+            <LayerFigure purpose={purpose} taste={recipe.taste} loop className="h-16" />
+            <span className="text-shimmer text-sm font-medium">{t.guide.slicing}</span>
+          </span>
         )}
         {done?.closeup && (
           <img

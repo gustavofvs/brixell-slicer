@@ -1,9 +1,10 @@
 import { Button } from "@/components/ui/button";
-import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n";
 import { errorMessage } from "../../errors";
 import { useSlicer } from "../../SlicerContext";
 import type { AppError } from "../../types";
+import type { Answers } from "../../guide/recipe";
+import { LayerFigure } from "./LayerFigure";
 import type { Runs } from "./useGuideRuns";
 
 /** Why there is nothing to choose from, and what to do about it. */
@@ -25,7 +26,13 @@ export function GuideTrouble({ plan, error, again }: Pick<Runs, "plan" | "again"
   );
 }
 
-export function Looking() {
+/** While Brix works: what was asked for, being printed over and over. */
+export function Looking({ answers, slicing = false }: { answers: Answers; slicing?: boolean }) {
   const { state } = useSlicer();
-  return <InlineLoader size="md" label={state.objects.length > 1 ? t.guide.lookingMany : t.guide.looking} />;
+  return (
+    <div role="status" className="flex w-full flex-col items-center gap-4 py-6">
+      <LayerFigure purpose={answers.purpose} taste={answers.taste} loop className="h-24" />
+      <span className="text-shimmer text-base font-medium">{slicing ? t.guide.slicing : state.objects.length > 1 ? t.guide.lookingMany : t.guide.looking}</span>
+    </div>
+  );
 }

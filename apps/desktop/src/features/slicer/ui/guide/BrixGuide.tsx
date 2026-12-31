@@ -1,4 +1,4 @@
-import { Amphora, ArrowLeft, ShoppingBag, Wrench, X } from "@/components/icons";
+import { ArrowLeft, RotateCcw, X } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -12,11 +12,9 @@ import { WISHES, type Wish } from "../../guide/wishes";
 import { useSlicer } from "../../SlicerContext";
 import { GuideDirect } from "./GuideDirect";
 import { GuideOptions } from "./GuideOptions";
-import { LayerDome } from "./LayerDome";
+import { LayerFigure, PURPOSE_COLORS } from "./LayerFigure";
 import { GUIDE_TOAST } from "./toast";
 import { Wishes } from "./Wishes";
-
-const PURPOSE_ICONS = { display: Amphora, use: Wrench, sell: ShoppingBag } as const;
 
 const isAnswers = (value: unknown): Answers | null => {
   const a = value as Partial<Answers> | null;
@@ -78,18 +76,20 @@ function GuideCard({ children }: { children: React.ReactNode }) {
   return (
     <motion.section
       aria-label={t.guide.region}
-      initial={{ opacity: 0, y: 8, scale: 0.98 }}
+      initial={{ opacity: 0, y: 24, scale: 0.92 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 6, transition: { duration: 0.12 } }}
-      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ type: "spring", stiffness: 340, damping: 28 }}
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.stopPropagation();
         closeGuide();
       }}
       className={cn(
-        "glass-dense pointer-events-auto absolute bottom-[4.75rem] z-30 w-[min(480px,calc(100%-2rem))] origin-bottom-left rounded-3xl p-4",
-        mascot ? "left-[min(388px,calc(100%-496px))]" : "left-[min(300px,calc(100%-496px))]",
+        "glass-dense pointer-events-auto absolute z-30 w-[min(620px,calc(100%-2rem))] origin-bottom-left rounded-[32px] p-5",
+        "left-[max(1rem,min(334px,calc(100%-636px)))]",
+        // Brix stands under it, as the one asking.
+        mascot ? "bottom-[6.25rem]" : "bottom-[4.75rem]",
       )}
     >
       {children}
@@ -97,7 +97,7 @@ function GuideCard({ children }: { children: React.ReactNode }) {
         type="button"
         aria-label={t.guide.dismiss}
         onClick={closeGuide}
-        className="absolute top-3 right-3 flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        className="absolute top-4 right-4 flex size-8 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
         <X className="size-4" />
       </button>
@@ -130,42 +130,53 @@ function Questions({ focus, withWishes, purpose, onPurpose, onAnswer }: Question
   const question = purpose ? t.guide.tasteQuestion : state.objects.length > 1 ? t.guide.purposeQuestionMany : t.guide.purposeQuestion;
   return (
     <motion.div key={purpose ? "taste" : "purpose"} {...tabPanelTransition}>
-      <div className="flex min-h-7 items-center gap-1.5 pr-8">
+      <div className="flex min-h-8 items-center gap-2.5 pr-11">
         {purpose && (
           <button
             type="button"
             aria-label={t.guide.back}
             onClick={() => onPurpose(null)}
-            className="-ml-1 flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.12] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             <ArrowLeft className="size-4" />
           </button>
         )}
-        <h2 className="text-base font-semibold">{question}</h2>
+        <h2 className="min-w-0 flex-1 font-display text-2xl leading-[1.1] font-semibold tracking-[-0.03em] text-balance">{question}</h2>
+        {/* Two questions, so two bricks: the second one fills when it is asked. */}
+        <span className="flex shrink-0 gap-1" aria-hidden="true">
+          {[true, purpose !== null].map((on, i) => (
+            <span key={i} className={cn("h-1.5 w-6 rounded-full transition-colors duration-300", on ? "bg-primary" : "bg-foreground/12")} />
+          ))}
+        </span>
       </div>
-      {purpose && withWishes && <Wishes offered={WISHES} chosen={wishes} onChange={setWishes} className="mt-3" />}
-      <div role="group" aria-label={question} className={cn("mt-3 grid gap-2", purpose ? "grid-cols-4" : "grid-cols-3")}>
+      {purpose && withWishes && <Wishes offered={WISHES} chosen={wishes} onChange={setWishes} className="mt-4" />}
+      <div role="group" aria-label={question} className={cn("mt-4 grid gap-2.5", purpose ? "grid-cols-4 max-[1100px]:grid-cols-2" : "grid-cols-3")}>
         {purpose
           ? TASTES.map((taste, i) => (
-              <Tile key={taste} ref={i === 0 ? first : undefined} text={t.guide.tastes[taste]} onClick={() => onAnswer({ purpose, taste, wishes })}>
-                <LayerDome taste={taste} />
+              <Tile
+                key={taste}
+                ref={i === 0 ? first : undefined}
+                text={t.guide.tastes[taste]}
+                color={PURPOSE_COLORS[purpose]}
+                order={i}
+                onClick={() => onAnswer({ purpose, taste, wishes })}
+              >
+                <LayerFigure purpose={purpose} taste={taste} className="h-14" />
               </Tile>
             ))
-          : PURPOSES.map((p, i) => {
-              const Icon = PURPOSE_ICONS[p];
-              return (
-                <Tile key={p} ref={i === 0 ? first : undefined} text={t.guide.purposes[p]} onClick={() => onPurpose(p)}>
-                  <Icon className="size-6" strokeWidth={1.6} />
-                </Tile>
-              );
-            })}
+          : PURPOSES.map((p, i) => (
+              <Tile key={p} ref={i === 0 ? first : undefined} text={t.guide.purposes[p]} color={PURPOSE_COLORS[p]} order={i} onClick={() => onPurpose(p)}>
+                <LayerFigure purpose={p} className="h-[4.5rem]" />
+              </Tile>
+            ))}
       </div>
       {!purpose && last && (
         <button
           type="button"
           onClick={() => onAnswer(last)}
-          className="mt-3 flex items-center gap-1.5 rounded-full px-1 text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          className="mt-2.5 flex w-full items-center gap-2.5 rounded-2xl bg-foreground/[0.05] px-4 py-2.5 text-left text-sm outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/[0.1] focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.99]"
         >
+          <RotateCcw className="size-4 shrink-0 text-muted-foreground" />
           {t.guide.again(t.guide.purposes[last.purpose].label, [t.guide.tastes[last.taste].label, ...(last.wishes ?? []).map((w) => t.guide.wishes[w])].join(", "))}
         </button>
       )}
@@ -175,11 +186,16 @@ function Questions({ focus, withWishes, purpose, onPurpose, onAnswer }: Question
 
 function Tile({
   text,
+  color,
+  order,
   onClick,
   children,
   ref,
 }: {
   text: { label: string; detail: string };
+  /** The filament the picture is printed in, which also tints the tile. */
+  color: string;
+  order: number;
   onClick: () => void;
   children: React.ReactNode;
   ref?: React.Ref<HTMLButtonElement>;
@@ -189,11 +205,12 @@ function Tile({
       ref={ref}
       type="button"
       onClick={onClick}
-      className="flex min-w-0 flex-col items-start gap-0.5 rounded-2xl bg-foreground/[0.05] px-3 py-2.5 text-left outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/[0.1] focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.98]"
+      style={{ "--tint": color, "--tile": order } as React.CSSProperties}
+      className="guide-tile flex min-w-0 flex-col items-start rounded-3xl p-3.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
-      <span className="mb-1.5 flex h-7 items-end text-foreground/75">{children}</span>
-      <span className="text-sm leading-tight font-medium">{text.label}</span>
-      <span className="text-xs leading-snug text-muted-foreground">{text.detail}</span>
+      <span className="guide-tile-figure mb-2.5 flex w-full justify-center pt-1">{children}</span>
+      <span className="text-base leading-tight font-semibold">{text.label}</span>
+      <span className="mt-0.5 text-sm leading-snug text-foreground/70">{text.detail}</span>
     </button>
   );
 }

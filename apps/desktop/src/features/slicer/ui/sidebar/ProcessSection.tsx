@@ -21,6 +21,7 @@ import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { OVERHANG_ROW, settingHome, settingPages, settingUse, type SettingPage } from "../../settingsLayout";
 import { ADHESION_CHOICES, isRecommended, matchChoice, presetKind, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { AskBrix } from "../guide/AskBrix";
 import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
 import { changedOverrides, currentStrength, effectiveValues } from "../../state";
@@ -90,19 +91,13 @@ function SimpleProcess() {
   return (
     <div className="flex flex-col gap-6 pt-1">
       {brixHelps && (
-        <div className="flex flex-col gap-1.5">
-          <Button
-            variant="outline"
-            disabled={state.objects.length === 0 || state.slice.status === "slicing"}
-            onClick={() => {
-              dispatch({ type: "setView", view: "prepare" });
-              openGuide();
-            }}
-          >
-            {t.guide.open}
-          </Button>
-          <p className="text-center text-xs text-muted-foreground">{t.guide.openHint}</p>
-        </div>
+        <AskBrix
+          disabled={state.objects.length === 0 || state.slice.status === "slicing"}
+          onClick={() => {
+            dispatch({ type: "setView", view: "prepare" });
+            openGuide();
+          }}
+        />
       )}
 
       {/* Read-only Live Recipe Summary bar (zero textboxes) */}
