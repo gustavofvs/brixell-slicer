@@ -226,6 +226,12 @@ pub struct Support {
     /// Support under all that leans past the threshold, as Orca does, also
     /// where the part holds itself (`brixell_support_everything`).
     pub everything: bool,
+    /// The engine decides by itself (`brixell_support_auto`): only under what
+    /// would fall, with branches that stand on the plate whenever there is a
+    /// way to it.
+    pub auto: bool,
+    /// How far the filament reaches over air (see [`crate::hold::stretch`]).
+    pub stretch: f64,
     /// Bridges (held at both ends) shorter than [`Support::max_bridge_length`]
     /// get no support.
     pub bridge_no_support: bool,
@@ -264,6 +270,8 @@ impl Default for Support {
             interface_pattern: SupportInterface::Auto,
             interface_loops: false,
             everything: true,
+            auto: false,
+            stretch: 1.0,
             critical_only: false,
             bridge_no_support: false,
             max_bridge_length: 0.0,
@@ -1223,8 +1231,11 @@ impl Config {
 
         // Support settings, also used by the raft when supports are off.
         let supportless = l.flag("brixell_supportless", false);
+        // On "automatic" the person's own choices of kind and place wait: the
+        // engine makes them for each place.
+        let auto = l.flag("brixell_support_auto", false) && !supportless;
         // Without supports only thin pillars are left, and those are trees.
-        let kind = if supportless {
+        let kind = if supportless || auto {
             "tree(auto)"
         } else {
             l.str("support_type").unwrap_or("normal(auto)")
@@ -1320,8 +1331,8 @@ impl Config {
                 interface_speed: l.num("support_interface_speed", 80.0).max(1.0),
                 angle: l.num("support_angle", 0.0),
                 expansion: l.num("support_expansion", 0.0),
-                plate_only: l.flag("support_on_build_plate_only", false),
-                remove_small: l.flag("support_remove_small_overhang", true),
+                plate_only: !auto && l.flag("support_on_build_plate_only", false),
+                remove_small: auto || l.flag("support_remove_small_overhang", true),
                 style,
                 base_pattern: SupportBase::parse(
                     l.str("support_base_pattern").unwrap_or("default"),
@@ -1330,9 +1341,11 @@ impl Config {
                     l.str("support_interface_pattern").unwrap_or("auto"),
                 ),
                 interface_loops: l.flag("support_interface_loop_pattern", false),
-                everything: l.flag("brixell_support_everything", false),
-                critical_only: l.flag("support_critical_regions_only", false),
-                bridge_no_support: l.flag("bridge_no_support", false),
+                everything: !auto && l.flag("brixell_support_everything", false),
+                auto,
+                stretch: crate::hold::stretch(l.str("filament_type").unwrap_or("PLA")),
+                critical_only: !auto && l.flag("support_critical_regions_only", false),
+                bridge_no_support: !auto && l.flag("bridge_no_support", false),
                 max_bridge_length: l.num("max_bridge_length", 10.0).max(0.0),
                 enforce_layers: l.count("enforce_support_layers", 0),
                 walls: match (tree.is_some(), tree_walls, style) {

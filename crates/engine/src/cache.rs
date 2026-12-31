@@ -733,7 +733,8 @@ fn hash_support(h: &mut FastHash, s: &Support) {
     s.base_pattern.hash(h);
     s.interface_pattern.hash(h);
     h.add_word(u64::from(s.interface_loops));
-    h.add_word(u64::from(s.critical_only) | u64::from(s.everything) << 1);
+    h.add_word(u64::from(s.critical_only) | u64::from(s.everything) << 1 | u64::from(s.auto) << 2);
+    hash_f64(h, s.stretch);
     h.add_word(u64::from(s.bridge_no_support));
     hash_f64(h, s.max_bridge_length);
     h.add_word(s.enforce_layers as u64);

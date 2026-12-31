@@ -213,6 +213,15 @@ impl BrixellEngine {
         if let Some(pt) = &mut cfg.prime_tower {
             pt.tool = pt.tool.map(|t| t.min(last_tool));
         }
+        // One set of supports for the plate: right for the filament that
+        // reaches the least over air.
+        if let Some(sup) = &mut cfg.support {
+            let least = |a: f64, &t: &u8| {
+                let own = cfgs[usize::from(t)].support.as_ref();
+                own.map_or(a, |s| a.min(s.stretch))
+            };
+            sup.stretch = object_tool.iter().fold(sup.stretch, least);
+        }
         // Supports or features with a filament of their own also need the
         // colour pass.
         let several = several
@@ -2322,7 +2331,7 @@ mod tests {
     fn support_goes_only_where_a_part_would_fall() {
         let dir = tempfile::tempdir().unwrap();
         let held = |mesh: brixell_mesh::Mesh| {
-            let need = hold::support_need(std::slice::from_ref(&mesh), &[], 0.2, 30.0);
+            let need = hold::support_need(std::slice::from_ref(&mesh), &[], 0.2, 30.0, 1.0).area;
             let (text, _) = run(&one_part(mesh, dir.path(), false));
             let has = text.contains(";TYPE:Support");
             assert_eq!(has, need > 0.0, "{need} mm² and support {has}");
@@ -2344,8 +2353,11 @@ mod tests {
             slab(100.0, 100.0, 6.0, 125.0, 120.0, 8.0),
         ];
         let post = slab(115.0, 100.0, 0.0, 125.0, 120.0, 7.0);
-        let need = |solids: &[_], cuts: &[_]| hold::support_need(solids, cuts, 0.2, 30.0);
+        let need = |solids: &[_], cuts: &[_]| hold::support_need(solids, cuts, 0.2, 30.0, 1.0).area;
         assert!(need(&shelf, &[]) > 0.0);
+        // The shelf is held on one side: it leans out, it does not float.
+        let whole = hold::support_need(&shelf, &[], 0.2, 30.0, 1.0);
+        assert_eq!((whole.places, whole.floating), (1, 0));
         let mut posted = shelf.to_vec();
         posted.push(post.clone());
         assert_eq!(need(&posted, &[]), 0.0);
@@ -2372,6 +2384,140 @@ mod tests {
             slab(110.0, 110.0, 0.0, 120.0, 120.0, 4.0),
             slab(130.0, 110.0, 7.0, 140.0, 120.0, 10.0),
         ])));
+    }
+
+    /// Moves of the supports, as (x, y, z).
+    fn support_moves(text: &str) -> Vec<(f64, f64, f64)> {
+        text.split(";LAYER_CHANGE")
+            .filter_map(|l| {
+                let z = l.split_once(";Z:")?.1.lines().next()?.parse().ok()?;
+                Some((l, z))
+            })
+            .flat_map(|(l, z): (_, f64)| {
+                ["Support", "Support interface"]
+                    .iter()
+                    .flat_map(|k| blocks(l, k))
+                    .flatten()
+                    .map(move |m| (m.0, m.1, z))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn automatic(mesh: brixell_mesh::Mesh, dir: &std::path::Path) -> SliceJob {
+        let mut j = one_part(mesh, dir, false);
+        j.process
+            .insert("brixell_support_auto".into(), Value::String("1".into()));
+        j
+    }
+
+    /// A pyramid hanging by its square base at `top`, its tip at `tip`.
+    fn hanging_point(x: f32, y: f32, half: f32, tip: f32, top: f32) -> brixell_mesh::Mesh {
+        let mut m = slab(x - half, y - half, tip, x + half, y + half, top);
+        for v in &mut m.vertices {
+            if v.z == tip {
+                v.x = x;
+                v.y = y;
+            }
+        }
+        m
+    }
+
+    #[test]
+    fn a_point_that_starts_in_the_air_is_held() {
+        let dir = tempfile::tempdir().unwrap();
+        // A post with an arm, and a spike hanging from the arm: steep enough
+        // for its slope to ask for nothing.
+        let spike = || {
+            joined(vec![
+                slab(100.0, 100.0, 0.0, 106.0, 106.0, 24.0),
+                slab(100.0, 100.0, 20.0, 116.0, 106.0, 24.0),
+                hanging_point(112.0, 103.0, 3.0, 6.0, 20.5),
+            ])
+        };
+        let need = hold::support_need(&[spike()], &[], 0.2, 30.0, 1.0);
+        assert!(need.floating >= 1, "{need:?}");
+        for j in [
+            automatic(spike(), dir.path()),
+            one_part(spike(), dir.path(), false),
+        ] {
+            let under = support_moves(&run(&j).0)
+                .into_iter()
+                .filter(|m| (m.0 - 112.0).hypot(m.1 - 103.0) < 1.5 && (4.5..6.1).contains(&m.2))
+                .count();
+            assert!(under > 0, "nothing under the tip");
+        }
+        // The same spike cut short is a bump the arm carries.
+        let bump = joined(vec![
+            slab(100.0, 100.0, 0.0, 106.0, 106.0, 24.0),
+            slab(112.0, 100.0, 0.0, 118.0, 106.0, 24.0),
+            slab(100.0, 100.0, 20.0, 118.0, 106.0, 24.0),
+            hanging_point(109.0, 103.0, 0.3, 19.5, 20.1),
+        ]);
+        let need = hold::support_need(&[bump], &[], 0.2, 30.0, 1.0);
+        assert_eq!(need, hold::Need::default());
+    }
+
+    #[test]
+    fn automatic_supports_stand_on_the_plate_when_they_can() {
+        let dir = tempfile::tempdir().unwrap();
+        // A mushroom on a foot that reaches almost as far as its cap.
+        let mesh = || {
+            joined(vec![
+                slab(100.0, 100.0, 0.0, 130.0, 130.0, 3.0),
+                slab(112.0, 112.0, 0.0, 118.0, 118.0, 32.0),
+                slab(97.0, 97.0, 30.0, 133.0, 133.0, 33.0),
+            ])
+        };
+        let on_the_foot = |j: &SliceJob| {
+            support_moves(&run(j).0)
+                .into_iter()
+                .filter(|m| (3.0..3.7).contains(&m.2))
+                .filter(|m| (100.0..130.0).contains(&m.0) && (100.0..130.0).contains(&m.1))
+                .count()
+        };
+        let plain = on_the_foot(&one_part(mesh(), dir.path(), false));
+        let auto = on_the_foot(&automatic(mesh(), dir.path()));
+        assert!(plain > 20, "{plain} moves on the foot without it");
+        // A trunk beside the foot may brush over its edge.
+        assert!(auto * 20 < plain, "{auto} of {plain}");
+    }
+
+    #[test]
+    fn automatic_supports_change_nothing_on_a_part_that_holds_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let arch = || {
+            joined(vec![
+                slab(100.0, 110.0, 0.0, 105.0, 120.0, 6.0),
+                slab(115.0, 110.0, 0.0, 120.0, 120.0, 6.0),
+                slab(100.0, 110.0, 6.0, 120.0, 120.0, 8.0),
+            ])
+        };
+        let moves = |j: &SliceJob| -> Vec<String> {
+            let text = run(j).0;
+            let lines = text.lines().filter(|l| l.starts_with("G1 "));
+            lines.map(str::to_owned).collect()
+        };
+        let mut off = one_part(arch(), dir.path(), false);
+        off.process
+            .insert("enable_support".into(), Value::String("0".into()));
+        let auto = automatic(arch(), dir.path());
+        assert_eq!(moves(&auto), moves(&off));
+        // PETG droops over the same 12 mm that PLA crosses, and so asks for it.
+        let wide = joined(vec![
+            slab(100.0, 110.0, 0.0, 105.0, 120.0, 6.0),
+            slab(117.0, 110.0, 0.0, 122.0, 120.0, 6.0),
+            slab(100.0, 110.0, 6.0, 122.0, 120.0, 8.0),
+        ]);
+        for (material, held) in [("PLA", false), ("PETG", true)] {
+            let mut j = automatic(wide.clone(), dir.path());
+            j.filaments[0].insert("filament_type".into(), Value::from(vec![material]));
+            let text = run(&j).0;
+            assert_eq!(text.contains(";TYPE:Support"), held, "{material}");
+            let one = std::slice::from_ref(&wide);
+            let need = hold::support_need(one, &[], 0.2, 30.0, hold::stretch(material));
+            assert_eq!(need.area > 0.0, held, "{material}");
+        }
     }
 
     #[test]

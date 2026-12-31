@@ -314,6 +314,16 @@ pub fn layers_in(distance: f64, layer_height: f64) -> usize {
 
 /// What of `slice` sticks out past `below` further than the angle allows.
 fn overhang(sup: &Support, index: usize, layers: &[Layer], slices: &[Shapes]) -> Shapes {
+    let out = leaning(sup, index, layers, slices);
+    let points = crate::hold::points(index, layers, slices, sup.width);
+    if points.is_empty() {
+        out
+    } else {
+        merge(&out, &points)
+    }
+}
+
+fn leaning(sup: &Support, index: usize, layers: &[Layer], slices: &[Shapes]) -> Shapes {
     let (layer, slice, below) = (&layers[index], &slices[index], &slices[index - 1]);
     let reach = if index < sup.enforce_layers {
         // The first layers get support under anything that hangs.
@@ -361,7 +371,15 @@ fn overhang(sup: &Support, index: usize, layers: &[Layer], slices: &[Shapes]) ->
     if !sup.everything && index >= sup.enforce_layers {
         // Short bridges, ledges and the tops of holes hold themselves.
         out.retain(|s| {
-            crate::hold::falls(s, index, layers, slices, sup.threshold_angle, sup.width)
+            crate::hold::falls(
+                s,
+                index,
+                layers,
+                slices,
+                sup.threshold_angle,
+                sup.width,
+                sup.stretch,
+            )
         });
     }
     if sup.expansion != 0.0 && !out.is_empty() {
