@@ -45,7 +45,7 @@ export function PrinterSection() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-semibold tracking-[-0.01em]">{machine.user ? machine.name : shortModel(machine)}</span>
-            <span className="block truncate text-xs text-muted-foreground">{t.sidebar.changePrinter}</span>
+            <span className="block truncate text-xs text-muted-foreground tabular-nums">{facts}</span>
           </span>
         </button>
       </Hint>

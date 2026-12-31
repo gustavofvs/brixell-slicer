@@ -20,7 +20,7 @@ import { foldText } from "@/lib/text";
 import { api, asAppError } from "../../api";
 import { errorMessage } from "../../errors";
 import { OVERHANG_ROW, settingHome, settingPages, settingUse, type SettingPage } from "../../settingsLayout";
-import { ADHESION_CHOICES, isRecommended, matchChoice, presetKind, qualityLevels, SUPPORT_CHOICES, type Choice } from "../../simple";
+import { ADHESION_CHOICES, isRecommended, matchChoice, presetKind, qualityLevels, SUPPORT_CHOICES, type Choice, type QualityLevel } from "../../simple";
 import { AskBrix } from "../guide/AskBrix";
 import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
@@ -30,19 +30,23 @@ import { CompareProfiles } from "../CompareProfiles";
 import { NumberField } from "../NumberField";
 import { OBJECT_SETTINGS } from "../ObjectExtras";
 import { deleteProfile, saveProfile } from "../profiles";
+import { AdhesionArt, Caption, drawn, LayerSteps, PieceFigure, plasticStyle, StrengthArt, SupportArt } from "./PieceFigure";
 import { PlateSetup } from "./PlateSetup";
 import { ResetButton, SettingRow } from "./SettingRow";
-import { StopSlider } from "./StopSlider";
 
 export function ProcessSection() {
   const { state, dispatch } = useSlicer();
   if (!state.setup) return null;
   const advanced = state.level === "advanced";
+  const values = effectiveValues(state);
   return (
-    <section data-lesson="process" aria-label={t.sidebar.process} className="px-4 pb-3">
+    <section data-lesson="process" aria-label={t.sidebar.process} className="px-4 pb-5">
       {/* Stays in reach while the settings scroll under it. */}
-      <div className="sticky top-0 z-10 -mx-4 flex h-11 items-center bg-popover px-4">
-        <label className="flex h-full flex-1 items-center justify-between gap-2 text-[13px] text-muted-foreground">
+      <div className="sticky top-0 z-20 -mx-4 flex h-12 items-center justify-between gap-3 bg-popover px-4">
+        <span className="line-clamp-2 min-w-0 text-xs leading-tight text-balance text-muted-foreground tabular-nums">
+          {`${t.simple.walls}: ${String(values.wall_loops ?? 2)} · ${t.simple.infill}: ${String(values.sparse_infill_density ?? 15)}%`}
+        </span>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
           {t.sidebar.advancedSwitch}
           <Switch checked={advanced} onCheckedChange={(on) => dispatch({ type: "setLevel", level: on ? "advanced" : "simple" })} />
         </label>
@@ -55,83 +59,79 @@ export function ProcessSection() {
   );
 }
 
-/** One question of the simple mode: its name, the answer in use, the control and a line that explains the answer. */
-function Question({ title, answer, children, note }: { title: string; answer?: string; children: React.ReactNode; note?: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2 rounded-[18px] bg-foreground/[0.045] px-3.5 py-2.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[13px] text-muted-foreground">{title}</h3>
-        {answer && (
-          <span aria-hidden="true" className="text-[15px] font-semibold tracking-[-0.015em]">
-            {answer}
-          </span>
-        )}
-      </div>
-      {children}
-      {note && <div className="text-xs leading-4 text-pretty text-muted-foreground">{note}</div>}
-    </div>
-  );
+function Heading({ children }: { children: React.ReactNode }) {
+  return <h3 className="px-0.5 text-[13px] font-semibold tracking-[-0.01em] text-foreground">{children}</h3>;
 }
 
-const Ends = ({ from, to }: { from: string; to: string }) => (
-  <div aria-hidden="true" className="-mt-1 flex justify-between gap-3 text-xs">
-    <span>{from}</span>
-    <span className="text-right">{to}</span>
-  </div>
-);
+interface FigureChoice {
+  id: string;
+  label: string;
+  detail: string;
+  figure: React.ReactNode;
+}
 
-/** A few answers in words, side by side. */
-function WordChoices({
+/** Choices side by side, each one a drawing of what it does. One line under them explains the one picked, or the one under the pointer. */
+function FigureChoices({
   title,
   choices,
-  texts,
-  values,
+  value,
   onPick,
+  onLook,
   none,
 }: {
   title: string;
-  choices: Choice[];
-  texts: Record<string, { label: string; detail: string }>;
-  values: Record<string, SettingValue>;
-  onPick: (values: Record<string, SettingValue>) => void;
-  /** Said when no answer is the one in use. */
+  choices: FigureChoice[];
+  value: string | null;
+  onPick: (id: string) => void;
+  /** The one under the pointer, or null. */
+  onLook?: (id: string | null) => void;
+  /** Said when no choice is the one in use. */
   none: React.ReactNode;
 }) {
-  const picked = matchChoice(values, choices);
+  const [looking, setLooking] = useState<string | null>(null);
+  const look = (id: string | null) => {
+    setLooking(id);
+    onLook?.(id);
+  };
+  const shown = choices.find((c) => c.id === (looking ?? value));
   const group = useId();
   return (
-    <Question title={title} note={picked ? null : none}>
+    <div className="flex flex-col gap-2">
+      <Heading>{title}</Heading>
       <LayoutGroup id={group}>
         <RadioGroup
           aria-label={title}
-          value={picked ?? ""}
-          onValueChange={(id) => {
-            const c = choices.find((x) => x.id === id);
-            if (c) onPick(c.values);
-          }}
-          className="grid-cols-[repeat(3,auto)] gap-0 rounded-xl bg-foreground/[0.06] p-0.5"
+          value={value ?? ""}
+          onValueChange={onPick}
+          onPointerLeave={() => look(null)}
+          className="gap-0 rounded-[20px] bg-foreground/[0.045] p-1"
+          style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}
         >
           {choices.map((c) => (
-            <Hint key={c.id} label={texts[c.id]?.detail ?? ""}>
-              <RadioCard
-                value={c.id}
-                className="min-h-8 items-center justify-center rounded-[10px] bg-transparent px-1.5 py-1.5 hover:bg-foreground/[0.05] data-[state=checked]:bg-transparent"
-              >
-                {picked === c.id && <ActivePill layoutId="picked" variant="segment" className="rounded-[10px]" />}
-                <span className={cn(
-                      "relative z-10 text-center text-[12.5px] leading-tight font-medium text-balance transition-colors duration-150 group-hover/radio:text-foreground",
-                      // Not by data-state: the tooltip writes its own there.
-                      picked === c.id ? "text-foreground" : "text-muted-foreground",
-                    )}>
-                  {texts[c.id]?.label ?? c.id}
-                </span>
-                <span className="sr-only">{texts[c.id]?.detail}</span>
-              </RadioCard>
-            </Hint>
+            <RadioCard
+              key={c.id}
+              value={c.id}
+              aria-describedby={`${group}-${c.id}`}
+              onPointerEnter={(e) => e.pointerType === "mouse" && look(c.id)}
+              className="items-center gap-1.5 rounded-2xl bg-transparent px-1 pt-2.5 pb-2 hover:bg-foreground/[0.05] data-[state=checked]:bg-transparent"
+            >
+              {value === c.id && <ActivePill layoutId="picked" variant="segment" className="rounded-2xl" />}
+              <span className="relative z-10 flex w-full justify-center px-1 opacity-60 transition-opacity duration-150 group-hover/radio:opacity-100 group-data-[state=checked]/radio:opacity-100">
+                {c.figure}
+              </span>
+              <span className="relative z-10 text-center text-xs leading-tight font-medium text-balance text-muted-foreground transition-colors duration-150 group-data-[state=checked]/radio:text-foreground">
+                {c.label}
+              </span>
+              <span id={`${group}-${c.id}`} className="sr-only">
+                {c.detail}
+              </span>
+            </RadioCard>
           ))}
         </RadioGroup>
       </LayoutGroup>
-    </Question>
+      {/* Two lines kept, so nothing below moves while the pointer goes over the choices. */}
+      <div className="min-h-8 px-0.5 text-xs leading-4 text-pretty text-muted-foreground">{shown ? shown.detail : none}</div>
+    </div>
   );
 }
 
@@ -152,23 +152,28 @@ function SimpleProcess() {
   const changed = changedOverrides(state);
   const ownPreset = setup.processes.find((p) => p.name === state.process)?.user ?? false;
   const touched = (ids: string[]) => ownPreset || ids.some((id) => id in changed);
-  const none = (choices: Choice[]) => <CustomNote touched={touched(choices.flatMap((c) => Object.keys(c.values)))} />;
+  const note = (choices: Choice[]) => <CustomNote touched={touched(choices.flatMap((c) => Object.keys(c.values)))} />;
 
-  // While a thumb is held, the words follow it.
-  const [heldProcess, setHeldProcess] = useState<string | null>(null);
-  const [heldStrength, setHeldStrength] = useState<string | null>(null);
-  const level = levels.find((l) => l.process.name === heldProcess) ?? current;
-  const quality = level && t.simple.qualityLevels[level.level];
-  const strong = setup.strengths.find((s) => s.id === (heldStrength ?? strength));
+  // Under the pointer: the drawing tries the choice on before it is picked.
+  const [lookLevel, setLookLevel] = useState<QualityLevel | null>(null);
+  const [lookStrength, setLookStrength] = useState<string | null>(null);
+  const level = levels.find((l) => l.level === lookLevel) ?? current;
+  const trying = lookLevel !== null && level !== current;
+  // Choosing a finish keeps what was set by hand, and so does the drawing.
+  const look: Record<string, SettingValue> = {
+    ...values,
+    ...(trying ? { ...level!.process.values, ...state.overrides, layer_height: level!.process.layerHeight } : {}),
+    ...setup.strengths.find((s) => s.id === lookStrength)?.values,
+  };
+  const layer = drawn(look.layer_height, 0.2);
 
-  const setProcess = (process: string) => dispatch({ type: "setProcess", process, level: true });
-  const setStrength = (id: string) => {
-    const s = setup.strengths.find((x) => x.id === id);
-    if (s) apply(s.values);
+  const pick = <T extends string>(choices: Choice[], id: T) => {
+    const c = choices.find((x) => x.id === id);
+    if (c) apply(c.values);
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="plastic flex flex-col gap-3.5 pt-1" style={plasticStyle(state.slots[0]?.color)}>
       {brixHelps && (
         <AskBrix
           disabled={state.objects.length === 0 || state.slice.status === "slicing"}
@@ -179,52 +184,105 @@ function SimpleProcess() {
         />
       )}
 
-      <Question title={t.simple.quality} answer={quality?.label} >
-        <RadioGroup aria-label={t.simple.quality} value={current?.process.name ?? ""} onValueChange={setProcess} className="gap-2">
-          {scale.length > 1 && (
-            <div>
-              <StopSlider
-                stops={scale.map((l) => ({ value: l.process.name, label: t.simple.qualityLevels[l.level]!.label }))}
-                value={current?.process.name ?? null}
-                onPick={setProcess}
-                onDrag={setHeldProcess}
-              />
-              <Ends from={t.simple.faster} to={t.simple.finer} />
+      <div className="flex flex-col gap-2">
+        <Heading>{t.simple.quality}</Heading>
+        <LayoutGroup id="quality-segment">
+          <RadioGroup
+            aria-label={t.simple.quality}
+            value={current?.process.name ?? ""}
+            onValueChange={(process) => dispatch({ type: "setProcess", process, level: true })}
+            onPointerLeave={() => setLookLevel(null)}
+            className="gap-0 rounded-[20px] bg-foreground/[0.045] p-1"
+          >
+            <div className="relative px-3 pt-6">
+              <Caption className="left-3">{t.simple.outside}</Caption>
+              <Caption className="right-3">{t.simple.inside}</Caption>
+              <div key={state.process} className="piece-print">
+                <PieceFigure layer={layer} walls={drawn(look.wall_loops, 2)} infill={drawn(look.sparse_infill_density, 15)} />
+              </div>
             </div>
-          )}
-          {level !== extreme && <p className="text-xs leading-4 text-pretty text-muted-foreground">{quality?.detail ?? t.simple.qualityHint}</p>}
-          {extreme && (
-            <RadioCard value={extreme.process.name} className="-mx-1.5 flex-row items-center gap-3 rounded-xl bg-transparent px-1.5 py-1.5">
-              <span className="min-w-0 flex-1 text-xs leading-4 text-pretty text-muted-foreground">
-                <span className="text-[13px] font-medium text-foreground">{t.simple.qualityLevels.extreme?.label}</span>
-                <span className="block">{current === extreme ? t.simple.qualityLevels.extreme?.detail : t.simple.extremeShort}</span>
-              </span>
-              <RadioDot />
-            </RadioCard>
-          )}
-        </RadioGroup>
-      </Question>
-
-      {setup.strengths.length > 1 && (
-        <Question
-          title={t.simple.strength}
-          answer={strong && strengthLabels[strong.id].label}
-          note={strong ? strengthLabels[strong.id].detail : extremeAsIs ? t.simple.extremeStrength : none(setup.strengths)}
-        >
-          <RadioGroup aria-label={t.simple.strength} value={strength ?? ""} onValueChange={setStrength} className="gap-0">
-            <StopSlider
-              stops={setup.strengths.map((s) => ({ value: s.id, label: strengthLabels[s.id].label }))}
-              value={strength}
-              onPick={setStrength}
-              onDrag={setHeldStrength}
-            />
-            <Ends from={t.simple.decor} to={t.simple.holds} />
+            <div className="flex flex-col px-3 pt-2 pb-1">
+              <p className="flex items-baseline justify-between gap-2">
+                <span className="text-[15px] font-semibold tracking-[-0.015em]">{level ? t.simple.qualityLevels[level.level]?.label : t.profiles.mine}</span>
+                <span className="font-num text-xs text-muted-foreground">{formatNumber(layer, 2)} mm</span>
+              </p>
+              {/* Two lines at most: a longer text would push the choices from under the pointer. */}
+              <p className="min-h-8 text-xs leading-4 text-pretty text-muted-foreground">
+                {!level ? t.simple.qualityHint : level === extreme ? t.simple.extremeShort : t.simple.qualityLevels[level.level]?.detail}
+              </p>
+            </div>
+            <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.max(1, scale.length)}, minmax(0, 1fr))` }}>
+              {scale.map(({ level: id, process }) => (
+                <RadioCard
+                  key={id}
+                  value={process.name}
+                  aria-label={`${t.simple.qualityLevels[id]?.label}, ${formatNumber(process.layerHeight, 2)} mm`}
+                  onPointerEnter={(e) => e.pointerType === "mouse" && setLookLevel(id)}
+                  className="items-center rounded-2xl bg-transparent px-1.5 py-2.5 hover:bg-foreground/[0.05] data-[state=checked]:bg-transparent"
+                >
+                  {current?.level === id && <ActivePill layoutId="quality-active-pill" variant="segment" className="rounded-2xl" />}
+                  <span className="relative z-10 flex w-full justify-center opacity-55 transition-opacity duration-150 group-hover/radio:opacity-100 group-data-[state=checked]/radio:opacity-100">
+                    <LayerSteps layer={process.layerHeight * (0.4 / (setup.machine.nozzleDiameter || 0.4))} />
+                  </span>
+                </RadioCard>
+              ))}
+            </div>
+            {scale.length > 1 && (
+              <div aria-hidden="true" className="flex justify-between gap-2 px-3 pt-0.5 pb-2 text-2xs text-muted-foreground">
+                <span>{t.simple.faster}</span>
+                <span>{t.simple.finer}</span>
+              </div>
+            )}
+            {extreme && (
+              <RadioCard
+                value={extreme.process.name}
+                onPointerEnter={(e) => e.pointerType === "mouse" && setLookLevel("extreme")}
+                className="flex-row items-center gap-3 rounded-2xl bg-transparent px-3 py-2.5 hover:bg-foreground/[0.05] data-[state=checked]:bg-transparent"
+              >
+                {current === extreme && <ActivePill layoutId="quality-active-pill" variant="segment" className="rounded-2xl" />}
+                <span className="relative z-10 min-w-0 flex-1">
+                  <span className="block text-[13px] font-medium">{t.simple.qualityLevels.extreme?.label}</span>
+                  <span className="block text-xs leading-4 text-pretty text-muted-foreground">
+                    {current === extreme ? t.simple.qualityLevels.extreme?.detail : t.simple.extremeShort}
+                  </span>
+                </span>
+                <span className="relative z-10 flex">
+                  <RadioDot />
+                </span>
+              </RadioCard>
+            )}
           </RadioGroup>
-        </Question>
-      )}
+        </LayoutGroup>
+      </div>
 
-      <WordChoices title={t.simple.support} choices={SUPPORT_CHOICES} texts={t.simple.supportOptions} values={values} onPick={apply} none={none(SUPPORT_CHOICES)} />
-      <WordChoices title={t.simple.adhesion} choices={ADHESION_CHOICES} texts={t.simple.adhesionOptions} values={values} onPick={apply} none={none(ADHESION_CHOICES)} />
+      {setup.strengths.length > 0 && (
+        <FigureChoices
+          title={t.simple.strength}
+          value={strength}
+          onPick={(id) => pick(setup.strengths, id)}
+          onLook={setLookStrength}
+          choices={setup.strengths.map((s) => ({
+            id: s.id,
+            ...strengthLabels[s.id],
+            figure: <StrengthArt walls={drawn(s.values.wall_loops, 2)} infill={drawn(s.values.sparse_infill_density, 15)} />,
+          }))}
+          none={extremeAsIs ? t.simple.extremeStrength : note(setup.strengths)}
+        />
+      )}
+      <FigureChoices
+        title={t.simple.support}
+        value={matchChoice(values, SUPPORT_CHOICES)}
+        onPick={(id) => pick(SUPPORT_CHOICES, id)}
+        choices={SUPPORT_CHOICES.map(({ id }) => ({ id, ...t.simple.supportOptions[id]!, figure: <SupportArt id={id} /> }))}
+        none={note(SUPPORT_CHOICES)}
+      />
+      <FigureChoices
+        title={t.simple.adhesion}
+        value={matchChoice(values, ADHESION_CHOICES)}
+        onPick={(id) => pick(ADHESION_CHOICES, id)}
+        choices={ADHESION_CHOICES.map(({ id }) => ({ id, ...t.simple.adhesionOptions[id]!, figure: <AdhesionArt id={id} /> }))}
+        none={note(ADHESION_CHOICES)}
+      />
     </div>
   );
 }
@@ -425,9 +483,9 @@ function AdvancedProcess() {
           })}
         </div>
       ) : (
-        <Tabs ref={pageTabs} value={shownPage} onValueChange={openPage} className="scroll-mt-11">
+        <Tabs ref={pageTabs} value={shownPage} onValueChange={openPage} className="scroll-mt-12">
           {/* Stays in reach while the page scrolls, under the header of the block. */}
-          <div className="@container sticky top-11 z-[9] -mx-1 bg-popover px-1 pb-1">
+          <div className="@container sticky top-12 z-[9] -mx-1 bg-popover px-1 pb-1">
             <PageTabs pages={pages.map(({ page: id, groups }) => ({ id, dirty: groups.some((g) => g.defs.some((d) => isModified(d.id))) }))} />
           </div>
           {pages.map(({ page: id, groups }) => (
