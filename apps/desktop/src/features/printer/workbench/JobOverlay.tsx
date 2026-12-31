@@ -1,8 +1,9 @@
 import { motion } from "motion/react";
 import { useState } from "react";
-import { CircleSlash, Pause, Play, Square } from "@/components/icons";
+import { ChevronDown, CircleSlash, Pause, Play, Square } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { getLocale } from "@/lib/locale";
@@ -155,7 +156,7 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
 
   const speeds =
     job.speedModes.length > 0 ? (
-      <div role="group" aria-label={task.speedMode} className="flex gap-0.5 rounded-full bg-foreground/[0.06] p-0.5">
+      <div role="group" aria-label={task.speedMode} className="hidden gap-0.5 rounded-full bg-foreground/[0.06] p-0.5 @3xl:flex">
         {job.speedModes.map((m) => {
           const on = job.speedMode === m.mode;
           return (
@@ -175,6 +176,29 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
           );
         })}
       </div>
+    ) : null;
+
+  const speedNow = job.speedModes.find((m) => m.mode === job.speedMode);
+  /** On a narrow stage the row of speeds would run over the numbers and out of the picture: one button with the current one. */
+  const speedMenu =
+    job.speedModes.length > 0 ? (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="secondary" size="sm" className="rounded-full @3xl:hidden" disabled={!canControl} aria-label={task.speedMode}>
+            {speedNow ? speedName(speedNow.title) : task.speedMode}
+            <ChevronDown className="size-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="end">
+          <DropdownMenuRadioGroup value={String(job.speedMode)} onValueChange={(v) => Number(v) !== job.speedMode && void onSpeedMode(Number(v))}>
+            {job.speedModes.map((m) => (
+              <DropdownMenuRadioItem key={m.mode} value={String(m.mode)}>
+                {speedName(m.title)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     ) : null;
 
   const extras = (
@@ -198,7 +222,7 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
         {title}
         <div className="pointer-events-auto flex max-w-xs flex-col gap-2">{extras}</div>
       </div>
-      <motion.div {...rise(1)} className="absolute bottom-6 left-6 flex max-w-[60%] flex-col gap-1.5">
+      <motion.div {...rise(1)} className={cn("absolute bottom-6 left-6 flex flex-col gap-1.5", preparing ? "max-w-[60%]" : "max-w-[calc(100%-18rem)] @3xl:max-w-[calc(100%-34rem)]")}>
         {preparing ? (
           <>
             <span className="text-2xl leading-tight font-medium tracking-[-0.04em] text-balance [text-shadow:0_2px_24px_rgb(0_0_0/0.35)]">
@@ -220,6 +244,7 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
       </motion.div>
       <motion.div {...rise(2)} className="glass pointer-events-auto absolute right-4 bottom-5 flex items-center gap-2 rounded-full p-1.5">
         {!preparing && speeds}
+        {!preparing && speedMenu}
         {controls}
       </motion.div>
       {/* Progress along the bottom edge of the stage: one piece for each step until the print starts */}

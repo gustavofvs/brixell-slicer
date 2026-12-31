@@ -1032,9 +1032,7 @@ export function PrinterWorkbench() {
                       className="relative flex h-10 w-full items-center justify-between gap-2.5 rounded-2xl px-3.5 text-sm text-foreground/75 transition-colors outline-none hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:font-semibold data-[state=active]:text-foreground max-[860px]:w-auto max-[860px]:shrink-0"
                     >
                       {activeTab === id && <ActivePill layoutId="printer-workbench-pill" variant="nav" className="rounded-2xl border-transparent dark:border-transparent" />}
-                      <span className="relative z-10 flex items-center gap-2.5 truncate">
-                        <span className="truncate">{t.printer.workbench.tabs[id]}</span>
-                      </span>
+                      <span className="relative z-10 line-clamp-2 min-w-0 text-left leading-tight">{t.printer.workbench.tabs[id]}</span>
                       {id === "ace" && lowSpoolCount > 0 && (
                         <span className="relative z-10 ml-auto size-2 shrink-0 rounded-full bg-amber-500" aria-label={`${lowSpoolCount}`} />
                       )}
@@ -1260,7 +1258,7 @@ export function PrinterWorkbench() {
                                         {slot.loaded ? (
                                           <>
                                             <span className="font-medium">{slot.material || (local ? "?" : "PLA")}</span>{" "}
-                                            <span className={cn("font-num", tone)}>{formatGrams(rem)}</span>
+                                            <span className={cn("font-num whitespace-nowrap", tone)}>{formatGrams(rem)}</span>
                                             <span className={cn("block h-4 text-xs text-primary", !feeding && "invisible")}>
                                               {t.printer.workbench.ace.feeding}
                                             </span>
