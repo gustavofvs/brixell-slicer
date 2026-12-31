@@ -1,6 +1,6 @@
 import { Loader2, Plus, X } from "@/components/icons";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { ActivePill } from "@/components/ui/tabs";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
@@ -13,7 +13,7 @@ import { useSlicer } from "../SlicerContext";
  * Browser-style floating pill project tab bar with instant 0ms switching.
  * Active tab pill glides between tabs; new and closed tabs animate in/out smoothly.
  */
-export function ProjectTabBar() {
+export const ProjectTabBar = memo(function ProjectTabBar() {
   const { projectTabs, activeProjectTabId, actions } = useSlicer();
   const mod = modKeyLabel();
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
@@ -148,4 +148,4 @@ export function ProjectTabBar() {
       </div>
     </LayoutGroup>
   );
-}
+});

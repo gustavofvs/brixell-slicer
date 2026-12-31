@@ -1,6 +1,6 @@
 import { Check, ChevronDown, Download, RefreshCw, Search, Settings, UserRound } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
+import { lazy, memo, Suspense, useMemo, useSyncExternalStore } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { useLens } from "@/components/glass/useLens";
 import { LanguageMenu } from "@/components/LanguageMenu";
@@ -51,7 +51,7 @@ function useNarrower(px: number): boolean {
 }
 
 /** Window title bar: the app draws it so it matches the rest (macOS keeps its traffic lights). `clear` lets the screen show behind it. */
-export function TopBar({ clear = false }: { clear?: boolean }) {
+export const TopBar = memo(function TopBar({ clear = false }: { clear?: boolean }) {
   const { state, dispatch, actions, printers } = useSlicer();
   const shell = useShell();
   const sliced = state.slice.status === "done";
@@ -317,7 +317,7 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
       {shell.connectGuide && <ConnectGuide onOpen={out.handToConnect} onSave={out.save} onClose={() => shell.setConnectGuide(false)} />}
     </header>
   );
-}
+});
 
 /** Brixell mark, from the official logo. */
 function Logo() {

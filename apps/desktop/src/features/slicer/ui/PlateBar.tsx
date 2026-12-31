@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Check, Layers, Plus, X } from "@/components/icons";
 import { useLens } from "@/components/glass/useLens";
 import { toast } from "sonner";
@@ -13,7 +14,7 @@ import { allPlates, allSetups, allSlices } from "../state";
  * Anycubic Slicer Next: click one to edit it, + adds an empty one, × removes
  * the open one (undo brings it back).
  */
-export function PlateBar() {
+export const PlateBar = memo(function PlateBar() {
   const { state, dispatch, actions } = useSlicer();
   const plates = allPlates(state);
   const slices = allSlices(state);
@@ -117,4 +118,4 @@ export function PlateBar() {
       </Hint>
     </nav>
   );
-}
+});

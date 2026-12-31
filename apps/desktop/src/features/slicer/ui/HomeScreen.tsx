@@ -3,7 +3,7 @@ import emptyRecentDark from "@/assets/banners/empty-recent-dark.webp";
 import emptyRecentLight from "@/assets/banners/empty-recent-light.webp";
 import { ThemedArt } from "@/components/brand/ThemedArt";
 import { Droplets, X } from "@/components/icons";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { RevealWords } from "@/components/glass/Reveal";
 import { Button } from "@/components/ui/button";
@@ -42,7 +42,7 @@ const BAR_PX = 56;
 const SHEET_OVER_PX = 28;
 
 /** `onCovered` tells the bar above when the page has slid over the landscape and needs a ground of its own. */
-export function HomeScreen({ onCovered }: { onCovered?: (covered: boolean) => void }) {
+export const HomeScreen = memo(function HomeScreen({ onCovered }: { onCovered?: (covered: boolean) => void }) {
   const world = useRef<HTMLElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
 
@@ -77,7 +77,7 @@ export function HomeScreen({ onCovered }: { onCovered?: (covered: boolean) => vo
       </div>
     </ScrollArea>
   );
-}
+});
 
 /**
  * The last reading, only when it is of the printer chosen here: a linked Bambu Lab

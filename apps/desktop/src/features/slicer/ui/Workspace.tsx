@@ -1,7 +1,7 @@
 import { useLens } from "@/components/glass/useLens";
 import { Box, Boxes, BoxSelect, Eraser, FromBelow, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { type ComponentProps, lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -43,7 +43,7 @@ import { TransformPanel } from "./TransformPanel";
 const Viewport = lazy(() => import("../viewport/Viewport").then((m) => ({ default: m.Viewport })));
 
 /** Prepare and Preview share this layout: settings on the left, the plate on the right (Orca / Anycubic Slicer Next structure). */
-export function Workspace() {
+export const Workspace = memo(function Workspace() {
   const { state, dispatch, actions, setupError } = useSlicer();
   const { view, requestView } = useShell();
   const { resolved } = useTheme();
@@ -94,6 +94,48 @@ export function Workspace() {
     [has, actions, dispatch],
   );
 
+  // The plate is drawn again only when something it shows changes, so what it gets keeps its identity.
+  const { paths, upTo, moves, colorBy, hidden } = preview;
+  const shown = useMemo(() => (previewing && paths ? { paths, upTo, moves, colorBy, hidden } : null), [previewing, paths, upTo, moves, colorBy, hidden]);
+  const cutId = cutting?.id;
+  const [tiltX, tiltY] = cutTilt;
+  const cut = useMemo(
+    () => (cutId === undefined ? null : { id: cutId, height: cutAt, tilt: [tiltX, tiltY] as [number, number] }),
+    [cutId, cutAt, tiltX, tiltY],
+  );
+  const measure = useMemo(
+    () => (measuring ? { points: measurePoints, onPoint: (p: MeasurePoint) => setMeasurePoints((pts) => addPoint(pts, p)) } : null),
+    [measuring, measurePoints],
+  );
+  const { objects, plates: parkedPlates, plate } = state;
+  const inPrepare = state.view === "prepare";
+  const plates = useMemo(
+    () =>
+      inPrepare
+        ? {
+            all: allPlates({ objects, plates: parkedPlates, plate }),
+            open: plate,
+            name: t.plate.name,
+            onOpen: (index: number) => dispatch({ type: "selectPlate", index }),
+            onAdd: () => dispatch({ type: "addPlate" }),
+            addLabel: t.plates.add,
+          }
+        : null,
+    [inPrepare, objects, parkedPlates, plate, dispatch],
+  );
+  const select = useCallback((id: number | null, additive?: boolean) => dispatch({ type: "select", id, additive }), [dispatch]);
+  const selectBox = useCallback((ids: number[]) => dispatch({ type: "selectMany", ids, additive: true }), [dispatch]);
+  const openMenu = useCallback((id: number, x: number, y: number) => setMenu({ id, x, y }), []);
+  const { layOnFace } = actions;
+  const layFace = useCallback<ComponentProps<typeof Viewport>["onLayFace"]>(
+    (id, normal) => {
+      layOnFace(id, normal);
+      dispatch({ type: "setTool", tool: "move" });
+    },
+    [layOnFace, dispatch],
+  );
+  const sidebarMenu = useCallback((id: number, x: number, y: number) => inPrepare && setMenu({ id, x, y }), [inPrepare]);
+
   // Camera shortcuts, as in Orca: 0 3D, 1 top, 2 bottom, 3 front, Z fit.
   useEffect(() => {
     if (state.view !== "prepare" && state.view !== "preview") return;
@@ -117,7 +159,7 @@ export function Workspace() {
       {/* One studio from edge to edge: the settings float on it as a slab, next to the plate. */}
       <div className="stage mx-2 mb-2 grid min-h-0 flex-1 grid-cols-[clamp(296px,24vw,368px)_minmax(0,1fr)] overflow-hidden rounded-3xl border border-border">
         <aside aria-label={t.sidebar.region} className="glass-dense m-2.5 mr-0 bg-popover! flex min-h-0 flex-col overflow-hidden rounded-[22px]">
-          <Sidebar onExtras={setExtras} onMenu={(id, x, y) => state.view === "prepare" && setMenu({ id, x, y })} />
+          <Sidebar onExtras={setExtras} onMenu={sidebarMenu} />
         </aside>
 
         <main className="relative min-h-0 overflow-hidden">
@@ -151,45 +193,21 @@ export function Workspace() {
                 selection={state.selection}
                 primaryId={state.selectedId}
                 tool={state.tool}
-                onSelect={(id, additive) => dispatch({ type: "select", id, additive })}
-                onBox={(ids) => dispatch({ type: "selectMany", ids, additive: true })}
-                cut={cutting ? { id: cutting.id, height: cutAt, tilt: cutTilt } : null}
-                measure={measuring ? { points: measurePoints, onPoint: (p) => setMeasurePoints((pts) => addPoint(pts, p)) } : null}
+                onSelect={select}
+                onBox={selectBox}
+                cut={cut}
+                measure={measure}
                 painter={painting.painter}
-                onMenu={(id, x, y) => setMenu({ id, x, y })}
+                onMenu={openMenu}
                 onPlace={actions.place}
-                onLayFace={(id, normal) => {
-                  actions.layOnFace(id, normal);
-                  dispatch({ type: "setTool", tool: "move" });
-                }}
-                preview={
-                  previewing && preview.paths
-                    ? {
-                        paths: preview.paths,
-                        upTo: preview.upTo,
-                        moves: preview.moves,
-                        colorBy: preview.colorBy,
-                        hidden: preview.hidden,
-                      }
-                    : null
-                }
+                onLayFace={layFace}
+                preview={shown}
                 slicingSince={slicingSince}
                 view={view}
                 cubeLabels={t.view.cube}
                 plateButtons={state.view === "prepare" ? plateButtons : null}
                 bedModel={bedModel}
-                plates={
-                  state.view === "prepare"
-                    ? {
-                        all: allPlates(state),
-                        open: state.plate,
-                        name: t.plate.name,
-                        onOpen: (index) => dispatch({ type: "selectPlate", index }),
-                        onAdd: () => dispatch({ type: "addPlate" }),
-                        addLabel: t.plates.add,
-                      }
-                    : null
-                }
+                plates={plates}
               />
             </Suspense>
           )}
@@ -271,7 +289,7 @@ export function Workspace() {
       </div>
     </div>
   );
-}
+});
 
 /** Camera presets next to the view cube (bottom left, as in Anycubic Slicer Next). */
 function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n";
@@ -19,7 +19,7 @@ type SidebarTab = "process" | "filaments" | "objects";
  * The settings of the plate: the printer stays on top, the ways of printing stay at
  * the foot, and everything else is one click away in its tab instead of down a long scroll.
  */
-export function Sidebar({ onExtras, onMenu }: { onExtras: (target: ExtrasTarget) => void; onMenu: (id: number, x: number, y: number) => void }) {
+export const Sidebar = memo(function Sidebar({ onExtras, onMenu }: { onExtras: (target: ExtrasTarget) => void; onMenu: (id: number, x: number, y: number) => void }) {
   const { state } = useSlicer();
   const [tab, setTab] = useState<SidebarTab>("process");
   const touring = useLessonPhase() === "tour";
@@ -72,7 +72,7 @@ export function Sidebar({ onExtras, onMenu }: { onExtras: (target: ExtrasTarget)
       <PrintModesButton />
     </Tabs>
   );
-}
+});
 
 function Panel({ value, children }: { value: SidebarTab; children: React.ReactNode }) {
   return (
