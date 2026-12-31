@@ -98,7 +98,9 @@ tiny-skia-path = { opt-level = 3 }
 codegen-units = 1
 lto = true
 opt-level = "s"
-panic = "abort"
+# Never `abort`: a file the STEP reader cannot take, or a bug in one slice,
+# becomes an error on screen instead of closing the app with the work in it.
+panic = "unwind"
 strip = true
 
 # The app stays small (`s`), but the code that slices and reads models with
