@@ -12,6 +12,7 @@ import { inDesktopApp } from "@/lib/tauri";
 import { clearSchedule, launchDecision, scheduledVersion, scheduleForNextLaunch } from "./launchUpdate";
 import { releaseHighlights, releaseKind } from "./releaseNotes";
 import { UpdateBanner } from "./UpdateBanner";
+import { updateFailure, updateFailureText } from "./updateError";
 
 type View = { kind: "hidden" } | { kind: "ask"; update: Update } | { kind: "installing"; update: Update; percent: number | null };
 
@@ -45,7 +46,7 @@ export function UpdatePrompt({ enabled = import.meta.env.PROD }: { enabled?: boo
     } catch (err) {
       console.error("update install failed", err);
       setView({ kind: "hidden" });
-      toast.error(t.updates.error);
+      toast.error(updateFailureText(updateFailure(err)));
     }
   };
 

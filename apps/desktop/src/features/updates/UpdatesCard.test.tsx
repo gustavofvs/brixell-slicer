@@ -9,6 +9,7 @@ vi.mock("@tauri-apps/plugin-updater", () => ({ check }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch }));
 
 const { UpdatesCard } = await import("./UpdatesCard");
+const { updateFailure } = await import("./updateError");
 const { t } = await import("../../i18n");
 
 describe("UpdatesCard", () => {
@@ -46,10 +47,26 @@ describe("UpdatesCard", () => {
   });
 
   it("shows a retry button when the check fails", async () => {
-    check.mockRejectedValue(new Error("offline"));
+    check.mockRejectedValue("error sending request for url (https://github.com/x/latest.json)");
     render(<UpdatesCard />);
     await userEvent.click(screen.getByRole("button", { name: t.updates.check }));
     expect(await screen.findByRole("alert")).toHaveTextContent(t.updates.error);
     expect(screen.getByRole("button", { name: t.updates.retry })).toBeEnabled();
+  });
+
+  // The words of the updater plugin, from its error.rs.
+  it.each([
+    ["None of the fallback platforms `[\"darwin-aarch64-app\", \"darwin-aarch64\"]` were found in the response `platforms` object", "notReady"],
+    ["the platform `darwin-aarch64` was not found in the response `platforms` object", "notReady"],
+    ["Could not fetch a valid release JSON from the remote", "failed"],
+  ] as const)("does not blame the internet for: %s", async (message, text) => {
+    check.mockRejectedValue(message);
+    render(<UpdatesCard />);
+    await userEvent.click(screen.getByRole("button", { name: t.updates.check }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(t.updates[text]);
+  });
+
+  it("blames the internet when the computer is offline", () => {
+    expect(updateFailure("anything", false)).toBe("offline");
   });
 });

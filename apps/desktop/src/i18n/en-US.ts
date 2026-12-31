@@ -3611,6 +3611,8 @@ export const enUS = {
     ready: "Update installed. Restart to use the new version.",
     restart: "Restart now",
     error: "Couldn't check for updates. Check your internet and try again.",
+    notReady: "The update for your system isn't ready yet. Try again in a little while.",
+    failed: "Couldn't update right now. Try again in a little while.",
     retry: "Try again",
     devOnly: "Automatic updates only work in the installed app.",
     prompt: {

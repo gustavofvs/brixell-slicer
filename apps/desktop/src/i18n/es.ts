@@ -3610,6 +3610,8 @@ export const es = {
     ready: "Actualización instalada. Reinicia para usar la versión nueva.",
     restart: "Reiniciar ahora",
     error: "No se pudieron buscar actualizaciones. Revisa internet e inténtalo de nuevo.",
+    notReady: "La actualización para tu sistema aún no está lista. Inténtalo de nuevo en un rato.",
+    failed: "No se pudo actualizar ahora. Inténtalo de nuevo en un rato.",
     retry: "Reintentar",
     devOnly: "Las actualizaciones automáticas solo funcionan en la aplicación instalada.",
     prompt: {

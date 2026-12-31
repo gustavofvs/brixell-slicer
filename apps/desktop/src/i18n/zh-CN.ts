@@ -3610,6 +3610,8 @@ export const zhCN = {
     ready: "更新已安装。重启后使用新版本。",
     restart: "立即重启",
     error: "无法检查更新。请检查网络后重试。",
+    notReady: "适用于您系统的更新尚未准备好。请稍后重试。",
+    failed: "暂时无法更新。请稍后重试。",
     retry: "重试",
     devOnly: "自动更新仅在已安装的应用中可用。",
     prompt: {

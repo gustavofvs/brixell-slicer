@@ -3612,6 +3612,8 @@ export const de = {
     ready: "Update installiert. Starte neu, um die neue Version zu nutzen.",
     restart: "Jetzt neu starten",
     error: "Nach Updates konnte nicht gesucht werden. Prüfe dein Internet und versuche es noch einmal.",
+    notReady: "Das Update für dein System ist noch nicht fertig. Versuche es in Kürze noch einmal.",
+    failed: "Das Update hat gerade nicht geklappt. Versuche es in Kürze noch einmal.",
     retry: "Erneut versuchen",
     devOnly: "Automatische Updates funktionieren nur in der installierten App.",
     prompt: {

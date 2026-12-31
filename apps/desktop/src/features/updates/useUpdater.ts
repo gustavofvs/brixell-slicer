@@ -2,6 +2,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inDesktopApp } from "../../lib/tauri";
+import { type UpdateFailure, updateFailure } from "./updateError";
 
 export type UpdaterState =
   | { status: "unsupported" }
@@ -11,7 +12,7 @@ export type UpdaterState =
   | { status: "available"; version: string }
   | { status: "downloading"; percent: number | null }
   | { status: "ready" }
-  | { status: "error" };
+  | { status: "error"; reason: UpdateFailure };
 
 interface Options {
   /** Check once on mount. Off in dev builds, where there is no signed release to compare. */
@@ -27,7 +28,7 @@ async function findUpdate(): Promise<{ found: Update | null; next: UpdaterState 
     };
   } catch (err) {
     console.error("update check failed", err);
-    return { found: null, next: { status: "error" } };
+    return { found: null, next: { status: "error", reason: updateFailure(err) } };
   }
 }
 
@@ -73,7 +74,7 @@ export function useUpdater({ checkOnMount = import.meta.env.PROD }: Options = {}
       setState({ status: "ready" });
     } catch (err) {
       console.error("update install failed", err);
-      setState({ status: "error" });
+      setState({ status: "error", reason: updateFailure(err) });
     }
   }, []);
 

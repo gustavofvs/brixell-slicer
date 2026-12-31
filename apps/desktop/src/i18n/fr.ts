@@ -3611,6 +3611,8 @@ export const fr = {
     ready: "Mise à jour installée. Redémarrez pour utiliser la nouvelle version.",
     restart: "Redémarrer maintenant",
     error: "Impossible de rechercher des mises à jour. Vérifiez votre internet et réessayez.",
+    notReady: "La mise à jour pour votre système n’est pas encore prête. Réessayez dans un moment.",
+    failed: "Impossible de mettre à jour pour l’instant. Réessayez dans un moment.",
     retry: "Réessayer",
     devOnly: "La mise à jour automatique ne fonctionne que dans l’application installée.",
     prompt: {

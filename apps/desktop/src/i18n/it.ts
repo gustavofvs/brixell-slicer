@@ -3611,6 +3611,8 @@ export const it = {
     ready: "Aggiornamento installato. Riavvia per usare la nuova versione.",
     restart: "Riavvia ora",
     error: "Impossibile cercare aggiornamenti. Controlla internet e riprova.",
+    notReady: "L’aggiornamento per il tuo sistema non è ancora pronto. Riprova tra poco.",
+    failed: "Impossibile aggiornare adesso. Riprova tra poco.",
     retry: "Riprova",
     devOnly: "L’aggiornamento automatico funziona solo nell’app installata.",
     prompt: {

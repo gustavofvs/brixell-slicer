@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { updateFailureText } from "./updateError";
 import { useUpdater } from "./useUpdater";
 
 export function UpdatesCard() {
@@ -20,7 +21,7 @@ export function UpdatesCard() {
         {state.status === "available" && t.updates.available(state.version)}
         {state.status === "downloading" && t.updates.downloading(state.percent)}
         {state.status === "ready" && t.updates.ready}
-        {state.status === "error" && t.updates.error}
+        {state.status === "error" && updateFailureText(state.reason)}
       </p>
 
       {state.status === "downloading" && (

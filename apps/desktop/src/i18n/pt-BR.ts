@@ -3662,6 +3662,8 @@ export const ptBR = {
     ready: "Atualização instalada. Reinicie para usar a nova versão.",
     restart: "Reiniciar agora",
     error: "Não foi possível procurar atualizações. Confira a internet e tente de novo.",
+    notReady: "A atualização para o seu sistema ainda não está pronta. Tente de novo daqui a pouco.",
+    failed: "Não foi possível atualizar agora. Tente de novo daqui a pouco.",
     retry: "Tentar de novo",
     devOnly: "Atualizações automáticas só funcionam no app instalado.",
     prompt: {
