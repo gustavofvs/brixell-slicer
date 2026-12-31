@@ -648,7 +648,6 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                             onClick={() => {
                               void (async () => {
                                 const choice = await confirm({
-                                  tone: "danger",
                                   title: t.warnings.deleteJournalTitle,
                                   description: t.warnings.deleteJournalDesc,
                                   choices: [
@@ -711,7 +710,6 @@ function ModelDetailBody({ response }: { response: NonNullable<ReturnType<typeof
                         onClick={() => {
                           void (async () => {
                             const choice = await confirm({
-                              tone: "danger",
                               title: t.warnings.deleteVariantTitle(v.name),
                               description: t.warnings.deleteVariantDesc,
                               choices: [

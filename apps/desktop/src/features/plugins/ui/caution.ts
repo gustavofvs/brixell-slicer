@@ -21,7 +21,6 @@ export async function switchMode({ manifest: m }: Installed, mode: string, on: b
     const answer = await confirm({
       title: t.plugins.betaTitle(m.name),
       description: m.caution ?? t.plugins.betaText,
-      tone: "warning",
       choices: [
         { id: "cancel", label: t.plugins.cancel, variant: "ghost" },
         { id: "on", label: t.plugins.betaAccept },

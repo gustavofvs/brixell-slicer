@@ -19,6 +19,8 @@ import { OtherPlates } from "./OtherPlates";
 import { PlateGlide } from "./PlateGlide";
 import { PlateControls, type PlateButton } from "./PlateControls";
 import type { Painter } from "../painting/Painter";
+import { offerPhoto } from "../platePicture";
+import { BED_NAME, takePhoto } from "./platePhoto";
 import { PlateMesh, disposeAllPlateGeometries } from "./PlateMesh";
 import { useBelow } from "./useBelow";
 import { VolumeMeshes } from "./VolumeMeshes";
@@ -115,6 +117,23 @@ function WebGLCleanup() {
       gl.dispose();
     };
   }, [gl, scene]);
+  return null;
+}
+
+/** Lets a question show the parts it is about. */
+function Photographer() {
+  const get = useThree((s) => s.get);
+  useEffect(
+    () =>
+      offerPhoto(() => {
+        const { gl, scene, camera, invalidate } = get();
+        return takePhoto(gl, scene, () => {
+          gl.render(scene, camera);
+          invalidate();
+        });
+      }),
+    [get],
+  );
   return null;
 }
 
@@ -234,7 +253,9 @@ export function Viewport(props: Props) {
       />
       <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.35} />
       <LightFromBelow at={[w / 2, d / 2]} />
-      <Bed size={bed} maxHeight={maxHeight} plateName={plateName} scene={scene} model={bedModel} />
+      <group name={BED_NAME}>
+        <Bed size={bed} maxHeight={maxHeight} plateName={plateName} scene={scene} model={bedModel} />
+      </group>
       {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} scene={scene} />}
       {plates && !preview && slicingSince === null && (
         <OtherPlates
@@ -315,6 +336,7 @@ export function Viewport(props: Props) {
       <CameraRig bed={bed} request={view} focus={focus} />
       {dense && !preview && !slowDevice && <SlowFrames moving={interacting} onSlow={() => setSlowDevice(true)} />}
       <WebGLCleanup />
+      <Photographer />
       {plates && <PlateGlide bed={bed} count={plates.all.length} open={plates.open} />}
       {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}
       <GizmoHelper alignment="bottom-left" margin={[72, 72]}>

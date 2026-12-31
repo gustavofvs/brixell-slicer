@@ -61,7 +61,7 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
           className="grid h-full min-h-0 grid-cols-[224px_minmax(0,1fr)]"
         >
           <nav className="flex flex-col gap-4 m-2 mr-0 rounded-[22px] bg-foreground/[0.045] p-3 pt-4">
-            <DialogTitle className="px-2 text-base">{t.appSettings.title}</DialogTitle>
+            <DialogTitle className="px-2 text-xl">{t.appSettings.title}</DialogTitle>
             <LayoutGroup id="settings-nav">
               <TabsPrimitive.List aria-label={t.appSettings.title} className="flex flex-col gap-4">
                 {NAV.map(({ group, items }) => (
@@ -146,7 +146,7 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
 function PageTitle({ title, hint }: { title: string; hint?: string }) {
   return (
     <header className="mb-4 pr-8">
-      <h3 className="text-lg font-semibold">{title}</h3>
+      <h3 className="font-display text-xl font-semibold tracking-[-0.02em]">{title}</h3>
       {hint && <DialogDescription className="mt-0.5">{hint}</DialogDescription>}
     </header>
   );
@@ -502,7 +502,6 @@ function HubSection() {
 
   const clearCache = async () => {
     const choice = await confirm({
-      tone: "danger",
       title: t.warnings.clearCacheTitle,
       description: t.warnings.clearCacheDesc,
       choices: [

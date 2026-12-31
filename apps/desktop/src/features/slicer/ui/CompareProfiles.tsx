@@ -46,7 +46,7 @@ export function CompareProfiles({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="h-[min(640px,86vh)] w-[min(820px,94vw)]">
+      <DialogContent className="max-h-[min(640px,86vh)] min-h-72 w-[min(820px,94vw)]">
         <DialogHeader>
           <DialogTitle>{t.profiles.compare}</DialogTitle>
           <DialogDescription>{t.profiles.compareHint}</DialogDescription>

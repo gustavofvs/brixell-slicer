@@ -10,7 +10,6 @@ import { useBrixellAccount } from "./BrixellAccount";
 
 async function askAndDelete(deleteAccount: () => Promise<void>) {
   const choice = await confirm({
-    tone: "danger",
     title: t.accounts.brixellDeleteTitle,
     description: t.accounts.brixellDeleteText,
     choices: [

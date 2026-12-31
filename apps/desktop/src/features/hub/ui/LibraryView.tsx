@@ -50,7 +50,6 @@ export function LibraryView({ queueOnly, filter, importingId, onImport, onExplor
 
   const removeCollection = async (id: string, name: string) => {
     const choice = await confirm({
-      tone: "danger",
       title: t.warnings.deleteCollectionTitle(name),
       description: t.warnings.deleteCollectionDesc,
       choices: [

@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
@@ -27,11 +26,7 @@ import { PlateBar } from "./PlateBar";
 import { PreviewOverlay } from "./PreviewOverlay";
 import { ProjectTabBar } from "./ProjectTabBar";
 import { useShell } from "./ShellContext";
-import { FilamentSection } from "./sidebar/FilamentSection";
-import { ObjectsSection } from "./sidebar/ObjectsSection";
-import { PrinterSection } from "./sidebar/PrinterSection";
-import { ProcessSection } from "./sidebar/ProcessSection";
-import { PrintModesSection } from "../../plugins/ui/PrintModes";
+import { Sidebar } from "./sidebar/Sidebar";
 import { useGuideRequest } from "../guide/ask";
 import { addPoint, type MeasurePoint } from "../measure";
 import { BrixGuide } from "./guide/BrixGuide";
@@ -122,13 +117,7 @@ export function Workspace() {
       {/* One studio from edge to edge: the settings float on it as a slab, next to the plate. */}
       <div className="stage mx-2 mb-2 grid min-h-0 flex-1 grid-cols-[clamp(296px,24vw,368px)_minmax(0,1fr)] overflow-hidden rounded-3xl border border-border">
         <aside aria-label={t.sidebar.region} className="glass-dense m-2.5 mr-0 bg-popover! flex min-h-0 flex-col overflow-hidden rounded-[22px]">
-          <ScrollArea className="h-full">
-            <PrinterSection />
-            <FilamentSection />
-            <ObjectsSection onExtras={setExtras} onMenu={(id, x, y) => state.view === "prepare" && setMenu({ id, x, y })} />
-            <PrintModesSection />
-            <ProcessSection />
-          </ScrollArea>
+          <Sidebar onExtras={setExtras} onMenu={(id, x, y) => state.view === "prepare" && setMenu({ id, x, y })} />
         </aside>
 
         <main className="relative min-h-0 overflow-hidden">

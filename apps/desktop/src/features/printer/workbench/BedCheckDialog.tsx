@@ -177,7 +177,6 @@ export function BedCheckDialog({ printer, onClose, onReport, onApproved }: BedCh
 
   const forget = async () => {
     const choice = await confirm({
-      tone: "warning",
       title: t.warnings.clearBedRefTitle,
       description: t.warnings.clearBedRefDesc,
       choices: [

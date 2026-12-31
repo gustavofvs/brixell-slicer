@@ -5,8 +5,8 @@ export function AboutCard() {
   const state = useAppInfo();
 
   return (
-    <section aria-labelledby="about-title" className="rounded-2xl border border-border bg-card p-4 shadow-card">
-      <h2 id="about-title" className="mb-3 text-sm font-medium text-muted-foreground">
+    <section aria-labelledby="about-title" className="rounded-2xl bg-foreground/[0.04] p-4">
+      <h2 id="about-title" className="mb-3 text-sm font-semibold">
         {t.about.title}
       </h2>
       {state.status === "ready" ? (

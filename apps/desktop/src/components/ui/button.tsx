@@ -17,6 +17,8 @@ export const buttonVariants = cva(
         secondary: "bg-secondary/85 text-secondary-foreground hover:bg-accent aria-expanded:bg-accent dark:bg-white/[0.06] dark:hover:bg-white/[0.1]",
         ghost: "text-muted-foreground hover:bg-accent/70 hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground dark:hover:bg-white/[0.06]",
         destructive: "border-destructive/30 bg-destructive/8 text-destructive hover:bg-destructive/15 dark:text-red-300",
+        /** The one button of a question that cannot be undone. */
+        danger: "bg-[#d32f2f] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_1px_2px_rgb(0_0_0/0.2)] hover:bg-[#c02626]",
         link: "h-auto px-0 text-foreground underline underline-offset-4 hover:opacity-80",
       },
       size: {
@@ -42,5 +44,5 @@ export function Button({
   ...props
 }: React.ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
   const Comp = asChild ? Slot.Root : "button";
-  return <Comp data-slot="button" type={asChild ? undefined : type} className={cn(buttonVariants({ variant, size, className }))} {...props} />;
+  return <Comp data-slot="button" data-variant={variant ?? "default"} type={asChild ? undefined : type} className={cn(buttonVariants({ variant, size, className }))} {...props} />;
 }

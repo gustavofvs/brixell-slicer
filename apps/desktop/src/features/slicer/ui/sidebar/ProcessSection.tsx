@@ -1,6 +1,6 @@
-import { ChevronRight, CircleSlash, GitCompareArrows, Layers, Layers3, Search, Shield, ShieldCheck, Sparkles, Zap } from "@/components/icons";
+import { ChevronRight, GitCompareArrows, Search } from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -31,44 +31,109 @@ import { NumberField } from "../NumberField";
 import { OBJECT_SETTINGS } from "../ObjectExtras";
 import { deleteProfile, saveProfile } from "../profiles";
 import { PlateSetup } from "./PlateSetup";
-import { Section } from "./Section";
 import { ResetButton, SettingRow } from "./SettingRow";
+import { StopSlider } from "./StopSlider";
 
 export function ProcessSection() {
   const { state, dispatch } = useSlicer();
   if (!state.setup) return null;
   const advanced = state.level === "advanced";
   return (
-    <Section
-      title={t.sidebar.process}
-      lesson="process"
-      className="border-b-0"
-      aside={
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+    <section data-lesson="process" aria-label={t.sidebar.process} className="px-4 pb-3">
+      {/* Stays in reach while the settings scroll under it. */}
+      <div className="sticky top-0 z-10 -mx-4 flex h-11 items-center bg-popover px-4">
+        <label className="flex h-full flex-1 items-center justify-between gap-2 text-[13px] text-muted-foreground">
           {t.sidebar.advancedSwitch}
           <Switch checked={advanced} onCheckedChange={(on) => dispatch({ type: "setLevel", level: on ? "advanced" : "simple" })} />
         </label>
-      }
-    >
+      </div>
       <PlateSetup />
       <motion.div key={advanced ? "advanced" : "simple"} {...tabPanelTransition}>
         {advanced ? <AdvancedProcess /> : <SimpleProcess />}
       </motion.div>
-    </Section>
+    </section>
   );
 }
 
-function Heading({ children }: { children: React.ReactNode }) {
-  return <h3 className="px-0.5 text-[13px] font-semibold tracking-[-0.01em] text-foreground">{children}</h3>;
+/** One question of the simple mode: its name, the answer in use, the control and a line that explains the answer. */
+function Question({ title, answer, children, note }: { title: string; answer?: string; children: React.ReactNode; note?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-[18px] bg-foreground/[0.045] px-3.5 py-2.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-[13px] text-muted-foreground">{title}</h3>
+        {answer && (
+          <span aria-hidden="true" className="text-[15px] font-semibold tracking-[-0.015em]">
+            {answer}
+          </span>
+        )}
+      </div>
+      {children}
+      {note && <div className="text-xs leading-4 text-pretty text-muted-foreground">{note}</div>}
+    </div>
+  );
 }
 
-const CHOICE_ICONS: Record<string, typeof Shield> = {
-  none: CircleSlash,
-  auto: Sparkles,
-  everywhere: Layers,
-  brim: Shield,
-  raft: Layers3,
-};
+const Ends = ({ from, to }: { from: string; to: string }) => (
+  <div aria-hidden="true" className="-mt-1 flex justify-between gap-3 text-xs">
+    <span>{from}</span>
+    <span className="text-right">{to}</span>
+  </div>
+);
+
+/** A few answers in words, side by side. */
+function WordChoices({
+  title,
+  choices,
+  texts,
+  values,
+  onPick,
+  none,
+}: {
+  title: string;
+  choices: Choice[];
+  texts: Record<string, { label: string; detail: string }>;
+  values: Record<string, SettingValue>;
+  onPick: (values: Record<string, SettingValue>) => void;
+  /** Said when no answer is the one in use. */
+  none: React.ReactNode;
+}) {
+  const picked = matchChoice(values, choices);
+  const group = useId();
+  return (
+    <Question title={title} note={picked ? null : none}>
+      <LayoutGroup id={group}>
+        <RadioGroup
+          aria-label={title}
+          value={picked ?? ""}
+          onValueChange={(id) => {
+            const c = choices.find((x) => x.id === id);
+            if (c) onPick(c.values);
+          }}
+          className="grid-cols-[repeat(3,auto)] gap-0 rounded-xl bg-foreground/[0.06] p-0.5"
+        >
+          {choices.map((c) => (
+            <Hint key={c.id} label={texts[c.id]?.detail ?? ""}>
+              <RadioCard
+                value={c.id}
+                className="min-h-8 items-center justify-center rounded-[10px] bg-transparent px-1.5 py-1.5 hover:bg-foreground/[0.05] data-[state=checked]:bg-transparent"
+              >
+                {picked === c.id && <ActivePill layoutId="picked" variant="segment" className="rounded-[10px]" />}
+                <span className={cn(
+                      "relative z-10 text-center text-[12.5px] leading-tight font-medium text-balance transition-colors duration-150 group-hover/radio:text-foreground",
+                      // Not by data-state: the tooltip writes its own there.
+                      picked === c.id ? "text-foreground" : "text-muted-foreground",
+                    )}>
+                  {texts[c.id]?.label ?? c.id}
+                </span>
+                <span className="sr-only">{texts[c.id]?.detail}</span>
+              </RadioCard>
+            </Hint>
+          ))}
+        </RadioGroup>
+      </LayoutGroup>
+    </Question>
+  );
+}
 
 function SimpleProcess() {
   const { state, dispatch } = useSlicer();
@@ -76,22 +141,34 @@ function SimpleProcess() {
   const brixHelps = useHelpSwitches().all;
   const values = effectiveValues(state);
   const levels = qualityLevels(setup.processes, setup.machine.nozzleDiameter, setup.defaultProcess);
-  const current = levels.findIndex((l) => l.process.name === state.process);
+  const extreme = levels.find((l) => l.level === "extreme");
+  const scale = levels.filter((l) => l !== extreme);
+  const current = levels.find((l) => l.process.name === state.process);
   const strength = currentStrength(values, setup.strengths);
   const strengthIds = Object.keys(setup.strengths[0]?.values ?? {});
-  const extremeAsIs = levels[current]?.level === "extreme" && !strengthIds.some((id) => id in state.overrides);
+  const extremeAsIs = current?.level === "extreme" && !strengthIds.some((id) => id in state.overrides);
   const apply = (values: Record<string, SettingValue>) => dispatch({ type: "setOverrides", values });
   // Makers' presets seldom match one of our choices: that is not a change the person made.
   const changed = changedOverrides(state);
   const ownPreset = setup.processes.find((p) => p.name === state.process)?.user ?? false;
   const touched = (ids: string[]) => ownPreset || ids.some((id) => id in changed);
+  const none = (choices: Choice[]) => <CustomNote touched={touched(choices.flatMap((c) => Object.keys(c.values)))} />;
 
-  const layerMm = Number(values.layer_height ?? 0.2);
-  const wallLoops = values.wall_loops ?? 2;
-  const infillPct = values.sparse_infill_density ?? 15;
+  // While a thumb is held, the words follow it.
+  const [heldProcess, setHeldProcess] = useState<string | null>(null);
+  const [heldStrength, setHeldStrength] = useState<string | null>(null);
+  const level = levels.find((l) => l.process.name === heldProcess) ?? current;
+  const quality = level && t.simple.qualityLevels[level.level];
+  const strong = setup.strengths.find((s) => s.id === (heldStrength ?? strength));
+
+  const setProcess = (process: string) => dispatch({ type: "setProcess", process, level: true });
+  const setStrength = (id: string) => {
+    const s = setup.strengths.find((x) => x.id === id);
+    if (s) apply(s.values);
+  };
 
   return (
-    <div className="flex flex-col gap-6 pt-1">
+    <div className="flex flex-col gap-2">
       {brixHelps && (
         <AskBrix
           disabled={state.objects.length === 0 || state.slice.status === "slicing"}
@@ -102,187 +179,67 @@ function SimpleProcess() {
         />
       )}
 
-      {/* Read-only Live Recipe Summary bar (zero textboxes) */}
-      <dl className="grid grid-cols-3 rounded-2xl bg-foreground/[0.045] py-3 text-center">
-        <div className="px-1.5">
-          <dt className="text-[10px] text-muted-foreground">{t.simple.layer}</dt>
-          <dd className="font-num text-[17px] font-semibold tracking-[-0.02em] text-foreground">{formatNumber(Number.isFinite(layerMm) ? layerMm : 0.2, 2)} mm</dd>
-        </div>
-        <div className="px-1.5">
-          <dt className="text-[10px] text-muted-foreground">{t.simple.walls}</dt>
-          <dd className="font-num text-[17px] font-semibold tracking-[-0.02em] text-foreground">{String(wallLoops)}×</dd>
-        </div>
-        <div className="px-1.5">
-          <dt className="text-[10px] text-muted-foreground">{t.simple.infill}</dt>
-          <dd className="font-num text-[17px] font-semibold tracking-[-0.02em] text-foreground">{String(infillPct)}%</dd>
-        </div>
-      </dl>
-
-      <div className="flex flex-col gap-2">
-        <Heading>{t.simple.quality}</Heading>
-        <LayoutGroup id="quality-segment">
-          <RadioGroup
-            aria-label={t.simple.quality}
-            value={current >= 0 ? levels[current]!.process.name : ""}
-            onValueChange={(process) => dispatch({ type: "setProcess", process, level: true })}
-            className="grid-cols-3 gap-1 rounded-[20px] bg-foreground/[0.045] p-1"
-          >
-            {levels.map(({ level, process }, i) => (
-              <RadioCard
-                key={level}
-                value={process.name}
-                className={cn(
-                  "items-center gap-1 rounded-2xl bg-transparent px-1 py-2.5 hover:bg-foreground/[0.05] data-[state=checked]:bg-transparent",
-                  level === "extreme" && "col-span-3",
-                )}
-              >
-                {current === i && <ActivePill layoutId="quality-active-pill" variant="segment" className="rounded-2xl" />}
-                <span className={cn("relative z-10 flex items-center", level === "extreme" ? "gap-2" : "flex-col gap-1")}>
-                  {level === "extreme" ? (
-                    <Zap aria-hidden="true" className="size-3.5" />
-                  ) : (
-                    <LayerGlyph lines={i + (levels[0]?.level === "extreme" ? 1 : 2)} />
-                  )}
-                  <span className="text-[13px] font-medium">{t.simple.qualityLevels[level]?.label}</span>
-                  <span className="font-num text-[10px] text-muted-foreground">{formatNumber(process.layerHeight, 2)} mm</span>
-                </span>
-              </RadioCard>
-            ))}
-          </RadioGroup>
-        </LayoutGroup>
-        <p className="text-xs text-pretty text-muted-foreground">
-          {current >= 0
-            ? `${t.simple.qualityLevels[levels[current]!.level]?.detail} ${t.simple.perLayer(formatNumber(layerMm, 2))}`
-            : t.simple.qualityHint}
-        </p>
-      </div>
-
-      {setup.strengths.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <Heading>{t.simple.strength}</Heading>
-          <RadioGroup
-            aria-label={t.simple.strength}
-            value={strength ?? ""}
-            onValueChange={(id) => {
-              const s = setup.strengths.find((x) => x.id === id);
-              if (s) apply(s.values);
-            }}
-            className="grid-cols-2"
-          >
-            {setup.strengths.map((s, i) => {
-              const walls = s.values.wall_loops;
-              const infill = s.values.sparse_infill_density;
-              return (
-                <RadioCard key={s.id} value={s.id} className="gap-1 rounded-2xl p-3">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-foreground/90 group-data-[state=checked]/radio:text-foreground">
-                      {strengthLabels[s.id].label}
-                    </span>
-                    <RadioDot />
-                  </span>
-                  <span aria-hidden="true" className="my-1 flex gap-0.5">
-                    {setup.strengths.map((_, j) => (
-                      <span
-                        key={j}
-                        className={cn(
-                          "h-[3px] flex-1 rounded-full transition-colors",
-                          j <= i ? "bg-foreground/30 group-data-[state=checked]/radio:bg-foreground/75" : "bg-foreground/10",
-                        )}
-                      />
-                    ))}
-                  </span>
-                  {(walls !== undefined || infill !== undefined) && (
-                    <span className="font-num text-[11px] font-medium text-muted-foreground group-data-[state=checked]/radio:text-foreground/85">
-                      {walls !== undefined ? `${t.simple.walls}: ${String(walls)}` : ""}
-                      {walls !== undefined && infill !== undefined ? " · " : ""}
-                      {infill !== undefined ? `${String(infill)}%` : ""}
-                    </span>
-                  )}
-                  <span className="text-xs leading-snug text-muted-foreground">{strengthLabels[s.id].detail}</span>
-                </RadioCard>
-              );
-            })}
-          </RadioGroup>
-          {strength === null &&
-            (extremeAsIs ? (
-              <p className="text-xs text-pretty text-muted-foreground">{t.simple.extremeStrength}</p>
-            ) : (
-              <CustomNote touched={touched(strengthIds)} />
-            ))}
-        </div>
-      )}
-
-      <ChoiceGroup title={t.simple.support} choices={SUPPORT_CHOICES} texts={t.simple.supportOptions} values={values} touched={touched} onPick={apply} />
-      <ChoiceGroup title={t.simple.adhesion} choices={ADHESION_CHOICES} texts={t.simple.adhesionOptions} values={values} touched={touched} onPick={apply} />
-    </div>
-  );
-}
-
-function ChoiceGroup({
-  title,
-  choices,
-  texts,
-  values,
-  touched,
-  onPick,
-}: {
-  title: string;
-  choices: Choice[];
-  texts: Record<string, { label: string; detail: string }>;
-  values: Record<string, SettingValue>;
-  touched: (ids: string[]) => boolean;
-  onPick: (values: Record<string, SettingValue>) => void;
-}) {
-  const picked = matchChoice(values, choices);
-  return (
-    <div className="flex flex-col gap-2">
-      <Heading>{title}</Heading>
-      <RadioGroup
-        aria-label={title}
-        value={picked ?? ""}
-        onValueChange={(id) => {
-          const c = choices.find((x) => x.id === id);
-          if (c) onPick(c.values);
-        }}
-        className="gap-0.5 rounded-[20px] bg-foreground/[0.045] p-1"
-      >
-        {choices.map((c) => {
-          const Icon = CHOICE_ICONS[c.id] ?? ShieldCheck;
-          return (
-            <RadioCard key={c.id} value={c.id} className="flex-row items-center gap-3 rounded-2xl bg-transparent px-3 py-2.5">
-              <Icon
-                aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground transition-colors group-data-[state=checked]/radio:text-foreground"
+      <Question title={t.simple.quality} answer={quality?.label} >
+        <RadioGroup aria-label={t.simple.quality} value={current?.process.name ?? ""} onValueChange={setProcess} className="gap-2">
+          {scale.length > 1 && (
+            <div>
+              <StopSlider
+                stops={scale.map((l) => ({ value: l.process.name, label: t.simple.qualityLevels[l.level]!.label }))}
+                value={current?.process.name ?? null}
+                onPick={setProcess}
+                onDrag={setHeldProcess}
               />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[13px] font-medium text-foreground/90 group-data-[state=checked]/radio:text-foreground">
-                  {texts[c.id]?.label ?? c.id}
-                </span>
-                <span className="text-xs leading-snug text-muted-foreground">{texts[c.id]?.detail ?? ""}</span>
+              <Ends from={t.simple.faster} to={t.simple.finer} />
+            </div>
+          )}
+          {level !== extreme && <p className="text-xs leading-4 text-pretty text-muted-foreground">{quality?.detail ?? t.simple.qualityHint}</p>}
+          {extreme && (
+            <RadioCard value={extreme.process.name} className="-mx-1.5 flex-row items-center gap-3 rounded-xl bg-transparent px-1.5 py-1.5">
+              <span className="min-w-0 flex-1 text-xs leading-4 text-pretty text-muted-foreground">
+                <span className="text-[13px] font-medium text-foreground">{t.simple.qualityLevels.extreme?.label}</span>
+                <span className="block">{current === extreme ? t.simple.qualityLevels.extreme?.detail : t.simple.extremeShort}</span>
               </span>
               <RadioDot />
             </RadioCard>
-          );
-        })}
-      </RadioGroup>
-      {picked === null && <CustomNote touched={touched(choices.flatMap((c) => Object.keys(c.values)))} />}
+          )}
+        </RadioGroup>
+      </Question>
+
+      {setup.strengths.length > 1 && (
+        <Question
+          title={t.simple.strength}
+          answer={strong && strengthLabels[strong.id].label}
+          note={strong ? strengthLabels[strong.id].detail : extremeAsIs ? t.simple.extremeStrength : none(setup.strengths)}
+        >
+          <RadioGroup aria-label={t.simple.strength} value={strength ?? ""} onValueChange={setStrength} className="gap-0">
+            <StopSlider
+              stops={setup.strengths.map((s) => ({ value: s.id, label: strengthLabels[s.id].label }))}
+              value={strength}
+              onPick={setStrength}
+              onDrag={setHeldStrength}
+            />
+            <Ends from={t.simple.decor} to={t.simple.holds} />
+          </RadioGroup>
+        </Question>
+      )}
+
+      <WordChoices title={t.simple.support} choices={SUPPORT_CHOICES} texts={t.simple.supportOptions} values={values} onPick={apply} none={none(SUPPORT_CHOICES)} />
+      <WordChoices title={t.simple.adhesion} choices={ADHESION_CHOICES} texts={t.simple.adhesionOptions} values={values} onPick={apply} none={none(ADHESION_CHOICES)} />
     </div>
   );
 }
 
 /** Why no choice is marked: the person changed it, or the printer's maker has a value of its own. */
 function CustomNote({ touched }: { touched: boolean }) {
-  return <p className={cn("text-xs", touched ? "text-warning" : "text-muted-foreground")}>{touched ? t.simple.custom : t.simple.makers}</p>;
-}
-
-function LayerGlyph({ lines }: { lines: number }) {
-  const gap = 14 / lines;
+  const { dispatch } = useSlicer();
+  if (!touched) return <p>{t.simple.makers}</p>;
   return (
-    <svg width="18" height="16" viewBox="0 0 18 16" aria-hidden="true" className="text-muted-foreground group-data-[state=checked]/radio:text-foreground">
-      {Array.from({ length: lines }, (_, i) => (
-        <rect key={i} x="1" y={1 + i * gap} width="16" height={Math.max(0.8, gap - 1)} rx="0.6" fill="currentColor" opacity={0.5 + i / (2 * lines)} />
-      ))}
-    </svg>
+    <p>
+      <span>{t.simple.custom}</span>{" "}
+      <Button variant="link" size="xs" className="inline h-auto px-0 py-0 align-baseline" onClick={() => dispatch({ type: "setLevel", level: "advanced" })}>
+        {t.simple.seeAdvanced}
+      </Button>
+    </p>
   );
 }
 
@@ -468,9 +425,9 @@ function AdvancedProcess() {
           })}
         </div>
       ) : (
-        <Tabs ref={pageTabs} value={shownPage} onValueChange={openPage} className="scroll-mt-12">
+        <Tabs ref={pageTabs} value={shownPage} onValueChange={openPage} className="scroll-mt-11">
           {/* Stays in reach while the page scrolls, under the header of the block. */}
-          <div className="@container sticky top-12 z-[9] -mx-1 bg-popover px-1 pb-1">
+          <div className="@container sticky top-11 z-[9] -mx-1 bg-popover px-1 pb-1">
             <PageTabs pages={pages.map(({ page: id, groups }) => ({ id, dirty: groups.some((g) => g.defs.some((d) => isModified(d.id))) }))} />
           </div>
           {pages.map(({ page: id, groups }) => (

@@ -1,27 +1,56 @@
 import { describe, expect, it } from "vitest";
-import { releaseSummary } from "./releaseNotes";
+import { releaseHighlights, releaseKind } from "./releaseNotes";
 
-describe("releaseSummary", () => {
-  it("keeps only what comes before the more marker, as plain text", () => {
-    const body = [
-      "<!-- template comment -->",
-      "Faster slicing and **cloud prints**.",
-      "",
-      "- Send to [printer](https://x.y)",
-      "- `ACE` sync",
-      "<!-- more -->",
-      "## What's new",
-      "Long text",
-    ].join("\n");
-    expect(releaseSummary(body)).toBe("Faster slicing and cloud prints.\n\n• Send to printer\n• ACE sync");
+const NOTES = `This version lets Brix decide.
+
+- **No questions.** With **Decide from the part alone**, Brix [reads](https://x.y) the shape.
+- **Bambu Lab on your network**: live panel and camera
+- More than 40 fixes
+- **Fourth.** Left for the site.
+
+**Printer support:** Bambu Lab.
+
+<!-- more -->
+
+## New
+
+- Long text.
+
+## Fixes
+
+<!-- app:pt-BR
+Esta versão deixa o Brix decidir.
+
+- **Sem perguntas.** O Brix olha o formato.
+-->`;
+
+describe("releaseKind", () => {
+  it("tells a new generation, new features and corrections apart", () => {
+    expect(releaseKind("0.6.0", "0.5.4", "## Fixes")).toBe("version");
+    expect(releaseKind("0.5.5", "0.5.4", "## New\n\n## Fixes")).toBe("features");
+    expect(releaseKind("0.5.5", "0.5.4", "## What's new\r\n\r\n## Fixes\r\n")).toBe("features");
+    expect(releaseKind("0.3.3", "0.3.2", "## Fixes\r\n\r\n## Known issues")).toBe("fixes");
+    expect(releaseKind("0.5.5", "0.5.4", undefined)).toBe("features");
+  });
+});
+
+describe("releaseHighlights", () => {
+  it("keeps the first three, without Markdown", () => {
+    expect(releaseHighlights(NOTES, "de")).toEqual([
+      { title: "No questions", text: "With Decide from the part alone, Brix reads the shape." },
+      { title: "Bambu Lab on your network", text: "live panel and camera" },
+      { title: "More than 40 fixes", text: "" },
+    ]);
   });
 
-  it("uses the whole text when there is no marker", () => {
-    expect(releaseSummary("- feat: a\n- fix: b")).toBe("• feat: a\n• fix: b");
+  it("uses the language of the app when the release has it", () => {
+    const pt = [{ title: "Sem perguntas", text: "O Brix olha o formato." }];
+    expect(releaseHighlights(NOTES, "pt-BR")).toEqual(pt);
+    expect(releaseHighlights(NOTES.replace(/\n/g, "\r\n"), "pt-BR")).toEqual(pt);
   });
 
-  it("is empty without notes", () => {
-    expect(releaseSummary(undefined)).toBe("");
-    expect(releaseSummary("  ")).toBe("");
+  it("falls back to the first paragraph, and to nothing", () => {
+    expect(releaseHighlights("Just a small fix.\n\nMore.", "en-US")).toEqual([{ title: "", text: "Just a small fix." }]);
+    expect(releaseHighlights(null, "en-US")).toEqual([]);
   });
 });

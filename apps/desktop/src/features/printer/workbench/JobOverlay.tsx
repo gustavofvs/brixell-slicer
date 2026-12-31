@@ -64,7 +64,6 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
   };
   const askStop = async () => {
     const choice = await confirm({
-      tone: "danger",
       title: t.warnings.stopPrintTitle,
       description: t.warnings.stopPrintDesc(job.name || task.title),
       choices: [

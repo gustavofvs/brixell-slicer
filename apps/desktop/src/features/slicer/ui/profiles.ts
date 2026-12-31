@@ -11,7 +11,6 @@ export async function saveProfile(kind: ProfileKind, base: string, name: string,
     const error = asAppError(err);
     if (error.code !== "profileExists") throw err;
     const choice = await confirm({
-      tone: "danger",
       title: t.warnings.replaceProfileTitle(error.detail),
       description: t.warnings.replaceProfileDesc,
       choices: [
@@ -26,7 +25,6 @@ export async function saveProfile(kind: ProfileKind, base: string, name: string,
 /** Deletes one of the person's profiles after asking; false when they keep it. */
 export async function deleteProfile(kind: ProfileKind, name: string): Promise<boolean> {
   const choice = await confirm({
-    tone: "danger",
     title: t.warnings.deleteProfileTitle(name),
     description: t.warnings.deleteProfileDesc,
     choices: [

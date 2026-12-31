@@ -111,6 +111,14 @@ jobs:
             # Drop the template's HTML comments, keep the <!-- more --> marker for the app.
             NOTES=$(grep -v -E '^<!-- (Release notes|Everything above)' "$file")
           fi
+          # The opening of each translation (docs/releases/<language>/) goes along in a comment:
+          # GitHub hides it, and the app shows it to people who use that language.
+          for translated in docs/releases/*/"$(basename "$file")"; do
+            if [ -n "$NOTES" ] && [ -f "$translated" ] && grep -q '^<!-- more -->' "$translated"; then
+              opening=$(sed '/^<!-- more -->/,$d' "$translated" | grep -v '^<!--')
+              NOTES+=$'\n\n'"<!-- app:$(basename "$(dirname "$translated")")"$'\n'"$opening"$'\n-->'
+            fi
+          done
           if [ -z "$NOTES" ]; then
             echo "::warning::No $file: the release notes fall back to the commit list."
             previous=$(git describe --tags --abbrev=0 --exclude '*-test.*' "$TAG^" 2>/dev/null || true)

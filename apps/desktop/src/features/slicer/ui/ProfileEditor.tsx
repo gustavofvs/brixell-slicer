@@ -164,7 +164,7 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
   return (
     <div className="grid h-full min-h-0 grid-cols-[256px_minmax(0,1fr)]">
       <nav className="flex min-h-0 flex-col gap-3 m-2 mr-0 rounded-[22px] bg-foreground/[0.045] p-3 pt-4">
-        <DialogTitle className="px-2 text-base">{t.profiles.title}</DialogTitle>
+        <DialogTitle className="px-2 text-xl">{t.profiles.title}</DialogTitle>
         <div role="tablist" aria-label={t.profiles.title} className="grid grid-cols-2 gap-1 rounded-full bg-foreground/[0.06] p-1">
           {(["machine", "filament"] as const).map((kind) => {
             const active = target.kind === kind;

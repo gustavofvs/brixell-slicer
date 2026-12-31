@@ -573,7 +573,6 @@ export function PrinterWorkbench() {
   const onDisengage = async () => {
     if (printerId === null) return;
     const choice = await confirm({
-      tone: "warning",
       title: t.warnings.disengageTitle,
       description: t.warnings.disengageDesc,
       choices: [
@@ -680,7 +679,6 @@ export function PrinterWorkbench() {
     if (printerId === null) return;
     const targetName = shownDetail?.printer.name ?? t.nav.printer;
     const choice = await confirm({
-      tone: "warning",
       title: t.warnings.firmwareTitle(targetName),
       description: t.warnings.firmwareDesc,
       choices: [
@@ -700,7 +698,6 @@ export function PrinterWorkbench() {
   const onUpdateAceFirmware = async (boxId: number, name: string) => {
     if (printerId === null) return;
     const choice = await confirm({
-      tone: "warning",
       title: t.warnings.firmwareTitle(name),
       description: t.warnings.firmwareDesc,
       choices: [

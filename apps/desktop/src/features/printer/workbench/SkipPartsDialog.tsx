@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Check, CircleSlash, Info, Loader2 } from "@/components/icons";
+import { Check, Info, Loader2 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/i18n";
@@ -158,8 +158,8 @@ export function SkipPartsDialog({ parts, skipped, bed, fromHere, bambu = false, 
             {fromHere ? tx.cancel : t.common.close}
           </Button>
           {fromHere && (
-            <Button variant="destructive" disabled={sending || picked.length === 0 || all} onClick={() => void send()}>
-              {sending ? <Loader2 className="animate-spin" /> : <CircleSlash />}
+            <Button variant="danger" disabled={sending || picked.length === 0 || all} onClick={() => void send()}>
+              {sending && <Loader2 className="animate-spin" />}
               {tx.confirm(Math.max(1, picked.length))}
             </Button>
           )}

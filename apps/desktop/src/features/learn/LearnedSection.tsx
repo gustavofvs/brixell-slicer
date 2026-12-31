@@ -27,7 +27,6 @@ export function LearnedSection() {
     const choice = await confirm({
       title: t.learn.eraseTitle,
       description: t.learn.eraseText,
-      tone: "danger",
       choices: [
         { id: "keep", label: t.learn.keep, variant: "outline" },
         { id: "erase", label: t.learn.eraseAll, variant: "destructive" },

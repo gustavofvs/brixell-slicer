@@ -210,7 +210,6 @@ export function AppShell() {
           const answer = await confirm({
             title: t.links.title(host),
             description: t.links.description,
-            tone: "info",
             choices: [
               { id: "no", label: t.links.no, variant: "ghost" },
               { id: "always", label: t.links.always, variant: "outline" },
