@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "@/i18n";
+import { formatDuration } from "@/lib/format";
 import { setHelp } from "@/lib/helpPrefs";
 import { askAboutNewParts, closeGuide, openGuide } from "../../guide/ask";
 import type { GuidePlan } from "../../guide/plan";
@@ -165,6 +166,38 @@ describe("Brix's questions", () => {
     expect(actions.guideSlice).toHaveBeenCalledTimes(1);
     expect(success).toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("decides from the part alone, and offers the same again to compare", async () => {
+    actions.guidePlan.mockImplementation(async (a) => ({ ...planFor(a), facts: { slopedShare: 0, holeMm: 5 } }) as unknown as GuidePlan);
+    render(<BrixGuide />);
+    act(openGuide);
+    await click(new RegExp(t.guide.alone.label));
+    await waitFor(() => expect(actions.guideChoose).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ taste: "balanced" }), resultOf(recipe("balanced"))));
+    expect(actions.guidePlan).toHaveBeenLastCalledWith({ purpose: "use", taste: "balanced", wishes: [] });
+    expect(success).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ description: t.guide.alone.signs.holes }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(openGuide);
+    expect(screen.getByRole("button", { name: t.guide.again(t.guide.purposes.use.label, t.guide.tastes.balanced.label) })).toBeTruthy();
+    actions.guidePlan.mockImplementation(async (a) => planFor(a));
+  });
+
+  it("gives the quick one the layers of the next when taller ones took longer", async () => {
+    const swifter = vi.fn(() => ({ ...recipe("fast"), process: "balanced" }));
+    actions.guidePlan.mockImplementation(async (a) => ({ ...planFor(a), recipes: (["fast", "balanced", "beautiful"] as const).map(recipe), swifter }) as unknown as GuidePlan);
+    const minutes: Record<string, number> = { "fast/fast": 120, "balanced/balanced": 100, "beautiful/beautiful": 130, "fast/balanced": 95 };
+    actions.guideSlice.mockImplementation(async (_, r) => ({ ...resultOf(r), summary: { ...resultOf(r).summary, printSeconds: minutes[`${r.taste}/${r.process}`]! * 60 } }) as SliceResult);
+    render(<BrixGuide />);
+    act(openGuide);
+    await click(new RegExp(t.guide.purposes.use.label));
+    await click(new RegExp(t.guide.tastes.fast.label));
+    await waitFor(() => expect(actions.guideSlice).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(screen.getByRole("button", { name: t.guide.print })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("radio", { name: new RegExp(t.guide.tastes.fast.label) }).textContent).toContain(formatDuration(95 * 60)));
+    await click(t.guide.print);
+    expect(actions.guideChoose).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ taste: "fast", process: "balanced" }), expect.anything());
+    actions.guidePlan.mockImplementation(async (a) => planFor(a));
+    actions.guideSlice.mockImplementation(async (_, r) => resultOf(r));
   });
 
   it("offers to shrink a part that does not fit", async () => {

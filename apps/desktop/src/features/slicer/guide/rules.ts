@@ -195,7 +195,8 @@ export const RULES: Record<string, Rule> = {
   thick_bridges: stay("profile"),
   thick_internal_bridges: stay("profile"),
   enable_extra_bridge_layer: when(
-    (c) => pretty(c) || Number(c.now("sparse_infill_density")) <= 12,
+    // One more bridge over a large top takes longer than thicker layers save.
+    (c) => pretty(c) || (!fast(c) && Number(c.now("sparse_infill_density")) <= 12),
     (c) => (c.now("enable_extra_bridge_layer") === "apply_to_all" ? undefined : "internal_bridge_only"),
     "bridgeLayer",
   ),
