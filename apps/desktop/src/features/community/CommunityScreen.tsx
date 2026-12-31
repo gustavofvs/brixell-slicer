@@ -3,6 +3,7 @@ import { Check, Search, X } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { GALLERY, GallerySkeleton } from "@/components/ui/gallery-card";
 import { Input } from "@/components/ui/input";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -202,18 +203,13 @@ export function CommunityScreen() {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-8 pt-2 pb-16">
-          {lead && <Examples list={examples} defs={defs} grid={GRID} onOpen={setExample} />}
+          {lead && <Examples list={examples} defs={defs} onOpen={setExample} />}
           {off ? (
             <Notice title={t.community.offTitle} body={t.community.offText} action={t.community.openFile} onAction={() => void openFile()} />
           ) : error && items.length === 0 ? (
             <Notice title={t.community.failed} body={errorMessage(error)} action={t.community.retry} onAction={() => void load(0)} />
           ) : page === null ? (
-            <div role="status" className={GRID}>
-              <span className="sr-only">{t.community.loading}</span>
-              {Array.from({ length: 6 }, (_, i) => (
-                <div key={i} className="h-56 animate-pulse rounded-2xl bg-foreground/[0.05]" />
-              ))}
-            </div>
+            <GallerySkeleton count={6} label={t.community.loading} />
           ) : items.length === 0 ? (
             creator !== null ? (
               own ? (
@@ -228,10 +224,10 @@ export function CommunityScreen() {
             )
           ) : (
             <div aria-busy={loading} className={cn("transition-opacity duration-150", loading && "opacity-60")}>
-              {creator !== null && <h2 className="mb-4 text-lg font-medium tracking-tight">{t.community.creator.settings}</h2>}
-              <div className={GRID}>
+              {creator !== null && <h2 className="mb-5 text-xl font-medium tracking-tight">{t.community.creator.settings}</h2>}
+              <div className={GALLERY}>
                 {items.map((item) => (
-                  <SetupCard key={item.id} item={item} defs={defs} onOpen={() => setOpenId(item.id)} onLike={() => like(item)} onAuthor={creator === null ? () => showCreator(item.author) : undefined} />
+                  <SetupCard key={item.id} item={item} defs={defs} machine={machine} onOpen={() => setOpenId(item.id)} onLike={() => like(item)} onAuthor={creator === null ? () => showCreator(item.author) : undefined} />
                 ))}
               </div>
               {page.next !== null && (
@@ -254,7 +250,7 @@ export function CommunityScreen() {
           )}
           {showExamples && !lead && (
             <div className="mt-12">
-              <Examples list={examples} defs={defs} grid={GRID} onOpen={setExample} />
+              <Examples list={examples} defs={defs} onOpen={setExample} />
             </div>
           )}
           {creator !== null && <CreatorPlugins name={creator} />}
@@ -303,8 +299,6 @@ export function CommunityScreen() {
     </div>
   );
 }
-
-const GRID = "grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4";
 
 /** On/off filter: a check shows it is on, so the state never depends on color alone. */
 function Chip({ on, label, disabled, onClick }: { on: boolean; label: string; disabled?: boolean; onClick: () => void }) {

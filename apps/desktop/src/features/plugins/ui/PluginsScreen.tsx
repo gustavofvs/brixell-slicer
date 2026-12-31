@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { GALLERY, GallerySkeleton } from "@/components/ui/gallery-card";
 import { Input } from "@/components/ui/input";
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -26,7 +27,7 @@ import { attempt } from "./attempt";
 import { CreatePlugin } from "./CreatePlugin";
 import { KINDS, kindsOf, type Kind } from "./describe";
 import { InstallDialog } from "./InstallDialog";
-import { CardFrame, GRID, PluginCard } from "./PluginCard";
+import { CardFrame, PluginCard } from "./PluginCard";
 import { PluginDetail } from "./PluginDetail";
 
 type Tab = "installed" | "catalog" | "create";
@@ -179,10 +180,10 @@ export function PluginsScreen() {
           {tab === "create" ? (
             <CreatePlugin onExamples={() => setTab("catalog")} onFolder={() => void fromFolder()} onMade={(path) => inspect({ type: "folder", path })} />
           ) : tab === "catalog" ? (
-            <div className="flex flex-col gap-9">
+            <div className="flex flex-col gap-12">
               {official.length > 0 && <Group title={t.plugins.official} hint={t.plugins.officialHint} list={official} onOpen={setOpenId} />}
               {examples.length > 0 && <Group title={t.plugins.examples.title} hint={t.plugins.examples.hint} list={examples} onOpen={setOpenId} />}
-              <section className="flex flex-col gap-4">
+              <section className="flex flex-col gap-5">
                 <Heading title={t.plugins.community} hint={t.plugins.communityHint} />
                 <CatalogList
                   query={query}
@@ -204,14 +205,14 @@ export function PluginsScreen() {
           ) : shown.length === 0 && filtered ? (
             <Notice title={t.plugins.noMatch} body={t.plugins.noMatchText} action={t.plugins.clearFilters} onAction={clear} />
           ) : (
-            <div className="flex flex-col gap-9">
+            <div className="flex flex-col gap-12">
               {official.length > 0 && <Group title={t.plugins.official} hint={t.plugins.officialHint} list={official} onOpen={setOpenId} />}
               {community.length > 0 ? (
                 <Group title={t.plugins.community} hint={t.plugins.communityHint} list={community} onOpen={setOpenId} />
               ) : (
                 !filtered && (
                   <section className="flex flex-col items-start gap-3">
-                    <h2 className="text-lg font-medium tracking-tight">{t.plugins.community}</h2>
+                    <h2 className="text-xl font-medium tracking-tight">{t.plugins.community}</h2>
                     <p className="max-w-[60ch] text-sm text-pretty text-muted-foreground">{t.plugins.communityEmpty}</p>
                     <Button variant="outline" size="sm" onClick={() => setTab("catalog")}>
                       {t.plugins.seeCatalog}
@@ -222,7 +223,7 @@ export function PluginsScreen() {
               {examples.length > 0 && <Group title={t.plugins.examples.title} hint={t.plugins.examples.hint} list={examples} onOpen={setOpenId} />}
               {broken.length > 0 && (
                 <section className="flex flex-col gap-3">
-                  <h2 className="text-lg font-medium tracking-tight">{t.plugins.broken}</h2>
+                  <h2 className="text-xl font-medium tracking-tight">{t.plugins.broken}</h2>
                   <ul className="flex flex-col gap-2">
                     {broken.map((b) => (
                       <li key={b.id} className="flex items-center justify-between gap-4 rounded-2xl border border-border p-4">
@@ -279,30 +280,23 @@ export function PluginsScreen() {
 }
 
 function Loading() {
-  return (
-    <div role="status" className={GRID}>
-      <span className="sr-only">{t.plugins.loading}</span>
-      {Array.from({ length: 3 }, (_, i) => (
-        <div key={i} className="h-44 animate-pulse rounded-2xl bg-foreground/[0.05]" />
-      ))}
-    </div>
-  );
+  return <GallerySkeleton count={4} label={t.plugins.loading} />;
 }
 
 function Heading({ title, hint }: { title: string; hint: string }) {
   return (
     <div>
-      <h2 className="text-lg font-medium tracking-tight">{title}</h2>
-      <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{hint}</p>
+      <h2 className="text-xl font-medium tracking-tight">{title}</h2>
+      <p className="mt-1 text-sm text-pretty text-muted-foreground">{hint}</p>
     </div>
   );
 }
 
 function Group({ title, hint, list, onOpen }: { title: string; hint: string; list: Installed[]; onOpen: (id: string) => void }) {
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex flex-col gap-5">
       <Heading title={title} hint={hint} />
-      <div className={GRID}>
+      <div className={GALLERY}>
         {list.map((p) => (
           <PluginCard key={p.manifest.id} plugin={p} onOpen={() => onOpen(p.manifest.id)} />
         ))}
@@ -357,7 +351,7 @@ function CatalogList({
   const shown = list.filter((l) => (!kind || l.adds.includes(kind)) && matches(query, l.name, l.description, l.author));
   if (shown.length === 0) return <Notice title={t.plugins.noMatch} body={t.plugins.noMatchText} action={t.plugins.clearFilters} onAction={onClear} />;
   return (
-    <div className={GRID}>
+    <div className={GALLERY}>
       {shown.map((l) => {
         const have = installed.find((p) => p.manifest.id === l.id);
         const current = have?.manifest.version === l.version;

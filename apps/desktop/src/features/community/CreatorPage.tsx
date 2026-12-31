@@ -2,6 +2,7 @@ import { ArrowLeft } from "@/components/icons";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { GALLERY } from "@/components/ui/gallery-card";
 import { PRODUCT } from "@/config/product";
 import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
@@ -9,6 +10,7 @@ import { perLocale } from "@/lib/locale";
 import { pluginApi } from "../plugins/api";
 import type { Listed } from "../plugins/types";
 import { KINDS } from "../plugins/ui/describe";
+import { CardFrame } from "../plugins/ui/PluginCard";
 import { asAppError } from "../slicer/api";
 import { errorMessage } from "../slicer/errors";
 import { useSlicer } from "../slicer/SlicerContext";
@@ -119,28 +121,27 @@ export function CreatorPlugins({ name }: { name: string }) {
 
   if (plugins?.of !== name || plugins.list.length === 0) return null;
   return (
-    <section className="mt-9">
-      <h2 className="mb-4 text-lg font-medium tracking-tight">{t.community.creator.plugins}</h2>
-      <ul className="divide-y divide-border overflow-hidden rounded-3xl border border-border bg-card">
+    <section className="mt-12">
+      <h2 className="mb-5 text-xl font-medium tracking-tight">{t.community.creator.plugins}</h2>
+      <div className={GALLERY}>
         {plugins.list.map((p) => (
-          <li key={p.id} className="flex items-center gap-4 px-5 py-3.5">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{p.name}</p>
-              <p className="line-clamp-2 text-xs text-pretty text-muted-foreground">{p.description}</p>
-            </div>
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              {plugins.people[p.id]
-                ? t.plugins.people(plugins.people[p.id]!)
-                : KINDS.filter((k) => p.adds.includes(k))
-                    .map((k) => t.plugins.kinds[k])
-                    .join(", ")}
-            </span>
-            <Button size="sm" variant="outline" onClick={() => dispatch({ type: "setView", view: "plugins" })}>
-              {t.community.creator.seePlugins}
-            </Button>
-          </li>
+          <CardFrame
+            key={p.id}
+            name={p.name}
+            author={t.plugins.by(p.author)}
+            description={p.description}
+            kinds={KINDS.filter((k) => p.adds.includes(k))}
+            beta={p.beta}
+            note={plugins.people[p.id] ? <p className="tabular-nums">{t.plugins.people(plugins.people[p.id]!)}</p> : undefined}
+            onOpen={() => dispatch({ type: "setView", view: "plugins" })}
+            corner={
+              <Button size="sm" variant="outline" onClick={() => dispatch({ type: "setView", view: "plugins" })}>
+                {t.community.creator.seePlugins}
+              </Button>
+            }
+          />
         ))}
-      </ul>
+      </div>
     </section>
   );
 }
