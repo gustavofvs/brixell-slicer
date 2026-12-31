@@ -113,7 +113,7 @@ export function PartMenu({
           sideOffset={2}
           collisionPadding={8}
           aria-label={t.partMenu.label(object.name)}
-          className="max-h-(--radix-dropdown-menu-content-available-height) w-72 overflow-y-auto"
+          className="w-72"
         >
           <DropdownMenuLabel className="truncate">{ids.length > 1 ? t.partMenu.several(object.name, ids.length - 1) : object.name}</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => void actions.duplicateMany(ids)}>
