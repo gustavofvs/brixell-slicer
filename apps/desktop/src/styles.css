@@ -714,6 +714,23 @@
 }
 :root[data-fx="light"] .progress-sheen { animation: none; }
 
+/* The filament of the plate in the drawings of the print settings. */
+.plastic {
+  --plastic: color-mix(in oklab, var(--filament) var(--keep-on-light), var(--muted-foreground));
+}
+.dark .plastic {
+  --plastic: color-mix(in oklab, var(--filament) var(--keep-on-dark), var(--muted-foreground));
+}
+/* A new finish prints from the plate up. */
+.piece-print {
+  animation: piece-print 420ms var(--ease-out);
+}
+@keyframes piece-print {
+  from {
+    clip-path: inset(100% 0 0 0);
+  }
+}
+
 /*
  * Things drawn as they are printed (LayerFigure.tsx): each line of plastic comes out from one side,
  * from the plate up. `--at` is how high the line is, 0 to 1.
@@ -846,6 +863,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .piece-print,
   .layer-figure rect,
   .layer-figure[data-loop] rect,
   .gauge-drip,
