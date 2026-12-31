@@ -224,6 +224,8 @@ export default function InteractiveSpool3D({
     lastY: 0,
   });
   const strandMatsRef = useRef<MeshStandardMaterial[]>([]);
+  /** Draws again until the spool stops turning. */
+  const wakeRef = useRef(() => {});
 
   useEffect(() => {
     colorRef.current = color;
@@ -231,6 +233,7 @@ export default function InteractiveSpool3D({
     for (const m of strandMatsRef.current) {
       m.color.setRGB(r / 255, g / 255, b / 255);
     }
+    wakeRef.current();
   }, [color]);
 
   useEffect(() => {
@@ -239,6 +242,7 @@ export default function InteractiveSpool3D({
       yaw: BASE_YAW + initialPointer.x * Math.PI * 0.65,
       pitch: BASE_PITCH - initialPointer.y * 0.55,
     };
+    wakeRef.current();
   }, [initialPointer]);
 
   useEffect(() => {
@@ -446,7 +450,7 @@ export default function InteractiveSpool3D({
     strandMatsRef.current = activeMats;
 
     let rafId = 0;
-    let lastTime = performance.now();
+    let lastTime = 0;
 
     const renderLoop = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
@@ -459,9 +463,16 @@ export default function InteractiveSpool3D({
       spoolGroup.rotation.x += (desiredPitch - spoolGroup.rotation.x) * damp;
 
       renderer.render(scene, camera);
+      const turning = Math.abs(desiredYaw - spoolGroup.rotation.y) + Math.abs(desiredPitch - spoolGroup.rotation.x) > 0.0005;
+      rafId = turning ? requestAnimationFrame(renderLoop) : 0;
+    };
+    const wake = () => {
+      if (rafId) return;
+      lastTime = performance.now();
       rafId = requestAnimationFrame(renderLoop);
     };
-    rafId = requestAnimationFrame(renderLoop);
+    wakeRef.current = wake;
+    wake();
 
     const onPointerDown = (e: PointerEvent) => {
       dragStateRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
@@ -475,6 +486,7 @@ export default function InteractiveSpool3D({
         dragStateRef.current.lastY = e.clientY;
         dragOffsetRef.current.yaw += dx * 0.018;
         dragOffsetRef.current.pitch = Math.max(-1.0, Math.min(1.0, dragOffsetRef.current.pitch + dy * 0.014));
+        wake();
         return;
       }
       const rect = container.getBoundingClientRect();
@@ -485,6 +497,7 @@ export default function InteractiveSpool3D({
         yaw: BASE_YAW + nx * Math.PI * 0.85,
         pitch: BASE_PITCH + ny * 0.65,
       };
+      wake();
     };
     const onPointerUp = (e: PointerEvent) => {
       dragStateRef.current.active = false;
@@ -498,6 +511,7 @@ export default function InteractiveSpool3D({
 
     return () => {
       cancelAnimationFrame(rafId);
+      wakeRef.current = () => {};
       container.removeEventListener("pointerdown", onPointerDown);
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerup", onPointerUp);
