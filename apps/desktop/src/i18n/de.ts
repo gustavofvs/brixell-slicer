@@ -2915,6 +2915,7 @@ export const de = {
       bambuCode: "Der Zugangscode stimmt nicht. Sieh am Bildschirm des Druckers nach und verbinde ihn neu.",
       bambuCertificate: "An dieser Adresse antwortet nicht derselbe Drucker wie vorher. Prüfe die Adresse und verbinde ihn neu.",
       bambuSerial: "An dieser Adresse ist ein anderer Drucker mit anderer Seriennummer.",
+      skipNothingLeft: "Dieses Teil wurde schon übersprungen oder ist das letzte. Um nichts mehr zu drucken, nutze Stopp.",
       bambuLocked: "Der Drucker hat den Befehl abgelehnt: Der Entwicklermodus ist aus.",
       bambuUnconfirmed: "Der Drucker hat den Befehl erhalten, aber nicht bestätigt. Sieh auf seinen Bildschirm.",
       bambuRefused: "Der Drucker hat den Befehl abgelehnt. Sieh auf seinen Bildschirm.",
@@ -2961,6 +2962,28 @@ export const de = {
       flowCalibrationHint: "Stellt den Filamentfluss vor der ersten Schicht ein.",
     },
     openWorkbench: "Druckeransicht öffnen",
+    skip: {
+      open: "Teil überspringen",
+      title: "Welches Teil ist misslungen?",
+      body: "Klicke es an. Der Drucker lässt dieses Teil aus und druckt die anderen fertig.",
+      screenBody:
+        "Bei diesem Drucker werden Teile an seinem eigenen Bildschirm übersprungen. Klicke das Teil hier an, um zu sehen, welches du dort wählen musst.",
+      front: "Vorderseite der Druckplatte",
+      skipped: "Übersprungen",
+      noUndo: "Das lässt sich nicht rückgängig machen: Das Teil bleibt unfertig.",
+      lastOne: "Ein Teil muss weiterdrucken. Um nichts mehr zu drucken, nutze Stopp.",
+      loose: "Hat sich das Teil gelöst, pausiere und nimm es zuerst von der Platte, damit die Düse es nicht mitschleift.",
+      cancel: "Abbrechen",
+      confirm: (n: number) => (n === 1 ? "Dieses Teil überspringen" : `${n} Teile überspringen`),
+      done: (n: number) =>
+        n === 1 ? "Der Drucker überspringt das Teil und macht mit den anderen weiter." : `Der Drucker überspringt ${n} Teile und macht mit den anderen weiter.`,
+      /** `n` is the part chosen on the map, if any. */
+      screenSteps: (n: number | null) => [
+        "Tippe am Bildschirm des Druckers auf das Symbol zum Überspringen von Teilen.",
+        n === null ? "Wähle das misslungene Teil." : `Wähle das Teil, das an der Stelle von Nummer ${n} liegt.`,
+        "Bestätige. Die Düse fährt direkt zu den anderen.",
+      ],
+    },
     bed: {
       title: "Bett prüfen",
       learnTitle: "Leeres Bett zeigen",

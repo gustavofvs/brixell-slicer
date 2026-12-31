@@ -49,6 +49,7 @@ import { AlertsCard, ConnectionNotice, LINK_AGAIN, ReadOnlyNotice } from "./bamb
 import { errorText } from "./cloudErrorText";
 import { modelKey, rgbCss } from "./mapping";
 import { colorPlanOf, colorProgress } from "./colorPlan";
+import { loadParts, type PrintedPart } from "./skipParts";
 import { loadPartPaths, partOf, printedLayer } from "./livePart";
 import type { PreviewPaths } from "../slicer/types";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
@@ -110,6 +111,7 @@ type Phase = { kind: "checking" } | { kind: "signedOut" } | { kind: "ready"; sta
 type SideTab = WorkbenchSideTab;
 
 const LivePart = lazy(() => import("./workbench/LivePart"));
+const SkipPartsDialog = lazy(() => import("./workbench/SkipPartsDialog").then((m) => ({ default: m.SkipPartsDialog })));
 const BedCheckDialog = lazy(() => import("./workbench/BedCheckDialog").then((m) => ({ default: m.BedCheckDialog })));
 
 const busyStates = new Set<CloudJob["state"]>(["preparing", "printing", "paused"]);
@@ -308,6 +310,21 @@ export function PrinterWorkbench() {
       live = false;
     };
   }, [partKey]);
+  // Its parts, when the printer can leave one out.
+  const [printed, setPrinted] = useState<{ key: string; parts: PrintedPart[] } | null>(null);
+  const [skipFor, setSkipFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!partKey || printerId === null) return;
+    let alive = true;
+    loadParts(printerId).then(
+      (parts) => alive && setPrinted({ key: partKey, parts: Array.isArray(parts) ? parts : [] }),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [partKey, printerId]);
+  const parts = printed && printed.key === partKey && printed.parts.length > 1 ? printed.parts : null;
   const shownPart = partPaths && partPaths.key === partKey ? partPaths.paths : null;
   const colors = colorPlan && activeJob && shownDetail ? colorProgress(colorPlan, activeJob, shownDetail) : null;
   const dryingActive = !!shownDetail?.ace.some((b) => b.drying?.active);
@@ -431,6 +448,19 @@ export function PrinterWorkbench() {
       await loadSnapshot(printerId);
     } catch (e) {
       handleError(e);
+    }
+  };
+
+  const onSkipParts = async (ids: number[]): Promise<boolean> => {
+    if (printerId === null) return false;
+    try {
+      await printerApi.skipParts(printerId, ids);
+      toast.success(t.printer.skip.done(ids.length));
+      await loadSnapshot(printerId);
+      return true;
+    } catch (e) {
+      handleError(e);
+      return false;
     }
   };
 
@@ -1077,7 +1107,10 @@ export function PrinterWorkbench() {
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex max-w-[1240px] flex-col gap-5 px-8 pt-5 pb-10">
             {error && (
-              <div role="alert" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-destructive/40 px-3.5 py-2 text-sm text-destructive">
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-destructive/40 px-3.5 py-2 text-sm text-destructive"
+              >
                 <p className="min-w-[16rem] flex-1">{error}</p>
                 {linkAgainFor === error && (
                   <Button size="sm" variant="outline" className="text-foreground" onClick={() => accounts.setLinking(true)}>
@@ -1155,6 +1188,7 @@ export function PrinterWorkbench() {
                                   canControl={!readOnly}
                                   onControl={onControl}
                                   onSpeedMode={onSpeedMode}
+                                  onSkipPart={parts ? () => setSkipFor(partKey) : undefined}
                                 />
                               ) : undefined
                             }
@@ -1351,6 +1385,19 @@ export function PrinterWorkbench() {
                         </button>
                       </Rise>
                     </div>
+
+                    {parts && activeJob && skipFor === partKey && (
+                      <Suspense fallback={null}>
+                        <SkipPartsDialog
+                          parts={parts}
+                          skipped={activeJob.skipped ?? []}
+                          bed={[shownDetail.device.buildVolume?.[0] ?? 260, shownDetail.device.buildVolume?.[1] ?? 260]}
+                          fromHere={printerApi.canSkipParts(activeJob.printerId)}
+                          onSkip={onSkipParts}
+                          onClose={() => setSkipFor(null)}
+                        />
+                      </Suspense>
+                    )}
 
                     {bedOpen && (
                       <Suspense fallback={null}>

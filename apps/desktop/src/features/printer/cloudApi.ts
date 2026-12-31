@@ -203,6 +203,8 @@ export interface CloudJob {
   imageUrl: string | null;
   /** What it does right now, or why it stopped (Bambu Lab). */
   stage?: JobStage | null;
+  /** Numbers of the parts already left out, when the printer says. */
+  skipped?: number[];
 }
 
 export type JobStage =

@@ -2915,6 +2915,7 @@ export const enUS = {
       bambuCode: "The access code doesn't match. Check the code on the printer's screen and link it again.",
       bambuCertificate: "What answered at this address isn't the same printer as before. Check the address and link it again.",
       bambuSerial: "Another printer is at this address, with a different serial number.",
+      skipNothingLeft: "That part was already skipped, or it is the last one. To print nothing more, use Stop.",
       bambuLocked: "The printer refused the command: Developer Mode is off on it.",
       bambuUnconfirmed: "The printer received the command but didn't confirm it. Look at its screen.",
       bambuRefused: "The printer refused the command. Look at its screen.",
@@ -2961,6 +2962,27 @@ export const enUS = {
       flowCalibrationHint: "Adjusts the filament flow before the first layer.",
     },
     openWorkbench: "Open printer panel",
+    skip: {
+      open: "Skip a part",
+      title: "Which part failed?",
+      body: "Click it. The printer leaves that part out and finishes the others.",
+      screenBody: "On this printer, parts are skipped from its own screen. Click the part here to see which one to pick there.",
+      front: "Front of the plate",
+      skipped: "Skipped",
+      noUndo: "This can't be undone: the part stays unfinished.",
+      lastOne: "One part has to keep printing. To print nothing more, use Stop.",
+      loose: "If the part came loose, pause and take it off the plate first, so the nozzle doesn't drag it.",
+      cancel: "Cancel",
+      confirm: (n: number) => (n === 1 ? "Skip this part" : `Skip ${n} parts`),
+      done: (n: number) =>
+        n === 1 ? "The printer will skip the part and go on with the others." : `The printer will skip ${n} parts and go on with the others.`,
+      /** `n` is the part chosen on the map, if any. */
+      screenSteps: (n: number | null) => [
+        "On the printer's screen, tap the skip parts icon.",
+        n === null ? "Pick the part that failed." : `Pick the part that sits where number ${n} is.`,
+        "Confirm. The nozzle goes straight to the others.",
+      ],
+    },
     bed: {
       title: "Check the bed",
       learnTitle: "Show the empty bed",

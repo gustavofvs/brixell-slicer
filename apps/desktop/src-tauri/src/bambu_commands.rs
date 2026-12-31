@@ -449,6 +449,24 @@ pub async fn bambu_control(
     link.order(orders::control(control)).await.map_err(told)
 }
 
+/// Leaves parts out for the rest of the print, which goes on with the others.
+#[tauri::command]
+pub async fn bambu_skip_parts(
+    app: AppHandle,
+    state: State<'_, BambuState>,
+    printer_id: i64,
+    parts: Vec<u32>,
+) -> Result<(), AppError> {
+    let link = state.awake(printer_id).await?;
+    let skipped = link.job(printer_id).map(|j| j.skipped).unwrap_or_default();
+    let kept = crate::commands::kept_parts(&app, printer_id).await?;
+    let ids: Vec<u32> = crate::commands::to_skip(kept, &skipped, &parts)?
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    link.order(orders::skip(&ids)).await.map_err(told)
+}
+
 /// Heats what was given; `extruder` picks the nozzle on a printer with two.
 #[tauri::command]
 pub async fn bambu_set_temperature(

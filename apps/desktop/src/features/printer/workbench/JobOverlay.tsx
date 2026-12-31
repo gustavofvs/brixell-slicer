@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
 import { useState } from "react";
-import { Pause, Play, Square } from "@/components/icons";
+import { CircleSlash, Pause, Play, Square } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
 import { Hint } from "@/components/ui/tooltip";
@@ -26,6 +26,8 @@ interface JobOverlayProps {
   canControl: boolean;
   onControl: (control: JobControl) => Promise<void>;
   onSpeedMode: (mode: number) => Promise<void>;
+  /** Set when the print has parts to leave out one of. */
+  onSkipPart?: () => void;
 }
 
 const speedName = (title: string) => t.printer.workbench.task.speedNames[title.trim().toLowerCase()] ?? title;
@@ -44,7 +46,7 @@ const rise = (order: number) => ({
  * The running job laid over the part itself: what it is, how far it got, when it ends
  * and the controls, in glass around the drawing instead of a box of loose numbers.
  */
-export function JobOverlay({ job, prep, colors, stage, color, canControl, onControl, onSpeedMode }: JobOverlayProps) {
+export function JobOverlay({ job, prep, colors, stage, color, canControl, onControl, onSpeedMode, onSkipPart }: JobOverlayProps) {
   const [pending, setPending] = useState(false);
   const paused = job.state === "paused";
   const preparing = job.state === "preparing";
@@ -118,6 +120,20 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
             onClick={() => void run("pause")}
           >
             <Pause />
+          </Button>
+        </Hint>
+      )}
+      {onSkipPart && !preparing && (
+        <Hint label={t.printer.skip.open}>
+          <Button
+            size="icon"
+            variant="secondary"
+            className="rounded-full"
+            aria-label={t.printer.skip.open}
+            disabled={pending || !canControl}
+            onClick={onSkipPart}
+          >
+            <CircleSlash />
           </Button>
         </Hint>
       )}

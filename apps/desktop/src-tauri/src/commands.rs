@@ -12,6 +12,7 @@ use crate::workspace::{
     SliceResult, Workspace,
 };
 use brixell_core::engine::{CancelToken, SliceError, SliceJob, SliceOutput, SlicerEngine};
+use brixell_core::gcode::PrintedPart;
 use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{MachineInfo, ProfileKind, ProfileLibrary};
 use brixell_core::vendor::NOZZLE_KEY;
@@ -1151,6 +1152,51 @@ pub async fn printing_toolpaths(app: AppHandle, printer_id: i64) -> Result<Respo
     .map_err(|e| AppError::new("readFailed", e))?
 }
 
+/// The parts of what a printer is printing that it can leave out. Empty when
+/// the file came from elsewhere or was sliced without the marks.
+pub(crate) async fn kept_parts(
+    app: &AppHandle,
+    printer_id: i64,
+) -> Result<Vec<PrintedPart>, AppError> {
+    let path = printing_gcode_path(app, printer_id);
+    tauri::async_runtime::spawn_blocking(move || match std::fs::File::open(&path) {
+        Ok(f) => Ok(brixell_core::gcode::printed_parts(std::io::BufReader::new(
+            f,
+        ))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(AppError::new("readFailed", e)),
+    })
+    .await
+    .map_err(|e| AppError::new("readFailed", e))?
+}
+
+#[tauri::command]
+pub async fn printing_parts(app: AppHandle, printer_id: i64) -> Result<Vec<PrintedPart>, AppError> {
+    kept_parts(&app, printer_id).await
+}
+
+/// The parts to leave out now: those asked for that are in the print and still
+/// going. Never all that is left, which is what stopping is for.
+pub(crate) fn to_skip(
+    parts: Vec<PrintedPart>,
+    skipped: &[u32],
+    asked: &[u32],
+) -> Result<Vec<PrintedPart>, AppError> {
+    let going: Vec<PrintedPart> = parts
+        .into_iter()
+        .filter(|p| !skipped.contains(&p.id))
+        .collect();
+    let all = going.len();
+    let chosen: Vec<PrintedPart> = going
+        .into_iter()
+        .filter(|p| asked.contains(&p.id))
+        .collect();
+    if chosen.is_empty() || chosen.len() == all {
+        return Err(AppError::new("skipNothingLeft", all));
+    }
+    Ok(chosen)
+}
+
 /// Two PNGs of a sliced G-code, the whole print and a close-up of its surface,
 /// as the first one's length (u32) and then both files. `colors` are the slots'.
 #[tauri::command]
@@ -1261,8 +1307,30 @@ impl GcodeLines {
 
 #[cfg(test)]
 mod tests {
-    use super::GcodeLines;
+    use super::{GcodeLines, PrintedPart, to_skip};
     use std::io::Write as _;
+
+    #[test]
+    fn leaves_out_some_parts_but_never_the_last() {
+        let parts = || -> Vec<PrintedPart> {
+            (1..=3)
+                .map(|id| PrintedPart {
+                    id,
+                    label: format!("p_id_{id}"),
+                    name: "p".into(),
+                    outline: Vec::new(),
+                })
+                .collect()
+        };
+        let ids = |skipped: &[u32], asked: &[u32]| {
+            to_skip(parts(), skipped, asked).map(|p| p.iter().map(|p| p.id).collect::<Vec<_>>())
+        };
+        assert_eq!(ids(&[], &[2, 9]).unwrap(), [2]);
+        assert_eq!(ids(&[1], &[1, 3]).unwrap(), [3]);
+        for (skipped, asked) in [(&[][..], &[1, 2, 3][..]), (&[1, 2], &[3]), (&[2], &[2])] {
+            assert_eq!(ids(skipped, asked).unwrap_err().code, "skipNothingLeft");
+        }
+    }
 
     fn numbered(lines: usize) -> (tempfile::NamedTempFile, GcodeLines) {
         let mut file = tempfile::NamedTempFile::new().unwrap();

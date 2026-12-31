@@ -2915,6 +2915,7 @@ export const it = {
       bambuCode: "Il codice di accesso non corrisponde. Guarda il codice sullo schermo della stampante e collegala di nuovo.",
       bambuCertificate: "A questo indirizzo non risponde la stessa stampante di prima. Controlla l’indirizzo e collegala di nuovo.",
       bambuSerial: "A questo indirizzo c’è un’altra stampante, con un altro numero di serie.",
+      skipNothingLeft: "Quel pezzo è già stato saltato oppure è l'ultimo. Per non stampare più nulla, usa Ferma.",
       bambuLocked: "La stampante ha rifiutato il comando: la modalità sviluppatore è disattivata.",
       bambuUnconfirmed: "La stampante ha ricevuto il comando, ma non l’ha confermato. Guarda il suo schermo.",
       bambuRefused: "La stampante ha rifiutato il comando. Guarda il suo schermo.",
@@ -2961,6 +2962,27 @@ export const it = {
       flowCalibrationHint: "Regola il flusso del filamento prima del primo strato.",
     },
     openWorkbench: "Apri la schermata della stampante",
+    skip: {
+      open: "Salta un pezzo",
+      title: "Quale pezzo è venuto male?",
+      body: "Fai clic sul pezzo. La stampante lo lascia da parte e finisce gli altri.",
+      screenBody: "Su questa stampante i pezzi si saltano dal suo schermo. Fai clic sul pezzo qui per sapere quale scegliere lì.",
+      front: "Lato anteriore del piatto",
+      skipped: "Saltato",
+      noUndo: "Non si può annullare: il pezzo resta a metà.",
+      lastOne: "Un pezzo deve continuare. Per non stampare più nulla, usa Ferma.",
+      loose: "Se il pezzo si è staccato, metti in pausa e toglilo prima dal piatto, così l'ugello non lo trascina.",
+      cancel: "Annulla",
+      confirm: (n: number) => (n === 1 ? "Salta questo pezzo" : `Salta ${n} pezzi`),
+      done: (n: number) =>
+        n === 1 ? "La stampante salterà il pezzo e continuerà con gli altri." : `La stampante salterà ${n} pezzi e continuerà con gli altri.`,
+      /** `n` is the part chosen on the map, if any. */
+      screenSteps: (n: number | null) => [
+        "Sullo schermo della stampante, tocca l'icona per saltare i pezzi.",
+        n === null ? "Scegli il pezzo venuto male." : `Scegli il pezzo che si trova al posto del numero ${n}.`,
+        "Conferma. L'ugello passa direttamente agli altri.",
+      ],
+    },
     bed: {
       title: "Controlla il piatto",
       learnTitle: "Mostra il piatto vuoto",

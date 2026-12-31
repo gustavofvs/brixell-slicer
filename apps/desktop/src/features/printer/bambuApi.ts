@@ -98,6 +98,7 @@ export const bambuApi = {
   printerDetail: (printerId: number) => invoke<PrinterDetail>("bambu_printer_detail", { printerId }),
   job: (printerId: number) => invoke<CloudJob | null>("bambu_job", { printerId }),
   control: (printerId: number, control: JobControl) => invoke<void>("bambu_control", { printerId, control }),
+  skipParts: (printerId: number, parts: number[]) => invoke<void>("bambu_skip_parts", { printerId, parts }),
   setTemperature: (printerId: number, to: { nozzle?: number | null; bed?: number | null; chamber?: number | null; extruder?: number | null }) =>
     invoke<void>("bambu_set_temperature", {
       printerId,

@@ -2915,6 +2915,7 @@ export const fr = {
       bambuCode: "Le code d’accès ne correspond pas. Regardez le code sur l’écran de l’imprimante et reliez-la à nouveau.",
       bambuCertificate: "Ce n’est pas la même imprimante qu’avant qui répond à cette adresse. Vérifiez l’adresse et reliez-la à nouveau.",
       bambuSerial: "À cette adresse se trouve une autre imprimante, avec un autre numéro de série.",
+      skipNothingLeft: "Cette pièce est déjà ignorée, ou c'est la dernière. Pour ne plus rien imprimer, utilisez Arrêter.",
       bambuLocked: "L’imprimante a refusé la commande : son mode développeur est désactivé.",
       bambuUnconfirmed: "L’imprimante a reçu la commande, mais ne l’a pas confirmée. Regardez son écran.",
       bambuRefused: "L’imprimante a refusé la commande. Regardez son écran.",
@@ -2961,6 +2962,27 @@ export const fr = {
       flowCalibrationHint: "Règle le débit du filament avant la première couche.",
     },
     openWorkbench: "Ouvrir l’écran de l’imprimante",
+    skip: {
+      open: "Ignorer une pièce",
+      title: "Quelle pièce a échoué ?",
+      body: "Cliquez dessus. L'imprimante la laisse de côté et termine les autres.",
+      screenBody: "Sur cette imprimante, les pièces s'ignorent depuis son propre écran. Cliquez sur la pièce ici pour savoir laquelle choisir là-bas.",
+      front: "Avant du plateau",
+      skipped: "Ignorée",
+      noUndo: "Impossible de revenir en arrière : la pièce reste inachevée.",
+      lastOne: "Une pièce doit continuer. Pour ne plus rien imprimer, utilisez Arrêter.",
+      loose: "Si la pièce s'est décollée, mettez en pause et retirez-la d'abord du plateau, pour que la buse ne la traîne pas.",
+      cancel: "Annuler",
+      confirm: (n: number) => (n === 1 ? "Ignorer cette pièce" : `Ignorer ${n} pièces`),
+      done: (n: number) =>
+        n === 1 ? "L'imprimante va ignorer la pièce et continuer les autres." : `L'imprimante va ignorer ${n} pièces et continuer les autres.`,
+      /** `n` is the part chosen on the map, if any. */
+      screenSteps: (n: number | null) => [
+        "Sur l'écran de l'imprimante, touchez l'icône pour ignorer des pièces.",
+        n === null ? "Choisissez la pièce qui a échoué." : `Choisissez la pièce placée à l'endroit du numéro ${n}.`,
+        "Confirmez. La buse passe directement aux autres.",
+      ],
+    },
     bed: {
       title: "Vérifier le plateau",
       learnTitle: "Montrer le plateau vide",

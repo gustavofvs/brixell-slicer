@@ -76,19 +76,19 @@ export const printerApi = {
     if (control === "pause") pausedHere.add(projectId);
     else pausedHere.delete(projectId);
   },
+  /** Whether the app itself can leave a part out, or only the printer's screen. */
+  canSkipParts: (id: number) => isBambu(id),
+  skipParts: (id: number, parts: number[]) => bambuApi.skipParts(id, parts),
   setTemperature: (id: number, nozzle: number | null, bed: number | null, extruder?: number) =>
     isBambu(id) ? bambuApi.setTemperature(id, { nozzle, bed, extruder }) : cloudApi.setTemperature(id, nozzle, bed),
   setFan: (id: number, speedPct: number, channel: FanChannel) =>
     isBambu(id) ? bambuApi.setFan(id, speedPct, channel) : cloudApi.setFan(id, speedPct, channel),
-  setSpeedMode: (id: number, projectId: number, mode: number) =>
-    isBambu(id) ? bambuApi.setSpeedMode(id, mode) : cloudApi.setSpeedMode(id, projectId, mode),
+  setSpeedMode: (id: number, projectId: number, mode: number) => (isBambu(id) ? bambuApi.setSpeedMode(id, mode) : cloudApi.setSpeedMode(id, projectId, mode)),
   moveAxis: (id: number, axis: MoveAxis, direction: MoveDirection, distanceMm: number) =>
     isBambu(id) ? bambuApi.moveAxis(id, axis, direction, distanceMm) : cloudApi.moveAxis(id, axis, direction, distanceMm),
   disengageMotors: (id: number) => (isBambu(id) ? bambuApi.disengageMotors(id) : cloudApi.disengageMotors(id)),
   setDrying: (id: number, boxId: number, active: boolean, targetTemp: number, durationMinutes: number) =>
-    isBambu(id)
-      ? bambuApi.setDrying(id, boxId, active, targetTemp, durationMinutes)
-      : cloudApi.setDrying(id, boxId, active, targetTemp, durationMinutes),
+    isBambu(id) ? bambuApi.setDrying(id, boxId, active, targetTemp, durationMinutes) : cloudApi.setDrying(id, boxId, active, targetTemp, durationMinutes),
   setAceSlot: (id: number, boxId: number, slotIndex: number, material: string, color: [number, number, number]) =>
     isBambu(id) ? bambuApi.setSlot(id, boxId, slotIndex, material, color) : cloudApi.setAceSlot(id, boxId, slotIndex, material, color),
   setAceAutoFeed: (id: number, boxId: number, enabled: boolean) => cloudApi.setAceAutoFeed(id, boxId, enabled),
@@ -97,8 +97,7 @@ export const printerApi = {
   refreshAce: (id: number) => (isBambu(id) ? bambuApi.refresh(id) : cloudApi.refreshAce(id)),
   aceFeedFilament: (id: number, boxId: number, slotIndex: number, action: AceFeedAction) =>
     isBambu(id) ? bambuApi.feedFilament(id, boxId, slotIndex, action) : cloudApi.aceFeedFilament(id, boxId, slotIndex, action),
-  setAiSettings: (id: number, settings: AiSettingsInput) =>
-    isBambu(id) ? bambuApi.setAiSettings(id, settings) : cloudApi.setAiSettings(id, settings),
+  setAiSettings: (id: number, settings: AiSettingsInput) => (isBambu(id) ? bambuApi.setAiSettings(id, settings) : cloudApi.setAiSettings(id, settings)),
   renamePrinter: (id: number, name: string) => (isBambu(id) ? bambuApi.rename(id, name) : cloudApi.renamePrinter(id, name)),
   updatePrinterFirmware: (id: number, currentVersion: string) => cloudApi.updatePrinterFirmware(id, currentVersion),
   updateAceFirmware: (id: number, boxId: number) => cloudApi.updateAceFirmware(id, boxId),
