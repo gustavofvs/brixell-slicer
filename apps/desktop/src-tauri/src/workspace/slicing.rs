@@ -68,9 +68,15 @@ pub fn run_post_process(scripts: &[String], gcode: &Path) -> Result<(), AppError
     for script in scripts {
         let line = format!("{script} {quoted}");
         #[cfg(windows)]
-        let out = std::process::Command::new("cmd")
-            .args(["/C", &line])
-            .output();
+        let out = {
+            use std::os::windows::process::CommandExt;
+            // As written: `args` would put `\` before the quotes, which cmd
+            // keeps as part of the path.
+            std::process::Command::new("cmd")
+                .args(["/S", "/C"])
+                .raw_arg(format!("\"{line}\""))
+                .output()
+        };
         #[cfg(not(windows))]
         let out = std::process::Command::new("sh")
             .args(["-c", &line])

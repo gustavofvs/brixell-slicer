@@ -716,7 +716,6 @@ fn cuts_a_placed_part_in_two() {
     assert!(Workspace::cut(part, &translate(0.0, 0.0, 0.0), &opts(50.0)).is_err());
 }
 
-#[cfg(unix)]
 #[test]
 fn only_the_scripts_of_the_printer_run() {
     use serde_json::json;
@@ -743,9 +742,14 @@ fn post_process_scripts_get_the_gcode_path() {
     let dir = tempfile::tempdir().unwrap();
     let gcode = dir.path().join("a b.gcode");
     std::fs::write(&gcode, "G1 X1\n").unwrap();
-    run_post_process(&["sed -i.bak 's/X1/X2/'".to_owned()], &gcode).unwrap();
-    assert_eq!(std::fs::read_to_string(&gcode).unwrap(), "G1 X2\n");
-    let err = run_post_process(&["false".to_owned()], &gcode).unwrap_err();
+    let (edit, fail) = if cfg!(windows) {
+        ("echo G1 X2>", "exit 1 &")
+    } else {
+        ("sed -i.bak 's/X1/X2/'", "false")
+    };
+    run_post_process(&[edit.to_owned()], &gcode).unwrap();
+    assert_eq!(std::fs::read_to_string(&gcode).unwrap().trim(), "G1 X2");
+    let err = run_post_process(&[fail.to_owned()], &gcode).unwrap_err();
     assert_eq!(err.code, "postProcessFailed");
 }
 
