@@ -5,6 +5,9 @@
 //! It shouts its name in the network, takes the code 12345678, heats and prints
 //! what it is sent. The ports are the ones of a real printer, so it needs the
 //! right to open the ones below 1024.
+//!
+//! What is typed here happens at the printer itself, as from its screen or
+//! Bambu Connect: `print <name>`, `skip <number>`.
 
 #[allow(dead_code)]
 #[path = "../tests/fake/mod.rs"]
@@ -40,6 +43,32 @@ fn towards(at: &mut Value, target: i64) {
 
 fn target(at: &Value) -> i64 {
     at.as_i64().unwrap_or(0) >> 16
+}
+
+/// Something done at the printer, as the order that does the same.
+fn typed(p: &mut Value, line: &str) -> Option<(String, Value)> {
+    let (what, rest) = line.trim().split_once(' ')?;
+    match what {
+        "print" => {
+            let id = p["subtask_id"].as_str().and_then(|i| i.parse().ok());
+            p["subtask_id"] = (id.unwrap_or(0u64) + 1).to_string().into();
+            p["subtask_name"] = rest.into();
+            p["gcode_state"] = "RUNNING".into();
+            p["layer_num"] = 0.into();
+            p["mc_percent"] = 0.into();
+            p["stg_cur"] = 2.into();
+            p["s_obj"] = json!([]);
+            Some(("print".into(), json!({ "command": "project_file" })))
+        }
+        "skip" => {
+            let id: u32 = rest.parse().ok()?;
+            let mut all = p["s_obj"].as_array().cloned().unwrap_or_default();
+            all.push(id.into());
+            p["s_obj"] = all.into();
+            None
+        }
+        _ => None,
+    }
 }
 
 /// One second in the life of the printer.
@@ -112,11 +141,17 @@ async fn main() -> std::io::Result<()> {
     let hello = format!(
         "NOTIFY * HTTP/1.1\r\nLocation: 127.0.0.1\r\nUSN: {SERIAL}\r\nDevModel.bambu.com: O1D\r\nDevName.bambu.com: H2D\r\nDevConnect.bambu.com: lan\r\n\r\n"
     );
+    let (tx, screen) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            let _ = tx.send(line);
+        }
+    });
     let mut heard = 0;
     loop {
         // Nobody listening is fine: the app only does it while it searches.
         let _ = voice.send_to(hello.as_bytes(), "127.0.0.1:2021").await;
-        let new = printer.orders.lock().unwrap()[heard..].to_vec();
+        let mut new = printer.orders.lock().unwrap()[heard..].to_vec();
         heard += new.len();
         for (part, order) in &new {
             println!("{}", json!({ part.as_str(): order }));
@@ -125,7 +160,10 @@ async fn main() -> std::io::Result<()> {
         for (name, data) in files {
             println!("file {name}: {} bytes", data.len());
         }
-        printer.change(|p| live(p, &new));
+        printer.change(|p| {
+            new.extend(screen.try_iter().filter_map(|line| typed(p, &line)));
+            live(p, &new);
+        });
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
