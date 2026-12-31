@@ -41,28 +41,24 @@ pub(crate) fn apply_flush(values: &mut Map<String, Value>, flush: &FlushRequest,
     values.insert("flush_multiplier".into(), Value::String(format!("{m}")));
 }
 
-/// Takes Orca's `post_process` scripts out of the job (printer or process
-/// profile), one command per line.
+/// Takes Orca's `post_process` scripts out of the job, one command per line.
+/// Only the printer's run: that is the one place of the app that shows them.
 pub fn take_post_process(job: &mut SliceJob) -> Vec<String> {
-    let mut out = Vec::new();
-    for map in [&mut job.machine, &mut job.process] {
-        let lines: Vec<String> = match map.remove("post_process") {
-            Some(Value::String(s)) => s.lines().map(str::to_owned).collect(),
-            Some(Value::Array(a)) => a
-                .iter()
-                .filter_map(Value::as_str)
-                .flat_map(|s| s.lines().map(str::to_owned).collect::<Vec<_>>())
-                .collect(),
-            _ => Vec::new(),
-        };
-        out.extend(
-            lines
-                .into_iter()
-                .map(|l| l.trim().to_owned())
-                .filter(|l| !l.is_empty()),
-        );
-    }
-    out
+    job.process.remove("post_process");
+    let text = match job.machine.remove("post_process") {
+        Some(Value::String(s)) => s,
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    };
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Runs each script with the G-code path at the end, through the system

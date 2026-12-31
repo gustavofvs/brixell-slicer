@@ -63,7 +63,7 @@ export const api = {
   saveUserProfile: (kind: ProfileKind, base: string, name: string, changes: Record<string, unknown>, replace = false) =>
     invoke<ProfileDetail>("save_user_profile", { kind, base, name, changes, replace }),
   importProfiles: (path: string, machine: string) =>
-    invoke<{ kind: ProfileKind; name: string; base: string; settings: number }[]>("import_profiles", { path, machine }),
+    invoke<{ kind: ProfileKind; name: string; base: string; settings: number; scriptsLeftOut: boolean }[]>("import_profiles", { path, machine }),
   /** Settings where two profiles of the same kind differ (null: not set in that one). */
   compareProfiles: (kind: ProfileKind, a: string, b: string) =>
     invoke<{ key: string; a: string | null; b: string | null }[]>("compare_profiles", { kind, a, b }),

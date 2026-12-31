@@ -809,6 +809,7 @@ export const ja = {
     importFilter: "OrcaSlicer または Bambu Studio のプロファイル",
     imported: (n: number) => `プロファイルを ${n} 個読み込みました。`,
     importedDetail: (names: string) => `「自分のプロファイル」に入りました：${names}`,
+    importedNoScripts: "安全のため、ファイルの後処理スクリプトは読み込んでいません。信頼できる場合は、プリンターのプロファイルに書いてください。",
     edit: "プロファイルを編集",
     editPrinter: "プリンターを編集",
     editFilament: "フィラメントを編集",

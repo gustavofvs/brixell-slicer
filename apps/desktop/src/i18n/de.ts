@@ -809,6 +809,7 @@ export const de = {
     importFilter: "Profile von OrcaSlicer oder Bambu Studio",
     imported: (n: number) => (n === 1 ? "1 Profil importiert." : `${n} Profile importiert.`),
     importedDetail: (names: string) => `Jetzt unter „Deine Profile“: ${names}.`,
+    importedNoScripts: "Die Nachbearbeitungsskripte der Datei wurden aus Sicherheitsgründen weggelassen. Wenn du ihnen vertraust, trage sie im Druckerprofil ein.",
     edit: "Profile bearbeiten",
     editPrinter: "Drucker bearbeiten",
     editFilament: "Filament bearbeiten",

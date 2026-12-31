@@ -35,6 +35,20 @@ const META: &[&str] = &[
     crate::user_profiles::BASE_KEY,
 ];
 
+/// Commands to run on this computer. They never come in with a file: whoever
+/// wants them writes them in the printer's settings.
+const SCRIPTS: &str = "post_process";
+
+/// Whether the file asks to run commands after slicing.
+pub fn has_scripts(map: &Map<String, Value>) -> bool {
+    let filled = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty());
+    match map.get(SCRIPTS) {
+        Some(Value::Array(list)) => list.iter().any(filled),
+        Some(v) => filled(v),
+        None => false,
+    }
+}
+
 /// The profile JSONs inside a file: one for a `.json`, every `.json` entry of a bundle.
 pub fn read_profiles(bytes: &[u8]) -> Result<Vec<Map<String, Value>>, String> {
     if bytes.starts_with(b"PK") {
@@ -105,7 +119,7 @@ pub fn merge_into(base: &Profile, imported: &Map<String, Value>) -> (Map<String,
     let mut values = base.values.clone();
     let mut taken = 0;
     for (key, value) in imported {
-        if META.contains(&key.as_str()) {
+        if key == SCRIPTS || META.contains(&key.as_str()) {
             continue;
         }
         let Some(current) = values.get(key) else {
@@ -209,5 +223,23 @@ mod tests {
         assert!(!values.contains_key("something_else"));
         assert_eq!(values["name"], json!("base"), "the name is set when saving");
         assert_eq!(taken, 2);
+    }
+
+    #[test]
+    fn leaves_scripts_out() {
+        let base = Profile {
+            name: "base".into(),
+            kind: ProfileKind::Process,
+            path: Default::default(),
+            values: obj(json!({"wall_loops": "2", "post_process": []})),
+            user: false,
+        };
+        let imported = obj(json!({"wall_loops": "4", "post_process": ["echo"]}));
+        let (values, taken) = merge_into(&base, &imported);
+        assert_eq!(values["wall_loops"], json!("4"));
+        assert_eq!(values["post_process"], json!([]));
+        assert_eq!(taken, 1);
+        assert!(has_scripts(&imported) && !has_scripts(&base.values));
+        assert!(has_scripts(&obj(json!({"post_process": "echo"}))));
     }
 }

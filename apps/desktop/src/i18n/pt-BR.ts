@@ -837,6 +837,7 @@ export const ptBR = {
     importFilter: "Perfis do OrcaSlicer ou Bambu Studio",
     imported: (n: number) => (n === 1 ? "1 perfil importado." : `${n} perfis importados.`),
     importedDetail: (names: string) => `Agora em “Seus perfis”: ${names}.`,
+    importedNoScripts: "Os scripts de pós-processamento do arquivo ficaram de fora, por segurança. Se você confia neles, escreva-os no perfil da impressora.",
     edit: "Editar perfis",
     editPrinter: "Editar impressora",
     editFilament: "Editar filamento",

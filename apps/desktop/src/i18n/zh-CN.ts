@@ -809,6 +809,7 @@ export const zhCN = {
     importFilter: "OrcaSlicer 或 Bambu Studio 配置",
     imported: (n: number) => `已导入 ${n} 个配置。`,
     importedDetail: (names: string) => `现已在“你的配置”中：${names}。`,
+    importedNoScripts: "为安全起见，文件中的后处理脚本未导入。如果你信任它们，请写入打印机配置。",
     edit: "编辑配置",
     editPrinter: "编辑打印机",
     editFilament: "编辑耗材",

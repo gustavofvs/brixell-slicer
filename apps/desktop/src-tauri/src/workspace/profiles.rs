@@ -224,6 +224,7 @@ impl Workspace {
                 name,
                 base: base.name.clone(),
                 settings: taken,
+                scripts_left_out: brixell_core::import::has_scripts(&raw),
             });
         }
         if out.is_empty() {
