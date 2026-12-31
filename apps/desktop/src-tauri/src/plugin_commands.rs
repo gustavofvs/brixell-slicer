@@ -100,14 +100,6 @@ fn secret(
     Ok(found)
 }
 
-fn secret_keys(m: &Manifest) -> Vec<String> {
-    m.settings
-        .iter()
-        .filter(|s| s.kind == SettingKind::Secret)
-        .map(|s| s.key.clone())
-        .collect()
-}
-
 #[derive(Serialize)]
 pub struct Plugins {
     plugins: Vec<Installed>,
@@ -271,10 +263,8 @@ pub async fn plugin_remove(state: State<'_, PluginState>, id: String) -> Result<
     let (store, cache) = (Arc::clone(&state.store), Arc::clone(&state.secrets));
     blocking(move || {
         let mut store = lock(&store);
-        let keys = store
-            .package(&id)
-            .map(|p| secret_keys(&p.manifest))
-            .unwrap_or_default();
+        // Also works for a plugin that can't be read any more.
+        let keys = store.secret_keys(&id);
         store.remove(&id)?;
         for key in keys {
             lock(&cache).remove(&format!("{id}:{key}"));
@@ -345,7 +335,7 @@ pub async fn plugin_secrets(
     state: State<'_, PluginState>,
     id: String,
 ) -> Result<Vec<String>, AppError> {
-    let keys = secret_keys(&lock(&state.store).package(&id)?.manifest);
+    let keys = lock(&state.store).package(&id)?.manifest.secret_keys();
     let cache = Arc::clone(&state.secrets);
     blocking(move || {
         let mut out = Vec::new();
@@ -611,7 +601,7 @@ async fn endpoint(
     let to = blocking(move || {
         let mut problem = None;
         let mut known = HashMap::new();
-        for key in secret_keys(&manifest) {
+        for key in manifest.secret_keys() {
             match secret(&cache, &owner, &key) {
                 Ok(v) => {
                     known.insert(key, v);
