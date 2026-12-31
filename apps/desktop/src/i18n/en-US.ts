@@ -931,6 +931,20 @@ export const enUS = {
     deleteVariantDesc: "This saved setup will be permanently removed.",
     deleteVariantConfirm: "Delete variant",
   },
+  plateSetup: {
+    label: "Which plates these settings are for",
+    all: "All plates",
+    only: (n: number) => `Only plate ${n}`,
+    allHint: "What you change here applies to every plate without its own settings.",
+    onlyHint: "What you change here stays on this plate. Filaments are the same on all of them.",
+    copy: "Copy from another plate",
+    own: "own settings",
+    project: "same as project",
+    copied: (from: number, to: number) => `Plate ${to} now has a copy of plate ${from}'s settings`,
+    shared: (n: number) => `Plate ${n} is back to the project's settings`,
+    setting: "Settings per plate",
+    settingHint: "In a project with several plates, each one can have its own quality, strength and supports. If you turn this off, plates that already have their own keep them.",
+  },
   plates: {
     label: "Project plates",
     add: "New plate",
@@ -2195,6 +2209,7 @@ export const enUS = {
       glass: { title: "Glass or plain?", hint: "With glass you can see what is behind. Plain is better for slower computers.", on: "Glass", off: "Plain" },
       edges: { title: "Bright outline?", hint: "A thread of light around the panels.", off: "No glow", on: "With glow" },
       party: { title: "Brix celebrating?", hint: "It shows up on screen when you put a part on the plate.", on: "Yes", off: "No" },
+      plates: { title: "Settings for each plate?", hint: "To make several products in one project, each in its own way.", on: "Each its own", off: "All the same" },
       go: "Go to the plate",
     },
     tour: {

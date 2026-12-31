@@ -931,6 +931,20 @@ export const fr = {
     deleteVariantDesc: "Cette configuration enregistrée sera définitivement supprimée.",
     deleteVariantConfirm: "Supprimer la variante",
   },
+  plateSetup: {
+    label: "Plateaux concernés par ces réglages",
+    all: "Tous les plateaux",
+    only: (n: number) => `Seulement le ${n}`,
+    allHint: "Ce que vous changez ici vaut pour tous les plateaux sans réglages propres.",
+    onlyHint: "Ce que vous changez ici reste sur ce plateau. Les filaments sont les mêmes partout.",
+    copy: "Copier depuis un autre plateau",
+    own: "réglages propres",
+    project: "comme le projet",
+    copied: (from: number, to: number) => `Le plateau ${to} a maintenant une copie des réglages du plateau ${from}`,
+    shared: (n: number) => `Le plateau ${n} utilise à nouveau les réglages du projet`,
+    setting: "Réglages par plateau",
+    settingHint: "Dans un projet à plusieurs plateaux, chacun peut avoir sa qualité, sa résistance et ses supports. Si vous désactivez l’option, les plateaux qui ont déjà les leurs les gardent.",
+  },
   plates: {
     label: "Plateaux du projet",
     add: "Nouveau plateau",
@@ -2195,6 +2209,7 @@ export const fr = {
       glass: { title: "Verre ou uni ?", hint: "Le verre laisse voir ce qui est derrière. L’uni est préférable sur les ordinateurs plus lents.", on: "Verre", off: "Uni" },
       edges: { title: "Contour lumineux ?", hint: "Un filet de lumière autour des panneaux.", off: "Sans éclat", on: "Avec éclat" },
       party: { title: "Brix en fête ?", hint: "Il apparaît à l’écran quand vous mettez une pièce sur le plateau.", on: "Oui", off: "Non" },
+      plates: { title: "Des réglages par plateau ?", hint: "Pour faire plusieurs produits dans un même projet, chacun à sa façon.", on: "Chacun les siens", off: "Tous pareils" },
       go: "Aller au plateau",
     },
     tour: {

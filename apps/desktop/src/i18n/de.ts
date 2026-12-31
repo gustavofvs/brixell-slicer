@@ -931,6 +931,20 @@ export const de = {
     deleteVariantDesc: "Diese gespeicherte Konfiguration wird dauerhaft entfernt.",
     deleteVariantConfirm: "Variante löschen",
   },
+  plateSetup: {
+    label: "Für welche Platten diese Einstellungen gelten",
+    all: "Alle Platten",
+    only: (n: number) => `Nur Platte ${n}`,
+    allHint: "Was du hier änderst, gilt für alle Platten ohne eigene Einstellungen.",
+    onlyHint: "Was du hier änderst, bleibt auf dieser Platte. Die Filamente sind auf allen gleich.",
+    copy: "Von anderer Platte kopieren",
+    own: "eigene Einstellungen",
+    project: "wie das Projekt",
+    copied: (from: number, to: number) => `Platte ${to} hat jetzt eine Kopie der Einstellungen von Platte ${from}`,
+    shared: (n: number) => `Platte ${n} nutzt wieder die Einstellungen des Projekts`,
+    setting: "Einstellungen pro Platte",
+    settingHint: "In einem Projekt mit mehreren Platten kann jede ihre eigene Qualität, Festigkeit und Stützen haben. Wenn du das ausschaltest, behalten Platten mit eigenen Einstellungen diese.",
+  },
   plates: {
     label: "Platten des Projekts",
     add: "Neue Platte",
@@ -2195,6 +2209,7 @@ export const de = {
       glass: { title: "Glas oder glatt?", hint: "Durch Glas sieht man, was dahinter liegt. Glatt ist besser für langsamere Computer.", on: "Glas", off: "Glatt" },
       edges: { title: "Leuchtende Kontur?", hint: "Ein Lichtfaden um die Bereiche.", off: "Ohne Glanz", on: "Mit Glanz" },
       party: { title: "Brix jubeln lassen?", hint: "Er erscheint auf dem Bildschirm, wenn du ein Teil auf die Platte legst.", on: "Ja", off: "Nein" },
+      plates: { title: "Einstellungen für jede Platte?", hint: "Um mehrere Produkte in einem Projekt zu drucken, jedes auf seine Art.", on: "Jede eigene", off: "Alle gleich" },
       go: "Zur Platte",
     },
     tour: {

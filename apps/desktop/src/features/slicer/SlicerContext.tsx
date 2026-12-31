@@ -76,7 +76,9 @@ import {
   reducer,
   slotCount,
   usedSlots,
+  sharedSetup,
   withRecipe,
+  withSetupOf,
   VOLUME_KINDS,
   type Action,
   type ObjectVolume,
@@ -940,7 +942,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     while (plates.length < (app.plates?.length ?? 0)) plates.push([]);
     const { setup } = stateRef.current;
     const gone = [...new Set((app.slots ?? []).map((s) => s.filament))].filter((name) => setup && setup.filaments.length > 0 && !setup.filaments.some((f) => f.name === name));
-    if (setup && app.process && !setup.processes.some((p) => p.name === app.process)) gone.push(app.process);
+    const processes = new Set([app.process, ...(app.plates ?? []).map((p) => p.setup?.process)]);
+    for (const name of processes) if (setup && name && !setup.processes.some((p) => p.name === name)) gone.push(name);
     if (gone.length > 0) toast.warning(t.projects.profilesGone(gone.map((n) => n.replace(/ @.*$/, "")).join(", ")), { duration: 10_000 });
     markSavedNext.current = gone.length === 0;
     const asked = app.slots ?? [];
@@ -974,10 +977,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const step = s.setup.machine.bedSize[0] * 1.2;
       const app: ProjectFile = {
         printer: s.setup.machine.name,
-        process: s.process,
-        overrides: s.overrides,
+        ...sharedSetup(s),
         slots: s.slots,
-        tuning: s.tuning,
         flush: s.flush,
         objects: [],
         plates: plateMarks(s),
@@ -1678,7 +1679,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const cur = stateRef.current;
       dispatch(cur.plate === plate ? { type: "sliceStarted", at } : { type: "plateSliceStarted", plate, at });
       try {
-        const result = await sliceObjects(cur, allPlates(cur)[plate] ?? [], colorsOf(allSlices(cur)[plate] ?? { status: "idle" }));
+        const result = await sliceObjects(withSetupOf(cur, plate), allPlates(cur)[plate] ?? [], colorsOf(allSlices(cur)[plate] ?? { status: "idle" }));
         dispatch({ type: "sliceDone", result, at });
         done += 1;
       } catch (err) {

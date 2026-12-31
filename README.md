@@ -35,7 +35,7 @@ You can also connect a printer yourself, with a [plugin](docs/plugins/README.md)
 - **One-click Prepare Perfect**: repairs non-manifold/inverted meshes, picks the best overhang-minimizing print orientation, auto-scales oversized parts, smart-packs the build plate with overflow staged cleanly outside the bed, and suggests tree supports and brim — all with 1-click undo.
 - **Full editing toolkit**: move, rotate, scale, lay on face, cut with connectors, boolean operations, split to objects/parts, modifiers/negative volumes, embossed/engraved 3D text, variable layer heights, support/seam/color painting, and built-in calibration tests (temperature, flow, pressure advance, retraction, max volumetric speed).
 - **ACE multi-color printing**: configure filament slots, flush/purge matrix, layer pauses, and color changes directly on the preview.
-- **Multi-project & multi-plate workflow**: browser-style pill project tabs with instant switching, side-by-side plates with smooth camera glide, a target-project picker when importing models, and confirmation modals protecting destructive and hardware-critical actions.
+- **Multi-project & multi-plate workflow**: browser-style pill project tabs with instant switching, side-by-side plates with smooth camera glide, separate print settings for any plate (new or copied from another one), a target-project picker when importing models, and confirmation modals protecting destructive and hardware-critical actions.
 
 ### Plugins
 - **Add anything to the slicer**: new ways of printing, tools, panels, file formats, steps in the slice, and printers.

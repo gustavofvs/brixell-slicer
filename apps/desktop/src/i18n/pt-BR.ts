@@ -966,6 +966,20 @@ export const ptBR = {
     deleteVariantDesc: "Esta configuração salva será removida permanentemente.",
     deleteVariantConfirm: "Excluir variante",
   },
+  plateSetup: {
+    label: "Para quais placas valem estes ajustes",
+    all: "Todas as placas",
+    only: (n: number) => `Só a placa ${n}`,
+    allHint: "O que você mudar aqui vale para todas as placas que não têm configuração própria.",
+    onlyHint: "O que você mudar aqui fica só nesta placa. Os filamentos são os mesmos em todas.",
+    copy: "Copiar de outra placa",
+    own: "configuração própria",
+    project: "igual ao projeto",
+    copied: (from: number, to: number) => `A placa ${to} agora tem uma cópia da configuração da placa ${from}`,
+    shared: (n: number) => `A placa ${n} voltou a usar a configuração do projeto`,
+    setting: "Configuração por placa",
+    settingHint: "Num projeto com várias placas, cada uma pode ter a sua qualidade, resistência e suportes. Se desligar, a placa que já tem a própria continua com ela.",
+  },
   plates: {
     label: "Placas do projeto",
     add: "Nova placa",
@@ -2238,6 +2252,7 @@ export const ptBR = {
       glass: { title: "Vidro ou liso?", hint: "No vidro, dá para ver o que está atrás. O liso é melhor para computador mais lento.", on: "Vidro", off: "Liso" },
       edges: { title: "Contorno brilhante?", hint: "Um fio de luz em volta dos painéis.", off: "Sem brilho", on: "Com brilho" },
       party: { title: "Brix comemorando?", hint: "Ele aparece na tela quando você põe uma peça na mesa.", on: "Sim", off: "Não" },
+      plates: { title: "Uma configuração por placa?", hint: "Para fazer vários produtos no mesmo projeto, cada um do seu jeito.", on: "Cada uma", off: "Todas iguais" },
       go: "Ir para a mesa",
     },
     tour: {

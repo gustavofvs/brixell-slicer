@@ -931,6 +931,20 @@ export const it = {
     deleteVariantDesc: "Questa configurazione salvata verrà rimossa per sempre.",
     deleteVariantConfirm: "Elimina variante",
   },
+  plateSetup: {
+    label: "Per quali piatti valgono queste impostazioni",
+    all: "Tutti i piatti",
+    only: (n: number) => `Solo il piatto ${n}`,
+    allHint: "Quello che cambi qui vale per tutti i piatti senza impostazioni proprie.",
+    onlyHint: "Quello che cambi qui resta su questo piatto. I filamenti sono gli stessi su tutti.",
+    copy: "Copia da un altro piatto",
+    own: "impostazioni proprie",
+    project: "come il progetto",
+    copied: (from: number, to: number) => `Il piatto ${to} ora ha una copia delle impostazioni del piatto ${from}`,
+    shared: (n: number) => `Il piatto ${n} usa di nuovo le impostazioni del progetto`,
+    setting: "Impostazioni per piatto",
+    settingHint: "In un progetto con più piatti, ognuno può avere la sua qualità, resistenza e i suoi supporti. Se disattivi l’opzione, i piatti che hanno già le proprie le mantengono.",
+  },
   plates: {
     label: "Piatti del progetto",
     add: "Nuovo piatto",
@@ -2195,6 +2209,7 @@ export const it = {
       glass: { title: "Vetro o uniforme?", hint: "Il vetro lascia vedere ciò che c’è dietro. L’uniforme è meglio sui computer più lenti.", on: "Vetro", off: "Uniforme" },
       edges: { title: "Contorno luminoso?", hint: "Un filo di luce intorno ai pannelli.", off: "Senza bagliore", on: "Con bagliore" },
       party: { title: "Brix che festeggia?", hint: "Compare sullo schermo quando metti un pezzo sul piatto.", on: "Sì", off: "No" },
+      plates: { title: "Impostazioni per ogni piatto?", hint: "Per fare più prodotti nello stesso progetto, ognuno a modo suo.", on: "Ognuno le sue", off: "Tutti uguali" },
       go: "Vai al piatto",
     },
     tour: {

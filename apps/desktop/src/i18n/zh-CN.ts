@@ -931,6 +931,20 @@ export const zhCN = {
     deleteVariantDesc: "这套已保存的设置会被永久删除。",
     deleteVariantConfirm: "删除变体",
   },
+  plateSetup: {
+    label: "这些设置适用于哪些盘",
+    all: "所有盘",
+    only: (n: number) => `仅盘 ${n}`,
+    allHint: "这里的更改适用于所有没有单独设置的盘。",
+    onlyHint: "这里的更改只影响这个盘。所有盘使用相同的耗材。",
+    copy: "从其他盘复制",
+    own: "单独设置",
+    project: "与项目相同",
+    copied: (from: number, to: number) => `盘 ${to} 已复制盘 ${from} 的设置`,
+    shared: (n: number) => `盘 ${n} 已恢复使用项目设置`,
+    setting: "按盘设置",
+    settingHint: "项目有多个盘时，每个盘可以有自己的质量、强度和支撑。关闭后，已有单独设置的盘会保留其设置。",
+  },
   plates: {
     label: "项目中的盘",
     add: "新建盘",
@@ -2195,6 +2209,7 @@ export const zhCN = {
       glass: { title: "玻璃还是纯色？", hint: "玻璃效果可以看到后面的内容。纯色更适合较慢的电脑。", on: "玻璃", off: "纯色" },
       edges: { title: "要亮色描边吗？", hint: "面板周围的一圈光线。", off: "无光边", on: "有光边" },
       party: { title: "要 Brix 庆祝吗？", hint: "把零件放到热床上时，它会出现在屏幕上。", on: "是", off: "否" },
+      plates: { title: "每个盘单独设置？", hint: "在一个项目里做多个产品，每个都有自己的设置。", on: "各自设置", off: "全部相同" },
       go: "前往热床",
     },
     tour: {

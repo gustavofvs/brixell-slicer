@@ -931,6 +931,20 @@ export const es = {
     deleteVariantDesc: "Esta configuración guardada se eliminará para siempre.",
     deleteVariantConfirm: "Eliminar variante",
   },
+  plateSetup: {
+    label: "Para qué placas valen estos ajustes",
+    all: "Todas las placas",
+    only: (n: number) => `Solo la placa ${n}`,
+    allHint: "Lo que cambies aquí vale para todas las placas sin configuración propia.",
+    onlyHint: "Lo que cambies aquí se queda en esta placa. Los filamentos son los mismos en todas.",
+    copy: "Copiar de otra placa",
+    own: "configuración propia",
+    project: "igual que el proyecto",
+    copied: (from: number, to: number) => `La placa ${to} tiene ahora una copia de la configuración de la placa ${from}`,
+    shared: (n: number) => `La placa ${n} vuelve a usar la configuración del proyecto`,
+    setting: "Configuración por placa",
+    settingHint: "En un proyecto con varias placas, cada una puede tener su calidad, resistencia y soportes. Si lo desactivas, las placas que ya tienen la suya la conservan.",
+  },
   plates: {
     label: "Placas del proyecto",
     add: "Placa nueva",
@@ -2195,6 +2209,7 @@ export const es = {
       glass: { title: "¿Vidrio o liso?", hint: "Con vidrio se ve lo que hay detrás. Liso va mejor en equipos más lentos.", on: "Vidrio", off: "Liso" },
       edges: { title: "¿Contorno brillante?", hint: "Un hilo de luz alrededor de los paneles.", off: "Sin brillo", on: "Con brillo" },
       party: { title: "¿Brix celebrando?", hint: "Aparece en pantalla cuando pones una pieza en la placa.", on: "Sí", off: "No" },
+      plates: { title: "¿Una configuración por placa?", hint: "Para hacer varios productos en un mismo proyecto, cada uno a su manera.", on: "Cada una la suya", off: "Todas iguales" },
       go: "Ir a la placa",
     },
     tour: {

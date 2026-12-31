@@ -29,6 +29,7 @@ import { CompareProfiles } from "../CompareProfiles";
 import { NumberField } from "../NumberField";
 import { OBJECT_SETTINGS } from "../ObjectExtras";
 import { deleteProfile, saveProfile } from "../profiles";
+import { PlateSetup } from "./PlateSetup";
 import { Section } from "./Section";
 import { ResetButton, SettingRow } from "./SettingRow";
 
@@ -48,6 +49,7 @@ export function ProcessSection() {
         </label>
       }
     >
+      <PlateSetup />
       <motion.div key={advanced ? "advanced" : "simple"} {...tabPanelTransition}>
         {advanced ? <AdvancedProcess /> : <SimpleProcess />}
       </motion.div>
