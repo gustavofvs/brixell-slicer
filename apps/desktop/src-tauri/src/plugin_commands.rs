@@ -129,10 +129,14 @@ pub fn plugins_list(state: State<'_, PluginState>, reload: bool) -> Plugins {
 #[tauri::command]
 pub async fn plugins_catalog(state: State<'_, PluginState>) -> Result<github::Catalog, AppError> {
     let catalog = github::catalog().await?;
-    let mut store = lock(&state.store);
     for (id, why) in &catalog.blocked {
-        if store.get(id).is_ok_and(|p| p.enabled && !p.official) {
-            store.stop(id, why)?;
+        let running = lock(&state.store)
+            .get(id)
+            .is_ok_and(|p| p.enabled && !p.official);
+        if running {
+            // Its open lines to devices go with it.
+            hang_up(&state, id).await;
+            lock(&state.store).stop(id, why)?;
         }
     }
     Ok(catalog)
