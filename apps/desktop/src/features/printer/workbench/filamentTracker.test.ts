@@ -88,6 +88,11 @@ describe("filamentTracker", () => {
     localStorage.clear();
   });
 
+  it("tells nylon from a PLA whose name has the same letters", () => {
+    expect(mmToGrams(1000, "PLA Sparkle")).toBe(mmToGrams(1000, "PLA"));
+    expect(mmToGrams(1000, "PA-CF")).toBeLessThan(mmToGrams(1000, "PLA"));
+  });
+
   it("converts 1.75 mm extruded length to grams by material density", () => {
     const pla = mmToGrams(10_000, "PLA");
     const petg = mmToGrams(10_000, "PETG");

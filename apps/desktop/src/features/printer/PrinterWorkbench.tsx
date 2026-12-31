@@ -244,10 +244,20 @@ export function PrinterWorkbench() {
     );
   }, [phase.kind, asked, handleError]);
 
+  // An answer, or a failure, of the printer that was open before says nothing about this one.
+  const openRef = useRef<number | null>(null);
+  useEffect(() => {
+    openRef.current = printerId;
+    return () => {
+      openRef.current = null;
+    };
+  }, [printerId]);
+
   const loadSnapshot = useCallback(
     (id: number, showErrors = false) =>
       Promise.all([printerApi.printerDetail(id), printerApi.job(id)]).then(
         ([d, raw]) => {
+          if (openRef.current !== id) return;
           const j = settleJob(raw, d);
           setError(null);
           setDetail(d);
@@ -264,7 +274,9 @@ export function PrinterWorkbench() {
           if (changed) saveSpoolInventory(id, inventory);
           setSpoolsState({ printerId: id, inventory });
         },
-        (e: unknown) => handleError(e, !showErrors),
+        (e: unknown) => {
+          if (openRef.current === id) handleError(e, !showErrors);
+        },
       ),
     [handleError],
   );
