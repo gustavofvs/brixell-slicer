@@ -182,9 +182,9 @@ describe("planPerfectPlate", () => {
     const plan = planPerfectPlate([obj], () => spool, machine, {});
     expect(plan.report.supports).toBe("tree");
     expect(plan.overrides.enable_support).toBe(true);
-    expect(plan.overrides.support_type).toBe("tree(auto)");
-    // Overhangs above the part itself need supports standing on it.
-    expect(plan.overrides.support_on_build_plate_only).toBe(false);
+    // Kind and place are the engine's to choose.
+    expect(plan.overrides.brixell_support_auto).toBe(true);
+    expect(plan.overrides).not.toHaveProperty("support_type");
     // The engine has the last word on what would fall.
     const holds = planPerfectPlate([obj], () => spool, machine, {}, { falls: () => false });
     expect(holds.overrides.enable_support).toBe(false);

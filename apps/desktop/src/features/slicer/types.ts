@@ -440,3 +440,13 @@ export interface TextOptions {
 
 export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus", "brix", "brixColors"] as const;
 export type PrimitiveKind = (typeof PRIMITIVES)[number];
+
+/** What of a part would fall without support. */
+export interface SupportNeed {
+  /** Surface, mm²: 0 when it prints well with none. */
+  area: number;
+  /** Separate places. */
+  places: number;
+  /** Places with nothing at all under them. */
+  floating: number;
+}

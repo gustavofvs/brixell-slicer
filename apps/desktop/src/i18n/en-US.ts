@@ -392,10 +392,17 @@ export const enUS = {
     strength: "Strength",
     support: "Support",
     supportOptions: {
+      auto: { label: "Automatic", detail: "The app looks at the part and adds support only where it would fall." },
       none: { label: "No support", detail: "For parts with nothing hanging in the air." },
-      auto: { label: "Where needed", detail: "Only under hanging areas, standing on the bed." },
-      everywhere: { label: "Everywhere", detail: "Also standing on the part itself." },
+      plate: { label: "From the bed", detail: "Under hanging areas, without standing on the part." },
+      everywhere: { label: "Everywhere", detail: "Under everything that leans, also on top of the part itself." },
     } as Record<string, { label: string; detail: string }>,
+    /** Said under "automatic" once the parts were looked at. */
+    supportDecided: {
+      looking: "Looking at the part…",
+      none: "Not needed: nothing here would fall. It prints without support.",
+      some: (n: number, air: number) => (n === 1 ? "Needed: support goes in 1 place" : `Needed: support goes in ${n} places`) + (air === 0 ? "." : air === 1 ? ", and 1 starts in mid-air." : `, and ${air} start in mid-air.`),
+    },
     adhesion: "Bed adhesion",
     adhesionOptions: {
       auto: { label: "Automatic", detail: "Brim only when the part needs it." },

@@ -22,7 +22,7 @@ export const testSetup: PrinterSetup = {
       name: "0.20mm Standard",
       layerHeight: 0.2,
       user: false,
-      values: { wall_loops: 2, sparse_infill_density: 15, ironing_type: "no ironing", enable_support: false, brim_type: "auto_brim" },
+      values: { wall_loops: 2, sparse_infill_density: 15, ironing_type: "no ironing", enable_support: true, brixell_support_auto: true, brim_type: "auto_brim" },
     },
     { name: "0.12mm High Quality", layerHeight: 0.12, user: false, values: { wall_loops: 3, sparse_infill_density: 15, ironing_type: "no ironing" } },
   ],

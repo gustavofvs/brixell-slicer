@@ -392,10 +392,17 @@ export const fr = {
     strength: "Solidité",
     support: "Supports",
     supportOptions: {
+      auto: { label: "Auto", detail: "L’app regarde la pièce et ne met un support que là où elle tomberait." },
       none: { label: "Sans support", detail: "Pour les pièces sans parties en l’air." },
-      auto: { label: "Là où il faut", detail: "Seulement sous les parties en l’air, depuis le plateau." },
-      everywhere: { label: "Partout", detail: "Y compris en appui sur la pièce elle-même." },
+      plate: { label: "Du plateau", detail: "Sous les parties en l’air, sans s’appuyer sur la pièce." },
+      everywhere: { label: "Partout", detail: "Sous tout ce qui penche, même en appui sur la pièce." },
     } as Record<string, { label: string; detail: string }>,
+    /** Said under "automatic" once the parts were looked at. */
+    supportDecided: {
+      looking: "Examen de la pièce…",
+      none: "Pas besoin : rien ne tomberait ici. Impression sans support.",
+      some: (n: number, air: number) => (n === 1 ? "Nécessaire : support à 1 endroit" : `Nécessaire : support à ${n} endroits`) + (air === 0 ? "." : air === 1 ? ", dont 1 commence en l’air." : `, dont ${air} commencent en l’air.`),
+    },
     adhesion: "Adhérence au plateau",
     adhesionOptions: {
       auto: { label: "Automatique", detail: "Une bordure seulement si la pièce en a besoin." },

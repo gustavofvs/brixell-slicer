@@ -150,11 +150,12 @@ const Plate = () => <rect x="3" y="43.5" width="58" height="1.6" rx="0.8" fill="
 const posts = (from: number, to: number, y1: number, y2: number) =>
   Array.from({ length: Math.round((to - from) / 4) + 1 }, (_, i) => `M${from + i * 4} ${y1}V${y2}`).join("");
 
-/** One arm hangs over the plate and the other over the part itself: that is all that tells the choices apart. */
+/** One arm hangs over the plate and the other over the part itself: that is all that tells the choices apart. Dashed while the app decides. */
 const supportArt = (id: string) => (
   <>
     <path d="M9 4h46a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H37v15h18a2 2 0 0 1 2 2v13H27V13H9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" style={{ fill: "var(--plastic)" }} />
-    {id !== "none" && <path d={posts(9, 21, 15, 43)} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.55" />}
+    {id === "auto" && <path d={posts(9, 21, 15, 43)} fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.8 2.4" opacity="0.6" />}
+    {(id === "plate" || id === "everywhere") && <path d={posts(9, 21, 15, 43)} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.55" />}
     {id === "everywhere" && <path d={posts(42, 54, 15, 26)} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.55" />}
   </>
 );
@@ -168,16 +169,17 @@ const adhesionArt = (id: string) => (
   </>
 );
 
-function Scene({ children }: { children: ReactNode }) {
+function Scene({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <svg viewBox={box} className="w-full max-w-16 text-foreground" aria-hidden="true">
+    <svg viewBox={box} className={cn("w-full max-w-16 text-foreground", className)} aria-hidden="true">
       <Plate />
       {children}
     </svg>
   );
 }
 
-export const SupportArt = ({ id }: { id: string }) => <Scene>{supportArt(id)}</Scene>;
+/** Four side by side, with names of different lengths: one size for all. */
+export const SupportArt = ({ id }: { id: string }) => <Scene className="max-w-10">{supportArt(id)}</Scene>;
 export const AdhesionArt = ({ id }: { id: string }) => <Scene>{adhesionArt(id)}</Scene>;
 
 /** A setting as a number to draw with. */

@@ -339,6 +339,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Lower it if the infill prints with gaps or too little plastic.",
     effect: "Higher: fewer passes and faster. 0 uses the most the nozzle can handle.",
   },
+  brixell_support_auto: {
+    label: "Automatic support",
+    what: "The app looks at the part layer by layer and adds support only where it would fall, standing on the bed whenever it can. If nothing would fall, it adds none.",
+    when: "Leave it on day to day. Turn it off to choose the kind and place of the support yourself.",
+    effect: "Less filament, less time and fewer marks on the part.",
+  },
   brixell_support_everything: {
     label: "Support everything that leans",
     what: "Normally support only goes where the part would fall. With this on, it goes under everything past the threshold angle, including short bridges, holes and small ledges that print well on their own.",

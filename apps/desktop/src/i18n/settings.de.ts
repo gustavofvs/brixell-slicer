@@ -339,6 +339,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Verringere sie, wenn die Füllung Lücken oder zu wenig Kunststoff hat.",
     effect: "Höher: weniger Durchgänge und schneller. 0 nutzt das Maximum, das die Düse schafft.",
   },
+  brixell_support_auto: {
+    label: "Automatische Stützen",
+    what: "Die App prüft das Teil Schicht für Schicht und stützt nur, wo es herunterfallen würde, möglichst immer vom Druckbett aus. Würde nichts herunterfallen, setzt sie keine.",
+    when: "Im Alltag eingeschaltet lassen. Ausschalten, um Art und Ort der Stützen selbst zu wählen.",
+    effect: "Weniger Filament, weniger Zeit und weniger Spuren am Teil.",
+  },
   brixell_support_everything: {
     label: "Alles Geneigte stützen",
     what: "Normalerweise kommen Stützen nur dorthin, wo das Teil herunterfallen würde. Eingeschaltet kommen sie unter alles jenseits des Grenzwinkels, auch unter kurze Brücken, Löcher und kleine Kanten, die von allein gut gelingen.",

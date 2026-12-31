@@ -392,10 +392,17 @@ export const zhCN = {
     strength: "强度",
     support: "支撑",
     supportOptions: {
+      auto: { label: "自动", detail: "应用会查看零件，只在会掉落的地方加支撑。" },
       none: { label: "无支撑", detail: "适合没有悬空部分的零件。" },
-      auto: { label: "按需", detail: "只在悬空区域下方，立在热床上。" },
-      everywhere: { label: "所有位置", detail: "也可以立在零件自身上。" },
+      plate: { label: "仅从热床", detail: "在悬空区域下方，不立在零件上。" },
+      everywhere: { label: "全部", detail: "所有倾斜处下方都加，也会立在零件自身上。" },
     } as Record<string, { label: string; detail: string }>,
+    /** Said under "automatic" once the parts were looked at. */
+    supportDecided: {
+      looking: "正在查看零件…",
+      none: "不需要：这里没有会掉落的地方，将无支撑打印。",
+      some: (n: number, air: number) => `需要：将在 ${n} 处加支撑` + (air === 0 ? "。" : `，其中 ${air} 处从空中开始。`),
+    },
     adhesion: "热床附着",
     adhesionOptions: {
       auto: { label: "自动", detail: "仅在零件需要时添加 Brim。" },

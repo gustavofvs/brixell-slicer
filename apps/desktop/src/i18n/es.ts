@@ -392,10 +392,17 @@ export const es = {
     strength: "Resistencia",
     support: "Soporte",
     supportOptions: {
+      auto: { label: "Automático", detail: "La app mira la pieza y solo pone soporte donde se caería." },
       none: { label: "Sin soporte", detail: "Para piezas sin partes en el aire." },
-      auto: { label: "Donde haga falta", detail: "Solo debajo de las partes en el aire, desde la cama." },
-      everywhere: { label: "En todas partes", detail: "También apoyado sobre la propia pieza." },
+      plate: { label: "Desde la cama", detail: "Debajo de las partes en el aire, sin apoyarse en la pieza." },
+      everywhere: { label: "En todo", detail: "Debajo de todo lo que se inclina, también sobre la propia pieza." },
     } as Record<string, { label: string; detail: string }>,
+    /** Said under "automatic" once the parts were looked at. */
+    supportDecided: {
+      looking: "Mirando la pieza…",
+      none: "No hace falta: aquí nada se caería. Se imprime sin soporte.",
+      some: (n: number, air: number) => (n === 1 ? "Hace falta: irá en 1 lugar" : `Hace falta: irá en ${n} lugares`) + (air === 0 ? "." : air === 1 ? ", y 1 empieza en el aire." : `, y ${air} empiezan en el aire.`),
+    },
     adhesion: "Adhesión a la cama",
     adhesionOptions: {
       auto: { label: "Automático", detail: "Brim solo cuando la pieza lo necesita." },

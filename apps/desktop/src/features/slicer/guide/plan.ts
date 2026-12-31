@@ -2,6 +2,7 @@ import { levelsFor } from "../../learn/adjust";
 import type { PrintRecord } from "../../learn/prints";
 import { bedOf, partsOnPlate } from "../geometry";
 import { planPerfectPlate, type MeshBuffers, type PreparePerfectOptions } from "../preparePerfect";
+import { AUTO_SUPPORT } from "../simple";
 import type { PlateObject } from "../state";
 import type { FilamentInfo, PrinterSetup, SettingValue } from "../types";
 import { readParts, type PartFacts } from "./facts";
@@ -86,7 +87,7 @@ export function planGuide(
     propped: ({ taste }) => {
       if (advice.supportless) return null;
       const one = { ...answers, taste };
-      const overrides = { ...advice.overrides, enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: false };
+      const overrides = { ...advice.overrides, ...AUTO_SUPPORT };
       const made = recipeFor(one, facts, setup, { ...advice, overrides }, learned(one));
       return made && { ...made, reasons: made.reasons.map((r) => (r.id === "supports" ? { id: "propped" as const } : r)) };
     },

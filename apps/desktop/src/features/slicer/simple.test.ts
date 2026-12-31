@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADHESION_CHOICES, matchChoice, presetKind, qualityLevels, SUPPORT_CHOICES } from "./simple";
+import { ADHESION_CHOICES, keepSupportChoice, matchChoice, presetKind, qualityLevels, SUPPORT_CHOICES } from "./simple";
 import type { ProcessInfo } from "./types";
 
 const p = (name: string, layerHeight: number, user = false): ProcessInfo => ({ name, layerHeight, values: {}, user });
@@ -61,6 +61,23 @@ describe("simple mode", () => {
   it("recognizes a choice only when all its values match", () => {
     expect(matchChoice({ enable_support: false, support_type: "tree(auto)" }, SUPPORT_CHOICES)).toBe("none");
     expect(matchChoice({ enable_support: true, support_type: "normal(auto)", support_on_build_plate_only: true }, SUPPORT_CHOICES)).toBeNull();
+    expect(matchChoice({ enable_support: true, brixell_support_auto: true, support_type: "normal(auto)" }, SUPPORT_CHOICES)).toBe("auto");
     expect(matchChoice({ brim_type: "no_brim" }, ADHESION_CHOICES)).toBe("none");
+  });
+
+  it("offers automatic supports first, and each choice reads back as itself", () => {
+    expect(SUPPORT_CHOICES[0]!.id).toBe("auto");
+    let values = {};
+    for (const c of [...SUPPORT_CHOICES, ...SUPPORT_CHOICES].reverse()) {
+      values = { ...values, ...c.values };
+      expect(matchChoice(values, SUPPORT_CHOICES)).toBe(c.id);
+    }
+  });
+
+  it("keeps what was chosen for supports before there was automatic", () => {
+    expect(keepSupportChoice({ enable_support: true })).toEqual({ enable_support: true, brixell_support_auto: false });
+    expect(keepSupportChoice({ wall_loops: 4 })).toEqual({ wall_loops: 4 });
+    const auto = { enable_support: true, brixell_support_auto: true };
+    expect(keepSupportChoice(auto)).toBe(auto);
   });
 });

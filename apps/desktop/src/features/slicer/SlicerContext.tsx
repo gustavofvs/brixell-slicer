@@ -60,7 +60,7 @@ import { helps } from "../../lib/helpPrefs";
 import { pluginHost } from "../plugins/runtime/host";
 import { photographPlate } from "./platePicture";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
-import { askSupportNeed, knownFalls, standing, supportAngle } from "./supportNeed";
+import { askSupportNeed, knownFalls, overAir, standing } from "./supportNeed";
 import {
   allPlates,
   allSlices,
@@ -1827,12 +1827,12 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const used = usedSlots(latest.objects, colorsOf(latest.slice));
     const names = new Set(used.map((slot) => latest.slots[slot - 1]?.filament));
     const { setup } = latest;
-    const angle = supportAngle(ownAngle(setup, adviceValues(latest)));
+    const over = overAir(latest, ownAngle(setup, adviceValues(latest)));
     const plan = () => planGuide(answers, latest.objects, meshCache.getLight, setup, adviceValues(latest), {
       slotColors: latest.slots.map((x) => x.color),
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),
-      falls: knownFalls(angle),
+      falls: knownFalls(over),
       thinWalls: new Map(s.objects.flatMap((o, i) => (typeof walls[i] === "number" ? [[o.id, walls[i]] as [number, number]] : []))),
       filaments: setup.filaments.filter((f) => names.has(f.name)),
       spools: used.length,
@@ -1848,7 +1848,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       prints: helps("learn") ? allPrints() : [],
     });
     // Where the parts will stand comes first; then the engine says which of them would fall.
-    await askSupportNeed(standing(latest.objects, plan().places), angle);
+    await askSupportNeed(standing(latest.objects, plan().places), over);
     return plan();
   }, [repairOpenMeshes]);
 
@@ -1887,18 +1887,20 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
     const currentVals = effectiveValues(latest);
     const { machine } = latest.setup;
-    const angle = supportAngle(currentVals);
+    const over = overAir(latest);
     const planned = () => planPerfectPlate(latest.objects, meshCache.getLight, machine, currentVals, {
       slotColors: latest.slots.map((s) => s.color),
       flush: latest.flush,
       colorChanges: colorsOf(latest.slice),
-      falls: knownFalls(angle),
+      falls: knownFalls(over),
       gap: partGap(latest, 5),
     });
-    await askSupportNeed([...latest.objects, ...standing(latest.objects, planned().places)], angle);
+    await askSupportNeed([...latest.objects, ...standing(latest.objects, planned().places)], over);
     const plan = planned();
 
-    const values = Object.fromEntries(Object.entries(plan.overrides).filter(([id, value]) => currentVals[id] !== value));
+    // On automatic the engine already puts none where none is needed, also for the next part.
+    const auto = currentVals.enable_support === true && currentVals.brixell_support_auto === true;
+    const values = Object.fromEntries(Object.entries(plan.overrides).filter(([id, value]) => currentVals[id] !== value && !(auto && id === "enable_support")));
     dispatch({ type: "placeMany", places: plan.places, values });
 
     return { ...plan.report, repaired, durationMs: Math.round(performance.now() - t0) };

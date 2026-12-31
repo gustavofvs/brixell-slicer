@@ -420,10 +420,17 @@ export const ptBR = {
     strength: "Resistência",
     support: "Suporte",
     supportOptions: {
+      auto: { label: "Automático", detail: "O app olha a peça e só põe suporte onde ela cairia." },
       none: { label: "Sem suporte", detail: "Para peças sem partes no ar." },
-      auto: { label: "Onde precisar", detail: "Só embaixo das partes no ar, saindo da mesa." },
-      everywhere: { label: "Em tudo", detail: "Também apoiado em cima da própria peça." },
+      plate: { label: "Só da mesa", detail: "Embaixo das partes no ar, sem encostar na peça." },
+      everywhere: { label: "Em tudo", detail: "Embaixo de tudo que inclina, também em cima da própria peça." },
     } as Record<string, { label: string; detail: string }>,
+    /** Said under "automatic" once the parts were looked at. */
+    supportDecided: {
+      looking: "Olhando a peça…",
+      none: "Não precisa: nada aqui cairia. Vai imprimir sem suporte.",
+      some: (n: number, air: number) => (n === 1 ? "Precisa: vai pôr em 1 lugar" : `Precisa: vai pôr em ${n} lugares`) + (air === 0 ? "." : air === 1 ? ", e 1 começa solto no ar." : `, e ${air} começam soltos no ar.`),
+    },
     adhesion: "Grudar na mesa",
     adhesionOptions: {
       auto: { label: "Automático", detail: "Aba só quando a peça precisa." },

@@ -409,13 +409,25 @@ pub struct StandingSolid {
     negative: bool,
 }
 
-/// Surface (mm²) of the part, as it stands, that would fall without support.
+/// What of a part would fall without support.
+#[derive(serde::Serialize)]
+pub struct SupportNeed {
+    /// Surface, mm².
+    area: f64,
+    places: usize,
+    /// Places with nothing at all under them.
+    floating: usize,
+}
+
+/// What of the part, as it stands, would fall without support when it is
+/// printed with the weakest of `materials` over air.
 #[tauri::command]
 pub async fn support_need(
     state: State<'_, AppState>,
     solids: Vec<StandingSolid>,
     angle: f64,
-) -> Result<f64, AppError> {
+    materials: Vec<String>,
+) -> Result<SupportNeed, AppError> {
     /// The answer hardly depends on it, so it does not follow the preset.
     const LAYER: f64 = 0.2;
     let meshes = {
@@ -431,7 +443,16 @@ pub async fn support_need(
             let standing = mesh.transformed(&crate::workspace::from_three(&s.matrix));
             if s.negative { &mut cuts } else { &mut parts }.push(standing);
         }
-        brixell_engine::hold::support_need(&parts, &cuts, LAYER, angle)
+        let stretch = materials
+            .iter()
+            .map(|m| brixell_engine::hold::stretch(m))
+            .fold(1.0, f64::min);
+        let need = brixell_engine::hold::support_need(&parts, &cuts, LAYER, angle, stretch);
+        SupportNeed {
+            area: need.area,
+            places: need.places,
+            floating: need.floating,
+        }
     })
     .await
     .map_err(|e| AppError::new("readFailed", e))

@@ -68,7 +68,8 @@ impl Workspace {
         Ok(mine.base().unwrap_or(&mine.name).to_owned())
     }
 
-    fn shared_view(&self, setup: SharedSetup) -> Result<SharedView, AppError> {
+    fn shared_view(&self, mut setup: SharedSetup) -> Result<SharedView, AppError> {
+        community::keep_support_choice(&mut setup);
         let process = self
             .library
             .get(ProfileKind::Process, &setup.process.base)?;
@@ -181,6 +182,8 @@ impl Workspace {
         setup: &SharedSetup,
     ) -> Result<InstalledSetup, AppError> {
         community::check(setup, &self.library).map_err(refuse)?;
+        let mut setup = setup.clone();
+        community::keep_support_choice(&mut setup);
         let process = self.install_one(
             ProfileKind::Process,
             id,

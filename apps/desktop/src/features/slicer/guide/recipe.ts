@@ -1,6 +1,6 @@
 import type { Axis, Levels } from "../../learn/adjust";
 import type { Why } from "@/i18n";
-import { isExtreme, qualityLevels } from "../simple";
+import { AUTO_SUPPORT, isExtreme, qualityLevels } from "../simple";
 import type { FilamentInfo, PrinterSetup, ProcessInfo, SettingValue, StrengthId } from "../types";
 import { decide, type Decision, type Tuning } from "./decide";
 import type { PartFacts } from "./facts";
@@ -258,7 +258,7 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   const gap = plate.supportless ? 0 : step("gap", "enable_support", "support_top_z_distance", "support_threshold_angle");
   // Closer supports, and also under what leans less; farther ones only matter where there are supports.
   if (gap < 0) {
-    Object.assign(values, { enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: false });
+    Object.assign(values, AUTO_SUPPORT);
     values.support_threshold_angle = Math.min(60, (own("support_threshold_angle") || 30) - 10 * gap);
   }
   if (gap !== 0 && values.enable_support === true) {

@@ -5,6 +5,7 @@ import { inDesktopApp } from "@/lib/tauri";
 import { asAppError } from "../slicer/api";
 import { triggerBrixCelebration } from "../slicer/brixCelebration";
 import { errorMessage } from "../slicer/errors";
+import { keepSupportChoice } from "../slicer/simple";
 import { useSlicer } from "../slicer/SlicerContext";
 import type { AppError } from "../slicer/types";
 import { hubApi } from "./api";
@@ -466,7 +467,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         if (!(await slicerActions.pickImportTarget(paths.length, title))) return;
         if (entry.printerName) await slicerActions.choosePrinter(entry.printerName);
         if (entry.processName) slicerDispatch({ type: "setProcess", process: entry.processName });
-        if (Object.keys(entry.overrides).length > 0) slicerDispatch({ type: "setOverrides", values: entry.overrides });
+        if (Object.keys(entry.overrides).length > 0) slicerDispatch({ type: "setOverrides", values: keepSupportChoice(entry.overrides) });
         if (entry.slots.length > 0) slicerDispatch({ type: "syncSlots", slots: entry.slots });
         await slicerActions.importCatalogFiles(
           paths.map((path) => ({ path, origin: { provider: "thingiverse", thingId: entry.thingId, title } })),

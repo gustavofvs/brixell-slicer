@@ -344,6 +344,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Abaixe se o preenchimento sair falhado ou com pouco plástico.",
     effect: "Mais alto: menos passadas e mais rápido. 0 usa o máximo que o bico aguenta.",
   },
+  brixell_support_auto: {
+    label: "Suporte automático",
+    what: "O app olha a peça camada por camada e só põe suporte onde ela cairia, saindo da mesa sempre que dá. Se nada cairia, não põe nenhum.",
+    when: "Deixe ligado no dia a dia. Desligue para escolher você mesmo o tipo e o lugar do suporte.",
+    effect: "Menos filamento, menos tempo e menos marcas na peça.",
+  },
   brixell_support_everything: {
     label: "Suporte em tudo que inclina",
     what: "Por padrão, o suporte só entra onde a peça cairia. Ligado, ele vai embaixo de tudo que passa do ângulo limite, também de pontes curtas, furos e beiradas pequenas que saem bem sozinhos.",

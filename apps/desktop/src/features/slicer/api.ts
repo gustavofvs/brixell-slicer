@@ -20,6 +20,7 @@ import type {
   SlicerInstall,
   SliceRequest,
   SliceResult,
+  SupportNeed,
 } from "./types";
 
 const loadingMeshes = new Map<number, Promise<MeshData>>();
@@ -50,8 +51,9 @@ export const api = {
     invoke<[number, number][]>("adaptive_layers", { id, matrix, machine, quality }),
   /** The part's thinnest wall in mm as drawn, when under `limit`. */
   thinnestWall: (id: number, limit: number) => invoke<number | null>("thinnest_wall", { id, limit }),
-  /** Surface (mm²) of the part, standing as in `matrix`, that would fall without support. */
-  supportNeed: (solids: { id: number; matrix: number[]; negative: boolean }[], angle: number) => invoke<number>("support_need", { solids, angle }),
+  /** What of the part, standing as in `matrix`, would fall without support in the weakest of `materials` over air. */
+  supportNeed: (solids: { id: number; matrix: number[]; negative: boolean }[], angle: number, materials: string[]) =>
+    invoke<SupportNeed>("support_need", { solids, angle, materials }),
   simplifyModel: (id: number, share: number) => invoke<ModelInfo>("simplify_model", { id, share }),
   /** Reads the part's file again. */
   reloadModel: (id: number) => invoke<ModelInfo>("reload_model", { id }),

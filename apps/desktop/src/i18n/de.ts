@@ -392,10 +392,17 @@ export const de = {
     strength: "Festigkeit",
     support: "Stützen",
     supportOptions: {
+      auto: { label: "Auto", detail: "Die App prüft das Teil und stützt nur, wo es herunterfallen würde." },
       none: { label: "Ohne Stützen", detail: "Für Teile ohne frei hängende Bereiche." },
-      auto: { label: "Wo nötig", detail: "Nur unter frei hängenden Bereichen, vom Druckbett aus." },
-      everywhere: { label: "Überall", detail: "Auch auf dem Teil selbst abgestützt." },
+      plate: { label: "Vom Bett aus", detail: "Unter frei hängenden Bereichen, ohne auf dem Teil zu stehen." },
+      everywhere: { label: "Überall", detail: "Unter allem Geneigten, auch auf dem Teil selbst abgestützt." },
     } as Record<string, { label: string; detail: string }>,
+    /** Said under "automatic" once the parts were looked at. */
+    supportDecided: {
+      looking: "Teil wird geprüft …",
+      none: "Nicht nötig: Hier würde nichts herunterfallen. Druck ohne Stützen.",
+      some: (n: number, air: number) => (n === 1 ? "Nötig: Stützen an 1 Stelle" : `Nötig: Stützen an ${n} Stellen`) + (air === 0 ? "." : air === 1 ? ", 1 davon beginnt in der Luft." : `, ${air} davon beginnen in der Luft.`),
+    },
     adhesion: "Betthaftung",
     adhesionOptions: {
       auto: { label: "Automatisch", detail: "Brim nur, wenn das Teil ihn braucht." },

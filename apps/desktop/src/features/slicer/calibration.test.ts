@@ -86,6 +86,6 @@ describe("calibration", () => {
   });
 
   it("leaves out project settings that would spoil the test", () => {
-    expect(calibrationOverrides({ spiral_mode: true, enable_support: true, layer_height: 0.16 })).toEqual({ layer_height: 0.16 });
+    expect(calibrationOverrides({ spiral_mode: true, enable_support: true, layer_height: 0.16 })).toEqual({ layer_height: 0.16, enable_support: false });
   });
 });

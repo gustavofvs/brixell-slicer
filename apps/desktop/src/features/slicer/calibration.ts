@@ -124,9 +124,9 @@ const bare = { enable_support: false } satisfies Record<string, SettingValue>;
 /** Project settings that would turn a test into another print. */
 const SPOILERS = ["spiral_mode", "enable_support", "print_sequence", "fuzzy_skin", "brixell_supportless", "brixell_supportless_pillars"];
 
-/** The project's changes to the preset, without those. */
+/** The project's changes to the preset, without those. The preset may hold what hangs by itself. */
 export function calibrationOverrides(overrides: Record<string, SettingValue>): Record<string, SettingValue> {
-  return Object.fromEntries(Object.entries(overrides).filter(([id]) => !SPOILERS.includes(id)));
+  return { ...Object.fromEntries(Object.entries(overrides).filter(([id]) => !SPOILERS.includes(id))), ...bare };
 }
 
 /** The parts of a test and what changes along each one. */

@@ -6,11 +6,25 @@ import type { ProcessInfo, SettingValue } from "./types";
  */
 export type Choice = { id: string; values: Record<string, SettingValue> };
 
+/** The engine looks at the parts and decides: none, or only where they would fall. */
+export const AUTO_SUPPORT = { enable_support: true, brixell_support_auto: true } satisfies Record<string, SettingValue>;
+
+const byHand = { enable_support: true, brixell_support_auto: false, support_type: "tree(auto)" } satisfies Record<string, SettingValue>;
+
 export const SUPPORT_CHOICES: Choice[] = [
+  { id: "auto", values: AUTO_SUPPORT },
   { id: "none", values: { enable_support: false } },
-  { id: "auto", values: { enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: true } },
-  { id: "everywhere", values: { enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: false } },
+  { id: "plate", values: { ...byHand, support_on_build_plate_only: true, brixell_support_everything: false } },
+  { id: "everywhere", values: { ...byHand, support_on_build_plate_only: false, brixell_support_everything: true } },
 ];
+
+/**
+ * Settings from before there was "automatic" said what they wanted of supports:
+ * it stays so, also where the preset now decides by itself.
+ */
+export function keepSupportChoice(values: Record<string, SettingValue>): Record<string, SettingValue> {
+  return "enable_support" in values && !("brixell_support_auto" in values) ? { ...values, brixell_support_auto: false } : values;
+}
 
 export const ADHESION_CHOICES: Choice[] = [
   { id: "auto", values: { brim_type: "auto_brim" } },

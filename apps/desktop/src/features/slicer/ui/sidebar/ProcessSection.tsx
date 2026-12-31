@@ -1,6 +1,6 @@
 import { ChevronRight, GitCompareArrows, Search } from "@/components/icons";
 import { LayoutGroup, motion } from "motion/react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -25,6 +25,7 @@ import { AskBrix } from "../guide/AskBrix";
 import { openGuide } from "../../guide/ask";
 import { useSlicer } from "../../SlicerContext";
 import { changedOverrides, currentStrength, effectiveValues } from "../../state";
+import { overAir, plateNeed, useSupportNeed } from "../../supportNeed";
 import type { SettingDef, SettingValue } from "../../types";
 import { CompareProfiles } from "../CompareProfiles";
 import { NumberField } from "../NumberField";
@@ -105,7 +106,7 @@ function FigureChoices({
           onValueChange={onPick}
           onPointerLeave={() => look(null)}
           className="gap-0 rounded-[20px] bg-foreground/[0.045] p-1"
-          style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}
+          style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(min-content, 1fr))` }}
         >
           {choices.map((c) => (
             <RadioCard
@@ -133,6 +134,20 @@ function FigureChoices({
       <div className="min-h-8 px-0.5 text-xs leading-4 text-pretty text-muted-foreground">{shown ? shown.detail : none}</div>
     </div>
   );
+}
+
+/** What automatic supports will do with the plate of now, or null while there is nothing to say. */
+function useDecidedSupport(on: boolean): string | null {
+  const { state } = useSlicer();
+  const parts = useMemo(() => state.objects.filter((o) => o.printable !== false && !o.calibration && o.settings?.enable_support !== false), [state.objects]);
+  const over = overAir(state);
+  useSupportNeed(parts, over, on);
+  if (!on || parts.length === 0) return null;
+  const need = plateNeed(parts, over);
+  if (need === null) return null;
+  const say = t.simple.supportDecided;
+  if (!need) return say.looking;
+  return need.places === 0 ? say.none : say.some(need.places, need.floating);
 }
 
 function SimpleProcess() {
@@ -166,6 +181,9 @@ function SimpleProcess() {
     ...setup.strengths.find((s) => s.id === lookStrength)?.values,
   };
   const layer = drawn(look.layer_height, 0.2);
+
+  const support = matchChoice(values, SUPPORT_CHOICES);
+  const decided = useDecidedSupport(support === "auto");
 
   const pick = <T extends string>(choices: Choice[], id: T) => {
     const c = choices.find((x) => x.id === id);
@@ -271,9 +289,9 @@ function SimpleProcess() {
       )}
       <FigureChoices
         title={t.simple.support}
-        value={matchChoice(values, SUPPORT_CHOICES)}
+        value={support}
         onPick={(id) => pick(SUPPORT_CHOICES, id)}
-        choices={SUPPORT_CHOICES.map(({ id }) => ({ id, ...t.simple.supportOptions[id]!, figure: <SupportArt id={id} /> }))}
+        choices={SUPPORT_CHOICES.map(({ id }) => ({ id, ...t.simple.supportOptions[id]!, ...(id === "auto" && decided && { detail: decided }), figure: <SupportArt id={id} /> }))}
         none={note(SUPPORT_CHOICES)}
       />
       <FigureChoices
