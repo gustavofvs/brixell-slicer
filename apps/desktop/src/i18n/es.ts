@@ -3218,6 +3218,7 @@ export const es = {
         expand: "Ampliar vídeo",
         collapse: "Reducir vídeo",
         expired: "La sesión de la cámara caducó. Haz clic para reconectar.",
+        noPicture: "La cámara dejó de enviar imagen y no volvió. Revisa el internet de la impresora y abre la cámara de nuevo.",
         unavailable: "Cámara no disponible o abierta en otra app (p. ej., en el móvil).",
         checkBed: "Comprobar cama",
       },

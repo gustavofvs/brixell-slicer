@@ -3220,6 +3220,7 @@ export const de = {
         expand: "Video vergrößern",
         collapse: "Video verkleinern",
         expired: "Die Kamerasitzung ist abgelaufen. Klicke, um neu zu verbinden.",
+        noPicture: "Die Kamera sendet kein Bild mehr und kam nicht zurück. Prüfe die Internetverbindung des Druckers und öffne die Kamera erneut.",
         unavailable: "Kamera nicht verfügbar oder in einer anderen App offen (z. B. auf dem Handy).",
         checkBed: "Bett prüfen",
       },

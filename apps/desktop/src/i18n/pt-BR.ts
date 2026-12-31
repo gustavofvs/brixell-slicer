@@ -3266,6 +3266,7 @@ export const ptBR = {
         expand: "Expandir vídeo",
         collapse: "Reduzir vídeo",
         expired: "A sessão da câmera expirou. Clique para reconectar.",
+        noPicture: "A câmera parou de mandar imagem e não voltou. Confira a internet da impressora e abra a câmera de novo.",
         unavailable: "Sem câmera disponível ou aberta em outro app (ex.: no celular).",
         checkBed: "Verificar mesa",
       },

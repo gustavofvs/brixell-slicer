@@ -3219,6 +3219,7 @@ export const enUS = {
         expand: "Enlarge video",
         collapse: "Shrink video",
         expired: "The camera session expired. Click to reconnect.",
+        noPicture: "The camera stopped sending pictures and did not come back. Check the printer's internet and open the camera again.",
         unavailable: "Camera unavailable or open in another app (e.g. on your phone).",
         checkBed: "Check bed",
       },

@@ -3219,6 +3219,7 @@ export const fr = {
         expand: "Agrandir la vidéo",
         collapse: "Réduire la vidéo",
         expired: "La session de la caméra a expiré. Cliquez pour vous reconnecter.",
+        noPicture: "La caméra n'envoie plus d'image et n'est pas revenue. Vérifiez la connexion internet de l'imprimante et rouvrez la caméra.",
         unavailable: "Caméra indisponible ou ouverte dans une autre application (par exemple sur le téléphone).",
         checkBed: "Vérifier le plateau",
       },

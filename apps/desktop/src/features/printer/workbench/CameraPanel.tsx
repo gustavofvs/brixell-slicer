@@ -67,24 +67,26 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
     return () => window.removeEventListener("keydown", onKey);
   }, [expanded]);
 
+  /** The video, or the wait for it: the job stays in view and the camera can always be closed. */
+  const open = state === "live" || state === "connecting";
   const unavailable = supported === false || unavailableText !== undefined;
   return (
     <section
       className={`group/cam flex flex-col overflow-hidden ${tall && !expanded ? "h-full " : ""}${
         expanded
           ? "fixed inset-0 z-50 rounded-none border-0 bg-black"
-          : state === "live" || state === "connecting"
+          : open
             ? "rounded-3xl bg-black"
             : "rounded-3xl bg-muted/50 dark:bg-black/40"
       }`}
     >
       <div
         className={`relative w-full overflow-hidden ${
-          expanded ? "min-h-0 flex-1 bg-black" : state === "live" || state === "connecting" ? "aspect-video bg-black" : tall ? "aspect-video h-full" : "aspect-[12/5] max-[1040px]:aspect-video"
+          expanded ? "min-h-0 flex-1 bg-black" : open ? "aspect-video bg-black" : tall ? "aspect-video h-full" : "aspect-[12/5] max-[1040px]:aspect-video"
         }`}
       >
         <div ref={containerRef} className={`h-full w-full ${night && state === "live" ? NIGHT_VISION : ""}`} />
-        {state === "live" && overlay && (
+        {open && overlay && (
           // Dark whatever the theme: the numbers stand on the video, which can be of any brightness.
           <div className="dark absolute inset-0 text-foreground [background:linear-gradient(to_top,rgb(0_0_0/0.75),transparent_45%)]">{overlay}</div>
         )}
@@ -106,7 +108,7 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
             {state === "live" && !overlay && jobBadge && <span className="rounded-full bg-black/65 px-2.5 py-1 font-num text-2xs text-white">{jobBadge}</span>}
           </div>
 
-          {state === "live" && (
+          {open && (
             <div className="pointer-events-auto invisible flex items-center gap-1 opacity-0 transition-[opacity,visibility] duration-200 group-focus-within/cam:visible group-focus-within/cam:opacity-100 group-hover/cam:visible group-hover/cam:opacity-100">
               {canCheckBed && online && !unavailable && (
                 <Button size="xs" variant="secondary" className={ON_VIDEO} onClick={onCheckBed}>
@@ -172,13 +174,18 @@ export function CameraPanel({ printerId, online, supported, lightOn, onToggleLig
 
         {/* Center idle / connecting state */}
         {state !== "live" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-3 text-center">
+          <div className={`absolute inset-0 flex flex-col items-center justify-center gap-3 p-3 text-center ${state === "connecting" ? "pointer-events-none" : ""}`}>
             {state === "connecting" ? (
-              <InlineLoader size="sm" label={t.printer.workbench.camera.connecting} className="glass rounded-full px-4 py-2 text-sm" />
+              <InlineLoader size="sm" label={t.printer.workbench.camera.connecting} className="rounded-full bg-black/65 px-4 py-2 text-sm text-white" />
             ) : overlay ? (
               <>
                 {poster && <div className="absolute inset-0">{poster}</div>}
                 {overlay}
+                {error && (
+                  <p role="alert" className="glass relative max-w-sm rounded-2xl px-4 py-2.5 text-sm text-pretty text-foreground">
+                    {error}
+                  </p>
+                )}
                 <div className="absolute top-4 right-4 flex items-center gap-1.5">
                   {canCheckBed && (
                     <Button size="sm" variant="secondary" className="glass rounded-full text-foreground" disabled={!online || unavailable} onClick={onCheckBed}>

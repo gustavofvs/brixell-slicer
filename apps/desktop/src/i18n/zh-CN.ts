@@ -3218,6 +3218,7 @@ export const zhCN = {
         expand: "放大视频",
         collapse: "缩小视频",
         expired: "摄像头会话已过期。点击重新连接。",
+        noPicture: "摄像头停止传输画面，且未能恢复。请检查打印机的网络，然后重新打开摄像头。",
         unavailable: "摄像头不可用，或已在其他应用中打开（例如手机上）。",
         checkBed: "检查热床",
       },

@@ -3219,6 +3219,7 @@ export const it = {
         expand: "Ingrandisci il video",
         collapse: "Riduci il video",
         expired: "La sessione della telecamera è scaduta. Clicca per riconnetterti.",
+        noPicture: "La telecamera ha smesso di inviare immagini e non è tornata. Controlla la connessione internet della stampante e riapri la telecamera.",
         unavailable: "Telecamera non disponibile o aperta in un’altra app (per esempio sul telefono).",
         checkBed: "Controlla il piatto",
       },
