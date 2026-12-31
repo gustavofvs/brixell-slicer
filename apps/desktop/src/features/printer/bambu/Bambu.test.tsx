@@ -313,7 +313,8 @@ describe("SendToPrinterDialog for a Bambu Lab", () => {
     network({ local: { control: "readOnly" } });
     const connect = send();
     expect(await screen.findByText(t.bambu.send.locked)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: t.printer.sendNow })).toBeDisabled();
+    // The only way in is the one shown.
+    expect(screen.queryByRole("button", { name: t.printer.sendNow })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: t.printer.bambuConnect }));
     expect(connect).toHaveBeenCalled();
   });

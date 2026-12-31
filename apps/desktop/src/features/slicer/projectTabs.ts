@@ -1,5 +1,5 @@
 import { DEFAULT_FLUSH } from "./flush";
-import { allPlates, allSlices, idsInHistory, type SlicerState, type View } from "./state";
+import { allPlates, allSlices, idsInHistory, sharedSetup, type SlicerState, type View } from "./state";
 import { hasUnsavedChanges, type ProjectSnapshot } from "./unsaved";
 
 export interface ProjectTabRecord {
@@ -22,6 +22,7 @@ export interface ProjectTabSummary {
 
 /** Creates an empty project state inheriting the active printer setup, process, slots and cost settings. */
 export function blankProjectState(base: SlicerState, view: View = "prepare"): SlicerState {
+  const shared = { process: sharedSetup(base).process, overrides: {}, tuning: {} };
   return {
     ...base,
     objects: [],
@@ -30,8 +31,9 @@ export function blankProjectState(base: SlicerState, view: View = "prepare"): Sl
     plateSlices: [{ status: "idle" }],
     selectedId: null,
     selection: [],
-    overrides: {},
-    tuning: {},
+    plateSetups: [null],
+    shared,
+    ...shared,
     flush: DEFAULT_FLUSH,
     slice: { status: "idle" },
     tool: "move",

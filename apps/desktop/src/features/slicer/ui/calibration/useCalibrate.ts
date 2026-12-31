@@ -1,4 +1,5 @@
 import { useSlicer } from "../../SlicerContext";
+import { allSetups, sharedSetup } from "../../state";
 import { api } from "../../api";
 import { CALIBRATED_FIELD, calibratedValue } from "../../calibration";
 import { answerRun, reopenRun, type CalibrationRun } from "../../calibrationRuns";
@@ -33,7 +34,7 @@ export function useCalibrate() {
     const copied = saved.name !== profile.name;
     if (copied && slot >= 0) dispatch({ type: "setSlot", slot, patch: { filament: saved.name } });
     // What Brix changed for this project was a guess; this was measured.
-    if (state.tuning[saved.name]) dispatch({ type: "clearTuning", filament: saved.name });
+    if ([sharedSetup(state), ...allSetups(state)].some((own) => own?.tuning[saved.name])) dispatch({ type: "clearTuning", filament: saved.name, everywhere: true });
     answerRun(run.id, value, saved.name);
 
     const old = profile.values[field];

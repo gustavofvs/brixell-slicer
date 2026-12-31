@@ -91,6 +91,7 @@ export function AppShell() {
   const [profiles, setProfiles] = useState<ProfileTarget | null>(null);
   const [launcher, setLauncher] = useState(false);
   const [printing, setPrinting] = useState<PrintWindow | null>(null);
+  const [connectGuide, setConnectGuide] = useState(false);
   const [view, setView] = useState<ViewRequest>({ kind: "iso", n: 0 });
   const [dragging, setDragging] = useState(false);
   const [homeCovered, setHomeCovered] = useState(false);
@@ -113,10 +114,12 @@ export function AppShell() {
       prefetchView: prefetchViewChunk,
       printing,
       setPrinting,
+      connectGuide,
+      setConnectGuide,
       view,
       requestView,
     }),
-    [printing, view, requestView],
+    [printing, connectGuide, view, requestView],
   );
 
   // Closing the window or quitting (Cmd+Q, the Dock) asks first when work would be lost.

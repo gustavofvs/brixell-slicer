@@ -6,7 +6,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useSlicer } from "../SlicerContext";
-import { allPlates, allSlices } from "../state";
+import { allPlates, allSetups, allSlices } from "../state";
 
 /**
  * The project's plates, bottom right of the plate view, as in Orca and
@@ -17,6 +17,7 @@ export function PlateBar() {
   const { state, dispatch, actions } = useSlicer();
   const plates = allPlates(state);
   const slices = allSlices(state);
+  const setups = allSetups(state);
   const lens = useLens();
   const busy = slices.some((sl) => sl.status === "slicing");
 
@@ -70,6 +71,11 @@ export function PlateBar() {
                 fresh && <Check aria-label={t.plates.slicedMark} className="size-3.5" />
               )}
               {t.plate.name(i + 1)}
+              {setups[i] && (
+                <span title={t.plateSetup.own} className={cn("size-1.5 rounded-full", open ? "bg-background" : "bg-primary dark:bg-ring")}>
+                  <span className="sr-only">{t.plateSetup.own}</span>
+                </span>
+              )}
               <span className={cn("rounded-full px-1.5 text-2xs tabular-nums", open ? "bg-background/20" : "bg-muted")}>{objects.length}</span>
             </button>
           );

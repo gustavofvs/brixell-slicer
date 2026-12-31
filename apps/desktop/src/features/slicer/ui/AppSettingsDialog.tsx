@@ -17,6 +17,7 @@ import { CURRENCIES, currencySymbol, useCurrency, type Currency } from "@/lib/cu
 import { LOCALES, type LocaleId } from "@/lib/locale";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
 import { forgetSites, trustedSites } from "@/lib/linkSites";
+import { setPlateSetupOffered, usePlateSetupOffered } from "@/lib/plateSetupPrefs";
 import { HELPS, setHelp, useHelpSwitches } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { useSpoolStyle, type SpoolStyle } from "@/lib/spoolStyle";
@@ -169,9 +170,19 @@ function Appearance() {
   const spool = useSpoolStyle();
   const brixMotion = useCelebrationPrefs();
   const effects = useEffects();
+  const plateSetup = usePlateSetupOffered();
   return (
     <div className="flex flex-col gap-6">
       <LanguageSetting />
+      <div className="overflow-hidden rounded-2xl border border-border bg-card">
+        <Row>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">{t.plateSetup.setting}</p>
+            <p className="text-xs text-pretty text-muted-foreground">{t.plateSetup.settingHint}</p>
+          </div>
+          <Switch aria-label={t.plateSetup.setting} checked={plateSetup} onCheckedChange={setPlateSetupOffered} />
+        </Row>
+      </div>
       <div>
         <PageTitle title={t.theme.title} hint={t.theme.hint} />
         <RadioGroup aria-label={t.theme.title} value={theme.preference} onValueChange={(v) => theme.setPreference(v as ThemePreference)} className="grid-cols-3 gap-3">

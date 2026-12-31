@@ -772,12 +772,12 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             </Button>
           )}
           {readOnly && props.onBambuConnect && !sentOnce && (
-            <Button variant="outline" disabled={props.stale} onClick={props.onBambuConnect}>
+            <Button disabled={props.stale} onClick={props.onBambuConnect}>
               {t.printer.bambuConnect}
             </Button>
           )}
           {/* Once per window: the printer takes a while to say that it is busy, and a second tap would print twice. */}
-          {!sentOnce && (
+          {!sentOnce && !(readOnly && props.onBambuConnect) && (
             <Button disabled={!canSend} onClick={() => (byCamera ? setBedDialog("print") : void send("person"))}>
               {sending ? <Loader2 className="animate-spin" /> : <Send />}
               {sending

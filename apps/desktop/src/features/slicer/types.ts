@@ -390,14 +390,16 @@ export interface ProjectFile {
       onPart?: true;
     }[];
   }[];
-  /** What is set on the preview of each plate; missing in older files. */
+  /** What each plate has of its own; missing in older files. */
   plates?: PlateMarks[];
 }
 
-/** Pauses and filament changes by height set on a plate's preview. */
+/** What a plate has of its own: pauses and filament changes by height, set on its preview, and its print settings. */
 export interface PlateMarks {
   pauses?: number[];
   colors?: import("./state").ColorChange[];
+  /** Missing when it prints with the project's settings. */
+  setup?: import("./state").PrintSetup;
 }
 
 /** Pins that line the halves of a cut up (Orca's cut connectors). */

@@ -4,7 +4,9 @@ import brixMascot from "@/assets/brand/brix-mascot.webp";
 import { RadioCard, RadioGroup } from "@/components/ui/radio-group";
 import { t } from "@/i18n";
 import { useCelebrationPrefs } from "@/lib/celebrationPrefs";
+import { setPlateSetupOffered, usePlateSetupOffered } from "@/lib/plateSetupPrefs";
 import { useEffects } from "@/lib/effects";
+import { cn } from "@/lib/utils";
 import { useTheme, type ThemePreference } from "@/lib/theme";
 import { ThemePreview } from "../slicer/ui/AppSettingsDialog";
 import { Line, LookPanel, LookPicture, type Look } from "./LookPicture";
@@ -16,6 +18,7 @@ export function LookOptions() {
   const theme = useTheme();
   const effects = useEffects();
   const brix = useCelebrationPrefs();
+  const plateSetup = usePlateSetupOffered();
   const look: Look = { theme: theme.resolved, glass: effects.level === "full", edges: effects.glassEdges };
   return (
     <div className="scroll-fade -mx-1 mt-4 flex min-h-0 max-w-2xl flex-col gap-1.5 overflow-y-auto px-1 py-2">
@@ -55,7 +58,31 @@ export function LookOptions() {
           ),
         }))}
       />
+      <Question
+        copy={L().plates}
+        value={plateSetup ? "on" : "off"}
+        onChange={(v) => setPlateSetupOffered(v === "on")}
+        options={(["on", "off"] as const).map((id) => ({ id, label: L().plates[id], picture: <TwoPlates look={look} different={id === "on"} /> }))}
+      />
     </div>
+  );
+}
+
+/** Two plates with a print on each: in thick and thin layers, or both the same. */
+function TwoPlates({ look, different }: { look: Look; different: boolean }) {
+  return (
+    <span aria-hidden="true" className={cn("flex size-full items-end justify-center gap-1.5 bg-background p-2 text-foreground", look.theme)}>
+      {[3, different ? 7 : 3].map((layers, i) => (
+        <span key={i} className="flex h-full flex-1 flex-col items-center gap-[3px]">
+          <span className="flex min-h-0 w-3/5 flex-1 flex-col gap-px">
+            {Array.from({ length: layers }, (_, k) => (
+              <span key={k} className={cn("min-h-0 flex-1 rounded-[1px]", different && i === 1 ? "bg-ring" : "bg-primary")} />
+            ))}
+          </span>
+          <span className="h-1 w-full rounded-full bg-foreground/30" />
+        </span>
+      ))}
+    </span>
   );
 }
 
