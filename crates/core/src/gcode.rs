@@ -5,7 +5,7 @@
 //! Studio), which marks layers with `;LAYER_CHANGE` / `;Z:` and features with
 //! `;TYPE:`. The Brixell engine will write the same markers.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Summary of a sliced job.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -229,6 +229,36 @@ fn minutes_left(line: &str) -> Option<u64> {
 
 /// More filaments than any changer holds.
 const MAX_TOOLS: u32 = 64;
+
+/// Starts the header line of each part a printer can leave out: see
+/// [`printed_parts`].
+pub const OBJECT_LINE: &str = "; BRIXELL_OBJECT ";
+
+/// A part of a print the printer can leave out when it fails.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PrintedPart {
+    /// The printer's number for it (Bambu Lab), from 1.
+    pub id: u32,
+    /// The printer's name for it (Klipper).
+    pub label: String,
+    /// The person's name for it.
+    pub name: String,
+    /// Outline on the plate, mm.
+    pub outline: Vec<[f64; 2]>,
+}
+
+/// The parts of a print the printer can leave out, from the top of its G-code.
+pub fn printed_parts(gcode: impl std::io::BufRead) -> Vec<PrintedPart> {
+    let mut parts = Vec::new();
+    for line in gcode.lines().map_while(Result::ok) {
+        if let Some(part) = line.strip_prefix(OBJECT_LINE) {
+            parts.extend(serde_json::from_str::<PrintedPart>(part));
+        } else if line.starts_with("; HEADER_BLOCK_END") {
+            break;
+        }
+    }
+    parts
+}
 
 /// `; BRIXELL_ORIGIN -185 -185` → where the G-code puts the front left of the
 /// bed, on printers with their zero elsewhere.
@@ -672,7 +702,10 @@ pub fn insert_pauses(gcode: &str, heights: &[f64], pause_gcode: &str) -> String 
                         .split_ascii_whitespace()
                         .skip(1)
                         .any(|w| w.starts_with('X') || w.starts_with('Y'));
-                if code.starts_with("EXCLUDE_OBJECT_START") || is_xy_move {
+                if code.starts_with("EXCLUDE_OBJECT_START")
+                    || code.starts_with("M624")
+                    || is_xy_move
+                {
                     emit_pause(&mut out, &mut armed);
                 }
             }

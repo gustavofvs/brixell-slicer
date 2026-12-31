@@ -898,6 +898,8 @@ pub struct Config {
     pub klipper: bool,
     /// Label objects so Klipper can skip one mid-print.
     pub exclude_object: bool,
+    /// The same for Bambu Lab's printers, which have marks of their own.
+    pub skip_marks: bool,
     /// `; printing object` comments around each object (`gcode_label_objects`).
     pub label_objects: bool,
     /// A short note after moves that are not lines (`gcode_comments`).
@@ -1829,6 +1831,7 @@ impl Config {
             klipper: l.str("gcode_flavor").is_some_and(|f| f == "klipper"),
             exclude_object: l.str("gcode_flavor").is_some_and(|f| f == "klipper")
                 && l.flag("exclude_object", false),
+            skip_marks: bambu && l.flag("exclude_object", true),
             label_objects: l.flag("gcode_label_objects", true),
             gcode_comments: l.flag("gcode_comments", false),
             line_numbers: l.flag("gcode_add_line_number", false),

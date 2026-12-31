@@ -41,6 +41,7 @@ mod regions;
 mod sequence;
 mod share;
 mod skeleton;
+mod skip;
 mod skirt;
 mod slicer;
 mod support;
@@ -566,6 +567,7 @@ impl BrixellEngine {
             costs,
             regions: region_cfgs.cfgs.as_ref().clone(),
             tweaks: Vec::new(),
+            owners: Vec::new(),
         };
         lap(&mut stats, "toolpaths");
         check()?;
@@ -580,7 +582,16 @@ impl BrixellEngine {
             check()?;
             changed
         };
-        let tools = gcode::Tools { tweaks, ..tools };
+        let owners = if skip::possible(&cfg, job.objects.len()) {
+            skip::owners(&paths, job.objects.len())
+        } else {
+            Vec::new()
+        };
+        let tools = gcode::Tools {
+            tweaks,
+            owners,
+            ..tools
+        };
 
         // 4. Moves, time and text.
         let mut starts = Vec::with_capacity(paths.len());
@@ -648,7 +659,7 @@ impl BrixellEngine {
         let (text, layers, seconds) = write_gcode(
             &cfg,
             job,
-            (&slices, (&floating, reach), note),
+            (&slices, (&floating, reach), note, figure.ok()),
             &paths,
             &starts,
             &tools,
@@ -853,89 +864,23 @@ fn touching(a: &PlacedObject, b: &PlacedObject) -> bool {
     })
 }
 
-/// Klipper object names: letters, digits and `_`, unique on the plate.
-fn object_labels(job: &SliceJob) -> Vec<String> {
-    job.objects
-        .iter()
-        .enumerate()
-        .map(|(i, o)| {
-            let clean: String = o
-                .name
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-                .collect();
-            format!("{}_id_{i}", clean.trim_matches('_'))
-        })
-        .collect()
-}
-
-/// `EXCLUDE_OBJECT_DEFINE` lines: each object's footprint as a convex hull.
-fn object_defines(job: &SliceJob, labels: &[String]) -> String {
-    let mut out = String::new();
-    for (o, name) in job.objects.iter().zip(labels) {
-        let mut pts: Vec<(f64, f64)> = o
-            .mesh
-            .vertices
-            .iter()
-            .map(|v| (f64::from(v.x), f64::from(v.y)))
-            .collect();
-        let hull = convex_hull(&mut pts);
-        if hull.is_empty() {
-            continue;
-        }
-        let (cx, cy) = hull.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
-        let n = hull.len() as f64;
-        let poly: Vec<String> = hull
-            .iter()
-            .map(|p| format!("[{},{}]", gcode::trim(p.0, 3), gcode::trim(p.1, 3)))
-            .collect();
-        let _ = writeln!(
-            out,
-            "EXCLUDE_OBJECT_DEFINE NAME={name} CENTER={},{} POLYGON=[{}]",
-            gcode::trim(cx / n, 3),
-            gcode::trim(cy / n, 3),
-            poly.join(",")
-        );
-    }
-    out
-}
-
-/// Monotone-chain convex hull, counter-clockwise.
-fn convex_hull(pts: &mut [(f64, f64)]) -> Vec<(f64, f64)> {
-    pts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    let cross = |o: (f64, f64), a: (f64, f64), b: (f64, f64)| {
-        (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
-    };
-    let mut hull: Vec<(f64, f64)> = Vec::with_capacity(pts.len());
-    for pass in 0..2 {
-        let start = hull.len();
-        let iter: Box<dyn Iterator<Item = &(f64, f64)>> = if pass == 0 {
-            Box::new(pts.iter())
-        } else {
-            Box::new(pts.iter().rev())
-        };
-        for &p in iter {
-            while hull.len() >= start + 2
-                && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0
-            {
-                hull.pop();
-            }
-            hull.push(p);
-        }
-        hull.pop();
-    }
-    hull
-}
-
 fn grams(cfg: &Config, filament_mm: f64) -> f64 {
     let r = cfg.filament_diameter / 2.0;
     filament_mm * std::f64::consts::PI * r * r * cfg.density_g_cm3 / 1000.0
 }
 
+/// The parts by layer, what floats and how far, the picture, and the priming figure's place.
+type Extras<'a> = (
+    &'a [geom::Shapes],
+    (&'a [f64], f64),
+    Option<&'a str>,
+    Option<usize>,
+);
+
 fn write_gcode(
     cfg: &Config,
     job: &SliceJob,
-    (slices, (floating, reach), figure): (&[geom::Shapes], (&[f64], f64), Option<&str>),
+    (slices, (floating, reach), figure, helper): Extras,
     paths: &[toolpath::LayerPaths],
     starts: &[gcode::Start],
     tools: &gcode::Tools,
@@ -1000,11 +945,7 @@ fn write_gcode(
     };
     let fill = |text: &str, now: &vars::Moment| vars.fill(text, now).map_err(SliceError::Engine);
 
-    let labels = if cfg.exclude_object || cfg.label_objects {
-        object_labels(job)
-    } else {
-        Vec::new()
-    };
+    let labels = skip::Labels::new(cfg, job);
     let at_start = vars::Moment::new(plan.first_tool, None);
     let at_end = vars::Moment::new(loaded, None);
     let start = fill(&cfg.start_gcode, &at_start)?;
@@ -1171,6 +1112,7 @@ fn write_gcode(
          {reach}\
          {blocks}\
          {figure}\
+         {parts}\
          ; HEADER_BLOCK_END\n\n",
         version = env!("CARGO_PKG_VERSION"),
         blocks = plan
@@ -1194,6 +1136,12 @@ fn write_gcode(
             String::new()
         },
         n = layers.len(),
+        parts = if tools.owners.is_empty() {
+            String::new()
+        } else {
+            let touch = |a: usize, b: usize| touching(&job.objects[a], &job.objects[b]);
+            skip::list(job, &labels.names, paths, helper, &touch)
+        },
         // Tells the preview where the app's zero is on this printer.
         origin = if cfg.origin == (0.0, 0.0) {
             String::new()
@@ -1205,7 +1153,7 @@ fn write_gcode(
             )
         },
         bambu = if cfg.bambu {
-            bambu_header(&tools.cfgs, &used, (printing, total))
+            bambu_header(&tools.cfgs, &used, (printing, total)) + &labels.bambu_ids()
         } else {
             String::new()
         },
@@ -1219,7 +1167,7 @@ fn write_gcode(
         let _ = writeln!(out, "M73 P0 R{}", (total / 60.0).ceil());
     }
     if cfg.exclude_object {
-        out.push_str(&object_defines(job, &labels));
+        out.push_str(&skip::defines(job, cfg, &labels.names));
     }
     if let Some(limits) = &cfg.machine_limits {
         out.push_str(limits);
@@ -2977,6 +2925,118 @@ mod tests {
         BrixellEngine::new()
             .slice_to_string(j, &CancelToken::default())
             .unwrap()
+    }
+
+    /// What a printer still does when it leaves a part out: the lines between
+    /// its marks are gone.
+    fn without(text: &str, from: &str, to: &str) -> String {
+        let mut inside = false;
+        let mut left = String::new();
+        for l in text.lines() {
+            inside |= l == from;
+            if !inside {
+                left.push_str(l);
+                left.push('\n');
+            }
+            inside &= l != to;
+        }
+        left
+    }
+
+    /// Every line starts with the filament pushed: nothing pulled twice,
+    /// nothing pushed twice.
+    fn filament_stays_even(text: &str) {
+        let body = text.split_once(";LAYER_CHANGE").unwrap().1;
+        let mut back = 0.0f64;
+        for l in body.lines().take_while(|l| !l.contains("filament used")) {
+            let e = l
+                .split(' ')
+                .find_map(|w| w.strip_prefix('E'))
+                .and_then(|e| e.parse::<f64>().ok());
+            let Some(e) = e.filter(|_| l.starts_with("G1 ")) else {
+                continue;
+            };
+            let moves = l.contains(" X");
+            if e < 0.0 || !moves {
+                back -= e;
+                assert!(back > -1e-3, "pushed twice at `{l}`");
+            } else {
+                assert!(back.abs() < 1e-3, "prints {back} mm short at `{l}`");
+            }
+        }
+    }
+
+    fn two_cubes(dir: &std::path::Path) -> SliceJob {
+        let mut j = one_cube(dir);
+        j.objects[0].name = "peça".into();
+        let mut b = j.objects[0].clone();
+        b.name = "tampa".into();
+        b.mesh = cube(160.0, 120.0, 20.0, 12.0);
+        j.objects.push(b);
+        j
+    }
+
+    #[test]
+    fn a_part_left_out_does_not_harm_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let (text, _) = run(&two_cubes(dir.path()));
+        filament_stays_even(&text);
+        for (gone, x) in [("pe_a_id_0", 120.0..140.0), ("tampa_id_1", 160.0..180.0)] {
+            let left = without(
+                &text,
+                &format!("EXCLUDE_OBJECT_START NAME={gone}"),
+                &format!("EXCLUDE_OBJECT_END NAME={gone}"),
+            );
+            filament_stays_even(&left);
+            for l in left
+                .lines()
+                .filter(|l| l.contains(" E") && l.starts_with("G1 X"))
+            {
+                let at: f64 = l[4..].split(' ').next().unwrap().parse().unwrap();
+                assert!(!x.contains(&at), "{gone} still gets `{l}`");
+            }
+        }
+        let parts = brixell_core::gcode::printed_parts(text.as_bytes());
+        assert_eq!(parts.len(), 2);
+        assert_eq!((parts[0].id, parts[0].name.as_str()), (1, "peça"));
+        assert_eq!(parts[1].label, "tampa_id_1");
+        assert!(parts[1].outline.iter().all(|p| p[0] > 159.0));
+        assert!(text.is_ascii());
+        // One part alone cannot be left out.
+        let (one, _) = run(&one_cube(dir.path()));
+        assert!(brixell_core::gcode::printed_parts(one.as_bytes()).is_empty());
+    }
+
+    #[test]
+    fn a_support_goes_with_the_part_it_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = two_cubes(dir.path());
+        // A roof far from the plate over nothing, on the first part only.
+        let mut roof = cube(105.0, 120.0, 20.0, 4.0);
+        for v in &mut roof.vertices {
+            v.z += 16.0;
+        }
+        j.objects[0]
+            .extras
+            .volumes
+            .push(volume(brixell_core::engine::VolumeKind::Part, roof));
+        for (k, v) in [("enable_support", "1"), ("support_type", "normal(auto)")] {
+            j.process.insert(k.into(), Value::String(v.into()));
+        }
+        let (text, _) = run(&j);
+        assert!(text.contains(";TYPE:Support"));
+        let left = without(
+            &text,
+            "EXCLUDE_OBJECT_START NAME=pe_a_id_0",
+            "EXCLUDE_OBJECT_END NAME=pe_a_id_0",
+        );
+        assert!(!left.contains(";TYPE:Support"));
+        let other = without(
+            &text,
+            "EXCLUDE_OBJECT_START NAME=tampa_id_1",
+            "EXCLUDE_OBJECT_END NAME=tampa_id_1",
+        );
+        assert!(other.contains(";TYPE:Support"));
     }
 
     fn sparse_lines(text: &str) -> usize {

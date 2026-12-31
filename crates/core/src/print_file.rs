@@ -205,7 +205,7 @@ impl PrintFile {
             .collect()
     }
 
-    fn slice_info(&self, s: &GcodeSummary, pauses: usize) -> String {
+    fn slice_info(&self, s: &GcodeSummary, pauses: usize, marked: bool) -> String {
         let mut out = String::from(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n  <header>\n    \
              <header_item key=\"X-BBL-Client-Type\" value=\"slicer\"/>\n  </header>\n  <plate>\n",
@@ -233,7 +233,7 @@ impl PrintFile {
             ("pause_count", pauses.to_string()),
             ("outside", "false".to_owned()),
             ("support_used", self.support.to_string()),
-            ("label_object_enabled", "false".to_owned()),
+            ("label_object_enabled", marked.to_string()),
             ("filament_maps", self.maps()),
         ] {
             let _ = writeln!(
@@ -348,7 +348,7 @@ impl PrintFile {
             .collect();
         let model = MODEL.replace("{version}", env!("CARGO_PKG_VERSION"));
         let (info, setup, plate) = (
-            self.slice_info(s, pauses),
+            self.slice_info(s, pauses, gcode.contains("\n; model label id: ")),
             self.model_settings(),
             self.plate(s),
         );
@@ -518,7 +518,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let info = file.slice_info(&summary, 1);
+        let info = file.slice_info(&summary, 1, true);
         assert_eq!(info.matches("<filament ").count(), 1);
         assert!(info.contains("<filament id=\"2\""));
         assert!(info.contains("used_m=\"1.13\" used_g=\"3.50\""));

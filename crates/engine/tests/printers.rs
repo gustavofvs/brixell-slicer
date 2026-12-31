@@ -264,6 +264,50 @@ fn the_cut_filament_goes_around_the_parts() {
     assert!(text.contains("; filament: 1,2\n"));
 }
 
+#[test]
+fn a_bambu_lab_printer_can_leave_a_part_out() {
+    let lib = library();
+    let name = "Bambu Lab A1 0.4 nozzle";
+    let m = lib.get(ProfileKind::Machine, name).expect("listed");
+    let process = preset(&lib, ProfileKind::Process, m);
+    let filament = preset(&lib, ProfileKind::Filament, m);
+    let mut two = job(m, process, &[filament], 2);
+    two.objects[1].filament = 1;
+    let text = slice(&two).expect("slices");
+    keep("two parts", &text);
+    assert!(text.contains("; model label id: 1,2\n"));
+    assert_eq!(gcode::printed_parts(text.as_bytes()).len(), 2);
+    // Marks come in pairs, and what a part sets is set again for the next.
+    let (mut open, mut seen) = (None, [0, 0]);
+    let mut lines = text.lines();
+    while let Some(l) = lines.next() {
+        if let Some(id) = l.strip_prefix("; start printing object, unique label id: ") {
+            assert!(open.is_none(), "one inside another");
+            let id: usize = id.parse().unwrap();
+            let mark = ["M624 AQAAAAAAAAA=", "M624 AgAAAAAAAAA="][id - 1];
+            assert_eq!(lines.next(), Some(mark));
+            let set = lines.by_ref().take_while(|l| !l.starts_with("G1 X"));
+            assert!(
+                set.into_iter().any(|l| l.starts_with("M204 S")),
+                "part {id}"
+            );
+            seen[id - 1] += 1;
+            open = Some(id);
+        } else if l == "M625" {
+            assert!(open.take().is_some());
+        }
+    }
+    assert!(open.is_none() && seen.iter().all(|&n| n > 10), "{seen:?}");
+    // Turned off in the settings, or alone on the plate: no marks.
+    let mut off = two.clone();
+    off.process.insert("exclude_object".into(), "0".into());
+    let alone = job(m, process, &[filament], 1);
+    for j in [off, alone] {
+        let text = slice(&j).expect("slices");
+        assert!(!text.contains("M624") && !text.contains("model label id"));
+    }
+}
+
 /// A block small enough that every layer is slowed to cool.
 #[test]
 fn a_quick_layer_prints_at_one_speed_and_the_time_counts_the_preparation() {

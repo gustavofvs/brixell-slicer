@@ -4,6 +4,7 @@
 
 use crate::config::Config;
 use crate::geom::{self, to_mm};
+use crate::skip::Labels;
 use crate::toolpath::{LayerPaths, Path, Role};
 use std::fmt::Write as _;
 
@@ -89,6 +90,9 @@ pub struct Tools {
     pub regions: Vec<Config>,
     /// What a hook asked of each line, as `[layer][path]`; empty without one.
     pub tweaks: Vec<Vec<Tweak>>,
+    /// The object of each line, as `[layer][path]`, when the printer can leave
+    /// one out; empty when it cannot.
+    pub owners: Vec<Vec<usize>>,
 }
 
 /// Speed, flow and fan a hook gave to one line.
@@ -459,6 +463,7 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
     let mut last: Option<&Path> = None;
     let mut last_speed = 0.0f64;
     let tweaks = tools.tweaks.get(start.at).map_or(&[][..], Vec::as_slice);
+    let owners = tools.owners.get(start.at).map_or(&[][..], Vec::as_slice);
     // Where travels happen: the layer, or over the lines a hook raised.
     let level = z.max(start.raised);
     let mut clear = start.lift.filter(|_| swaps_up).unwrap_or(level);
@@ -506,10 +511,19 @@ pub fn layer_moves(base: &Config, tools: &Tools, lp: &LayerPaths, start: Start) 
             object = None;
             boost = Kind::Fan(None);
         }
-        if object != Some(path.object) {
-            object = Some(path.object);
+        let own = owners.get(nth).copied().unwrap_or(path.object);
+        if object != Some(own) {
+            // A part left out takes all its lines with it. Each one pulls the
+            // filament back before it ends and pushes it when it starts, so
+            // the next one finds it as it expects.
+            if !owners.is_empty() && object.is_some() && !retracted && cfg.retract_length > 0.0 {
+                (x, y) =
+                    retract_with_wipe(cfg, &mut moves, (last, last_speed), (x, y, z), travel_accel);
+                retracted = true;
+            }
+            object = Some(own);
             moves.push(Move {
-                kind: Kind::Object(path.object),
+                kind: Kind::Object(own),
                 x,
                 y,
                 z,
@@ -1414,14 +1428,14 @@ pub fn write_layer(
     cfg: &Config,
     layer: &LayerMoves,
     scripts: &Scripts,
-    labels: &[String],
+    labels: &Labels,
     change: &ChangeText,
     out: &mut String,
 ) -> Option<usize> {
     let (ox, oy) = cfg.origin;
     let mut changes = 0;
     let mut progress = None;
-    let mut label: Option<&str> = None;
+    let mut label: Option<usize> = None;
     let _ = write!(
         out,
         ";LAYER_CHANGE\n;Z:{}\n;HEIGHT:{}\n",
@@ -1446,6 +1460,7 @@ pub fn write_layer(
     let mut z_now = f64::NAN;
     let fan_of = |tool: u8| layer.fans.get(usize::from(tool)).copied().unwrap_or(0);
     let mut fan = fan_of(layer.tool);
+    let mut blowing = fan;
     // The header set the default cornering speed on Klipper.
     let mut jerk = if cfg.klipper {
         cfg.square_corner_velocity
@@ -1457,19 +1472,34 @@ pub fn write_layer(
             let _ = write!(out, " ; {text}");
         }
     };
-    let open = |out: &mut String, name: &str| {
+    let open = |out: &mut String, o: usize| {
+        let name = &labels.names[o];
         if cfg.exclude_object {
             let _ = writeln!(out, "EXCLUDE_OBJECT_START NAME={name}");
         }
-        if cfg.label_objects {
+        if labels.bambu {
+            let _ = writeln!(
+                out,
+                "; start printing object, unique label id: {}\nM624 {}",
+                Labels::id(o),
+                Labels::m624(o)
+            );
+        } else if cfg.label_objects {
             let _ = writeln!(out, "; printing object {name}");
         }
     };
-    let close = |out: &mut String, name: &str| {
+    let close = |out: &mut String, o: usize| {
+        let name = &labels.names[o];
         if cfg.exclude_object {
             let _ = writeln!(out, "EXCLUDE_OBJECT_END NAME={name}");
         }
-        if cfg.label_objects {
+        if labels.bambu {
+            let _ = writeln!(
+                out,
+                "; stop printing object, unique label id: {}\nM625",
+                Labels::id(o)
+            );
+        } else if cfg.label_objects {
             let _ = writeln!(out, "; stop printing object {name}");
         }
     };
@@ -1573,16 +1603,27 @@ pub fn write_layer(
                 if let Some(prev) = label.take() {
                     close(out, prev);
                 }
-                if let Some(name) = labels.get(o) {
-                    open(out, name);
-                    label = Some(name);
+                if labels.bambu {
+                    // The lines between the marks may be left out, with what
+                    // they set: nothing carries over to the next object.
+                    feed = -1.0;
+                    accel = -1.0;
+                    jerk = -1.0;
+                    z_now = -1.0;
+                    let _ = writeln!(out, "M106 S{blowing}");
+                }
+                if o < labels.names.len() {
+                    open(out, o);
+                    label = Some(o);
                 }
             }
             Kind::FanExact(s) => {
+                blowing = s;
                 let _ = writeln!(out, "M106 S{s}");
             }
             Kind::Fan(boost) => {
                 let s = boost.unwrap_or(0).max(fan);
+                blowing = s;
                 let _ = writeln!(out, "M106 S{s}");
             }
             Kind::ToolChange { from, was, to } => {
@@ -1600,6 +1641,7 @@ pub fn write_layer(
                 // Unknown height: the next travel writes its Z.
                 z_now = -1.0;
                 fan = fan_of(to);
+                blowing = fan;
                 let _ = writeln!(out, "M106 S{fan}");
             }
             Kind::Retract | Kind::Unretract => {
