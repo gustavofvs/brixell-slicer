@@ -5,7 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { exit } from "@tauri-apps/plugin-process";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { saveWithToast } from "./saveWithToast";
 import { BrixellLogoLoader } from "@/components/brand/BrixellLogoLoader";
@@ -30,6 +30,7 @@ import { pluginHost } from "../../plugins/runtime/host";
 import { PluginWindows } from "../../plugins/ui/PluginWindows";
 import { LessonHost } from "../../welcome/LessonHost";
 import { BrixCelebrateOverlay } from "./BrixCelebrateOverlay";
+import { whenPlateWarm } from "../plateWarm";
 import { preloadBrix } from "./BrixModel";
 import { ColorSlotsDialog } from "./ColorSlotsDialog";
 import type { ProfileTarget } from "./ProfileEditor";
@@ -50,6 +51,9 @@ const PrinterScreens = lazy(loadPrinterScreens);
 const ProfileEditor = lazy(() => import("./ProfileEditor").then((m) => ({ default: m.ProfileEditor })));
 const AppSettingsDialog = lazy(() => import("./AppSettingsDialog").then((m) => ({ default: m.AppSettingsDialog })));
 const Launcher = lazy(() => import("./Launcher").then((m) => ({ default: m.Launcher })));
+
+/** After the first screen has settled. */
+const PLATE_AFTER_MS = 1500;
 
 const prefetchedViews = new Set<View>();
 function prefetchViewChunk(view: View): void {
@@ -96,7 +100,6 @@ export function AppShell() {
   const [dragging, setDragging] = useState(false);
   const [homeCovered, setHomeCovered] = useState(false);
   const isWorkspace = state.view === "prepare" || state.view === "preview";
-  const hasAnyParts = state.objects.length > 0 || projectTabs.some((tab) => tab.partCount > 0);
   const [workspaceAlive, setWorkspaceAlive] = useState(isWorkspace);
   const [hiddenAfterExit, setHiddenAfterExit] = useState(false);
   const [workspaceAnimating, setWorkspaceAnimating] = useState(false);
@@ -104,6 +107,17 @@ export function AppShell() {
   if (isWorkspace && !workspaceAlive) setWorkspaceAlive(true);
   const hideWorkspace = !isWorkspace && hiddenAfterExit;
   const desktop = inDesktopApp();
+
+  // The plate gets ready behind the first screen, so opening it later does not make anyone wait.
+  useEffect(() => {
+    if (!desktop || workspaceAlive) return;
+    const timer = window.setTimeout(() => startTransition(() => setWorkspaceAlive(true)), PLATE_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [desktop, workspaceAlive]);
+  useEffect(() => {
+    if (!workspaceAlive || isWorkspace) return;
+    return whenPlateWarm(() => setHiddenAfterExit(true));
+  }, [workspaceAlive, isWorkspace]);
 
   const requestView = useCallback((kind: ViewKind) => setView((v) => ({ kind, n: v.n + 1 })), []);
   const shell = useMemo<Shell>(
@@ -371,8 +385,7 @@ export function AppShell() {
                   onAnimationComplete={() => {
                     setWorkspaceAnimating(false);
                     if (!isWorkspace) {
-                      if (!hasAnyParts) setWorkspaceAlive(false);
-                      else setHiddenAfterExit(true);
+                      setHiddenAfterExit(true);
                     }
                   }}
                   style={{

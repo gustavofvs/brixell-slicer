@@ -77,6 +77,11 @@ class BrixStage {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Compiles aside what he is made of: drawing him first would stop the window. */
+  async compile(): Promise<void> {
+    await this.renderer.compileAsync(this.scene, this.camera);
+  }
+
   /** Draws him as he is now over the whole canvas, which must be square. */
   draw(canvas: HTMLCanvasElement, motion: BrixMotion): void {
     const size = canvas.width;
@@ -137,7 +142,10 @@ export function loadBrixStage(): Promise<BrixStage | null> {
     try {
       const { scene } = await new GLTFLoader().loadAsync(brixModel);
       const renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
-      return new BrixStage(renderer, scene);
+      renderer.debug.checkShaderErrors = import.meta.env.DEV;
+      const made = new BrixStage(renderer, scene);
+      await made.compile();
+      return made;
     } catch (error) {
       console.warn("Brix 3D unavailable, using the picture", error);
       return null;
