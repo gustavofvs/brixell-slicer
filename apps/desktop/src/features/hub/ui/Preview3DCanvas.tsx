@@ -1,4 +1,4 @@
-import { Environment, Lightformer, OrbitControls } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { Euler, NeutralToneMapping, Vector3 } from "three";
@@ -11,6 +11,7 @@ import { Bed, releaseBedContext, retainBedContext } from "../../slicer/viewport/
 import type { BedModel } from "../../slicer/viewport/bedModels";
 import { meshGeometry } from "../../slicer/viewport/meshGeometry";
 import { readSceneTheme } from "../../slicer/viewport/sceneTheme";
+import { StillShadows, Studio } from "../../slicer/viewport/Studio";
 
 interface Preview3DCanvasProps {
   mesh: MeshData;
@@ -126,7 +127,7 @@ export function Preview3DCanvas({
       <Canvas
         frameloop="demand"
         dpr={[1, 1.5]}
-        shadows="soft"
+        shadows="percentage"
         gl={{ alpha: true, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: false }}
         camera={{
           position: [target[0] + camDist * 0.72, target[1] - camDist * 0.88, target[2] + camDist * 0.62],
@@ -141,12 +142,8 @@ export function Preview3DCanvas({
       >
         <CameraFramer target={target} camDist={camDist} />
         <hemisphereLight args={[theme.hemiSky, theme.hemiGround, 0.9]} />
-        <Environment resolution={64} environmentIntensity={0.75}>
-          <Lightformer form="rect" intensity={2.4} color="#ffffff" position={[0, 0, 6]} scale={[10, 10, 1]} />
-          <Lightformer form="rect" intensity={1.2} color="#ffffff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
-          <Lightformer form="rect" intensity={1} color="#ffffff" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
-          <Lightformer form="ring" intensity={0.8} color="#ffffff" position={[0, -6, 3]} rotation-x={Math.PI / 2} scale={3} />
-        </Environment>
+        <Studio intensity={0.75} />
+        <StillShadows />
         <directionalLight
           position={[w * 0.35, -d * 0.25, 480]}
           intensity={1.75}

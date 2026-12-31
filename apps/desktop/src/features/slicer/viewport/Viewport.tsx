@@ -1,7 +1,7 @@
 import type { ColorBy } from "../colorModes";
-import { Environment, GizmoHelper, GizmoViewcube, Lightformer, OrbitControls } from "@react-three/drei";
+import { GizmoHelper, GizmoViewcube, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { type DirectionalLight, NeutralToneMapping, type Vector3 } from "three";
 import type { ResolvedTheme } from "@/lib/theme";
 import type { BedArea, Placement } from "../geometry";
@@ -26,6 +26,7 @@ import { useBelow } from "./useBelow";
 import { VolumeMeshes } from "./VolumeMeshes";
 import { readSceneTheme } from "./sceneTheme";
 import { SliceAnimation } from "./SliceAnimation";
+import { StillShadows, Studio } from "./Studio";
 import { LIGHT_ABOVE, STILL_AFTER_MS, Toolpaths } from "./Toolpaths";
 import { t } from "@/i18n";
 
@@ -142,7 +143,7 @@ function Photographer() {
  * millimetres the slicer receives. Renders only when something changes or
  * moves, so an idle plate costs nothing.
  */
-export function Viewport(props: Props) {
+export const Viewport = memo(function Viewport(props: Props) {
   const {
     theme,
     bed,
@@ -194,6 +195,8 @@ export function Viewport(props: Props) {
   const stillTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(stillTimer.current), []);
   const scene = useMemo(() => readSceneTheme(theme), [theme]);
+  // The cube draws its six faces again for every new list.
+  const cubeFaces = useMemo(() => [...cubeLabels], [cubeLabels]);
   const focus = useMemo(() => {
     const sel = objects.filter((o) => selection.length === 0 || selection.includes(o.id));
     if (sel.length === 0) return null;
@@ -215,7 +218,7 @@ export function Viewport(props: Props) {
     <Canvas
       frameloop="demand"
       dpr={[1, 1.5]}
-      shadows="soft"
+      shadows="percentage"
       gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }}
       camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
       onPointerMissed={(e) => e.button === 0 && !painter && onSelect(null)}
@@ -229,13 +232,8 @@ export function Viewport(props: Props) {
     >
       {/* The room dims a little while slicing, so the fresh plastic carries the scene. */}
       <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 0.9 : 0.6]} />
-      {/* A soft studio made of light panels (no image to download): gives the parts plastic highlights. */}
-      <Environment resolution={64} environmentIntensity={slicingSince === null ? 0.75 : 0.5}>
-        <Lightformer form="rect" intensity={2.4} color="#ffffff" position={[0, 0, 6]} scale={[10, 10, 1]} />
-        <Lightformer form="rect" intensity={1.2} color="#ffffff" position={[-6, -3, 2]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} />
-        <Lightformer form="rect" intensity={1} color="#ffffff" position={[6, 3, 2]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
-        <Lightformer form="ring" intensity={0.8} color="#ffffff" position={[0, -6, 3]} rotation-x={Math.PI / 2} scale={3} />
-      </Environment>
+      <Studio intensity={slicingSince === null ? 0.75 : 0.5} />
+      <StillShadows />
       <directionalLight
         ref={keyLightRef}
         position={[w * 0.35, -d * 0.25, 520]}
@@ -341,7 +339,7 @@ export function Viewport(props: Props) {
       {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}
       <GizmoHelper alignment="bottom-left" margin={[72, 72]}>
         <GizmoViewcube
-          faces={[...cubeLabels]}
+          faces={cubeFaces}
           color={scene.card}
           textColor={scene.foreground}
           strokeColor={scene.muted}
@@ -353,7 +351,7 @@ export function Viewport(props: Props) {
       </GizmoHelper>
     </Canvas>
   );
-}
+});
 
 /** The room is lit from above, so the faces that rest on the plate get a light of their own while they are looked at. */
 function LightFromBelow({ at: [x, y] }: { at: [number, number] }) {
