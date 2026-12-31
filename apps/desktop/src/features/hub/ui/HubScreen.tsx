@@ -23,6 +23,11 @@ const GAP_X = 16;
 const GAP_Y = 22;
 const OVERSCAN_ROWS = 2;
 
+function gridFor(width: number) {
+  const cols = Math.max(1, Math.floor((width + GAP_X) / (MIN_CARD_WIDTH + GAP_X)));
+  return { cols, rowStride: ((width - GAP_X * (cols - 1)) / cols) * CARD_RATIO + GAP_Y };
+}
+
 export function HubScreen() {
   const {
     tokenStatus,
@@ -61,7 +66,7 @@ export function HubScreen() {
   );
 
   const [batchBusy, setBatchBusy] = useState(false);
-  const [viewport, setViewport] = useState({ width: 0, height: 0, scrollTop: 0 });
+  const [viewport, setViewport] = useState({ width: 0, height: 0, row: 0 });
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const gridHostRef = useRef<HTMLDivElement | null>(null);
   const queueIds = useMemo(() => new Set(library.savedThings.filter((s) => s.inPrintQueue).map((s) => s.summary.id)), [library.savedThings]);
@@ -83,8 +88,9 @@ export function HubScreen() {
       raf = 0;
       const w = host.clientWidth;
       const h = scroller.clientHeight;
-      const st = scroller.scrollTop;
-      setViewport((prev) => (prev.width === w && prev.height === h && prev.scrollTop === st ? prev : { width: w, height: h, scrollTop: st }));
+      // The first row on screen, not the pixel: the page only draws again when other cards come in.
+      const row = w > 0 ? Math.floor(scroller.scrollTop / gridFor(w).rowStride) : 0;
+      setViewport((prev) => (prev.width === w && prev.height === h && prev.row === row ? prev : { width: w, height: h, row }));
     };
 
     const schedule = () => {
@@ -297,11 +303,9 @@ export function HubScreen() {
                   {(() => {
                     const items = page?.items ?? [];
                     const virtual = viewport.width > 0 && viewport.height > 0 && items.length > 0;
-                    const cols = virtual ? Math.max(1, Math.floor((viewport.width + GAP_X) / (MIN_CARD_WIDTH + GAP_X))) : 1;
-                    const cardWidth = virtual ? (viewport.width - GAP_X * (cols - 1)) / cols : 0;
-                    const rowStride = cardWidth * CARD_RATIO + GAP_Y;
+                    const { cols, rowStride } = gridFor(viewport.width);
                     const totalRows = virtual ? Math.ceil(items.length / cols) : 0;
-                    const startRow = virtual ? Math.max(0, Math.floor(viewport.scrollTop / rowStride) - OVERSCAN_ROWS) : 0;
+                    const startRow = virtual ? Math.max(0, viewport.row - OVERSCAN_ROWS) : 0;
                     const visibleRows = virtual ? Math.ceil(viewport.height / rowStride) + OVERSCAN_ROWS * 2 + 1 : 0;
                     const endRow = Math.min(totalRows, startRow + visibleRows);
                     const visibleItems = virtual ? items.slice(startRow * cols, endRow * cols) : items;
