@@ -21,6 +21,7 @@ const PluginPrintDialog = lazy(() => import("../../plugins/ui/PluginPrintDialog"
 const SendToPrinterDialog = lazy(() => import("../../printer/SendToPrinterDialog").then((m) => ({ default: m.SendToPrinterDialog })));
 import { jobName } from "../../printer/mapping";
 import { setSendTo } from "../../plugins/sendTo";
+import { ConnectGuide } from "../../printer/bambu/ConnectGuide";
 import { nozzleOf, twoNozzles } from "../nozzles";
 import { useSlicer } from "../SlicerContext";
 import { pausesOf, type View } from "../state";
@@ -198,6 +199,7 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
                         <span className="text-xs text-muted-foreground">{t.bambu.send.connectHint}</span>
                       </span>
                     </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => shell.setConnectGuide(true)}>{t.bambu.connect.how}</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -312,6 +314,7 @@ export function TopBar({ clear = false }: { clear?: boolean }) {
           />
         </Suspense>
       )}
+      {shell.connectGuide && <ConnectGuide onOpen={out.handToConnect} onSave={out.save} onClose={() => shell.setConnectGuide(false)} />}
     </header>
   );
 }

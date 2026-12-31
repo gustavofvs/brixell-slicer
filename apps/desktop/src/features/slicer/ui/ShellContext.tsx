@@ -18,6 +18,9 @@ export interface Shell {
   /** The print window: "guided" checks everything by itself and starts when nothing is missing. */
   printing: PrintWindow | null;
   setPrinting: (how: PrintWindow | null) => void;
+  /** The window that explains Bambu Connect before the plate goes there. */
+  connectGuide: boolean;
+  setConnectGuide: (open: boolean) => void;
   /** Camera view the plate should move to; n changes on every request. */
   view: ViewRequest;
   requestView: (kind: ViewKind) => void;

@@ -43,7 +43,8 @@ Bambu Lab decides this, and only you can turn [Developer Mode](https://wiki.bamb
 on, on the printer's screen. The app shows the steps. Without linking anything you can still:
 
 - **Open in Bambu Connect:** the app hands the plate to [Bambu Connect](https://wiki.bambulab.com/en/software/bambu-connect),
-  which sends it. Install it once.
+  which sends it. Download it from that page once and sign in with the printer's Bambu Lab account. The app shows the
+  steps the first time. Then, for every print: choose the plate, click **Print**, choose the printer and click **Send**.
 - **Export `.gcode.3mf`:** for the memory card or USB drive, Bambu Studio or Bambu Connect.
 
 The **H2C, H2D, H2D Pro and X2D** print with both nozzles: choose the nozzle of each filament under **Filaments**.

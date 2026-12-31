@@ -30,11 +30,12 @@ const actions = {
   openInBambuConnect: vi.fn(async () => undefined),
 };
 const setPrinting = vi.fn();
+const setConnectGuide = vi.fn();
 const dispatch = vi.fn();
 const part = { id: 1, name: "vaso", filament: 1 } as PlateObject;
 const shared: { state: SlicerState; activeProjectTabId: string } = { state: initialState(), activeProjectTabId: "a" };
 vi.mock("../../SlicerContext", () => ({ useSlicer: () => ({ ...shared, actions, dispatch }) }));
-vi.mock("../ShellContext", () => ({ useShell: () => ({ setPrinting }) }));
+vi.mock("../ShellContext", () => ({ useShell: () => ({ setPrinting, setConnectGuide }) }));
 
 const { BrixGuide } = await import("./BrixGuide");
 
@@ -127,9 +128,23 @@ describe("Brix's questions", () => {
     render(<BrixGuide />);
     await answerAll();
     await waitFor(() => expect(screen.getByRole("button", { name: t.printer.bambuConnect })).toBeEnabled());
+    // Known to be installed: straight there. Otherwise, what to install comes first.
+    localStorage.setItem("brixell.bambuConnect.installed", "1");
     await click(t.printer.bambuConnect);
     expect(actions.openInBambuConnect).toHaveBeenCalled();
+    expect(setConnectGuide).not.toHaveBeenCalledWith(true);
     expect(setPrinting).not.toHaveBeenCalled();
+  });
+
+  it("says what to install before the first plate goes to Bambu Connect", async () => {
+    const machine = { name: "Bambu Lab A1 0.4 nozzle", cloud: false, gcode3mf: true };
+    shared.state = { ...shared.state, setup: { machine } as unknown as SlicerState["setup"] };
+    render(<BrixGuide />);
+    await answerAll();
+    await waitFor(() => expect(screen.getByRole("button", { name: t.printer.bambuConnect })).toBeEnabled());
+    await click(t.printer.bambuConnect);
+    expect(setConnectGuide).toHaveBeenCalledWith(true);
+    expect(actions.openInBambuConnect).not.toHaveBeenCalled();
   });
 
   it("stops the slice under way when closed", async () => {

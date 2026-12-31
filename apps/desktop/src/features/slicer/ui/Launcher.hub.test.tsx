@@ -131,6 +131,8 @@ describe("Launcher hybrid Hub search", () => {
               prefetchView: vi.fn(),
               printing: null,
               setPrinting: vi.fn(),
+              connectGuide: false,
+              setConnectGuide: vi.fn(),
               view: { kind: "iso", n: 0 },
               requestView: vi.fn(),
             }}
