@@ -266,7 +266,14 @@ export function Workspace() {
               </div>
             )}
             {/* There is one Brix: while he teaches, or suggests colours in the paint panel, he is not in his corner. */}
-            {!teaching && !painting.painter && <Assistant quiet={Boolean(cutting)} className={previewing ? "bottom-40 left-4" : "bottom-4 left-[334px]"} />}
+            {!teaching && !painting.painter && (
+              <Assistant
+                quiet={Boolean(cutting)}
+                className={previewing ? "bottom-40 left-4" : "bottom-4 left-[334px]"}
+                // Beside the summary and the G-code on the preview, beside the edge of the window when preparing.
+                tipClassName={previewing ? "max-w-[min(460px,calc(100vw-51rem))]" : undefined}
+              />
+            )}
           </div>
         </main>
       </div>

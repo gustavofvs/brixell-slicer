@@ -148,7 +148,7 @@ export function PreviewOverlay({ layers, paths, upTo, onUpTo, moves, onMoves, co
               </SelectContent>
             </Select>
           </div>
-          <ScrollArea className="flex-1">
+          <ScrollArea className="min-h-0 flex-1">
             {isGradient(colorBy) && <RampLegend mode={colorBy} layers={layers} />}
             <ul hidden={isGradient(colorBy)} className="flex flex-col px-1.5 py-1.5 text-sm" aria-label={t.preview.legendHint}>
               {colorBy === "feature"
@@ -180,14 +180,6 @@ export function PreviewOverlay({ layers, paths, upTo, onUpTo, moves, onMoves, co
                 </li>
               )}
             </ul>
-            <dl data-lesson="totals" className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border px-3 py-3">
-              <Stat label={t.slice.time} value={formatDuration(summary.printSeconds)} />
-              <Stat label={t.slice.filament} value={formatGrams(grams)} />
-              <Stat label={t.slice.layers} value={formatNumber(summary.layerCount)} />
-              <Stat label={t.slice.costTotal} value={formatMoney(cost.total)} accent />
-              {changes > 0 && <Stat label={t.colorChanges.label} value={formatNumber(changes)} />}
-              {changes > 0 && summary.purgeGrams !== undefined && summary.purgeGrams > 0 && <Stat label={t.slice.purge} value={formatGrams(summary.purgeGrams)} />}
-            </dl>
             <Collapsible className="border-t border-border">
               <CollapsibleTrigger className="group flex h-9 w-full items-center justify-between px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                 {t.slice.cost}
@@ -217,6 +209,15 @@ export function PreviewOverlay({ layers, paths, upTo, onUpTo, moves, onMoves, co
               </CollapsibleContent>
             </Collapsible>
           </ScrollArea>
+          {/* Out of the scrolling part: on a short window the time and the cost must stay in sight. */}
+          <dl data-lesson="totals" className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-2 border-t border-border px-3 py-3">
+            <Stat label={t.slice.time} value={formatDuration(summary.printSeconds)} />
+            <Stat label={t.slice.filament} value={formatGrams(grams)} />
+            <Stat label={t.slice.layers} value={formatNumber(summary.layerCount)} />
+            <Stat label={t.slice.costTotal} value={formatMoney(cost.total)} accent />
+            {changes > 0 && <Stat label={t.colorChanges.label} value={formatNumber(changes)} />}
+            {changes > 0 && summary.purgeGrams !== undefined && summary.purgeGrams > 0 && <Stat label={t.slice.purge} value={formatGrams(summary.purgeGrams)} />}
+          </dl>
         </motion.section>
         {state.manualSwap && <SwapPanel result={result} onLayer={userUpTo} />}
         {gcodeLine > 0 && <GcodePanel line={gcodeLine} gcode={result.gcodePath} />}
@@ -235,7 +236,7 @@ export function PreviewOverlay({ layers, paths, upTo, onUpTo, moves, onMoves, co
           </button>
         </Hint>
         <span className="hidden shrink-0 text-xs text-muted-foreground @2xl:inline">{t.preview.moves}</span>
-        <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-2xs tabular-nums text-muted-foreground">
+        <span className="hidden shrink-0 rounded-full bg-accent px-2 py-0.5 text-2xs tabular-nums text-muted-foreground @md:inline">
           {t.preview.layerTime(formatSpan(times.byLayer[current] ?? 0))}
         </span>
         {changes > 0 && (
@@ -252,7 +253,7 @@ export function PreviewOverlay({ layers, paths, upTo, onUpTo, moves, onMoves, co
           </Hint>
         )}
         <Slider
-          className="min-w-20 flex-1"
+          className="min-w-10 flex-1"
           min={0}
           max={Math.max(0, layerMoves - 1)}
           value={[Math.max(move, 0)]}
