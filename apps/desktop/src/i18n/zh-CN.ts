@@ -3602,7 +3602,12 @@ export const zhCN = {
     retry: "重试",
     devOnly: "自动更新仅在已安装的应用中可用。",
     prompt: {
-      title: "Brixell 有新版本",
+      kinds: {
+        version: { title: "全新的 Brixell", why: "一次大更新，带来许多新功能。" },
+        features: { title: "Brixell 有新内容", why: "增加了新功能，并改进了你常用的功能。" },
+        fixes: { title: "修复更新", why: "修复了上一版本的问题，建议安装。" },
+      },
+      all: "查看全部变化",
       body: (version: string, current: string) => `版本 ${version} 可以安装了。你当前的版本是 ${current}。`,
       notes: "有哪些变化",
       now: "立即安装",

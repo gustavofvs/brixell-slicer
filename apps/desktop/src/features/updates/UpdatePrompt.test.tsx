@@ -13,7 +13,7 @@ const { launchDecision, scheduledVersion } = await import("./launchUpdate");
 const { t } = await import("../../i18n");
 const T = t.updates.prompt;
 
-const found = (downloadAndInstall = vi.fn(async () => {})) => ({ version: "0.3.0", currentVersion: "0.2.0", body: "Menu na peça.", downloadAndInstall });
+const found = (downloadAndInstall = vi.fn(async () => {})) => ({ version: "0.3.0", currentVersion: "0.2.0", body: "Intro.\n\n- **Menu na peça.** Clique nela.\n\n<!-- more -->\n\n## Fixes\n- Longo.", downloadAndInstall });
 
 describe("launchDecision", () => {
   it("asks for a new version, installs one the user scheduled", () => {
@@ -35,7 +35,9 @@ describe("UpdatePrompt", () => {
     check.mockResolvedValue(found());
     render(<UpdatePrompt enabled />);
     expect(await screen.findByText(T.body("0.3.0", "0.2.0"))).toBeInTheDocument();
-    expect(screen.getByText("Menu na peça.")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: T.kinds.version.title })).toBeInTheDocument();
+    expect(screen.getByText("Menu na peça")).toBeInTheDocument();
+    expect(screen.queryByText(/Longo/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: T.nextLaunch }));
     expect(scheduledVersion()).toBe("0.3.0");
     expect(screen.queryByText(T.body("0.3.0", "0.2.0"))).not.toBeInTheDocument();

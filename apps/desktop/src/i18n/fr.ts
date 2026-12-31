@@ -3603,7 +3603,12 @@ export const fr = {
     retry: "Réessayer",
     devOnly: "La mise à jour automatique ne fonctionne que dans l’application installée.",
     prompt: {
-      title: "Nouvelle version de Brixell",
+      kinds: {
+        version: { title: "Un nouveau Brixell", why: "Un grand changement, avec beaucoup de nouveautés à utiliser." },
+        features: { title: "Du nouveau dans Brixell", why: "Ajoute des fonctions et améliore celles que vous utilisez déjà." },
+        fixes: { title: "Mise à jour corrective", why: "Corrige des problèmes de la version précédente. À installer sans attendre." },
+      },
+      all: "Voir tous les changements",
       body: (version: string, current: string) => `La version ${version} est prête à installer. Vous avez la ${current}.`,
       notes: "Nouveautés",
       now: "Installer maintenant",

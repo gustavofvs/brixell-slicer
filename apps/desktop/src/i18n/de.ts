@@ -3604,7 +3604,12 @@ export const de = {
     retry: "Erneut versuchen",
     devOnly: "Automatische Updates funktionieren nur in der installierten App.",
     prompt: {
-      title: "Neue Version von Brixell",
+      kinds: {
+        version: { title: "Ein neues Brixell", why: "Eine große Änderung mit vielen neuen Möglichkeiten." },
+        features: { title: "Neu in Brixell", why: "Bringt neue Funktionen und verbessert, was du schon nutzt." },
+        fixes: { title: "Update mit Korrekturen", why: "Behebt Fehler der vorigen Version. Die Installation lohnt sich." },
+      },
+      all: "Alle Änderungen ansehen",
       body: (version: string, current: string) => `Version ${version} ist bereit zur Installation. Du hast ${current}.`,
       notes: "Was ist neu",
       now: "Jetzt installieren",

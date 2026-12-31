@@ -3602,7 +3602,12 @@ export const ja = {
     retry: "もう一度試す",
     devOnly: "自動アップデートは、インストール版のアプリでのみ使えます。",
     prompt: {
-      title: "Brixell の新しいバージョン",
+      kinds: {
+        version: { title: "新しい Brixell", why: "新しい機能がたくさん入った大きな更新です。" },
+        features: { title: "Brixell の新機能", why: "新しい機能を追加し、いつもの機能も改善しました。" },
+        fixes: { title: "修正アップデート", why: "前のバージョンの問題を直しました。インストールをおすすめします。" },
+      },
+      all: "すべての変更を見る",
       body: (version: string, current: string) => `バージョン ${version} をインストールできます。現在は ${current} です。`,
       notes: "変更点",
       now: "今すぐインストール",
