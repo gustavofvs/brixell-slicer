@@ -60,13 +60,103 @@ jobs:
           git push origin HEAD:main "$tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-  publish:
-    name: ${{ matrix.name }}
+  # Nobody sees the release while it is a draft, so no app is told about a version that its
+  # own system does not have yet. `release` below publishes it when the three are in.
+  draft:
+    name: Draft release
     needs: prepare
     # Runs after `prepare` on a manual run, and on its own for a pushed tag.
     if: ${{ !cancelled() && (needs.prepare.result == 'success' || needs.prepare.result == 'skipped') }}
+    runs-on: ubuntu-latest
     permissions:
-      contents: write # create the release and upload assets
+      contents: write # create the draft
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      notes: ${{ steps.release.outputs.notes }}
+      id: ${{ steps.draft.outputs.id }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - id: release
+        name: Tag, title and notes
+        env:
+          TAG: ${{ needs.prepare.outputs.tag || github.ref_name }}
+          NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # Full notes live in docs/releases/<tag>.md (skill brixell-release).
+          # A test build v1.2.3-test.N uses the notes of v1.2.3 when they exist.
+          file="docs/releases/${TAG%%-test.*}.md"
+          if [ -z "$NOTES" ] && [ -f "$file" ]; then
+            # Drop the template's HTML comments, keep the <!-- more --> marker for the app.
+            NOTES=$(grep -v -E '^<!-- (Release notes|Everything above)' "$file")
+          fi
+          # The opening of each translation (docs/releases/<language>/) goes along in a comment:
+          # GitHub hides it, and the app shows it to people who use that language.
+          for translated in docs/releases/*/"$(basename "$file")"; do
+            if [ -n "$NOTES" ] && [ -f "$translated" ] && grep -q '^<!-- more -->' "$translated"; then
+              opening=$(sed '/^<!-- more -->/,$d' "$translated" | grep -v '^<!--')
+              NOTES+=$'\n\n'"<!-- app:$(basename "$(dirname "$translated")")"$'\n'"$opening"$'\n-->'
+            fi
+          done
+          if [ -z "$NOTES" ]; then
+            echo "::warning::No $file: the release notes fall back to the commit list."
+            previous=$(git describe --tags --abbrev=0 --exclude '*-test.*' "$TAG^" 2>/dev/null || true)
+            NOTES=$(git log --no-merges --format='- %s' ${previous:+$previous..}"$TAG" | grep -E '^- (feat|fix|perf)' | head -40 || true)
+          fi
+          if ! grep -q 'docs/install.md' <<<"$NOTES"; then
+            NOTES+=$'\n\n'"How to install: https://github.com/$GITHUB_REPOSITORY/blob/main/docs/install.md"
+          fi
+          title="$TAG"
+          if [[ "$TAG" == *-test.* ]]; then
+            title="$TAG (test build)"
+            NOTES="**Test build:** it may have bugs and is not offered as an update."$'\n\n'"$NOTES"
+          fi
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+          { echo "notes<<BRIXELL_EOF"; echo "$NOTES"; echo "BRIXELL_EOF"; } >> "$GITHUB_OUTPUT"
+
+      - name: Check the tag matches the app version
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
+          # Test builds: v<version>-test.N goes out as a pre-release of that same version.
+          case "$TAG" in
+            "v$version" | "v$version"-test.*) ;;
+            *)
+              echo "::error::Tag $TAG does not match version $version in Cargo.toml."
+              exit 1
+              ;;
+          esac
+
+      - id: draft
+        name: Create the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+          TITLE: ${{ steps.release.outputs.title }}
+          NOTES: ${{ steps.release.outputs.notes }}
+        run: |
+          # A second run of the workflow goes on with the draft of the first.
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            flags=(--draft --verify-tag)
+            if [[ "$TAG" == *-test.* ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "${flags[@]}" --title "$TITLE" --notes-file - <<<"$NOTES"
+          fi
+          echo "id=$(gh release view "$TAG" --json databaseId --jq .databaseId)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: ${{ matrix.name }}
+    needs: draft
+    if: ${{ !cancelled() && needs.draft.result == 'success' }}
+    permissions:
+      contents: write # upload assets
     strategy:
       fail-fast: false
       matrix:
@@ -94,52 +184,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.prepare.outputs.tag || github.ref }}
+          ref: ${{ needs.draft.outputs.tag }}
           fetch-depth: 0
-
-      - name: Release tag and notes
-        id: release
-        env:
-          TAG: ${{ needs.prepare.outputs.tag || github.ref_name }}
-          NOTES: ${{ github.event.inputs.notes }}
-        run: |
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          # Full notes live in docs/releases/<tag>.md (skill brixell-release).
-          # A test build v1.2.3-test.N uses the notes of v1.2.3 when they exist.
-          file="docs/releases/${TAG%%-test.*}.md"
-          if [ -z "$NOTES" ] && [ -f "$file" ]; then
-            # Drop the template's HTML comments, keep the <!-- more --> marker for the app.
-            NOTES=$(grep -v -E '^<!-- (Release notes|Everything above)' "$file")
-          fi
-          # The opening of each translation (docs/releases/<language>/) goes along in a comment:
-          # GitHub hides it, and the app shows it to people who use that language.
-          for translated in docs/releases/*/"$(basename "$file")"; do
-            if [ -n "$NOTES" ] && [ -f "$translated" ] && grep -q '^<!-- more -->' "$translated"; then
-              opening=$(sed '/^<!-- more -->/,$d' "$translated" | grep -v '^<!--')
-              NOTES+=$'\n\n'"<!-- app:$(basename "$(dirname "$translated")")"$'\n'"$opening"$'\n-->'
-            fi
-          done
-          if [ -z "$NOTES" ]; then
-            echo "::warning::No $file: the release notes fall back to the commit list."
-            previous=$(git describe --tags --abbrev=0 --exclude '*-test.*' "$TAG^" 2>/dev/null || true)
-            NOTES=$(git log --no-merges --format='- %s' ${previous:+$previous..}"$TAG" | grep -E '^- (feat|fix|perf)' | head -40 || true)
-          fi
-          if grep -q 'docs/install.md' <<<"$NOTES"; then echo "has_install=true" >> "$GITHUB_OUTPUT"; fi
-          { echo "notes<<BRIXELL_EOF"; echo "$NOTES"; echo "BRIXELL_EOF"; } >> "$GITHUB_OUTPUT"
-
-      - name: Check the tag matches the app version
-        env:
-          TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
-          # Test builds: v<version>-test.N goes out as a pre-release of that same version.
-          case "$TAG" in
-            "v$version" | "v$version"-test.*) ;;
-            *)
-              echo "::error::Tag $TAG does not match version $version in Cargo.toml."
-              exit 1
-              ;;
-          esac
 
       - name: Check the updater signing key
         env:
@@ -207,18 +253,11 @@ jobs:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
           args: ${{ matrix.args }}
-          tagName: ${{ steps.release.outputs.tag }}
-          releaseName: ${{ contains(steps.release.outputs.tag, '-test.') && format('{0} (test build)', steps.release.outputs.tag) || 'v__VERSION__' }}
+          tagName: ${{ needs.draft.outputs.tag }}
+          releaseId: ${{ needs.draft.outputs.id }}
           # The body becomes the update's notes in latest.json, shown in the app's update prompt.
-          releaseBody: |
-            ${{ contains(steps.release.outputs.tag, '-test.') && '**Test build:** it may have bugs and is not offered as an update.' || '' }}
-            ${{ steps.release.outputs.notes }}
-
-            ${{ steps.release.outputs.has_install != 'true' && format('How to install: https://github.com/{0}/blob/main/docs/install.md', github.repository) || '' }}
-          # Published straight away: the updater only sees published, non-pre-release releases,
-          # so every real release becomes an update prompt in the installed apps.
-          releaseDraft: false
-          prerelease: ${{ contains(steps.release.outputs.tag, '-test.') }}
+          releaseBody: ${{ needs.draft.outputs.notes }}
+          releaseDraft: true
           uploadUpdaterJson: true
 
       - name: Pack and upload the setup
@@ -226,7 +265,38 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.release.outputs.tag }}
+          TAG: ${{ needs.draft.outputs.tag }}
         run: |
           node scripts/pack-setup.mjs
           gh release upload "$TAG" target/release/bundle/Brixell-Slicer-Setup* --clobber
+
+  # The updater only sees published, non-pre-release releases, so from here on every real
+  # release is an update prompt in the installed apps. A failed system leaves the draft as it is:
+  # re-run that job, and this one follows.
+  release:
+    name: Publish the release
+    needs: [draft, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # publish the draft
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.draft.outputs.tag }}
+    steps:
+      - name: Check that every system has its update
+        run: |
+          gh release download "$TAG" --pattern latest.json
+          for platform in darwin-aarch64 darwin-x86_64 windows-x86_64 linux-x86_64; do
+            if ! jq -e --arg p "$platform" '.platforms[$p] | .url and .signature' latest.json >/dev/null; then
+              echo "::error::latest.json has no update for $platform. The release stays a draft."
+              exit 1
+            fi
+          done
+
+      - name: Publish
+        run: |
+          flags=(--draft=false)
+          if [[ "$TAG" != *-test.* ]]; then flags+=(--latest); fi
+          gh release edit "$TAG" "${flags[@]}"
