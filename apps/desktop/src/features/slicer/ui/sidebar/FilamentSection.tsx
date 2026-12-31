@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Ellipsis, LoaderCircle, Minus, Plus, RefreshCw } from "@/components/icons";
+import { CircleAlert, CircleCheck, Ellipsis, Info, LoaderCircle, Minus, Plus, RefreshCw } from "@/components/icons";
 import { RadioGroup as RadioPrimitive } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,19 @@ import { BrixTowerToggle, ColorBlocksToggle } from "../ColorBlocksToggle";
 import { FlushDialog } from "../FlushDialog";
 import { ManualSwapToggle } from "../ManualSwapToggle";
 import { useShell } from "../ShellContext";
-import { Section } from "./Section";
+
+/** The printer's spools, as last read, when the plate is set for others; null when they match. */
+export function useOtherSpools(): AceSlot[] | null {
+  const { state, printers } = useSlicer();
+  const seen = useLastGlance()?.detail ?? null;
+  const models = useMemo(() => printers.map((p) => p.model), [printers]);
+  const machine = state.setup?.machine;
+  if (!state.setup || !machine?.multiMaterial || state.manualSwap || !(machine.cloud || machine.gcode3mf)) return null;
+  if (!seen?.printer.online || isOtherModel(seen.printer.model, machine.model, models)) return null;
+  const loaded = slotsFromAce(seen, state.setup.filaments, state.slots, state.setup.defaultFilament);
+  const mine = state.slots.map(({ filament, color, nozzle }) => ({ filament, color, ...(nozzle === undefined ? {} : { nozzle }) }));
+  return loaded.length > 0 && JSON.stringify(loaded) !== JSON.stringify(mine) ? loaded : null;
+}
 
 /**
  * The spools of the ACE, laid out as Anycubic Slicer Next's Filament panel:
@@ -31,7 +43,7 @@ import { Section } from "./Section";
  * row per slot with its color, profile and a menu.
  */
 export function FilamentSection() {
-  const { state, dispatch, printers } = useSlicer();
+  const { state, dispatch } = useSlicer();
   const toRead = waitingRuns(useRuns())[0];
   const [flushing, setFlushing] = useState(false);
   const { setup, slots: current } = state;
@@ -43,8 +55,8 @@ export function FilamentSection() {
     [dispatch, setup, current],
   );
   const sync = useAceSync(apply, state.setup?.machine.gcode3mf);
-  const seen = useLastGlance()?.detail ?? null;
-  const models = useMemo(() => printers.map((p) => p.model), [printers]);
+
+  const loaded = useOtherSpools();
 
   if (!state.setup) return null;
   const multi = severalFilaments(state);
@@ -52,63 +64,51 @@ export function FilamentSection() {
   const changer = state.setup.machine.multiMaterial && !state.manualSwap;
   const slots = multi ? state.slots : state.slots.slice(0, 1);
   const f = t.filamentPanel;
-  // The printer's spools, as last read, when the plate is set for others.
-  const loaded =
-    changer && seen?.printer.online && (state.setup.machine.cloud || state.setup.machine.gcode3mf) && !isOtherModel(seen.printer.model, state.setup.machine.model, models)
-      ? slotsFromAce(seen, state.setup.filaments, state.slots, state.setup.defaultFilament)
-      : [];
-  const others = loaded.length > 0 && JSON.stringify(loaded) !== JSON.stringify(state.slots.map(({ filament, color, nozzle }) => ({ filament, color, ...(nozzle === undefined ? {} : { nozzle }) })));
-
   return (
-    <Section
-      title={t.sidebar.filaments}
-      lesson="filaments"
-      aside={
-        changer && (
-          <Hint label={f.flushing}>
-            <Button
-              variant="secondary"
-              size="xs"
-              aria-label={f.flushing}
-              className="h-6 shrink-0 gap-1 rounded-full px-2 text-[11px]"
-              onClick={() => setFlushing(true)}
-            >
-              {f.flushingShort}
-            </Button>
-          </Hint>
-        )
-      }
-    >
-      {multi && (
-        <div className="mb-2 flex items-center gap-1">
-          <span className="mr-auto text-xs text-muted-foreground">{[f.count(state.slots.length), changer && state.setup.machine.changer].filter(Boolean).join(" · ")}</span>
-          <Hint label={f.add}>
-            <Button variant="ghost" size="icon-sm" aria-label={f.add} disabled={state.slots.length >= MAX_SLOTS} onClick={() => dispatch({ type: "addSlot" })}>
-              <Plus />
-            </Button>
-          </Hint>
-          <Hint label={f.removeLast}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={f.removeLast}
-              disabled={state.slots.length <= 1}
-              onClick={() => dispatch({ type: "removeSlot", slot: state.slots.length - 1 })}
-            >
-              <Minus />
-            </Button>
-          </Hint>
-          {changer && (state.setup.machine.cloud || state.setup.machine.gcode3mf) && (
-            <Hint label={f.sync}>
-              <Button variant="ghost" size="icon-sm" aria-label={f.sync} disabled={sync.state.status === "working"} onClick={() => void sync.run()}>
-                <RefreshCw className={sync.state.status === "working" ? "animate-spin" : undefined} />
+    <section data-lesson="filaments" aria-label={t.sidebar.filaments} className="px-4 pt-3 pb-5">
+      {(multi || changer) && (
+        <div className="mb-2 flex min-h-8 items-center gap-1">
+          <span className="mr-auto line-clamp-2 min-w-0 text-xs leading-tight text-muted-foreground">
+            {[multi && f.count(state.slots.length), changer && state.setup.machine.changer].filter(Boolean).join(" · ")}
+          </span>
+          {changer && (
+            <Hint label={f.flushing}>
+              <Button variant="secondary" size="xs" aria-label={f.flushing} className="h-6 shrink-0 rounded-full px-2 text-[11px]" onClick={() => setFlushing(true)}>
+                {f.flushingShort}
               </Button>
             </Hint>
+          )}
+          {multi && (
+            <>
+              <Hint label={f.add}>
+                <Button variant="ghost" size="icon-sm" aria-label={f.add} disabled={state.slots.length >= MAX_SLOTS} onClick={() => dispatch({ type: "addSlot" })}>
+                  <Plus />
+                </Button>
+              </Hint>
+              <Hint label={f.removeLast}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={f.removeLast}
+                  disabled={state.slots.length <= 1}
+                  onClick={() => dispatch({ type: "removeSlot", slot: state.slots.length - 1 })}
+                >
+                  <Minus />
+                </Button>
+              </Hint>
+              {changer && (state.setup.machine.cloud || state.setup.machine.gcode3mf) && (
+                <Hint label={f.sync}>
+                  <Button variant="ghost" size="icon-sm" aria-label={f.sync} disabled={sync.state.status === "working"} onClick={() => void sync.run()}>
+                    <RefreshCw className={sync.state.status === "working" ? "animate-spin" : undefined} />
+                  </Button>
+                </Hint>
+              )}
+            </>
           )}
         </div>
       )}
       {changer && state.setup.machine.cloud && <SyncStatus state={sync.state} onRetry={() => void sync.run()} />}
-      {others && sync.state.status !== "working" && (
+      {loaded && sync.state.status !== "working" && (
         <div role="status" className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-foreground/[0.045] py-1.5 pr-1.5 pl-3 text-xs">
           <span className="min-w-40 flex-1">{f.otherSpools}</span>
           <Button variant="secondary" size="xs" className="shrink-0 rounded-full" onClick={() => dispatch({ type: "syncSlots", slots: loaded })}>
@@ -121,14 +121,22 @@ export function FilamentSection() {
           <SlotRow key={i} index={i} slot={slot} canRemove={multi && state.slots.length > 1} canCopy={multi && state.slots.length < MAX_SLOTS} />
         ))}
       </ul>
-      {multi && state.slots.length > 1 && <ColorBlocksToggle />}
-      {changer && state.slots.length > 1 && <BrixTowerToggle />}
-      <ManualSwapToggle />
-      <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => openCalibration(toRead && { run: toRead.id })}>
+      {twoNozzles(state.setup.machine) && (
+        <p className="mt-3 flex items-start gap-1.5 text-xs text-pretty text-muted-foreground">
+          <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+          {t.sidebar.mainNozzle}
+        </p>
+      )}
+      <div className="mt-4 divide-y divide-border rounded-[20px] bg-foreground/[0.045]">
+        {multi && state.slots.length > 1 && <ColorBlocksToggle />}
+        {changer && state.slots.length > 1 && <BrixTowerToggle />}
+        <ManualSwapToggle />
+      </div>
+      <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => openCalibration(toRead && { run: toRead.id })}>
         {toRead ? t.calibration.openWaiting : t.calibration.open}
       </Button>
       <FlushDialog open={flushing} onClose={() => setFlushing(false)} />
-    </Section>
+    </section>
   );
 }
 

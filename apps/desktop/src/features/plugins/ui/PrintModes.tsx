@@ -2,10 +2,10 @@ import { ChevronRight } from "@/components/icons";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { useSlicer } from "../../slicer/SlicerContext";
-import { Section } from "../../slicer/ui/sidebar/Section";
 import type { Installed, PrintMode } from "../types";
 import { usePlugins } from "../usePlugins";
 import { Badges } from "./Badges";
@@ -48,8 +48,8 @@ export function PrintModeRow({ plugin, mode }: { plugin: Installed; mode: PrintM
   );
 }
 
-/** Ways of printing that plugins bring, in the sidebar: official ones apart from the community's. */
-export function PrintModesSection() {
+/** Ways of printing that plugins bring, one click away at the foot of the sidebar: official ones apart from the community's. */
+export function PrintModesButton() {
   const { dispatch } = useSlicer();
   const plugins = (usePlugins().plugins ?? []).filter((p) => p.enabled && p.manifest.contributes.printModes.length > 0);
   if (plugins.length === 0) return null;
@@ -59,13 +59,15 @@ export function PrintModesSection() {
     { name: t.plugins.community, list: plugins.filter((p) => !p.official) },
   ].filter((g) => g.list.length > 0);
   return (
-    <Section
-      title={t.plugins.modes}
-      aside={on > 0 && <span className="rounded-full bg-primary/12 px-2 text-xs text-primary tabular-nums dark:text-ring">{t.plugins.modesOn(on)}</span>}
-    >
-      <div className="flex flex-col gap-5">
+    <Popover>
+      <PopoverTrigger className="group flex h-12 w-full shrink-0 items-center gap-2 border-t border-border px-4 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[state=open]:bg-accent/60">
+        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{t.plugins.modes}</span>
+        {on > 0 && <span className="rounded-full bg-primary/12 px-2 text-xs text-primary tabular-nums dark:text-ring">{t.plugins.modesOn(on)}</span>}
+        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverContent side="right" align="end" sideOffset={14} aria-label={t.plugins.modes} className="flex w-[22rem] flex-col gap-5 p-4">
         {groups.map((g) => (
-          <div key={g.name} className="flex flex-col gap-3">
+          <div key={g.name} className="flex flex-col gap-3.5">
             <h3 className="text-xs text-muted-foreground">{g.name}</h3>
             {g.list.flatMap((p) => p.manifest.contributes.printModes.map((m) => <PrintModeRow key={`${p.manifest.id}:${m.id}`} plugin={p} mode={m} />))}
           </div>
@@ -74,7 +76,7 @@ export function PrintModesSection() {
           {t.plugins.moreModes}
           <ChevronRight />
         </Button>
-      </div>
-    </Section>
+      </PopoverContent>
+    </Popover>
   );
 }

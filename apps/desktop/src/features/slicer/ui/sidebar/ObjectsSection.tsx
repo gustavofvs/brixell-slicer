@@ -7,7 +7,6 @@ import { bedOf, checkFit } from "../../geometry";
 import { useSlicer } from "../../SlicerContext";
 import { VOLUME_COLORS } from "../../volumes";
 import type { ExtrasTarget } from "../ObjectExtras";
-import { Section } from "./Section";
 
 const CHIP =
   "flex h-6 items-center gap-1 rounded-full bg-muted px-2 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
@@ -29,10 +28,7 @@ export function ObjectsSection({
   const leads = (o: { id: number; instanceOf?: number }) => state.objects.find((x) => group(x) === group(o))?.id === o.id;
 
   return (
-    <Section
-      title={t.sidebar.objects}
-      aside={<span className="rounded-full bg-muted px-2 text-xs text-muted-foreground tabular-nums">{state.objects.length}</span>}
-    >
+    <section aria-label={t.sidebar.objects} className="px-4 pt-3 pb-5">
       {state.objects.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t.sidebar.noObjects}</p>
       ) : (
@@ -126,6 +122,6 @@ export function ObjectsSection({
           </AnimatePresence>
         </ul>
       )}
-    </Section>
+    </section>
   );
 }
