@@ -11,10 +11,9 @@ import { cn } from "@/lib/utils";
 import type { CloudJob, JobControl } from "../cloudApi";
 import type { ColorProgress } from "../colorPlan";
 import { wasPausedHere } from "../printerApi";
-import type { PrepView } from "../prepStages";
-import { ColorChanges } from "./ColorChanges";
+import { PREP_STAGES, type PrepView } from "../prepStages";
 import { AnimatedNumber } from "./LiveVisuals";
-import { PrepSteps } from "./PrepSteps";
+import { prepTimeLeft } from "./PrepSteps";
 
 interface JobOverlayProps {
   job: CloudJob;
@@ -45,6 +44,8 @@ const rise = (order: number) => ({
 /**
  * The running job laid over the part itself: what it is, how far it got, when it ends
  * and the controls, in glass around the drawing instead of a box of loose numbers.
+ * The camera shows through here, so only short lines along the edges: lists and explanations
+ * (steps before the print, color changes) have their own place beside the stage.
  */
 export function JobOverlay({ job, prep, colors, stage, color, canControl, onControl, onSpeedMode, onSkipPart }: JobOverlayProps) {
   const [pending, setPending] = useState(false);
@@ -82,7 +83,7 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
       <span className="truncate text-sm font-semibold" title={job.name}>
         {job.name || task.title}
       </span>
-      <span className="shrink-0 text-xs text-muted-foreground">{t.printer.jobState[job.state]}</span>
+      <span className="hidden shrink-0 text-xs text-muted-foreground @xl:inline">{t.printer.jobState[job.state]}</span>
     </motion.div>
   );
 
@@ -183,66 +184,77 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
       )}
       {stage && !preparing && <p className={cn("glass rounded-2xl px-3 py-2 text-sm text-pretty", paused && "text-amber-700 dark:text-amber-300")}>{stage}</p>}
       {job.reason && <p className="glass rounded-2xl px-3 py-2 text-sm text-destructive">{task.failureReason(job.reason)}</p>}
-      {colors && (
-        <div className="glass rounded-2xl p-3">
-          <ColorChanges progress={colors} />
-        </div>
-      )}
+      {colors?.now && colors.next && <p className="glass rounded-2xl px-3 py-2 text-sm text-pretty">{t.colorChanges[colors.now](colors.next.filament)}</p>}
     </>
   );
 
-  if (preparing) {
-    return (
-      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-4 text-left">
-        {title}
-        <motion.div {...rise(1)} className="glass pointer-events-auto max-w-sm rounded-3xl p-5">
-          <PrepSteps prep={prep} printMinutes={job.remainingMinutes} />
-        </motion.div>
-        <motion.div {...rise(2)} className="pointer-events-auto flex justify-end">
-          <div className="glass rounded-full p-1.5">{controls}</div>
-        </motion.div>
-      </div>
-    );
-  }
+  const step = prep?.stage ? PREP_STAGES.indexOf(prep.stage) : -1;
+  const prepLeft = prepTimeLeft(prep);
 
   return (
-    <div className="pointer-events-none absolute inset-0 text-left">
-      <div className="absolute top-4 left-4 flex max-w-[70%] flex-col items-start gap-2">
+    <div className="@container pointer-events-none absolute inset-0 text-left">
+      {/* The camera's own buttons have the right end of this line. */}
+      <div className="absolute top-4 left-4 flex max-w-[calc(100%-18rem)] flex-col items-start gap-2">
         {title}
         <div className="pointer-events-auto flex max-w-xs flex-col gap-2">{extras}</div>
       </div>
-      <motion.div {...rise(1)} className="absolute bottom-6 left-6 flex flex-col gap-1.5">
-        {percent}
-        {time}
-        {layerText && (
+      <motion.div {...rise(1)} className="absolute bottom-6 left-6 flex max-w-[60%] flex-col gap-1.5">
+        {preparing ? (
+          <>
+            <span className="text-2xl leading-tight font-medium tracking-[-0.04em] text-balance [text-shadow:0_2px_24px_rgb(0_0_0/0.35)]">
+              {prep?.stage ? t.printer.prep.now[prep.stage] : t.printer.prep.unknown}
+            </span>
+            {prepLeft && <span className="text-sm tabular-nums">{prepLeft}</span>}
+          </>
+        ) : (
+          <>
+            {percent}
+            {time}
+          </>
+        )}
+        {!preparing && layerText && (
           <span className="text-xs text-muted-foreground tabular-nums">
             {task.layers} <span>{layerText}</span>
           </span>
         )}
       </motion.div>
       <motion.div {...rise(2)} className="glass pointer-events-auto absolute right-4 bottom-5 flex items-center gap-2 rounded-full p-1.5">
-        {speeds}
+        {!preparing && speeds}
         {controls}
       </motion.div>
-      {/* Progress along the bottom edge of the stage */}
-      <div
-        className="absolute inset-x-0 bottom-0 h-[3px] bg-foreground/10"
-        role="progressbar"
-        aria-label={job.name || task.title}
-        aria-valuenow={job.progress}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <motion.div
-          className="relative h-full origin-left overflow-hidden"
-          style={{ backgroundColor: accent, boxShadow: `0 0 14px ${accent}` }}
-          initial={{ scaleX: 0 }}
-          animate={{ scaleX: job.progress / 100 }}
-          transition={{ duration: 1.2, ease: BRIXELL_EASE }}
+      {/* Progress along the bottom edge of the stage: one piece for each step until the print starts */}
+      {preparing ? (
+        <div aria-hidden="true" className="absolute inset-x-0 bottom-0 flex h-[3px] gap-1">
+          {PREP_STAGES.map((s, i) => (
+            <span
+              key={s}
+              className={cn(
+                "flex-1",
+                i < step || (!!prep && s in prep.done) ? "bg-success" : i === step ? "bg-primary motion-safe:animate-pulse" : "bg-foreground/20",
+              )}
+            />
+          ))}
+        </div>
+      ) : (
+        <div
+          className="absolute inset-x-0 bottom-0 h-[3px] bg-foreground/10"
+          role="progressbar"
+          aria-label={job.name || task.title}
+          aria-valuenow={job.progress}
+          aria-valuemin={0}
+          aria-valuemax={100}
         >
-          {!paused && <span className="progress-sheen absolute inset-0" />}
-        </motion.div>
-      </div>
+          <motion.div
+            className="relative h-full origin-left overflow-hidden"
+            style={{ backgroundColor: accent, boxShadow: `0 0 14px ${accent}` }}
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: job.progress / 100 }}
+            transition={{ duration: 1.2, ease: BRIXELL_EASE }}
+          >
+            {!paused && <span className="progress-sheen absolute inset-0" />}
+          </motion.div>
+        </div>
+      )}
     </div>
   );
 }
