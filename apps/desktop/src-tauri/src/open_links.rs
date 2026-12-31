@@ -89,6 +89,41 @@ pub fn add(app: &AppHandle, more: Vec<OpenLink>) {
     }
 }
 
+/// Where the files of links are kept while the app is open.
+fn folder() -> PathBuf {
+    std::env::temp_dir().join("brixell-links")
+}
+
+/// Drops the files fetched the last time. A part may be read again from its
+/// file while the app is open, so they are only safe to drop at the start.
+pub fn clean() {
+    let old = leftovers(&folder());
+    std::thread::spawn(move || {
+        for dir in old {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    });
+}
+
+/// The folders `download_link` made in `dir`, and nothing else that is there.
+fn leftovers(dir: &Path) -> Vec<PathBuf> {
+    if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Vec::new();
+    }
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| uuid::Uuid::parse_str(n).is_ok())
+        })
+        .map(|e| e.path())
+        .collect()
+}
+
 /// The window takes the links that wait for it, each only once.
 #[tauri::command]
 pub fn take_open_links(waiting: State<'_, OpenLinks>) -> Vec<OpenLink> {
@@ -107,9 +142,7 @@ pub async fn download_link(url: String) -> Result<PathBuf, AppError> {
         .user_agent(concat!("Brixell-Slicer/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(failed)?;
-    let dir = std::env::temp_dir()
-        .join("brixell-links")
-        .join(uuid::Uuid::new_v4().to_string());
+    let dir = folder().join(uuid::Uuid::new_v4().to_string());
     let result = fetch(&client, &url, &dir, MAX_BYTES).await;
     if result.is_err() {
         let _ = tokio::fs::remove_dir_all(&dir).await;
@@ -255,6 +288,18 @@ mod tests {
             offered_name("attachment; filename=\"cup.3mf\"").unwrap(),
             "cup.3mf"
         );
+    }
+
+    #[test]
+    fn only_drops_the_folders_it_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = dir.path().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&made).unwrap();
+        std::fs::write(made.join("cup.3mf"), "x").unwrap();
+        std::fs::create_dir(dir.path().join("photos")).unwrap();
+        std::fs::write(dir.path().join(uuid::Uuid::new_v4().to_string()), "x").unwrap();
+        assert_eq!(leftovers(dir.path()), [made]);
+        assert!(leftovers(&dir.path().join("none")).is_empty());
     }
 
     /// Answers one request with `head` and `body`.
