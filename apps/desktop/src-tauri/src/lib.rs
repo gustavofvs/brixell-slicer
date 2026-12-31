@@ -66,6 +66,9 @@ fn hold_quit(app: &tauri::AppHandle) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if brixell_mesh::step_worker() {
+        return;
+    }
     tauri::Builder::default()
         // First, so a second launch ends before it loads anything.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {

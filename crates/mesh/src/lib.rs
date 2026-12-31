@@ -42,6 +42,7 @@ pub use repair::{RepairReport, heal, repair_mesh};
 pub use shading::{Shaded, shade};
 pub use simplify::{simplify, simplify_fast_lod};
 pub use split::split_parts;
+pub use step::worker as step_worker;
 pub use stl::write_binary as write_stl;
 pub use text::{TextOptions, font_families, text_mesh};
 pub use threemf::{
