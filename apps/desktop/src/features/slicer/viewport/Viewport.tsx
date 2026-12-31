@@ -15,6 +15,7 @@ import { BoxSelect } from "./BoxSelect";
 import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
 import type { MeasurePoint } from "../measure";
 import { MeasureLine } from "./MeasureLine";
+import { RoomForQuestions } from "./RoomForQuestions";
 import { OtherPlates } from "./OtherPlates";
 import { PlateGlide } from "./PlateGlide";
 import { PlateControls, type PlateButton } from "./PlateControls";
@@ -334,6 +335,7 @@ export function Viewport(props: Props) {
         }}
       />
       <CameraRig bed={bed} request={view} focus={focus} />
+      <RoomForQuestions on={!preview} />
       {dense && !preview && !slowDevice && <SlowFrames moving={interacting} onSlow={() => setSlowDevice(true)} />}
       <WebGLCleanup />
       <Photographer />
