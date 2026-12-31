@@ -7,6 +7,7 @@
 use crate::config::{Config, GapFill};
 use crate::gapfill;
 use crate::geom::{self, Point, Shape, Shapes, to_units};
+use crate::progress;
 use crate::slicer::Layer;
 use rayon::prelude::*;
 
@@ -352,6 +353,10 @@ fn walled(
         .zip(slices.par_iter())
         .enumerate()
         .map(|(i, (layer, shapes))| {
+            cfg.progress.step(
+                (progress::WALLS - progress::CUT) / layers.len() as f64,
+                progress::WALLS,
+            );
             let w = Widths::for_layer(cfg, i);
             let shapes = if sized {
                 shapes.clone()
@@ -965,6 +970,10 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
     let down = Common::new(slices, cfg.bottom_layers - seen_down);
 
     regions.par_iter_mut().enumerate().for_each(|(i, layer)| {
+        cfg.progress.step(
+            (progress::INSIDE - progress::WALLS) / n as f64,
+            progress::INSIDE,
+        );
         let i = i as isize;
         let w = Widths::for_layer(cfg, i as usize);
         // Where the model goes on for `top_layers` above and `bottom_layers`

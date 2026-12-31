@@ -1074,6 +1074,14 @@ pub async fn slice(
     lock(&state.workspace).finish_slice(output, file, &args.request.cost)
 }
 
+/// How far the slice in progress is, from 0 to 1; 0 when there is none.
+#[tauri::command]
+pub fn slice_progress(state: State<'_, AppState>) -> f64 {
+    lock(&state.cancel)
+        .last()
+        .map_or(0.0, |c| c.progress().get())
+}
+
 #[tauri::command]
 pub fn cancel_slice(state: State<'_, AppState>) {
     for c in lock(&state.cancel).iter() {

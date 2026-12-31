@@ -64,11 +64,21 @@ fn hold_quit(app: &tauri::AppHandle) -> bool {
     unsaved
 }
 
+/// Slicing uses every core but one: with none left the window cannot draw, and
+/// it stood still until the slice was done.
+fn leave_a_core_free() {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let _ = rayon::ThreadPoolBuilder::new()
+        .num_threads(cores.saturating_sub(1).max(1))
+        .build_global();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if brixell_mesh::step_worker() {
         return;
     }
+    leave_a_core_free();
     tauri::Builder::default()
         // First, so a second launch ends before it loads anything.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -133,6 +143,7 @@ pub fn run() {
             commands::find_slicers,
             commands::slice,
             commands::cancel_slice,
+            commands::slice_progress,
             commands::get_toolpaths,
             commands::keep_printing_gcode,
             commands::printing_toolpaths,

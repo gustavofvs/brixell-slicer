@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// An object on the bed, already moved, rotated and scaled.
 #[derive(Debug, Clone, Default)]
@@ -200,22 +200,69 @@ impl SliceJob {
     }
 }
 
-/// Lets the interface stop a slice that is running.
+/// How far a slice is, for the interface to show while it runs.
+#[derive(Clone, Default)]
+pub struct Progress(Arc<AtomicU32>);
+
+impl Progress {
+    /// The whole slice, in the steps counted here.
+    const WHOLE: f64 = 1_000_000.0;
+
+    /// From 0 to 1; it never goes back.
+    pub fn get(&self) -> f64 {
+        f64::from(self.0.load(Ordering::Relaxed)) / Self::WHOLE
+    }
+
+    /// Everything up to `to` is done.
+    pub fn reach(&self, to: f64) {
+        self.0
+            .fetch_max((to * Self::WHOLE) as u32, Ordering::Relaxed);
+    }
+
+    /// One more piece is done, worth `part` of the slice. Its stage ends at
+    /// `to`: pieces nobody counted on do not go past it.
+    pub fn step(&self, part: f64, to: f64) {
+        let (part, to) = ((part * Self::WHOLE) as u32, (to * Self::WHOLE) as u32);
+        let now = self.0.load(Ordering::Relaxed);
+        if now < to {
+            // Two pieces done at the same instant may count as one: the end of
+            // the stage makes up for it.
+            self.0.fetch_max((now + part).min(to), Ordering::Relaxed);
+        }
+    }
+}
+
+/// Always the same text: settings are compared by how they print, and how far
+/// a slice is says nothing about them.
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Progress")
+    }
+}
+
+/// Lets the interface stop and follow a slice that is running.
 #[derive(Debug, Clone, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
+pub struct CancelToken {
+    stop: Arc<AtomicBool>,
+    progress: Progress,
+}
 
 impl CancelToken {
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    pub fn progress(&self) -> &Progress {
+        &self.progress
     }
 
     /// Whether both stop the same slice.
     pub fn is(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.stop, &other.stop)
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        self.stop.load(Ordering::Relaxed)
     }
 }
 
@@ -262,6 +309,20 @@ mod tests {
         let mut j = job(1, 1);
         j.objects.clear();
         assert!(matches!(j.validate(), Err(SliceError::NoObjects)));
+    }
+
+    #[test]
+    fn progress_only_goes_forward_and_stays_in_its_stage() {
+        let p = Progress::default();
+        p.reach(0.1);
+        for _ in 0..30 {
+            p.step(0.02, 0.4);
+        }
+        assert!((p.get() - 0.4).abs() < 1e-6);
+        p.reach(0.2);
+        assert!((p.get() - 0.4).abs() < 1e-6);
+        p.reach(1.0);
+        assert!((p.get() - 1.0).abs() < 1e-6);
     }
 
     #[test]

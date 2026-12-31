@@ -3,7 +3,7 @@
 //! Profiles keep every value as text ("0.2", "15%", ["205"]), so this module
 //! turns them into plain numbers once, with sane defaults for anything missing.
 
-use brixell_core::engine::SliceJob;
+use brixell_core::engine::{Progress, SliceJob};
 use serde_json::{Map, Value};
 
 /// Infill patterns the engine draws.
@@ -594,6 +594,8 @@ pub struct PrintableOverhang {
 
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// Not a setting: where the steps of this slice are counted.
+    pub progress: Progress,
     // Layers
     pub layer_height: f64,
     pub first_layer_height: f64,
@@ -1363,6 +1365,7 @@ impl Config {
             (n >= 1.0).then(|| (n.round() as u8).saturating_sub(1))
         };
         let mut c = Self {
+            progress: Progress::default(),
             default_accel,
             layer_height,
             first_layer_height,

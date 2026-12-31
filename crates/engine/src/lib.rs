@@ -37,6 +37,7 @@ mod paint;
 pub mod picture;
 mod planner;
 mod prime;
+mod progress;
 mod regions;
 mod sequence;
 mod share;
@@ -203,6 +204,10 @@ impl BrixellEngine {
             for c in &mut cfgs {
                 c.prime_tower = None;
             }
+        }
+        let progress = cancel.progress();
+        for c in &mut cfgs {
+            c.progress = progress.clone();
         }
         let mut cfg = cfgs[usize::from(object_tool[0])].clone();
         // A filament number past the loaded ones means the last one.
@@ -398,6 +403,7 @@ impl BrixellEngine {
                 .collect();
         }
         lap(&mut stats, "slice");
+        progress.reach(progress::CUT);
         check()?;
 
         // 2. Walls and fill areas, with each object's own settings (Stage 2 cache).
@@ -416,6 +422,7 @@ impl BrixellEngine {
             SliceError::Engine(format!("this engine does not follow the setting {e} yet"))
         })?;
         lap(&mut stats, "regions");
+        progress.reach(progress::REGIONS);
         check()?;
 
         // 3. Supports (Stage 3 cache), then printing order (Stage 4 cache).
@@ -456,6 +463,7 @@ impl BrixellEngine {
             }
         };
         lap(&mut stats, "supports");
+        progress.reach(progress::SUPPORTS);
         check()?;
 
         let tp_key = cache::toolpaths_key(
@@ -579,6 +587,7 @@ impl BrixellEngine {
             owners: Vec::new(),
         };
         lap(&mut stats, "toolpaths");
+        progress.reach(progress::PATHS);
         check()?;
 
         // New ways of printing change the lines here. Without one this step
@@ -675,6 +684,7 @@ impl BrixellEngine {
             &plan,
         )?;
         lap(&mut stats, "gcode");
+        progress.reach(progress::TEXT);
 
         stats.layers = layers.len();
         stats.print_seconds = seconds;
@@ -1056,6 +1066,10 @@ fn write_gcode(
         .zip(starts)
         .enumerate()
         .map(|(i, (lp, &start))| {
+            cfg.progress.step(
+                (progress::TEXT - progress::PATHS) / paths.len() as f64,
+                progress::TEXT,
+            );
             let now = moment(i);
             let text = |t: &str| fill(t, &now).unwrap_or_default();
             // Nothing to photograph before the first layer, and a spiral

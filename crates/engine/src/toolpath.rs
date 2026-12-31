@@ -11,6 +11,7 @@ use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
 use crate::guides;
 use crate::infill;
 use crate::overhang::{self, Support};
+use crate::progress;
 use crate::regions::{Island, LayerRegions, Widths};
 use crate::skirt;
 use crate::slicer::Layer;
@@ -214,6 +215,10 @@ pub fn plan_with(
         .zip(regions.par_iter())
         .enumerate()
         .map(|(index, (layer, region))| {
+            cfg.progress.step(
+                (progress::PATHS - progress::SUPPORTS) / layers.len() as f64,
+                progress::PATHS,
+            );
             // The part's first layer over a raft has no part below it: like
             // Orca, its walls are not overhangs.
             let raft = cfg.raft.as_ref().map_or(0, |r| r.layers);
