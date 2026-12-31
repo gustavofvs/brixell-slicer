@@ -6,7 +6,10 @@
 //! background. Then our own PNG and base64 writers; the only help is
 //! `miniz_oxide` for the compression.
 
+use crate::config::bed_box;
+use crate::skip::Labels;
 use brixell_core::engine::SliceJob;
+use brixell_core::print_file::PlateView;
 use brixell_mesh::Vec3;
 use rayon::prelude::*;
 use std::fmt::Write as _;
@@ -93,9 +96,8 @@ pub fn render(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
                 .reduce(|| none, join)
         })
         .fold(none, join);
-    let mut out = vec![0u8; (w * h * 4) as usize];
     if x0 > x1 {
-        return out;
+        return vec![0u8; (w * h * 4) as usize];
     }
     let margin = 0.06;
     let scale = ((w as f32) * (1.0 - 2.0 * margin) / (x1 - x0).max(1e-3))
@@ -109,12 +111,52 @@ pub fn render(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
             q.2,
         )
     };
+    paint(job, w, h, to_px, |o, p| {
+        let rgb = filament_colour(job, job.objects[o].filament);
+        shade(p).map(|s| rgb.map(|ch| (ch * s * 255.0) as u8))
+    })
+}
 
+/// The whole plate from above, `size` × `size`, each part in its filament's
+/// colour or, with `pick`, in the one flat colour that says its number.
+fn from_above(job: &SliceJob, size: u32, pick: bool) -> Vec<u8> {
+    let (origin, far) = bed_box(job.machine.get("printable_area"));
+    let (x0, y0) = (origin.0 as f32, origin.1 as f32);
+    let (dx, dy) = (far.0 as f32 - x0, far.1 as f32 - y0);
+    let side = size as f32;
+    let scale = side / dx.max(dy).max(1.0);
+    let to_px = |v: Vec3| {
+        (
+            side / 2.0 + (v.x - x0 - dx / 2.0) * scale,
+            side / 2.0 - (v.y - y0 - dy / 2.0) * scale,
+            v.z,
+        )
+    };
+    paint(job, size, size, to_px, |o, p| {
+        if pick {
+            // Red is the lowest byte of the number.
+            let [r, g, b, _] = (Labels::id(o) as u32).to_le_bytes();
+            return Some([r, g, b]);
+        }
+        let rgb = filament_colour(job, job.objects[o].filament);
+        shade(p).map(|s| rgb.map(|ch| (ch * s * 255.0) as u8))
+    })
+}
+
+/// Draws every triangle where `to_px` puts it, in the colour `colour` gives
+/// for its object and corners, on a transparent background.
+fn paint(
+    job: &SliceJob,
+    w: u32,
+    h: u32,
+    to_px: impl Fn(Vec3) -> (f32, f32, f32) + Sync,
+    colour: impl Fn(usize, [Vec3; 3]) -> Option<[u8; 3]> + Sync,
+) -> Vec<u8> {
+    let mut out = vec![0u8; (w * h * 4) as usize];
     // Each core draws its share of the triangles on a picture of its own;
     // the nearest pixels of all of them make the final one.
     let mut picture = vec![EMPTY; (w * h) as usize];
-    for o in &job.objects {
-        let rgb = filament_colour(job, o.filament);
+    for (n, o) in job.objects.iter().enumerate() {
         let share = (o.mesh.triangles.len() / rayon::current_num_threads()).max(10_000);
         let parts: Vec<Vec<Pixel>> = o
             .mesh
@@ -124,9 +166,8 @@ pub fn render(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
                 let mut part = vec![EMPTY; (w * h) as usize];
                 for t in triangles {
                     let p = t.map(|i| o.mesh.vertices[i as usize]);
-                    if let Some(shade) = shade(p) {
-                        let color = rgb.map(|ch| (ch * shade * 255.0) as u8);
-                        draw(&mut part, w, h, p.map(to_px), color);
+                    if let Some(color) = colour(n, p) {
+                        draw(&mut part, w, h, p.map(&to_px), color);
                     }
                 }
                 part
@@ -213,8 +254,13 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 /// The plate as a square PNG, `size` pixels wide.
-pub fn picture(job: &SliceJob, size: u32) -> Vec<u8> {
-    png(&render(job, size, size), size, size)
+pub fn picture(job: &SliceJob, view: PlateView, size: u32) -> Vec<u8> {
+    let pixels = match view {
+        PlateView::Angled => render(job, size, size),
+        PlateView::Top => from_above(job, size, false),
+        PlateView::Pick => from_above(job, size, true),
+    };
+    png(&pixels, size, size)
 }
 
 /// RGBA pixels → PNG file bytes.
@@ -319,5 +365,33 @@ mod tests {
         let file = png(&px, 64, 32);
         assert!(file.starts_with(b"\x89PNG"));
         assert!(block(&job, "64x32/PNG").contains("; thumbnail begin 64x32 "));
+    }
+
+    #[test]
+    fn each_part_has_the_colour_of_its_number() {
+        let part = |x: f32, y: f32| brixell_core::engine::PlacedObject {
+            name: "cubo".into(),
+            mesh: crate::testing::cube(x, y, 20.0, 20.0),
+            filament: 1,
+            extras: Default::default(),
+        };
+        let mut job = crate::testing::job(
+            vec![part(20.0, 20.0), part(180.0, 60.0)],
+            std::path::PathBuf::new(),
+        );
+        job.machine.insert(
+            "printable_area".into(),
+            serde_json::json!(["0x0", "200x0", "200x100", "0x100"]),
+        );
+        // One pixel a millimetre, the plate in the middle and its front below.
+        let px = from_above(&job, 200, true);
+        let at = |x: usize, y: usize| {
+            let i = ((149 - y) * 200 + x) * 4;
+            <[u8; 4]>::try_from(&px[i..i + 4]).unwrap()
+        };
+        assert_eq!(at(20, 20), [1, 0, 0, 255]);
+        assert_eq!(at(180, 60), [2, 0, 0, 255]);
+        assert_eq!(at(100, 50), [0; 4]);
+        assert_eq!(from_above(&job, 200, false)[(129 * 200 + 20) * 4 + 3], 255);
     }
 }

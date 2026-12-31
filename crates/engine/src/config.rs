@@ -2046,7 +2046,7 @@ fn bed_temp_key(bed: &str) -> &'static str {
 }
 
 /// `["0x0", "260x0", "260x260", "0x260"]` → ((0, 0), (260, 260)).
-fn bed_box(area: Option<&Value>) -> ((f64, f64), (f64, f64)) {
+pub(crate) fn bed_box(area: Option<&Value>) -> ((f64, f64), (f64, f64)) {
     let points: Vec<(f64, f64)> = area
         .and_then(Value::as_array)
         .map(|items| {

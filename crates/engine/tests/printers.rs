@@ -3,13 +3,15 @@
 
 use brixell_core::engine::{CancelToken, PlacedObject, SliceJob};
 use brixell_core::gcode;
+use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{
     MachineInfo, Profile, ProfileKind, ProfileLibrary, use_nozzle_values,
 };
 use brixell_engine::BrixellEngine;
-use brixell_mesh::{Mesh, Vec3};
+use brixell_mesh::{Mesh, Vec3, read_3mf_extra};
 use rayon::prelude::*;
 use serde_json::Value;
+use std::io::Cursor;
 use std::path::Path;
 
 fn library() -> ProfileLibrary {
@@ -309,6 +311,84 @@ fn a_bambu_lab_printer_can_leave_a_part_out() {
 }
 
 /// A block small enough that every layer is slowed to cool.
+/// The package each Bambu Lab printer, its screen and Bambu Connect read.
+#[test]
+fn every_bambu_lab_printer_gets_a_whole_package() {
+    let lib = library();
+    let printers: Vec<&Profile> = lib
+        .of_kind(ProfileKind::Machine)
+        .filter(|m| MachineInfo::from_profile(m).is_ok_and(|i| i.vendor == "Bambu Lab"))
+        .collect();
+    assert!(printers.len() > 10, "{}", printers.len());
+    let wrong: Vec<String> = printers
+        .par_iter()
+        .filter_map(|m| {
+            let mut two = job(
+                m,
+                preset(&lib, ProfileKind::Process, m),
+                &[preset(&lib, ProfileKind::Filament, m)],
+                2,
+            );
+            two.objects[1].filament = 1;
+            whole_package(&two)
+                .err()
+                .map(|e| format!("{}: {e}", m.name))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+fn whole_package(job: &SliceJob) -> Result<(), String> {
+    let text = slice(job)?;
+    let file = PrintFile::new(job, |view, size| brixell_engine::picture(job, view, size))
+        .ok_or("no package")?;
+    let summary = gcode::summarize(&text);
+    let mut out = Cursor::new(Vec::new());
+    file.write(&mut out, &text, &summary, 0)
+        .map_err(|e| e.to_string())?;
+    let bytes = out.into_inner();
+    let read = |name: &str| {
+        read_3mf_extra(Cursor::new(&bytes), name)
+            .filter(|b| !b.is_empty())
+            .ok_or(format!("no {name}"))
+    };
+    let said = |name: &str| read(name).map(|b| String::from_utf8_lossy(&b).into_owned());
+    if said("Metadata/plate_1.gcode")? != text {
+        return Err("another G-code".into());
+    }
+    let info = said("Metadata/slice_info.config")?;
+    let model = format!("key=\"printer_model_id\" value=\"{}\"", file.model_id());
+    for part in [
+        model.as_str(),
+        "key=\"label_object_enabled\" value=\"true\"",
+        "identify_id=\"1\"",
+        "identify_id=\"2\"",
+        "<filament id=\"1\"",
+    ] {
+        if file.model_id().is_empty() || !info.contains(part) {
+            return Err(format!("no {part}"));
+        }
+    }
+    for id in 1..=2 {
+        if !text.contains(&format!("unique label id: {id}\n")) {
+            return Err(format!("part {id} has no marks"));
+        }
+    }
+    let count = |mark: &str| text.lines().filter(|l| l.starts_with(mark)).count();
+    if count("M624 ") != count("M625") {
+        return Err("a mark left open".into());
+    }
+    serde_json::from_str::<Value>(&said("Metadata/plate_1.json")?).map_err(|e| e.to_string())?;
+    let setup = said("Metadata/model_settings.config")?;
+    for name in ["Metadata/top_1.png", "Metadata/pick_1.png"] {
+        read(name)?;
+        if !setup.contains(name) {
+            return Err(format!("{name} is not listed"));
+        }
+    }
+    read("Metadata/plate_1.png").map(|_| ())
+}
+
 #[test]
 fn a_quick_layer_prints_at_one_speed_and_the_time_counts_the_preparation() {
     let lib = library();

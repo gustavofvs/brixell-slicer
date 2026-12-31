@@ -2979,10 +2979,14 @@ export const enUS = {
       title: "Which part failed?",
       body: "Click it. The printer leaves that part out and finishes the others.",
       screenBody: "On this printer, parts are skipped from its own screen. Click the part here to see which one to pick there.",
+      /** For a Bambu Lab that only lets itself be watched. */
+      bambuBody:
+        "Without Developer Mode, parts are skipped from the printer's screen or the Bambu Handy app. Click the part here to see which one to pick there.",
+      bambuStep: "On the printer's screen or in the Bambu Handy app, open the print and tap the skip parts icon.",
       front: "Front of the plate",
       skipped: "Skipped",
       noUndo: "This can't be undone: the part stays unfinished.",
-      lastOne: "One part has to keep printing. To print nothing more, use Stop.",
+      lastOne: "One part has to keep printing. To print nothing more, cancel the print.",
       loose: "If the part came loose, pause and take it off the plate first, so the nozzle doesn't drag it.",
       cancel: "Cancel",
       confirm: (n: number) => (n === 1 ? "Skip this part" : `Skip ${n} parts`),

@@ -2980,10 +2980,14 @@ export const de = {
       body: "Klicke es an. Der Drucker lässt dieses Teil aus und druckt die anderen fertig.",
       screenBody:
         "Bei diesem Drucker werden Teile an seinem eigenen Bildschirm übersprungen. Klicke das Teil hier an, um zu sehen, welches du dort wählen musst.",
+      /** For a Bambu Lab that only lets itself be watched. */
+      bambuBody:
+        "Ohne Entwicklermodus werden Teile am Bildschirm des Druckers oder in der App Bambu Handy übersprungen. Klicke das Teil hier an, um zu sehen, welches du dort wählen musst.",
+      bambuStep: "Öffne den Druck am Bildschirm des Druckers oder in der App Bambu Handy und tippe auf das Symbol zum Überspringen von Teilen.",
       front: "Vorderseite der Druckplatte",
       skipped: "Übersprungen",
       noUndo: "Das lässt sich nicht rückgängig machen: Das Teil bleibt unfertig.",
-      lastOne: "Ein Teil muss weiterdrucken. Um nichts mehr zu drucken, nutze Stopp.",
+      lastOne: "Ein Teil muss weiterdrucken. Um nichts mehr zu drucken, brich den Druck ab.",
       loose: "Hat sich das Teil gelöst, pausiere und nimm es zuerst von der Platte, damit die Düse es nicht mitschleift.",
       cancel: "Abbrechen",
       confirm: (n: number) => (n === 1 ? "Dieses Teil überspringen" : `${n} Teile überspringen`),

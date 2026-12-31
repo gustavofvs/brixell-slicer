@@ -132,7 +132,8 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
             variant="secondary"
             className="rounded-full"
             aria-label={t.printer.skip.open}
-            disabled={pending || !canControl}
+            // Also on a printer that only lets itself be watched: there it teaches where to do it.
+            disabled={pending}
             onClick={onSkipPart}
           >
             <CircleSlash />

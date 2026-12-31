@@ -2979,10 +2979,14 @@ export const zhCN = {
       title: "哪个零件打印失败了？",
       body: "点击它。打印机会跳过这个零件，继续完成其他零件。",
       screenBody: "这台打印机需要在它自己的屏幕上跳过零件。在这里点击零件，即可知道要在屏幕上选哪一个。",
+      /** For a Bambu Lab that only lets itself be watched. */
+      bambuBody:
+        "未开启开发者模式时，需要在打印机屏幕或 Bambu Handy 应用中跳过零件。在这里点击零件，即可知道要在那边选哪一个。",
+      bambuStep: "在打印机屏幕或 Bambu Handy 应用中打开这次打印，点击零件跳过图标。",
       front: "热床前侧",
       skipped: "已跳过",
       noUndo: "此操作无法撤销：该零件会停留在未完成状态。",
-      lastOne: "至少要保留一个零件继续打印。如果不想再打印，请使用“停止”。",
+      lastOne: "至少要保留一个零件继续打印。如果不想再打印，请取消打印。",
       loose: "如果零件已脱落，请先暂停并把它从热床上取下，以免喷嘴拖动它。",
       cancel: "取消",
       confirm: (n: number) => (n === 1 ? "跳过这个零件" : `跳过 ${n} 个零件`),
