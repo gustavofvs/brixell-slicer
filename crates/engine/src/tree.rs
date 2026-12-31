@@ -19,6 +19,13 @@ use std::collections::HashMap;
 const CIRCLE_SIDES: usize = 16;
 /// Layers below a tip where the branch stays slender for easier removal.
 const NECK_LAYERS: u16 = 2;
+/// Radius (mm) of a branch that holds a spot alone: with no other to join, a
+/// thin one would shake under the nozzle.
+const LONE: f64 = 1.0;
+/// Highest spot (mm over the plate) whose branches go around the part to
+/// reach the plate. From farther up the trunk costs more plastic and time
+/// than the marks it saves.
+const FROM: f64 = 40.0;
 
 #[derive(Debug, Clone, Copy)]
 struct Node {
@@ -27,6 +34,10 @@ struct Node {
     r: f64,
     /// Layers descended below the contact tip (keeps removal necks slender).
     age: u16,
+    /// Holds a spot of the part by itself.
+    lone: bool,
+    /// Goes around the part when that takes it to the plate.
+    seeks: bool,
 }
 
 pub fn generate(
@@ -52,6 +63,12 @@ pub fn generate(
     let thicken = tree.diameter_angle.to_radians().tan();
     let bottom_gap = crate::support::layers_in(sup.bottom_z_distance, cfg.layer_height);
 
+    let avoid = if sup.auto {
+        no_way_down(&clear, contact, layers, lean)
+    } else {
+        Vec::new()
+    };
+
     // Branches, top down.
     let mut circles: Vec<Vec<Node>> = vec![Vec::new(); n];
     let mut nodes: Vec<Node> = Vec::new();
@@ -64,17 +81,32 @@ pub fn generate(
         for (node, (dx, dy)) in nodes.iter().zip(pull) {
             let age = node.age.saturating_add(1);
             // Keep the first NECK_LAYERS slender right under the overhang so tips snap off cleanly.
+            let trunk = if node.lone {
+                tree.branch_radius.max(LONE)
+            } else {
+                tree.branch_radius
+            };
             let next_r = if age < NECK_LAYERS {
                 node.r
             } else {
-                (node.r.max(tree.branch_radius) + thicken * layers[j].height).min(max_r)
+                (node.r.max(trunk) + thicken * layers[j].height).min(max_r)
             };
             let mut nd = Node {
                 x: node.x + dx.clamp(-slow, slow),
                 y: node.y + dy.clamp(-slow, slow),
                 r: next_r,
                 age,
+                lone: node.lone,
+                seeks: node.seeks,
             };
+            // While there is a way to the plate, stay on it, even if that
+            // means leaving the neighbours.
+            if let Some(ob) = avoid.get(j).filter(|_| node.seeks)
+                && !ob.push_out(&mut nd, step)
+            {
+                (nd.x, nd.y) = (node.x, node.y);
+                ob.lead_out(&mut nd, step);
+            }
             // Step aside from the model (and its top just below).
             let mut blocked = false;
             for k in 0..=bottom_gap {
@@ -93,6 +125,7 @@ pub fn generate(
         }
         // Nudge tips that sit slightly too close to a vertical wall instead of dropping them.
         for &(mut t) in &tips[j] {
+            t.seeks = layers[j].print_z <= FROM;
             let max_nudge = sup.xy_distance + t.r;
             if clear[j].clearance(t.x, t.y) >= t.r || clear[j].push_out(&mut t, max_nudge) {
                 next.push(t);
@@ -162,6 +195,39 @@ pub fn generate(
         .collect()
 }
 
+/// Where, on each layer up to the highest contact, a branch that leans no
+/// more than `lean` can no longer get past the part to the plate.
+fn no_way_down(
+    clear: &[Obstacle],
+    contact: &[Shapes],
+    layers: &[Layer],
+    lean: f64,
+) -> Vec<Obstacle> {
+    /// Detail (µm) the way around a part does not need.
+    const COARSE: i32 = 50;
+    /// Share of the lean that is counted on: branches also get thicker and
+    /// join others on the way, and need the rest for that.
+    const SPARE: f64 = 0.8;
+    let from_here = |(c, l): (&Shapes, &Layer)| !c.is_empty() && l.print_z <= FROM;
+    let Some(top) = contact.iter().zip(layers).rposition(from_here) else {
+        return Vec::new();
+    };
+    let mut closed: Shapes = Vec::new();
+    let mut out = Vec::with_capacity(top + 1);
+    for (ob, layer) in clear.iter().zip(layers).take(top + 1) {
+        // One layer up, a step more of the ground opens on every side.
+        let over = geom::offset(&closed, -to_units(lean * SPARE * layer.height));
+        let here = geom::clean(ob.shapes.clone(), COARSE);
+        closed = if over.is_empty() {
+            here
+        } else {
+            geom::clean(geom::union(&over, &here), COARSE)
+        };
+        out.push(Obstacle::new(closed.clone()));
+    }
+    out
+}
+
 /// Tip positions over a contact area: a grid half the branch distance
 /// apart, and at least one per piece.
 fn tips(contact: &Shapes, tree: &Tree) -> Vec<Node> {
@@ -193,6 +259,8 @@ fn tips(contact: &Shapes, tree: &Tree) -> Vec<Node> {
                             y: geom::to_mm(y),
                             r,
                             age: 0,
+                            lone: false,
+                            seeks: false,
                         });
                     }
                     x += p;
@@ -215,7 +283,12 @@ fn tips(contact: &Shapes, tree: &Tree) -> Vec<Node> {
                 y: geom::to_mm(at.y),
                 r,
                 age: 0,
+                lone: false,
+                seeks: false,
             });
+        }
+        if let [only] = &mut out[before..] {
+            only.lone = true;
         }
     }
     out
@@ -287,6 +360,8 @@ fn merge(mut nodes: Vec<Node>, max_r: f64) -> Vec<Node> {
                     // Area of both, as one round branch.
                     r: w.sqrt().min(max_r).max(a.r.max(b.r)),
                     age: a.age.max(b.age),
+                    lone: a.lone || b.lone,
+                    seeks: a.seeks || b.seeks,
                 };
                 used[k] = true;
             }
@@ -404,6 +479,24 @@ impl Obstacle {
         )
     }
 
+    /// Moves `n` as far as `step` allows out of the area, when it is not
+    /// farther in than its own radius: a branch that got thicker, or joined
+    /// another, may need a few layers to clear it again.
+    fn lead_out(&self, n: &mut Node, step: f64) {
+        let p = Point::new(to_units(n.x), to_units(n.y));
+        let (d, q) = self.nearest(p, n.r + step + 1.0);
+        let Some((qx, qy)) = q else {
+            return;
+        };
+        let is_in = self.contains(p);
+        if d < 1e-9 || (is_in && d > n.r) {
+            return;
+        }
+        let go = if is_in { -step } else { step } / d;
+        n.x += (n.x - qx) * go;
+        n.y += (n.y - qy) * go;
+    }
+
     /// Moves `n` (by at most `step` mm) until it clears the area by its
     /// radius. False when it cannot.
     fn push_out(&self, n: &mut Node, step: f64) -> bool {
@@ -514,18 +607,24 @@ mod tests {
             y: 0.0,
             r: 1.0,
             age: 0,
+            lone: false,
+            seeks: false,
         };
         let b = Node {
             x: 0.5,
             y: 0.0,
             r: 1.0,
             age: 0,
+            lone: false,
+            seeks: false,
         };
         let c = Node {
             x: 10.0,
             y: 0.0,
             r: 1.0,
             age: 0,
+            lone: false,
+            seeks: false,
         };
         let m = merge(vec![a, b, c], 3.0);
         assert_eq!(m.len(), 2);

@@ -17,7 +17,12 @@ export interface TrackedSpool {
   lastJobId: number | null;
   lastJobMm: number;
   updatedAt: number;
+  /** When the person last said how much is left. */
+  weighedAt?: number;
 }
+
+/** A weight given this shortly before the printer reports another color was already about the new spool. */
+const JUST_WEIGHED_MS = 2 * 60_000;
 
 export type SpoolInventory = Record<string, TrackedSpool>;
 
@@ -73,8 +78,8 @@ export function spoolFillLevel(remainingGrams: number, capacityGrams: number): S
 
   let status: SpoolStockStatus;
   if (rem <= 0) status = "empty";
-  else if (ratio <= 0.12 || rem <= 100) status = "critical";
-  else if (ratio <= 0.25 || rem <= 220) status = "low";
+  else if (ratio <= 0.12) status = "critical";
+  else if (ratio <= 0.25) status = "low";
   else status = "ok";
 
   return { ratio, percent, tier, status };
@@ -140,6 +145,7 @@ export function updateSpoolWeight(
       lastJobId: prev?.lastJobId ?? null,
       lastJobMm: prev?.lastJobMm ?? 0,
       updatedAt: now || prev?.updatedAt || 0,
+      weighedAt: now,
     },
   };
 }
@@ -192,10 +198,15 @@ export function reconcileInventory(
           updatedAt: now,
         };
         changed = true;
-      } else if (existing.material !== material || existing.colorHex !== colorHex) {
+      } else if (slot.material && (existing.material !== material || existing.colorHex !== colorHex)) {
+        // Without a material the printer has not read the spool yet, which says nothing.
         ensureMutated();
+        // Another spool: it starts full, and what this print used so far came from the one before.
+        const ended = job !== null && existing.lastJobId === job.projectId && (job.state === "finished" || job.state === "cancelled");
         next[key] = {
           ...existing,
+          remainingGrams: now - (existing.weighedAt ?? -Infinity) < JUST_WEIGHED_MS ? existing.remainingGrams : existing.capacityGrams,
+          lastJobMm: ended ? Math.max(existing.lastJobMm, job.filamentUsedMm ?? 0) : existing.lastJobMm,
           material,
           colorHex,
           updatedAt: now || existing.updatedAt,

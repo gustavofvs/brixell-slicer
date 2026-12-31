@@ -129,6 +129,13 @@ describe("ProcessSection", () => {
     expect(screen.getByRole("tab", { name: t.sidebar.scopeObjects })).toBeDisabled();
   });
 
+  it("starts with automatic supports", () => {
+    renderPanel();
+    const all = screen.getByRole("radiogroup", { name: t.simple.support }).querySelectorAll("[role=radio]");
+    expect(all[0]).toHaveTextContent(t.simple.supportOptions.auto!.label);
+    expect(all[0]).toHaveAttribute("aria-checked", "true");
+  });
+
   it("a support choice reads back as picked", async () => {
     const user = userEvent.setup();
     renderPanel();

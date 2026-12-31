@@ -1,15 +1,13 @@
 import { TriangleAlert } from "@/components/icons";
 import type { ReactNode } from "react";
+import { ByButton, GalleryCard } from "@/components/ui/gallery-card";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { pluginHost } from "../runtime/host";
 import type { Installed } from "../types";
 import { attempt } from "./attempt";
-import { Badges } from "./Badges";
 import { kindsOf, type Kind } from "./describe";
-import { PluginIcon } from "./PluginIcon";
-
-export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4";
+import { PluginCover } from "./PluginIcon";
 
 /** The frame installed and listed plugins share. The whole card opens it; what sits in `corner` stays on top. */
 export function CardFrame({
@@ -38,42 +36,19 @@ export function CardFrame({
   onAuthor?: () => void;
 }) {
   return (
-    <article className="group relative flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-card transition-colors duration-150 hover:border-foreground/20">
-      <div className="flex items-start gap-3">
-        <PluginIcon plugin={plugin} name={name} />
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-base font-medium tracking-tight">
-            <button
-              type="button"
-              onClick={onOpen}
-              className="max-w-full truncate outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2 focus-visible:after:outline-ring"
-            >
-              {name}
-            </button>
-          </h3>
-          <p className="truncate text-xs text-muted-foreground">
-            {onAuthor ? (
-              <button type="button" onClick={onAuthor} className="relative z-10 rounded underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
-                {author}
-              </button>
-            ) : (
-              author
-            )}
-          </p>
-        </div>
-        <div className="relative z-10 shrink-0">{corner}</div>
-      </div>
-      <p className="line-clamp-2 min-h-10 text-sm break-words text-muted-foreground">{description}</p>
-      <div className="mt-auto flex flex-wrap gap-1.5">
-        <Badges official={official} example={plugin?.example} beta={beta} />
-        {kinds.map((k) => (
-          <span key={k} className="rounded-full bg-foreground/[0.06] px-2.5 py-1 text-2xs">
-            {t.plugins.kinds[k]}
-          </span>
-        ))}
-      </div>
-      {note}
-    </article>
+    <GalleryCard
+      name={name}
+      onOpen={onOpen}
+      picture={<PluginCover plugin={plugin} name={name} lit={plugin?.enabled ?? true} />}
+      by={onAuthor ? <ByButton onClick={onAuthor}>{author}</ByButton> : author}
+      description={description}
+      action={corner}
+    >
+      {official && !plugin?.example && <span className="font-medium text-primary">{t.plugins.officialBadge}</span>}
+      {beta && <span className="font-medium text-warning">{t.plugins.betaBadge}</span>}
+      {kinds.length > 0 && <span>{kinds.map((k) => t.plugins.kinds[k]).join(", ")}</span>}
+      {note && <div className="w-full">{note}</div>}
+    </GalleryCard>
   );
 }
 

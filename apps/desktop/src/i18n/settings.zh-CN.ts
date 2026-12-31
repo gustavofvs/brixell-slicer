@@ -339,6 +339,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "填充有空隙或出料不足时调低。",
     effect: "越高：走线次数越少、越快。0 使用喷嘴能承受的最大值。",
   },
+  brixell_support_auto: {
+    label: "自动支撑",
+    what: "应用会逐层查看零件，只在会掉落的地方加支撑，并尽量从热床立起。如果没有会掉落的地方，就不加支撑。",
+    when: "日常保持开启即可。想自己选择支撑的类型和位置时再关闭。",
+    effect: "更省耗材、更省时间，零件上的痕迹也更少。",
+  },
   brixell_support_everything: {
     label: "所有倾斜处都加支撑",
     what: "默认只在零件会掉落的地方加支撑。开启后，凡是超过临界角度的地方都会加，包括本来就能打印好的短桥、孔和小边沿。",

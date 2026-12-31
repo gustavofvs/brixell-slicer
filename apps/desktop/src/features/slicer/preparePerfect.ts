@@ -22,6 +22,7 @@ import {
 import { keepsUpright, type ColorChange, type PlateObject } from "./state";
 import { paintedColors } from "./paint";
 import { outerMesh, wholeMesh } from "./volumes";
+import { AUTO_SUPPORT } from "./simple";
 import type { Falls } from "./supportNeed";
 import type { MachineInfo, SettingValue } from "./types";
 
@@ -375,11 +376,10 @@ export function planPerfectPlate(
   const filamentSavedGrams = Math.max(0, Math.round((beforeOverhead.grams - afterOverhead.grams) * 10) / 10);
   const timeSavedMinutes = Math.max(0, Math.round((beforeOverhead.seconds - afterOverhead.seconds) / 60));
 
-  // Supports may also stand on the part: from the plate alone, an overhang above the part itself would print in the air.
   const chosenByHand = objects.some((o) => (o.paint?.supportEnforce.length ?? 0) > 0 || o.volumes?.some((v) => v.kind === "supportEnforcer"));
   const supported = afterMetrics.anyNeedsSupports || chosenByHand;
   const overrides: Record<string, SettingValue> = afterMetrics.anyNeedsSupports
-    ? { enable_support: true, support_type: "tree(auto)", support_on_build_plate_only: false }
+    ? { ...AUTO_SUPPORT }
     : { enable_support: chosenByHand };
 
   if (afterMetrics.anyLowAdhesion) {

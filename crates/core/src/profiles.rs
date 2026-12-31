@@ -568,6 +568,18 @@ pub struct ProfileLibrary {
     vendors: Vec<Arc<Vendor>>,
 }
 
+/// The makers' presets come with supports off, and whoever forgets to turn them
+/// on prints in the air. Ours start on automatic: the engine looks at the part
+/// and puts them only where it would fall, or nowhere.
+pub(crate) fn support_by_itself(values: &mut Map<String, Value>) {
+    if values.get("enable_support").and_then(Value::as_str) == Some("1") {
+        return;
+    }
+    for key in ["enable_support", "brixell_support_auto"] {
+        values.insert(key.to_owned(), "1".into());
+    }
+}
+
 impl ProfileLibrary {
     /// Loads every `*.json` under `dir`, recursively. A folder with a
     /// `printers.json` is a vendor's, read as it is needed.
@@ -600,7 +612,10 @@ impl ProfileLibrary {
                     path: path.clone(),
                     source,
                 })?;
-                if let Some(p) = Profile::from_json(&path, &text)? {
+                if let Some(mut p) = Profile::from_json(&path, &text)? {
+                    if p.kind == ProfileKind::Process {
+                        support_by_itself(&mut p.values);
+                    }
                     self.profiles.push(p);
                 }
             }

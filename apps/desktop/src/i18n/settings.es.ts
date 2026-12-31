@@ -339,6 +339,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Bájala si el relleno sale con huecos o con poco plástico.",
     effect: "Más alta: menos pasadas y más rápido. 0 usa lo máximo que aguanta la boquilla.",
   },
+  brixell_support_auto: {
+    label: "Soporte automático",
+    what: "La app mira la pieza capa por capa y solo pone soporte donde se caería, desde la cama siempre que se puede. Si nada se caería, no pone ninguno.",
+    when: "Déjalo activado en el día a día. Desactívalo para elegir tú el tipo y el lugar del soporte.",
+    effect: "Menos filamento, menos tiempo y menos marcas en la pieza.",
+  },
   brixell_support_everything: {
     label: "Soporte en todo lo que se inclina",
     what: "Normalmente el soporte solo va donde la pieza se caería. Activado, va debajo de todo lo que pasa del ángulo límite, también de puentes cortos, agujeros y bordes pequeños que salen bien solos.",

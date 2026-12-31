@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use brixell_core::engine::CancelToken;
 use brixell_core::profiles::{ProfileKind, ProfileLibrary};
+use brixell_core::settings::SettingValue;
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
     BoolOp, CalibrationShape, ConnectorKind, Connectors, CutOptions, Primitive, TextOptions,
@@ -212,12 +213,12 @@ fn union_joins_parts_and_painted_support_prints() {
     let mut ws = workspace();
     let id = mushroom(&mut ws);
     let identity = matrix(0.0, 0.0, 0.0, 1.0);
-    // Supports are off in the profile: nothing under the slab.
-    let plain = slice(
-        &ws,
-        &request(vec![placed(id, identity, Default::default())]),
-        &dir,
-    );
+    // On its own the app holds the slab up; with supports off, nothing does.
+    let mut req = request(vec![placed(id, identity, Default::default())]);
+    assert!(slice(&ws, &req, &dir).contains(";TYPE:Support"));
+    let off = [("enable_support".to_owned(), SettingValue::Bool(false))];
+    req.overrides = off.into_iter().collect();
+    let plain = slice(&ws, &req, &dir);
     assert!(!plain.contains(";TYPE:Support"), "support without paint");
     // Paint every face: the slab's underside gets support.
     let tris = Workspace::pack_mesh_bytes(&ws.clone_mesh(id).unwrap());
@@ -230,7 +231,8 @@ fn union_joins_parts_and_painted_support_prints() {
         },
         ..Default::default()
     };
-    let painted = slice(&ws, &request(vec![placed(id, identity, extras)]), &dir);
+    req.objects = vec![placed(id, identity, extras)];
+    let painted = slice(&ws, &req, &dir);
     assert!(painted.contains(";TYPE:Support"), "painted support missing");
 }
 

@@ -47,7 +47,7 @@ const strings = (c: Case) => c.facts.apart > 0.2;
 const small = (c: Case) => c.facts.largestMm < 35;
 const slender = (c: Case) => c.facts.slender;
 const supports = (c: Case) => c.now("enable_support") === true;
-const tree = (c: Case) => supports(c) && String(c.now("support_type")).startsWith("tree");
+const tree = (c: Case) => supports(c) && (c.now("brixell_support_auto") === true || String(c.now("support_type")).startsWith("tree"));
 const organic = (c: Case) => tree(c) && c.now("support_style") === "organic";
 const colors = (c: Case) => c.spools > 1;
 const mixed = (c: Case) => new Set(c.filaments.map((f) => f.material)).size > 1;
@@ -299,6 +299,7 @@ export const RULES: Record<string, Rule> = {
 
   // Support
   enable_support: decided((c) => (c.now("brixell_supportless") === true ? "supportless" : supports(c) ? "supportsOn" : "supportsOff")),
+  brixell_support_auto: forSupports(() => ({ value: true, why: "supportNeeded" })),
   brixell_support_everything: forSupports(() => ({ value: false, why: "supportNeeded" })),
   brixell_supportless: stay("yours"),
   brixell_supportless_pillars: needs((c) => c.now("brixell_supportless") === true, "offSupportless", "supportless"),

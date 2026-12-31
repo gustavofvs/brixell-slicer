@@ -392,10 +392,17 @@ export const ja = {
     strength: "強度",
     support: "サポート",
     supportOptions: {
-      none: { label: "サポートなし", detail: "宙に浮いた部分のないパーツ向け。" },
-      auto: { label: "必要なところだけ", detail: "浮いた部分の下だけに、ベッドから立てます。" },
-      everywhere: { label: "すべての場所", detail: "パーツ自体の上にも立てます。" },
+      auto: { label: "自動", detail: "パーツを調べ、落ちる場所だけにサポートを付けます。" },
+      none: { label: "なし", detail: "宙に浮いた部分のないパーツ向け。" },
+      plate: { label: "ベッドから", detail: "浮いた部分の下に、パーツには載せずに立てます。" },
+      everywhere: { label: "すべて", detail: "傾いた部分すべての下に。パーツ自体の上にも立てます。" },
     } as Record<string, { label: string; detail: string }>,
+    /** Said under "automatic" once the parts were looked at. */
+    supportDecided: {
+      looking: "パーツを調べています…",
+      none: "不要です。落ちる場所がないので、サポートなしで印刷します。",
+      some: (n: number, air: number) => `必要です。${n} か所に付けます` + (air === 0 ? "。" : `（うち ${air} か所は空中から始まります）。`),
+    },
     adhesion: "ベッドへの定着",
     adhesionOptions: {
       auto: { label: "自動", detail: "必要なパーツにだけブリムを付けます。" },

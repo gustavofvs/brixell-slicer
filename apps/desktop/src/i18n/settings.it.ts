@@ -339,6 +339,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Riducila se il riempimento ha vuoti o poca plastica.",
     effect: "Più alta: meno passate e più veloce. 0 usa il massimo che l’ugello regge.",
   },
+  brixell_support_auto: {
+    label: "Supporto automatico",
+    what: "L’app guarda il pezzo strato per strato e mette supporti solo dove cadrebbe, partendo dal piatto ogni volta che può. Se nulla cadrebbe, non ne mette.",
+    when: "Lascialo attivo ogni giorno. Disattivalo per scegliere tu il tipo e il posto dei supporti.",
+    effect: "Meno filamento, meno tempo e meno segni sul pezzo.",
+  },
   brixell_support_everything: {
     label: "Supporto sotto tutto ciò che è inclinato",
     what: "Di norma il supporto va solo dove il pezzo cadrebbe. Se attivo, va sotto tutto ciò che supera l’angolo limite, anche sotto ponti corti, fori e piccoli bordi che riescono bene da soli.",

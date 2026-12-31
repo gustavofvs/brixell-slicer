@@ -392,10 +392,17 @@ export const it = {
     strength: "Robustezza",
     support: "Supporti",
     supportOptions: {
+      auto: { label: "Automatico", detail: "L’app guarda il pezzo e mette supporti solo dove cadrebbe." },
       none: { label: "Senza supporti", detail: "Per pezzi senza parti sospese." },
-      auto: { label: "Dove serve", detail: "Solo sotto le parti sospese, partendo dal piatto." },
-      everywhere: { label: "Ovunque", detail: "Anche appoggiati sul pezzo stesso." },
+      plate: { label: "Dal piatto", detail: "Sotto le parti sospese, senza appoggiarsi al pezzo." },
+      everywhere: { label: "Ovunque", detail: "Sotto tutto ciò che è inclinato, anche sopra il pezzo stesso." },
     } as Record<string, { label: string; detail: string }>,
+    /** Said under "automatic" once the parts were looked at. */
+    supportDecided: {
+      looking: "Controllo del pezzo…",
+      none: "Non servono: qui nulla cadrebbe. Si stampa senza supporti.",
+      some: (n: number, air: number) => (n === 1 ? "Servono: supporti in 1 punto" : `Servono: supporti in ${n} punti`) + (air === 0 ? "." : air === 1 ? ", e 1 inizia sospeso in aria." : `, e ${air} iniziano sospesi in aria.`),
+    },
     adhesion: "Adesione al piatto",
     adhesionOptions: {
       auto: { label: "Automatica", detail: "Brim solo se il pezzo ne ha bisogno." },

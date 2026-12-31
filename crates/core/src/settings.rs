@@ -790,6 +790,7 @@ pub static SETTINGS: &[SettingDef] = &[
     .sec("acceleration"),
     int("slow_down_layers", Speed, Advanced, 0, 20).sec("firstLayer"),
     toggle("enable_support", Support, Simple).sec("supportType"),
+    toggle("brixell_support_auto", Support, Simple).sec("supportType"),
     toggle("brixell_support_everything", Support, Advanced).sec("supportType"),
     toggle("brixell_supportless", Support, Simple).sec("supportType"),
     toggle("brixell_supportless_pillars", Support, Advanced).sec("supportType"),
@@ -1747,6 +1748,15 @@ const MISSING_DEFAULTS: &[(&str, &str)] = &[
 fn trim(v: f64) -> String {
     let s = format!("{v:.4}");
     s.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// Supports asked for or turned away by settings from before there was
+/// "automatic", or from another slicer: they stay as they were chosen there.
+/// `says` tells which settings those bring.
+pub fn keep_support_choice(values: &mut Map<String, Value>, says: impl Fn(&str) -> bool) {
+    if says("enable_support") && !says("brixell_support_auto") {
+        values.insert("brixell_support_auto".to_owned(), "0".into());
+    }
 }
 
 /// Checks every override and writes them over the process profile's values.

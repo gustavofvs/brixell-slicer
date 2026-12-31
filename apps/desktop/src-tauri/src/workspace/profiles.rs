@@ -193,7 +193,8 @@ impl Workspace {
             let Some(base) = self.import_base(kind, &raw, machine) else {
                 continue;
             };
-            let (values, taken) = brixell_core::import::merge_into(&base, &raw);
+            let (mut values, taken) = brixell_core::import::merge_into(&base, &raw);
+            settings::keep_support_choice(&mut values, |id| raw.contains_key(id));
             let wanted = brixell_core::import::name_of(&raw).unwrap_or(&stem);
             let wanted = user_profiles::check_name(wanted).unwrap_or("Importado");
             let mut name = wanted.to_owned();

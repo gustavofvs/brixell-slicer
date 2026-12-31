@@ -221,6 +221,7 @@ export const SETTINGS_LAYOUT: readonly { page: SettingPage; groups: readonly Lay
         id: "support",
         settings: [
           "enable_support",
+          "brixell_support_auto",
           "brixell_support_everything",
           "brixell_supportless",
           "brixell_supportless_pillars",
@@ -491,6 +492,7 @@ const RULES = new Map<string, Rule>([
       "support_object_xy_distance",
       "support_object_first_layer_gap",
       "bridge_no_support",
+      "brixell_support_auto",
       "brixell_support_everything",
     ],
     { on: "enable_support", when: on, dim: true },
@@ -550,6 +552,17 @@ const RULES = new Map<string, Rule>([
 const ORGANIC = new Set(["tree_support_branch_distance_organic", "tree_support_branch_diameter_organic", "tree_support_branch_angle_organic", "tree_support_angle_slow"]);
 const BRANCHES = new Set(["tree_support_branch_distance", "tree_support_branch_diameter", "tree_support_branch_angle"]);
 
+/** What the engine decides by itself on automatic supports. */
+const BY_ITSELF = new Set([
+  "support_type",
+  "brixell_support_everything",
+  "support_on_build_plate_only",
+  "support_critical_regions_only",
+  "support_remove_small_overhang",
+  "bridge_no_support",
+  "max_bridge_length",
+]);
+
 export interface SettingUse {
   /** "hidden" and "dim" lines do nothing with the values of now. */
   state: "on" | "dim" | "hidden";
@@ -561,13 +574,17 @@ export interface SettingUse {
  * Whether a setting does something with these values, as Bambu Studio shows it: a line that
  * depends on another one goes away or gets dim. A value the profile does not have hides nothing.
  */
-export function settingUse(id: string, values: Values): SettingUse {
+export function settingUse(id: string, all: Values): SettingUse {
+  const auto = all.enable_support === true && all.brixell_support_auto === true;
+  if (auto && BY_ITSELF.has(id)) return { state: "dim", needs: "brixell_support_auto" };
+  // The automatic ones are always branches.
+  const values = auto ? { ...all, support_type: "tree(auto)" } : all;
   if (ORGANIC.has(id) || BRANCHES.has(id)) {
     const type = values.support_type;
     if (type !== undefined && !tree(type)) return { state: "hidden", needs: "support_type" };
     const style = values.support_style;
     if (style !== undefined && (style === "organic") !== ORGANIC.has(id)) return { state: "hidden", needs: "support_style" };
-    return settingUse("support_type", values);
+    return auto ? { state: "on" } : settingUse("support_type", values);
   }
   const rule = RULES.get(id);
   if (!rule) return { state: "on" };

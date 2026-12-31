@@ -170,6 +170,17 @@ pub fn check(setup: &SharedSetup, library: &ProfileLibrary) -> Result<(), Commun
     Ok(())
 }
 
+/// Setups made before there were automatic supports asked for them by hand,
+/// over presets that now decide by themselves: they stay as they were shared.
+pub fn keep_support_choice(setup: &mut SharedSetup) {
+    let values = &mut setup.process.values;
+    if values.get("enable_support") == Some(&SettingValue::Bool(true)) {
+        values
+            .entry("brixell_support_auto".to_owned())
+            .or_insert(SettingValue::Bool(false));
+    }
+}
+
 fn check_filament(base: &Profile, values: &Map<String, Value>) -> Result<(), CommunityError> {
     if let Some(key) = values.keys().find(|k| PRIVATE_FIELDS.contains(&k.as_str())) {
         return Err(CommunityError::Value(format!("{key} is not shared")));
@@ -529,7 +540,7 @@ mod tests {
 
         let same_as_base = settings::find("layer_height").unwrap().read(&base).unwrap();
         let unsaved = Overrides::from([
-            ("enable_support".into(), SettingValue::Bool(true)),
+            ("enable_support".into(), SettingValue::Bool(false)),
             ("layer_height".into(), same_as_base),
         ]);
         let card = Card {
@@ -545,7 +556,7 @@ mod tests {
             setup.process.values,
             Overrides::from([
                 ("wall_loops".into(), SettingValue::Number(4.0)),
-                ("enable_support".into(), SettingValue::Bool(true)),
+                ("enable_support".into(), SettingValue::Bool(false)),
             ])
         );
         let filament = setup.filament.unwrap();
@@ -564,6 +575,24 @@ mod tests {
             ),
             Err(CommunityError::Nothing)
         );
+    }
+
+    #[test]
+    fn supports_asked_for_before_automatic_stay_by_hand() {
+        let lib = library();
+        let auto = |raw: Value| {
+            let mut setup = read_value(&raw).unwrap();
+            keep_support_choice(&mut setup);
+            check(&setup, &lib).unwrap();
+            setup.process.values.get("brixell_support_auto").cloned()
+        };
+        let mut raw = sample();
+        raw["process"]["values"] = json!({"enable_support": true});
+        assert_eq!(auto(raw.clone()), Some(SettingValue::Bool(false)));
+        raw["process"]["values"] = json!({"enable_support": true, "brixell_support_auto": true});
+        assert_eq!(auto(raw.clone()), Some(SettingValue::Bool(true)));
+        raw["process"]["values"] = json!({"wall_loops": 5});
+        assert_eq!(auto(raw), None);
     }
 
     #[test]

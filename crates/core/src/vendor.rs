@@ -345,6 +345,7 @@ fn complete_process(values: &mut Map<String, Value>, bambu: bool) {
     }
     swap("tree_support_wall_count", &["-1"], "0");
     swap("prime_tower_brim_width", &["-1"], "3");
+    crate::profiles::support_by_itself(values);
 }
 
 #[derive(Debug, Deserialize)]

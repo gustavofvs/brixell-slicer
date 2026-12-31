@@ -63,4 +63,13 @@ describe("settings that depend on others", () => {
   it("hides nothing when the profile does not say", () => {
     for (const id of placed) expect(settingUse(id, {})).toEqual({ state: "on" });
   });
+
+  it("dims what automatic supports decide, and keeps the lines of branches", () => {
+    const auto = { enable_support: true, brixell_support_auto: true, support_type: "normal(auto)" };
+    expect(settingUse("support_type", auto)).toEqual({ state: "dim", needs: "brixell_support_auto" });
+    expect(settingUse("support_top_z_distance", auto).state).toBe("on");
+    expect(settingUse("tree_support_branch_angle", auto).state).toBe("on");
+    expect(settingUse("support_type", { ...auto, brixell_support_auto: false }).state).toBe("on");
+    expect(settingUse("brixell_support_auto", { ...auto, enable_support: false })).toEqual({ state: "dim", needs: "enable_support" });
+  });
 });

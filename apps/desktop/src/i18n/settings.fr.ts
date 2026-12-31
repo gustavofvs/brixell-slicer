@@ -339,6 +339,12 @@ export const settingTexts: Record<string, SettingText> = {
     when: "Baissez-la si le remplissage a des vides ou manque de plastique.",
     effect: "Plus haute : moins de passages et plus rapide. 0 utilise le maximum que la buse supporte.",
   },
+  brixell_support_auto: {
+    label: "Support automatique",
+    what: "L’app regarde la pièce couche par couche et ne met un support que là où elle tomberait, depuis le plateau chaque fois que c’est possible. Si rien ne tomberait, elle n’en met aucun.",
+    when: "À laisser activé au quotidien. Désactivez-le pour choisir vous-même le type et l’endroit du support.",
+    effect: "Moins de filament, moins de temps et moins de marques sur la pièce.",
+  },
   brixell_support_everything: {
     label: "Support sous tout ce qui penche",
     what: "Normalement, le support ne va que là où la pièce tomberait. Activé, il va sous tout ce qui dépasse l’angle limite, même les ponts courts, les trous et les petits rebords qui s’impriment bien seuls.",

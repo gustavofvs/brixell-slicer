@@ -8,6 +8,7 @@ import { bedOf, boxOf, boxOverlaps, findFreeSpot, type Footprint, type Placement
 import type { Tuning } from "./guide/decide";
 import { machineFor, twoNozzles } from "./nozzles";
 import { GUIDED_SETTINGS } from "./guide/rules";
+import { keepSupportChoice } from "./simple";
 import type { AppError, CostInputs, ModelInfo, ModelOrigin, PlateMarks, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
 
 export interface PlateObject extends ModelInfo {
@@ -1025,12 +1026,12 @@ function apply(state: SlicerState, action: Action): SlicerState {
       const processOf = (name: string) => known(name, state.setup?.processes ?? []);
       const shared: PrintSetup = {
         process: processOf(action.process) ?? (state.setup ? sharedSetup(state).process : action.process || sharedSetup(state).process),
-        overrides: action.overrides,
+        overrides: keepSupportChoice(action.overrides),
         tuning: action.tuning ?? {},
       };
       const setups = plates.map((_, i): PrintSetup | null => {
         const own = action.marks?.[i]?.setup;
-        return own ? { process: processOf(own.process) ?? (state.setup ? shared.process : own.process || shared.process), overrides: own.overrides ?? {}, tuning: own.tuning ?? {} } : null;
+        return own ? { process: processOf(own.process) ?? (state.setup ? shared.process : own.process || shared.process), overrides: keepSupportChoice(own.overrides ?? {}), tuning: own.tuning ?? {} } : null;
       });
       return {
         ...state,

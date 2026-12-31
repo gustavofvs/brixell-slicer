@@ -1,6 +1,8 @@
 import { Check, Heart } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { ByButton, GalleryCard, PartPicture } from "@/components/ui/gallery-card";
 import { t } from "@/i18n";
+import { setupPicture } from "@/lib/shelf";
 import { cn } from "@/lib/utils";
 import type { SettingDef } from "../slicer/types";
 import type { SharedItem, SharedView } from "./api";
@@ -31,6 +33,8 @@ export function Summary({ view, defs, className }: { view: SharedView; defs: rea
 interface CardProps {
   item: SharedItem;
   defs: readonly SettingDef[];
+  /** The printer in use. */
+  machine: string | null;
   onOpen: () => void;
   onLike: () => void;
   /** Opens the page of who made it; left out on that page. */
@@ -47,48 +51,55 @@ export function Uses({ item }: { item: SharedItem }) {
   );
 }
 
-export function SetupCard({ item, defs, onOpen, onLike, onAuthor }: CardProps) {
-  const { setup } = item;
+/** The three numbers people compare first, in one line. */
+export function Facts({ view, defs }: { view: SharedView; defs: readonly SettingDef[] }) {
+  const facts: [string, string][] = [
+    [t.community.layer, valueOf("layer_height", view.summary.layer_height, defs)],
+    [t.community.walls, valueOf("wall_loops", view.summary.wall_loops, defs)],
+    [t.community.infill, valueOf("sparse_infill_density", view.summary.sparse_infill_density, defs)],
+  ];
   return (
-    <article className="group relative flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-card transition-colors duration-150 hover:border-foreground/20">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-base font-medium tracking-tight">
-            {/* The whole card opens the setup; the like button sits above it. */}
-            <button type="button" onClick={onOpen} className="max-w-full truncate outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2 focus-visible:after:outline-ring">
-              {setup.name}
-            </button>
-          </h2>
-          <p className="truncate text-xs text-muted-foreground">
-            {onAuthor ? (
-              <button type="button" onClick={onAuthor} className="relative z-10 rounded underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
-                {t.community.by(item.author)}
-              </button>
-            ) : (
-              t.community.by(item.author)
-            )}{" "}
-            · {printerName(setup.printer)}
-          </p>
+    <dl className="contents">
+      {facts.map(([label, value]) => (
+        <div key={label} className="flex gap-1">
+          <dt>{label}</dt>
+          <dd className="font-medium text-foreground tabular-nums">{value}</dd>
         </div>
-        {item.material && <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2.5 py-1 text-xs">{item.material}</span>}
-      </div>
-      <p className="line-clamp-2 min-h-10 text-sm break-words text-muted-foreground">{setup.description}</p>
-      <Summary view={item} defs={defs} />
-      <div className="mt-auto flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-        <LikeButton item={item} onLike={onLike} className="relative z-10 -ml-2" />
-        <Uses item={item} />
-        <span className="ml-auto flex items-center gap-2">
-          {item.reports > 0 && <span className="text-destructive">{t.community.reports(item.reports)}</span>}
-          {item.hidden && <span>{t.community.hidden}</span>}
-          {item.installed && (
-            <span className="flex items-center gap-1 text-success">
-              <Check className="size-3.5" />
-              {t.community.installed}
-            </span>
-          )}
+      ))}
+    </dl>
+  );
+}
+
+export function SetupCard({ item, defs, machine, onOpen, onLike, onAuthor }: CardProps) {
+  const { setup } = item;
+  const by = t.community.by(item.author);
+  return (
+    <GalleryCard
+      name={setup.name}
+      onOpen={onOpen}
+      picture={<PartPicture picture={setupPicture(item, item.id)} />}
+      by={
+        <>
+          {onAuthor ? <ByButton onClick={onAuthor}>{by}</ByButton> : by}
+          {/* The printer only when it is not the one in use. */}
+          {setup.printer !== machine && <span className="block truncate">{printerName(setup.printer)}</span>}
+        </>
+      }
+      description={setup.description}
+      action={<LikeButton item={item} onLike={onLike} className="-mt-1 -mr-2" />}
+    >
+      {item.material && <span className="font-medium text-foreground">{item.material}</span>}
+      <Facts view={item} defs={defs} />
+      {item.prints > 0 && <Uses item={item} />}
+      {item.reports > 0 && <span className="text-destructive">{t.community.reports(item.reports)}</span>}
+      {item.hidden && <span>{t.community.hidden}</span>}
+      {item.installed && (
+        <span className="flex items-center gap-1 text-success">
+          <Check className="size-3.5" />
+          {t.community.installed}
         </span>
-      </div>
-    </article>
+      )}
+    </GalleryCard>
   );
 }
 
