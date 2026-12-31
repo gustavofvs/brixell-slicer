@@ -214,6 +214,12 @@ impl Printer {
             "pause" => set("gcode_state", "PAUSE".into()),
             "resume" => set("gcode_state", "RUNNING".into()),
             "stop" => set("gcode_state", "FAILED".into()),
+            "skip_objects" => {
+                let mut s = self.state.lock().unwrap();
+                let mut all = s["s_obj"].as_array().cloned().unwrap_or_default();
+                all.extend(body["obj_list"].as_array().unwrap().iter().cloned());
+                s["s_obj"] = all.into();
+            }
             "print_speed" => set("spd_lvl", body["param"].as_str().unwrap().parse().unwrap()),
             "ledctrl" if body["led_node"] == "chamber_light" => set(
                 "lights_report",

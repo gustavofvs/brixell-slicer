@@ -104,6 +104,13 @@ async fn follows_and_orders_a_printer() {
         link.job(-1).is_some_and(|j| j.speed_mode == Some(3))
     })
     .await;
+    for part in [2, 5] {
+        link.order(orders::skip(&[part])).await.unwrap();
+    }
+    until("the parts left out", || {
+        link.job(-1).is_some_and(|j| j.skipped == [2, 5])
+    })
+    .await;
 }
 
 #[tokio::test]

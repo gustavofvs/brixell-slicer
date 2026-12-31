@@ -652,6 +652,12 @@ impl Report {
             reason: None,
             image_url: None,
             stage,
+            skipped: p["s_obj"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|n| int(n).and_then(|n| u32::try_from(n).ok()))
+                .collect(),
         })
     }
 }

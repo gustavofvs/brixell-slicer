@@ -48,6 +48,11 @@ pub fn control(what: JobControl) -> Order {
     print(json!({ "command": command, "param": "" }))
 }
 
+/// Leaves out the parts with these numbers for the rest of the print.
+pub fn skip(parts: &[u32]) -> Order {
+    print(json!({ "command": "skip_objects", "obj_list": parts }))
+}
+
 /// 1 silent, 2 standard, 3 sport, 4 ludicrous.
 pub fn speed(mode: i32) -> Result<Order> {
     if !(1..=4).contains(&mode) {

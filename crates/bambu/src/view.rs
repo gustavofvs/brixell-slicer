@@ -249,6 +249,8 @@ pub struct Job {
     pub reason: Option<String>,
     pub image_url: Option<String>,
     pub stage: Option<Stage>,
+    /// Numbers of the parts already left out.
+    pub skipped: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
