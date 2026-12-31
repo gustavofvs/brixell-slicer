@@ -76,7 +76,9 @@ import { BrixCopilot } from "./workbench/BrixCopilot";
 import { CameraPanel } from "./workbench/CameraPanel";
 import { FanGauge, HeatGauge, SpoolGauge } from "./workbench/Gauges";
 import { PrintStage } from "./workbench/LiveVisuals";
+import { ColorChanges } from "./workbench/ColorChanges";
 import { JobOverlay } from "./workbench/JobOverlay";
+import { PrepSteps } from "./workbench/PrepSteps";
 import { CurrentTaskCard, StatusDot } from "./workbench/CurrentTaskCard";
 import { DeviceInfoCard } from "./workbench/DeviceInfoCard";
 import { LubricationCard, LubricationNotice } from "./workbench/LubricationCard";
@@ -1208,6 +1210,13 @@ export function PrinterWorkbench() {
                             unavailableText={local?.cameraOff ? t.bambu.camera.off : undefined}
                           />
                         </Rise>
+                        {activeJob?.state === "preparing" && (
+                          <Rise order={2}>
+                            <section className={cn(panel, "p-5")}>
+                              <PrepSteps prep={prep} printMinutes={activeJob.remainingMinutes} />
+                            </section>
+                          </Rise>
+                        )}
                         {allSlots.length > 0 && (
                           <Rise order={3}>
                             <section className={cn(panel, "px-5 pt-4 pb-5")}>
@@ -1377,6 +1386,7 @@ export function PrinterWorkbench() {
                                 </dd>
                               </div>
                             </dl>
+                            {colors && <ColorChanges progress={colors} />}
                           </div>
                         )}
                         <button

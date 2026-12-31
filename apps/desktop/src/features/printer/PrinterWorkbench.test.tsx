@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "@/components/ui/confirm";
@@ -321,13 +321,28 @@ describe("PrinterWorkbench", () => {
     mockCloud(true, waiting, starting);
     renderWorkbench();
 
-    expect(await screen.findByText(t.printer.prep.now.levelling)).toBeInTheDocument();
-    expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent(t.printer.prep.step.levelling);
+    expect(await screen.findByRole("listitem", { current: "step" })).toHaveTextContent(t.printer.prep.step.levelling);
+    expect(screen.getByRole("status")).toHaveTextContent(t.printer.prep.now.levelling);
     expect(screen.getByText(t.printer.prep.inferred)).toBeInTheDocument();
     expect(screen.getByText(t.printer.workbench.thermal.target(140))).toBeInTheDocument();
     expect(screen.getByText(t.printer.workbench.thermal.noTarget)).toBeInTheDocument();
     expect(screen.queryByText(t.printer.workbench.task.goPrepare)).not.toBeInTheDocument();
     expect(screen.queryByText(t.printer.busy)).not.toBeInTheDocument();
+  });
+
+  it("keeps the steps before the print off the camera, with stop still at hand", async () => {
+    const starting = { ...activeJob, state: "preparing", statusCode: 9, progress: 0, currentLayer: 0 };
+    mockCloud(true, detail, starting);
+    renderWorkbench();
+
+    const stop = await screen.findByRole("button", { name: t.printer.stop });
+    const stage = stop.closest("section")!;
+    // On the picture: one line with the step. The list and the explanation stand below it.
+    expect(within(stage).getByText(t.printer.prep.now.levelling)).toBeInTheDocument();
+    expect(within(stage).queryByRole("listitem")).not.toBeInTheDocument();
+    expect(within(stage).queryByText(t.printer.prep.why.levelling)).not.toBeInTheDocument();
+    expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent(t.printer.prep.step.levelling);
+    expect(stop).toBeEnabled();
   });
 
   it("sends pause, preheat combo, cool down, fan, smart drying, light, and remote settings orders", async () => {
