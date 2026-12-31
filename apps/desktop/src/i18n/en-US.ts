@@ -1672,7 +1672,18 @@ export const enUS = {
   },
   guide: {
     open: "Let Brix choose",
-    openHint: "Two questions and Brix sets up everything.",
+    openHint: "Brix looks at the part and sets up everything.",
+    alone: {
+      label: "Decide from the part alone",
+      detail: "No questions: I look at the shape, try the options and apply the best one.",
+      signs: {
+        holes: "It has holes for screws or axles, so I made it ready for use.",
+        frame: "It is open, with arms, so I made it ready to carry load.",
+        cup: "It looks like a cup or a vase, so I closed the walls well.",
+        shape: "It has curved shapes, so I took care of its looks.",
+        plain: "It is a simple part, so I balanced strength, looks and time.",
+      },
+    },
     region: "Brix's questions",
     purposeQuestion: "What is this part for?",
     purposeQuestionMany: "What are these parts for?",

@@ -7,13 +7,14 @@ import { readParts } from "./facts";
 
 const placement = { x: 100, y: 100, rotation: [0, 0, 0], scale: 1 } as Placement;
 
-function look(g: BufferGeometry, place: Placement = placement, thin?: number) {
+function look(g: BufferGeometry, place: Placement = placement, thin?: number, volumeMm3 = 0) {
   g.computeBoundingBox();
   const { min, max } = g.boundingBox!;
   const report = {
     bounds: { min, max },
     dimensions: [max.x - min.x, max.y - min.y, max.z - min.z],
     isWatertight: true,
+    volumeMm3,
   } as unknown as MeshReport;
   const mesh = { positions: new Float32Array(g.getAttribute("position").array), indices: new Uint32Array(g.getIndex()!.array) };
   const fp = footprint(mesh.positions, orientMatrix(report, place));
@@ -32,6 +33,15 @@ describe("what Brix sees in a part", () => {
   it("an upright cylinder is round; a sphere is mostly slopes", () => {
     expect(look(new CylinderGeometry(20, 20, 50, 72).rotateX(Math.PI / 2)).roundWalls).toBe(true);
     expect(look(new SphereGeometry(20, 48, 32)).slopedShare).toBeGreaterThan(0.6);
+  });
+
+  it("a vase that swells is still round, and a bracket fills little of its box", () => {
+    const vase = new LatheGeometry([[0, 0], [30, 0], [38, 40], [28, 90], [26, 90], [36, 40], [28, 2], [0, 2]].map(([r, z]) => new Vector2(r, z)), 96).rotateX(Math.PI / 2);
+    expect(look(vase).roundWalls).toBe(true);
+    expect(look(new BoxGeometry(40, 30, 20), placement, undefined, 24_000).solid).toBe(1);
+    expect(look(new BoxGeometry(40, 30, 20), { ...placement, scale: 2 }, undefined, 6_000).solid).toBeCloseTo(0.25);
+    // Unknown volume: nothing is said of it.
+    expect(look(new BoxGeometry(40, 30, 20)).solid).toBe(1);
   });
 
   it("tells a flat face in the air from the base, and a tall thin part from a wide one", () => {

@@ -1672,7 +1672,18 @@ export const zhCN = {
   },
   guide: {
     open: "让 Brix 决定",
-    openHint: "回答两个问题，Brix 就会配置好一切。",
+    openHint: "Brix 会查看零件并配置好一切。",
+    alone: {
+      label: "只根据零件决定",
+      detail: "无需回答问题：我会查看形状、试算各个方案，并应用最好的一个。",
+      signs: {
+        holes: "它有螺丝孔或轴孔，所以我按实际使用来设置。",
+        frame: "它是带支臂的开放结构，所以我按受力来设置。",
+        cup: "它像杯子或花瓶，所以我把墙壁封得更严实。",
+        shape: "它有曲面造型，所以我更注重外观。",
+        plain: "这是个简单的零件，所以我兼顾了强度、外观和时间。",
+      },
+    },
     region: "Brix 的问题",
     purposeQuestion: "这个零件用来做什么？",
     purposeQuestionMany: "这些零件用来做什么？",

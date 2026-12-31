@@ -1715,7 +1715,18 @@ export const ptBR = {
   },
   guide: {
     open: "Deixar o Brix escolher",
-    openHint: "Duas perguntas e ele configura tudo.",
+    openHint: "Ele olha a peça e configura tudo.",
+    alone: {
+      label: "Decidir só pela peça",
+      detail: "Sem perguntas: eu olho o formato, testo as opções e aplico a melhor.",
+      signs: {
+        holes: "Tem furos de encaixe, então preparei para aguentar uso.",
+        frame: "É aberta e com braços, então preparei para aguentar força.",
+        cup: "Parece um copo ou vaso, então fechei bem as paredes.",
+        shape: "Tem formas curvas, então cuidei da aparência.",
+        plain: "É uma peça simples, então busquei equilíbrio entre firmeza, aparência e tempo.",
+      },
+    },
     region: "Perguntas do Brix",
     purposeQuestion: "Para que é esta peça?",
     purposeQuestionMany: "Para que são estas peças?",

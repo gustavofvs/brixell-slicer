@@ -1,4 +1,4 @@
-import { ArrowLeft, RotateCcw, X } from "@/components/icons";
+import { ArrowLeft, RotateCcw, Sparkles, X } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import { closeGuide, lastAnswers, rememberAnswers, useGuideRequest } from "../..
 import { PURPOSES, TASTES, type Answers, type Purpose, type Taste } from "../../guide/recipe";
 import { WISHES, type Wish } from "../../guide/wishes";
 import { useSlicer } from "../../SlicerContext";
+import { GuideAlone } from "./GuideAlone";
 import { GuideDirect } from "./GuideDirect";
 import { GuideOptions } from "./GuideOptions";
 import { LayerFigure, PURPOSE_COLORS } from "./LayerFigure";
@@ -48,6 +49,7 @@ function Guide({ focus }: { focus: boolean }) {
   const compare = useHelp("compare");
   const [purpose, setPurpose] = useState<Purpose | null>(null);
   const [answers, setAnswers] = useState<Answers | null>(null);
+  const [alone, setAlone] = useState(false);
   useEffect(() => void toast.dismiss(GUIDE_TOAST), []);
   const answer = (a: Answers) => {
     rememberAnswers(a);
@@ -62,10 +64,12 @@ function Guide({ focus }: { focus: boolean }) {
   if (answers && compare) return <GuideOptions answers={answers} onChange={change} onWishes={(wishes) => answer({ ...answers, wishes })} onClose={closeGuide} />;
   return (
     <GuideCard>
-      {answers ? (
+      {alone ? (
+        <GuideAlone onClose={closeGuide} />
+      ) : answers ? (
         <GuideDirect answers={answers} onClose={closeGuide} />
       ) : (
-        <Questions focus={focus} withWishes={!compare} purpose={purpose} onPurpose={setPurpose} onAnswer={answer} />
+        <Questions focus={focus} withWishes={!compare} purpose={purpose} onPurpose={setPurpose} onAnswer={answer} onAlone={() => setAlone(true)} />
       )}
     </GuideCard>
   );
@@ -113,9 +117,11 @@ interface QuestionsProps {
   purpose: Purpose | null;
   onPurpose: (p: Purpose | null) => void;
   onAnswer: (a: Answers) => void;
+  /** No questions: the part is enough. */
+  onAlone: () => void;
 }
 
-function Questions({ focus, withWishes, purpose, onPurpose, onAnswer }: QuestionsProps) {
+function Questions({ focus, withWishes, purpose, onPurpose, onAnswer, onAlone }: QuestionsProps) {
   const { state } = useSlicer();
   const last = useMemo(() => lastAnswers(isAnswers), []);
   const [wishes, setWishes] = useState<Wish[]>([]);
@@ -170,6 +176,19 @@ function Questions({ focus, withWishes, purpose, onPurpose, onAnswer }: Question
               </Tile>
             ))}
       </div>
+      {!purpose && (
+        <button
+          type="button"
+          onClick={onAlone}
+          className="mt-2.5 flex w-full items-center gap-3 rounded-2xl bg-primary/12 px-4 py-3 text-left outline-none transition-[background-color,transform] duration-150 hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.99]"
+        >
+          <Sparkles className="size-5 shrink-0 text-primary" />
+          <span className="min-w-0">
+            <span className="block text-base leading-tight font-semibold">{t.guide.alone.label}</span>
+            <span className="mt-0.5 block text-sm leading-snug text-foreground/70">{t.guide.alone.detail}</span>
+          </span>
+        </button>
+      )}
       {!purpose && last && (
         <button
           type="button"

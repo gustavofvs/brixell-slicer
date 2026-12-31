@@ -1672,7 +1672,18 @@ export const fr = {
   },
   guide: {
     open: "Laisser Brix choisir",
-    openHint: "Deux questions et Brix règle tout.",
+    openHint: "Brix regarde la pièce et règle tout.",
+    alone: {
+      label: "Décider d’après la pièce seule",
+      detail: "Sans question : j’examine la forme, j’essaie les options et j’applique la meilleure.",
+      signs: {
+        holes: "Elle a des trous de fixation, je l’ai donc préparée pour servir.",
+        frame: "Elle est ouverte, avec des bras, je l’ai donc préparée pour résister.",
+        cup: "Elle ressemble à un gobelet ou à un vase, j’ai donc bien fermé les parois.",
+        shape: "Elle a des formes courbes, j’ai donc soigné l’apparence.",
+        plain: "C’est une pièce simple, j’ai donc équilibré solidité, apparence et temps.",
+      },
+    },
     region: "Questions de Brix",
     purposeQuestion: "À quoi sert cette pièce ?",
     purposeQuestionMany: "À quoi servent ces pièces ?",
