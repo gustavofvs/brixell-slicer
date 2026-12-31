@@ -99,6 +99,8 @@ export const api = {
   findSlicers: (customPath?: string | null) => invoke<SlicerInstall[]>("find_slicers", { customPath }),
   slice: (request: SliceRequest, slicerPath?: string | null) => invoke<SliceResult>("slice", { args: { request, slicerPath } }),
   cancelSlice: () => invoke<void>("cancel_slice"),
+  /** How far the slice in progress is, from 0 to 1. */
+  sliceProgress: () => invoke<number>("slice_progress"),
   toolpaths: async (gcode?: string) => decodeToolpaths(await invoke<ArrayBuffer>("get_toolpaths", { gcode })),
   /** PNGs of a slice drawn from its own lines: the whole print and a close-up of the surface. */
   slicePictures: async (gcode: string, colors: string[], width: number, height: number, closeup: number) => {

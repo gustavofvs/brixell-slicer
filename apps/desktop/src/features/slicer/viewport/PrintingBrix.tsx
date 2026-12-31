@@ -16,7 +16,8 @@ interface Props {
   radius: number;
   /** Colour of the filament. */
   color: string;
-  startedAt: number;
+  /** Seconds since the animation started; a slow frame does not skip any. */
+  clock: RefObject<number>;
   still: boolean;
 }
 
@@ -24,9 +25,9 @@ interface Props {
 const SIZE = 0.034;
 const SIZES: [number, number] = [8, 28];
 /** Seconds to fly in from the corner, and when the strand starts to come out. */
-const FLIGHT = 0.95;
-const STRAND_FROM = 0.75;
-const STRAND_SECONDS = 0.55;
+const FLIGHT = 0.6;
+const STRAND_FROM = 0.4;
+const STRAND_SECONDS = 0.3;
 /** Seconds between two looks up from the work. */
 const SMILE_EVERY = 4.6;
 
@@ -50,7 +51,7 @@ function perch(canvas: HTMLElement): { x: number; y: number } {
 
 /** One copy of the mascot for the plate, kept between slices. */
 let rig: Promise<BrixRig> | null = null;
-function loadRig(): Promise<BrixRig> {
+export function loadRig(): Promise<BrixRig> {
   rig ??= new GLTFLoader().loadAsync(brixModel).then(({ scene }) => new BrixRig(scene));
   return rig;
 }
@@ -60,7 +61,7 @@ function loadRig(): Promise<BrixRig> {
  * strand from the nozzle on his head. The spool on his back feeds it, and now
  * and then he looks up and smiles.
  */
-export function PrintingBrix({ target, center, radius, color, startedAt, still }: Props) {
+export function PrintingBrix({ target, center, radius, color, clock, still }: Props) {
   const [brix, setBrix] = useState<BrixRig | null>(null);
   const [motion] = useState(() => new BrixMotion());
   const place = useRef<Group>(null);
@@ -106,7 +107,7 @@ export function PrintingBrix({ target, center, radius, color, startedAt, still }
     if (!g || !mesh || !facing.current) return;
     g.visible = mesh.visible = lands !== null && brix !== null;
     if (!lands || !brix) return;
-    const t = still ? FLIGHT * 10 : (performance.now() - startedAt) / 1000;
+    const t = still ? FLIGHT * 10 : clock.current;
     const dt = Math.min(delta, 0.1);
 
     middle.set(center[0], center[1], lands.z);

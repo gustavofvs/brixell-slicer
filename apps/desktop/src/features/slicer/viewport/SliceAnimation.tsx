@@ -1,16 +1,15 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { BufferAttribute, BufferGeometry, Color, Group, Vector3, type Mesh, type PointLight } from "three";
-import { useEffects } from "@/lib/effects";
 import { useHelp } from "@/lib/helpPrefs";
 import { meshCache } from "../meshCache";
 import type { PlateObject } from "../state";
 import { PrintingBrix } from "./PrintingBrix";
-import { PRINT } from "./printing";
+import { Climb, openShow } from "../sliceShow";
+import { GLOW_LIGHT, PRINT } from "./printing";
 import { along, route, sliceLoops, type Loop, type Route } from "./toolpath";
 
 interface Props {
-  startedAt: number;
   objects: PlateObject[];
   /** Theme accent: tints the light of the fresh plastic. */
   accent: string;
@@ -19,13 +18,15 @@ interface Props {
   slotColors: string[];
 }
 
-/** Seconds for the print to reach about two thirds of the height. */
-const TAU = 4;
-/** How fast the strand goes round the outline, in mm per second. */
-const SPEED = 70;
-/** Fresh bead left behind the nozzle: points and seconds it covers. */
+/** How fast the strand goes round the outline, in mm per second: when the slicer takes its time, and at the fastest climb. */
+const SPEED = [70, 260] as const;
+/** The parts wait for Brix to arrive, in seconds. */
+const START = 0.35;
+/** Longest step of the clock: after a slow frame the picture goes on from where it was. */
+const LONGEST_FRAME = 0.1;
+/** Fresh bead left behind the nozzle: points and mm it covers. */
 const TRAIL = 48;
-const TRAIL_SECONDS = 0.3;
+const TRAIL_MM = 21;
 const BEAD = 0.7;
 
 /** The models' vertices in plate mm, from the light copy so dense parts stay cheap. */
@@ -46,17 +47,31 @@ function plateMeshes(objects: PlateObject[], find: (name: string) => unknown) {
 /**
  * While the slicer runs the parts are printed in front of you: they grow layer
  * by layer in their own colour, Brix lays a strand round the real outline, and
- * what is still missing shows as glass. The real slicer gives no progress, so the
- * height eases toward the top and the view moves on when it is done.
+ * what is still missing shows as glass. The height follows the real slicer, and the
+ * view moves on when it reaches the top.
  */
-export function SliceAnimation({ startedAt, objects, accent, dark, slotColors }: Props) {
+export function SliceAnimation({ objects, accent, dark, slotColors }: Props) {
   const scene = useThree((s) => s.scene);
-  const full = useEffects().level === "full";
   const mascot = useHelp("mascot");
   const still = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false, []);
   const head = useRef<Group>(null);
   const target = useRef<Vector3 | null>(null);
-  const glow = useRef<PointLight>(null);
+  const clock = useRef(0);
+  const travel = useRef(0);
+  const climb = useRef(new Climb());
+  const show = useRef<ReturnType<typeof openShow> | null>(null);
+  useEffect(() => {
+    const opened = openShow();
+    show.current = opened;
+    clock.current = travel.current = 0;
+    climb.current = new Climb();
+    return () => {
+      opened.close();
+      show.current = null;
+      const glow = scene.getObjectByName(GLOW_LIGHT) as PointLight | undefined;
+      if (glow) glow.intensity = 0;
+    };
+  }, [scene]);
   const meshes = useRef<ReturnType<typeof plateMeshes> | null>(null);
   const layers = useRef(new Map<number, Route>());
   const top = Math.max(1, ...objects.map((o) => o.footprint.height));
@@ -86,9 +101,14 @@ export function SliceAnimation({ startedAt, objects, accent, dark, slotColors }:
     meshes.current = null;
   }, [accent, dark, step, objects]);
 
-  useFrame(({ invalidate }) => {
-    const t = (performance.now() - startedAt) / 1000;
-    const progress = Math.min(0.97, 1 - Math.exp(-t / TAU));
+  useFrame(({ invalidate }, delta) => {
+    const dt = Math.min(delta, LONGEST_FRAME);
+    clock.current += dt;
+    const { state, close } = show.current ?? {};
+    if (clock.current > START || still) {
+      if (climb.current.step(dt, state?.real ?? 0, state?.done ?? false)) close?.();
+    }
+    const progress = climb.current.at;
     // Whole layers, like a printer: the height climbs in steps.
     const layer = Math.max(1, Math.ceil((progress * top) / step));
     const h = layer * step;
@@ -105,21 +125,27 @@ export function SliceAnimation({ startedAt, objects, accent, dark, slotColors }:
       else meshes.current = null;
     }
 
-    const travelled = still ? 0 : t * SPEED;
+    travel.current += still ? 0 : dt * (SPEED[0] + (SPEED[1] - SPEED[0]) * climb.current.pace);
+    const travelled = travel.current;
     const now = along(way, travelled);
     if (head.current) {
       head.current.visible = now !== null;
       if (now) head.current.position.set(now.x, now.y, h);
       target.current = now ? (target.current ?? new Vector3()).set(now.x, now.y, h + 0.3) : null;
     }
-    if (glow.current) glow.current.visible = now?.lays ?? false;
+    const glow = scene.getObjectByName(GLOW_LIGHT) as PointLight | undefined;
+    if (glow) {
+      glow.intensity = now?.lays ? 180 : 0;
+      glow.color.set(accent);
+      if (now) glow.position.set(now.x, now.y, h + 2);
+    }
 
     const position = trail.getAttribute("position") as BufferAttribute;
     const color = trail.getAttribute("color") as BufferAttribute;
     const hot = PRINT.uGlow.value;
     let previous = now;
     for (let i = 1; i < TRAIL; i++) {
-      const next = still ? null : along(way, travelled - (i / (TRAIL - 1)) * TRAIL_SECONDS * SPEED);
+      const next = still ? null : along(way, travelled - (i / (TRAIL - 1)) * TRAIL_MM);
       const v = (i - 1) * 6;
       const a = previous;
       const b = next;
@@ -161,7 +187,6 @@ export function SliceAnimation({ startedAt, objects, accent, dark, slotColors }:
           <sphereGeometry args={[0.85, 16, 12]} />
           <meshBasicMaterial color="#ffffff" toneMapped={false} />
         </mesh>
-        {full && <pointLight ref={glow} position={[0, 0, 2]} color={accent} intensity={180} distance={40} decay={2} />}
       </group>
       {mascot && (
         <PrintingBrix
@@ -169,7 +194,7 @@ export function SliceAnimation({ startedAt, objects, accent, dark, slotColors }:
           center={[(minX + maxX) / 2, (minY + maxY) / 2]}
           radius={Math.max(maxX - minX, maxY - minY) / 2}
           color={filament}
-          startedAt={startedAt}
+          clock={clock}
           still={still}
         />
       )}

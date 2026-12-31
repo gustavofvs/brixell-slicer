@@ -1,8 +1,9 @@
 import type { ColorBy } from "../colorModes";
 import { GizmoHelper, GizmoViewcube, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { type DirectionalLight, NeutralToneMapping, type Vector3 } from "three";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { NeutralToneMapping, type Vector3 } from "three";
+import { useEffects } from "@/lib/effects";
 import type { ResolvedTheme } from "@/lib/theme";
 import type { BedArea, Placement } from "../geometry";
 import { DENSE_TRIANGLES } from "../meshCache";
@@ -26,9 +27,11 @@ import { PlateMesh, disposeAllPlateGeometries } from "./PlateMesh";
 import { useBelow } from "./useBelow";
 import { VolumeMeshes } from "./VolumeMeshes";
 import { readSceneTheme } from "./sceneTheme";
+import { GLOW_LIGHT } from "./printing";
 import { SliceAnimation } from "./SliceAnimation";
 import { StillShadows, Studio } from "./Studio";
 import { LIGHT_ABOVE, STILL_AFTER_MS, Toolpaths } from "./Toolpaths";
+import { FirstCompile, quietShaders, WarmUp } from "./Warm";
 import { t } from "@/i18n";
 
 interface Props {
@@ -175,6 +178,9 @@ export const Viewport = memo(function Viewport(props: Props) {
   const [w, d] = bed;
   const [interacting, setInteracting] = useState(false);
   const [slowDevice, setSlowDevice] = useState(false);
+  const [compiled, setCompiled] = useState(false);
+  const onCompiled = useCallback(() => setCompiled(true), []);
+  const full = useEffects().level === "full";
   const { triangles, dense } = useMemo(
     () => ({
       triangles: objects.reduce((sum, o) => sum + o.report.triangleCount, 0),
@@ -183,15 +189,7 @@ export const Viewport = memo(function Viewport(props: Props) {
     [objects],
   );
   const lightParts = triangles > WHOLE_TRIANGLES || (slowDevice && interacting);
-  const keyLightRef = useRef<DirectionalLight>(null);
 
-  // Release the 1024×1024 shadow map render target whenever Preview hides shadows.
-  useEffect(() => {
-    if (preview !== null && keyLightRef.current?.shadow.map) {
-      keyLightRef.current.shadow.map.dispose();
-      keyLightRef.current.shadow.map = null;
-    }
-  }, [preview]);
   // The mouse wheel sends a start and an end for every notch: wait a moment before calling it still.
   const stillTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(stillTimer.current), []);
@@ -217,7 +215,7 @@ export const Viewport = memo(function Viewport(props: Props) {
 
   return (
     <Canvas
-      frameloop="demand"
+      frameloop={compiled ? "demand" : "never"}
       dpr={[1, 1.5]}
       shadows="percentage"
       gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }}
@@ -227,6 +225,7 @@ export const Viewport = memo(function Viewport(props: Props) {
       // Neutral keeps filament colors as saturated as the spool; ACES washed them out.
       onCreated={({ gl }) => {
         gl.toneMapping = NeutralToneMapping;
+        quietShaders(gl);
       }}
       aria-label={t.view.scene}
       className={tool === "layFace" || tool === "measure" || tool === "paint" ? "cursor-crosshair" : undefined}
@@ -236,10 +235,10 @@ export const Viewport = memo(function Viewport(props: Props) {
       <Studio intensity={slicingSince === null ? 0.75 : 0.5} />
       <StillShadows />
       <directionalLight
-        ref={keyLightRef}
         position={[w * 0.35, -d * 0.25, 520]}
         intensity={slicingSince === null ? 1.8 : 1.3}
-        castShadow={preview === null}
+        // In the preview too: a light that stops casting shadows rebuilds every material.
+        castShadow
         shadow-mapSize={[1024, 1024]}
         shadow-camera-left={-w * 0.6}
         shadow-camera-right={w * 0.6}
@@ -252,6 +251,7 @@ export const Viewport = memo(function Viewport(props: Props) {
       />
       <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.35} />
       <LightFromBelow at={[w / 2, d / 2]} />
+      {full && <pointLight name={GLOW_LIGHT} intensity={0} distance={40} decay={2} />}
       <group name={BED_NAME}>
         <Bed size={bed} maxHeight={maxHeight} plateName={plateName} scene={scene} model={bedModel} />
       </group>
@@ -316,7 +316,7 @@ export const Viewport = memo(function Viewport(props: Props) {
             })()}
           {measure && measure.points.length > 0 && <MeasureLine points={measure.points} color={scene.accent} />}
           {slicingSince !== null && objects.length > 0 && (
-            <SliceAnimation startedAt={slicingSince} objects={objects} accent={scene.accent} dark={theme === "dark"} slotColors={slotColors} />
+            <SliceAnimation key={slicingSince} objects={objects} accent={scene.accent} dark={theme === "dark"} slotColors={slotColors} />
           )}
         </>
       )}
@@ -336,6 +336,8 @@ export const Viewport = memo(function Viewport(props: Props) {
       <RoomForQuestions on={!preview} />
       {dense && !preview && !slowDevice && <SlowFrames moving={interacting} onSlow={() => setSlowDevice(true)} />}
       <WebGLCleanup />
+      <FirstCompile onReady={onCompiled} />
+      {compiled && <WarmUp />}
       <Photographer />
       {plates && <PlateGlide bed={bed} count={plates.all.length} open={plates.open} />}
       {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}

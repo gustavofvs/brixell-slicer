@@ -14,6 +14,21 @@ const NO_PATHS: PreviewPaths = {
   step: [1, 1, 1],
 };
 
+/** The lines of the last slice, asked for while its animation ends. */
+let early: { path: string; paths: Promise<PreviewPaths> } | null = null;
+
+/** Brings the lines of a slice before the layer view opens, so it opens with them. */
+export async function preparePreview(result: SliceResult): Promise<void> {
+  early = { path: result.gcodePath, paths: api.toolpaths(result.gcodePath) };
+  await early.paths.catch(() => {});
+}
+
+function toolpathsOf(path: string): Promise<PreviewPaths> {
+  const ready = early?.path === path ? early.paths : null;
+  early = null;
+  return ready ?? api.toolpaths(path);
+}
+
 /** Loads the toolpaths of a slice once, when the layer view first opens. */
 export function usePreview(result: SliceResult | null) {
   const [loaded, setLoaded] = useState<{
@@ -47,8 +62,7 @@ export function usePreview(result: SliceResult | null) {
       return;
     }
     let live = true;
-    api
-      .toolpaths(result.gcodePath)
+    toolpathsOf(result.gcodePath)
       .then((paths) => {
         if (!live) return;
         setLoaded({ for: result, paths });

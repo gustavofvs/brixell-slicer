@@ -7,7 +7,7 @@ import {
   InstancedBufferGeometry,
   InstancedInterleavedBuffer,
   InterleavedBufferAttribute,
-  type Mesh,
+  Mesh,
   ShaderMaterial,
   Vector2,
   Vector3,
@@ -189,6 +189,14 @@ function createBeadMaterial(withGradient: boolean): ShaderMaterial {
     `,
     fragmentShader: FRAGMENT_SHADER,
   });
+}
+
+/** The least that makes the graphics card compile the lines of the preview. */
+export function warmToolpath(): Mesh {
+  const mesh = new Mesh(beadGeometry(new InstancedInterleavedBuffer(new Uint16Array(BEAD), BEAD)), createBeadMaterial(false));
+  mesh.geometry.instanceCount = 1;
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 function applyUniforms(mat: ShaderMaterial, hidden: ReadonlySet<string>, colorBy: ColorBy, slotColors: string[]) {

@@ -32,6 +32,7 @@ export class BrixRig {
       this.parts.get("Nozzle")?.attach(filament);
     }
     this.dropColor = this.drop.emissive.clone();
+    this.body.name = "brix-body";
     this.body.add(model);
   }
 

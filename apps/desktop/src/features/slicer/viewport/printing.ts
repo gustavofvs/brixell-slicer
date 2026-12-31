@@ -16,6 +16,9 @@ export const PRINT = {
   uGhost: { value: new Color("#c9d6ee") },
 };
 
+/** Name of the light of the fresh plastic. It is always in the scene: a light coming or going rebuilds every material. */
+export const GLOW_LIGHT = "print-glow";
+
 /**
  * The printed part of a model: its own filament colour under the studio lights,
  * with layer lines, a warm top layer and, where the cut opens it, the flat top

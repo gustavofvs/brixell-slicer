@@ -60,6 +60,8 @@ import { helps } from "../../lib/helpPrefs";
 import { pluginHost } from "../plugins/runtime/host";
 import { photographPlate } from "./platePicture";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
+import { endShow } from "./sliceShow";
+import { preparePreview } from "./usePreview";
 import { askSupportNeed, knownFalls, overAir, standing } from "./supportNeed";
 import {
   allPlates,
@@ -1619,6 +1621,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     dispatch({ type: "sliceStarted", at });
     try {
       const result = await sliceObjects(s, s.objects, colorsOf(s.slice));
+      // The lines arrive while the animation climbs to the top.
+      await Promise.all([endShow(), ["prepare", "preview"].includes(stateRef.current.view) ? preparePreview(result) : null]);
       dispatch({ type: "sliceDone", result, at });
       noteRecentSlice(s, result);
       pluginHost.afterSlice(result);
@@ -1681,6 +1685,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       dispatch(cur.plate === plate ? { type: "sliceStarted", at } : { type: "plateSliceStarted", plate, at });
       try {
         const result = await sliceObjects(withSetupOf(cur, plate), allPlates(cur)[plate] ?? [], colorsOf(allSlices(cur)[plate] ?? { status: "idle" }));
+        if (stateRef.current.plate === plate) await endShow();
         dispatch({ type: "sliceDone", result, at });
         done += 1;
       } catch (err) {
