@@ -1,12 +1,11 @@
 import { CircleCheck, Info } from "@/components/icons";
-import { useId } from "react";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { blockReason, filamentsUsed, type BlockReason } from "../colorChanges";
 import { useSlicer } from "../SlicerContext";
 import { effectiveValues, type SlicerState } from "../state";
+import { OptionRow } from "./OptionRow";
 
 const SETTING = "brixell_color_blocks";
 /** Room for the nozzle between parts, with some to spare for a brim. */
@@ -32,7 +31,6 @@ function outcome(state: SlicerState): Outcome | null {
 /** Parts of different colors grow in turns, a few layers each, to change filament less. */
 export function ColorBlocksToggle() {
   const { state, dispatch, actions } = useSlicer();
-  const id = useId();
   const on = effectiveValues(state)[SETTING] === true;
   const result = on ? outcome(state) : null;
   const c = t.colorBlocks;
@@ -43,22 +41,11 @@ export function ColorBlocksToggle() {
   };
 
   return (
-    <div className="mt-3 border-t border-border pt-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <label htmlFor={id} className="text-sm font-medium">
-            {c.toggle}
-          </label>
-          <p id={`${id}-hint`} className="text-xs leading-snug text-pretty text-muted-foreground">
-            {c.hint}
-          </p>
-        </div>
-        <Switch id={id} aria-describedby={`${id}-hint`} checked={on} onCheckedChange={(v) => dispatch({ type: "setOverride", id: SETTING, value: v })} />
-      </div>
+    <OptionRow label={c.toggle} hint={c.hint} checked={on} onCheckedChange={(v) => dispatch({ type: "setOverride", id: SETTING, value: v })}>
       {result && (
         <div
           role="status"
-          className={cn("mt-2 flex items-start gap-2 rounded-xl px-2.5 py-2 text-xs text-pretty", result.kind === "used" ? "bg-success/10" : "bg-foreground/[0.045]")}
+          className={cn("mb-3 flex items-start gap-2 rounded-xl px-2.5 py-2 text-xs text-pretty", result.kind === "used" ? "bg-success/10" : "bg-foreground/[0.045]")}
         >
           {result.kind === "used" ? (
             <CircleCheck aria-hidden="true" className="mt-px size-3.5 shrink-0 text-success" />
@@ -81,30 +68,19 @@ export function ColorBlocksToggle() {
           </div>
         </div>
       )}
-    </div>
+    </OptionRow>
   );
 }
 
 /** Each new color starts on a small Brix, lighter than the prime tower and worth keeping. */
 export function BrixTowerToggle() {
   const { state, dispatch } = useSlicer();
-  const id = useId();
   return (
-    <div className="mt-3 flex items-start justify-between gap-3 border-t border-border pt-3">
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-medium">
-          {t.brixTower.toggle}
-        </label>
-        <p id={`${id}-hint`} className="text-xs leading-snug text-pretty text-muted-foreground">
-          {t.brixTower.hint}
-        </p>
-      </div>
-      <Switch
-        id={id}
-        aria-describedby={`${id}-hint`}
-        checked={effectiveValues(state).brixell_prime_in === "brix"}
-        onCheckedChange={(on) => dispatch({ type: "setOverride", id: "brixell_prime_in", value: on ? "brix" : "tower" })}
-      />
-    </div>
+    <OptionRow
+      label={t.brixTower.toggle}
+      hint={t.brixTower.hint}
+      checked={effectiveValues(state).brixell_prime_in === "brix"}
+      onCheckedChange={(on) => dispatch({ type: "setOverride", id: "brixell_prime_in", value: on ? "brix" : "tower" })}
+    />
   );
 }

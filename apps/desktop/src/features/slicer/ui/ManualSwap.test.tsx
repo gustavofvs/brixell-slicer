@@ -32,12 +32,14 @@ describe("swapping colors by hand", () => {
     await userEvent.click(toggle);
     await userEvent.click(toggle);
     expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: t.sidebar.whatIs(m.toggle) }));
     await userEvent.click(screen.getByRole("button", { name: m.learn }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
   it("walks through every step to the end", async () => {
     show(<ManualSwapToggle />);
+    await userEvent.click(screen.getByRole("button", { name: t.sidebar.whatIs(m.toggle) }));
     await userEvent.click(screen.getByRole("button", { name: m.learn }));
     await userEvent.click(await screen.findByRole("button", { name: m.tutorial.next }));
     await userEvent.click(await screen.findByRole("radio", { name: new RegExp(m.tutorial.mixed) }));

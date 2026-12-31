@@ -62,8 +62,9 @@ describe("App outside the desktop shell", () => {
     expect(screen.getByRole("tab", { name: t.nav.prepare })).toHaveAttribute("aria-selected", "true");
 
     await user.click(screen.getByRole("button", { name: t.printer.quickMenu.open }));
-    expect(await screen.findByText(t.printer.quickMenu.filamentsTitle)).toBeInTheDocument();
-    await user.click(screen.getByText(t.printer.quickMenu.filamentsTitle));
+    // The sidebar has a tab of the same name.
+    const filaments = await screen.findByText(t.printer.quickMenu.filamentsTitle, { ignore: "[role=tab] *" });
+    await user.click(filaments);
     expect(screen.getByRole("tab", { name: t.nav.printer })).toHaveAttribute("aria-selected", "true");
 
     await user.click(screen.getByRole("button", { name: t.language.title }));
