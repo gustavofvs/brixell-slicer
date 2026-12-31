@@ -34,7 +34,16 @@ const BADGE_STYLE = {
 } as const;
 
 /** `quiet` keeps the tip away while a tool panel needs its room. */
-export function Assistant({ className = "bottom-4 left-4", quiet = false }: { className?: string; quiet?: boolean }) {
+export function Assistant({
+  className = "bottom-4 left-4",
+  tipClassName = "max-w-[min(460px,calc(100vw-47rem))]",
+  quiet = false,
+}: {
+  className?: string;
+  /** How wide the tip may grow: up to whatever floats beside it on this screen. */
+  tipClassName?: string;
+  quiet?: boolean;
+}) {
   const { state, dispatch, actions, activeProjectTabId } = useSlicer();
   const reduced = Boolean(useReducedMotion());
   const [open, setOpen] = useState(false);
@@ -449,12 +458,16 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: -4, scale: 0.97, transition: { duration: 0.12 } }}
               transition={{ duration: 0.24, ease: BRIXELL_EASE }}
-              className="glass group pointer-events-auto mb-12 flex max-w-[min(460px,calc(100vw-38rem))] min-w-0 items-center gap-1.5 rounded-full border border-white/12 py-1.5 pr-1.5 pl-3 shadow-pop"
+              className={cn(
+                "glass group pointer-events-auto mb-12 flex min-w-0 items-center gap-1.5 rounded-3xl border border-white/12 py-1.5 pr-1.5 pl-3 shadow-pop",
+                tipClassName,
+              )}
             >
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setOpen(true)}
-                className="flex min-w-0 items-center gap-2 text-left outline-none focus-visible:rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+                className="flex min-w-44 flex-1 items-center gap-2 text-left outline-none focus-visible:rounded-full focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <span className={cn("size-2 shrink-0 rounded-full", DOT_COLOR[diagnosis.tone])} aria-hidden="true" />
                 <span className="line-clamp-3 text-xs leading-snug font-medium text-foreground/95">{diagnosis.headline}</span>
@@ -477,6 +490,7 @@ export function Assistant({ className = "bottom-4 left-4", quiet = false }: { cl
                   {t.assistant.openHint}
                 </button>
               )}
+              </div>
 
               <button
                 type="button"

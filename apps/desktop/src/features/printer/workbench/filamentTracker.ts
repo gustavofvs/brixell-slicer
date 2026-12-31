@@ -26,7 +26,7 @@ const DENSITY_TABLE: [RegExp, number][] = [
   [/ABS/i, 1.04],
   [/ASA/i, 1.07],
   [/TPU|TPE/i, 1.21],
-  [/PA|NYLON/i, 1.14],
+  [/\bPA|NYLON/i, 1.14],
   [/\bPC\b/i, 1.20],
   [/HIPS/i, 1.04],
   [/PVA/i, 1.23],

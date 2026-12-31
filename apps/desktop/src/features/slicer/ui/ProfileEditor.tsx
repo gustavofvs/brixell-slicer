@@ -134,7 +134,12 @@ function Editor({ target, onTargetChange }: { target: ProfileTarget; onTargetCha
     try {
       const done = await api.importProfiles(path, machine);
       await actions.profilesChanged();
-      toast.success(t.profiles.imported(done.length), { description: t.profiles.importedDetail(done.map((p) => p.name).join(", ")) });
+      const detail = t.profiles.importedDetail(done.map((p) => p.name).join(", "));
+      const noScripts = done.some((p) => p.scriptsLeftOut);
+      toast.success(t.profiles.imported(done.length), {
+        description: noScripts ? `${detail} ${t.profiles.importedNoScripts}` : detail,
+        ...(noScripts ? { duration: 10_000 } : {}),
+      });
       const first = done.find((p) => p.kind === target.kind) ?? done.find((p) => p.kind !== "process");
       if (first && first.kind !== "process") onTargetChange({ kind: first.kind, name: first.name });
     } catch (err) {

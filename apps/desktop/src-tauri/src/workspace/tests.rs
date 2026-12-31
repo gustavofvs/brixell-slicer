@@ -422,13 +422,14 @@ fn imports_orca_presets_onto_the_closest_profile() {
     std::fs::write(
         &file,
         r#"{"type": "process", "name": "0.12 fino", "inherits": "0.12mm Standard @BBL X1C",
-            "layer_height": "0.12", "wall_loops": "4", "unknown_key": "1"}"#,
+            "layer_height": "0.12", "wall_loops": "4", "unknown_key": "1", "post_process": ["echo"]}"#,
     )
     .unwrap();
     let got = ws.import_profiles(&file, DEFAULT_MACHINE).unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].name, "0.12 fino");
     assert!(got[0].base.starts_with("0.12mm"), "{}", got[0].base);
+    assert!(got[0].scripts_left_out);
     let p = ws.library.get(ProfileKind::Process, "0.12 fino").unwrap();
     assert_eq!(p.get_f64("wall_loops"), Some(4.0));
     assert!(p.user && !p.values.contains_key("unknown_key"));
@@ -716,6 +717,27 @@ fn cuts_a_placed_part_in_two() {
 }
 
 #[cfg(unix)]
+#[test]
+fn only_the_scripts_of_the_printer_run() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let id = ws.add_primitive(Primitive::Cube, 20.0).unwrap().id;
+    let req = request(vec![PlacedRequest {
+        id,
+        matrix: translate(120.0, 120.0, 0.0),
+        filament: 1,
+        extras: Default::default(),
+    }]);
+    let mut job = ws.build_job(&req, dir.path().join("w")).unwrap();
+    job.machine
+        .insert("post_process".into(), json!(["one\n two ", ""]));
+    job.process.insert("post_process".into(), json!(["three"]));
+    assert_eq!(take_post_process(&mut job), ["one", "two"]);
+    assert!(!job.machine.contains_key("post_process"));
+    assert!(!job.process.contains_key("post_process"));
+}
+
 #[test]
 fn post_process_scripts_get_the_gcode_path() {
     let dir = tempfile::tempdir().unwrap();

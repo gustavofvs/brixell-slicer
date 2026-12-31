@@ -35,7 +35,7 @@ import { PrintModesSection } from "../../plugins/ui/PrintModes";
 import { useGuideRequest } from "../guide/ask";
 import { addPoint, type MeasurePoint } from "../measure";
 import { BrixGuide } from "./guide/BrixGuide";
-import { CutPanel } from "./CutPanel";
+import { CutPanel, CutPick } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
 import { PaintPanel } from "./PaintPanel";
 import { TextDialog, type TextTarget } from "./TextDialog";
@@ -64,6 +64,7 @@ export function Workspace() {
   const cutAt = cutting ? (cutPlane?.id === cutting.id ? cutPlane.h : cutting.footprint.height / 2) : 0;
   const cutTilt: [number, number] = cutting && cutPlane?.id === cutting.id ? cutPlane.tilt : [0, 0];
   const slicingSince = state.slice.status === "slicing" ? state.slice.startedAt : null;
+  const cutOut = state.tool === "cut" && state.view === "prepare" && slicingSince === null;
   const measuring = state.tool === "measure" && state.view === "prepare" && slicingSince === null;
   const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
   const [menu, setMenu] = useState<PartMenuAt | null>(null);
@@ -225,6 +226,8 @@ export function Workspace() {
                   tilt={cutTilt}
                   onPlane={(h, tilt) => setCutPlane({ id: cutting.id, h, tilt })}
                 />
+              ) : cutOut && state.objects.length > 0 ? (
+                <CutPick key="cut-pick" />
               ) : (
                 selected && !asking && slicingSince === null && <TransformPanel key={selected.id} object={selected} />
               )}
@@ -259,14 +262,21 @@ export function Workspace() {
 
             <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
 
-            {/* His questions wait while the brush is out: both live in the same corner. */}
+            {/* His questions wait while the brush, the knife or the ruler is out: they would cover the part being worked on. */}
             {setup && !teaching && (
-              <div className={painting.painter ? "hidden" : "contents"}>
+              <div className={painting.painter || cutOut || measuring ? "hidden" : "contents"}>
                 <BrixGuide />
               </div>
             )}
             {/* There is one Brix: while he teaches, or suggests colours in the paint panel, he is not in his corner. */}
-            {!teaching && !painting.painter && <Assistant quiet={Boolean(cutting)} className={previewing ? "bottom-40 left-4" : "bottom-4 left-[334px]"} />}
+            {!teaching && !painting.painter && (
+              <Assistant
+                quiet={Boolean(cutting)}
+                className={previewing ? "bottom-40 left-4" : "bottom-4 left-[334px]"}
+                // Beside the summary and the G-code on the preview, beside the edge of the window when preparing.
+                tipClassName={previewing ? "max-w-[min(460px,calc(100vw-51rem))]" : undefined}
+              />
+            )}
           </div>
         </main>
       </div>

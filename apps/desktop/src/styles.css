@@ -24,6 +24,8 @@
   --popover: #ffffff;
   --popover-foreground: #18181b;
   --primary: #2563eb;
+  /* The same blue when it is small text or an icon on the page: lighter in the dark theme, where the button blue is hard to read. */
+  --primary-text: #2563eb;
   --primary-hover: #1d4ed8;
   --primary-foreground: #ffffff;
   --secondary: #e9e9ed;
@@ -73,6 +75,7 @@
   --popover: #1b1b1d;
   --popover-foreground: #ededef;
   --primary: #2563eb;
+  --primary-text: #6b9bff;
   --primary-hover: #3b74f0;
   --primary-foreground: #ffffff;
   --secondary: #2a2a2d;
@@ -154,6 +157,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --text-color-primary: var(--primary-text);
   --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);

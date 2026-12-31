@@ -109,8 +109,8 @@ export function FilamentSection() {
       )}
       {changer && state.setup.machine.cloud && <SyncStatus state={sync.state} onRetry={() => void sync.run()} />}
       {others && sync.state.status !== "working" && (
-        <div role="status" className="mb-2 flex items-center gap-2 rounded-xl bg-foreground/[0.045] py-1.5 pr-1.5 pl-3 text-xs">
-          <span className="min-w-0 flex-1">{f.otherSpools}</span>
+        <div role="status" className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-foreground/[0.045] py-1.5 pr-1.5 pl-3 text-xs">
+          <span className="min-w-40 flex-1">{f.otherSpools}</span>
           <Button variant="secondary" size="xs" className="shrink-0 rounded-full" onClick={() => dispatch({ type: "syncSlots", slots: loaded })}>
             {f.useSpools}
           </Button>

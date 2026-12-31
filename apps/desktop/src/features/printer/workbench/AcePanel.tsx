@@ -489,7 +489,7 @@ function SpoolCard({
                   {formatGrams(remaining)} <span className="text-foreground/75">({level.percent}%)</span>
                 </span>
                 <div className="h-1.5 w-full max-w-24 overflow-hidden rounded-full bg-foreground/15">
-                  <div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${level.percent}%`, backgroundColor: barColor }} />
+                  <div className="h-full rounded-full ring-1 ring-foreground/25 transition-[width] duration-300 ring-inset" style={{ width: `${level.percent}%`, backgroundColor: barColor }} />
                 </div>
               </>
             )}

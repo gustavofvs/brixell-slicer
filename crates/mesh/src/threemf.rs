@@ -17,6 +17,9 @@ use zip::ZipArchive;
 const DEFAULT_MODEL_PATH: &str = "3D/3dmodel.model";
 /// Guards against component cycles and absurdly deep nesting.
 const MAX_DEPTH: usize = 16;
+/// Copies of copies grow fast: past these, a small file would fill the memory.
+const MAX_VISITS: usize = 1_000_000;
+const MAX_ELEMENTS: usize = 150_000_000;
 /// Refuses parts that would decompress to more than this (zip bombs).
 const MAX_PART_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
@@ -63,6 +66,10 @@ pub fn parse<R: Read + Seek>(
     }
 
     let mut out = Vec::with_capacity(build.len());
+    let mut budget = Budget {
+        visits: MAX_VISITS,
+        elements: MAX_ELEMENTS,
+    };
     for (i, item) in build.iter().enumerate() {
         let path = item.path.clone().unwrap_or_else(|| root.clone());
         let mut mesh = Mesh::default();
@@ -74,12 +81,17 @@ pub fn parse<R: Read + Seek>(
             item.object_id,
             &item.transform,
             0,
+            &mut budget,
             &mut mesh,
             &mut name,
         )?;
         let unit = files[&root].unit_to_mm;
         if (unit - 1.0).abs() > f32::EPSILON {
             mesh = mesh.transformed(&Transform::scale(unit));
+        }
+        let real = |v: &Vec3| v.x.is_finite() && v.y.is_finite() && v.z.is_finite();
+        if !mesh.vertices.iter().all(real) {
+            return Err(err("a part is placed too far away"));
         }
         let name = name.unwrap_or_else(|| {
             if build.len() == 1 {
@@ -93,6 +105,26 @@ pub fn parse<R: Read + Seek>(
     Ok(out)
 }
 
+/// How much one file may still unfold into.
+struct Budget {
+    visits: usize,
+    elements: usize,
+}
+
+impl Budget {
+    fn spend(&mut self, mesh: Option<&Mesh>) -> Result<(), LoadError> {
+        let elements = mesh.map_or(0, |m| m.vertices.len().max(m.triangles.len()));
+        match (
+            self.visits.checked_sub(1),
+            self.elements.checked_sub(elements),
+        ) {
+            (Some(v), Some(e)) => (self.visits, self.elements) = (v, e),
+            _ => return Err(err("the parts unfold into too many triangles")),
+        }
+        Ok(())
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn collect<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
@@ -101,6 +133,7 @@ fn collect<R: Read + Seek>(
     object_id: u32,
     transform: &Transform,
     depth: usize,
+    budget: &mut Budget,
     out: &mut Mesh,
     name: &mut Option<String>,
 ) -> Result<(), LoadError> {
@@ -115,6 +148,7 @@ fn collect<R: Read + Seek>(
     if name.is_none() {
         name.clone_from(&object.name);
     }
+    budget.spend(object.mesh.as_ref())?;
     if let Some(mesh) = &object.mesh {
         out.append(&mesh.transformed(transform));
     }
@@ -129,6 +163,7 @@ fn collect<R: Read + Seek>(
             c.object_id,
             &child_transform,
             depth + 1,
+            budget,
             out,
             name,
         )?;
@@ -503,10 +538,15 @@ const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 </Relationships>"#;
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+    // XML has no way to write most control characters.
+    s.replace(
+        |c: char| c.is_control() || c == '\u{fffe}' || c == '\u{ffff}',
+        " ",
+    )
+    .replace('&', "&amp;")
+    .replace('<', "&lt;")
+    .replace('>', "&gt;")
+    .replace('"', "&quot;")
 }
 
 /// Writes a core-spec 3MF that other slicers open with the parts in place,
@@ -714,6 +754,24 @@ mod tests {
         // 1 cm cube = 10 mm, moved 2 cm = 20 mm.
         assert_relative_eq!(r.volume_mm3, 1000.0, epsilon = 1e-2);
         assert_relative_eq!(r.bounds.min.x, 20.0, epsilon = 1e-4);
+    }
+
+    #[test]
+    fn refuses_copies_of_copies_without_end() {
+        // Ten objects, each eight copies of the one before: a billion cubes.
+        let mut model = String::from(
+            r#"<model unit="millimeter"><resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"#,
+        );
+        for id in 2..=11 {
+            let copy = format!(r#"<component objectid="{}"/>"#, id - 1);
+            model += &format!(
+                r#"<object id="{id}"><components>{}</components></object>"#,
+                copy.repeat(8)
+            );
+        }
+        model += r#"</resources><build><item objectid="11"/></build></model>"#;
+        let pkg = package(&[("3D/3dmodel.model", model)]);
+        assert!(parse(pkg, "x").is_err());
     }
 
     #[test]

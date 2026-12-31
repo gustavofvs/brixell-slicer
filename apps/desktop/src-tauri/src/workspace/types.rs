@@ -257,4 +257,6 @@ pub struct ImportedProfile {
     pub base: String,
     /// Settings that came from the file and differ from the base.
     pub settings: usize,
+    /// The file asked to run commands after slicing; they were left out.
+    pub scripts_left_out: bool,
 }

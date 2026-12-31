@@ -6,6 +6,6 @@ export const floatingPanel =
   "data-[side=bottom]:slide-in-from-top-1 data-[side=top]:slide-in-from-bottom-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1";
 
 export const menuItem =
-  "relative flex h-8 items-center gap-2 rounded-xl px-2.5 text-sm outline-none select-none transition-colors duration-100 " +
+  "relative flex min-h-8 items-center gap-2 rounded-xl px-2.5 py-1 text-sm outline-none select-none transition-colors duration-100 " +
   "data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-45 " +
   "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground";

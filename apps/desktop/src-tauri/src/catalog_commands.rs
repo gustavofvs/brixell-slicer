@@ -42,15 +42,24 @@ impl CatalogState {
             .unwrap_or_else(|_| std::env::temp_dir().join("brixell-data"))
             .join("catalog");
 
+        let spare = std::env::temp_dir().join(format!("brixell-{}", uuid::Uuid::new_v4()));
         let cache = Arc::new(
-            DiskCache::with_default_limits(cache_root).unwrap_or_else(|e| {
-                panic!("failed to create catalog cache dir: {e}");
-            }),
+            DiskCache::with_default_limits(cache_root)
+                .or_else(|e| {
+                    // The model library is not worth keeping the slicer shut.
+                    eprintln!("catalog cache in a temporary folder: {e}");
+                    DiskCache::with_default_limits(spare.join("cache"))
+                })
+                .expect("a temporary folder to write in"),
         );
         let library = Arc::new(Mutex::new(
-            LibraryStore::load(data_root.join("library.v1.json")).unwrap_or_else(|e| {
-                panic!("failed to load catalog library: {e}");
-            }),
+            LibraryStore::load(data_root.join("library.v1.json"))
+                .or_else(|e| {
+                    // The file stays as it is, for the next start.
+                    eprintln!("could not read the catalog library: {e}");
+                    LibraryStore::load(spare.join("library.v1.json"))
+                })
+                .expect("an empty library"),
         ));
 
         Self {

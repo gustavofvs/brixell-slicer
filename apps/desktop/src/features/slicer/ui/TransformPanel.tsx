@@ -56,12 +56,12 @@ export function TransformPanel({ object }: { object: PlateObject }) {
       exit={{ opacity: 0, x: 12, transition: { duration: 0.12 } }}
       transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
       aria-label={object.name}
-      className="glass pointer-events-auto absolute top-[4.25rem] right-3 z-20 flex max-h-[calc(100%-11rem)] w-64 flex-col overflow-hidden rounded-3xl"
+      className="glass pointer-events-auto absolute top-[4.25rem] right-3 z-20 flex max-h-[calc(100%-14rem)] w-64 flex-col overflow-hidden rounded-3xl"
     >
-      <p className="truncate border-b border-border px-3.5 py-2.5 text-sm font-semibold" title={object.name}>
+      <p className="shrink-0 truncate border-b border-border px-3.5 py-2.5 text-sm font-semibold" title={object.name}>
         {object.name}
       </p>
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-4 p-3.5">
           <Group title={t.object.position}>
             <div className="grid grid-cols-2 gap-2">

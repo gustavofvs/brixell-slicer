@@ -809,6 +809,7 @@ export const ja = {
     importFilter: "OrcaSlicer または Bambu Studio のプロファイル",
     imported: (n: number) => `プロファイルを ${n} 個読み込みました。`,
     importedDetail: (names: string) => `「自分のプロファイル」に入りました：${names}`,
+    importedNoScripts: "安全のため、ファイルの後処理スクリプトは読み込んでいません。信頼できる場合は、プリンターのプロファイルに書いてください。",
     edit: "プロファイルを編集",
     editPrinter: "プリンターを編集",
     editFilament: "フィラメントを編集",
@@ -1672,7 +1673,18 @@ export const ja = {
   },
   guide: {
     open: "Brix におまかせ",
-    openHint: "2 つの質問に答えると、Brix がすべて設定します。",
+    openHint: "Brix がパーツを見て、すべて設定します。",
+    alone: {
+      label: "パーツだけを見て決める",
+      detail: "質問はありません。形を見て候補を試し、いちばん良いものを適用します。",
+      signs: {
+        holes: "ねじや軸の穴があるので、実用に耐える設定にしました。",
+        frame: "腕のある開いた形なので、力に耐える設定にしました。",
+        cup: "コップや花瓶のような形なので、壁をしっかり閉じました。",
+        shape: "曲面があるので、見た目を大切にしました。",
+        plain: "シンプルなパーツなので、強さ、見た目、時間のバランスを取りました。",
+      },
+    },
     region: "Brix からの質問",
     purposeQuestion: "このパーツは何に使いますか？",
     purposeQuestionMany: "これらのパーツは何に使いますか？",

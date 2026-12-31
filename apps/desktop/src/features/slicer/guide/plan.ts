@@ -21,6 +21,8 @@ export interface GuidePlan {
   materials: readonly string[];
   /** The same recipe with supports, for a slice that came out with something starting in the air. */
   propped: (recipe: Recipe) => Recipe | null;
+  /** The quick recipe with the layers of `like`, for when taller ones turned out slower. */
+  swifter: (like: Recipe) => Recipe | null;
 }
 
 /** The settings with the printer's own angle for supports. */
@@ -77,6 +79,10 @@ export function planGuide(
     misfits: outside.map((o) => o.id),
     repaired: options.repaired,
     materials,
+    swifter: ({ process }) => {
+      const one: Answers = { ...answers, taste: "fast" };
+      return recipeFor(one, facts, setup, { ...advice, process }, learned(one));
+    },
     propped: ({ taste }) => {
       if (advice.supportless) return null;
       const one = { ...answers, taste };
