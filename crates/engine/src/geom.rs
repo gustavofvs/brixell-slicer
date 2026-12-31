@@ -9,6 +9,7 @@ use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay::Overlay;
 use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::i_float::int::point::IntPoint;
+use std::borrow::Cow;
 use std::cell::RefCell;
 
 pub type Point = IntPoint<i32>;
@@ -73,16 +74,16 @@ pub fn offset_round(shapes: &[Shape], delta: i32) -> Shapes {
     moved(shapes, delta, true)
 }
 
-fn moved(shapes: &[Shape], delta: i32, round: bool) -> Shapes {
+fn moved<S: std::borrow::Borrow<Shape>>(shapes: &[S], delta: i32, round: bool) -> Shapes {
     if shapes.is_empty() {
         return Vec::new();
     }
     if delta == 0 {
-        return shapes.to_vec();
+        return shapes.iter().map(|s| s.borrow().clone()).collect();
     }
     let moved: Shape = shapes
         .iter()
-        .flatten()
+        .flat_map(|s| s.borrow())
         .map(|c| moved_loop(c, f64::from(delta), round))
         .filter(|c| c.len() >= 3)
         .collect();
@@ -243,12 +244,36 @@ pub fn convex_hull(points: impl IntoIterator<Item = Point>) -> Contour {
 /// A blunt tip can come back as a longer, sharp one: what then sticks out of
 /// the original is cut away.
 pub fn open(shapes: &[Shape], width: i32) -> Shapes {
-    let core = tidy(offset(shapes, -width));
-    let back = tidy(offset(&core, width));
-    if core.iter().flatten().any(|c| has_tip(c)) {
+    let (back, sharp) = reopened(shapes, width);
+    if sharp {
         return intersect(&back, shapes);
     }
     back
+}
+
+/// What [`open`] keeps, and the thin parts it takes away.
+pub fn open_split(shapes: &[Shape], width: i32) -> (Shapes, Shapes) {
+    let (back, sharp) = reopened(shapes, width);
+    if sharp {
+        return split(shapes, &back);
+    }
+    let thin = difference(shapes, &back);
+    (back, thin)
+}
+
+/// `shapes` shrunk and grown back, and whether a tip of it may stick out.
+fn reopened(shapes: &[Shape], width: i32) -> (Shapes, bool) {
+    // What outlives the shrinking holds a circle this wide. Most pieces of a
+    // detailed layer are slivers that do not, and need no closer look.
+    let least = 3.0 * f64::from(width - 1).max(0.0).powi(2) / (SCALE * SCALE);
+    let wide: Vec<&Shape> = shapes
+        .iter()
+        .filter(|s| shape_area_mm2(s) >= least)
+        .collect();
+    let core = tidy(moved(&wide, -width, false));
+    let back = tidy(offset(&core, width));
+    let sharp = core.iter().flatten().any(|c| has_tip(c));
+    (back, sharp)
 }
 
 /// Whether `shape` covers any part of `area`.
@@ -331,15 +356,47 @@ fn overlay(a: &[Shape], b: &[Shape], rule: OverlayRule) -> Shapes {
     solve(a, b, rule, FillRule::NonZero)
 }
 
-/// Runs a boolean operation on this thread's solver, which keeps its working
-/// memory: a slice makes tens of thousands of these calls.
 fn solve(a: &[Shape], b: &[Shape], rule: OverlayRule, fill: FillRule) -> Shapes {
+    with_solver(|solver| {
+        solver.reinit_with_subj_and_clip(a, b);
+        solver.overlay(rule, fill)
+    })
+}
+
+/// Lends this thread's solver, which keeps its working memory: a slice makes
+/// tens of thousands of boolean operations.
+fn with_solver<T>(run: impl FnOnce(&mut Overlay<i32>) -> T) -> T {
     thread_local! {
         static SOLVER: RefCell<Overlay<i32>> = RefCell::new(Overlay::new(0));
     }
-    SOLVER.with_borrow_mut(|solver| {
-        solver.reinit_with_subj_and_clip(a, b);
-        solver.overlay(rule, fill)
+    SOLVER.with_borrow_mut(run)
+}
+
+/// `a` cut in two by `b`: what is inside it and what is outside, for little
+/// more than the cost of one of them.
+pub fn split(a: &[Shape], b: &[Shape]) -> (Shapes, Shapes) {
+    if a.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let b = if boxes_disjoint(a, b) {
+        Cow::Borrowed(&[][..])
+    } else {
+        near(b, a)
+    };
+    if b.is_empty() {
+        return (Vec::new(), a.to_vec());
+    }
+    with_solver(|solver| {
+        solver.reinit_with_subj_and_clip(a, &*b);
+        let mut buffer = solver.boolean_buffer.take().unwrap_or_default();
+        let parts = solver.build_graph_view(FillRule::NonZero).map(|graph| {
+            (
+                graph.extract_shapes(OverlayRule::Intersect, &mut buffer),
+                graph.extract_shapes(OverlayRule::Difference, &mut buffer),
+            )
+        });
+        solver.boolean_buffer = Some(buffer);
+        parts.unwrap_or_default()
     })
 }
 
@@ -414,7 +471,11 @@ pub fn intersect(a: &[Shape], b: &[Shape]) -> Shapes {
     if a.is_empty() || b.is_empty() || boxes_disjoint(a, b) {
         return Vec::new();
     }
-    overlay(a, b, OverlayRule::Intersect)
+    let (a, b) = (near(a, b), near(b, a));
+    if a.is_empty() || b.is_empty() {
+        return Vec::new();
+    }
+    overlay(&a, &b, OverlayRule::Intersect)
 }
 
 pub fn difference(a: &[Shape], b: &[Shape]) -> Shapes {
@@ -424,7 +485,32 @@ pub fn difference(a: &[Shape], b: &[Shape]) -> Shapes {
     if b.is_empty() || boxes_disjoint(a, b) {
         return a.to_vec();
     }
-    overlay(a, b, OverlayRule::Difference)
+    let b = near(b, a);
+    if b.is_empty() {
+        return a.to_vec();
+    }
+    overlay(a, &b, OverlayRule::Difference)
+}
+
+/// The shapes of `from` whose boxes meet the box of some shape of `other`.
+/// A layer of a detailed part has hundreds of small areas, and the cost of a
+/// boolean operation grows with every border it is given, near or not.
+fn near<'a>(from: &'a [Shape], other: &[Shape]) -> Cow<'a, [Shape]> {
+    if from.len() < 2 {
+        return Cow::Borrowed(from);
+    }
+    let others: Vec<_> = other.iter().filter_map(shape_bounds).collect();
+    let keep: Vec<bool> = from
+        .iter()
+        .map(|s| {
+            shape_bounds(s).is_some_and(|b| others.iter().any(|&o| !boxes_disjoint_bounds(b, o)))
+        })
+        .collect();
+    if keep.iter().all(|&k| k) {
+        return Cow::Borrowed(from);
+    }
+    let kept = from.iter().zip(keep).filter(|(_, k)| *k);
+    Cow::Owned(kept.map(|(s, _)| s.clone()).collect())
 }
 
 /// Builds shapes from loose loops, whatever their winding, with the

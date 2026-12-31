@@ -903,7 +903,12 @@ impl<'a> Common<'a> {
     }
 }
 
-/// Splits fill areas into top, bottom, solid and sparse.
+/// Several areas as one list, not joined: a boolean operation takes shapes that
+/// touch or overlap as they are, and joining them first costs as much again.
+fn together(areas: &[&Shapes]) -> Shapes {
+    areas.iter().flat_map(|a| a.iter().cloned()).collect()
+}
+
 /// Width of the wall band (outer wall centre to the innermost wall's inner
 /// edge) times √2: how far top and bridge skins grow into solid next to them.
 fn skin_margin(cfg: &Config, w: Widths) -> f64 {
@@ -917,6 +922,7 @@ fn skin_margin(cfg: &Config, w: Widths) -> f64 {
     band * std::f64::consts::SQRT_2
 }
 
+/// Splits fill areas into top, bottom, solid and sparse.
 fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
     let n = slices.len();
     let empty: Shapes = Vec::new();
@@ -937,8 +943,14 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
         cfg.vertical_shell.reach(cfg.top_layers),
         cfg.vertical_shell.reach(cfg.bottom_layers),
     );
-    let walls_up = Common::new(&inner, reach_up);
-    let walls_down = Common::new(&inner, reach_down);
+    // The layer itself counts too: what is outside its own walls is not filled
+    // anyway, and one run from below to above costs less than one on each side.
+    let around = if reach_up + reach_down == 0 {
+        0
+    } else {
+        reach_down + 1 + reach_up
+    };
+    let walls = Common::new(&inner, around);
     let min_sparse = cfg.min_sparse_area;
     let top_layers = cfg.top_layers as isize;
     let bottom_layers = cfg.bottom_layers as isize;
@@ -965,11 +977,7 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
             });
         };
         // The inner areas are the smallest: they go first.
-        for part in walls_up.parts(i + 1).into_iter().flatten() {
-            narrow(part);
-        }
-        let from = i - reach_down as isize;
-        for part in walls_down.parts(from).into_iter().flatten() {
+        for part in walls.parts(i - reach_down as isize).into_iter().flatten() {
             narrow(part);
         }
         for part in up.parts(i + 1 + seen_up as isize).into_iter().flatten() {
@@ -1006,82 +1014,60 @@ fn classify(cfg: &Config, slices: &[Shapes], regions: &mut [LayerRegions]) {
             } else {
                 local(&covered)
             };
-            let solid_all = if top_layers == 0 && bottom_layers == 0 {
-                Vec::new()
+            // What may be sparse, and what must be solid.
+            let (within, solid_all) = if top_layers == 0 && bottom_layers == 0 {
+                (fill.clone(), Vec::new())
             } else {
-                geom::difference(fill, &local_covered)
+                geom::split(fill, &local_covered)
             };
             let (top_raw, bottom_raw) = if i == 0 {
                 (Vec::new(), fill.clone())
             } else {
-                let local_above = local(above);
-                let local_below = local(below);
-                let top = geom::difference(fill, &local_above);
-                let bottom = geom::difference(&geom::difference(fill, &local_below), &top);
+                let top = geom::difference(fill, &local(above));
+                let bottom = geom::difference(fill, &together(&[&local(below), &top]));
                 (top, bottom)
             };
             // Skin strips too thin for straight lines get a gap-fill line.
-            let raw_skins = geom::union(&top_raw, &bottom_raw);
+            let raw_skins = together(&[&top_raw, &bottom_raw]);
             let solid_raw = geom::tidy(geom::difference(&solid_all, &raw_skins));
-            let top = if top_raw.is_empty() {
-                Vec::new()
-            } else {
-                geom::open(&top_raw, sliver)
-            };
-            let bottom = if bottom_raw.is_empty() {
-                Vec::new()
-            } else {
-                geom::open(&bottom_raw, sliver)
-            };
-            let mut solid = if solid_raw.is_empty() {
-                Vec::new()
-            } else {
-                geom::open(&solid_raw, sliver)
-            };
+            let (top, thin_top) = geom::open_split(&top_raw, sliver);
+            let (bottom, thin_bottom) = geom::open_split(&bottom_raw, sliver);
+            let (mut solid, thin_solid) = geom::open_split(&solid_raw, sliver);
             // Thin strips of inner solid nobody sees: sparse lines run on
             // through them to the wall instead of stopping short of it.
             let mut open_strips = Vec::new();
             if cfg.gap_fill != GapFill::Nowhere {
-                let thin_top = geom::difference(&top_raw, &top);
-                let thin_bottom = geom::difference(&bottom_raw, &bottom);
-                let mut thin = geom::union(&thin_top, &thin_bottom);
-                let thin_solid = geom::difference(&solid_raw, &solid);
+                let mut thin = together(&[&thin_top, &thin_bottom]);
                 if cfg.gap_fill == GapFill::Everywhere {
-                    thin = geom::union(&thin, &thin_solid);
+                    thin.extend(thin_solid);
                 } else {
                     open_strips = thin_solid;
                 }
                 if !thin.is_empty() {
-                    island.gaps = geom::union(&island.gaps, &thin);
+                    island.gaps = geom::union_all(&together(&[&island.gaps, &thin]));
                 }
             }
             // Top and bridge skins reach a little into the solid around
             // them, so their edges rest on solid lines instead of ending
             // where the classification happened to cut (Orca does the same).
-            let (top, bottom) = if solid.is_empty() {
-                (top, bottom)
-            } else {
-                let grow = |skin: Shapes, solid: &mut Shapes| -> Shapes {
-                    if skin.is_empty() {
-                        return skin;
-                    }
-                    let reach = geom::intersect(&geom::offset(&skin, margin), solid);
-                    if reach.is_empty() {
-                        return skin;
-                    }
-                    *solid = geom::difference(solid, &reach);
-                    geom::union(&skin, &reach)
-                };
-                let top = grow(top, &mut solid);
-                let bottom = if i == 0 {
-                    bottom
-                } else {
-                    grow(bottom, &mut solid)
-                };
-                (top, bottom)
+            let grow = |skin: Shapes, solid: &mut Shapes| -> Shapes {
+                if skin.is_empty() || solid.is_empty() {
+                    return skin;
+                }
+                let (reach, rest) = geom::split(solid, &geom::offset(&skin, margin));
+                if reach.is_empty() {
+                    return skin;
+                }
+                *solid = rest;
+                geom::union(&skin, &reach)
             };
-            let mut sparse = geom::difference(fill, &geom::union(&solid_all, &top));
-            sparse = geom::difference(&sparse, &bottom);
+            let top = grow(top, &mut solid);
+            let bottom = if i == 0 {
+                bottom
+            } else {
+                grow(bottom, &mut solid)
+            };
+            let sparse = geom::difference(&within, &together(&[&top, &bottom]));
             // Tiny sparse pockets print better as solid.
             let (keep, small): (Shapes, Shapes) = sparse
                 .into_iter()

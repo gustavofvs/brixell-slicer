@@ -20,6 +20,7 @@ pub fn find(
 ) -> Shapes {
     // Between the inner edge of each wall and the outer edge of the next one,
     // and between the innermost wall and the fill area.
+    let min_area = width * width;
     let mut gaps: Shapes = Vec::new();
     for k in 0..walls.len() {
         let between = match walls.get(k + 1) {
@@ -29,13 +30,16 @@ pub fn find(
             ),
             None => geom::difference(inside, fill_area),
         };
-        if !between.is_empty() {
-            gaps.extend(between);
-        }
+        // Too small now is too small later: the slivers a detailed outline
+        // leaves by the hundreds go no further.
+        gaps.extend(
+            between
+                .into_iter()
+                .filter(|g| geom::shape_area_mm2(g) >= min_area),
+        );
     }
     // Drop slivers thinner than ~1/5 of a line: rounding noise, not gaps.
     let gaps = geom::open(&gaps, to_units(width * 0.1));
-    let min_area = width * width;
     gaps.into_iter()
         .filter(|g| geom::shape_area_mm2(g) >= min_area)
         .collect()
