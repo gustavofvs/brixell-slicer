@@ -40,6 +40,9 @@ struct Entry {
     source: Option<Source>,
     /// Why the app turned it off by itself.
     problem: Option<String>,
+    /// Names of the secrets any version of it had, to forget them all when it
+    /// goes, even if by then it can't be read.
+    secrets: BTreeSet<String>,
     /// Certificates of its devices, by address.
     certificates: BTreeMap<String, String>,
 }
@@ -135,7 +138,8 @@ impl Store {
     pub fn reload(&mut self) {
         self.installed.clear();
         self.broken.clear();
-        for (id, entry) in &self.saved.plugins {
+        let mut learned = false;
+        for (id, entry) in &mut self.saved.plugins {
             // Installed from the site's examples before they came with the app.
             if self.official.contains_key(id) {
                 continue;
@@ -145,7 +149,15 @@ impl Store {
                 Some(Source::File | Source::Github { .. }) => self.dir.join("plugins").join(id),
                 _ => continue,
             };
-            match Package::load(&root) {
+            let loaded = Package::load(&root);
+            let keys = match &loaded {
+                Ok(p) => p.manifest.secret_keys(),
+                Err(_) => secrets_in(&root),
+            };
+            for key in keys {
+                learned |= entry.secrets.insert(key);
+            }
+            match loaded {
                 Ok(p) if p.manifest.id == *id => {
                     self.installed.insert(id.clone(), p);
                 }
@@ -161,6 +173,24 @@ impl Store {
                 }),
             }
         }
+        if learned {
+            // Not saved now is fine: it is learned again at the next start.
+            let _ = self.save();
+        }
+    }
+
+    /// Every secret a plugin may have saved.
+    pub fn secret_keys(&self, id: &str) -> BTreeSet<String> {
+        let mut keys = self
+            .saved
+            .plugins
+            .get(id)
+            .map(|e| e.secrets.clone())
+            .unwrap_or_default();
+        if let Ok(p) = self.package(id) {
+            keys.extend(p.manifest.secret_keys());
+        }
+        keys
     }
 
     pub fn list(&self) -> (Vec<Installed>, Vec<Broken>) {
@@ -461,6 +491,27 @@ impl Store {
     }
 }
 
+/// The secrets a plugin that can't be loaded still names, when its manifest is
+/// at least JSON.
+fn secrets_in(root: &Path) -> Vec<String> {
+    let path = root.join("plugin.json");
+    if !std::fs::metadata(&path).is_ok_and(|m| m.len() <= 256 * 1024) {
+        return Vec::new();
+    }
+    let manifest: Value = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let settings = manifest["settings"].as_array().into_iter().flatten();
+    settings
+        .filter(|s| s["type"] == "secret")
+        .filter_map(|s| s["key"].as_str())
+        .filter(|k| k.len() <= 64)
+        .take(100)
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Never leaves half a file behind.
 fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
     let part = path.with_extension("part");
@@ -658,6 +709,16 @@ mod tests {
         std::fs::write(own.join("plugin.json"), "{").unwrap();
         s.reload();
         assert_eq!(s.list().1[0].id, "hello");
+        assert!(s.secret_keys("hello").contains("token"));
+        // One that was already broken before the app kept the names.
+        let left = json!({ "settings": [{ "key": "old", "type": "secret" }, { "key": "size", "type": "number" }] });
+        std::fs::write(own.join("plugin.json"), left.to_string()).unwrap();
+        let mut s = open(dir.path());
+        assert_eq!(s.list().1[0].id, "hello");
+        assert_eq!(
+            s.secret_keys("hello").iter().collect::<Vec<_>>(),
+            ["old", "token"]
+        );
         s.remove("hello").unwrap();
         assert!(own.join("main.js").exists(), "the author's folder stays");
         assert!(s.list().1.is_empty());

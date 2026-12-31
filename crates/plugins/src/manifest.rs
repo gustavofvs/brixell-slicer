@@ -382,6 +382,15 @@ pub fn placeholders(template: &str) -> Option<Vec<&str>> {
 const MAX_ITEMS: usize = 40;
 
 impl Manifest {
+    /// The settings kept in the keychain.
+    pub fn secret_keys(&self) -> Vec<String> {
+        self.settings
+            .iter()
+            .filter(|s| s.kind == SettingKind::Secret)
+            .map(|s| s.key.clone())
+            .collect()
+    }
+
     /// Reads and checks a `plugin.json`.
     pub fn read(bytes: &[u8]) -> Result<Self> {
         let raw: Value =

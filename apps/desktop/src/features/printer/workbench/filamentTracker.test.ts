@@ -111,6 +111,11 @@ describe("filamentTracker", () => {
     expect(spoolFillLevel(210, 1000)).toMatchObject({ tier: "quarter", status: "low", percent: 21 });
     expect(spoolFillLevel(120, 1000)).toMatchObject({ tier: "low", status: "critical", percent: 12 });
     expect(spoolFillLevel(0, 1000)).toMatchObject({ tier: "empty", status: "empty", percent: 0 });
+    // A small spool is judged by its own size.
+    expect(spoolFillLevel(250, 250)).toMatchObject({ tier: "full", status: "ok" });
+    expect(spoolFillLevel(100, 250)).toMatchObject({ status: "ok" });
+    expect(spoolFillLevel(60, 250)).toMatchObject({ status: "low" });
+    expect(spoolFillLevel(30, 250)).toMatchObject({ status: "critical" });
     expect(formatGrams(0)).toBe("0 g");
     expect(formatGrams(7.46)).toBe("7,5 g");
     expect(formatGrams(742.3)).toBe("742 g");
@@ -165,6 +170,34 @@ describe("filamentTracker", () => {
     expect(reconcileInventory(end.inventory, makeDetail(), over, 3).changed).toBe(false);
     // One that was never followed says nothing about the spools.
     expect(reconcileInventory(start, makeDetail(), { ...over, projectId: 10 }, 3).changed).toBe(false);
+  });
+
+  it("starts a full spool when the color or the material of a slot changes", () => {
+    const detail = makeDetail();
+    const swapped = makeDetail();
+    swapped.ace[0]!.slots[0]!.color = [0, 0, 0];
+    let inv = updateSpoolWeight({}, detail.ace[0]!.slots[0]!, 80, 500, 1);
+    inv = reconcileInventory(inv, detail, makeJob(5, 1_000), 2).inventory;
+    const later = 10 * 60_000;
+
+    // In the middle of a print, only what comes after counts for the new one.
+    const during = reconcileInventory(inv, swapped, makeJob(5, 2_000), later).inventory["0"]!;
+    expect(during.capacityGrams).toBe(500);
+    expect(500 - during.remainingGrams).toBeCloseTo(mmToGrams(1_000, "PLA"), 0);
+
+    // The person weighed the new spool and then told the printer its color.
+    expect(reconcileInventory(inv, swapped, null, 5_000).inventory["0"]!.remainingGrams).toBe(inv["0"]!.remainingGrams);
+
+    // A slot the printer has not read yet keeps its count.
+    const unread = makeDetail();
+    Object.assign(unread.ace[0]!.slots[0]!, { material: "", color: [0, 0, 0] });
+    expect(reconcileInventory(inv, unread, null, later).changed).toBe(false);
+
+    // After the end, nothing does.
+    const over = { ...makeJob(5, 4_000), state: "finished" as const };
+    const after = reconcileInventory(inv, swapped, over, later).inventory;
+    expect(after["0"]!.remainingGrams).toBe(500);
+    expect(reconcileInventory(after, swapped, over, later + 1).changed).toBe(false);
   });
 
   it("persists and clamps manual spool weight updates in localStorage", () => {
