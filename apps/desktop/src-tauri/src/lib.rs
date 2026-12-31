@@ -88,6 +88,7 @@ pub fn run() {
             app.manage(plugin_commands::PluginState::load(app.handle()));
             app.manage(UnsavedChanges::default());
             app.manage(open_files::OpenFiles::from_launch());
+            open_links::clean();
             app.manage(open_links::OpenLinks::from_launch());
             Ok(())
         })
