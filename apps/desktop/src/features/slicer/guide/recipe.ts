@@ -100,6 +100,7 @@ const SLOPED = 0.18;
 /** Less flat top than this is not worth ironing. */
 const FLAT_TOP_MM2 = 150;
 const TOP_MM = 0.8;
+const QUICK_TOP_MM = 1;
 const BOTTOM_MM = 0.6;
 const SLOW_WALL = 60;
 const CALM_WALL = 100;
@@ -158,6 +159,8 @@ export interface PlateAdvice {
   filaments?: readonly FilamentInfo[];
   /** Spools in use. */
   spools?: number;
+  /** Prints with this preset, whatever layers the taste would ask for. */
+  process?: string;
 }
 
 export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetup, plate: PlateAdvice, levels: Levels = {}): Recipe | null {
@@ -190,10 +193,12 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
     layer.why = "thick";
   }
   const wanted = layer.mm * (nozzle / 0.4);
-  const usual = presets.reduce<ProcessInfo | null>(
-    (best, p) => (best && Math.abs(best.layerHeight - wanted) <= Math.abs(p.layerHeight - wanted) ? best : p),
-    null,
-  );
+  const usual =
+    presets.find((p) => p.name === plate.process) ??
+    presets.reduce<ProcessInfo | null>(
+      (best, p) => (best && Math.abs(best.layerHeight - wanted) <= Math.abs(p.layerHeight - wanted) ? best : p),
+      null,
+    );
   if (!usual) return null;
   // On straight walls a thinner layer changes nothing you can see.
   const finer =
@@ -205,7 +210,8 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   const h = process.layerHeight;
   const own = (id: string) => Number(process.values[id] ?? 0);
   const values: Record<string, SettingValue> = { ...plate.overrides };
-  const reasons: Reason[] = [{ id: "layer", mm: h, why: layer.why }];
+  // Told only when taller layers turned out slower.
+  const reasons: Reason[] = [{ id: "layer", mm: h, why: plate.process ? "balanced" : layer.why }];
 
   const strength = strengthFor(answers);
   const inside = setup.strengths.find((s) => s.id === strength)?.values ?? {};
@@ -230,7 +236,9 @@ export function recipeFor(answers: Answers, facts: PartFacts, setup: PrinterSetu
   values.wall_loops = walls;
   const tight = wants(answers, "water");
   // Thin layers need more of them for the same closed top and bottom.
-  values.top_shell_layers = Math.max(own("top_shell_layers"), Number(inside.top_shell_layers ?? 0), Math.ceil((tight ? TIGHT_SHELL_MM : TOP_MM) / h - 1e-6));
+  // Presets of tall layers have as many of them as the others, which only makes a thicker top.
+  const usualTop = taste === "fast" ? Math.min(own("top_shell_layers"), Math.max(3, Math.ceil(QUICK_TOP_MM / h - 1e-6))) : own("top_shell_layers");
+  values.top_shell_layers = Math.max(usualTop, Number(inside.top_shell_layers ?? 0), Math.ceil((tight ? TIGHT_SHELL_MM : TOP_MM) / h - 1e-6));
   const thicker = step("top", "top_shell_layers");
   if (thicker > 0) {
     values.top_shell_layers += thicker;

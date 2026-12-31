@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, asAppError } from "../../api";
+import { sliceSafely } from "../../guide/alone";
 import type { GuidePlan } from "../../guide/plan";
 import type { Answers, Recipe, Taste } from "../../guide/recipe";
 import { useSlicer } from "../../SlicerContext";
@@ -62,26 +63,34 @@ export function useGuideRuns(answers: Answers, compare: boolean): Runs {
       }
       if (!live || !next) return;
       setPlan(next);
+      const times: Partial<Record<Taste, number>> = {};
+      const swap = (recipe: Recipe) => live && setPlan((p) => p && { ...p, recipes: p.recipes.map((r) => (r.taste === recipe.taste ? recipe : r)) });
       const slice = async (recipe: Recipe) => {
-        const result = await guideSlice(next, recipe);
-        // Looking at the lines finds what looking at the shape missed: something that would fall. One try with supports.
-        if (!result.summary.floatingStarts?.length || !live) return { recipe, result };
-        const propped = next.propped(recipe);
-        if (!propped) return { recipe, result };
-        const better = await guideSlice(next, propped);
-        if (live) setPlan((p) => p && { ...p, recipes: p.recipes.map((r) => (r.taste === propped.taste ? propped : r)) });
-        return { recipe: propped, result: better };
+        const made = await sliceSafely(next, recipe, { slice: guideSlice, live: () => live });
+        const seconds = made.result.summary.printSeconds;
+        const before = times[recipe.taste];
+        if (before !== undefined && seconds >= before) return null;
+        times[recipe.taste] = seconds;
+        if (made.recipe !== next.recipes.find((r) => r.taste === recipe.taste)) swap(made.recipe);
+        return made;
       };
       const asked = next.recipes.filter((r) => r.taste === answers.taste);
       const others = compare ? next.recipes.filter((r) => r.taste !== answers.taste) : [];
-      for (const recipe of [...asked, ...others]) {
-        put(recipe.taste, { status: "slicing" });
+      let swifter: Recipe | null | undefined;
+      const queue = [...asked, ...others];
+      for (const recipe of queue) {
+        if (!live) return;
+        const again = recipe === swifter;
+        if (!again) put(recipe.taste, { status: "slicing" });
         busy = true;
         let result: SliceResult;
         try {
-          ({ result } = await slice(recipe));
+          const made = await slice(recipe);
+          if (!made) continue;
+          ({ result } = made);
         } catch (e) {
           if (!live) return;
+          if (again) continue;
           put(recipe.taste, { status: "failed", error: asAppError(e) });
           continue;
         } finally {
@@ -90,6 +99,13 @@ export function useGuideRuns(answers: Answers, compare: boolean): Runs {
         if (!live) return;
         put(recipe.taste, { status: "done", result, whole: null, closeup: null });
         if (!compare) return;
+        // Thin walls and flat parts can take longer in taller layers: the quick one then gets the layers of the next.
+        const [quick, usual] = [times.fast, times.balanced];
+        if (!swifter && quick !== undefined && usual !== undefined && quick >= usual) {
+          const like = next.recipes.find((r) => r.taste === "balanced");
+          swifter = like && next.swifter(like);
+          if (swifter) queue.push(swifter);
+        }
         // The numbers are worth showing even when the picture cannot be drawn.
         const pictures = await api
           .slicePictures(result.gcodePath, colors.split(","), PICTURE.width, PICTURE.height, PICTURE.closeup)

@@ -115,6 +115,12 @@ be pulled or bent, the one whose layers do not lie across the thin places. The f
 small bracket on a Kobra 4, showed why: standing up, it came out with strings between its two tabs, and the tabs felt as
 if a very hard pull would break them.
 
+**With no answers at all.** "Decide from the part alone" reads what a part is for from its shape: holes up to 12 mm or
+open arms mean use, a round cup or vase gets closed walls, curved shapes are for looking at, and the rest gets the
+middle way. He then slices the balanced option and, when another may be better, that one too. Finer layers win when they
+add up to 20 minutes or 30%; on straight parts of over two hours, where layers look alike, taller ones win when they
+save 15%. These limits are our choice, measured on 19 test shapes, and the times are estimates, not prints.
+
 ## Where the data comes from
 
 - **Presets, plate models and photos:** BambuStudio, OrcaSlicer and Anycubic Slicer Next, all AGPL-3.0 like this

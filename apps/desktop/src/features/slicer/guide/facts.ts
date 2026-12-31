@@ -36,6 +36,8 @@ export interface PartFacts {
   pointed: boolean;
   /** Largest layer of one part, mm²: what pulls on the bed as it shrinks. */
   bulkMm2: number;
+  /** How much of the box around the part it fills (0–1); 1 when unknown. Hooks and brackets fill little of it. */
+  solid: number;
   /** Share of the height (0–1) where the nozzle goes from one piece to another through the air, and may leave strings. */
   apart: number;
 }
@@ -122,7 +124,7 @@ function surfaceOf(mesh: MeshBuffers, report: MeshReport, placement: Placement):
     if (up > 0.996) out.flatTop += area;
     else if (up < -0.996) under.push([p[2]!, area]);
     else if (Math.abs(up) > 0.17 && Math.abs(up) < 0.985) out.sloped += area;
-    else if (Math.abs(up) <= 0.17) {
+    if (Math.abs(up) <= LEANING) {
       const bin = Math.floor(((Math.atan2(ny, nx) + Math.PI) / (2 * Math.PI)) * BINS) % BINS;
       out.walls[bin] = out.walls[bin]! + area;
     }
@@ -130,6 +132,9 @@ function surfaceOf(mesh: MeshBuffers, report: MeshReport, placement: Placement):
   for (const [z, area] of under) if (z > floor + ON_PLATE_MM) out.flatUnder += area;
   return out;
 }
+
+/** Walls lean this much and still count as walls that go round: a vase swells and narrows. */
+const LEANING = 0.35;
 
 /** Walls facing most directions about evenly: a vase, a cup, a knob. */
 function isRound(s: Surface): boolean {
@@ -174,6 +179,7 @@ export function readParts(
     footMm2: 0,
     pointed: false,
     bulkMm2: 0,
+    solid: 1,
     apart: parts.length > 1 ? 1 : 0,
   };
   let total = 0;
@@ -189,6 +195,10 @@ export function readParts(
       const mm = thin * placement.scale * Math.min(...(placement.axes ?? [1, 1, 1]).map(Math.abs));
       facts.thinWallMm = Math.min(facts.thinWallMm ?? Infinity, mm);
     }
+    const [sx, sy, sz] = placement.axes ?? [1, 1, 1];
+    const box = (fp.maxX - fp.minX) * (fp.maxY - fp.minY) * fp.height;
+    const share = Math.abs(part.report.volumeMm3 * placement.scale ** 3 * sx * sy * sz) / box;
+    if (share > 0 && share < facts.solid) facts.solid = share;
     const mesh = outerMesh(part, meshLookup);
     if (!mesh || mesh.indices.length < 3) continue;
     const surface = surfaceOf(mesh, part.report, placement);
