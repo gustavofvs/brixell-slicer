@@ -2,7 +2,7 @@ import { useThree } from "@react-three/fiber";
 import { useEffect } from "react";
 import { Vector3 } from "three";
 
-export type ViewKind = "iso" | "top" | "front" | "fit";
+export type ViewKind = "iso" | "top" | "front" | "bottom" | "fit";
 export interface ViewRequest {
   kind: ViewKind;
   /** Changes on every click, so the same view can be asked twice. */
@@ -42,6 +42,10 @@ export function CameraRig({ bed: [w, d], request, focus }: Props) {
         break;
       case "front":
         position = new Vector3(w / 2, -size * 1.35, size * 0.25);
+        break;
+      case "bottom":
+        // A little to the front, so it reads as the same plate turned over.
+        position = new Vector3(w / 2, d / 2 - size * 0.9, -size * 1.55);
         break;
       case "fit": {
         if (focus) {

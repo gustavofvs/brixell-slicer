@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Box, Boxes, Loader2, Maximize, Monitor, Moon, MousePointer2, Move, Paintbrush, Rotate3d, Ruler, Scissors, Scaling, Square, Sun } from "@/components/icons";
+import { ArrowDownToLine, Box, Boxes, FromBelow, Loader2, Maximize, Monitor, Moon, MousePointer2, Move, Paintbrush, Rotate3d, Ruler, Scissors, Scaling, Square, Sun } from "@/components/icons";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -300,6 +300,7 @@ function useActions(): LauncherAction[] {
         [
           ["iso", t.view.iso, Boxes, "0"],
           ["top", t.view.top, Square, "1"],
+          ["bottom", t.view.bottom, FromBelow, "2"],
           ["front", t.view.front, Box, "3"],
           ["fit", t.view.fit, Maximize, "Z"],
         ] as const

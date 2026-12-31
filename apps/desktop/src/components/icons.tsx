@@ -74,6 +74,8 @@ export const Rows3 = icon(dim(b(3, 3, 14, 3.8)), b(3, 8.1, 14, 3.8), dim(b(3, 13
 export const LayoutGrid = icon(b(3, 3, 6.2, 6.2), dim(b(10.8, 3, 6.2, 6.2), b(3, 10.8, 6.2, 6.2)), b(10.8, 10.8, 6.2, 6.2));
 export const Shapes = icon(o(6.6, 6.4, 3.9), dim(b(11.8, 3, 5.6, 6.6)), s("M10 11l5 6.6H5Z"));
 export const Square = icon(b(4, 4, 12, 12, 1));
+/** The plate over an arrow pointing up at it. */
+export const FromBelow = icon(b(2.6, 3, 14.8, 3.6), dim(s("M10 8.400l5 5.200h-3.300V17.600H8.300V13.600H5Z")));
 export const Cylinder = icon(s("M3.6 7.4c0 3 12.8 3 12.8 0v7.2c0 3-12.8 3-12.8 0Z"), dim(s("M3.6 5.2c0-3 12.8-3 12.8 0s-12.8 3-12.8 0Z")));
 export const Cone = icon(s("M10 2l5.6 11.2c-1.6 1.6-9.6 1.6-11.2 0Z"), dim(s("M3.4 14.800c2.2 2.2 11 2.2 13.2 0v1.400c-2.2 2.4-11 2.4-13.2 0Z")));
 export const Torus = icon(s("M1.8 9.600c0-6.4 16.4-6.4 16.4 0 0 1-.6 1.8-1.4 2.6-1-3.2-12.6-3.2-13.6 0-.8-.8-1.4-1.6-1.4-2.600Z"), dim(s("M4.2 13.600c1-2.8 10.6-2.8 11.6 0-2.6 2.4-9 2.4-11.6 0Z")));

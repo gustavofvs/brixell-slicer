@@ -136,6 +136,7 @@ export const ja = {
     scene: "プリンターのベッドの 3D 表示",
     iso: "3D 表示",
     top: "上から",
+    bottom: "下から",
     front: "正面から",
     fit: "全体を表示",
     cube: ["右", "左", "後ろ", "前", "上", "下"],
@@ -3062,6 +3063,8 @@ export const ja = {
       lightOn: "ライトをつける",
       lightOff: "ライトを消す",
       lightSent: (on: boolean) => on ? "コマンド送信：ライトをオン。" : "コマンド送信：ライトをオフ。",
+      now: "現在の状態",
+      fanWhilePrinting: "印刷中のみ",
       groups: {
         monitor: "モニター",
         control: "操作",

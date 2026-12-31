@@ -1,5 +1,5 @@
 import { useLens } from "@/components/glass/useLens";
-import { Box, Boxes, BoxSelect, Eraser, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "@/components/icons";
+import { Box, Boxes, BoxSelect, Eraser, FromBelow, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -98,12 +98,12 @@ export function Workspace() {
     [has, actions, dispatch],
   );
 
-  // Camera shortcuts, as in Orca: 0 3D, 1 top, 3 front, Z fit.
+  // Camera shortcuts, as in Orca: 0 3D, 1 top, 2 bottom, 3 front, Z fit.
   useEffect(() => {
     if (state.view !== "prepare" && state.view !== "preview") return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=alertdialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
-      const kind = ({ "0": "iso", "1": "top", "3": "front", z: "fit", Z: "fit" } as Record<string, ViewKind>)[e.key];
+      const kind = ({ "0": "iso", "1": "top", "2": "bottom", "3": "front", z: "fit", Z: "fit" } as Record<string, ViewKind>)[e.key];
       if (kind) requestView(kind);
       // T: 3D text, as in Orca (on the selected part, if there is one).
       if ((e.key === "t" || e.key === "T") && state.view === "prepare") {
@@ -266,7 +266,7 @@ export function Workspace() {
               </div>
             )}
             {/* There is one Brix: while he teaches, or suggests colours in the paint panel, he is not in his corner. */}
-            {!teaching && !painting.painter && <Assistant quiet={Boolean(cutting)} className={previewing ? "bottom-40 left-4" : "bottom-4 left-[300px]"} />}
+            {!teaching && !painting.painter && <Assistant quiet={Boolean(cutting)} className={previewing ? "bottom-40 left-4" : "bottom-4 left-[334px]"} />}
           </div>
         </main>
       </div>
@@ -285,6 +285,7 @@ function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {
   }[] = [
     { kind: "iso", label: t.view.iso, key: "0", Icon: Boxes },
     { kind: "top", label: t.view.top, key: "1", Icon: Square },
+    { kind: "bottom", label: t.view.bottom, key: "2", Icon: FromBelow },
     { kind: "front", label: t.view.front, key: "3", Icon: Box },
     { kind: "fit", label: t.view.fit, key: "Z", Icon: Maximize },
   ];

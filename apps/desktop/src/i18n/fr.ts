@@ -136,6 +136,7 @@ export const fr = {
     scene: "Plateau d’impression en 3D",
     iso: "Vue 3D",
     top: "De dessus",
+    bottom: "De dessous",
     front: "De face",
     fit: "Cadrer",
     cube: ["Droite", "Gauche", "Arrière", "Avant", "Dessus", "Dessous"],
@@ -3062,6 +3063,8 @@ export const fr = {
       lightOn: "Allumer la lumière",
       lightOff: "Éteindre la lumière",
       lightSent: (on: boolean) => on ? "Commande envoyée : lumière allumée." : "Commande envoyée : lumière éteinte.",
+      now: "En ce moment",
+      fanWhilePrinting: "Pendant l’impression",
       groups: {
         monitor: "Surveiller",
         control: "Contrôler",

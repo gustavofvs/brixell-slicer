@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import type { BedModel } from "./bedModels";
-import { type Box3, type BufferGeometry, CanvasTexture, ExtrudeGeometry, Shape, SRGBColorSpace } from "three";
+import { BackSide, type Box3, type BufferGeometry, CanvasTexture, ExtrudeGeometry, Shape, SRGBColorSpace } from "three";
 import type { Box } from "../geometry";
 import type { SceneTheme } from "./sceneTheme";
+import { useBelow } from "./useBelow";
 
 interface Props {
   size: [number, number];
@@ -561,6 +562,16 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
   useEffect(() => () => heater?.dispose(), [heater]);
 
   const labelH = Math.max(10, Math.max(w, d) * 0.045);
+  const below = useBelow();
+  // From under it the plate would hide the parts: only a faint sheet of it stays, to tell where it is.
+  if (below) {
+    return (
+      <mesh position={[w / 2, d / 2, -0.06]} raycast={() => null}>
+        <Face w={w} d={d} round={round} />
+        <meshBasicMaterial map={texture} side={BackSide} transparent opacity={0.22} depthWrite={false} toneMapped={false} />
+      </mesh>
+    );
+  }
   return (
     <group>
       <FloorShadow w={w} d={d} round={round} />

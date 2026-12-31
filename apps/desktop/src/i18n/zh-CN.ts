@@ -136,6 +136,7 @@ export const zhCN = {
     scene: "打印机热床 3D 视图",
     iso: "3D 视图",
     top: "俯视",
+    bottom: "仰视",
     front: "正视",
     fit: "适应窗口",
     cube: ["右", "左", "后", "前", "上", "下"],
@@ -3062,6 +3063,8 @@ export const zhCN = {
       lightOn: "开灯",
       lightOff: "关灯",
       lightSent: (on: boolean) => on ? "指令已发送：开灯。" : "指令已发送：关灯。",
+      now: "打印机当前状态",
+      fanWhilePrinting: "仅打印时显示",
       groups: {
         monitor: "监控",
         control: "控制",

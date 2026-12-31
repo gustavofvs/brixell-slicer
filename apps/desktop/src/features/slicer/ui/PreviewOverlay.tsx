@@ -222,7 +222,7 @@ export function PreviewOverlay({ layers, paths, upTo, onUpTo, moves, onMoves, co
         {gcodeLine > 0 && <GcodePanel line={gcodeLine} gcode={result.gcodePath} />}
       </div>
 
-      <div className="glass @container pointer-events-auto absolute right-20 bottom-4 left-[300px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
+      <div className="glass @container pointer-events-auto absolute right-20 bottom-4 left-[334px] z-10 flex h-11 items-center gap-3 rounded-full px-4">
         <Hint label={play.playing ? t.preview.pause : t.preview.play} keys={t.common.spaceKey}>
           <button
             type="button"

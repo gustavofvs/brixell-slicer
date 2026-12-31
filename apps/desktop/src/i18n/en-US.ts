@@ -136,6 +136,7 @@ export const enUS = {
     scene: "Printer bed in 3D",
     iso: "3D view",
     top: "From the top",
+    bottom: "From below",
     front: "From the front",
     fit: "Fit to view",
     cube: ["Right", "Left", "Back", "Front", "Top", "Bottom"],
@@ -3062,6 +3063,8 @@ export const enUS = {
       lightOn: "Turn light on",
       lightOff: "Turn light off",
       lightSent: (on: boolean) => on ? "Command sent: light on." : "Command sent: light off.",
+      now: "On the printer now",
+      fanWhilePrinting: "While printing",
       groups: {
         monitor: "Monitor",
         control: "Control",

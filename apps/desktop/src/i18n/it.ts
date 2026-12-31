@@ -136,6 +136,7 @@ export const it = {
     scene: "Piatto di stampa in 3D",
     iso: "Vista 3D",
     top: "Dall’alto",
+    bottom: "Dal basso",
     front: "Frontale",
     fit: "Inquadra",
     cube: ["Destra", "Sinistra", "Retro", "Fronte", "Sopra", "Sotto"],
@@ -3062,6 +3063,8 @@ export const it = {
       lightOn: "Accendi la luce",
       lightOff: "Spegni la luce",
       lightSent: (on: boolean) => on ? "Comando inviato: luce accesa." : "Comando inviato: luce spenta.",
+      now: "Ora sulla stampante",
+      fanWhilePrinting: "Solo in stampa",
       groups: {
         monitor: "Monitora",
         control: "Controlla",

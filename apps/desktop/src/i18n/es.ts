@@ -136,6 +136,7 @@ export const es = {
     scene: "Cama de la impresora en 3D",
     iso: "Vista 3D",
     top: "Desde arriba",
+    bottom: "Desde abajo",
     front: "De frente",
     fit: "Encuadrar",
     cube: ["Derecha", "Izquierda", "Atrás", "Frente", "Arriba", "Abajo"],
@@ -3062,6 +3063,8 @@ export const es = {
       lightOn: "Encender luz",
       lightOff: "Apagar luz",
       lightSent: (on: boolean) => on ? "Orden enviada: luz encendida." : "Orden enviada: luz apagada.",
+      now: "Ahora en la impresora",
+      fanWhilePrinting: "Solo al imprimir",
       groups: {
         monitor: "Supervisar",
         control: "Controlar",

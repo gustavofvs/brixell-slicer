@@ -20,6 +20,7 @@ import { PlateGlide } from "./PlateGlide";
 import { PlateControls, type PlateButton } from "./PlateControls";
 import type { Painter } from "../painting/Painter";
 import { PlateMesh, disposeAllPlateGeometries } from "./PlateMesh";
+import { useBelow } from "./useBelow";
 import { VolumeMeshes } from "./VolumeMeshes";
 import { readSceneTheme } from "./sceneTheme";
 import { SliceAnimation } from "./SliceAnimation";
@@ -232,6 +233,7 @@ export function Viewport(props: Props) {
         target-position={[w / 2, d / 2, 0]}
       />
       <directionalLight position={[-w, d * 1.5, 260]} intensity={slicingSince === null ? 0.5 : 0.35} />
+      <LightFromBelow at={[w / 2, d / 2]} />
       <Bed size={bed} maxHeight={maxHeight} plateName={plateName} scene={scene} model={bedModel} />
       {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} scene={scene} />}
       {plates && !preview && slicingSince === null && (
@@ -302,7 +304,6 @@ export function Viewport(props: Props) {
         makeDefault
         target={[w / 2, d / 2, 0]}
         enableDamping={false}
-        maxPolarAngle={Math.PI * 0.495}
         onStart={() => {
           window.clearTimeout(stillTimer.current);
           if (preview ? preview.paths.total > LIGHT_ABOVE : dense) setInteracting(true);
@@ -330,4 +331,11 @@ export function Viewport(props: Props) {
       </GizmoHelper>
     </Canvas>
   );
+}
+
+/** The room is lit from above, so the faces that rest on the plate get a light of their own while they are looked at. */
+function LightFromBelow({ at: [x, y] }: { at: [number, number] }) {
+  const below = useBelow();
+  // Always there and only turned up: a light coming or going rebuilds every material.
+  return <directionalLight position={[x - 220, y - 160, -480]} intensity={below ? 1.5 : 0} />;
 }

@@ -164,6 +164,7 @@ export const ptBR = {
     scene: "Mesa da impressora em 3D",
     iso: "Vista 3D",
     top: "De cima",
+    bottom: "De baixo",
     front: "De frente",
     fit: "Enquadrar",
     cube: ["Direita", "Esquerda", "Trás", "Frente", "Topo", "Baixo"],
@@ -3110,6 +3111,8 @@ export const ptBR = {
       lightOn: "Ligar luz",
       lightOff: "Desligar luz",
       lightSent: (on: boolean) => (on ? "Comando enviado: luz ligada." : "Comando enviado: luz desligada."),
+      now: "Agora na impressora",
+      fanWhilePrinting: "Só ao imprimir",
       groups: {
         monitor: "Monitorar",
         control: "Controlar",

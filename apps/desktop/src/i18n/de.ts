@@ -136,6 +136,7 @@ export const de = {
     scene: "Druckbett in 3D",
     iso: "3D-Ansicht",
     top: "Von oben",
+    bottom: "Von unten",
     front: "Von vorne",
     fit: "Einpassen",
     cube: ["Rechts", "Links", "Hinten", "Vorne", "Oben", "Unten"],
@@ -3062,6 +3063,8 @@ export const de = {
       lightOn: "Licht einschalten",
       lightOff: "Licht ausschalten",
       lightSent: (on: boolean) => on ? "Befehl gesendet: Licht an." : "Befehl gesendet: Licht aus.",
+      now: "Jetzt am Drucker",
+      fanWhilePrinting: "Nur beim Drucken",
       groups: {
         monitor: "Überwachen",
         control: "Steuern",
