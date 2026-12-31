@@ -1,10 +1,8 @@
-import { AlertTriangle, FolderInput } from "@/components/icons";
 import { useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./dialog";
 
-export type ConfirmTone = "warning" | "danger" | "info";
 export type ConfirmLayout = "row" | "stack";
 
 export interface ConfirmChoice<T extends string> {
@@ -20,9 +18,10 @@ export interface ConfirmChoice<T extends string> {
 export interface ConfirmOptions<T extends string> {
   title: string;
   description?: string;
-  tone?: ConfirmTone;
+  /** What the question is about, as an image address; shown on top, on the studio floor. */
+  picture?: string | null;
   layout?: ConfirmLayout;
-  /** Left to right (or top to bottom when stacked); the last choice gets focus by default. Escape or × answers null. */
+  /** Left to right (or top to bottom when stacked); the safe one gets focus. Escape or × answers null. */
   choices: ConfirmChoice<T>[];
 }
 
@@ -65,84 +64,75 @@ export function ConfirmHost() {
     () => pending,
   );
   const options = current?.options;
-  const tone: ConfirmTone = options?.tone ?? "warning";
-  const layout: ConfirmLayout = options?.layout ?? "row";
-  const Icon = tone === "info" ? FolderInput : AlertTriangle;
-  const toneClass =
-    tone === "danger"
-      ? "bg-destructive/15 text-destructive"
-      : tone === "info"
-        ? "bg-primary/12 text-primary"
-        : "bg-warning/15 text-warning";
-
-  const mainChoices = layout === "stack" ? (options?.choices.filter((c) => c.variant !== "ghost") ?? []) : [];
-  const footerChoices = layout === "stack" ? (options?.choices.filter((c) => c.variant === "ghost") ?? []) : [];
+  const stacked = options?.layout === "stack";
+  const choices = options?.choices ?? [];
+  const rows = stacked ? choices.filter((c) => c.variant !== "ghost") : [];
+  const buttons = stacked ? choices.filter((c) => c.variant === "ghost") : choices;
+  const main = buttons.find((c) => (c.variant ?? "default") === "default");
+  // Enter never destroys anything: without a main answer, the way out has the focus.
+  const safe = stacked ? rows[0] : (main ?? buttons.find((c) => c.variant !== "destructive"));
 
   return (
     <Dialog open={!!current} onOpenChange={(open) => !open && answer(null)}>
       {options && (
-        <DialogContent className="max-w-md p-6" role="alertdialog">
-          <div className="flex gap-4">
-            <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-2xl", toneClass)}>
-              <Icon className="size-5" aria-hidden="true" />
-            </span>
-            <div className="flex min-w-0 flex-col gap-1.5 pr-6">
-              <DialogTitle className="text-lg">{options.title}</DialogTitle>
-              {options.description && <DialogDescription>{options.description}</DialogDescription>}
+        <DialogContent
+          className="max-w-[31rem]"
+          role="alertdialog"
+          showClose={false}
+          {...(options.description ? {} : { "aria-describedby": undefined })}
+        >
+          {options.picture && (
+            <div className="stage shrink-0 border-b border-border">
+              <img src={options.picture} alt="" draggable={false} className="confirm-picture aspect-[2.5] w-full object-cover" />
             </div>
-          </div>
+          )}
+          <DialogHeader className={cn("pr-6 pb-0", options.picture && "pt-5")}>
+            <DialogTitle className="break-words">{options.title}</DialogTitle>
+            {options.description && <DialogDescription className="break-words">{options.description}</DialogDescription>}
+          </DialogHeader>
 
-          {layout === "stack" ? (
-            <>
-              <div className="-mx-1 mt-4 flex max-h-72 flex-col gap-1.5 overflow-y-auto p-1">
-                {mainChoices.map((c, i) => {
-                  const isDefault = c.variant === "default";
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      autoFocus={i === mainChoices.length - 1}
-                      onClick={() => answer(c.id)}
-                      className={cn(
-                        "flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring",
-                        isDefault
-                          ? "border-foreground/22 bg-accent/85 text-foreground hover:bg-accent dark:border-edge dark:bg-white/[0.08] dark:hover:bg-white/[0.12]"
-                          : c.variant === "destructive"
-                            ? "border-destructive/35 bg-destructive/10 text-destructive hover:bg-destructive/15"
-                            : "border-border bg-card/70 text-foreground hover:border-border-strong hover:bg-accent/70",
-                      )}
-                    >
-                      <span className="flex min-w-0 flex-col">
-                        <span className="truncate text-sm font-medium">{c.label}</span>
-                        {c.hint && <span className="truncate text-xs text-muted-foreground">{c.hint}</span>}
-                      </span>
-                      {c.badge && (
-                        <span className="shrink-0 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                          {c.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              {footerChoices.length > 0 && (
-                <div className="mt-4 flex justify-end gap-2">
-                  {footerChoices.map((c) => (
-                    <Button key={c.id} variant="ghost" onClick={() => answer(c.id)}>
-                      {c.label}
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
-              {options.choices.map((c, i) => (
-                <Button key={c.id} variant={c.variant ?? "outline"} autoFocus={i === options.choices.length - 1} onClick={() => answer(c.id)}>
-                  {c.label}
-                </Button>
+          {stacked && (
+            <div className="mt-4 flex max-h-72 min-h-0 flex-col gap-1.5 overflow-y-auto px-6 py-1">
+              {rows.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  autoFocus={c === safe}
+                  onClick={() => answer(c.id)}
+                  className={cn(
+                    "flex w-full shrink-0 items-center justify-between gap-3 rounded-2xl bg-foreground/[0.05] px-4 py-3 text-left transition-[background-color,transform] duration-150 outline-none hover:bg-foreground/[0.09] focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.985]",
+                    c.variant === "destructive" && "text-destructive",
+                  )}
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-sm font-medium">{c.label}</span>
+                    {c.hint && <span className="truncate text-xs text-muted-foreground">{c.hint}</span>}
+                  </span>
+                  {c.badge && <span className="shrink-0 text-xs text-muted-foreground">{c.badge}</span>}
+                </button>
               ))}
             </div>
+          )}
+
+          {buttons.length > 0 && (
+            <DialogFooter>
+              {buttons.map((c) => {
+                const destroys = c.variant === "destructive";
+                // Beside a main answer, losing something steps aside; alone, it is the main answer.
+                const aside = destroys && !!main;
+                return (
+                  <Button
+                    key={c.id}
+                    variant={aside ? "ghost" : destroys ? "danger" : (c.variant ?? "default")}
+                    className={cn(aside && "order-first mr-auto -ml-4 text-destructive hover:text-destructive")}
+                    autoFocus={c === safe}
+                    onClick={() => answer(c.id)}
+                  >
+                    {c.label}
+                  </Button>
+                );
+              })}
+            </DialogFooter>
           )}
         </DialogContent>
       )}

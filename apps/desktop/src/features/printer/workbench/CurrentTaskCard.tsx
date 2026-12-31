@@ -73,7 +73,6 @@ export function CurrentTaskCard({
   const askStop = async () => {
     if (!job) return;
     const choice = await confirm({
-      tone: "danger",
       title: t.warnings.stopPrintTitle,
       description: t.warnings.stopPrintDesc(job.name || t.printer.workbench.task.title),
       choices: [

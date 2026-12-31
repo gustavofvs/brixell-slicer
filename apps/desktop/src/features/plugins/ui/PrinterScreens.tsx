@@ -73,7 +73,6 @@ function PluginPrinter({ plugin }: { plugin: Installed }) {
     const choice = await confirm({
       title: t.plugins.printer.stopTitle,
       description: t.plugins.printer.stopText,
-      tone: "danger",
       choices: [
         { id: "keep", label: t.plugins.printer.keepPrinting, variant: "ghost" },
         { id: "stop", label: t.plugins.printer.stop, variant: "destructive" },

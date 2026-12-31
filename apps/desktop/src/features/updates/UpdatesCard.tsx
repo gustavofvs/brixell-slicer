@@ -8,14 +8,13 @@ export function UpdatesCard() {
   const busy = state.status === "checking" || state.status === "downloading";
 
   return (
-    <section aria-labelledby="updates-title" className="rounded-2xl border border-border bg-card p-4 shadow-card">
-      <h2 id="updates-title" className="mb-3 text-sm font-medium text-muted-foreground">
+    <section aria-labelledby="updates-title" className="rounded-2xl bg-foreground/[0.04] p-4">
+      <h2 id="updates-title" className="mb-3 text-sm font-semibold">
         {t.updates.title}
       </h2>
 
-      <p className="text-sm" role={state.status === "error" ? "alert" : "status"} aria-live="polite">
+      <p className="text-sm empty:hidden" role={state.status === "error" ? "alert" : "status"} aria-live="polite">
         {state.status === "unsupported" && <span className="text-muted-foreground">{t.updates.devOnly}</span>}
-        {state.status === "idle" && <span className="text-muted-foreground">&nbsp;</span>}
         {state.status === "checking" && t.updates.checking}
         {state.status === "upToDate" && t.updates.upToDate}
         {state.status === "available" && t.updates.available(state.version)}
@@ -39,7 +38,7 @@ export function UpdatesCard() {
         </div>
       )}
 
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 flex gap-2 [p:empty+&]:mt-0">
         {state.status === "available" && (
           <Button size="sm" onClick={() => void install()}>
             {t.updates.install}

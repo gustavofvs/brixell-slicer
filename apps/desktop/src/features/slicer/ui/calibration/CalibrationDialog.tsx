@@ -121,7 +121,7 @@ function Slots({ slot, onSlot }: { slot: number; onSlot: (slot: number) => void 
   if (!severalFilaments(state) || state.slots.length < 2) return null;
   return (
     <div role="radiogroup" aria-label={t.calibration.which} className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-sm text-muted-foreground">{t.calibration.which}</span>
+      <span className="mb-0.5 basis-full text-sm font-semibold">{t.calibration.which}</span>
       {state.slots.map((s, i) => (
         <button
           key={i}

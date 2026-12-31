@@ -70,7 +70,6 @@ export function SetupDetail({ item, view, example, defs, staff, onLike, onAuthor
 
   const unpublish = async (id: string) => {
     const choice = await confirm({
-      tone: "danger",
       title: t.community.removeTitle(setup.name),
       description: t.community.removeText,
       choices: [

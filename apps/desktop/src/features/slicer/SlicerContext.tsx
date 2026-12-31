@@ -58,6 +58,7 @@ import type { Answers, Recipe } from "./guide/recipe";
 import { allPrints, noteChoice, notePrint, noteCalibration, noteSliced } from "../learn/prints";
 import { helps } from "../../lib/helpPrefs";
 import { pluginHost } from "../plugins/runtime/host";
+import { photographPlate } from "./platePicture";
 import { planPerfectPlate, type PreparePerfectReport } from "./preparePerfect";
 import { askSupportNeed, knownFalls, standing, supportAngle } from "./supportNeed";
 import {
@@ -881,7 +882,6 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         },
       ];
       const choice = await confirm({
-        tone: "info",
         layout: "stack",
         title: t.projects.importTargetTitle(itemCount),
         description: t.projects.importTargetDesc(itemCount, itemLabel),
@@ -1041,7 +1041,6 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (dirtyTabs.length === 0) return true;
     if (dirtyTabs.length > 1) {
       const choice = await confirm({
-        tone: "warning",
         title: t.projects.unsavedManyTitle(dirtyTabs.length),
         description: t.projects.unsavedManyDesc(dirtyTabs.map(deriveTabTitle).join(", ")),
         choices: [
@@ -1052,12 +1051,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       return choice === "discard";
     }
     const onlyDirty = dirtyTabs[0]!;
-    if (onlyDirty.id !== activeTabIdRef.current) {
+    // A project that was in the background is not drawn yet.
+    const activeAtOpen = activeTabIdRef.current;
+    if (onlyDirty.id !== activeAtOpen) {
       switchProjectTab(onlyDirty.id);
     }
     const name = onlyDirty.path?.split(/[\\/]/).pop();
     const choice = await confirm({
-      tone: "warning",
+      picture: activeAtOpen === onlyDirty.id ? photographPlate() : null,
       title: t.warnings.unsavedTitle,
       description: name ? t.warnings.unsavedNamed(name) : t.warnings.unsavedNew,
       choices: [
@@ -1476,9 +1477,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const parts = stateRef.current.objects;
       if (parts.length === 0) return;
       const choice = await confirm({
-        tone: "danger",
         title: t.warnings.clearTitle,
         description: t.warnings.clearText(parts.length),
+        picture: photographPlate(),
         choices: [
           { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
           { id: "clear", label: t.warnings.clear, variant: "destructive" },
@@ -1505,9 +1506,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
         if (isDirty) {
           const choice = await confirm({
-            tone: "warning",
             title: t.projects.closeTabTitle(title),
             description: t.projects.closeUnsavedDesc(partCount),
+            picture: tabId === activeTabIdRef.current ? photographPlate() : null,
             choices: [
               { id: "discard", label: t.warnings.discard, variant: "destructive" },
               { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
@@ -1529,9 +1530,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           }
         } else if (partCount > 0) {
           const choice = await confirm({
-            tone: "warning",
             title: t.projects.closeTabTitle(title),
             description: t.projects.closeSavedDesc(partCount),
+            picture: tabId === activeTabIdRef.current ? photographPlate() : null,
             choices: [
               { id: "cancel", label: t.warnings.cancel, variant: "ghost" },
               { id: "close", label: t.projects.closeConfirm, variant: "destructive" },
@@ -1541,7 +1542,6 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         } else {
           if (withSaved.length === 1) return;
           const choice = await confirm({
-            tone: "info",
             title: t.projects.closeTabTitle(title),
             description: t.projects.closeEmptyDesc,
             choices: [

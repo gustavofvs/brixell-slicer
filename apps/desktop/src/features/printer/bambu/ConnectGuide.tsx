@@ -60,7 +60,7 @@ export function ConnectGuide({ onOpen, onSave, onClose }: { onOpen: () => void; 
           <Button variant="ghost" onClick={onClose}>
             {tx.later}
           </Button>
-          <Button onClick={onOpen}>{tx.open}</Button>
+          <Button autoFocus onClick={onOpen}>{tx.open}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

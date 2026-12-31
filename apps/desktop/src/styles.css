@@ -23,6 +23,8 @@
   --card-foreground: #18181b;
   --popover: #ffffff;
   --popover-foreground: #18181b;
+  /* Windows sit above everything, so they are the lightest sheet. */
+  --dialog: #ffffff;
   --primary: #2563eb;
   /* The same blue when it is small text or an icon on the page: lighter in the dark theme, where the button blue is hard to read. */
   --primary-text: #2563eb;
@@ -74,6 +76,7 @@
   --card-foreground: #ededef;
   --popover: #1b1b1d;
   --popover-foreground: #ededef;
+  --dialog: #232326;
   --primary: #2563eb;
   --primary-text: #6b9bff;
   --primary-hover: #3b74f0;
@@ -511,6 +514,12 @@
   to {
     opacity: 0;
   }
+}
+.dialog-content {
+  background-color: color-mix(in oklab, var(--dialog) 92%, transparent);
+}
+:root[data-fx="light"] .dialog-content {
+  background-color: var(--dialog);
 }
 .dialog-overlay[data-state="open"] {
   animation: overlay-in 260ms var(--ease-apple);

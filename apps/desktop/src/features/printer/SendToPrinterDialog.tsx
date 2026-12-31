@@ -1,4 +1,4 @@
-import { ExternalLink, Hand, Loader2, Pause, Play, Send, Square } from "@/components/icons";
+import { Hand, Loader2, Pause, Play, Square } from "@/components/icons";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -182,32 +182,30 @@ function Body(props: SendToPrinterProps) {
       )}
 
       {phase.kind === "signedOut" && (
-        <div className="mx-6 mb-6 flex flex-col gap-3 rounded-3xl bg-foreground/[0.04] p-5">
-          <p className="font-medium">{t.printer.signedOutTitle}</p>
-          <p className="text-sm text-muted-foreground">{t.printer.signedOutBody}</p>
-          {phase.waiting ? (
-            <Busy label={t.printer.waitingLogin} />
-          ) : (
-            <Button className="self-start" onClick={() => void signIn()}>
-              {t.printer.signIn}
-            </Button>
-          )}
-        </div>
+        <>
+          <DialogBody className="flex flex-col gap-1">
+            <p className="font-semibold">{t.printer.signedOutTitle}</p>
+            <p className="text-sm text-pretty text-muted-foreground">{t.printer.signedOutBody}</p>
+          </DialogBody>
+          <DialogFooter>{phase.waiting ? <Busy label={t.printer.waitingLogin} /> : <Button onClick={() => void signIn()}>{t.printer.signIn}</Button>}</DialogFooter>
+        </>
       )}
 
       {phase.kind === "none" && (
-        <div className="mx-6 mb-6 flex flex-col gap-3 rounded-3xl bg-foreground/[0.04] p-5">
-          <p className="font-medium">{t.bambu.send.none}</p>
-          <p className="text-sm text-pretty text-muted-foreground">{t.bambu.send.noneBody}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => accounts.setLinking(true)}>{t.printer.workbench.openBambu}</Button>
+        <>
+          <DialogBody className="flex flex-col gap-1">
+            <p className="font-semibold">{t.bambu.send.none}</p>
+            <p className="text-sm text-pretty text-muted-foreground">{t.bambu.send.noneBody}</p>
+          </DialogBody>
+          <DialogFooter>
             {props.onBambuConnect && (
-              <Button variant="outline" onClick={props.onBambuConnect}>
+              <Button variant="ghost" onClick={props.onBambuConnect}>
                 {t.printer.bambuConnect}
               </Button>
             )}
-          </div>
-        </div>
+            <Button onClick={() => accounts.setLinking(true)}>{t.printer.workbench.openBambu}</Button>
+          </DialogFooter>
+        </>
       )}
 
       {phase.kind === "ready" && <Ready {...props} status={phase.status} onSignOut={() => void signOut()} onExpired={() => void check()} />}
@@ -493,7 +491,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             <section className="overflow-hidden rounded-3xl bg-foreground/[0.04]">
               <div className="stage relative flex h-40 items-center justify-center p-4 max-[760px]:h-28">
                 {photo && <img src={photo.src} alt="" draggable={false} className="max-h-full object-contain drop-shadow-xl" />}
-                <StatusPill className="absolute top-3 right-3" printer={detail ? { ...printer, online: detail.printer.online, busy: busyNow } : printer} />
+                <StatusPill className="absolute top-3 right-3 bg-popover!" printer={detail ? { ...printer, online: detail.printer.online, busy: busyNow } : printer} />
               </div>
               {printers?.length === 1 && (
                 <div className="px-4 pt-3 pb-3.5">
@@ -746,13 +744,11 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
         <DialogFooter>
           <Button
             variant="outline"
-            size="sm"
             onClick={() => {
               props.onOpenChange(false);
               props.onOpenWorkbench?.();
             }}
           >
-            <ExternalLink />
             {t.printer.openWorkbench}
           </Button>
         </DialogFooter>
@@ -767,8 +763,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
                 props.onOpenWorkbench?.();
               }}
             >
-              <ExternalLink />
-              {t.printer.openWorkbench}
+                {t.printer.openWorkbench}
             </Button>
           )}
           {readOnly && props.onBambuConnect && !sentOnce && (
@@ -779,7 +774,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           {/* Once per window: the printer takes a while to say that it is busy, and a second tap would print twice. */}
           {!sentOnce && !(readOnly && props.onBambuConnect) && (
             <Button disabled={!canSend} onClick={() => (byCamera ? setBedDialog("print") : void send("person"))}>
-              {sending ? <Loader2 className="animate-spin" /> : <Send />}
+              {sending && <Loader2 className="animate-spin" />}
               {sending
                 ? bambu
                   ? share !== null && share < 1

@@ -27,7 +27,6 @@ describe("confirm", () => {
     let answer: Promise<string | null>;
     act(() => {
       answer = confirm({
-        tone: "danger",
         title: "Excluir?",
         choices: [{ id: "ok", label: "Excluir" }],
       });
@@ -44,7 +43,6 @@ describe("confirm", () => {
     let result: string | null | undefined;
     act(() => {
       void confirm({
-        tone: "info",
         layout: "stack",
         title: "Em qual projeto importar o modelo?",
         description: "Escolha um projeto aberto ou crie uma nova aba.",
@@ -64,5 +62,36 @@ describe("confirm", () => {
 
     await user.click(screen.getByRole("button", { name: /Projeto 1/ }));
     await waitFor(() => expect(result).toBe("tab:1"));
+  });
+
+  it("keeps Enter away from the answer that destroys", async () => {
+    render(<ConfirmHost />);
+    act(() => {
+      void confirm({
+        title: "Excluir?",
+        choices: [
+          { id: "cancel", label: "Cancelar", variant: "ghost" },
+          { id: "delete", label: "Excluir", variant: "destructive" },
+        ],
+      });
+    });
+    expect(await screen.findByRole("button", { name: "Cancelar" })).toHaveFocus();
+  });
+
+  it("focuses the main answer and shows the picture of what is at stake", async () => {
+    render(<ConfirmHost />);
+    act(() => {
+      void confirm({
+        title: "Fechar?",
+        picture: "data:image/png;base64,AAAA",
+        choices: [
+          { id: "discard", label: "Não salvar", variant: "destructive" },
+          { id: "cancel", label: "Cancelar", variant: "ghost" },
+          { id: "save", label: "Salvar", variant: "default" },
+        ],
+      });
+    });
+    expect(await screen.findByRole("button", { name: "Salvar" })).toHaveFocus();
+    expect(document.querySelector("img")).toHaveAttribute("src", "data:image/png;base64,AAAA");
   });
 });

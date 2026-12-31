@@ -48,7 +48,6 @@ export function PluginDetail({ plugin, onClose, onMade }: { plugin: Installed; o
     const choice = await confirm({
       title: t.plugins.removeTitle(m.name),
       description: t.plugins.removeText,
-      tone: "danger",
       choices: [
         { id: "keep", label: t.plugins.cancel, variant: "ghost" },
         { id: "remove", label: t.plugins.remove, variant: "destructive" },
@@ -59,7 +58,7 @@ export function PluginDetail({ plugin, onClose, onMade }: { plugin: Installed; o
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="h-[min(760px,calc(100dvh-3rem))] max-w-xl">
+      <DialogContent className="max-h-[min(760px,calc(100dvh-3rem))] max-w-xl">
         <DialogHeader className="flex-row items-center gap-4">
           <PluginIcon plugin={plugin} name={m.name} className="size-13" />
           <div className="min-w-0 flex-1">
@@ -81,7 +80,7 @@ export function PluginDetail({ plugin, onClose, onMade }: { plugin: Installed; o
           />
         </DialogHeader>
 
-        <DialogBody className="flex flex-col gap-7">
+        <DialogBody className={cn("flex flex-col gap-7", official && "pb-6")}>
           <p className="text-sm text-pretty">{m.description}</p>
 
           {(m.beta || m.caution) && (

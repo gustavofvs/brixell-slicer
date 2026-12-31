@@ -41,7 +41,6 @@ function BambuRow({ provider: p }: { provider: ProviderState }) {
 
   const unlink = async (id: number, name: string) => {
     const choice = await confirm({
-      tone: "danger",
       title: tx.unlinkTitle(name),
       description: tx.unlinkBody,
       choices: [
@@ -113,7 +112,6 @@ function ProviderRow({ provider: p }: { provider: ProviderState }) {
             onClick={() => {
               void (async () => {
                 const choice = await confirm({
-                  tone: "danger",
                   title: t.warnings.disconnectAccountTitle(p.name),
                   description: t.warnings.disconnectAccountDesc,
                   choices: [
