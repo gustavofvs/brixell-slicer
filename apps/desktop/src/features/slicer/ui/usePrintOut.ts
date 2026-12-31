@@ -33,7 +33,14 @@ export function usePrintOut() {
     setBambuConnect(true);
     // The system says nothing when Bambu Connect is not there, so the way back to the steps stays at hand.
     void actions.openInBambuConnect().then(
-      () => void toast.success(t.printer.bambuOpened, { description: t.printer.bambuOpenedHint, duration: 10_000, action: { label: t.bambu.connect.how, onClick: () => setConnectGuide(true) } }),
+      () =>
+        void toast.success(t.printer.bambuOpened, {
+          description: t.printer.bambuOpenedHint,
+          duration: 10_000,
+          action: { label: t.bambu.connect.how, onClick: () => setConnectGuide(true) },
+          // Beside this much text the button would leave it a word a line.
+          classNames: { toast: "flex-wrap", content: "!basis-[80%]", actionButton: "!ml-6" },
+        }),
       (e: unknown) => {
         failed(e);
         if (asAppError(e).code !== "bambuConnectMissing") return;
