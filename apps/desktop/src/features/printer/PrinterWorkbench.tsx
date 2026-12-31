@@ -52,6 +52,7 @@ import { colorPlanOf, colorProgress } from "./colorPlan";
 import { loadParts, type PrintedPart } from "./skipParts";
 import { loadPartPaths, partOf, printedLayer } from "./livePart";
 import type { PreviewPaths } from "../slicer/types";
+import { minutesChange, trackSpeed } from "./speedSaving";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
 import { AcePanel } from "./workbench/AcePanel";
 import { AxisControlCard } from "./workbench/AxisControlCard";
@@ -78,6 +79,7 @@ import { FanGauge, HeatGauge, SpoolGauge } from "./workbench/Gauges";
 import { PrintStage } from "./workbench/LiveVisuals";
 import { ColorChanges } from "./workbench/ColorChanges";
 import { JobOverlay } from "./workbench/JobOverlay";
+import { speedName } from "./workbench/speedName";
 import { PrepSteps } from "./workbench/PrepSteps";
 import { CurrentTaskCard, StatusDot } from "./workbench/CurrentTaskCard";
 import { DeviceInfoCard } from "./workbench/DeviceInfoCard";
@@ -265,6 +267,8 @@ export function PrinterWorkbench() {
           setDetail(d);
           setJob(j);
           setPrep(trackPrep(j, d, Date.now()));
+          const plan = j && colorPlanOf(j);
+          trackSpeed(j, Date.now(), !plan || colorProgress(plan, j, d).done >= plan.changes.length);
           checkPlace(id, {
             online: d.printer.online,
             printing: j !== null && (j.state === "printing" || j.state === "paused" || j.state === "preparing"),
@@ -482,8 +486,12 @@ export function PrinterWorkbench() {
     if (!shownJob || printerId === null) return;
     try {
       await printerApi.setSpeedMode(printerId, shownJob.projectId, mode);
-      const title = shownJob.speedModes.find((m) => m.mode === mode)?.title ?? String(mode);
-      toast.success(t.printer.workbench.task.speedUpdated(title));
+      const { speedUpdated, speedTime, minutesShort } = t.printer.workbench.task;
+      const title = speedName(shownJob.speedModes.find((m) => m.mode === mode)?.title ?? String(mode));
+      const change = minutesChange(shownJob, mode);
+      toast.success(speedUpdated(title), {
+        description: change ? (change < 0 ? speedTime.saves : speedTime.costs)(minutesShort(Math.abs(change))) : undefined,
+      });
       await loadSnapshot(printerId);
     } catch (e) {
       handleError(e);

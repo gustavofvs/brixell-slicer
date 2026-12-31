@@ -1,12 +1,10 @@
 import { motion } from "motion/react";
 import { useState } from "react";
-import { ChevronDown, CircleSlash, Pause, Play, Square } from "@/components/icons";
+import { CircleSlash, Pause, Play, Square } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/ui/confirm";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
-import { getLocale } from "@/lib/locale";
 import { BRIXELL_EASE } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { CloudJob, JobControl } from "../cloudApi";
@@ -15,6 +13,7 @@ import { wasPausedHere } from "../printerApi";
 import { PREP_STAGES, type PrepView } from "../prepStages";
 import { AnimatedNumber } from "./LiveVisuals";
 import { prepTimeLeft } from "./PrepSteps";
+import { endsAt, SpeedPicker } from "./SpeedPicker";
 
 interface JobOverlayProps {
   job: CloudJob;
@@ -28,12 +27,6 @@ interface JobOverlayProps {
   onSpeedMode: (mode: number) => Promise<void>;
   /** Set when the print has parts to leave out one of. */
   onSkipPart?: () => void;
-}
-
-const speedName = (title: string) => t.printer.workbench.task.speedNames[title.trim().toLowerCase()] ?? title;
-
-function endsAt(minutes: number): string {
-  return new Date(Date.now() + minutes * 60_000).toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" });
 }
 
 const rise = (order: number) => ({
@@ -154,53 +147,6 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
     </div>
   );
 
-  const speeds =
-    job.speedModes.length > 0 ? (
-      <div role="group" aria-label={task.speedMode} className="hidden gap-0.5 rounded-full bg-foreground/[0.06] p-0.5 @3xl:flex">
-        {job.speedModes.map((m) => {
-          const on = job.speedMode === m.mode;
-          return (
-            <button
-              key={m.mode}
-              type="button"
-              aria-pressed={on}
-              disabled={!canControl}
-              onClick={() => !on && void onSpeedMode(m.mode)}
-              className={cn(
-                "h-8 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring",
-                on ? "bg-card text-foreground shadow-xs dark:bg-white/[0.14]" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {speedName(m.title)}
-            </button>
-          );
-        })}
-      </div>
-    ) : null;
-
-  const speedNow = job.speedModes.find((m) => m.mode === job.speedMode);
-  /** On a narrow stage the row of speeds would run over the numbers and out of the picture: one button with the current one. */
-  const speedMenu =
-    job.speedModes.length > 0 ? (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="secondary" size="sm" className="rounded-full @3xl:hidden" disabled={!canControl} aria-label={task.speedMode}>
-            {speedNow ? speedName(speedNow.title) : task.speedMode}
-            <ChevronDown className="size-3.5" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end">
-          <DropdownMenuRadioGroup value={String(job.speedMode)} onValueChange={(v) => Number(v) !== job.speedMode && void onSpeedMode(Number(v))}>
-            {job.speedModes.map((m) => (
-              <DropdownMenuRadioItem key={m.mode} value={String(m.mode)}>
-                {speedName(m.title)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    ) : null;
-
   const extras = (
     <>
       {paused && !stage && !job.reason && !wasPausedHere(job.projectId) && (
@@ -243,8 +189,7 @@ export function JobOverlay({ job, prep, colors, stage, color, canControl, onCont
         )}
       </motion.div>
       <motion.div {...rise(2)} className="glass pointer-events-auto absolute right-4 bottom-5 flex items-center gap-2 rounded-full p-1.5">
-        {!preparing && speeds}
-        {!preparing && speedMenu}
+        {!preparing && <SpeedPicker job={job} colors={colors} disabled={!canControl} onPick={onSpeedMode} />}
         {controls}
       </motion.div>
       {/* Progress along the bottom edge of the stage: one piece for each step until the print starts */}

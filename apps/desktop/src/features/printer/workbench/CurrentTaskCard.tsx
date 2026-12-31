@@ -12,6 +12,7 @@ import type { ColorProgress } from "../colorPlan";
 import type { PrepView } from "../prepStages";
 import { ColorChanges } from "./ColorChanges";
 import { primaryBtn } from "./pillStyles";
+import { speedName } from "./speedName";
 import { AnimatedNumber } from "./LiveVisuals";
 import { PrepSteps } from "./PrepSteps";
 
@@ -31,9 +32,6 @@ interface CurrentTaskCardProps {
   onSpeedMode: (mode: number) => Promise<void>;
   onGoPrepare: () => void;
 }
-
-/** The cloud names the speeds in English. */
-const speedName = (title: string) => t.printer.workbench.task.speedNames[title.trim().toLowerCase()] ?? title;
 
 function formatEta(remainingMinutes: number): string {
   const eta = new Date(Date.now() + remainingMinutes * 60_000);
