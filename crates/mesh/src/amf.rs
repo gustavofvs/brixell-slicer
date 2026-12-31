@@ -11,6 +11,9 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 use std::io::Read;
 
+/// Refuses a zip that would unpack to more than this.
+const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
 fn bad(what: impl std::fmt::Display) -> LoadError {
     LoadError::Amf(what.to_string())
 }
@@ -21,7 +24,10 @@ pub fn parse(bytes: &[u8], fallback_name: &str) -> Result<Vec<LoadedObject>, Loa
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(bad)?;
         let mut text = String::new();
         let mut entry = zip.by_index(0).map_err(bad)?;
-        entry.read_to_string(&mut text)?;
+        if entry.size() > MAX_BYTES {
+            return Err(bad("the file inside is too large"));
+        }
+        entry.by_ref().take(MAX_BYTES).read_to_string(&mut text)?;
         text
     } else {
         String::from_utf8_lossy(bytes).into_owned()
@@ -100,7 +106,11 @@ fn parse_xml(text: &str, fallback_name: &str) -> Result<Vec<LoadedObject>, LoadE
                         let v: f32 = value
                             .parse()
                             .map_err(|_| bad(format!("bad number {value}")))?;
-                        vertex[usize::from(f[0] - b'x')] = v * scale;
+                        let v = v * scale;
+                        if !v.is_finite() {
+                            return Err(bad(format!("bad number {value}")));
+                        }
+                        vertex[usize::from(f[0] - b'x')] = v;
                     } else {
                         let v: u32 = value
                             .parse()
@@ -114,7 +124,8 @@ fn parse_xml(text: &str, fallback_name: &str) -> Result<Vec<LoadedObject>, LoadE
                     .vertices
                     .push(Vec3::new(vertex[0], vertex[1], vertex[2])),
                 "triangle" => {
-                    let t = [base + tri[0], base + tri[1], base + tri[2]];
+                    // Past the last vertex either way, so it is refused below.
+                    let t = tri.map(|i| base.saturating_add(i));
                     if t.iter().any(|&i| i as usize >= mesh.vertices.len()) {
                         return Err(bad("a triangle points past the vertices"));
                     }
@@ -189,6 +200,17 @@ mod tests {
             "inches to mm"
         );
         assert!(objs[0].mesh.report().is_watertight);
+    }
+
+    #[test]
+    fn refuses_numbers_that_do_not_fit() {
+        for (from, to) in [
+            ("<x>1</x>", "<x>NaN</x>"),
+            ("<x>1</x>", "<x>3e38</x>"),
+            ("<v1>1</v1>", "<v1>4294967295</v1>"),
+        ] {
+            assert!(parse(TETRA.replace(from, to).as_bytes(), "x").is_err());
+        }
     }
 
     #[test]
