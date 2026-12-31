@@ -12,7 +12,7 @@ export const DropdownMenuRadioGroup = MenuPrimitive.RadioGroup;
 export function DropdownMenuContent({ className, sideOffset = 6, ...props }: React.ComponentProps<typeof MenuPrimitive.Content>) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Content data-slot="dropdown-menu-content" sideOffset={sideOffset} className={cn(floatingPanel, "min-w-44", className)} {...props} />
+      <MenuPrimitive.Content data-slot="dropdown-menu-content" sideOffset={sideOffset} className={cn(floatingPanel, "max-h-(--radix-dropdown-menu-content-available-height) min-w-44 overflow-y-auto", className)} {...props} />
     </MenuPrimitive.Portal>
   );
 }
@@ -58,7 +58,7 @@ export function DropdownMenuSubTrigger({ className, children, ...props }: React.
 export function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<typeof MenuPrimitive.SubContent>) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.SubContent className={cn(floatingPanel, "min-w-40", className)} sideOffset={4} {...props} />
+      <MenuPrimitive.SubContent className={cn(floatingPanel, "max-h-(--radix-dropdown-menu-content-available-height) min-w-40 overflow-y-auto", className)} sideOffset={4} {...props} />
     </MenuPrimitive.Portal>
   );
 }
