@@ -73,7 +73,8 @@ import { bedReportText } from "./workbench/bedText";
 import type { BrixActionId } from "./workbench/brixAdvisor";
 import { BrixCopilot } from "./workbench/BrixCopilot";
 import { CameraPanel } from "./workbench/CameraPanel";
-import { PrintStage, TempDial } from "./workbench/LiveVisuals";
+import { FanGauge, HeatGauge, SpoolGauge } from "./workbench/Gauges";
+import { PrintStage } from "./workbench/LiveVisuals";
 import { JobOverlay } from "./workbench/JobOverlay";
 import { CurrentTaskCard, StatusDot } from "./workbench/CurrentTaskCard";
 import { DeviceInfoCard } from "./workbench/DeviceInfoCard";
@@ -814,6 +815,22 @@ export function PrinterWorkbench() {
   const bedTarget = shownDetail ? activeJob?.targetBedTemp || shownDetail.temperatures.targetBed : null;
   const feedingSlot = activeJob ? shownDetail?.ace.map((box) => box.slots[box.loadedSlot ?? -1]).find(Boolean) : undefined;
   const stageColor = rgbCss((feedingSlot ?? allSlots.find((sl) => sl.loaded))?.color ?? [59, 130, 246]);
+  const openThermal = () => setActiveTab("thermal");
+  // Out of a print the Anycubic cloud does not say how fast the fan turns.
+  const fanSpeed = local?.fans.part ?? activeJob?.fanSpeed ?? null;
+  // The spool in use; at rest, the one that ends first.
+  const spoolLeft = (slot: CloudAceSlot) => {
+    const entry = activeSpools[String(slot.index)];
+    const capacity = entry?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
+    const grams = entry?.remainingGrams ?? capacity;
+    return { slot, grams, fill: spoolFillLevel(grams, capacity) };
+  };
+  const gaugeSlot = feedingSlot
+    ? spoolLeft(feedingSlot)
+    : allSlots
+        .filter((s) => s.loaded)
+        .map(spoolLeft)
+        .sort((a, b) => a.fill.ratio - b.fill.ratio)[0];
   const lowSpoolCount = allSlots.filter((s) => {
     if (!s.loaded) return false;
     const entry = activeSpools[String(s.index)];
@@ -849,6 +866,27 @@ export function PrinterWorkbench() {
   const activePhoto = printerPhoto(activeModel);
   const slotColors = allSlots.slice(0, 4).map((s) => `rgb(${s.color[0]}, ${s.color[1]}, ${s.color[2]})`);
 
+  const degrees = (v: number | null | undefined) => (v == null ? "—" : `${v}°`);
+  const navNow: Partial<Record<SideTab, React.ReactNode>> = !shownDetail
+    ? {}
+    : {
+        overview: activeJob && !preparing ? `${activeJob.progress}%` : undefined,
+        ace:
+          allSlots.length > 0 ? (
+            <span className="flex -space-x-1">
+              {allSlots.slice(0, 6).map((s) => (
+                <span
+                  key={s.index}
+                  className={cn("size-3.5 rounded-full shadow-[inset_0_0_0_1px_var(--input)] ring-2 ring-popover", !s.loaded && "bg-foreground/15")}
+                  style={s.loaded ? { backgroundColor: rgbCss(s.color) } : undefined}
+                />
+              ))}
+            </span>
+          ) : undefined,
+        brix: <BrixFace size={26} />,
+        thermal: online ? `${degrees(nozzles.find((n) => n.active)?.temp ?? shownDetail.temperatures.nozzle)} · ${degrees(shownDetail.temperatures.bed)}` : undefined,
+      };
+
   const handleSelectSubFeature = (feat: WorkbenchFeature) => {
     setActiveTab(feat.tab);
     if (feat.id === "bedCheck" && online) {
@@ -863,42 +901,50 @@ export function PrinterWorkbench() {
       orientation="vertical"
       value={activeTab}
       onValueChange={(v) => setActiveTab(v as SideTab)}
-      className="grid h-full min-h-0 grid-cols-[240px_minmax(0,1fr)] max-[860px]:grid-cols-1 max-[860px]:grid-rows-[auto_minmax(0,1fr)]"
+      className="grid h-full min-h-0 grid-cols-[264px_minmax(0,1fr)] max-[860px]:grid-cols-1 max-[860px]:grid-rows-[auto_minmax(0,1fr)]"
     >
       <nav
         aria-label={t.printer.workbench.title}
-        className="glass-dense m-2.5 mr-0 flex min-h-0 flex-col gap-3 rounded-[22px] bg-popover! p-3 max-[860px]:mr-2.5 max-[860px]:mb-0"
+        className="glass-dense m-2.5 mr-0 flex min-h-0 flex-col gap-4 rounded-[22px] bg-popover! p-3 max-[860px]:mr-2.5 max-[860px]:mb-0"
       >
-        <div className="flex flex-col gap-3">
-          <div className="px-2 pt-1.5">
-            {printers && printers.length > 1 ? (
-              <Select value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
-                <SelectTrigger size="sm" aria-label={t.printer.workbench.title} className={cn("w-full font-semibold", pillSelectTrigger)}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {printers.map((p) => (
-                    <SelectItem key={p.id} value={String(p.id)}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <h1 className="truncate text-lg leading-tight font-semibold tracking-[-0.025em]" title={printerName}>
-                {printerName}
-              </h1>
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-3 px-1 pt-1">
+            {/* Only a photo: the drawing used without one says nothing at this size. */}
+            {activePhoto && (
+              <span className="flex size-13 shrink-0 items-center justify-center rounded-2xl bg-foreground/[0.05] p-1">
+                <PrinterFigure photo={activePhoto} colors={slotColors} className="max-h-full max-w-full drop-shadow-md" decorative />
+              </span>
             )}
-            {shownDetail && (
-              <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
-                <StatusDot tone={!online ? "off" : activeJob?.state === "paused" ? "warn" : "ok"} />
-                {stateText}
-              </p>
-            )}
+            <div className="min-w-0 flex-1">
+              {printers && printers.length > 1 ? (
+                <Select value={printerId === null ? undefined : String(printerId)} onValueChange={(v) => setPrinterId(Number(v))}>
+                  <SelectTrigger size="sm" aria-label={t.printer.workbench.title} className={cn("w-full font-semibold", pillSelectTrigger)}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {printers.map((p) => (
+                      <SelectItem key={p.id} value={String(p.id)}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <h1 className="truncate text-base leading-tight font-semibold tracking-[-0.02em]" title={printerName}>
+                  {printerName}
+                </h1>
+              )}
+              {shownDetail && (
+                <p className="mt-0.5 flex items-center gap-2 text-sm text-muted-foreground">
+                  <StatusDot tone={!online ? "off" : activeJob?.state === "paused" ? "warn" : "ok"} />
+                  <span className="truncate">{stateText}</span>
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
               value={navQuery}
@@ -911,7 +957,7 @@ export function PrinterWorkbench() {
               }}
               placeholder={t.printer.workbench.searchPlaceholder}
               aria-label={t.printer.workbench.searchPlaceholder}
-              className="h-9 w-full rounded-full border border-border bg-muted/45 pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-border-strong focus:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-search-cancel-button]:hidden"
+              className="h-9 w-full rounded-full border border-transparent bg-foreground/[0.05] pr-8 pl-9 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.08] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-search-cancel-button]:hidden"
             />
             {navQuery.trim().length > 0 && (
               <button
@@ -931,7 +977,7 @@ export function PrinterWorkbench() {
             {visibleGroups.map(({ groupKey, items }, groupIndex) => (
               <div key={groupKey} className="flex flex-col gap-0.5 max-[860px]:flex-row">
                 {groupIndex > 0 && (
-                  <span className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-muted-foreground max-[860px]:hidden">
+                  <span className="px-3.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground max-[860px]:hidden">
                     {t.printer.workbench.groups[groupKey]}
                   </span>
                 )}
@@ -939,15 +985,19 @@ export function PrinterWorkbench() {
                   <div key={id} className="flex flex-col gap-0.5">
                     <TabsPrimitive.Trigger
                       value={id}
-                      className="relative flex h-9 w-full items-center justify-between gap-2.5 rounded-full px-3 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent/55 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:font-medium data-[state=active]:text-foreground max-[860px]:w-auto max-[860px]:shrink-0"
+                      className="relative flex h-10 w-full items-center justify-between gap-2.5 rounded-2xl px-3.5 text-sm text-foreground/75 transition-colors outline-none hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:font-semibold data-[state=active]:text-foreground max-[860px]:w-auto max-[860px]:shrink-0"
                     >
-                      {activeTab === id && <ActivePill layoutId="printer-workbench-pill" variant="nav" />}
+                      {activeTab === id && <ActivePill layoutId="printer-workbench-pill" variant="nav" className="rounded-2xl border-transparent dark:border-transparent" />}
                       <span className="relative z-10 flex items-center gap-2.5 truncate">
                         <span className="truncate">{t.printer.workbench.tabs[id]}</span>
                       </span>
                       {id === "ace" && lowSpoolCount > 0 && (
-                        <span className="relative z-10 size-2 shrink-0 rounded-full bg-amber-500" aria-label={`${lowSpoolCount}`} />
+                        <span className="relative z-10 ml-auto size-2 shrink-0 rounded-full bg-amber-500" aria-label={`${lowSpoolCount}`} />
                       )}
+                      {/* What is going on there, so most answers need no click. */}
+                      <span aria-hidden="true" className="relative z-10 flex shrink-0 items-center text-xs font-normal text-muted-foreground tabular-nums max-[860px]:hidden">
+                        {navNow[id]}
+                      </span>
                       {id === "device" && shownDetail?.device.firmwareUpdateAvailable && (
                         <span className="relative z-10 size-2 shrink-0 rounded-full bg-primary" />
                       )}
@@ -1191,60 +1241,68 @@ export function PrinterWorkbench() {
                           </div>
                         )}
 
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab("thermal")}
-                          aria-label={t.printer.workbench.tabs.thermal}
-                          className={cn(
-                            "flex w-full flex-1 flex-col gap-5 p-5 text-left transition-colors outline-none hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-ring",
-                          )}
-                        >
-                          <span className="text-sm font-medium">{t.printer.workbench.tabs.thermal}</span>
-                          <span
-                            className={cn(
-                              "grid flex-1 content-center gap-x-2 gap-y-6",
-                              (nozzles.length || 1) + 1 + (shownDetail.temperatures.chamber != null ? 1 : 0) > 2 ? "grid-cols-2" : "grid-cols-1",
-                            )}
-                          >
+                        <section aria-labelledby="printer-now" className="flex flex-1 flex-col gap-3 px-3 pt-5 pb-3">
+                          <h3 id="printer-now" className="px-2 text-sm font-medium">
+                            {t.printer.workbench.now}
+                          </h3>
+                          <div className="grid flex-1 grid-cols-2 content-center gap-x-1 gap-y-2 max-[1040px]:grid-cols-4 max-[720px]:grid-cols-2">
                             {nozzles.length > 0 ? (
                               nozzles.map((n) => (
-                                <TempDial
+                                <HeatGauge
                                   key={n.id}
+                                  kind="nozzle"
                                   label={t.bambu.nozzle[n.id] ?? ""}
                                   current={n.temp}
                                   target={n.target}
                                   max={320}
                                   sub={targetText(n.target, false)}
                                   mark={n.active ? t.bambu.nozzleInUse : undefined}
+                                  onOpen={openThermal}
                                 />
                               ))
                             ) : (
-                              <TempDial
+                              <HeatGauge
+                                kind="nozzle"
                                 label={t.printer.workbench.thermal.nozzle}
                                 current={shownDetail.temperatures.nozzle}
                                 target={nozzleTarget}
                                 max={320}
                                 sub={targetText(nozzleTarget, !!activeJob)}
+                                onOpen={openThermal}
                               />
                             )}
-                            <TempDial
+                            <HeatGauge
+                              kind="bed"
                               label={t.printer.workbench.thermal.bed}
                               current={shownDetail.temperatures.bed}
                               target={bedTarget}
                               max={120}
                               sub={targetText(bedTarget, !!activeJob)}
+                              onOpen={openThermal}
                             />
                             {shownDetail.temperatures.chamber != null && (
-                              <TempDial
+                              <HeatGauge
+                                kind="chamber"
                                 label={t.bambu.chamber}
                                 current={shownDetail.temperatures.chamber}
                                 target={shownDetail.temperatures.targetChamber}
                                 max={65}
                                 sub={shownDetail.temperatures.chamberLimit ? targetText(shownDetail.temperatures.targetChamber, false) : "\u00a0"}
+                                onOpen={openThermal}
                               />
                             )}
-                          </span>
-                        </button>
+                            <FanGauge speed={fanSpeed} onOpen={openThermal} />
+                            {gaugeSlot && (
+                              <SpoolGauge
+                                color={rgbCss(gaugeSlot.slot.color)}
+                                percent={gaugeSlot.fill.percent}
+                                feeding={activeJob?.state === "printing" && feedingSlot === gaugeSlot.slot}
+                                sub={`${gaugeSlot.slot.material || (local ? "?" : "PLA")} · ${formatGrams(gaugeSlot.grams)}`}
+                                onOpen={() => setActiveTab("ace")}
+                              />
+                            )}
+                          </div>
+                        </section>
 
                         {activeJob && (
                           <div className="flex flex-col gap-4 p-5">
@@ -1257,7 +1315,7 @@ export function PrinterWorkbench() {
                                 </span>
                               )}
                             </span>
-                            <dl className="grid grid-cols-3 gap-3 text-sm">
+                            <dl className="grid grid-cols-2 gap-3 text-sm">
                               <div>
                                 <dt className="text-xs text-muted-foreground">{t.printer.workbench.task.elapsed}</dt>
                                 <dd className="mt-0.5 font-num">
@@ -1271,10 +1329,6 @@ export function PrinterWorkbench() {
                                     ? `${(activeJob.filamentUsedMm / 1000).toLocaleString(getLocale(), { maximumFractionDigits: 1 })} m`
                                     : "—"}
                                 </dd>
-                              </div>
-                              <div>
-                                <dt className="text-xs text-muted-foreground">{t.printer.workbench.thermal.fanTitle}</dt>
-                                <dd className="mt-0.5 font-num">{activeJob.fanSpeed !== null ? `${activeJob.fanSpeed}%` : "—"}</dd>
                               </div>
                             </dl>
                           </div>
