@@ -53,6 +53,8 @@ interface HubContextValue {
   page: SearchPage | null;
   loading: boolean;
   searchError: AppError | null;
+  /** The next page did not come: the person asks for it, instead of the scroll trying for ever. */
+  moreFailed: boolean;
   runSearch: (pageNum?: number, overrideFilters?: SearchFilters, overrideTerm?: string) => Promise<void>;
   selectedId: number | null;
   detail: CatalogDetailResponse | null;
@@ -117,6 +119,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [page, setPage] = useState<SearchPage | null>(null);
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<AppError | null>(null);
+  const [moreFailed, setMoreFailed] = useState(false);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detail, setDetail] = useState<CatalogDetailResponse | null>(null);
@@ -128,6 +131,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const seqRef = useRef(0);
   const loadingMoreRef = useRef(false);
+  /** What the results on screen answer: the next pages are of the same search, whatever was typed since. */
+  const askedRef = useRef<{ term: string; filters: SearchFilters } | null>(null);
   /** The model whose details were asked for last: a slower, older answer is thrown away. */
   const wantedRef = useRef<number | null>(null);
 
@@ -193,20 +198,21 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const runSearch = useCallback(
     async (pageNum = 1, overrideFilters?: SearchFilters, overrideTerm?: string) => {
       if (pageNum > 1 && loadingMoreRef.current) return;
-      const activeTerm = overrideTerm ?? term;
-      const activeFilters = overrideFilters ?? filters;
+      const asked = pageNum > 1 && askedRef.current ? askedRef.current : { term: overrideTerm ?? term, filters: overrideFilters ?? filters };
       const reqSeq = ++seqRef.current;
       loadingMoreRef.current = pageNum > 1;
       setLoading(true);
+      setMoreFailed(false);
       if (pageNum === 1) setSearchError(null);
       try {
         const res = await hubApi.search({
-          term: activeTerm,
+          term: asked.term,
           page: pageNum,
           perPage: 20,
-          filters: activeFilters,
+          filters: asked.filters,
         });
         if (reqSeq !== seqRef.current) return;
+        askedRef.current = asked;
         setPage((prev) => {
           if (pageNum > 1 && prev) {
             const existing = new Set(prev.items.map((p) => p.id));
@@ -223,8 +229,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         if (reqSeq !== seqRef.current) return;
         const appErr = asAppError(err);
-        if (pageNum > 1) toast.error(errorMessage(appErr));
-        else setSearchError(appErr);
+        if (pageNum > 1) {
+          toast.error(errorMessage(appErr));
+          setMoreFailed(true);
+        } else setSearchError(appErr);
       } finally {
         if (reqSeq === seqRef.current) {
           loadingMoreRef.current = false;
@@ -258,7 +266,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       setLoading(true);
       try {
         const res = await hubApi.search({ term, page: 1, perPage: 20, filters });
-        if (live && reqSeq === seqRef.current) setPage(res);
+        if (live && reqSeq === seqRef.current) {
+          askedRef.current = { term, filters };
+          setPage(res);
+        }
       } catch (err) {
         if (live && reqSeq === seqRef.current) setSearchError(asAppError(err));
       } finally {
@@ -559,6 +570,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       page,
       loading,
       searchError,
+      moreFailed,
       runSearch,
       selectedId,
       detail,
@@ -596,6 +608,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       page,
       loading,
       searchError,
+      moreFailed,
       runSearch,
       selectedId,
       detail,

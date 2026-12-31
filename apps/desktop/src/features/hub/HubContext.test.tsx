@@ -86,4 +86,31 @@ describe("HubContext", () => {
     expect(ok).toBe(false);
     expect(errorToast).toHaveBeenCalledOnce();
   });
+
+  it("keeps to the search on screen when it loads more, and stops after a page that failed", async () => {
+    const asked: { term: string; page: number }[] = [];
+    let fail = false;
+    await mount((cmd, args) => {
+      if (cmd !== "catalog_search") return null;
+      const { term, page } = args.query as { term: string; page: number };
+      asked.push({ term, page });
+      if (fail) throw { code: "catalogOffline", detail: "" };
+      return { items: [{ id: page, title: term }], total: 99, page, perPage: 20, hasMore: true, fromCache: false };
+    });
+    await act(() => hub.runSearch(1, undefined, "vaso"));
+    act(() => hub.setTerm("gato"));
+    await act(() => hub.runSearch(2));
+    expect(asked).toEqual([
+      { term: "vaso", page: 1 },
+      { term: "vaso", page: 2 },
+    ]);
+    expect(hub.moreFailed).toBe(false);
+    fail = true;
+    await act(() => hub.runSearch(3));
+    expect(hub.moreFailed).toBe(true);
+    expect(hub.page?.items).toHaveLength(2);
+    fail = false;
+    await act(() => hub.runSearch(3));
+    expect(hub.moreFailed).toBe(false);
+  });
 });

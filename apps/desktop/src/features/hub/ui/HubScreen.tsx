@@ -36,6 +36,7 @@ export function HubScreen() {
     page,
     loading,
     searchError,
+    moreFailed,
     runSearch,
     selectedId,
     openModel,
@@ -107,7 +108,7 @@ export function HubScreen() {
   }, [tab, page?.items.length]);
 
   useEffect(() => {
-    if (tab !== "explore" || !page?.hasMore || loading || typeof IntersectionObserver === "undefined") return;
+    if (tab !== "explore" || !page?.hasMore || loading || moreFailed || typeof IntersectionObserver === "undefined") return;
     const node = sentinelRef.current;
     if (!node) return;
     const root = node.closest("[data-radix-scroll-area-viewport]");
@@ -121,7 +122,7 @@ export function HubScreen() {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [tab, page?.hasMore, page?.page, loading, runSearch]);
+  }, [tab, page?.hasMore, page?.page, loading, moreFailed, runSearch]);
 
   const handleBatchImport = async () => {
     setBatchBusy(true);
