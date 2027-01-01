@@ -12,7 +12,8 @@ import { formatDuration, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { asAppError } from "../slicer/api";
 import { swapLoad } from "../slicer/swaps";
-import type { FilamentSwap, InAir } from "../slicer/types";
+import { errorMessage } from "../slicer/errors";
+import type { AppError, FilamentSwap, InAir } from "../slicer/types";
 import { FloatingNotice } from "../slicer/ui/FloatingNotice";
 import { printerPhoto } from "../slicer/ui/printerPhoto";
 import { PrintChecks, type FilamentCheck } from "./PrintChecks";
@@ -36,10 +37,9 @@ import { printerApi } from "./printerApi";
 import { bambuApi, useBambuPrinters } from "./bambuApi";
 import { ModeGuideButton } from "./bambu/ModeGuide";
 import { useAccounts } from "../accounts/AccountsContext";
-import { keepPart } from "./livePart";
-import { keepColorPlan } from "./colorPlan";
+import { sendPlate } from "./send/sendPlate";
 import { FilamentPicker } from "./send/FilamentPicker";
-import { buildMapping, feedsNozzle, isOtherModel, jobName, loadedSlots, materialOf, rgbCss, suggestSlots, usedFilaments } from "./mapping";
+import { buildMapping, feedsNozzle, isOtherModel, jobName, loadedSlots, materialOf, suggestSlots, usedFilaments } from "./mapping";
 import { notePrint } from "../learn/prints";
 import { bedApi, type BedCalibration } from "./workbench/bedApi";
 import { settleJob, trackPrep, type PrepView } from "./prepStages";
@@ -86,6 +86,22 @@ export interface SendToPrinterProps {
   onBambuConnect?: () => void;
   /** Jumps to the live printer workbench from the dialog. */
   onOpenWorkbench?: () => void;
+  /** A print somebody asked for, followed from the outside. */
+  order?: PrintOrder;
+}
+
+export interface PrintOrder {
+  /** What it is, for the person. */
+  title: string;
+  /** Its name on the printer. */
+  name: string;
+  /** The only printer it may go to. */
+  printerId: number;
+  /** Right before it goes; when this fails, nothing is sent. */
+  before: (jobBefore: number | null) => Promise<void>;
+  sent: () => void;
+  /** Whether it surely did not begin, so sending it again is safe. */
+  failed: (error: AppError) => Promise<boolean>;
 }
 
 type Phase = { kind: "checking" } | { kind: "none" } | { kind: "signedOut"; waiting: boolean } | { kind: "ready"; status: CloudStatus };
@@ -172,7 +188,7 @@ function Body(props: SendToPrinterProps) {
     <DialogContent className={phase.kind === "ready" ? "max-w-[56rem]" : "max-w-xl"} closeLabel={t.printer.close}>
       <DialogHeader>
         <DialogTitle>{props.guided ? t.printer.guided.title : t.printer.title}</DialogTitle>
-        <DialogDescription>{props.guided ? t.printer.guided.subtitle : bambu ? t.bambu.send.subtitle : t.printer.subtitle}</DialogDescription>
+        <DialogDescription>{props.order ? props.order.title : props.guided ? t.printer.guided.subtitle : bambu ? t.bambu.send.subtitle : t.printer.subtitle}</DialogDescription>
       </DialogHeader>
 
       {phase.kind === "checking" && (
@@ -224,7 +240,8 @@ function Busy({ label }: { label: string }) {
 }
 
 function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () => void; onExpired: () => void }) {
-  const { status, onSignOut, onExpired, guided = false, bambu = false } = props;
+  const { status, onSignOut, onExpired, guided = false, bambu = false, order } = props;
+  const only = order?.printerId;
   const linked = useBambuPrinters();
   /** How much of the file is on the printer, from 0 to 1; null outside a sending. */
   const [share, setShare] = useState<number | null>(null);
@@ -264,14 +281,15 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   );
 
   useEffect(() => {
-    void (bambu ? bambuApi : cloudApi).printers().then((list) => {
+    void (bambu ? bambuApi : cloudApi).printers().then((all) => {
+      const list = only === undefined ? all : all.filter((p) => p.id === only);
       setError(null);
       setPrinters(list);
       const right = list.filter((p) => !isOtherModel(p.model, props.model, props.knownModels ?? []));
       const pick = pickPrinter(right.length > 0 ? right : list);
       setPrinterId((cur) => cur ?? pick?.id ?? null);
     }, fail);
-  }, [fail, props.model, props.knownModels, bambu, linked]);
+  }, [fail, props.model, props.knownModels, bambu, linked, only]);
 
   const used = useMemo(() => usedFilaments(props.gramsPerFilament), [props.gramsPerFilament]);
   const plateMaterials = useMemo(() => props.plateMaterials.map(materialOf), [props.plateMaterials]);
@@ -402,56 +420,46 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
 
   const send = async (approvedBy: "person" | "camera") => {
     setBedDialog(null);
-    if (!canSend || printerId === null || mapping === null) return;
+    if (!canSend || !detail || printerId === null || mapping === null) return;
     setSending(true);
     setError(null);
     const quiet = bambu ? await bambuApi.onUpload((id, at) => id === printerId && setShare(at)).catch(() => undefined) : undefined;
-    const effectiveOptions: PrintOptions = {
-      autoLeveling: options.autoLeveling && detail?.features.autoLeveling !== false,
-      timelapse: options.timelapse && detail?.features.timelapse !== false,
-      vibrationCompensation: options.vibrationCompensation && detail?.features.vibrationCompensation !== false,
-      flowCalibration: options.flowCalibration && detail?.features.flowCalibration !== false,
-    };
+    const jobBefore = job?.printerId === printerId ? job.projectId : null;
+    const name = order?.name ?? jobName(props.objectNames);
     try {
-      await printerApi.sendPrint({
-        printerId,
-        gcode: props.gcode,
-        fileName: jobName(props.objectNames),
-        filaments: hasAce ? used.length : 0,
-        mapping,
-        pauses: props.pauses,
-        machine: props.machine,
-        options: effectiveOptions,
-        bed: approvedBy,
-      });
+      await order?.before(jobBefore);
+    } catch (e) {
+      // Not written down, not sent.
+      quiet?.();
+      setSending(false);
+      setError(errorMessage(asAppError(e)));
+      return;
+    }
+    try {
+      await sendPlate(
+        detail,
+        {
+          gcode: props.gcode,
+          colors: plateColors,
+          slots: props.plateMaterials.length,
+          seconds: props.printSeconds ?? 0,
+          layers: props.fileLayers ?? 0,
+          changes: props.changes ?? [],
+          pauses: props.pauses,
+          machine: props.machine,
+          byHand: !!byHand,
+        },
+        { name, mapping, bed: approvedBy, jobBefore, options },
+      );
       setSentOnce(true);
-      const jobBefore = job?.printerId === printerId ? job.projectId : null;
-      notePrint(props.gcode, printerId, jobBefore);
-      void keepPart(printerId, props.gcode, {
-        name: jobName(props.objectNames),
-        jobBefore,
-        colors: props.plateMaterials.map((_, i) => {
-          const fed = mapping.find((m) => m.filament === i);
-          return fed ? rgbCss(fed.color) : (plateColors[i] ?? "#9ca3af");
-        }),
-      });
-      keepColorPlan(printerId, {
-        name: jobName(props.objectNames),
-        jobBefore,
-        byHand: !!byHand,
-        layers: props.fileLayers ?? 0,
-        seconds: props.printSeconds ?? 0,
-        changes: (props.changes ?? []).map(({ layer, to, seconds }) => ({ layer, to, seconds })),
-        colors: Object.fromEntries(
-          props.plateMaterials.map((_, i) => {
-            const fed = mapping.find((m) => m.filament === i);
-            return [i + 1, { color: fed ? rgbCss(fed.color) : (plateColors[i] ?? "transparent"), slot: fed?.slot ?? null }];
-          }),
-        ),
-      });
+      if (!order) notePrint(props.gcode, printerId, jobBefore);
+      order?.sent();
       toast.success(bambu ? t.bambu.send.sent : t.printer.sentToast);
       await loadDetail(printerId);
     } catch (e) {
+      const again = (await order?.failed(asAppError(e))) ?? true;
+      // It may have begun: a second tap could print it twice.
+      if (!again) setSentOnce(true);
       fail(e);
     } finally {
       quiet?.();
