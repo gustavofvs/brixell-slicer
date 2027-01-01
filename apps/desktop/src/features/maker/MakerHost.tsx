@@ -12,10 +12,13 @@ export const preloadMaker = () => void load();
 export function MakerHost() {
   const open = useMakerOpen();
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && closeMaker()}>
-      <DialogContent className="h-[min(720px,calc(100dvh-3rem))] w-[min(1120px,94vw)]">
-        <Suspense fallback={null}>{open && <Maker />}</Suspense>
-      </DialogContent>
-    </Dialog>
+    // Around the window, not inside: it shows up once, already at its size.
+    <Suspense fallback={null}>
+      <Dialog open={open} onOpenChange={(o) => !o && closeMaker()}>
+        <DialogContent className="h-[min(720px,calc(100dvh-3rem))] w-[min(1120px,94vw)]">
+          {open && <Maker />}
+        </DialogContent>
+      </Dialog>
+    </Suspense>
   );
 }

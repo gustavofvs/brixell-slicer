@@ -18,6 +18,8 @@ interface Props {
   /** How many plates there are and the one that is open, for the view of all of them. */
   plates: number;
   open: number;
+  /** The printed part is on screen, with a panel over the right of it. */
+  previewing: boolean;
 }
 
 /**
@@ -30,7 +32,7 @@ export function isoPosition(w: number, d: number): Vector3 {
 }
 
 /** Moves the camera to the standard views (3D, top, front, fit). */
-export function CameraRig({ bed: [w, d], request, focus, plates, open }: Props) {
+export function CameraRig({ bed: [w, d], request, focus, plates, open, previewing }: Props) {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as { target: Vector3; update: () => void } | null;
   const invalidate = useThree((s) => s.invalidate);
@@ -89,6 +91,21 @@ export function CameraRig({ bed: [w, d], request, focus, plates, open }: Props) 
     // Only a new request moves the camera, not every object change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.n, controls]);
+
+  // Sliced while looking at all the plates, the part can be at the side, under the preview's panel.
+  useEffect(() => {
+    if (!previewing || !controls || !focus) return;
+    camera.updateMatrixWorld();
+    const middle = new Vector3(...focus.min).add(new Vector3(...focus.max)).multiplyScalar(0.5).project(camera);
+    if (Math.abs(middle.x) < 0.5 && Math.abs(middle.y) < 0.8 && middle.z < 1) return;
+    camera.position.copy(isoPosition(w, d));
+    camera.up.set(0, 0, 1);
+    controls.target.set(w / 2, d / 2, 0);
+    controls.update();
+    invalidate();
+    // Only on the way in: from then on the view is the person's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewing]);
 
   return null;
 }

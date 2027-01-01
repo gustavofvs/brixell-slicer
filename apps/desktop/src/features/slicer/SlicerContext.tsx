@@ -978,6 +978,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     return true;
   }, [withSolid]);
 
+  // Files opened while the app still asks where the ones before go wait for the answer: a new question would close that one.
+  const importing = useRef<Promise<void>>(Promise.resolve());
   const openFiles = useCallback(
     async (paths?: string[], { fromSite = false }: { fromSite?: boolean } = {}) => {
       let files = paths;
@@ -1032,27 +1034,35 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }
       if (rest.length === 0) return;
       files = rest;
-      if (!(await pickImportTarget(files.length, files.length === 1 ? fileBasename(files[0]!) : undefined))) return;
+      const turn = importing.current;
+      let done = () => {};
+      importing.current = new Promise((resolve) => (done = resolve));
+      await turn;
       try {
-        await withModelLoading(
-          {
-            label: files.length > 1 ? t.plate.loadingModels(files.length) : t.plate.loadingModel,
-            detail: files.length === 1 ? fileBasename(files[0]!) : undefined,
-          },
-          async () => {
-            const result = await api.openModels(files);
-            setOpenErrors(result.errors);
-            const failed = new Set(result.errors.map((e) => e.path));
-            const opened = files.filter((f) => !failed.has(f));
-            if (opened.length > 0 && !fromSite) setRecent(rememberFiles(opened));
-            const { brought, ask } = takeDetails(result);
-            await addModels(result.models, brought);
-            if (result.models.length > 0) askAboutNewParts();
-            ask();
-          },
-        );
-      } catch (err) {
-        setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
+        if (!(await pickImportTarget(files.length, files.length === 1 ? fileBasename(files[0]!) : undefined))) return;
+        try {
+          await withModelLoading(
+            {
+              label: files.length > 1 ? t.plate.loadingModels(files.length) : t.plate.loadingModel,
+              detail: files.length === 1 ? fileBasename(files[0]!) : undefined,
+            },
+            async () => {
+              const result = await api.openModels(files);
+              setOpenErrors(result.errors);
+              const failed = new Set(result.errors.map((e) => e.path));
+              const opened = files.filter((f) => !failed.has(f));
+              if (opened.length > 0 && !fromSite) setRecent(rememberFiles(opened));
+              const { brought, ask } = takeDetails(result);
+              await addModels(result.models, brought);
+              if (result.models.length > 0) askAboutNewParts();
+              ask();
+            },
+          );
+        } catch (err) {
+          setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
+        }
+      } finally {
+        done();
       }
     },
     [addModels, takeDetails, loadProject, withModelLoading, snapshotActiveInto, switchProjectTab, newProjectTab, pickImportTarget, waitForWork],

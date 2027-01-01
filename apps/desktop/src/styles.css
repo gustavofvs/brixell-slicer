@@ -628,7 +628,8 @@
   width: var(--w);
   height: calc(var(--w) / 2);
   left: calc((100cqw - var(--w)) * 0.58);
-  top: calc((100cqh - var(--w) / 2) * 0.32);
+  /* In a wide, low window it goes up as far as Brix needs to stand whole above the page (38% of the width down). */
+  top: min((100cqh - var(--w) / 2) * 0.32, 100cqh - 36px - var(--w) * 0.38);
 }
 [data-lively] [data-depth] {
   will-change: translate;

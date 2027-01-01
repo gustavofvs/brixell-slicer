@@ -381,7 +381,7 @@ export const Viewport = memo(function Viewport(props: Props) {
           stillTimer.current = window.setTimeout(() => setInteracting(false), STILL_AFTER_MS);
         }}
       />
-      <CameraRig bed={bed} request={view} focus={focus} plates={plates?.all.length ?? 1} open={plates?.open ?? 0} />
+      <CameraRig bed={bed} request={view} focus={focus} plates={plates?.all.length ?? 1} open={plates?.open ?? 0} previewing={preview !== null} />
       {plates && <DragLink drag={drag} plates={plates} bed={bed} selection={selection} onSelect={onSelect} onMove={onMove} />}
       <RoomForQuestions on={!preview} />
       {dense && !preview && !slowDevice && <SlowFrames moving={interacting} onSlow={() => setSlowDevice(true)} />}

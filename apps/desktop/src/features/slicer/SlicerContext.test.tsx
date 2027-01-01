@@ -87,6 +87,28 @@ beforeEach(() => {
 });
 
 describe("SlicerProvider", () => {
+  it("asks about one import at a time, so files opened meanwhile are not dropped", async () => {
+    const { slicer, add } = await start();
+    await add();
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args: { paths?: string[] }) =>
+      command === "open_models" ? { models: args.paths!.map((p) => model(p.split("/").pop()!)), errors: [], details: [] } : base(command, args),
+    );
+    const answers: ((id: string) => void)[] = [];
+    confirm.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    await act(async () => {
+      void slicer.current.actions.openFiles(["/tmp/a.stl"]);
+      void slicer.current.actions.openFiles(["/tmp/b.stl"]);
+    });
+    expect(answers).toHaveLength(1);
+    await act(async () => answers[0]!("__cancel__"));
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    expect(calls("open_models")).toHaveLength(0);
+    await act(async () => answers[1]!("__new__"));
+    await vi.waitFor(() => expect(calls("open_models").map((c) => c.paths)).toEqual([["/tmp/b.stl"]]));
+    confirm.mockReset();
+  });
+
   it("saves a tab being closed in its own file, not in the open tab's", async () => {
     const { slicer, add } = await start();
     await add();
