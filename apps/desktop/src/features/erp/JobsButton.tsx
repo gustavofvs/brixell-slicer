@@ -1,4 +1,4 @@
-import { ArrowDownToLine } from "@/components/icons";
+import { ShoppingBag } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
@@ -31,7 +31,7 @@ export function JobsButton({ tight }: { tight: boolean }) {
         onPointerEnter={() => shell.prefetchView("jobs")}
         onClick={() => dispatch({ type: "setView", view: "jobs" })}
       >
-        <ArrowDownToLine />
+        <ShoppingBag />
         {waiting > 0 && <span className="font-num grid h-4.5 min-w-4.5 place-items-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground tabular-nums">{waiting}</span>}
       </Button>
     </Hint>

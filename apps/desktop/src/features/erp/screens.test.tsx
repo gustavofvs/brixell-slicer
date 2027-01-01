@@ -42,7 +42,7 @@ beforeEach(() => {
   prepareMock.mockReset();
   answers = {
     printer_setup: () => testSetup,
-    brixell_status: () => ({ available: true, signedIn: true, username: "maria", role: "user" }),
+    account_status: () => ({ available: true, signedIn: true, username: "maria", role: "user" }),
     erp_status: () => now,
     erp_jobs: () => jobs,
     cloud_status: () => ({ signedIn: true, user: { id: 1, email: "", nickname: "Maria" } }),
@@ -178,6 +178,18 @@ describe("printing with a click", () => {
     await pressPrint();
     expect(await screen.findByText(t.erp.errors.erpDisk)).toBeInTheDocument();
     expect(calls).not.toHaveBeenCalledWith("cloud_send_print", expect.anything());
+  });
+
+  it("never picks another color for an order by itself", async () => {
+    jobs = [wait()];
+    answers.cloud_printer_detail = () => printer([["PETG", [255, 255, 255]]]);
+    show(both);
+    await userEvent.click(screen.getByRole("button", { name: t.erp.job.print }));
+    expect(await screen.findByText(t.erp.notes.missing("PETG", "Gold"))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t.printer.sendNow })).toBeDisabled();
+    // Whoever is there may know better.
+    await userEvent.click(screen.getByRole("radio", { name: t.printer.slotN(1, "PETG") }));
+    expect(screen.getByRole("button", { name: t.printer.sendNow })).toBeEnabled();
   });
 
   it("explains a project that cannot be used", async () => {

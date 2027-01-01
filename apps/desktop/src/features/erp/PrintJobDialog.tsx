@@ -10,7 +10,7 @@ import { useSlicer } from "../slicer/SlicerContext";
 import { erpApi, erpNow, loadJobs, printJob, type ErpJob } from "./api";
 import { prepare, type Prepared } from "./prepare";
 import { printName, surelyNot } from "./rules";
-import { planOf, troubleText } from "./runner";
+import { missingIn, planOf, troubleText } from "./runner";
 
 type Phase = { kind: "preparing" } | { kind: "ready"; prepared: Prepared } | { kind: "problem"; text: string };
 
@@ -81,6 +81,7 @@ export function PrintJobDialog({ job }: { job: ErpJob }) {
           before: async (jobBefore) => {
             await erpApi.starting(id, jobBefore, planOf(job.dispatch, phase.prepared));
           },
+          missing: (detail) => missingIn(job.dispatch, phase.prepared, detail),
           sent: () => void loadJobs().catch(() => undefined),
           failed: async (error) => {
             if (!surelyNot(error)) return false;

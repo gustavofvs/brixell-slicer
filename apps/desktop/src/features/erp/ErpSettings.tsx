@@ -46,7 +46,9 @@ function Problem({ children }: { children: ReactNode }) {
 }
 
 function ConnectForm({ known, onDone, onCancel }: { known: string | null; onDone: () => void; onCancel?: () => void }) {
-  const { account, signIn } = useBrixellAccount();
+  const { account, signIn, cancelSignIn } = useBrixellAccount();
+  const signing = account.kind === "signedOut" && account.waiting;
+  const signError = account.kind === "signedOut" ? account.error : null;
   const [typed, setTyped] = useState(known ?? "");
   const [found, setFound] = useState<{ address: string; open: boolean; companies: Company[] } | null>(null);
   const [company, setCompany] = useState<string | null>(null);
@@ -128,15 +130,15 @@ function ConnectForm({ known, onDone, onCancel }: { known: string | null; onDone
           </RadioGroup>
         </div>
       )}
-      {error && <Problem>{error}</Problem>}
+      {(error ?? signError) && <Problem>{error ?? signError}</Problem>}
 
       <div className="flex gap-2">
         <Button type="submit" disabled={busy || typed.trim() === "" || (!!found?.companies.length && company === null)}>
           {busy && <Loader2 className="animate-spin" />}
           {found?.companies.length ? t.erp.connect.connect : busy ? t.erp.connect.finding : t.erp.connect.find}
         </Button>
-        {onCancel && (
-          <Button variant="ghost" onClick={onCancel}>
+        {(signing || onCancel) && (
+          <Button variant="ghost" onClick={signing ? cancelSignIn : onCancel}>
             {t.warnings.cancel}
           </Button>
         )}
@@ -172,7 +174,8 @@ function Connected({ view, onChange }: { view: ErpView; onChange: () => void }) 
   }, [look]);
 
   // A shared one that does not answer now stays in the list, or nobody could take it off.
-  const all = [...(near ?? []), ...view.printers.filter((p) => !near?.some((n) => n.key === p.key))];
+  const found = (near ?? []).filter((n) => n.key !== "" || !view.printers.some((p) => p.id === n.id));
+  const all = [...found, ...view.printers.filter((p) => !found.some((n) => n.key === p.key))];
 
   const share = async (printer: SharedPrinter, on: boolean) => {
     const rest = view.printers.filter((p) => p.key !== printer.key);
@@ -226,12 +229,12 @@ function Connected({ view, onChange }: { view: ErpView; onChange: () => void }) 
         ) : (
           <ul className={group}>
             {all.map((p) => (
-              <li key={p.key} className="flex min-h-14 items-center justify-between gap-4 px-4 py-2">
+              <li key={p.key || p.id} className="flex min-h-14 items-center justify-between gap-4 px-4 py-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{p.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">{near.some((n) => n.key === p.key) ? p.model : t.erp.connect.offlinePrinter}</p>
+                  <p className="truncate text-xs text-muted-foreground">{p.key !== "" && near.some((n) => n.key === p.key) ? p.model : t.erp.connect.offlinePrinter}</p>
                 </div>
-                <Switch aria-label={p.name} checked={view.printers.some((s) => s.key === p.key)} onCheckedChange={(on) => void share(p, on)} />
+                <Switch aria-label={p.name} disabled={p.key === ""} checked={view.printers.some((s) => s.key === p.key)} onCheckedChange={(on) => void share(p, on)} />
               </li>
             ))}
           </ul>

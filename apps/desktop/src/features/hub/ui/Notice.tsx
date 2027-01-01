@@ -11,8 +11,8 @@ export function Notice({
 }: {
   title: string;
   body: string;
-  action: string;
-  onAction: () => void;
+  action?: string;
+  onAction?: () => void;
   art?: { light: string; dark: string };
 }) {
   return (
@@ -20,9 +20,11 @@ export function Notice({
       {art && <ThemedArt {...art} className="h-52 w-auto" />}
       <h2 className="text-2xl font-medium tracking-[-0.035em]">{title}</h2>
       <p className="mt-2 max-w-[46ch] text-sm text-pretty text-muted-foreground">{body}</p>
-      <Button variant="outline" className="mt-5" onClick={onAction}>
-        {action}
-      </Button>
+      {action && (
+        <Button variant="outline" className="mt-5" onClick={onAction}>
+          {action}
+        </Button>
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { t } from "@/i18n";
 import { bambuApi, isBambu } from "../printer/bambuApi";
 import { errorText } from "../printer/cloudErrorText";
-import type { CloudJob, PrinterDetail } from "../printer/cloudApi";
+import type { CloudJob, PrinterDetail, SlotMapping } from "../printer/cloudApi";
 import { feedsNozzle, loadedSlots, materialOf, usedFilaments } from "../printer/mapping";
 import { settleJob } from "../printer/prepStages";
 import { printerApi } from "../printer/printerApi";
@@ -11,7 +11,7 @@ import { loadSpoolInventory } from "../printer/workbench/filamentTracker";
 import { asAppError } from "../slicer/api";
 import { errorMessage } from "../slicer/errors";
 import type { AppError } from "../slicer/types";
-import { erpApi, erpNow, isOver, loadJobs, setBusy, setProgress, type ErpChange, type ErpCommand, type ErpJob, type ErpPlan, type ErpReason, type SharedPrinter } from "./api";
+import { erpApi, erpNow, isOver, loadJobs, setBusy, setProgress, type Dispatch, type ErpChange, type ErpCommand, type ErpJob, type ErpPlan, type ErpReason, type SharedPrinter } from "./api";
 import { prepare, type Prepared } from "./prepare";
 import { approvalNow, feed, follow, isBusy, isPassing, isWaiting, printName, reasonFor, report, surelyNot } from "./rules";
 
@@ -66,6 +66,41 @@ export function planOf(job: ErpJob["dispatch"], prepared: Prepared): ErpPlan {
 /** What a person reads about an error, whoever made it. */
 export function troubleText(e: AppError): string {
   return /^(cloud|bambu|bed)/.test(e.code) ? errorText(e) : errorMessage(e);
+}
+
+/** Strict: with nobody to ask, a filament that does not match is a part that goes to the bin. */
+function fedBy(job: Dispatch, prepared: Prepared, detail: PrinterDetail): SlotMapping[] {
+  const wanted = job.filaments;
+  const used = usedFilaments(prepared.result.summary.gramsPerFilament);
+  if (detail.ace.length === 0) {
+    // No box to tell what is loaded. Whoever said the bed is empty was there and saw the spool.
+    if (used.length === 1 && job.approval === "person") return [];
+    throw new Refusal("no_filament", t.erp.notes.noBox);
+  }
+  const plate = { materials: prepared.materials.map((m) => materialOf(m) || m), colors: prepared.colors };
+  const fed = feed(wanted, used, plate, loadedSlots(detail), feedsNozzle(detail.ace, prepared.nozzles));
+  if (!fed.ok) {
+    if (fed.why === "material") throw new Refusal("file_broken", t.erp.notes.otherMaterial(wanted.map((f) => f.material).join(", ")));
+    throw new Refusal("no_filament", t.erp.notes.missing(fed.what.material, fed.what.name || fed.what.color));
+  }
+  const spools = loadSpoolInventory(detail.printer.id);
+  for (const m of fed.mapping) {
+    const spool = spools[String(m.slot)];
+    if (spool && spool.remainingGrams < m.grams) throw new Refusal("not_enough", t.erp.notes.notEnough(m.slot + 1, Math.ceil(m.grams), Math.max(0, Math.floor(spool.remainingGrams))));
+  }
+  return fed.mapping;
+}
+
+/** What is missing in the printer for this order, in words for who is about to print it. */
+export function missingIn(job: Dispatch, prepared: Prepared, detail: PrinterDetail): string | null {
+  // Without a box the person sees the spool; the printer does not.
+  if (detail.ace.length === 0) return null;
+  try {
+    fedBy(job, prepared, detail);
+    return null;
+  } catch (e) {
+    return e instanceof Refusal ? (e.note ?? null) : null;
+  }
 }
 
 /** Follows the printers the ERP may use, and prints by itself what it was allowed to. */
@@ -209,7 +244,7 @@ export class ErpRunner {
       await this.advance(job, { state: "downloading" });
       prepared = await prepare(job.dispatch, printer, () => this.advance(job, { state: "slicing" }));
       const plan = planOf(job.dispatch, prepared);
-      this.feed(job, prepared, before.detail);
+      fedBy(job.dispatch, prepared, before.detail);
       if (job.dispatch.approval === "camera") {
         setBusy(id, "checkingBed");
         await this.advance(job, { state: "bed_checking" });
@@ -219,7 +254,7 @@ export class ErpRunner {
       // All that took a while: a spool may be gone, or someone started something.
       const ready = await this.free(printer);
       if (!ready) return;
-      const mapping = this.feed(job, prepared, ready.detail);
+      const mapping = fedBy(job.dispatch, prepared, ready.detail);
       setBusy(id, "sending");
       const jobBefore = ready.job?.projectId ?? null;
       // From here on only the printer knows. Cancelled meanwhile, this fails and nothing goes out.
@@ -237,7 +272,7 @@ export class ErpRunner {
     }
   }
 
-  private async send(job: ErpJob, prepared: Prepared, detail: PrinterDetail, mapping: ReturnType<ErpRunner["feed"]>, jobBefore: number | null): Promise<void> {
+  private async send(job: ErpJob, prepared: Prepared, detail: PrinterDetail, mapping: SlotMapping[], jobBefore: number | null): Promise<void> {
     const { result, machine } = prepared;
     try {
       await sendPlate(
@@ -276,29 +311,6 @@ export class ErpRunner {
     return seen;
   }
 
-  /** Strict: with nobody to ask, a filament that does not match is a part that goes to the bin. */
-  private feed(job: ErpJob, prepared: Prepared, detail: PrinterDetail) {
-    const wanted = job.dispatch.filaments;
-    const used = usedFilaments(prepared.result.summary.gramsPerFilament);
-    if (detail.ace.length === 0) {
-      // No box to tell what is loaded. Whoever said the bed is empty was there and saw the spool.
-      if (used.length === 1 && job.dispatch.approval === "person") return [];
-      throw new Refusal("no_filament", t.erp.notes.noBox);
-    }
-    const plate = { materials: prepared.materials.map((m) => materialOf(m) || m), colors: prepared.colors };
-    const fed = feed(wanted, used, plate, loadedSlots(detail), feedsNozzle(detail.ace, prepared.nozzles));
-    if (!fed.ok) {
-      if (fed.why === "material") throw new Refusal("file_broken", t.erp.notes.otherMaterial(wanted.map((f) => f.material).join(", ")));
-      throw new Refusal("no_filament", t.erp.notes.missing(fed.what.material, fed.what.name || fed.what.color));
-    }
-    const spools = loadSpoolInventory(detail.printer.id);
-    for (const m of fed.mapping) {
-      const spool = spools[String(m.slot)];
-      if (spool && spool.remainingGrams < m.grams) throw new Refusal("not_enough", t.erp.notes.notEnough(m.slot + 1, Math.ceil(m.grams), Math.max(0, Math.floor(spool.remainingGrams))));
-    }
-    return fed.mapping;
-  }
-
   private async trouble(job: ErpJob, e: unknown): Promise<void> {
     if (e instanceof Refusal) return this.refuse(job, e.reason, e.note);
     const error = asAppError(e);
@@ -327,16 +339,27 @@ export class ErpRunner {
 }
 
 /** The printers this app reaches, as they can be shared with the ERP. */
+/** A Bambu that was just switched on, or an app that just opened, takes a moment to say it. */
+async function serialOf(id: number): Promise<string | null> {
+  for (let i = 0; i < 5; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 1500));
+    const serial = (await bambuApi.printerDetail(id).catch(() => null))?.device.serial;
+    if (serial) return serial;
+  }
+  return null;
+}
+
+/** The printers of this app; the key is empty while nobody can tell which one it is. */
 export async function shareable(): Promise<SharedPrinter[]> {
   const list = await printerApi.printers();
   const bambu = list.some((p) => isBambu(p.id)) ? list.filter((p) => isBambu(p.id)) : [];
   // The same printer has the same serial number for whoever reaches it; its number here is only ours.
   const serials = new Map(
-    await Promise.all(bambu.map(async (p) => [p.id, (await bambuApi.printerDetail(p.id).catch(() => null))?.device.serial ?? null] as const)),
+    await Promise.all(bambu.map(async (p) => [p.id, await serialOf(p.id)] as const)),
   );
   return list.map((p) => ({
     id: p.id,
-    key: isBambu(p.id) ? `bambu-${serials.get(p.id) ?? Math.abs(p.id)}` : `anycubic-${p.id}`,
+    key: !isBambu(p.id) ? `anycubic-${p.id}` : serials.get(p.id) ? `bambu-${serials.get(p.id)}` : "",
     name: p.name,
     model: p.model,
     driver: isBambu(p.id) ? ("bambu_lan" as const) : ("anycubic_cloud" as const),

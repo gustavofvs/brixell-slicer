@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: December 24, 2026
+Last updated: January 1, 2027
 
 Brixell Slicer is a free desktop app made by Gustavo Fernandes. You can use the slicer
 without an account. The app has no ads, and it does not track how you use it. The one thing it can
@@ -12,6 +12,12 @@ Your models, projects, print settings and printer profiles stay on your computer
 sent somewhere only when you ask for it, for example by publishing settings, sending a print
 through your printer's cloud, or opening a model library. Those outside services follow their
 own privacy policies.
+
+## If you connect an ERP
+
+Off until you do it in Settings > ERP. The address you choose then receives the sign-in of your
+Brixell account, the printers you allow, with their colors and state, and how each of its print
+jobs went. Nothing about your other projects or printers is sent.
 
 ## If you sign in with a Brixell account
 

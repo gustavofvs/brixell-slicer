@@ -99,6 +99,8 @@ export interface PrintOrder {
   printerId: number;
   /** Right before it goes; when this fails, nothing is sent. */
   before: (jobBefore: number | null) => Promise<void>;
+  /** What it asks for and this printer does not have loaded; then no spool is picked for the person. */
+  missing?: (detail: PrinterDetail) => string | null;
   sent: () => void;
   /** Whether it surely did not begin, so sending it again is safe. */
   failed: (error: AppError) => Promise<boolean>;
@@ -361,10 +363,13 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
   const nozzleKey = props.plateNozzles?.join();
   const feeds = useMemo(() => feedsNozzle(detail?.ace ?? [], nozzleKey?.split(",").map(Number)), [detail, nozzleKey]);
   // Looking at the printer again keeps what the person picked, unless a spool of it is gone.
+  const missing = detail ? (order?.missing?.(detail) ?? null) : null;
   const chosen = useMemo(() => {
     const own = picked?.printerId === printerId ? picked.slots : null;
+    // The wrong color of somebody's order is the person's choice, never a guess.
+    if (missing !== null) return own ?? {};
     return own && buildMapping(used, slots, own, [], feeds) ? own : suggestSlots(used, slots, plateMaterials, plateColors, feeds);
-  }, [picked, printerId, used, slots, plateMaterials, plateColors, feeds]);
+  }, [picked, printerId, used, slots, plateMaterials, plateColors, feeds, missing]);
   const spools = useMemo(() => (printerId !== null && detail ? loadSpoolInventory(printerId) : {}), [printerId, detail]);
   const lowSlotWarnings = useMemo(() => {
     if (!detail || !checkFilament || used.length === 0) return [];
@@ -635,6 +640,12 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
           </section>
         )}
 
+        {missing !== null && !active && !readOnly && (
+          <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-sm">
+            {missing}
+          </p>
+        )}
+
         {detail && hasAce && !byHand && !active && !readOnly && (
           <FilamentPicker
             used={used}
@@ -647,7 +658,7 @@ function Ready(props: SendToPrinterProps & { status: CloudStatus; onSignOut: () 
             plateNozzles={props.plateNozzles}
             feeds={feeds}
             low={lowSlotWarnings}
-            complete={mapping !== null}
+            complete={mapping !== null || missing !== null}
             onRefresh={() => printerId !== null && void loadDetail(printerId)}
           />
         )}

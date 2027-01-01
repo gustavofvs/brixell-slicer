@@ -41,7 +41,7 @@ export function JobsScreen() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 px-8 pt-6 pb-4">
+      <div className="mx-auto flex w-full max-w-5xl flex-wrap items-end justify-between gap-x-6 gap-y-4 px-8 pt-6 pb-6">
         <div className="min-w-0">
           <h1 className="text-[clamp(2rem,3.2vw,2.75rem)] leading-none font-medium tracking-[-0.05em]">{t.erp.title}</h1>
           <p className="mt-3 text-sm text-muted-foreground">{t.erp.subtitle}</p>
@@ -62,7 +62,7 @@ export function JobsScreen() {
             <InlineLoader size="md" label={t.erp.loading} />
           ) : jobs.length === 0 ? (
             view.on ? (
-              <Notice title={t.erp.empty.title} body={view.printers.length === 0 ? t.erp.empty.noPrinters : t.erp.empty.text} action={t.erp.settings} onAction={settings} />
+              <Notice title={t.erp.empty.title} body={view.printers.length === 0 ? t.erp.empty.noPrinters : t.erp.empty.text} {...(view.printers.length === 0 ? { action: t.erp.settings, onAction: settings } : {})} />
             ) : (
               <Notice title={t.erp.empty.offTitle} body={t.erp.empty.offText} action={t.erp.connect.connect} onAction={settings} />
             )
@@ -210,7 +210,7 @@ function JobRow({ job, view, now }: { job: ErpJob; view: ErpView; now: number })
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
         {d.filaments.map((f) => (
           <span key={f.filament_id} className="inline-flex min-w-0 items-center gap-2">
-            <span aria-hidden className="size-4 shrink-0 rounded-full ring-1 ring-foreground/15" style={{ background: f.color_hex }} />
+            <span aria-hidden className="size-4 shrink-0 rounded-full ring-1 ring-foreground/35" style={{ background: f.color_hex }} />
             <span className="min-w-0 truncate">{[f.material, f.color_name].filter(Boolean).join(" ")}</span>
             <span className="shrink-0 text-muted-foreground tabular-nums">{formatNumber(f.grams)} g</span>
           </span>

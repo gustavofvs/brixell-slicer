@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { erpNow, forgetErp, type ErpJob } from "./api";
-import { ErpRunner } from "./runner";
+import { ErpRunner, shareable } from "./runner";
 import { job, onPrinter, printer, shared, view } from "./testing";
 
 const invokeMock = vi.fn();
@@ -272,4 +272,15 @@ it("turned off, it still follows what is on a printer but takes nothing new", as
   forgetErp({ view: view({ on: false }), jobs: [fresh.job] });
   await turns(make(), 2);
   expect(fresh.sent).toEqual([]);
+});
+
+it("knows a Bambu by its serial number, which is the same on every computer", async () => {
+  const detail = printer();
+  invokeMock.mockImplementation(async (cmd: string) => {
+    if (cmd === "cloud_printers") return [];
+    if (cmd === "bambu_printers") return [{ ...detail.printer, id: -1, model: "Bambu Lab A1" }];
+    if (cmd === "bambu_printer_detail") return { ...detail, device: { ...detail.device, serial: "00M1" } };
+    return null;
+  });
+  expect(await shareable()).toMatchObject([{ id: -1, key: "bambu-00M1", driver: "bambu_lan" }]);
 });

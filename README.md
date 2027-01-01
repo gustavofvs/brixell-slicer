@@ -56,6 +56,10 @@ You can also connect a printer yourself, with a [plugin](docs/plugins/README.md)
 - **Full remote control**: nozzle and bed temperatures, fan channels, axis jogs/home/disengage motors, AI spaghetti-detection settings, printer rename, and firmware update actions.
 - **Brix copilot**: contextual printing advice in both the Slicer and the Printer Workbench with 1-click actions, plus an Astro-Bot-style import celebration with toggleable window shake.
 
+### Print what you sell
+- **Takes jobs from an ERP**: what was sold arrives ready to print, with its colors and deadline. Off until you connect one, with an [open contract](docs/erp.md) that any ERP can use.
+- **Never prints the same order twice**, even when the app closes or the connection drops halfway.
+
 ### Desktop experience
 - Minimalist Liquid Glass interface with light, dark, and system themes.
 - Brix, the 3D mascot, prints your model while the slicer works and celebrates when it is done.
