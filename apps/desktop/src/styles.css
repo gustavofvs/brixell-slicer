@@ -25,6 +25,10 @@
   --popover-foreground: #18181b;
   /* Windows sit above everything, so they are the lightest sheet. */
   --dialog: #ffffff;
+  /* X, Y and Z: the plate's handles, the numbers beside them and the printer's own axes. */
+  --axis-x: #f0384c;
+  --axis-y: #12a150;
+  --axis-z: #2f74f5;
   --primary: #2563eb;
   /* The same blue when it is small text or an icon on the page: lighter in the dark theme, where the button blue is hard to read. */
   --primary-text: #2563eb;
@@ -79,6 +83,9 @@
   --popover: #1b1b1d;
   --popover-foreground: #ededef;
   --dialog: #232326;
+  --axis-x: #ff5a6a;
+  --axis-y: #34d17c;
+  --axis-z: #5a9bff;
   --primary: #2563eb;
   --primary-text: #6b9bff;
   --primary-hover: #3b74f0;
@@ -162,6 +169,9 @@
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+  --color-axis-x: var(--axis-x);
+  --color-axis-y: var(--axis-y);
+  --color-axis-z: var(--axis-z);
   --color-primary: var(--primary);
   --text-color-primary: var(--primary-text);
   --color-primary-hover: var(--primary-hover);

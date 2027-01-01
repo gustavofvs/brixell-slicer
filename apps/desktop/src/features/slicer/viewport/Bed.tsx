@@ -441,22 +441,22 @@ function labelTexture(text: string, color: string, weight = 700): { texture: Can
   return { texture, aspect: canvas.width / canvas.height };
 }
 
-/** The X (red), Y (green) and Z (blue) axes at the plate origin. */
-function OriginAxes({ length = 24 }: { length?: number }) {
+/** The X, Y and Z axes at the plate origin. */
+function OriginAxes({ colors, length = 24 }: { colors: SceneTheme["axes"]; length?: number }) {
   const r = 0.45;
   return (
     <group>
       <mesh position={[length / 2, 0, 0.3]} rotation={[0, 0, Math.PI / 2]}>
         <cylinderGeometry args={[r, r, length, 8]} />
-        <meshBasicMaterial color="#ef4444" />
+        <meshBasicMaterial color={colors[0]} />
       </mesh>
       <mesh position={[0, length / 2, 0.3]}>
         <cylinderGeometry args={[r, r, length, 8]} />
-        <meshBasicMaterial color="#22c55e" />
+        <meshBasicMaterial color={colors[1]} />
       </mesh>
       <mesh position={[0, 0, length / 2]} rotation={[Math.PI / 2, 0, 0]}>
         <cylinderGeometry args={[r, r, length, 8]} />
-        <meshBasicMaterial color="#3b82f6" />
+        <meshBasicMaterial color={colors[2]} />
       </mesh>
       <mesh position={[0, 0, 0.3]}>
         <sphereGeometry args={[1.3, 16, 12]} />
@@ -612,7 +612,7 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
       )}
       {showVolume && (
         <group position={round ? [w / 2, d / 2, 0] : [0, 0, 0]}>
-          <OriginAxes />
+          <OriginAxes colors={scene.axes} />
         </group>
       )}
     </group>

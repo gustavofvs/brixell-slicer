@@ -1,4 +1,3 @@
-import { TransformControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, Raycaster, Vector2, Vector3 } from "three";
@@ -14,6 +13,7 @@ import type { SceneTheme } from "./sceneTheme";
 import { LivePaintOverlay, PaintOverlay } from "./PaintOverlay";
 import { meshGeometry } from "./meshGeometry";
 import { createBvhRaycast, trianglesWithin } from "./bvh";
+import { PartHandles } from "./handles/PartHandles";
 import { GHOST_MATERIAL, printedMaterial } from "./printing";
 
 interface Props {
@@ -45,6 +45,7 @@ interface Props {
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
 const DEG = Math.PI / 180;
 const DROP_MS = 650;
+const SETTLE_MS = 220;
 const EMPTY_GEOMETRY = new BufferGeometry();
 const flatGeometryCache = new Map<Float32Array, BufferGeometry>();
 
@@ -110,7 +111,11 @@ export function PlateMesh({
   const ripple = useRef<Mesh>(null);
   const landed = useRef(false);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
-  const gizmoBusy = useRef(false);
+  const stretch = useRef<Group>(null);
+  const brackets = useRef<Group>(null);
+  /** From where a part that was let go comes down to the plate, and since when. */
+  const settle = useRef<{ from: number; at: number } | null>(null);
+  const [handled, setHandled] = useState(false);
   const rightDown = useRef<{ x: number; y: number } | null>(null);
   /** The stroke in progress: where the pointer was, on the screen and on the part. */
   const painting = useRef<{ pointer: Vector2; at: V3 } | null>(null);
@@ -198,6 +203,19 @@ export function PlateMesh({
     invalidate();
   });
 
+  useFrame(({ invalidate }) => {
+    const g = group.current;
+    if (!g) return;
+    // The corners go along while the part is dragged.
+    brackets.current?.position.set(g.position.x - p.x, g.position.y - p.y, 0);
+    const s = settle.current;
+    if (!s) return;
+    const t = Math.min(1, (performance.now() - s.at) / SETTLE_MS);
+    g.position.z = fp.lift + (s.from - fp.lift) * (1 - t) ** 3;
+    if (t === 1) settle.current = null;
+    invalidate();
+  });
+
   const setOrbit = (enabled: boolean) => {
     const controls = getThree().controls as { enabled: boolean } | null;
     if (controls) controls.enabled = enabled;
@@ -266,18 +284,30 @@ export function PlateMesh({
     if (!g) return;
     const e = new Euler().setFromQuaternion(g.quaternion, "XYZ");
     const deg = (r: number) => Math.round((r / DEG) * 10) / 10;
+    const axes = stretch.current?.scale.toArray() ?? p.axes;
     onPlace(object.id, {
       x: Math.round(g.position.x * 100) / 100,
       y: Math.round(g.position.y * 100) / 100,
       rotation: [deg(e.x), deg(e.y), deg(e.z)],
       scale: Math.max(0.01, g.scale.x),
-      ...(p.axes ? { axes: p.axes } : {}),
+      ...(axes && (p.axes || axes.some((a) => a !== 1)) ? { axes } : {}),
     });
   };
 
   const width = fp.maxX - fp.minX;
   const depth = fp.maxY - fp.minY;
-  const gizmoMode = tool === "move" ? "translate" : tool === "rotate" ? "rotate" : tool === "scale" ? "scale" : null;
+
+  const dropHandle = (cancelled: boolean) => {
+    const g = group.current;
+    setHandled(false);
+    if (!g) return;
+    settle.current = { from: g.position.z, at: performance.now() };
+    if (!cancelled) return commitFromGroup();
+    g.position.set(p.x, p.y, g.position.z);
+    g.rotation.set(p.rotation[0] * DEG, p.rotation[1] * DEG, p.rotation[2] * DEG);
+    g.scale.setScalar(p.scale);
+    stretch.current?.scale.set(...(p.axes ?? EVEN));
+  };
 
   return (
     <>
@@ -289,7 +319,7 @@ export function PlateMesh({
         scale={p.scale}
       >
         {/* Mirroring and stretching one axis, kept apart so the handles only see the even scale. */}
-        <group scale={p.axes ?? EVEN}>
+        <group ref={stretch} scale={p.axes ?? EVEN}>
           <mesh
             geometry={geometry}
             raycast={bvhRaycast}
@@ -333,7 +363,6 @@ export function PlateMesh({
                 return;
               }
               if (tool !== "move" && tool !== "select") return;
-              if (gizmoBusy.current) return;
               const pt = hit(e);
               if (!pt) return;
               drag.current = { dx: pt.x - p.x, dy: pt.y - p.y };
@@ -351,7 +380,7 @@ export function PlateMesh({
                 painter.hover(paintHit(e), e.shiftKey || e.altKey);
                 return;
               }
-              if (!drag.current || gizmoBusy.current) return;
+              if (!drag.current) return;
               const pt = hit(e);
               if (!pt || !group.current) return;
               group.current.position.x = pt.x - drag.current.dx;
@@ -372,7 +401,7 @@ export function PlateMesh({
               }
               // The window's own pointerup ends the stroke.
               if (painting.current) return;
-              if (drag.current && !gizmoBusy.current) commitFromGroup();
+              if (drag.current) commitFromGroup();
               drag.current = null;
               (e.target as Element).releasePointerCapture?.(e.pointerId);
               setOrbit(true);
@@ -413,35 +442,31 @@ export function PlateMesh({
         </group>
       </group>
 
-      {selected && !printing && <CornerBrackets x={p.x} y={p.y} fp={fp} color={scene.foreground} />}
+      {selected && !printing && (
+        // Turned or resized, the part has other corners: they come back when it is let go.
+        <group ref={brackets} visible={!handled || tool === "move"}>
+          <CornerBrackets x={p.x} y={p.y} fp={fp} color={scene.foreground} />
+        </group>
+      )}
 
       <mesh ref={ripple} position={[p.x, p.y, 0.06]}>
         <ringGeometry args={[Math.max(width, depth) / 2, Math.max(width, depth) / 2 + 1.5, 64]} />
         <meshBasicMaterial color={accent} transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {primary && gizmoMode && !printing && (
-        <TransformControls
-          object={group as React.RefObject<Group>}
-          mode={gizmoMode}
-          showZ={gizmoMode !== "translate"}
-          size={0.8}
-          rotationSnap={5 * DEG}
-          onMouseDown={() => {
-            gizmoBusy.current = true;
+      {primary && !printing && (tool === "move" || tool === "rotate" || tool === "scale") && (
+        <PartHandles
+          key={tool}
+          object={object}
+          tool={tool}
+          scene={scene}
+          part={group}
+          stretch={stretch}
+          onGrab={() => {
+            settle.current = null;
+            setHandled(true);
           }}
-          onMouseUp={() => {
-            gizmoBusy.current = false;
-            commitFromGroup();
-          }}
-          onObjectChange={() => {
-            const g = group.current;
-            if (g && gizmoMode === "scale") {
-              // Keep proportions: follow whichever axis the user pulled.
-              const s = [g.scale.x, g.scale.y, g.scale.z].reduce((a, b) => (Math.abs(b - p.scale) > Math.abs(a - p.scale) ? b : a));
-              g.scale.setScalar(Math.max(0.01, s));
-            }
-          }}
+          onDrop={dropHandle}
         />
       )}
     </>
