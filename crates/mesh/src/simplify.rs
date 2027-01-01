@@ -346,13 +346,35 @@ pub fn simplify(mesh: &Mesh, target: usize) -> Mesh {
 /// Designed for multi-million-triangle meshes where heap-based QEM edge collapse
 /// would stall interactive loading. Preserves overall silhouette and sharp creases
 /// via clamped per-cell quadric optima (falling back to the vertex centroid), and
-/// drops degenerate and duplicate triangles.
+/// drops degenerate and duplicate triangles. The two faces of a wall thinner than a
+/// cell stay apart, otherwise a thin shell would look pitted.
 pub fn simplify_fast_lod(mesh: &Mesh, target: usize) -> Mesh {
     let target = target.max(4);
-    let tri_count = mesh.triangles.len();
-    if tri_count <= target || mesh.vertices.is_empty() {
+    if mesh.triangles.len() <= target || mesh.vertices.is_empty() {
         return mesh.clone();
     }
+    let out = cluster(mesh, target, true);
+    // Loose triangles share no edges, so nothing would merge: there only the cell counts.
+    if out.triangles.len() > target.saturating_mul(4) {
+        return cluster(mesh, target, false);
+    }
+    out
+}
+
+/// The vertex that stands for the group `v` belongs to.
+fn root(parent: &mut [u32], mut v: u32) -> u32 {
+    while parent[v as usize] != v {
+        let up = parent[parent[v as usize] as usize];
+        parent[v as usize] = up;
+        v = up;
+    }
+    v
+}
+
+/// Merges the vertices of each grid cell. With `joined`, only those the surface
+/// links inside the cell.
+fn cluster(mesh: &Mesh, target: usize, joined: bool) -> Mesh {
+    let tri_count = mesh.triangles.len();
     let Some(bounds) = mesh.bounds() else {
         return mesh.clone();
     };
@@ -394,12 +416,29 @@ pub fn simplify_fast_lod(mesh: &Mesh, target: usize) -> Mesh {
         has_bounds: bool,
     }
 
+    let keys: Vec<u64> = mesh.vertices.iter().map(|&v| pack_key(v)).collect();
+    let mut parent: Vec<u32> = (0..mesh.vertices.len() as u32).collect();
+    if joined {
+        for t in &mesh.triangles {
+            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                if keys[a as usize] == keys[b as usize] {
+                    let (a, b) = (root(&mut parent, a), root(&mut parent, b));
+                    parent[a.max(b) as usize] = a.min(b);
+                }
+            }
+        }
+    }
+
     let mut vert_cell = vec![0u32; mesh.vertices.len()];
     let mut cell_map: HashMap<u64, u32> = HashMap::with_capacity(target.min(mesh.vertices.len()));
     let mut cells: Vec<Cell> = Vec::with_capacity(target.min(mesh.vertices.len()));
 
     for (vi, &v) in mesh.vertices.iter().enumerate() {
-        let key = pack_key(v);
+        let key = if joined {
+            u64::from(root(&mut parent, vi as u32))
+        } else {
+            keys[vi]
+        };
         let cid = *cell_map.entry(key).or_insert_with(|| {
             let id = cells.len() as u32;
             cells.push(Cell::default());
@@ -579,5 +618,58 @@ mod tests {
         assert!((ba.max.x - bb.max.x).abs() < 2.0);
         assert!((ba.min.z - bb.min.z).abs() < 2.0);
         assert!((ba.max.z - bb.max.z).abs() < 2.0);
+    }
+
+    /// A wavy sheet `thick` mm thick, `n` squares to a side.
+    fn sheet(n: u32, thick: f32) -> Mesh {
+        let mut mesh = Mesh::default();
+        for z in [0.0, thick] {
+            for i in 0..=n {
+                for j in 0..=n {
+                    let (x, y) = (i as f32 * 0.25, j as f32 * 0.25);
+                    let wave = (x * 0.15).sin() * 3.0;
+                    mesh.vertices.push(Vec3::new(x, y, z + wave));
+                }
+            }
+        }
+        let side = n + 1;
+        let top = side * side;
+        for i in 0..n {
+            for j in 0..n {
+                let (a, b) = (i * side + j, (i + 1) * side + j);
+                mesh.triangles.push([a, b + 1, b]);
+                mesh.triangles.push([a, a + 1, b + 1]);
+                mesh.triangles.push([top + a, top + b, top + b + 1]);
+                mesh.triangles.push([top + a, top + b + 1, top + a + 1]);
+            }
+        }
+        mesh
+    }
+
+    #[test]
+    fn fast_lod_keeps_the_faces_of_a_thin_wall_apart() {
+        let wall = sheet(160, 0.6);
+        let lod = simplify_fast_lod(&wall, 3_000);
+        assert!(lod.triangles.len() < wall.triangles.len() / 4);
+        // Merged faces land halfway, in the middle of the wall: those are the dents.
+        for v in &lod.vertices {
+            let over = v.z - (v.x * 0.15).sin() * 3.0;
+            assert!(over.abs().min((over - 0.6).abs()) < 0.15, "{over} at {v:?}");
+        }
+    }
+
+    #[test]
+    fn fast_lod_still_shrinks_loose_triangles() {
+        let wall = sheet(160, 0.6);
+        let mut loose = Mesh::default();
+        for t in &wall.triangles {
+            let at = loose.vertices.len() as u32;
+            loose
+                .vertices
+                .extend(t.iter().map(|&v| wall.vertices[v as usize]));
+            loose.triangles.push([at, at + 1, at + 2]);
+        }
+        let lod = simplify_fast_lod(&loose, 3_000);
+        assert!(lod.triangles.len() < loose.triangles.len() / 4);
     }
 }
