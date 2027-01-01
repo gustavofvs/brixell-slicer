@@ -9,7 +9,7 @@ import { inDesktopApp } from "../../lib/tauri";
 import { hasUnsavedChanges, projectSnapshot, type ProjectSnapshot } from "./unsaved";
 import { askColorSlots } from "./colorSlots";
 import { api, asAppError } from "./api";
-import type { CutOptions } from "./cut/plane";
+import { backToPlate, type CutOptions } from "./cut/plane";
 import {
   arrangeAcrossPlates,
   arrangeSmart,
@@ -38,6 +38,8 @@ import { jobName } from "../printer/mapping";
 import { meshCache } from "./meshCache";
 import { calibrationItems, type CalibrationKind, type Sweep } from "./calibration";
 import { brixPaint } from "./brixPaint";
+import { carryPaint } from "./painting/carry";
+import { wholeMesh as fullMesh } from "./painting/usePainting";
 import { carryVolumes, isSolid, reaches, wholeFootprint, wholeMesh } from "./volumes";
 import { isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
 import type { OneByOnePlan } from "./swaps";
@@ -318,6 +320,19 @@ function rebased(o: PlateObject, model: ModelInfo): { volumes?: ObjectVolume[] }
 /** Bambu Lab printers take the G-code inside a package; the others take it as it is. */
 const printExtension = (s: SlicerState) => (s.setup?.machine.gcode3mf ? "gcode.3mf" : "gcode");
 
+/** The paint of `from` on what was made out of them; `back` puts a new part where it was on the plate, when it was turned. */
+async function paintLeft(from: PlateObject[], models: ModelInfo[], back: (i: number) => number[] | undefined = () => undefined): Promise<(ObjectPaint | undefined)[]> {
+  const painted = from.filter((o) => !isEmptyPaint(o.paint));
+  if (painted.length === 0) return [];
+  const sources = [];
+  for (const o of painted) sources.push({ mesh: await fullMesh(o.id), matrix: placedMatrix(o), paint: o.paint! });
+  const to = [];
+  for (const [i, m] of models.entries()) to.push({ mesh: await fullMesh(m.id), matrix: back(i) });
+  return carryPaint(sources, to);
+}
+
+const withPaint = (paint: ObjectPaint | undefined) => (paint ? { paint } : {});
+
 export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
   const [state, setState] = useState(() => {
     let start: SlicerState = { ...initialState(loadCost()), manualSwap: localStorage.getItem(MANUAL_SWAP_KEY) === "1" };
@@ -440,9 +455,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   /** Puts new parts (in plate coordinates) in place of a part. Only the first `stay`, or the ones it says, keep their spot; `upright` ones weren't turned over. */
   const replaceWithParts = useCallback(
-    async (object: PlateObject, models: ModelInfo[], stay: number | ((i: number) => boolean), upright: (i: number) => boolean) => {
+    async (object: PlateObject, models: ModelInfo[], stay: number | ((i: number) => boolean), upright: (i: number) => boolean, back?: (i: number) => number[] | undefined) => {
       const parts = await placeModels(models, stay, [object.id], object.filament);
-      const whole = parts.map((p, i) => ({ ...p, ...(object.settings ? { settings: object.settings } : {}), ...(upright(i) ? rebased(object, models[i]!) : {}) }));
+      const paint = await paintLeft([object], models, back);
+      const whole = parts.map((p, i) => ({ ...p, ...withPaint(paint[i]), ...(object.settings ? { settings: object.settings } : {}), ...(upright(i) ? rebased(object, models[i]!) : {}) }));
       if (whole.length > 0) dispatch({ type: "cutDone", id: object.id, parts: whole });
     },
     [dispatch, placeModels],
@@ -458,13 +474,19 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       // What wasn't turned over stays where it was: the lower half, or the upper one when it is alone.
       const asItWas = (i: number) => (pieces[i]!.role === "lower" ? options.lower : pieces[i]!.role === "upper" ? options.upper : null) === "keep";
       if (!together || halves.length < 2) {
-        await replaceWithParts(object, models, (i) => i === 0 && asItWas(0), asItWas);
+        const back = (i: number) => {
+          const { role } = pieces[i]!;
+          const how = role === "dowel" ? null : options[role];
+          return role === "dowel" || !how ? undefined : backToPlate(options, role, how);
+        };
+        await replaceWithParts(object, models, (i) => i === 0 && asItWas(0), asItWas, back);
         return;
       }
       const [lower, upper] = halves.map((p) => p.model) as [ModelInfo, ModelInfo];
       const [base, ...pins] = await placeModels([lower, ...models.slice(2)], 1, [id], object.filament);
       if (!base) return;
       await fetchDisplayMesh(upper);
+      const [paint] = await paintLeft([object], [lower]);
       const middle = ({ report: { bounds: b } }: ModelInfo) => [(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2] as const;
       const [from, to] = [middle(lower), middle(upper)];
       const half: ObjectVolume = {
@@ -477,6 +499,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       };
       const whole = {
         ...base,
+        ...withPaint(paint),
         name: object.name,
         settings: object.settings,
         ranges: object.ranges,
@@ -507,6 +530,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const model = await join(objects, []);
       const parts = await placeModels([model], 1, ids, first.filament);
       const [part] = parts;
+      const [paint] = await paintLeft(objects, [model]);
       if (part)
         dispatch({
           type: "cutDone",
@@ -515,6 +539,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           parts: [
             {
               ...part,
+              ...withPaint(paint),
               settings: first.settings,
               ranges: first.ranges,
               layerHeights: first.layerHeights,
@@ -539,12 +564,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       );
       const [part] = await placeModels([model], 1, [id], object.filament);
       if (!part) return;
+      const [paint] = await paintLeft([object], [model]);
       // Modifiers and support volumes stay, still where they were on the plate.
       dispatch({
         type: "cutDone",
         id,
         parts: [
-          { ...part, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, ...rebased(object, model) },
+          { ...part, ...withPaint(paint), settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, ...rebased(object, model) },
         ],
       });
     },
@@ -583,7 +609,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         const p = mid(m);
         volumes.push({ ...m, kind: "part", offset: [p[0] - c[0], p[1] - c[1], p[2] - c[2]], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} });
       }
-      const whole = { ...part, name: object.name, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, volumes };
+      const [paint] = await paintLeft([object], [main]);
+      const whole = { ...part, ...withPaint(paint), name: object.name, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, volumes };
       dispatch({ type: "cutDone", id, parts: [{ ...whole, footprint: wholeFootprint(whole, part.placement, meshCache.getAny) ?? part.footprint }] });
       return models.length;
     },

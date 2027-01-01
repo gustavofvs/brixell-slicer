@@ -87,6 +87,14 @@ export function toPlate(plane: CutPlane, x: number, y: number, z = 0): [number, 
   return [plane.at[0] + u.x * x + v.x * y + n.x * z, plane.at[1] + u.y * x + v.y * y + n.y * z, plane.at[2] + u.z * x + v.z * y + n.z * z];
 }
 
+/** Matrix (column-major) that takes a half as the cut gives it back to where it was on the plate. */
+export function backToPlate({ origin, rotation }: Pick<CutOptions, "origin" | "rotation">, side: "upper" | "lower", how: Placing): number[] {
+  const flip = how === "flip" || (how === "onCut" && side === "lower") ? -1 : 1;
+  const [u, v, n] = how === "onCut" ? axesOf({ at: origin, turn: rotation }) : [new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)];
+  const at = how === "onCut" ? origin : [0, 0, 0];
+  return [u.x, u.y, u.z, 0, v.x * flip, v.y * flip, v.z * flip, 0, n.x * flip, n.y * flip, n.z * flip, 0, ...at, 1];
+}
+
 /** Degrees around the plate's X, then Y, then Z: lay a plane over with X or Y, then swing it with Z. */
 export function anglesOf({ turn: [x, y, z, w] }: CutPlane): [number, number, number] {
   const clean = (r: number) => Math.round((r / DEG) * 100) / 100 + 0;
