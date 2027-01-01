@@ -7,6 +7,8 @@ export interface GuideRequest {
   n: number;
   /** Asked for by the person, who then expects the keyboard to be there. */
   byPerson: boolean;
+  /** Nothing is asked: the part is enough to choose from. */
+  alone?: boolean;
 }
 
 let count = 0;
@@ -27,6 +29,11 @@ export function askAboutNewParts() {
 /** The person asked Brix to choose. */
 export function openGuide() {
   set({ n: ++count, byPerson: true });
+}
+
+/** The person already said all they want to say: Brix chooses from the part alone. */
+export function letBrixChoose() {
+  set({ n: ++count, byPerson: true, alone: true });
 }
 
 export function closeGuide() {

@@ -39,7 +39,7 @@ import { meshCache } from "./meshCache";
 import { calibrationItems, type CalibrationKind, type Sweep } from "./calibration";
 import { brixPaint } from "./brixPaint";
 import { projectTotals } from "./plateTotals";
-import { broughtBy, planSlots } from "./openedDetails";
+import { broughtBy, planOneColor, planSlots } from "./openedDetails";
 import { carryPaint } from "./painting/carry";
 import { wholeMesh as fullMesh } from "./painting/usePainting";
 import { carryVolumes, isSolid, reaches, wholeFootprint, wholeMesh } from "./volumes";
@@ -56,7 +56,8 @@ import {
 } from "./projectTabs";
 import { fetchDisplayMesh, missingProfiles, projectAction, projectPlates, slicedNumbers } from "./projectPlates";
 import { sliceObjects } from "./sliceObjects";
-import { askAboutNewParts } from "./guide/ask";
+import type { PieceColors } from "../maker/maker";
+import { askAboutNewParts, letBrixChoose } from "./guide/ask";
 import { adviceValues } from "./advice";
 import { ownAngle, planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
@@ -71,6 +72,7 @@ import { askSupportNeed, knownFalls, overAir, standing } from "./supportNeed";
 import {
   allPlates,
   allSlices,
+  severalFilaments,
   pausesOf,
   colorsOf,
   plateMarks,
@@ -99,6 +101,7 @@ import type {
   CostInputs,
   TextOptions,
   MachineInfo,
+  MakerOptions,
   ModelInfo,
   ModelOrigin,
   OpenResult,
@@ -178,6 +181,11 @@ export interface Actions {
   addCalibration: (kind: CalibrationKind, sweep: Sweep, slot: number, run: string) => Promise<boolean>;
   /** 3D text as a new part, or attached to a part (embossed as a part, engraved as a negative). */
   addText: (options: TextOptions, attach?: { id: number; kind: VolumeKind }) => Promise<void>;
+  /**
+   * Personalized pieces, in two colours or one, on plates of a project of their own.
+   * `choose` lets Brix pick how to print them. False when the project in use couldn't be left.
+   */
+  addPieces: (pieces: MakerOptions[], colors: PieceColors, choose: boolean) => Promise<boolean>;
   /** Splits a part into its loose pieces, each where it was. Returns how many. */
   split: (id: number) => Promise<number>;
   /** Scales a part up (or down) to the biggest size the printer takes, centred on the bed. */
@@ -1578,6 +1586,54 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     [dispatch],
   );
 
+  const addPieces = useCallback(
+    async (pieces: MakerOptions[], colors: PieceColors, choose: boolean) => {
+      const made = await api.makePieces(pieces, t.maker.foot);
+      const inUse = () => allPlates(stateRef.current).some((p) => p.length > 0);
+      if (inUse()) newProjectTab();
+      const setup = stateRef.current.setup;
+      if (inUse() || !setup) {
+        for (const m of [...made.models, ...made.details.flatMap((d) => d.volumes.map((v) => v.model))]) void api.removeModel(m.id);
+        return false;
+      }
+      const two = colors.base !== colors.letters;
+      if (two && !severalFilaments(stateRef.current)) setManualSwap(true);
+      const plan = two
+        ? planSlots(stateRef.current, { ...made, filaments: { "": [colors.base, colors.letters].map((color) => ({ color, material: "" })) } })
+        : planOneColor(stateRef.current, colors.base);
+      if (plan.slots) dispatch({ type: "syncSlots", slots: plan.slots });
+
+      const told = new Map(made.details.map((d) => [d.id, d]));
+      const ready = await Promise.all(
+        made.models.map(async (model): Promise<PlateObject> => {
+          const own = broughtBy(model, told.get(model.id), plan);
+          const placement: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
+          const mesh = await fetchDisplayMesh(model);
+          await Promise.all((own.volumes ?? []).map(fetchDisplayMesh));
+          const fp = wholeFootprint({ ...model, volumes: own.volumes }, placement, meshCache.getAny) ?? footprint(mesh.positions, orientMatrix(model.report, placement));
+          return { ...model, ...own, placement, footprint: fp, addedAt: performance.now() };
+        }),
+      );
+      // Feet are taller than the letters: beside them, every layer of letters would take a change of colour.
+      const isFoot = (o: PlateObject) => made.feet.includes(o.id);
+      const groups = two ? [ready.filter((o) => !isFoot(o)), ready.filter(isFoot)] : [ready];
+      const byId = new Map(ready.map((o) => [o.id, o]));
+      const plates = groups.flatMap((group) => {
+        const own: PlateObject[][] = [];
+        for (const spot of arrangeAcrossPlates(group, bedOf(setup.machine), partGap(stateRef.current, 6))) (own[spot.plate] ??= []).push({ ...byId.get(spot.id)!, placement: spot.placement });
+        return own;
+      });
+      dispatch({ type: "platesImported", plates, plate: 0 });
+      dispatch({ type: "setView", view: "prepare" });
+      const apart = two ? plates.findIndex((p) => p.some(isFoot)) : -1;
+      if (apart >= 0) toast.info(t.maker.feetApart(apart + 1), { duration: 12_000 });
+      if (choose) letBrixChoose();
+      if (plan.ask) askColorSlots(plan.ask);
+      return true;
+    },
+    [dispatch, newProjectTab, setManualSwap],
+  );
+
   const saveAllGcode = useCallback(async () => {
     const s = stateRef.current;
     const ready = allSlices(s).flatMap((sl, i) => (sl.status === "done" && !sl.stale ? [{ plate: i, path: sl.result.gcodePath, pauses: pausesOf(sl) }] : []));
@@ -2066,6 +2122,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       split,
       splitToParts,
       addText,
+      addPieces,
       addCalibration,
       fitToBed,
       fillPlate,
@@ -2125,6 +2182,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       split,
       splitToParts,
       addText,
+      addPieces,
       addCalibration,
       fitToBed,
       fillPlate,

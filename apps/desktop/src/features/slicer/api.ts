@@ -8,7 +8,10 @@ import type {
   TextOptions,
   LayerPaths,
   MachineInfo,
+  MadePieces,
+  MakerOptions,
   ModelInfo,
+  PiecePreview,
   PreviewPaths,
   PrimitiveKind,
   OpenResult,
@@ -82,6 +85,9 @@ export const api = {
   addCalibration: (shape: CalibrationShape, labels: string[], height: number, name: string) =>
     invoke<ModelInfo>("add_calibration", { shape, labels, height, name }),
   addText: (options: TextOptions) => invoke<ModelInfo>("add_text", { options }),
+  previewPiece: (options: MakerOptions) => invoke<ArrayBuffer>("preview_piece", { options }).then(decodePiece),
+  /** One piece per name; `foot` names the feet of the ones that stand. */
+  makePieces: (pieces: MakerOptions[], foot: string) => invoke<MadePieces>("make_pieces", { pieces, foot }),
   fontFamilies: () => invoke<string[]>("font_families"),
   /** Splits a placed part into its loose pieces, in plate coordinates. */
   splitModel: (id: number, matrix: number[]) => invoke<ModelInfo[]>("split_model", { id, matrix }),
@@ -147,6 +153,21 @@ export function decodeMesh(buffer: ArrayBuffer): MeshData {
     indices: new Uint32Array(buffer, 8 + vertices * 12, triangles * 3),
     normals: new Int8Array(buffer, 8 + vertices * 12 + triangles * 12, vertices * 4),
   };
+}
+
+/** Layout from `preview_piece`: u32 length of a JSON header, the header, then each part's mesh. */
+export function decodePiece(buffer: ArrayBuffer): PiecePreview {
+  const length = new DataView(buffer).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length))) as Omit<PiecePreview, "parts"> & {
+    parts: (Omit<PiecePreview["parts"][number], "mesh"> & { bytes: number })[];
+  };
+  let at = 4 + length;
+  const parts = head.parts.map(({ bytes, ...part }) => {
+    const mesh = decodeMesh(buffer.slice(at, at + bytes));
+    at += bytes;
+    return { ...part, mesh };
+  });
+  return { ...head, parts };
 }
 
 /**

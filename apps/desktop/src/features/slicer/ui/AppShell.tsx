@@ -23,6 +23,7 @@ import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import { allSlices, type PlateObject, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
+import { MakerHost } from "../../maker/MakerHost";
 import { CalibrationHost } from "./calibration/CalibrationDialog";
 import { HowItWent } from "../../learn/HowItWent";
 import { ErpHost } from "../../erp/ErpHost";
@@ -533,6 +534,7 @@ export function AppShell() {
             </Suspense>
           )}
           <CalibrationHost />
+          <MakerHost />
           <LessonHost />
           <PluginWindows />
           {totals && (

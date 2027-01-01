@@ -1025,3 +1025,28 @@ fn a_project_of_another_slicer_keeps_its_parts_colours_and_settings() {
     let again = Workspace::read_again(&path, "Sign").unwrap();
     assert_eq!(again.report(), models[0].report);
 }
+
+#[test]
+fn a_made_sign_goes_to_the_plate_with_its_letters_and_loose_feet() {
+    let piece = brixell_mesh::make(&brixell_mesh::MakerOptions {
+        kind: brixell_mesh::MakerKind::DeskSign,
+        text: "Ana".into(),
+        second: String::new(),
+        font: "Fredoka".into(),
+        size: 120.0,
+        holes: false,
+    })
+    .unwrap();
+    let (feet, opened): (Vec<_>, Vec<_>) = Workspace::made_to_open(piece, "Ana", "foot")
+        .into_iter()
+        .unzip();
+    assert_eq!(feet, [false, true, true]);
+    let mut ws = Workspace::default();
+    let (models, details) = ws.insert_opened(opened);
+    let names: Vec<_> = models.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["Ana", "Ana · foot", "Ana · foot"]);
+    let letters = &details[0].volumes[0];
+    assert_eq!((details[0].filament, letters.filament), (1, 2));
+    assert!(letters.model.report.bounds.max.z > models[0].report.bounds.max.z);
+    assert!(models.iter().all(|m| m.report.is_watertight));
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asAppError, decodeMesh, decodeToolpaths } from "./api";
+import { asAppError, decodeMesh, decodePiece, decodeToolpaths } from "./api";
 import { moveEnd } from "./viewport/beads";
 
 describe("binary decoding", () => {
@@ -15,6 +15,32 @@ describe("binary decoding", () => {
     expect(Array.from(mesh.normals!.subarray(8))).toEqual([0, 0, 127, 0]);
     expect(Array.from(mesh.positions)).toEqual([0, 0, 0, 10, 0, 0, 0, 10, 0]);
     expect(Array.from(mesh.indices)).toEqual([0, 1, 2]);
+  });
+
+  it("decodes each part of a made piece", () => {
+    const mesh = (x: number) => {
+      const buf = new ArrayBuffer(8 + 3 * 16 + 12);
+      const v = new DataView(buf);
+      v.setUint32(0, 3, true);
+      v.setUint32(4, 1, true);
+      v.setFloat32(8, x, true);
+      return new Uint8Array(buf);
+    };
+    const parts = [1, 2].map(mesh);
+    const head = new TextEncoder().encode(
+      JSON.stringify({ parts: parts.map((p, i) => ({ letters: i === 1, foot: false, bytes: p.length, poses: [] })), size: [7, 2, 3], thin: false, missing: [] }),
+    );
+    const length = Math.ceil(head.length / 4) * 4;
+    const out = new Uint8Array(4 + length + parts[0]!.length * 2).fill(32);
+    new DataView(out.buffer).setUint32(0, length, true);
+    out.set(head, 4);
+    parts.forEach((p, i) => out.set(p, 4 + length + i * p.length));
+    const piece = decodePiece(out.buffer);
+    expect(piece.size).toEqual([7, 2, 3]);
+    expect(piece.parts.map((p) => [p.letters, p.mesh.positions[0]])).toEqual([
+      [false, 1],
+      [true, 2],
+    ]);
   });
 
   it("rejects a truncated mesh", () => {

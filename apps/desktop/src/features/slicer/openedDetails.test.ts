@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { broughtBy, planSlots } from "./openedDetails";
+import { broughtBy, planOneColor, planSlots } from "./openedDetails";
 import { initialState, type PlateObject, type SlicerState } from "./state";
 import type { ModelInfo, OpenedDetails, PrinterSetup } from "./types";
 
@@ -85,5 +85,14 @@ describe("files of other slicers", () => {
       [3, "modifier", [-5, 0, 0], undefined],
     ]);
     expect(volumes![1]!.settings).toEqual({ wall_loops: 6 });
+  });
+});
+
+describe("a piece in one colour", () => {
+  it("uses the slot that has it, or gives it to the first one", () => {
+    expect(planOneColor(plate(), "#fa0505").of("", 1)).toBe(2);
+    const other = planOneColor(plate(), "#7a3fc4");
+    expect(other.of("", 1)).toBe(1);
+    expect(other.slots?.map((s) => s.color)).toEqual(["#7a3fc4", "#ff0000", "#00ff00", "#0000ff"]);
   });
 });

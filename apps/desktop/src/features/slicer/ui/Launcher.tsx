@@ -22,6 +22,7 @@ import { errorMessage } from "../errors";
 import { toast } from "sonner";
 import { allSlices } from "../state";
 import { formatPreparePerfectSummary } from "../preparePerfect";
+import { openMaker } from "../../maker/maker";
 import { openGuide } from "../guide/ask";
 import { useSlicer } from "../SlicerContext";
 import { splitWithToast } from "./splitWithToast";
@@ -93,6 +94,14 @@ function useActions(): LauncherAction[] {
         keywords: t.launcher.keywords.open,
         disabled: !ready,
         run: () => void actions.openFiles().then(toPrepare),
+      },
+      {
+        id: "maker",
+        group: "file",
+        label: t.maker.title,
+        keywords: t.launcher.keywords.maker,
+        disabled: !ready,
+        run: openMaker,
       },
       {
         id: "saveProject",

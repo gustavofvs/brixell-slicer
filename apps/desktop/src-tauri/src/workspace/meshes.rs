@@ -8,9 +8,9 @@ use brixell_core::profiles::{FilamentInfo, MachineInfo, Profile, ProfileKind, us
 use brixell_core::settings::{self, Overrides};
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
-    BoolOp, CutError, CutOptions, LoadedObject, Mesh, MeshReport, PaintTrees, PartKind, Primitive,
-    PrintabilityReport, Shaded, TextOptions, Transform, analyze_printability, heal, paint_on,
-    repair_mesh,
+    BoolOp, CutError, CutOptions, LoadedObject, MadePiece, Mesh, MeshReport, PaintTrees, PartKind,
+    Primitive, PrintabilityReport, Shaded, TextOptions, Transform, analyze_printability, heal,
+    paint_on, repair_mesh,
 };
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -328,6 +328,45 @@ impl Workspace {
             .take(24)
             .collect();
         Ok(self.insert(Model::new(name, PathBuf::new(), mesh, report)))
+    }
+
+    /// A personalized piece (see `brixell_mesh::make`) ready for the plate:
+    /// the base with the letters attached to it, and each foot on its own.
+    /// The base prints with filament 1 and the letters with 2.
+    pub(crate) fn made_to_open(piece: MadePiece, name: &str, foot: &str) -> Vec<(bool, Opened)> {
+        let model = |name: &str, mesh: Mesh| {
+            let report = mesh.report();
+            Model::new(name.to_owned(), PathBuf::new(), mesh, report)
+        };
+        let mut all = Vec::new();
+        for item in piece.items {
+            let copies = item.poses.len().max(1);
+            let name = if item.foot {
+                format!("{name} · {foot}")
+            } else {
+                name.to_owned()
+            };
+            for _ in 0..if item.foot { copies } else { 1 } {
+                let mut parts = item.parts.iter();
+                let Some(base) = parts.next() else { continue };
+                let opened = Opened {
+                    model: model(&name, base.mesh.clone()),
+                    filament: 1,
+                    settings: Overrides::default(),
+                    paint: Default::default(),
+                    volumes: parts
+                        .map(|p| OpenedPart {
+                            model: model(&name, p.mesh.clone()),
+                            kind: PartKind::Part,
+                            filament: 2,
+                            settings: Overrides::default(),
+                        })
+                        .collect(),
+                };
+                all.push((item.foot, opened));
+            }
+        }
+        all
     }
 
     /// Returns cached display LOD bytes if already built, or an `Arc<Mesh>` to simplify off-lock.

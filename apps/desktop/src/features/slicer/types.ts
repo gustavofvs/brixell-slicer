@@ -1,5 +1,6 @@
 /** Types mirrored from the Rust side (apps/desktop/src-tauri/src/workspace.rs and crates/core). */
 
+import type { MeshData } from "./api";
 import type { PaintChannel, PaintTree } from "./paint";
 import type { VolumeKind } from "./state";
 
@@ -450,6 +451,45 @@ export interface TextOptions {
   italic: boolean;
   /** Thickness (mm) of a name tag under the letters, with a key ring hole. */
   tag?: number;
+}
+
+export type MakerKind = "keychain" | "deskSign" | "doorSign" | "cakeTopper" | "medal" | "trophy";
+
+/** A piece made from a name (see crates/mesh/src/maker.rs). */
+export interface MakerOptions {
+  kind: MakerKind;
+  text: string;
+  /** A smaller line under the name. */
+  second: string;
+  font: string;
+  /** Longest side, mm. */
+  size: number;
+  /** Screw holes in a door sign. */
+  holes: boolean;
+}
+
+type Row = [number, number, number, number];
+
+/** What a piece looks like before it goes on the plate. */
+export interface PiecePreview {
+  parts: {
+    letters: boolean;
+    foot: boolean;
+    /** Where each copy goes once put together, as three rows of a matrix. */
+    poses: [Row, Row, Row][];
+    mesh: MeshData;
+  }[];
+  /** As it prints, without its feet, mm. */
+  size: [number, number, number];
+  /** Some stroke is too thin to print well at this size. */
+  thin: boolean;
+  /** Characters left out, which no font here can draw. */
+  missing: string[];
+}
+
+/** Pieces ready for the plate; `feet` are the models that are feet. */
+export interface MadePieces extends Pick<OpenResult, "models" | "details"> {
+  feet: number[];
 }
 
 export const PRIMITIVES = ["cube", "cylinder", "sphere", "cone", "torus", "brix", "brixColors"] as const;

@@ -5,6 +5,7 @@ import type { GuidePlan } from "./guide/plan";
 import type { Recipe } from "./guide/recipe";
 import { meshCache } from "./meshCache";
 import { SlicerProvider, useSlicer } from "./SlicerContext";
+import { allPlates } from "./state";
 import type { ModelInfo, PrinterSetup, SliceResult } from "./types";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -105,6 +106,39 @@ describe("SlicerProvider", () => {
     expect(saves.map((c) => c.path)).toEqual(["/tmp/a.3mf", "/tmp/b.3mf", "/tmp/a.3mf"]);
     expect((saves[2]!.objects as unknown[]).length).toBe(2);
     expect(slicer.current.projectTabs.map((tab) => tab.path)).toEqual(["/tmp/b.3mf"]);
+  });
+
+  it("puts made pieces in a project of their own, with the feet on another plate", async () => {
+    const { slicer, add } = await start();
+    await add();
+    const [sign, letters, foot] = ["Ana", "Ana", "Ana foot"].map((name) => ({ ...model(name), source: "" })) as [ModelInfo, ModelInfo, ModelInfo];
+    const plain = invoke.getMockImplementation()!;
+    const own = { settings: {}, paint: { support: [], seam: [], fuzzy: [], color: [] } };
+    invoke.mockImplementation(async (command: string, args: unknown) =>
+      command === "make_pieces"
+        ? {
+            models: [sign, foot],
+            details: [
+              { id: sign.id, filament: 1, ...own, volumes: [{ model: letters, kind: "part", filament: 2, settings: {} }] },
+              { id: foot.id, filament: 1, ...own, volumes: [] },
+            ],
+            feet: [foot.id],
+          }
+        : plain(command, args),
+    );
+    const piece = { kind: "deskSign", text: "Ana", second: "", font: "Fredoka", size: 150, holes: true } as const;
+    let done = false;
+    await act(async () => {
+      done = await slicer.current.actions.addPieces([piece], { base: "#1f5fd0", letters: "#f4f4f2" }, false);
+    });
+    expect(done).toBe(true);
+    expect(slicer.current.projectTabs).toHaveLength(2);
+    // No ACE here: the two colours are swapped by hand.
+    expect(slicer.current.state.manualSwap).toBe(true);
+    const plates = allPlates(slicer.current.state);
+    expect(plates.map((p) => p.map((o) => o.name))).toEqual([["Ana"], ["Ana foot"]]);
+    expect(plates[0]![0]!.volumes?.[0]?.filament).not.toBe(plates[0]![0]!.filament);
+    expect(slicer.current.state.slots.slice(0, 2).map((s) => s.color)).toEqual(["#1f5fd0", "#f4f4f2"]);
   });
 
   it("opens the project of a site in a tab of its own, not saved yet", async () => {

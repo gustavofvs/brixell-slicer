@@ -40,6 +40,13 @@ function apart(a: string, b: string): number {
 /** Closer than this, two spools have the same colour. */
 const SAME_COLOR = 40;
 
+/** For parts in one colour: the slot that already has it, or the first one, which then takes it. */
+export function planOneColor({ slots }: Pick<SlicerState, "slots">, color: string): SlotPlan {
+  const near = slots.map((s, i) => ({ i, d: apart(s.color, color) })).sort((a, b) => a.d - b.d)[0];
+  if (near && near.d <= SAME_COLOR) return { of: () => near.i + 1, colors: false };
+  return { of: () => 1, colors: false, slots: slots.map((s, i) => (i === 0 ? { ...s, color } : s)) };
+}
+
 /** Finds a slot for every colour the files print with. */
 export function planSlots(state: SlicerState, { models, details, filaments }: Pick<OpenResult, "models" | "details" | "filaments">): SlotPlan {
   const pathOf = new Map(models.map((m) => [m.id, m.source]));

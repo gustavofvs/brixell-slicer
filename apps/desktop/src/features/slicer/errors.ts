@@ -103,6 +103,8 @@ export function errorMessage(error: AppError): string {
       return e.grooveDoesntFit;
     case "cutMissed":
       return e.cutMissed;
+    case "makeFailed":
+      return e.makeFailed;
     case "textFailed":
       return e.textFailed;
     case "postProcessFailed":

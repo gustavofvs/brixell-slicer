@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import { useHelp } from "@/lib/helpPrefs";
 import { tabPanelTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { useAskedColors } from "../../colorSlots";
 import { closeGuide, lastAnswers, rememberAnswers, useGuideRequest } from "../../guide/ask";
 import { PURPOSES, TASTES, type Answers, type Purpose, type Taste } from "../../guide/recipe";
 import { WISHES, type Wish } from "../../guide/wishes";
@@ -41,15 +42,17 @@ export function BrixGuide() {
     if (slicing || (before.place !== place && before.n === n)) closeGuide();
   }, [place, n, slicing]);
 
-  const shown = request !== null && state.view === "prepare" && state.objects.length > 0 && !slicing;
-  return <AnimatePresence>{shown && <Guide key={request.n} focus={request.byPerson} />}</AnimatePresence>;
+  // Which spool has each colour comes first: choosing slices the plate.
+  const waiting = useAskedColors() !== null && request?.alone === true;
+  const shown = request !== null && !waiting && state.view === "prepare" && state.objects.length > 0 && !slicing;
+  return <AnimatePresence>{shown && <Guide key={request.n} focus={request.byPerson} startAlone={request.alone} />}</AnimatePresence>;
 }
 
-function Guide({ focus }: { focus: boolean }) {
+function Guide({ focus, startAlone = false }: { focus: boolean; startAlone?: boolean }) {
   const compare = useHelp("compare");
   const [purpose, setPurpose] = useState<Purpose | null>(null);
   const [answers, setAnswers] = useState<Answers | null>(null);
-  const [alone, setAlone] = useState(false);
+  const [alone, setAlone] = useState(startAlone);
   useEffect(() => void toast.dismiss(GUIDE_TOAST), []);
   const answer = (a: Answers) => {
     rememberAnswers(a);

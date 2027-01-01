@@ -635,6 +635,113 @@ pub async fn add_text(
         .map_err(|e| AppError::new("textFailed", e))?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PiecePart {
+    letters: bool,
+    foot: bool,
+    /// Bytes of its mesh, in `get_mesh` layout, one after the other.
+    bytes: usize,
+    /// Where each copy goes once the piece is put together, as 3 rows of 4.
+    poses: Vec<[[f32; 4]; 3]>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PieceHead {
+    parts: Vec<PiecePart>,
+    /// Of the piece itself as it prints, without its feet, mm.
+    size: [f32; 3],
+    thin: bool,
+    missing: Vec<String>,
+}
+
+/// A personalized piece to look at while it is being typed: a JSON header
+/// (its length first, padded to 4 bytes) and the mesh of each color.
+#[tauri::command]
+pub async fn preview_piece(options: brixell_mesh::MakerOptions) -> Result<Response, AppError> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let piece = brixell_mesh::make(&options).map_err(|e| AppError::new("makeFailed", e))?;
+        let mut head = PieceHead {
+            parts: Vec::new(),
+            size: [0.0; 3],
+            thin: piece.thin,
+            missing: piece.missing,
+        };
+        let mut meshes = Vec::new();
+        for item in &piece.items {
+            for part in &item.parts {
+                let packed = Workspace::pack_mesh_bytes(&part.mesh);
+                head.parts.push(PiecePart {
+                    letters: part.letters,
+                    foot: item.foot,
+                    bytes: packed.len(),
+                    poses: item.poses.iter().map(|p| p.m).collect(),
+                });
+                meshes.extend(packed);
+                if let Some(b) = part.mesh.bounds().filter(|_| !item.foot) {
+                    let s = b.size();
+                    head.size = [
+                        head.size[0].max(s.x),
+                        head.size[1].max(s.y),
+                        head.size[2].max(b.max.z),
+                    ];
+                }
+            }
+        }
+        let mut json = serde_json::to_vec(&head).map_err(|e| AppError::new("makeFailed", e))?;
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let mut out = (json.len() as u32).to_le_bytes().to_vec();
+        out.extend(json);
+        out.extend(meshes);
+        Ok::<_, AppError>(out)
+    })
+    .await
+    .map_err(|e| AppError::new("makeFailed", e))??;
+    Ok(Response::new(bytes))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MadeResult {
+    models: Vec<ModelInfo>,
+    details: Vec<OpenedDetails>,
+    /// Models that are feet.
+    feet: Vec<u32>,
+}
+
+/// Makes personalized pieces, one per name, ready to go on the plate.
+/// `foot` names the feet of the ones that stand.
+#[tauri::command]
+pub async fn make_pieces(
+    state: State<'_, AppState>,
+    pieces: Vec<brixell_mesh::MakerOptions>,
+    foot: String,
+) -> Result<MadeResult, AppError> {
+    use rayon::prelude::*;
+    let ws = Arc::clone(&state.workspace);
+    tauri::async_runtime::spawn_blocking(move || {
+        let made = pieces
+            .par_iter()
+            .map(|o| {
+                let piece = brixell_mesh::make(o).map_err(|e| AppError::new("makeFailed", e))?;
+                let name = o.text.split_whitespace().collect::<Vec<_>>().join(" ");
+                Ok(Workspace::made_to_open(piece, &name, &foot))
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+        let (feet, opened): (Vec<bool>, Vec<_>) = made.into_iter().flatten().unzip();
+        let (models, details) = lock(&ws).insert_opened(opened);
+        let feet = models.iter().zip(feet).filter(|(_, f)| *f);
+        Ok(MadeResult {
+            feet: feet.map(|(m, _)| m.id).collect(),
+            models,
+            details,
+        })
+    })
+    .await
+    .map_err(|e| AppError::new("makeFailed", e))?
+}
+
 /// Font families on this computer, for the 3D text tool.
 #[tauri::command]
 pub async fn font_families() -> Vec<String> {

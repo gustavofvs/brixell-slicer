@@ -25,6 +25,8 @@ import { hexOf } from "../../printer/aceSync";
 import { isOtherModel } from "../../printer/mapping";
 import { runningJob, useLastGlance, usePrinterGlance, type PrinterGlance } from "../../printer/usePrinterGlance";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
+import { openMaker } from "../../maker/maker";
+import { preloadMaker } from "../../maker/MakerHost";
 import { useSlicer } from "../SlicerContext";
 import { HomeWorld } from "./HomeWorld";
 import { printerPhoto } from "./printerPhoto";
@@ -149,6 +151,9 @@ function StartActions() {
           </Button>
         </div>
         <div className="flex flex-wrap gap-2.5">
+          <Button variant="ghost" className={quiet} disabled={!ready} onClick={openMaker} onPointerEnter={preloadMaker}>
+            {t.maker.title}
+          </Button>
           <ShapeMenu
             onPick={(kind) => {
               void actions.addPrimitive(kind);
