@@ -936,6 +936,16 @@ export function PrinterWorkbench() {
         thermal: online ? `${degrees(nozzles.find((n) => n.active)?.temp ?? shownDetail.temperatures.nozzle)} · ${degrees(shownDetail.temperatures.bed)}` : undefined,
       };
 
+  /** Filaments or the steps before the print: what goes beside the camera on an ultrawide, and under it elsewhere. */
+  const hasSideColumn = allSlots.length > 0 || activeJob?.state === "preparing";
+  // The overview grows with the window until the camera fills its height; the other tabs are lists, which read worse when stretched.
+  const width =
+    activeTab !== "overview"
+      ? "max-w-[1240px]"
+      : hasSideColumn
+        ? "max-w-[max(1240px,calc((100dvh-424px)*16/9+400px))] ultrawide:max-w-[calc((100dvh-184px)*16/9+976px)]"
+        : "max-w-[max(1240px,calc((100dvh-184px)*16/9+400px))]";
+
   const handleSelectSubFeature = (feat: WorkbenchFeature) => {
     setActiveTab(feat.tab);
     if (feat.id === "bedCheck" && online) {
@@ -1079,7 +1089,7 @@ export function PrinterWorkbench() {
       </nav>
 
       <div className="flex min-h-0 flex-col">
-        <header className="flex min-h-16 max-w-[1240px] flex-wrap items-end justify-between gap-2.5 px-8 pt-6">
+        <header className={cn("mx-auto flex min-h-16 w-full flex-wrap items-end justify-between gap-2.5 px-8 pt-6", width)}>
           <h2 className="text-2xl leading-none font-semibold tracking-[-0.03em]">{t.printer.workbench.tabs[activeTab]}</h2>
           <div className="flex flex-wrap items-center gap-1.5">
             {timeText && (
@@ -1122,7 +1132,7 @@ export function PrinterWorkbench() {
         </header>
 
         <ScrollArea className="min-h-0 flex-1">
-          <div className="flex max-w-[1240px] flex-col gap-5 px-8 pt-5 pb-10">
+          <div className={cn("mx-auto flex w-full flex-col gap-5 px-8 pt-5 pb-10", width)}>
             {error && (
               <div
                 role="alert"
@@ -1160,8 +1170,14 @@ export function PrinterWorkbench() {
                       <LubricationNotice status={lubrication} printing={!!activeJob} onOpen={() => setActiveTab("device")} onSnooze={onSnoozeLubrication} />
                     )}
 
-                    <div className="grid grid-cols-[minmax(0,1fr)_320px] items-stretch gap-4 max-[1040px]:grid-cols-1">
-                      <div className="flex min-w-0 flex-col gap-4">
+                    <div
+                      className={cn(
+                        "grid grid-cols-[minmax(0,1fr)_320px] items-stretch gap-4 max-[1040px]:grid-cols-1",
+                        hasSideColumn && "ultrawide:grid-cols-[minmax(0,1fr)_minmax(340px,440px)_minmax(340px,440px)]",
+                      )}
+                    >
+                      {/* On an ultrawide the camera takes the whole height and what sits under it moves to a column of its own. */}
+                      <div className={cn("flex min-w-0 flex-col gap-4", hasSideColumn && "ultrawide:contents")}>
                         <Rise order={1} className="min-w-0">
                           <CameraPanel
                             printerId={shownDetail.printer.id}
@@ -1213,75 +1229,81 @@ export function PrinterWorkbench() {
                             unavailableText={local?.cameraOff ? t.bambu.camera.off : undefined}
                           />
                         </Rise>
-                        {activeJob?.state === "preparing" && (
-                          <Rise order={2}>
-                            <section className={cn(panel, "p-5")}>
-                              <PrepSteps prep={prep} printMinutes={activeJob.remainingMinutes} />
-                            </section>
-                          </Rise>
-                        )}
-                        {allSlots.length > 0 && (
-                          <Rise order={3}>
-                            <section className={cn(panel, "px-5 pt-4 pb-5")}>
-                              <div className="mb-3 flex items-center justify-between gap-2">
-                                <h3 className="text-sm font-medium">{t.printer.workbench.ace.title}</h3>
-                                <Button size="sm" variant="ghost" className="-my-1.5 -mr-2" onClick={() => setActiveTab("ace")}>
-                                  {t.printer.workbench.ace.manage}
-                                </Button>
-                              </div>
-                              <div className="grid grid-cols-4 gap-1 max-[720px]:grid-cols-2">
-                                {allSlots.slice(0, 8).map((slot, order) => {
-                                  const feeding = !!activeJob && shownDetail.ace.some((box) => box.slots[box.loadedSlot ?? -1]?.index === slot.index);
-                                  const tracked = activeSpools[String(slot.index)];
-                                  const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
-                                  const rem = tracked?.remainingGrams ?? cap;
-                                  const fill = spoolFillLevel(rem, cap);
-                                  const tone =
-                                    fill.status === "critical" || fill.status === "empty"
-                                      ? "text-destructive"
-                                      : fill.status === "low"
-                                        ? "text-amber-700 dark:text-amber-300"
-                                        : "text-muted-foreground";
-                                  return (
-                                    <button
-                                      key={slot.index}
-                                      type="button"
-                                      onClick={() => setActiveTab("ace")}
-                                      style={{ animationDelay: `${380 + order * 60}ms` }}
-                                      className="plate-tile group flex flex-col items-center gap-2.5 rounded-2xl px-2 py-3 text-center transition-colors duration-200 outline-none hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring"
-                                    >
-                                      <FilamentSpool
-                                        color={slot.color}
-                                        material={slot.material}
-                                        loaded={slot.loaded}
-                                        feeding={feeding}
-                                        remainingGrams={rem}
-                                        capacityGrams={cap}
-                                        size={84}
-                                      />
-                                      <span className="text-sm">
-                                        {slot.loaded ? (
-                                          <>
-                                            <span className="font-medium">{slot.material || (local ? "?" : "PLA")}</span>{" "}
-                                            <span className={cn("font-num whitespace-nowrap", tone)}>{formatGrams(rem)}</span>
-                                            <span className={cn("block h-4 text-xs text-primary", !feeding && "invisible")}>
-                                              {t.printer.workbench.ace.feeding}
-                                            </span>
-                                          </>
-                                        ) : (
-                                          <span className="text-muted-foreground">{t.printer.workbench.ace.empty}</span>
-                                        )}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </section>
-                          </Rise>
+                        {hasSideColumn && (
+                          <div className="flex min-w-0 flex-col gap-4 ultrawide:col-start-3 ultrawide:row-start-1">
+                          {activeJob?.state === "preparing" && (
+                            <Rise order={2}>
+                              <section className={cn(panel, "p-5")}>
+                                <PrepSteps prep={prep} printMinutes={activeJob.remainingMinutes} />
+                              </section>
+                            </Rise>
+                          )}
+                          {allSlots.length > 0 && (
+                            <Rise order={3} className="ultrawide:flex-1">
+                              <section className={cn(panel, "flex h-full flex-col px-5 pt-4 pb-5")}>
+                                <div className="mb-3 flex items-center justify-between gap-2">
+                                  <h3 className="text-sm font-medium">{t.printer.workbench.ace.title}</h3>
+                                  <Button size="sm" variant="ghost" className="-my-1.5 -mr-2" onClick={() => setActiveTab("ace")}>
+                                    {t.printer.workbench.ace.manage}
+                                  </Button>
+                                </div>
+                                <div className="grid flex-1 grid-cols-4 content-center gap-1 max-[720px]:grid-cols-2 ultrawide:grid-cols-2 ultrawide:gap-y-4">
+                                  {allSlots.slice(0, 8).map((slot, order) => {
+                                    const feeding = !!activeJob && shownDetail.ace.some((box) => box.slots[box.loadedSlot ?? -1]?.index === slot.index);
+                                    const tracked = activeSpools[String(slot.index)];
+                                    const cap = tracked?.capacityGrams ?? DEFAULT_CAPACITY_GRAMS;
+                                    const rem = tracked?.remainingGrams ?? cap;
+                                    const fill = spoolFillLevel(rem, cap);
+                                    const tone =
+                                      fill.status === "critical" || fill.status === "empty"
+                                        ? "text-destructive"
+                                        : fill.status === "low"
+                                          ? "text-amber-700 dark:text-amber-300"
+                                          : "text-muted-foreground";
+                                    return (
+                                      <button
+                                        key={slot.index}
+                                        type="button"
+                                        onClick={() => setActiveTab("ace")}
+                                        style={{ animationDelay: `${380 + order * 60}ms` }}
+                                        className="plate-tile group flex flex-col items-center gap-2.5 rounded-2xl px-2 py-3 text-center transition-colors duration-200 outline-none hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring"
+                                      >
+                                        <span className="block ultrawide:[zoom:1.5]">
+                                          <FilamentSpool
+                                            color={slot.color}
+                                            material={slot.material}
+                                            loaded={slot.loaded}
+                                            feeding={feeding}
+                                            remainingGrams={rem}
+                                            capacityGrams={cap}
+                                            size={84}
+                                          />
+                                        </span>
+                                        <span className="text-sm">
+                                          {slot.loaded ? (
+                                            <>
+                                              <span className="font-medium">{slot.material || (local ? "?" : "PLA")}</span>{" "}
+                                              <span className={cn("font-num whitespace-nowrap", tone)}>{formatGrams(rem)}</span>
+                                              <span className={cn("block h-4 text-xs text-primary", !feeding && "invisible")}>
+                                                {t.printer.workbench.ace.feeding}
+                                              </span>
+                                            </>
+                                          ) : (
+                                            <span className="text-muted-foreground">{t.printer.workbench.ace.empty}</span>
+                                          )}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </section>
+                            </Rise>
+                          )}
+                          </div>
                         )}
                       </div>
 
-                      <Rise order={2} className={cn(panel, "flex min-w-0 flex-col divide-y divide-border overflow-hidden")}>
+                      <Rise order={2} className={cn(panel, "flex min-w-0 flex-col divide-y divide-border overflow-hidden", hasSideColumn && "ultrawide:col-start-2 ultrawide:row-start-1")}>
                         {!activeJob && (
                           <div>
                             <CurrentTaskCard

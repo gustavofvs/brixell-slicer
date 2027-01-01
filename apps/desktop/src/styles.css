@@ -13,6 +13,8 @@
  */
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* A window so wide and low that stacking wastes its sides, like one filling a 21:9 screen. */
+@custom-variant ultrawide (@media (min-width: 2000px) and (min-aspect-ratio: 2/1));
 
 :root,
 .light {

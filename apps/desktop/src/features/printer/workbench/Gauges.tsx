@@ -44,7 +44,7 @@ function Gauge({ label, sub, mark, value, max, unit, target, color, figure, onOp
       onClick={onOpen}
       className="flex min-w-0 flex-col items-center rounded-3xl px-1 pt-2 pb-3 text-center outline-none transition-colors duration-200 hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring"
     >
-      <span className="relative block size-[116px]">
+      <span className="relative block size-[116px] ultrawide:size-[148px]">
         <svg viewBox="0 0 100 100" className="size-full overflow-visible" aria-hidden="true">
           <g fill="none" strokeWidth="6" strokeLinecap="round" strokeDasharray={`${LEN} 999`} transform="rotate(135 50 50)">
             <circle cx="50" cy="50" r={R} className="stroke-foreground/[0.08]" />
@@ -66,7 +66,7 @@ function Gauge({ label, sub, mark, value, max, unit, target, color, figure, onOp
           )}
         </svg>
         <span className="absolute inset-x-0 top-[33%] flex items-baseline justify-center">
-          <span className="font-num text-[1.6rem] leading-none font-semibold tracking-[-0.045em]">{value === null ? "—" : <AnimatedNumber value={value} />}</span>
+          <span className="font-num text-[1.6rem] leading-none ultrawide:text-[2.05rem] font-semibold tracking-[-0.045em]">{value === null ? "—" : <AnimatedNumber value={value} />}</span>
           {value !== null && <span className="ml-px text-sm text-muted-foreground">{unit}</span>}
         </span>
         <span className="absolute inset-x-0 bottom-0 flex h-8 items-center justify-center" style={{ color: arc }} aria-hidden="true">
