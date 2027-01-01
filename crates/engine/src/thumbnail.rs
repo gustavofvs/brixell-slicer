@@ -2,10 +2,11 @@
 //! printer shows on its screen (`thumbnails = 230x110/PNG` in the profile).
 //!
 //! A tiny software renderer: the meshes seen from the front right and a
-//! little above, flat shaded in each filament's colour, on a transparent
-//! background. Then our own PNG and base64 writers; the only help is
+//! little above, flat shaded in each filament's colour, in front of the
+//! Brixell mark (see `backdrop`). Then our own PNG and base64 writers; the only help is
 //! `miniz_oxide` for the compression.
 
+use crate::backdrop;
 use crate::config::bed_box;
 use crate::skip::Labels;
 use brixell_core::engine::SliceJob;
@@ -73,6 +74,15 @@ pub fn render(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
         .map(|o| (&o.mesh, filament_colour(job, o.filament)))
         .collect();
     angled(&parts, w, h)
+}
+
+/// The picture the printer's screen shows: the plate in front of the Brixell
+/// mark. Its background is solid, since each printer puts its own behind a
+/// see-through one.
+fn on_screen(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
+    let mut pixels = halved(&render(job, w * 2, h * 2), w, h);
+    backdrop::put_behind(&mut pixels, w, h);
+    png(&pixels, w, h)
 }
 
 /// A mesh and its colour, RGB in 0–1.
@@ -298,7 +308,7 @@ fn crc32(bytes: &[u8]) -> u32 {
 /// The plate as a square PNG, `size` pixels wide.
 pub fn picture(job: &SliceJob, view: PlateView, size: u32) -> Vec<u8> {
     let pixels = match view {
-        PlateView::Angled => render(job, size, size),
+        PlateView::Angled => return on_screen(job, size, size),
         PlateView::Top => from_above(job, size, false),
         PlateView::Pick => from_above(job, size, true),
     };
@@ -354,7 +364,7 @@ fn base64(bytes: &[u8]) -> String {
 pub fn block(job: &SliceJob, spec: &str) -> String {
     let mut out = String::new();
     for (w, h) in sizes(spec) {
-        let data = base64(&png(&render(job, w, h), w, h));
+        let data = base64(&on_screen(job, w, h));
         let _ = writeln!(
             out,
             "; THUMBNAIL_BLOCK_START\n;\n; thumbnail begin {w}x{h} {}",

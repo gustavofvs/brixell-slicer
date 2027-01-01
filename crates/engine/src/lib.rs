@@ -15,6 +15,7 @@ mod adjust;
 mod anchor;
 mod arachne;
 mod arcs;
+mod backdrop;
 mod cache;
 mod colors;
 mod combing;
