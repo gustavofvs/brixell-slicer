@@ -247,6 +247,8 @@ export type Action =
   | { type: "setProcess"; process: string; level?: boolean }
   | { type: "setOverride"; id: string; value: SettingValue }
   | { type: "setOverrides"; values: Record<string, SettingValue> }
+  /** One fix of the print doctor: settings and filament values together, in one undo step. */
+  | { type: "treat"; values: Record<string, SettingValue>; tuning: Tuning }
   | { type: "clearOverride"; id: string }
   /** The open plate gets print settings of its own, starting as they are now or as plate `from` has them. */
   | { type: "ownSetup"; from?: number }
@@ -564,6 +566,7 @@ function undoKey(action: Action): string | null {
     case "syncSlots":
     case "placeSlots":
     case "useRecipe":
+    case "treat":
     case "setPaints":
     case "ownSetup":
     case "shareSetup":
@@ -847,6 +850,11 @@ function apply(state: SlicerState, action: Action): SlicerState {
         overrides: { ...state.overrides, ...action.values },
         ...staleSetup(state),
       };
+    case "treat": {
+      const tuning = { ...state.tuning };
+      for (const [name, own] of Object.entries(action.tuning)) tuning[name] = { ...tuning[name], ...own };
+      return { ...state, overrides: { ...state.overrides, ...action.values }, tuning, ...staleSetup(state) };
+    }
     case "clearOverride": {
       const overrides = { ...state.overrides };
       delete overrides[action.id];

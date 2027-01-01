@@ -25,6 +25,7 @@ import { allSlices, type PlateObject, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { MakerHost } from "../../maker/MakerHost";
 import { QuoteHost } from "../../quote/QuoteHost";
+import { DoctorHost } from "../../doctor/DoctorHost";
 import { CalibrationHost } from "./calibration/CalibrationDialog";
 import { HowItWent } from "../../learn/HowItWent";
 import { ErpHost } from "../../erp/ErpHost";
@@ -538,6 +539,7 @@ export function AppShell() {
           <CalibrationHost />
           <MakerHost />
           <QuoteHost />
+          <DoctorHost />
           <LessonHost />
           <PluginWindows />
           {totals && (

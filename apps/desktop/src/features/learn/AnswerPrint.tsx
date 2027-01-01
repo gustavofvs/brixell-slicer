@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useBrixellAccount } from "../accounts/BrixellAccount";
 import { counting, countPrint } from "../community/counting";
 import { AfterAnswer, type AfterStep } from "./AfterAnswer";
-import { openCalibration } from "../slicer/calibrationRuns";
+import { defectOf, openDoctor } from "../doctor/doctor";
 import { atLimit } from "./adjust";
 import { savePhoto, shrinkPhoto } from "./photos";
 import { allPrints, answerPrint, canOffer, noteOffered, notePhoto, notPrintedYet, PROBLEMS, type PrintRecord, type Problem } from "./prints";
@@ -67,12 +67,11 @@ export function AnswerPrint({ record, focus = false, onHold, onDone }: Props) {
         () => toast.error(t.learn.photoNotKept),
       );
     }
-    // The filament is what makes strings: only a test finds the right value for the spool.
-    const test = !ok && problems.includes("strings");
+    const defect = problems.map(defectOf).find((d) => d !== null);
     if (!ok)
       toast(t.learn.noted, {
         ...(record.own ? {} : { description: outcomeOf(record, problems), duration: 12_000 }),
-        ...(test ? { duration: 12_000, action: { label: t.learn.runTest, onClick: () => openCalibration({ kind: "temperature" }) } } : {}),
+        ...(defect ? { duration: 12_000, action: { label: t.learn.howToFix, onClick: () => openDoctor({ defect, ...(photo ? { print: record.id } : {}) }) } } : {}),
       });
     else if (!stopped) toast.success(record.own ? t.learn.goodNotedOwn : t.learn.goodNoted);
 

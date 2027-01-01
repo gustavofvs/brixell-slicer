@@ -24,6 +24,7 @@ import { allSlices } from "../state";
 import { formatPreparePerfectSummary } from "../preparePerfect";
 import { openMaker } from "../../maker/maker";
 import { openQuote } from "../../quote/quote";
+import { openDoctor } from "../../doctor/doctor";
 import { openGuide } from "../guide/ask";
 import { useSlicer } from "../SlicerContext";
 import { splitWithToast } from "./splitWithToast";
@@ -111,6 +112,14 @@ function useActions(): LauncherAction[] {
         keywords: t.launcher.keywords.quote,
         disabled: !anySliced,
         run: openQuote,
+      },
+      {
+        id: "doctor",
+        group: "slice",
+        label: t.doctor.open,
+        keywords: t.launcher.keywords.doctor,
+        disabled: !ready,
+        run: () => openDoctor(),
       },
       {
         id: "saveProject",

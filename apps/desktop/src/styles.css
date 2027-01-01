@@ -799,6 +799,20 @@
   transform: scale(0.98);
 }
 
+/* The print doctor's pictures: one filament, lit from above, so the flaw is all that differs. */
+.doctor-bead { fill: none; stroke: #e8622a; stroke-width: 5.6; stroke-linecap: round; stroke-linejoin: round; }
+.doctor-shine { fill: none; stroke: #ff9d6c; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.doctor-plate { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; opacity: 0.35; }
+.doctor-hair { fill: none; stroke: #e8622a; stroke-width: 1.1; stroke-linecap: round; }
+.doctor-loose-line { fill: none; stroke: #e8622a; stroke-width: 3; stroke-linecap: round; }
+.doctor-raised { fill: #ffb48c; }
+.doctor-echo { fill: none; stroke: #9c3407; stroke-width: 3; stroke-linecap: round; }
+.doctor-support { fill: none; stroke: #8d97a8; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.doctor-wall { fill: #e8622a; }
+.doctor-inside { fill: #6d2404; }
+.doctor-infill { fill: none; stroke: #b8481a; stroke-width: 2.4; }
+.doctor-lid { fill: none; stroke: #ff8a52; stroke-width: 4.6; stroke-linecap: round; }
+
 /* The button that calls him: the site's night blue, ruled in layers, with Brix standing on it. */
 .ask-brix {
   background:

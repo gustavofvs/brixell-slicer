@@ -25,6 +25,7 @@ import { hexOf } from "../../printer/aceSync";
 import { isOtherModel } from "../../printer/mapping";
 import { runningJob, useLastGlance, usePrinterGlance, type PrinterGlance } from "../../printer/usePrinterGlance";
 import { setWorkbenchTab } from "../../printer/workbench/workbenchNav";
+import { openDoctor } from "../../doctor/doctor";
 import { openMaker } from "../../maker/maker";
 import { preloadMaker } from "../../maker/MakerHost";
 import { useSlicer } from "../SlicerContext";
@@ -166,6 +167,9 @@ function StartActions() {
           </ShapeMenu>
           <Button variant="ghost" className={quiet} onClick={() => dispatch({ type: "setView", view: "hub" })} onPointerEnter={() => shell.prefetchView("hub")}>
             {t.home.exploreModels}
+          </Button>
+          <Button variant="ghost" className={quiet} disabled={!ready} onClick={() => openDoctor()}>
+            {t.doctor.title}
           </Button>
         </div>
       </div>
