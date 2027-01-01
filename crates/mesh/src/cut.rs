@@ -7,9 +7,8 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 
 use crate::boolean::{BoolOp, BooleanError, boolean};
-use crate::geometry::{Transform, Vec3};
+use crate::geometry::{Aabb, Transform, Vec3};
 use crate::mesh::{Mesh, MeshBuilder};
-use crate::primitives::cylinder;
 
 /// The two halves of a cut. A half is `None` when the plane misses the part
 /// on that side.
@@ -22,9 +21,10 @@ pub struct CutParts {
 /// A mesh edge by its two vertex indices, smaller first.
 type Edge = (u32, u32);
 
-/// Vertices closer to the plane than this are nudged up, so no triangle
-/// touches the plane only at a corner.
-const ON_PLANE: f32 = 1e-5;
+/// Vertices closer to the plane than this (mm) lie on it and count as above.
+/// Far from the origin of the plate, rounding alone moves a corner 0.00002 mm:
+/// taken as off the plane, it leaves slivers that fold onto each other.
+const ON_PLANE: f32 = 1e-4;
 
 /// Cuts `mesh` at height `z`. The cap is filled for every closed outline the
 /// plane crosses (holes included). Outlines broken by small gaps or by edges
@@ -48,6 +48,11 @@ pub fn cut_at_z(mesh: &Mesh, z: f32) -> CutParts {
         *crossing.entry(key).or_insert_with(|| {
             let (p, q) = (mesh.vertices[key.0 as usize], mesh.vertices[key.1 as usize]);
             let (dp, dq) = (side[key.0 as usize], side[key.1 as usize]);
+            // A corner on the plane is its own crossing.
+            if dp == ON_PLANE || dq == ON_PLANE {
+                let on = if dp == ON_PLANE { p } else { q };
+                return Vec3::new(on.x, on.y, z);
+            }
             let t = dp / (dp - dq);
             Vec3::new(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, z)
         })
@@ -67,7 +72,14 @@ pub fn cut_at_z(mesh: &Mesh, z: f32) -> CutParts {
         let ids = [a, b, c];
         let up = ids.map(|i| side[i as usize] > 0.0);
         let count = up.iter().filter(|&&u| u).count();
-        let v = |i: u32| mesh.vertices[i as usize];
+        let v = |i: u32| {
+            let p = mesh.vertices[i as usize];
+            if side[i as usize] == ON_PLANE {
+                Vec3::new(p.x, p.y, z)
+            } else {
+                p
+            }
+        };
         if count == 3 {
             add(&mut above, [v(a), v(b), v(c)]);
             continue;
@@ -106,54 +118,130 @@ pub fn cut_at_z(mesh: &Mesh, z: f32) -> CutParts {
     }
 }
 
-/// How to cut, as the cut tool sets it.
+/// How to cut, as the cut tool sets it. The plane is given by its own frame:
+/// it passes through `origin`, and its local Z (after `rotation`) points to
+/// the upper half. Groove and connector places are in that frame.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CutOptions {
-    /// Height of the plane where it crosses the part's middle, in mm.
-    pub z: f32,
-    /// Tilt of the plane around X and then Y, in degrees (0, 0 = horizontal).
+    /// A point of the plane, in plate coordinates.
+    pub origin: [f32; 3],
+    /// Turn from the plane's frame to the plate, as a quaternion (x, y, z, w).
+    pub rotation: [f32; 4],
+    /// What happens to each half; `None` throws it away.
+    pub upper: Option<Placing>,
+    pub lower: Option<Placing>,
     #[serde(default)]
-    pub tilt_x: f32,
-    #[serde(default)]
-    pub tilt_y: f32,
-    /// Turn the top half so its cut face rests on the bed.
-    #[serde(default)]
-    pub upper_on_cut: bool,
-    /// Turn the bottom half over so its cut face rests on the bed.
-    #[serde(default)]
-    pub lower_on_cut: bool,
-    #[serde(default)]
-    pub connectors: Option<Connectors>,
+    pub joint: Joint,
 }
 
-/// Pins that line the two halves up when they are glued back (Orca's cut connectors).
+/// How a half lands on the bed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Placing {
+    /// Turned as it was before the cut.
+    Keep,
+    /// Resting on its cut face.
+    OnCut,
+    /// Upside down.
+    Flip,
+}
+
+/// What holds the halves together.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Joint {
+    /// Flat faces.
+    #[default]
+    None,
+    /// The upper half slides into a dovetail groove of the lower one.
+    Dovetail(Groove),
+    Connectors {
+        list: Vec<Connector>,
+        /// Plugs and snaps stand on the upper half instead of the lower one,
+        /// for when the lower one prints resting on its cut face.
+        #[serde(default)]
+        pins_on_upper: bool,
+    },
+}
+
+/// A dovetail along the plane's local Y.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Connectors {
-    pub kind: ConnectorKind,
-    pub count: u32,
-    pub diameter: f32,
-    /// How far a pin goes into each half, in mm.
+pub struct Groove {
+    /// How deep it goes into the lower half, in mm.
     pub depth: f32,
-    /// Extra room in the holes, in mm, so the pins slide in.
+    /// Width of its mouth at the middle, in mm.
+    pub width: f32,
+    /// Angle between its floor and its sides: 90° is straight, less holds the
+    /// halves together.
+    pub flap_angle: f32,
+    /// Angle between its two sides seen from above: over 0° it narrows along
+    /// the way, so the halves wedge tight.
+    pub groove_angle: f32,
+    /// Room between the halves, in mm.
     pub tolerance: f32,
+}
+
+/// One connector on the cut face.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connector {
+    pub kind: ConnectorKind,
+    pub shape: ConnectorShape,
+    /// Narrower at the tip, which is easier to fit together.
+    #[serde(default)]
+    pub tapered: bool,
+    /// Its place on the cut face.
+    pub x: f32,
+    pub y: f32,
+    /// Turn around its own middle, in degrees.
+    #[serde(default)]
+    pub angle: f32,
+    /// Across its corners (its diameter, when round), in mm.
+    pub size: f32,
+    /// How far it goes into each half, in mm.
+    pub depth: f32,
+    /// Extra room around it and at its tip, in mm.
+    pub size_tolerance: f32,
+    pub depth_tolerance: f32,
+    /// Snaps: how far the bulge sticks out and how wide the slot is, as a
+    /// share of the radius and of the size.
+    #[serde(default)]
+    pub bulge: f32,
+    #[serde(default)]
+    pub slot: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ConnectorKind {
-    /// A pin on the bottom half and a hole in the top one.
+    /// A pin on one half and a hole in the other.
     Plug,
     /// Holes in both halves and loose pins printed apart.
     Dowel,
+    /// A split pin with a bulge that clicks into the hole.
+    Snap,
 }
 
-/// The halves after a cut, and the loose pins for dowel connectors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectorShape {
+    Triangle,
+    Square,
+    Hexagon,
+    Circle,
+}
+
+/// The halves that were kept, and the loose pins for dowel connectors.
 #[derive(Debug, Clone)]
 pub struct CutResult {
-    pub below: Mesh,
-    pub above: Mesh,
+    pub lower: Option<Mesh>,
+    pub upper: Option<Mesh>,
     pub dowels: Vec<Mesh>,
 }
 
@@ -163,195 +251,436 @@ pub enum CutError {
     Missed,
     #[error("the connectors don't fit on the cut face")]
     ConnectorsDontFit,
+    #[error("the groove doesn't fit in the part")]
+    GrooveDoesntFit,
     #[error(transparent)]
     Boolean(#[from] BooleanError),
 }
 
-/// Rotation that takes +Z to the plane's normal: around X by `tx`, then around Y by `ty`.
-fn tilt(tx: f32, ty: f32) -> [[f32; 3]; 3] {
-    let (sx, cx) = tx.to_radians().sin_cos();
-    let (sy, cy) = ty.to_radians().sin_cos();
-    // Ry · Rx
-    [
-        [cy, sy * sx, sy * cx],
-        [0.0, cx, -sx],
-        [-sy, cy * sx, cy * cx],
-    ]
+/// How far connectors and grooves poke past the cut face, so a boolean never
+/// meets a face exactly.
+const POKE: f32 = 0.5;
+
+/// Cuts a mesh (in plate coordinates) with a plane, adds the joint and turns
+/// the halves as asked.
+pub fn cut_with(mesh: &Mesh, opts: &CutOptions) -> Result<CutResult, CutError> {
+    match cut_closed(mesh, opts) {
+        // Files often have hairline gaps along a seam. Closed before the cut
+        // they are gone; after it, the cut face itself may be missing.
+        Err(CutError::Boolean(BooleanError::NotClosed(_))) => {
+            cut_closed(&crate::repair_mesh(mesh).0, opts)
+        }
+        done => done,
+    }
 }
 
-/// Cuts a mesh (in plate coordinates) with a plane, maybe tilted, through the
-/// middle of the part at height `z`, and adds connectors to the cut faces.
-pub fn cut_with(mesh: &Mesh, opts: &CutOptions) -> Result<CutResult, CutError> {
-    let bounds = mesh.bounds().ok_or(CutError::Missed)?;
-    let c = bounds.center();
-    let r = tilt(opts.tilt_x, opts.tilt_y);
-    // Plate → cut frame: the plane becomes Z = 0 (rotate by Rᵀ around the plane's center).
-    let origin = Vec3::new(c.x, c.y, opts.z);
+fn cut_closed(mesh: &Mesh, opts: &CutOptions) -> Result<CutResult, CutError> {
+    let r = turn(opts.rotation).ok_or(CutError::Missed)?;
+    // Plate → cut frame: the plane becomes Z = 0.
     let row = |i: usize| {
         let (a, b, c) = (r[0][i], r[1][i], r[2][i]);
-        [a, b, c, -(a * origin.x + b * origin.y + c * origin.z)]
+        let o = opts.origin;
+        [a, b, c, -(a * o[0] + b * o[1] + c * o[2])]
     };
     let to_frame = Transform {
         m: [row(0), row(1), row(2)],
     };
     let from_frame = to_frame.inverse().ok_or(CutError::Missed)?;
     let framed = mesh.transformed(&to_frame);
-    let parts = cut_at_z(&framed, 0.0);
-    let (Some(mut below), Some(mut above)) = (parts.below, parts.above) else {
-        return Err(CutError::Missed);
+    let (mut lower, mut upper) = match &opts.joint {
+        Joint::Dovetail(groove) => cut_with_groove(&framed, groove)?,
+        _ => {
+            let parts = cut_at_z(&framed, 0.0);
+            let (Some(below), Some(above)) = (parts.below, parts.above) else {
+                return Err(CutError::Missed);
+            };
+            (below, above)
+        }
     };
     let mut dowels = Vec::new();
-    if let Some(k) = opts.connectors.filter(|k| k.count > 0) {
-        let radius = k.diameter / 2.0;
-        let spots = connector_spots(&framed, k.count as usize, radius + k.tolerance);
-        if spots.len() < k.count as usize {
-            return Err(CutError::ConnectorsDontFit);
-        }
-        let hole_r = radius + k.tolerance;
-        let hole_d = k.depth + k.tolerance;
-        // Cylinders poke 0.5 mm past the cut face so the boolean never meets a face exactly.
-        let at = |m: Mesh, x: f32, y: f32, z: f32| {
-            m.transformed(&Transform {
-                m: [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]],
-            })
-        };
-        for &(x, y) in &spots {
-            let up_hole = at(cylinder(hole_r, hole_d + 0.5, 48), x, y, -0.5);
-            above = boolean(&above, &up_hole, BoolOp::Subtract)?;
-            match k.kind {
-                ConnectorKind::Plug => {
-                    let pin = at(cylinder(radius, k.depth + 0.5, 48), x, y, -0.5);
-                    below = boolean(&below, &pin, BoolOp::Union)?;
-                }
-                ConnectorKind::Dowel => {
-                    let down_hole = at(cylinder(hole_r, hole_d + 0.5, 48), x, y, -hole_d);
-                    below = boolean(&below, &down_hole, BoolOp::Subtract)?;
-                    dowels.push(cylinder(radius, 2.0 * k.depth, 48));
-                }
-            }
-        }
+    if let Joint::Connectors {
+        list,
+        pins_on_upper,
+    } = &opts.joint
+    {
+        dowels = connect(&mut lower, &mut upper, list, *pins_on_upper)?;
     }
-    // Half a turn around X: the face that pointed up now points down.
-    let flip = Transform {
-        m: [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, -1.0, 0.0, 0.0],
-            [0.0, 0.0, -1.0, 0.0],
-        ],
-    };
-    let below = if opts.lower_on_cut {
-        below.transformed(&flip)
-    } else {
-        below.transformed(&from_frame)
-    };
-    // In the cut frame the top half already sits on its cut face.
-    let above = if opts.upper_on_cut {
-        above
-    } else {
-        above.transformed(&from_frame)
+    let place = |half: Mesh, how: Placing, is_upper: bool| match how {
+        Placing::Keep => half.transformed(&from_frame),
+        // In the cut frame the upper half already sits on its cut face.
+        Placing::OnCut if is_upper => half,
+        Placing::OnCut => half.transformed(&HALF_TURN),
+        Placing::Flip => half.transformed(&from_frame).transformed(&HALF_TURN),
     };
     Ok(CutResult {
-        below,
-        above,
+        lower: opts.lower.map(|how| place(lower, how, false)),
+        upper: opts.upper.map(|how| place(upper, how, true)),
         dowels,
     })
 }
 
-/// Where connectors of radius `r` go on the cut face (the mesh's section at
-/// Z = 0): the point deepest inside the face first, then each next one as far
-/// from the others as it can be. A spot keeps a wall of at least `r` around it.
-fn connector_spots(mesh: &Mesh, count: usize, r: f32) -> Vec<(f32, f32)> {
-    // The section as segments.
-    let mut segs: Vec<[(f32, f32); 2]> = Vec::new();
-    for t in &mesh.triangles {
-        let p = t.map(|i| mesh.vertices[i as usize]);
-        let mut pts = Vec::with_capacity(2);
-        for k in 0..3 {
-            let (a, b) = (p[k], p[(k + 1) % 3]);
-            if (a.z > 0.0) != (b.z > 0.0) {
-                let s = a.z / (a.z - b.z);
-                pts.push((a.x + (b.x - a.x) * s, a.y + (b.y - a.y) * s));
-            }
-        }
-        if pts.len() == 2 {
-            segs.push([pts[0], pts[1]]);
-        }
+/// Half a turn around X: what pointed up points down.
+const HALF_TURN: Transform = Transform {
+    m: [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, -1.0, 0.0, 0.0],
+        [0.0, 0.0, -1.0, 0.0],
+    ],
+};
+
+/// A quaternion as a rotation matrix; `None` when it is no rotation at all.
+fn turn([x, y, z, w]: [f32; 4]) -> Option<[[f32; 3]; 3]> {
+    let len = (x * x + y * y + z * z + w * w).sqrt();
+    if !len.is_finite() || len < 1e-6 {
+        return None;
     }
-    if segs.is_empty() {
-        return Vec::new();
+    let (x, y, z, w) = (x / len, y / len, z / len, w / len);
+    Some([
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - z * w),
+            2.0 * (x * z + y * w),
+        ],
+        [
+            2.0 * (x * y + z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - x * w),
+        ],
+        [
+            2.0 * (x * z - y * w),
+            2.0 * (y * z + x * w),
+            1.0 - 2.0 * (x * x + y * y),
+        ],
+    ])
+}
+
+/// Splits a mesh (in the cut frame) along Z = 0 with a dovetail down into the
+/// lower half. Each half is one boolean with a solid that already has the
+/// tongue on it, so no two faces of the tools ever coincide.
+fn cut_with_groove(mesh: &Mesh, g: &Groove) -> Result<(Mesh, Mesh), CutError> {
+    let b = mesh.bounds().ok_or(CutError::Missed)?;
+    if b.min.z >= 0.0 || b.max.z <= 0.0 {
+        return Err(CutError::Missed);
     }
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for &[a, b] in &segs {
-        for (x, y) in [a, b] {
-            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
-        }
+    let fits = g.depth > 0.0
+        && g.width > 0.0
+        && (20.0..=90.0).contains(&g.flap_angle)
+        && (0.0..=60.0).contains(&g.groove_angle)
+        && g.tolerance >= 0.0
+        && g.depth - g.tolerance > 0.2
+        && g.depth < -b.min.z;
+    if !fits {
+        return Err(CutError::GrooveDoesntFit);
     }
-    let inside = |x: f32, y: f32| {
-        segs.iter()
-            .filter(|[a, b]| {
-                (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0
-            })
-            .count()
-            % 2
-            == 1
+    let lower = boolean(mesh, &tongue(&b, g, 0.0)?, BoolOp::Subtract)?;
+    let upper = boolean(mesh, &tongue(&b, g, g.tolerance)?, BoolOp::Intersect)?;
+    Ok((lower, upper))
+}
+
+/// Everything above the cut, with the dovetail's tongue hanging from it,
+/// `room` mm smaller on its sides and floor.
+fn tongue(b: &Aabb, g: &Groove, room: f32) -> Result<Mesh, CutError> {
+    let far = b.size().length() + 2.0;
+    let (y0, y1) = (b.min.y - 1.0, b.max.y + 1.0);
+    let depth = g.depth - room;
+    let (sin, cos) = g.flap_angle.to_radians().sin_cos();
+    let lean = (g.groove_angle / 2.0).to_radians().tan();
+    // The sides move in by `room` measured straight out from them.
+    let mouth = |y: f32| g.width / 2.0 - y * lean - room / sin;
+    let floor = |y: f32| mouth(y) + depth * cos / sin;
+    if mouth(y0).min(mouth(y1)) < 0.5 {
+        return Err(CutError::GrooveDoesntFit);
+    }
+    let side = far.max(floor(y0).max(floor(y1)) + 1.0);
+    let ring = |y: f32| {
+        [
+            (-side, far),
+            (-side, 0.0),
+            (-mouth(y), 0.0),
+            (-floor(y), -depth),
+            (floor(y), -depth),
+            (mouth(y), 0.0),
+            (side, 0.0),
+            (side, far),
+        ]
+        .map(|(x, z)| Vec3::new(x, y, z))
     };
-    let edge_dist = |x: f32, y: f32| {
-        segs.iter()
-            .map(|&[a, b]| {
-                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-                let len2 = dx * dx + dy * dy;
-                let t = if len2 > 0.0 {
-                    (((x - a.0) * dx + (y - a.1) * dy) / len2).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                ((x - a.0 - t * dx).powi(2) + (y - a.1 - t * dy).powi(2)).sqrt()
-            })
-            .fold(f32::MAX, f32::min)
+    let (front, back) = (ring(y0), ring(y1));
+    let mut m = MeshBuilder::with_capacity(28);
+    let n = front.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        m.triangle(front[i], front[j], back[j]);
+        m.triangle(front[i], back[j], back[i]);
+    }
+    // The outline seen from the front, in triangles that stay inside it.
+    for [a, c, d] in [
+        [0, 1, 2],
+        [0, 2, 5],
+        [0, 5, 7],
+        [5, 6, 7],
+        [2, 3, 4],
+        [2, 4, 5],
+    ] {
+        m.triangle(front[a], front[d], front[c]);
+        m.triangle(back[a], back[c], back[d]);
+    }
+    let mut m = m.finish();
+    if signed_volume(&m) < 0.0 {
+        for t in &mut m.triangles {
+            t.swap(1, 2);
+        }
+    }
+    Ok(m)
+}
+
+fn signed_volume(m: &Mesh) -> f64 {
+    (0..m.triangles.len())
+        .map(|i| {
+            let [a, b, c] = m.triangle(i);
+            f64::from(a.dot(b.cross(c)))
+        })
+        .sum()
+}
+
+/// Puts the connectors on the halves (in the cut frame) and returns the loose pins.
+fn connect(
+    lower: &mut Mesh,
+    upper: &mut Mesh,
+    list: &[Connector],
+    pins_on_upper: bool,
+) -> Result<Vec<Mesh>, CutError> {
+    for (i, k) in list.iter().enumerate() {
+        let sound = [k.x, k.y, k.angle].iter().all(|v| v.is_finite())
+            && (0.5..=500.0).contains(&k.size)
+            && (0.5..=500.0).contains(&k.depth)
+            && (0.0..=5.0).contains(&k.size_tolerance)
+            && (0.0..=5.0).contains(&k.depth_tolerance)
+            && (0.0..=0.5).contains(&k.bulge)
+            && (0.0..=0.8).contains(&k.slot);
+        let clear = list[..i]
+            .iter()
+            .all(|o| (o.x - k.x).hypot(o.y - k.y) > o.reach() + k.reach());
+        if !sound || !clear {
+            return Err(CutError::ConnectorsDontFit);
+        }
+    }
+    // What each half loses and gains, all in one boolean each: they never touch.
+    let empty = || Mesh {
+        vertices: Vec::new(),
+        triangles: Vec::new(),
     };
-    let step = ((x1 - x0).max(y1 - y0) / 60.0).max(0.2);
-    let wall = 2.0 * r;
-    let mut candidates: Vec<(f32, f32, f32)> = Vec::new();
-    let mut y = y0 + step / 2.0;
-    while y < y1 {
-        let mut x = x0 + step / 2.0;
-        while x < x1 {
-            if inside(x, y) {
-                let d = edge_dist(x, y);
-                if d >= wall {
-                    candidates.push((x, y, d));
+    let (mut up_holes, mut down_holes, mut pins) = (empty(), empty(), empty());
+    let mut dowels = Vec::new();
+    for k in list {
+        let there = |m: Mesh| {
+            m.transformed(&Transform {
+                m: [
+                    [1.0, 0.0, 0.0, k.x],
+                    [0.0, 1.0, 0.0, k.y],
+                    [0.0, 0.0, 1.0, 0.0],
+                ],
+            })
+        };
+        // Below the face a connector is the mirror of itself above it, so its corners line up.
+        let under = |m: Mesh| {
+            let mut m = m.transformed(&MIRROR_Z);
+            if signed_volume(&m) < 0.0 {
+                for t in &mut m.triangles {
+                    t.swap(1, 2);
                 }
             }
-            x += step;
+            m
+        };
+        match k.kind {
+            ConnectorKind::Dowel => {
+                up_holes.append(&there(k.hole()));
+                down_holes.append(&there(under(k.hole())));
+                dowels.push(k.dowel());
+            }
+            ConnectorKind::Plug | ConnectorKind::Snap if pins_on_upper => {
+                down_holes.append(&there(under(k.hole())));
+                pins.append(&there(under(k.pin()?)));
+            }
+            ConnectorKind::Plug | ConnectorKind::Snap => {
+                up_holes.append(&there(k.hole()));
+                pins.append(&there(k.pin()?));
+            }
         }
-        y += step;
     }
-    let mut chosen: Vec<(f32, f32)> = Vec::new();
-    let Some(first) = candidates
-        .iter()
-        .copied()
-        .max_by(|a, b| a.2.total_cmp(&b.2))
-    else {
-        return chosen;
+    let change = |half: &mut Mesh, tool: &Mesh, op: BoolOp| -> Result<(), CutError> {
+        if !tool.triangles.is_empty() {
+            *half = boolean(half, tool, op)?;
+        }
+        Ok(())
     };
-    chosen.push((first.0, first.1));
-    while chosen.len() < count {
-        let far = |c: &(f32, f32, f32)| {
-            chosen
-                .iter()
-                .map(|&(x, y)| ((c.0 - x).powi(2) + (c.1 - y).powi(2)).sqrt())
-                .fold(f32::MAX, f32::min)
-        };
-        let Some(next) = candidates.iter().max_by(|a, b| far(a).total_cmp(&far(b))) else {
-            break;
-        };
-        // Two holes need a wall between them too.
-        if far(next) < 2.0 * r + wall {
-            break;
+    change(upper, &up_holes, BoolOp::Subtract)?;
+    change(lower, &down_holes, BoolOp::Subtract)?;
+    change(
+        if pins_on_upper { upper } else { lower },
+        &pins,
+        BoolOp::Union,
+    )?;
+    Ok(dowels)
+}
+
+const MIRROR_Z: Transform = Transform {
+    m: [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, -1.0, 0.0],
+    ],
+};
+
+/// Share of its width a tapered connector keeps at the tip.
+const TAPER: f32 = 0.7;
+/// Where along a snap its slot starts and its bulge is widest.
+const SLOT_FROM: f32 = 0.2;
+const BULGE_AT: f32 = 0.72;
+
+impl Connector {
+    fn corners(&self) -> usize {
+        match (self.kind, self.shape) {
+            // A snap has to bend and click all around.
+            (ConnectorKind::Snap, _) | (_, ConnectorShape::Circle) => 48,
+            (_, ConnectorShape::Triangle) => 3,
+            (_, ConnectorShape::Square) => 4,
+            (_, ConnectorShape::Hexagon) => 6,
         }
-        chosen.push((next.0, next.1));
     }
-    chosen
+
+    /// From the middle to a corner when the flat sides are `room` farther out.
+    fn radius(&self, room: f32) -> f32 {
+        let half = std::f32::consts::PI / self.corners() as f32;
+        self.size / 2.0 + room / half.cos()
+    }
+
+    /// Room it takes on the cut face, from its middle.
+    fn reach(&self) -> f32 {
+        self.radius(self.size_tolerance)
+            + match self.kind {
+                ConnectorKind::Snap => self.bulge * self.size / 2.0,
+                _ => 0.0,
+            }
+    }
+
+    fn turned(&self, profile: &[(f32, f32)]) -> Mesh {
+        turned_solid(profile, self.corners(), self.angle.to_radians())
+    }
+
+    /// The hole, from just under the face up into the half above.
+    fn hole(&self) -> Mesh {
+        let (r, d) = (
+            self.radius(self.size_tolerance),
+            self.depth + self.depth_tolerance,
+        );
+        if self.kind == ConnectorKind::Snap {
+            let out = r + self.bulge * self.size / 2.0;
+            let at = self.depth * BULGE_AT;
+            return self.turned(&[
+                (-POKE, r),
+                (self.depth * 0.5, r),
+                (at, out),
+                (d.max(at + 0.1), out),
+            ]);
+        }
+        let tip = if self.tapered {
+            self.size / 2.0 * TAPER + (r - self.size / 2.0)
+        } else {
+            r
+        };
+        self.turned(&[(-POKE, r), (0.0, r), (d, tip)])
+    }
+
+    /// The pin that stands on the face, rooted just under it.
+    fn pin(&self) -> Result<Mesh, CutError> {
+        let (r, d) = (self.size / 2.0, self.depth);
+        if self.kind == ConnectorKind::Snap {
+            let out = r * (1.0 + self.bulge);
+            let solid = self.turned(&[
+                (-POKE, r),
+                (d * 0.5, r),
+                (d * BULGE_AT, out),
+                (d, r * (1.0 - self.bulge).min(0.92)),
+            ]);
+            let (sin, cos) = self.angle.to_radians().sin_cos();
+            // The slot lets the two halves of the pin bend in.
+            let half = (self.slot * r).max(0.2);
+            let slot = brick(
+                Vec3::new(-half, -out - 1.0, d * SLOT_FROM),
+                Vec3::new(half, out + 1.0, d + 1.0),
+            )
+            .transformed(&Transform {
+                m: [
+                    [cos, -sin, 0.0, 0.0],
+                    [sin, cos, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                ],
+            });
+            return Ok(boolean(&solid, &slot, BoolOp::Subtract)?);
+        }
+        let tip = if self.tapered { r * TAPER } else { r };
+        Ok(self.turned(&[(-POKE, r), (0.0, r), (d, tip)]))
+    }
+
+    /// The loose pin: as long as both holes, standing on the bed.
+    fn dowel(&self) -> Mesh {
+        let (r, d) = (self.size / 2.0, self.depth);
+        let tip = if self.tapered { r * TAPER } else { r };
+        self.turned(&[(0.0, tip), (d, r), (2.0 * d, tip)])
+    }
+}
+
+/// A closed solid with `corners` sides: its (height, radius) profile, bottom to top.
+fn turned_solid(profile: &[(f32, f32)], corners: usize, angle: f32) -> Mesh {
+    let n = corners as u32;
+    let mut m = Mesh {
+        vertices: Vec::with_capacity(profile.len() * corners + 2),
+        triangles: Vec::with_capacity(profile.len() * corners * 2),
+    };
+    for &(z, r) in profile {
+        for i in 0..corners {
+            let (sin, cos) = (angle + std::f32::consts::TAU * i as f32 / corners as f32).sin_cos();
+            m.vertices.push(Vec3::new(r * cos, r * sin, z));
+        }
+    }
+    let rings = profile.len() as u32;
+    let (bottom, top) = (rings * n, rings * n + 1);
+    m.vertices.push(Vec3::new(0.0, 0.0, profile[0].0));
+    m.vertices
+        .push(Vec3::new(0.0, 0.0, profile[profile.len() - 1].0));
+    for i in 0..n {
+        let j = (i + 1) % n;
+        m.triangles.push([bottom, j, i]);
+        for k in 0..rings - 1 {
+            let (a, b) = (k * n, (k + 1) * n);
+            m.triangles.push([a + i, a + j, b + j]);
+            m.triangles.push([a + i, b + j, b + i]);
+        }
+        let last = (rings - 1) * n;
+        m.triangles.push([top, last + i, last + j]);
+    }
+    m
+}
+
+/// A box between two corners.
+fn brick(a: Vec3, b: Vec3) -> Mesh {
+    let w = (b.x - a.x) / std::f32::consts::SQRT_2;
+    // A four-sided solid on its corners, turned onto its sides and stretched.
+    turned_solid(&[(a.z, 1.0), (b.z, 1.0)], 4, std::f32::consts::FRAC_PI_4).transformed(
+        &Transform {
+            m: [
+                [w, 0.0, 0.0, (a.x + b.x) / 2.0],
+                [
+                    0.0,
+                    (b.y - a.y) / std::f32::consts::SQRT_2,
+                    0.0,
+                    (a.y + b.y) / 2.0,
+                ],
+                [0.0, 0.0, 1.0, 0.0],
+            ],
+        },
+    )
 }
 
 /// Widest break in an outline that is joined with a straight line, in mm.
@@ -664,106 +993,341 @@ mod tests {
 
     fn opts(z: f32) -> CutOptions {
         CutOptions {
-            z,
-            tilt_x: 0.0,
-            tilt_y: 0.0,
-            upper_on_cut: false,
-            lower_on_cut: false,
-            connectors: None,
+            origin: [10.0, 10.0, z],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            upper: Some(Placing::Keep),
+            lower: Some(Placing::Keep),
+            joint: Joint::None,
         }
+    }
+
+    #[test]
+    fn a_hairline_gap_along_a_seam_does_not_stop_the_connectors() {
+        // A seam whose two sides differ in the last digits, as many exporters
+        // write it.
+        let mut mesh = crate::Primitive::Cylinder.mesh(40.0);
+        let first = mesh.vertices.len() as u32;
+        let seam: Vec<u32> = (0..first)
+            .filter(|&i| {
+                let v = mesh.vertices[i as usize];
+                v.x > 19.9 && v.y.abs() < 1e-3
+            })
+            .collect();
+        assert!(!seam.is_empty());
+        for &i in &seam {
+            let v = mesh.vertices[i as usize];
+            mesh.vertices.push(Vec3::new(v.x, v.y - 2e-6, v.z));
+        }
+        let middle = |t: &[u32; 3]| t.iter().map(|&i| mesh.vertices[i as usize].y).sum::<f32>();
+        let under: Vec<bool> = mesh.triangles.iter().map(|t| middle(t) < 0.0).collect();
+        for (t, under) in mesh.triangles.iter_mut().zip(under) {
+            for i in t.iter_mut().filter(|_| under) {
+                if let Some(k) = seam.iter().position(|s| s == i) {
+                    *i = first + k as u32;
+                }
+            }
+        }
+        assert!(!mesh.report().is_watertight);
+        let z = mesh.bounds().unwrap();
+        let parts = cut_with(
+            &mesh,
+            &CutOptions {
+                origin: [0.0, 0.0, (z.min.z + z.max.z) / 2.0],
+                ..joined(vec![pin(ConnectorKind::Dowel, 0.0, 0.0)])
+            },
+        )
+        .unwrap();
+        assert!(parts.lower.unwrap().report().is_watertight);
+        assert!(parts.upper.unwrap().report().is_watertight);
+    }
+
+    #[test]
+    fn halves_through_the_middle_of_round_parts_are_closed() {
+        use crate::Primitive;
+        // The plane goes right through rows of corners, as the "side" and
+        // "front" buttons do on every symmetric part.
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let ways = [
+            [0.0, 0.0, 0.0, 1.0],
+            [half, 0.0, 0.0, half],
+            [0.5, 0.5, 0.5, 0.5],
+        ];
+        let mut open = Vec::new();
+        for shape in [
+            Primitive::Cube,
+            Primitive::Cylinder,
+            Primitive::Sphere,
+            Primitive::Cone,
+            Primitive::Torus,
+            Primitive::Brix,
+        ] {
+            let mesh = shape.mesh(45.0);
+            let size = mesh.bounds().unwrap();
+            for to in [0.0, 130.0, 117.3] {
+                let placed = mesh.transformed(&Transform {
+                    m: [
+                        [1.0, 0.0, 0.0, to - (size.min.x + size.max.x) / 2.0],
+                        [0.0, 1.0, 0.0, to - (size.min.y + size.max.y) / 2.0],
+                        [0.0, 0.0, 1.0, -size.min.z],
+                    ],
+                });
+                for (w, rotation) in ways.into_iter().enumerate() {
+                    let parts = cut_with(
+                        &placed,
+                        &CutOptions {
+                            origin: [to, to, (size.max.z - size.min.z) / 2.0],
+                            rotation,
+                            ..opts(0.0)
+                        },
+                    )
+                    .unwrap();
+                    for (side, m) in [("lower", parts.lower), ("upper", parts.upper)] {
+                        let r = m.unwrap().report();
+                        if !r.is_watertight || r.non_manifold_edges > 0 {
+                            open.push(format!("{shape:?} at {to}, way {w}, {side}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(open.is_empty(), "{} open: {open:#?}", open.len());
+    }
+
+    /// Around X, in degrees.
+    fn about_x(deg: f32) -> [f32; 4] {
+        let (s, c) = (deg.to_radians() / 2.0).sin_cos();
+        [s, 0.0, 0.0, c]
+    }
+
+    fn pin(kind: ConnectorKind, x: f32, y: f32) -> Connector {
+        Connector {
+            kind,
+            shape: ConnectorShape::Circle,
+            tapered: false,
+            x,
+            y,
+            angle: 0.0,
+            size: 5.0,
+            depth: 4.0,
+            size_tolerance: 0.2,
+            depth_tolerance: 0.2,
+            bulge: 0.0,
+            slot: 0.0,
+        }
+    }
+
+    fn joined(list: Vec<Connector>) -> CutOptions {
+        CutOptions {
+            joint: Joint::Connectors {
+                list,
+                pins_on_upper: false,
+            },
+            ..opts(15.0)
+        }
+    }
+
+    fn halves(r: &CutResult) -> (crate::mesh::MeshReport, crate::mesh::MeshReport) {
+        let (b, a) = (
+            r.lower.as_ref().unwrap().report(),
+            r.upper.as_ref().unwrap().report(),
+        );
+        assert!(b.is_watertight && !b.is_inverted, "{b:?}");
+        assert!(a.is_watertight && !a.is_inverted, "{a:?}");
+        (b, a)
     }
 
     #[test]
     fn a_tilted_cut_keeps_the_volume() {
         let cube = cube(20.0);
-        let parts = cut_with(
-            &cube,
-            &CutOptions {
-                tilt_x: 30.0,
-                ..opts(10.0)
-            },
-        )
-        .unwrap();
-        let (b, a) = (parts.below.report(), parts.above.report());
-        assert!(b.is_watertight && a.is_watertight);
-        assert_relative_eq!(b.volume_mm3 + a.volume_mm3, 8000.0, epsilon = 1.0);
+        let tilted = CutOptions {
+            rotation: about_x(30.0),
+            ..opts(10.0)
+        };
+        let (b, a) = halves(&cut_with(&cube, &tilted).unwrap());
         // Through the middle, so the halves are the same size.
         assert_relative_eq!(b.volume_mm3, 4000.0, epsilon = 1.0);
-        // On its cut face, the top half rests flat: its lowest face is the cap.
-        let laid = cut_with(
-            &cube,
-            &CutOptions {
-                tilt_x: 30.0,
-                upper_on_cut: true,
-                ..opts(10.0)
-            },
-        )
-        .unwrap();
-        assert_relative_eq!(laid.above.report().bounds.min.z, 0.0, epsilon = 1e-3);
+        assert_relative_eq!(a.volume_mm3, 4000.0, epsilon = 1.0);
+        // On its cut face, a half rests flat: its lowest face is the cap.
+        let laid = CutOptions {
+            upper: Some(Placing::OnCut),
+            lower: Some(Placing::OnCut),
+            ..tilted
+        };
+        let (b, a) = halves(&cut_with(&cube, &laid).unwrap());
+        assert_relative_eq!(a.bounds.min.z, 0.0, epsilon = 1e-3);
+        assert_relative_eq!(b.bounds.min.z, 0.0, epsilon = 1e-3);
     }
 
     #[test]
-    fn plug_connectors_move_material_from_top_to_bottom() {
-        let cube = cube(30.0);
-        let k = Connectors {
-            kind: ConnectorKind::Plug,
-            count: 2,
-            diameter: 5.0,
-            depth: 4.0,
-            tolerance: 0.2,
+    fn stands_the_plane_up() {
+        let side = CutOptions {
+            origin: [10.0, 5.0, 10.0],
+            rotation: about_x(90.0),
+            ..opts(0.0)
         };
-        let parts = cut_with(
-            &cube,
-            &CutOptions {
-                connectors: Some(k),
-                ..opts(15.0)
-            },
-        )
-        .unwrap();
-        let pin = std::f64::consts::PI * 2.5 * 2.5 * 4.0;
-        let (b, a) = (parts.below.report(), parts.above.report());
-        assert!(b.is_watertight && a.is_watertight, "{b:?} {a:?}");
-        assert!(
-            (b.volume_mm3 - (13500.0 + 2.0 * pin)).abs() < 5.0,
-            "{}",
-            b.volume_mm3
-        );
-        assert!(a.volume_mm3 < 13500.0 - 2.0 * pin, "{}", a.volume_mm3);
-        assert!(parts.dowels.is_empty());
+        // Local Z points to -Y, so the upper half is the one in front.
+        let (b, a) = halves(&cut_with(&cube(20.0), &side).unwrap());
+        assert_relative_eq!(a.volume_mm3, 2000.0, epsilon = 1.0);
+        assert_relative_eq!(b.volume_mm3, 6000.0, epsilon = 1.0);
     }
 
     #[test]
-    fn dowel_connectors_come_as_loose_pins() {
-        let cube = cube(30.0);
-        let k = Connectors {
-            kind: ConnectorKind::Dowel,
-            count: 3,
-            diameter: 4.0,
-            depth: 5.0,
-            tolerance: 0.2,
+    fn leaves_out_the_half_nobody_wants_and_flips() {
+        let only = CutOptions {
+            upper: None,
+            lower: Some(Placing::Flip),
+            ..opts(4.0)
         };
-        let parts = cut_with(
-            &cube,
-            &CutOptions {
-                connectors: Some(k),
-                ..opts(15.0)
+        let r = cut_with(&cube(20.0), &only).unwrap();
+        assert!(r.upper.is_none());
+        let b = r.lower.unwrap().report();
+        assert_relative_eq!(b.volume_mm3, 1600.0, epsilon = 0.1);
+        assert_relative_eq!(b.bounds.max.z, 0.0, epsilon = 1e-3);
+    }
+
+    #[test]
+    fn plugs_move_material_from_top_to_bottom() {
+        let cube = cube(30.0);
+        let list = vec![
+            pin(ConnectorKind::Plug, -2.0, 0.0),
+            pin(ConnectorKind::Plug, 10.0, 8.0),
+        ];
+        let solid = std::f64::consts::PI * 2.5 * 2.5 * 4.0;
+        let (b, a) = halves(&cut_with(&cube, &joined(list.clone())).unwrap());
+        assert!((b.volume_mm3 - (13500.0 + 2.0 * solid)).abs() < 5.0);
+        assert!(a.volume_mm3 < 13500.0 - 2.0 * solid);
+        let over = CutOptions {
+            joint: Joint::Connectors {
+                list,
+                pins_on_upper: true,
             },
-        )
-        .unwrap();
-        assert_eq!(parts.dowels.len(), 3);
-        assert!(parts.below.report().volume_mm3 < 13500.0);
-        let too_many = Connectors { count: 400, ..k };
+            ..opts(15.0)
+        };
+        let (b, a) = halves(&cut_with(&cube, &over).unwrap());
+        assert!((a.volume_mm3 - (13500.0 + 2.0 * solid)).abs() < 5.0);
+        assert!(b.volume_mm3 < 13500.0 - 2.0 * solid);
+    }
+
+    #[test]
+    fn dowels_come_as_loose_pins() {
+        let cube = cube(30.0);
+        let list = vec![
+            pin(ConnectorKind::Dowel, -4.0, -4.0),
+            pin(ConnectorKind::Dowel, 4.0, 4.0),
+        ];
+        let r = cut_with(&cube, &joined(list)).unwrap();
+        assert_eq!(r.dowels.len(), 2);
+        let d = r.dowels[0].report();
+        assert!(d.is_watertight && !d.is_inverted);
+        assert_relative_eq!(d.bounds.size().z, 8.0);
+        let (b, a) = halves(&r);
+        assert!(b.volume_mm3 < 13500.0 && a.volume_mm3 < 13500.0);
+        let crossed = vec![
+            pin(ConnectorKind::Dowel, 0.0, 0.0),
+            pin(ConnectorKind::Dowel, 3.0, 0.0),
+        ];
         assert_eq!(
-            cut_with(
-                &cube,
-                &CutOptions {
-                    connectors: Some(too_many),
-                    ..opts(15.0)
-                }
-            )
-            .err(),
+            cut_with(&cube, &joined(crossed)).err(),
             Some(CutError::ConnectorsDontFit)
         );
+    }
+
+    #[test]
+    fn every_connector_leaves_closed_halves_that_fit() {
+        use ConnectorKind::{Dowel, Plug, Snap};
+        use ConnectorShape::{Circle, Hexagon, Square, Triangle};
+        for kind in [Plug, Dowel, Snap] {
+            for shape in [Triangle, Square, Hexagon, Circle] {
+                for tapered in [false, true] {
+                    for pins_on_upper in [false, true] {
+                        let k = Connector {
+                            shape,
+                            tapered,
+                            angle: 17.0,
+                            bulge: 0.1,
+                            slot: 0.3,
+                            ..pin(kind, 1.0, 2.0)
+                        };
+                        let o = CutOptions {
+                            joint: Joint::Connectors {
+                                list: vec![k],
+                                pins_on_upper,
+                            },
+                            ..opts(15.0)
+                        };
+                        let r = cut_with(&cube(30.0), &o).unwrap();
+                        halves(&r);
+                        // Put back together, the halves share nothing, except
+                        // a snap's bulge before it clicks.
+                        if kind != Snap {
+                            let (b, a) = (r.lower.unwrap(), r.upper.unwrap());
+                            let shared = boolean(&b, &a, BoolOp::Intersect)
+                                .map_or(0.0, |m| m.report().volume_mm3);
+                            assert!(shared < 0.01, "{kind:?} {shape:?}: {shared}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_dovetail_locks_the_halves_with_room_between_them() {
+        let g = Groove {
+            depth: 5.0,
+            width: 8.0,
+            flap_angle: 60.0,
+            groove_angle: 0.0,
+            tolerance: 0.1,
+        };
+        let cut = |g: Groove| {
+            let o = CutOptions {
+                joint: Joint::Dovetail(g),
+                ..opts(15.0)
+            };
+            cut_with(&cube(30.0), &o)
+        };
+        // The cube spans -10..20 in the cut frame, so the groove runs all 30 mm.
+        let (b, a) = halves(
+            &cut(Groove {
+                tolerance: 0.0,
+                ..g
+            })
+            .unwrap(),
+        );
+        let tongue = 30.0 * 5.0 * (8.0 + 5.0 / 60f64.to_radians().tan());
+        assert_relative_eq!(a.volume_mm3, 13500.0 + tongue, epsilon = 1.0);
+        assert_relative_eq!(b.volume_mm3, 13500.0 - tongue, epsilon = 1.0);
+        let loose = cut(g).unwrap();
+        let (_, a2) = halves(&loose);
+        assert!(a2.volume_mm3 < a.volume_mm3 - 30.0);
+        let (b, a) = (loose.lower.unwrap(), loose.upper.unwrap());
+        // Lifted straight up by 1 mm, the tongue hits the sides: it holds.
+        let lifted = a.transformed(&Transform {
+            m: [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 1.0],
+            ],
+        });
+        let hits = boolean(&b, &lifted, BoolOp::Intersect).unwrap();
+        assert!(hits.report().volume_mm3 > 5.0);
+        halves(
+            &cut(Groove {
+                groove_angle: 6.0,
+                ..g
+            })
+            .unwrap(),
+        );
+        for bad in [
+            Groove { depth: 40.0, ..g },
+            Groove {
+                groove_angle: 60.0,
+                ..g
+            },
+        ] {
+            assert_eq!(cut(bad).err(), Some(CutError::GrooveDoesntFit));
+        }
     }
 
     #[test]

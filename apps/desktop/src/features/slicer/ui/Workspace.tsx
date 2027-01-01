@@ -34,6 +34,7 @@ import { CutPanel, CutPick } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
 import { PaintPanel } from "./PaintPanel";
 import { TextDialog, type TextTarget } from "./TextDialog";
+import { useCut } from "../cut/useCut";
 import { usePainting } from "../painting/usePainting";
 import { ObjectExtrasDialog, type ExtrasTarget } from "./ObjectExtras";
 import { PartMenu, type PartMenuAt } from "./PartMenu";
@@ -53,11 +54,8 @@ export const Workspace = memo(function Workspace() {
   const result = state.slice.status === "done" ? state.slice.result : null;
   const preview = usePreview(state.view === "preview" ? result : null);
   const selected = state.view === "prepare" ? state.objects.find((o) => o.id === state.selectedId) : undefined;
-  // Cut tool: plane height per part, half way up until moved.
   const cutting = state.tool === "cut" && state.slice.status !== "slicing" ? selected : undefined;
-  const [cutPlane, setCutPlane] = useState<{ id: number; h: number; tilt: [number, number] } | null>(null);
-  const cutAt = cutting ? (cutPlane?.id === cutting.id ? cutPlane.h : cutting.footprint.height / 2) : 0;
-  const cutTilt: [number, number] = cutting && cutPlane?.id === cutting.id ? cutPlane.tilt : [0, 0];
+  const cut = useCut(cutting);
   const slicingSince = state.slice.status === "slicing" ? state.slice.startedAt : null;
   const cutOut = state.tool === "cut" && state.view === "prepare" && slicingSince === null;
   const measuring = state.tool === "measure" && state.view === "prepare" && slicingSince === null;
@@ -97,12 +95,6 @@ export const Workspace = memo(function Workspace() {
   // The plate is drawn again only when something it shows changes, so what it gets keeps its identity.
   const { paths, upTo, moves, colorBy, hidden } = preview;
   const shown = useMemo(() => (previewing && paths ? { paths, upTo, moves, colorBy, hidden } : null), [previewing, paths, upTo, moves, colorBy, hidden]);
-  const cutId = cutting?.id;
-  const [tiltX, tiltY] = cutTilt;
-  const cut = useMemo(
-    () => (cutId === undefined ? null : { id: cutId, height: cutAt, tilt: [tiltX, tiltY] as [number, number] }),
-    [cutId, cutAt, tiltX, tiltY],
-  );
   const measure = useMemo(
     () => (measuring ? { points: measurePoints, onPoint: (p: MeasurePoint) => setMeasurePoints((pts) => addPoint(pts, p)) } : null),
     [measuring, measurePoints],
@@ -225,14 +217,8 @@ export const Workspace = memo(function Workspace() {
                 <PaintPanel key="paint" painting={painting} />
               ) : measuring ? (
                 <MeasurePanel key="measure" points={measurePoints} onClear={() => setMeasurePoints([])} />
-              ) : cutting ? (
-                <CutPanel
-                  key={`cut-${cutting.id}`}
-                  object={cutting}
-                  height={cutAt}
-                  tilt={cutTilt}
-                  onPlane={(h, tilt) => setCutPlane({ id: cutting.id, h, tilt })}
-                />
+              ) : cut ? (
+                <CutPanel key={`cut-${cut.object.id}`} tool={cut} />
               ) : cutOut && state.objects.length > 0 ? (
                 <CutPick key="cut-pick" />
               ) : (

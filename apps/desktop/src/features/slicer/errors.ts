@@ -99,6 +99,8 @@ export function errorMessage(error: AppError): string {
       return e.booleanFailed;
     case "connectorsDontFit":
       return e.connectorsDontFit;
+    case "grooveDoesntFit":
+      return e.grooveDoesntFit;
     case "cutMissed":
       return e.cutMissed;
     case "textFailed":
@@ -179,6 +181,7 @@ export const SELF_EXPLAINING = new Set([
   "downloadCancelled",
   "booleanEmpty",
   "connectorsDontFit",
+  "grooveDoesntFit",
   "cutMissed",
   "postProcessFailed",
   "accountNotConfigured",

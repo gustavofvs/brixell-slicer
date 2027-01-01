@@ -4,7 +4,7 @@ import type { CalibrationShape } from "./calibration";
 import type {
   AppError,
   BoolOp,
-  CutOptions,
+  CutPiece,
   TextOptions,
   LayerPaths,
   MachineInfo,
@@ -22,6 +22,7 @@ import type {
   SliceResult,
   SupportNeed,
 } from "./types";
+import type { CutOptions } from "./cut/plane";
 
 const loadingMeshes = new Map<number, Promise<MeshData>>();
 
@@ -73,7 +74,8 @@ export const api = {
   /** Copies a slice's G-code (by its result's path; the last slice when left out) to `dest`. */
   /** Cuts a placed part at height z (mm above the bed); the new parts are in plate coordinates. */
   /** Bottom half, top half, then any loose pins, in plate coordinates. */
-  cutModel: (id: number, matrix: number[], options: CutOptions) => invoke<ModelInfo[]>("cut_model", { id, matrix, options }),
+  /** `pin` names the loose pins of dowel connectors. */
+  cutModel: (id: number, matrix: number[], options: CutOptions, pin: string) => invoke<CutPiece[]>("cut_model", { id, matrix, options, pin }),
   /** The base part, then each other one joined to it in turn, all where they sit; the result is in plate coordinates. */
   booleanModels: (base: number, matrix: number[], others: { id: number; matrix: number[]; op: BoolOp }[]) =>
     invoke<ModelInfo>("boolean_models", { base, matrix, others }),

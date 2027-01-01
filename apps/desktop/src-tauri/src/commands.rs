@@ -514,20 +514,35 @@ pub async fn duplicate_model(state: State<'_, AppState>, id: u32) -> Result<Mode
         .map_err(|e| AppError::new("readFailed", e))?
 }
 
-/// Cuts a part with a plane and maybe connectors; see `Workspace::cut`.
+/// A piece of a cut part, and which one it is.
+#[derive(serde::Serialize)]
+pub struct CutPiece {
+    role: crate::workspace::CutRole,
+    model: ModelInfo,
+}
+
+/// Cuts a part with a plane, maybe with a joint; see `Workspace::cut`.
 #[tauri::command]
 pub async fn cut_model(
     state: State<'_, AppState>,
     id: u32,
     matrix: [f32; 16],
     options: brixell_mesh::CutOptions,
-) -> Result<Vec<ModelInfo>, AppError> {
+    pin: String,
+) -> Result<Vec<CutPiece>, AppError> {
     let ws = Arc::clone(&state.workspace);
     tauri::async_runtime::spawn_blocking(move || {
         // The plate stays free while the shape is worked out, here and below.
         let model = lock(&ws).model(id)?.clone();
-        let parts = Workspace::cut(&model, &matrix, &options)?;
-        Ok(lock(&ws).insert_all(parts))
+        let parts = Workspace::cut(&model, &matrix, &options, &pin)?;
+        let mut ws = lock(&ws);
+        Ok(parts
+            .into_iter()
+            .map(|(role, m)| CutPiece {
+                role,
+                model: ws.insert(m),
+            })
+            .collect())
     })
     .await
     .map_err(|e| AppError::new("booleanFailed", e))?

@@ -409,25 +409,10 @@ export interface PlateMarks {
   setup?: import("./state").PrintSetup;
 }
 
-/** Pins that line the halves of a cut up (Orca's cut connectors). */
-export interface CutConnectors {
-  /** plug: pin on the bottom, hole on top; dowel: holes in both and loose pins. */
-  kind: "plug" | "dowel";
-  count: number;
-  diameter: number;
-  depth: number;
-  tolerance: number;
-}
-
-export interface CutOptions {
-  /** Height of the plane through the part's middle, mm above the bed. */
-  z: number;
-  /** Tilt of the plane around X, then Y, in degrees. */
-  tiltX: number;
-  tiltY: number;
-  upperOnCut: boolean;
-  lowerOnCut: boolean;
-  connectors: CutConnectors | null;
+/** A piece of a cut part. */
+export interface CutPiece {
+  role: "lower" | "upper" | "dowel";
+  model: ModelInfo;
 }
 
 export type BoolOp = "union" | "subtract" | "intersect";

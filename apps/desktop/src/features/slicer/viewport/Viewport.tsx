@@ -11,7 +11,10 @@ import type { PlateObject, Tool } from "../state";
 import type { PreviewPaths } from "../types";
 import { Bed, releaseBedContext, retainBedContext } from "./Bed";
 import type { BedModel } from "./bedModels";
-import { CutPlane } from "./CutPlane";
+import type { CutTool } from "../cut/useCut";
+import { CutFace } from "./CutFace";
+import { CutLine } from "./CutLine";
+import { CutPlane, useSliced } from "./CutPlane";
 import { BoxSelect } from "./BoxSelect";
 import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
 import type { MeasurePoint } from "../measure";
@@ -49,8 +52,8 @@ interface Props {
   onSelect: (id: number | null, additive?: boolean) => void;
   /** Shift + drag box: the parts whose centre is inside it. */
   onBox: (ids: number[]) => void;
-  /** Cut tool: the part and the height of the plane. */
-  cut: { id: number; height: number; tilt: [number, number] } | null;
+  /** Cut tool, while it is out on a part. */
+  cut: CutTool | null;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
   /** Measure tool: the points clicked so far and where a new click goes. */
@@ -190,6 +193,9 @@ export const Viewport = memo(function Viewport(props: Props) {
   );
   const lightParts = triangles > WHOLE_TRIANGLES || (slowDevice && interacting);
 
+  const [cutFromAbove, setCutFromAbove] = useState(true);
+  const sliced = useSliced(cut, cutFromAbove);
+
   // The mouse wheel sends a start and an end for every notch: wait a moment before calling it still.
   const stillTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(stillTimer.current), []);
@@ -218,13 +224,15 @@ export const Viewport = memo(function Viewport(props: Props) {
       frameloop={compiled ? "demand" : "never"}
       dpr={[1, 1.5]}
       shadows="percentage"
-      gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }}
+      gl={{ alpha: true, antialias: true, stencil: true, powerPreference: "high-performance" }}
       camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
-      onPointerMissed={(e) => e.button === 0 && !painter && onSelect(null)}
+      onPointerMissed={(e) => e.button === 0 && !painter && !cut?.placing && onSelect(null)}
       onContextMenu={(e) => e.preventDefault()}
       // Neutral keeps filament colors as saturated as the spool; ACES washed them out.
       onCreated={({ gl }) => {
         gl.toneMapping = NeutralToneMapping;
+        // Only the part being cut has a plane of its own.
+        gl.localClippingEnabled = true;
         quietShaders(gl);
       }}
       aria-label={t.view.scene}
@@ -305,15 +313,18 @@ export const Viewport = memo(function Viewport(props: Props) {
               slotColors={slotColors}
               painter={slicingSince === null ? painter : null}
               light={lightParts}
+              sliced={o.id === cut?.object.id ? sliced : null}
             />
           ))}
-          {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} /> : null))}
-          {slicingSince === null && <BoxSelect objects={objects} onBox={onBox} />}
-          {cut &&
-            (() => {
-              const o = objects.find((x) => x.id === cut.id);
-              return o ? <CutPlane object={o} height={cut.height} tilt={cut.tilt} color={scene.accent} /> : null;
-            })()}
+          {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} sliced={o.id === cut?.object.id ? sliced : null} /> : null))}
+          {slicingSince === null && !cut && <BoxSelect objects={objects} onBox={onBox} />}
+          {cut && slicingSince === null && (
+            <>
+              <CutPlane tool={cut} scene={scene} fromAbove={cutFromAbove} onSide={setCutFromAbove} />
+              {sliced && <CutFace plane={sliced} color={slotColors[cut.object.filament - 1] ?? "#cccccc"} accent={scene.accent} />}
+              {!cut.placing && <CutLine object={cut.object} onPlane={cut.setPlane} />}
+            </>
+          )}
           {measure && measure.points.length > 0 && <MeasureLine points={measure.points} color={scene.accent} />}
           {slicingSince !== null && objects.length > 0 && (
             <SliceAnimation key={slicingSince} objects={objects} accent={scene.accent} dark={theme === "dark"} slotColors={slotColors} />

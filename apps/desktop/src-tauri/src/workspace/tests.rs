@@ -694,18 +694,17 @@ fn cuts_a_placed_part_in_two() {
     let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
     // Lifted 5 mm: the cut at z = 15 is 10 mm up the cube.
     let opts = |z: f32| CutOptions {
-        z,
-        tilt_x: 0.0,
-        tilt_y: 0.0,
-        upper_on_cut: true,
-        lower_on_cut: false,
-        connectors: None,
+        origin: [0.0, 0.0, z],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        upper: Some(brixell_mesh::Placing::OnCut),
+        lower: Some(brixell_mesh::Placing::Keep),
+        joint: brixell_mesh::Joint::None,
     };
     let part = ws.model(cube.id).unwrap();
-    let parts = Workspace::cut(part, &translate(0.0, 0.0, 5.0), &opts(15.0)).unwrap();
+    let parts = Workspace::cut(part, &translate(0.0, 0.0, 5.0), &opts(15.0), "pino").unwrap();
     assert_eq!(parts.len(), 2);
-    assert_eq!(parts[0].name, "Cubo (A)");
-    for p in &parts {
+    assert_eq!(parts[0].1.name, "Cubo (B)");
+    for (_, p) in &parts {
         assert!(p.report.is_watertight);
         assert!(
             (p.report.volume_mm3 - 4000.0).abs() < 0.1,
@@ -713,7 +712,7 @@ fn cuts_a_placed_part_in_two() {
             p.report.volume_mm3
         );
     }
-    assert!(Workspace::cut(part, &translate(0.0, 0.0, 0.0), &opts(50.0)).is_err());
+    assert!(Workspace::cut(part, &translate(0.0, 0.0, 0.0), &opts(50.0), "pino").is_err());
 }
 
 #[test]

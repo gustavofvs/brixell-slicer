@@ -32,7 +32,8 @@ pub use analyze::{PrintabilityReport, Severity, analyze_printability, thinnest_w
 pub use boolean::{BoolOp, BooleanError, boolean};
 pub use calibration::{CalibrationShape, TOWER_BLOCK, calibration_mesh};
 pub use cut::{
-    ConnectorKind, Connectors, CutError, CutOptions, CutParts, CutResult, cut_at_z, cut_with,
+    Connector, ConnectorKind, ConnectorShape, CutError, CutOptions, CutParts, CutResult, Groove,
+    Joint, Placing, cut_at_z, cut_with,
 };
 pub use extrude::{Outline, extrude};
 pub use geometry::{Aabb, Transform, Vec3};

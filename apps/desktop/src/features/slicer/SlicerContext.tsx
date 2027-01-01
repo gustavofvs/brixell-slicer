@@ -9,6 +9,7 @@ import { inDesktopApp } from "../../lib/tauri";
 import { hasUnsavedChanges, projectSnapshot, type ProjectSnapshot } from "./unsaved";
 import { askColorSlots } from "./colorSlots";
 import { api, asAppError } from "./api";
+import type { CutOptions } from "./cut/plane";
 import {
   arrangeAcrossPlates,
   arrangeSmart,
@@ -91,7 +92,6 @@ import type {
   AppError,
   BoolOp,
   CostInputs,
-  CutOptions,
   TextOptions,
   MachineInfo,
   ModelInfo,
@@ -160,7 +160,8 @@ export interface Actions {
   remove: (id: number) => void;
   clearPlate: () => void;
   /** Cuts a part with a plane (maybe tilted) and connectors. */
-  cut: (id: number, options: CutOptions) => Promise<void>;
+  /** Cuts a part; `together` keeps the halves as parts of one object. */
+  cut: (id: number, options: CutOptions, together?: boolean) => Promise<void>;
   /** Orca's boolean tool: the first part joined with each of the others in turn, all becoming one. */
   boolean: (ids: number[], op: BoolOp) => Promise<void>;
   /** Melts the part's added parts in and carves its negative parts out, for good. */
@@ -405,8 +406,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
   }, [dispatch]);
 
-  /** Plate objects for new models (in plate coordinates). Only the first `stay` keep their spot; `skip` parts don't count as taken space. */
-  const placeModels = useCallback(async (models: ModelInfo[], stay: number, skip: number[], filament: number) => {
+  /** Plate objects for new models (in plate coordinates). Only the first `stay`, or the ones it says, keep their spot; `skip` parts don't count as taken space. */
+  const placeModels = useCallback(async (models: ModelInfo[], stay: number | ((i: number) => boolean), skip: number[], filament: number) => {
     const s = stateRef.current;
     if (!s.setup) return [];
     const taken = s.objects
@@ -418,7 +419,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
       const fp = footprint(mesh.positions, orientMatrix(model.report, base));
       const { min, max } = model.report.bounds;
-      const spot = i < stay ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, bedOf(s.setup.machine), partGap(s, 5));
+      const spot = (typeof stay === "number" ? i < stay : stay(i)) ? { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 } : findFreeSpot(fp, taken, bedOf(s.setup.machine), partGap(s, 5));
       taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
       parts.push({ ...model, filament, placement: { ...base, ...spot }, footprint: fp, addedAt: performance.now() });
     }
@@ -437,9 +438,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     }
   }, []);
 
-  /** Puts new parts (in plate coordinates) in place of a part. Only the first `stay` keep their spot; `upright` ones weren't turned over. */
+  /** Puts new parts (in plate coordinates) in place of a part. Only the first `stay`, or the ones it says, keep their spot; `upright` ones weren't turned over. */
   const replaceWithParts = useCallback(
-    async (object: PlateObject, models: ModelInfo[], stay: number, upright: (i: number) => boolean) => {
+    async (object: PlateObject, models: ModelInfo[], stay: number | ((i: number) => boolean), upright: (i: number) => boolean) => {
       const parts = await placeModels(models, stay, [object.id], object.filament);
       const whole = parts.map((p, i) => ({ ...p, ...(object.settings ? { settings: object.settings } : {}), ...(upright(i) ? rebased(object, models[i]!) : {}) }));
       if (whole.length > 0) dispatch({ type: "cutDone", id: object.id, parts: whole });
@@ -448,14 +449,47 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
   );
 
   const cut = useCallback(
-    async (id: number, options: CutOptions) => {
+    async (id: number, options: CutOptions, together = false) => {
       const object = stateRef.current.objects.find((o) => o.id === id);
       if (!object) return;
-      const models = await withSolid(object, (solid, matrix) => api.cutModel(solid, matrix, options));
-      // The part below stays where it was (unless turned over); the others move to free spots beside it.
-      await replaceWithParts(object, models, options.lowerOnCut ? 0 : 1, (i) => (i === 0 && !options.lowerOnCut) || (i === 1 && !options.upperOnCut));
+      const pieces = await withSolid(object, (solid, matrix) => api.cutModel(solid, matrix, options, t.cut.pinName));
+      const models = pieces.map((p) => p.model);
+      const halves = pieces.filter((p) => p.role !== "dowel");
+      // What wasn't turned over stays where it was: the lower half, or the upper one when it is alone.
+      const asItWas = (i: number) => (pieces[i]!.role === "lower" ? options.lower : pieces[i]!.role === "upper" ? options.upper : null) === "keep";
+      if (!together || halves.length < 2) {
+        await replaceWithParts(object, models, (i) => i === 0 && asItWas(0), asItWas);
+        return;
+      }
+      const [lower, upper] = halves.map((p) => p.model) as [ModelInfo, ModelInfo];
+      const [base, ...pins] = await placeModels([lower, ...models.slice(2)], 1, [id], object.filament);
+      if (!base) return;
+      await fetchDisplayMesh(upper);
+      const middle = ({ report: { bounds: b } }: ModelInfo) => [(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2] as const;
+      const [from, to] = [middle(lower), middle(upper)];
+      const half: ObjectVolume = {
+        ...upper,
+        kind: "part",
+        offset: [to[0] - from[0], to[1] - from[1], to[2] - from[2]],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        settings: {},
+      };
+      const whole = {
+        ...base,
+        name: object.name,
+        settings: object.settings,
+        ranges: object.ranges,
+        layerHeights: object.layerHeights,
+        volumes: [half, ...carryVolumes(object, (object.volumes ?? []).filter((v) => !isSolid(v)), lower)],
+      };
+      dispatch({
+        type: "cutDone",
+        id,
+        parts: [{ ...whole, footprint: wholeFootprint(whole, whole.placement, meshCache.getAny) ?? whole.footprint }, ...pins],
+      });
     },
-    [replaceWithParts, withSolid],
+    [dispatch, placeModels, replaceWithParts, withSolid],
   );
 
   const boolean = useCallback(

@@ -9,7 +9,8 @@ use brixell_core::profiles::{ProfileKind, ProfileLibrary};
 use brixell_core::settings::SettingValue;
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
-    BoolOp, CalibrationShape, ConnectorKind, Connectors, CutOptions, Primitive, TextOptions,
+    BoolOp, CalibrationShape, Connector, ConnectorKind, ConnectorShape, CutOptions, Joint, Placing,
+    Primitive, TextOptions,
 };
 
 use crate::workspace::{
@@ -284,31 +285,52 @@ fn tilted_cut_with_pins_gives_printable_halves() {
     let block = ws.add_primitive(Primitive::Cube, 40.0).unwrap();
     let b = block.report.bounds;
     let m = matrix(100.0 - b.min.x, 100.0 - b.min.y, -b.min.z, 1.0);
-    let opts = |kind| CutOptions {
-        z: 20.0,
-        tilt_x: 20.0,
-        tilt_y: 0.0,
-        upper_on_cut: true,
-        lower_on_cut: false,
-        connectors: Some(Connectors {
-            kind,
-            count: 2,
-            diameter: 5.0,
-            depth: 5.0,
-            tolerance: 0.2,
-        }),
+    let pin = |kind, x| Connector {
+        kind,
+        shape: ConnectorShape::Circle,
+        tapered: false,
+        x,
+        y: 0.0,
+        angle: 0.0,
+        size: 5.0,
+        depth: 5.0,
+        size_tolerance: 0.1,
+        depth_tolerance: 0.1,
+        bulge: 0.15,
+        slot: 0.3,
     };
-    let parts =
-        Workspace::cut(ws.model(block.id).unwrap(), &m, &opts(ConnectorKind::Plug)).unwrap();
-    let parts = ws.insert_all(parts);
+    let half = 10.0_f32.to_radians();
+    let opts = |kind| CutOptions {
+        origin: [120.0, 120.0, 20.0],
+        rotation: [half.sin(), 0.0, 0.0, half.cos()],
+        upper: Some(Placing::OnCut),
+        lower: Some(Placing::Keep),
+        joint: Joint::Connectors {
+            list: vec![pin(kind, -10.0), pin(kind, 10.0)],
+            pins_on_upper: false,
+        },
+    };
+    let parts = Workspace::cut(
+        ws.model(block.id).unwrap(),
+        &m,
+        &opts(ConnectorKind::Plug),
+        "pino",
+    )
+    .unwrap();
+    let parts = ws.insert_all(parts.into_iter().map(|(_, m)| m).collect());
     assert_eq!(parts.len(), 2, "plug cut gives two halves");
     for p in &parts {
         assert!(p.report.is_watertight, "{} is open", p.name);
     }
     let dowel = ws.add_primitive(Primitive::Cube, 40.0).unwrap();
-    let pieces =
-        Workspace::cut(ws.model(dowel.id).unwrap(), &m, &opts(ConnectorKind::Dowel)).unwrap();
-    let pieces = ws.insert_all(pieces);
+    let pieces = Workspace::cut(
+        ws.model(dowel.id).unwrap(),
+        &m,
+        &opts(ConnectorKind::Dowel),
+        "pino",
+    )
+    .unwrap();
+    let pieces = ws.insert_all(pieces.into_iter().map(|(_, m)| m).collect());
     assert_eq!(pieces.len(), 4, "two halves and two loose pins");
     assert!(pieces[2].name.contains("pino"));
 

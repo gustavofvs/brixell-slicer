@@ -11,6 +11,7 @@ import { facing } from "../painting/topology";
 import type { PlateObject, Tool } from "../state";
 import type { SceneTheme } from "./sceneTheme";
 import { LivePaintOverlay, PaintOverlay } from "./PaintOverlay";
+import { CutMarks } from "./CutFace";
 import { meshGeometry } from "./meshGeometry";
 import { createBvhRaycast, trianglesWithin } from "./bvh";
 import { PartHandles } from "./handles/PartHandles";
@@ -40,7 +41,11 @@ interface Props {
   painter?: Painter | null;
   /** Draw dense parts with their light copy. */
   light?: boolean;
+  /** Cut tool: only what is in front of this plane shows, closed with a flat face, and the pointer goes through to that face. */
+  sliced?: Plane | null;
 }
+
+const NO_RAYCAST = () => null;
 
 const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
 const DEG = Math.PI / 180;
@@ -106,6 +111,7 @@ export function PlateMesh({
   slotColors = [],
   painter,
   light = false,
+  sliced = null,
 }: Props) {
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
@@ -181,6 +187,7 @@ export function PlateMesh({
   const accent = useMemo(() => new Color(scene.accent), [scene.accent]);
   const baseColorHex = problem ? scene.danger : color;
   const base = useMemo(() => new Color(baseColorHex), [baseColorHex]);
+  const clip = useMemo(() => (sliced ? [sliced] : null), [sliced]);
   const printed = useMemo(() => (printing ? printedMaterial(base) : null), [printing, base]);
   useEffect(() => () => printed?.dispose(), [printed]);
 
@@ -322,7 +329,7 @@ export function PlateMesh({
         <group ref={stretch} scale={p.axes ?? EVEN}>
           <mesh
             geometry={geometry}
-            raycast={bvhRaycast}
+            raycast={sliced ? NO_RAYCAST : bvhRaycast}
             position={center}
             castShadow={!printed}
             onPointerOver={(e) => {
@@ -422,13 +429,15 @@ export function PlateMesh({
                 // An outline shell (drei Outlines) poked through thin walls, so none.
                 emissive={base}
                 emissiveIntensity={selected ? 0.22 : hovered ? 0.12 : 0}
+                clippingPlanes={clip}
                 // Left out of the print: still on the plate, but see-through.
                 transparent={object.printable === false}
                 opacity={object.printable === false ? 0.35 : 1}
               />
             )}
           </mesh>
-          {!printing && paint && !isEmptyPaint(paint) && meshCache.get(object.id) && (
+          {sliced && <CutMarks geometry={geometry} plane={sliced} position={center} />}
+          {!printing && !clip && paint && !isEmptyPaint(paint) && meshCache.get(object.id) && (
             <group position={center}>
               <PaintOverlay mesh={meshCache.get(object.id)!} paint={paint} slotColors={slotColors} marks={tool === "paint"} />
             </group>

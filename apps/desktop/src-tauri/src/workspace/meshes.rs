@@ -40,6 +40,24 @@ pub struct EstimateSetup {
     filament_values: Map<String, Value>,
 }
 
+/// Which piece of a cut a part is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CutRole {
+    Lower,
+    Upper,
+    Dowel,
+}
+
+fn boolean_error(e: brixell_mesh::BooleanError) -> AppError {
+    use brixell_mesh::BooleanError;
+    match e {
+        BooleanError::NotClosed(d) => AppError::new("booleanNotClosed", d),
+        BooleanError::Empty => AppError::new("booleanEmpty", ""),
+        BooleanError::Failed(d) => AppError::new("booleanFailed", d),
+    }
+}
+
 impl Workspace {
     /// Parses a model file and computes its report without holding the workspace lock.
     pub(crate) fn read_file_models(path: &Path) -> Result<Vec<Model>, AppError> {
@@ -140,34 +158,40 @@ impl Workspace {
     }
 
     /// Cuts a part where it sits on the plate (`matrix`, as the slicer gets
-    /// it) with a plane, maybe tilted, and adds connectors (see
-    /// `brixell_mesh::cut_with`). Returns the bottom half, the top half and
-    /// any loose pins, in plate coordinates; the original stays for undo.
+    /// it) with a plane and adds the joint (see `brixell_mesh::cut_with`).
+    /// Returns what was kept: the lower half, the upper half and any loose
+    /// pins (named `pin`), in plate coordinates; the original stays for undo.
     pub fn cut(
         model: &Model,
         matrix: &[f32; 16],
         opts: &CutOptions,
-    ) -> Result<Vec<Model>, AppError> {
+        pin: &str,
+    ) -> Result<Vec<(CutRole, Model)>, AppError> {
         let placed = model.mesh.transformed(&from_three(matrix));
         let parts = brixell_mesh::cut_with(&placed, opts).map_err(|e| match e {
             CutError::Missed => AppError::new("cutMissed", model.name.clone()),
             CutError::ConnectorsDontFit => AppError::new("connectorsDontFit", model.name.clone()),
-            CutError::Boolean(b) => AppError::new("booleanFailed", b),
+            CutError::GrooveDoesntFit => AppError::new("grooveDoesntFit", model.name.clone()),
+            CutError::Boolean(b) => boolean_error(b),
         })?;
         let stem = stem(&model.name);
         let source = model.source.clone();
-        let mut out = vec![
-            (parts.below, format!("{stem} (A)")),
-            (parts.above, format!("{stem} (B)")),
+        let halves = [
+            (CutRole::Lower, parts.lower, format!("{stem} (B)")),
+            (CutRole::Upper, parts.upper, format!("{stem} (A)")),
         ];
-        for (i, pin) in parts.dowels.into_iter().enumerate() {
-            out.push((pin, format!("{stem} pino {}", i + 1)));
-        }
-        Ok(out
+        let pins = parts
+            .dowels
             .into_iter()
-            .map(|(mesh, name)| {
+            .enumerate()
+            .map(|(i, mesh)| (CutRole::Dowel, mesh, format!("{stem} {pin} {}", i + 1)));
+        Ok(halves
+            .into_iter()
+            .filter_map(|(role, mesh, name)| Some((role, mesh?, name)))
+            .chain(pins)
+            .map(|(role, mesh, name)| {
                 let report = mesh.report();
-                Model::new(name, source.clone(), mesh, report)
+                (role, Model::new(name, source.clone(), mesh, report))
             })
             .collect())
     }
@@ -185,11 +209,7 @@ impl Workspace {
         let mut mesh = first.mesh.transformed(&from_three(base.1));
         for (other, matrix, op) in others {
             let other = other.mesh.transformed(&from_three(matrix));
-            mesh = brixell_mesh::boolean(&mesh, &other, *op).map_err(|e| match e {
-                brixell_mesh::BooleanError::NotClosed(d) => AppError::new("booleanNotClosed", d),
-                brixell_mesh::BooleanError::Empty => AppError::new("booleanEmpty", ""),
-                brixell_mesh::BooleanError::Failed(d) => AppError::new("booleanFailed", d),
-            })?;
+            mesh = brixell_mesh::boolean(&mesh, &other, *op).map_err(boolean_error)?;
         }
         let report = mesh.report();
         Ok(Model::new(name, source, mesh, report))
