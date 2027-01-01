@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Home } from "@/components/icons";
+import { Home, MoveDown, MoveLeft, MoveRight, MoveUp } from "@/components/icons";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -28,7 +28,9 @@ const STEPS = [1, 10, 50] as const;
 
 type Jog = { axis: "x" | "y" | "z"; direction: "negative" | "positive" };
 
-const key = "glass size-12 rounded-2xl text-foreground hover:bg-accent [&_svg]:size-5.5!";
+const key = "glass size-13 rounded-2xl text-foreground hover:bg-accent [&_svg]:size-5.5!";
+/** Each axis keeps the color it has on the plate in the slicer. */
+const AXIS_COLOR = { x: "text-axis-x", y: "text-axis-y", z: "text-axis-z" } as const;
 
 export function AxisControlCard({ online, busy, lockedText, volume, bed, place, onMove, onHomeAll, onDisengage, onCorrect }: AxisControlCardProps) {
   const [step, setStep] = useState<number>(10);
@@ -56,7 +58,7 @@ export function AxisControlCard({ online, busy, lockedText, volume, bed, place, 
 
   const ahead = aimed && !off ? afterMove(place, aimed.axis, aimed.direction, reach(place, aimed.axis, aimed.direction, step, volume), volume) : null;
 
-  const jog = (axis: Jog["axis"], direction: Jog["direction"], label: string, Icon: typeof ArrowUp, className?: string) => {
+  const jog = (axis: Jog["axis"], direction: Jog["direction"], label: string, Icon: typeof MoveUp, className?: string) => {
     const aim = () => setAimed({ axis, direction });
     const leave = () => setAimed((a) => (a?.axis === axis && a.direction === direction ? null : a));
     return (
@@ -64,7 +66,7 @@ export function AxisControlCard({ online, busy, lockedText, volume, bed, place, 
       <span className={className} onPointerEnter={aim} onPointerLeave={leave} onFocus={aim} onBlur={leave}>
         <Button
           variant="ghost"
-          className={key}
+          className={cn(key, "flex-col gap-0.5 [&_svg]:size-6.5!")}
           disabled={off}
           aria-label={label}
           onClick={() => {
@@ -73,7 +75,10 @@ export function AxisControlCard({ online, busy, lockedText, volume, bed, place, 
             else void run(() => onMove(axis, direction, distance));
           }}
         >
-          <Icon />
+          <Icon className={AXIS_COLOR[axis]} />
+          <span aria-hidden="true" className="text-[11px] leading-none font-semibold">
+            {axis.toUpperCase()}
+          </span>
         </Button>
       </span>
     );
@@ -106,8 +111,8 @@ export function AxisControlCard({ online, busy, lockedText, volume, bed, place, 
         {/* Seen from above, like the plate in the slicer: X left and right, Y front and back, Z beside it. */}
         <div className="flex flex-col items-center gap-4">
           <div role="group" aria-label={tx.xyLabel} className="grid grid-cols-[auto_auto_auto] place-items-center gap-2.5">
-            {jog("y", "positive", "+Y", ArrowUp, "col-start-2")}
-            {jog("x", "negative", "-X", ArrowLeft, "col-start-1 row-start-2")}
+            {jog("y", "positive", "+Y", MoveUp, "col-start-2")}
+            {jog("x", "negative", "-X", MoveLeft, "col-start-1 row-start-2")}
             {volume ? (
               <PlateMap
                 key={correcting ? "placing" : "showing"}
@@ -131,10 +136,10 @@ export function AxisControlCard({ online, busy, lockedText, volume, bed, place, 
                 {tx.noPlate}
               </p>
             )}
-            {jog("x", "positive", "+X", ArrowRight, "col-start-3 row-start-2")}
+            {jog("x", "positive", "+X", MoveRight, "col-start-3 row-start-2")}
             {/* Home is the front-left corner, so its key sits there. */}
             {home("xy", tx.homeXy, "col-start-1 row-start-3")}
-            {jog("y", "negative", "-Y", ArrowDown, "col-start-2 row-start-3")}
+            {jog("y", "negative", "-Y", MoveDown, "col-start-2 row-start-3")}
           </div>
           {volume && (
             <p className="max-w-80 text-center text-sm text-pretty tabular-nums" aria-live="polite">
@@ -145,10 +150,10 @@ export function AxisControlCard({ online, busy, lockedText, volume, bed, place, 
 
         <div className="flex w-40 flex-col items-center gap-4">
           <div role="group" aria-label={tx.zLabel} className="flex flex-col items-center gap-2.5">
-            {jog("z", "positive", "+Z", ArrowUp)}
+            {jog("z", "positive", "+Z", MoveUp)}
             {volume && <HeightMap height={volume[2]} at={place.z} target={ahead?.z ?? null} className={cn("h-80 w-auto max-[1040px]:h-72", locked && "opacity-60")} />}
             <div className="flex gap-2.5">
-              {jog("z", "negative", "-Z", ArrowDown)}
+              {jog("z", "negative", "-Z", MoveDown)}
               {home("z", tx.homeZ)}
             </div>
           </div>

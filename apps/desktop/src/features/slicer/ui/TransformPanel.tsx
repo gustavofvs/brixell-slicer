@@ -1,5 +1,4 @@
 import { Link, Unlink } from "@/components/icons";
-import { useState } from "react";
 import { motion } from "motion/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
 import { Button } from "@/components/ui/button";
@@ -9,6 +8,7 @@ import { t } from "@/i18n";
 import { readableOn } from "@/lib/color";
 import { formatMm, formatNumber } from "@/lib/format";
 import { bedOf, fromPlateAngles, plateAngles, turnOnPlate, type Placement } from "../geometry";
+import { setKeepRatio, useKeepRatio } from "../keepRatio";
 import { useSlicer } from "../SlicerContext";
 import type { PlateObject } from "../state";
 import type { MeshReport } from "../types";
@@ -16,6 +16,7 @@ import { NumberField } from "./NumberField";
 import { splitWithToast } from "./splitWithToast";
 
 const AXES = ["X", "Y", "Z"] as const;
+const AXIS_KEY = ["x", "y", "z"] as const;
 
 /** Exact numbers for the selected part, like the gizmo panel in Orca and Anycubic Slicer Next. */
 export function TransformPanel({ object }: { object: PlateObject }) {
@@ -23,7 +24,7 @@ export function TransformPanel({ object }: { object: PlateObject }) {
   const { placement: p, footprint: fp } = object;
   const bed = state.setup ? bedOf(state.setup.machine) : ([0, 0] as [number, number]);
   const set = (patch: Partial<Placement>) => actions.place(object.id, { ...p, ...patch });
-  const [keepRatio, setKeepRatio] = useState(true);
+  const keepRatio = useKeepRatio();
   const axes = p.axes ?? [1, 1, 1];
   const { min, max } = object.report.bounds;
   const base = [max.x - min.x, max.y - min.y, max.z - min.z];
@@ -65,8 +66,8 @@ export function TransformPanel({ object }: { object: PlateObject }) {
         <div className="flex flex-col gap-4 p-3.5">
           <Group title={t.object.position}>
             <div className="grid grid-cols-2 gap-2">
-              <NumberField label="X" unit="mm" digits={1} value={p.x} onCommit={(x) => set({ x })} />
-              <NumberField label="Y" unit="mm" digits={1} value={p.y} onCommit={(y) => set({ y })} />
+              <NumberField label="X" axis="x" unit="mm" digits={1} value={p.x} onCommit={(x) => set({ x })} />
+              <NumberField label="Y" axis="y" unit="mm" digits={1} value={p.y} onCommit={(y) => set({ y })} />
             </div>
             <Button variant="outline" size="xs" className="self-start" onClick={() => set({ x: bed[0] / 2, y: bed[1] / 2 })}>
               {t.object.center}
@@ -79,6 +80,7 @@ export function TransformPanel({ object }: { object: PlateObject }) {
                 <div key={axis} className="flex flex-col gap-1">
                   <NumberField
                     label={axis}
+                    axis={AXIS_KEY[i]}
                     unit="°"
                     digits={1}
                     value={angles[i]!}
@@ -114,7 +116,7 @@ export function TransformPanel({ object }: { object: PlateObject }) {
             <div className="flex items-end gap-1.5">
               <div className="grid flex-1 grid-cols-3 gap-1.5">
                 {AXES.map((axis, i) => (
-                  <NumberField key={axis} label={`${axis} mm`} digits={1} min={0.1} max={5000} value={size[i]!} onCommit={(v) => setSize(i, v)} />
+                  <NumberField key={axis} label={`${axis} mm`} axis={AXIS_KEY[i]} digits={1} min={0.1} max={5000} value={size[i]!} onCommit={(v) => setSize(i, v)} />
                 ))}
               </div>
               <Hint label={t.object.keepRatioHint}>
@@ -123,7 +125,7 @@ export function TransformPanel({ object }: { object: PlateObject }) {
                   size="icon-sm"
                   aria-label={t.object.keepRatio}
                   aria-pressed={keepRatio}
-                  onClick={() => setKeepRatio((k) => !k)}
+                  onClick={() => setKeepRatio(!keepRatio)}
                 >
                   {keepRatio ? <Link /> : <Unlink />}
                 </Button>

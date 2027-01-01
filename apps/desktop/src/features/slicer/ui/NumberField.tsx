@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 
 interface Props {
   label: string;
+  /** Writes the axis letter at the start of the label in the color of its handle on the plate. */
+  axis?: "x" | "y" | "z";
   value: number;
   onCommit: (value: number) => void;
   min?: number;
@@ -20,6 +22,8 @@ interface Props {
   disabled?: boolean;
 }
 
+export const AXIS_TEXT = { x: "text-axis-x", y: "text-axis-y", z: "text-axis-z" } as const;
+
 /**
  * A number box that only applies the value on Enter or when leaving the box,
  * so typing "1" on the way to "12" does not move the part around. Arrow keys
@@ -27,7 +31,7 @@ interface Props {
  * Built here because Radix and shadcn/ui have no number field; it reuses the
  * shadcn Input look.
  */
-export function NumberField({ label, value, onCommit, min, max, step = 1, unit, digits = 2, className = "", hideLabel = false, compact = false, disabled = false }: Props) {
+export function NumberField({ label, axis, value, onCommit, min, max, step = 1, unit, digits = 2, className = "", hideLabel = false, compact = false, disabled = false }: Props) {
   const id = useId();
   const stepDigits = String(step).split(".")[1]?.length ?? 0;
   const places = Math.max(digits, stepDigits);
@@ -66,7 +70,14 @@ export function NumberField({ label, value, onCommit, min, max, step = 1, unit, 
 
   return (
     <label htmlFor={id} className={cn("flex min-w-0 flex-col gap-1 text-xs text-muted-foreground", className)}>
-      {hideLabel ? <span className="sr-only">{label}</span> : label}
+      {hideLabel ? <span className="sr-only">{label}</span> : axis ? (
+        <span>
+          <span className={cn("font-semibold", AXIS_TEXT[axis])}>{label.slice(0, 1)}</span>
+          {label.slice(1)}
+        </span>
+      ) : (
+        label
+      )}
       <span
         className={cn(
           "flex items-center border border-input bg-card shadow-card transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20 hover:border-border-strong dark:bg-white/[0.03]",

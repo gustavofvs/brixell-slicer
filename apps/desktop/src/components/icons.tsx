@@ -12,6 +12,8 @@ export type Icon = ComponentType<IconProps>;
 interface Part {
   d: string;
   w?: number;
+  /** Filled, and rounded by a line this wide around it. */
+  soft?: number;
   dim?: boolean;
 }
 
@@ -23,6 +25,8 @@ const b = (x: number, y: number, w: number, h: number, r = 1): Part => ({
 const o = (x: number, y: number, r: number, w?: number): Part => ({ d: `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0-${2 * r} 0Z`, w });
 /** A solid shape. */
 const s = (d: string): Part => ({ d });
+/** A solid shape with its corners rounded by this much, like the handles on the plate. */
+const soft = (d: string, by: number): Part => ({ d, soft: by });
 /** A thick line with square ends. */
 const l = (d: string, w = 2.3): Part => ({ d, w });
 const dim = (...parts: Part[]): Part[] => parts.map((p) => ({ ...p, dim: true }));
@@ -32,8 +36,8 @@ function icon(...parts: (Part | Part[])[]): Icon {
   return function FlatIcon({ size = 24, ...props }: IconProps) {
     return (
       <svg viewBox="0 0 20 20" width={size} height={size} fill="none" aria-hidden="true" {...props}>
-        {list.map(({ d, w, dim: weak }, i) => (
-          <path key={i} d={d} opacity={weak ? 0.42 : undefined} {...(w ? { fill: "none", stroke: "currentColor", strokeWidth: w } : { fill: "currentColor", fillRule: "evenodd" as const })} />
+        {list.map(({ d, w, soft: round, dim: weak }, i) => (
+          <path key={i} d={d} opacity={weak ? 0.42 : undefined} {...(w ? { fill: "none", stroke: "currentColor", strokeWidth: w } : { fill: "currentColor", fillRule: "evenodd" as const, ...(round ? { stroke: "currentColor", strokeWidth: round, strokeLinejoin: "round" as const } : {}) })} />
         ))}
       </svg>
     );
@@ -54,6 +58,11 @@ export const ArrowLeft = icon(l("M17.2 10H4.6M10 4l-6 6 6 6", 2.4));
 export const ArrowRight = icon(l("M2.8 10h12.6M10 4l6 6-6 6", 2.4));
 export const ArrowUp = icon(l("M10 17.2V4.6M4 10l6-6 6 6", 2.4));
 export const ArrowDown = icon(l("M10 2.8v12.6M4 10l6 6 6-6", 2.4));
+/** The same arrows that move a part on the plate, for what moves along an axis. */
+export const MoveUp = icon(soft("M10 2.6l4.3 5.700h-3v8.900h-2.600v-8.900h-3Z", 2));
+export const MoveDown = icon(soft("M10 17.400l4.300-5.700h-3v-8.900h-2.600v8.900h-3Z", 2));
+export const MoveLeft = icon(soft("M2.600 10l5.700 4.300v-3h8.900v-2.600h-8.900v-3Z", 2));
+export const MoveRight = icon(soft("M17.400 10l-5.700 4.300v-3h-8.900v-2.600h8.900v-3Z", 2));
 export const ArrowLeftRight = icon(s("M2 6.2L7 2.4v2.7h10.4v2.2H7V10Z"), dim(s("M18 13.8l-5-3.8v2.7H2.6v2.2H13v2.7Z")));
 export const ArrowRightLeft = icon(s("M18 6.2L13 2.4v2.7H2.6v2.2H13V10Z"), dim(s("M2 13.8L7 10v2.7h10.4v2.2H7v2.7Z")));
 export const ExternalLink = icon(dim(s("M3 4.8h5.6V7H5.2v7.8H13v-3.4h2.2V17H3Z")), s("M10.6 3H17v6.4l-2.2-2.2-4.4 4.4-2-2 4.4-4.4Z"));

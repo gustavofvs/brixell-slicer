@@ -11,6 +11,10 @@ export interface SceneTheme {
   volume: string;
   hemiSky: string;
   hemiGround: string;
+  /** X, Y and Z, the same on the plate, on the handles and beside the numbers. */
+  axes: [string, string, string];
+  /** What acts on every axis at once. */
+  handle: string;
   /** The steel sheet: base gradient, grid lines, printed text, edge and grab tab. */
   /** Shortcut tiles beside the plate: face and rim. */
   tile: string;
@@ -35,6 +39,8 @@ export function readSceneTheme(theme: ResolvedTheme): SceneTheme {
     card: cssVar("--card", dark ? "#1a1a1d" : "#ffffff"),
     border: cssVar("--muted", dark ? "#212125" : "#eeeef1"),
     volume: dark ? "#b4b6bd" : "#5c6475",
+    axes: [cssVar("--axis-x", "#ff4d5e"), cssVar("--axis-y", "#2ecc71"), cssVar("--axis-z", "#3d8bff")],
+    handle: dark ? "#f4f4f6" : "#aab1c2",
     hemiSky: "#ffffff",
     hemiGround: dark ? "#45464c" : "#c9ccd4",
     tile: dark ? "#33343a" : "#ffffff",
