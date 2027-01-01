@@ -28,7 +28,7 @@ import { ProjectTabBar } from "./ProjectTabBar";
 import { useShell } from "./ShellContext";
 import { Sidebar } from "./sidebar/Sidebar";
 import { useGuideRequest } from "../guide/ask";
-import { addPoint, type MeasurePoint } from "../measure";
+import { useMeasure } from "../measure/useMeasure";
 import { BrixGuide } from "./guide/BrixGuide";
 import { CutPanel, CutPick } from "./CutPanel";
 import { MeasurePanel } from "./MeasurePanel";
@@ -63,7 +63,7 @@ export const Workspace = memo(function Workspace() {
   const measuring = state.tool === "measure" && state.view === "prepare" && slicingSince === null;
   const earing = state.tool === "brimEars" && state.view === "prepare" && slicingSince === null;
   const ears = useEars(earing ? selected : undefined);
-  const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
+  const measure = useMeasure(measuring ? state.objects : null);
   const [menu, setMenu] = useState<PartMenuAt | null>(null);
   const [extras, setExtras] = useState<ExtrasTarget | null>(null);
   const [textFor, setTextFor] = useState<TextTarget | null>(null);
@@ -99,10 +99,6 @@ export const Workspace = memo(function Workspace() {
   // The plate is drawn again only when something it shows changes, so what it gets keeps its identity.
   const { paths, upTo, moves, colorBy, hidden } = preview;
   const shown = useMemo(() => (previewing && paths ? { paths, upTo, moves, colorBy, hidden } : null), [previewing, paths, upTo, moves, colorBy, hidden]);
-  const measure = useMemo(
-    () => (measuring ? { points: measurePoints, onPoint: (p: MeasurePoint) => setMeasurePoints((pts) => addPoint(pts, p)) } : null),
-    [measuring, measurePoints],
-  );
   const { objects, plates: parkedPlates, plate } = state;
   const inPrepare = state.view === "prepare";
   const plates = useMemo(
@@ -220,8 +216,8 @@ export const Workspace = memo(function Workspace() {
             <AnimatePresence>
               {painting.painter ? (
                 <PaintPanel key="paint" painting={painting} />
-              ) : measuring ? (
-                <MeasurePanel key="measure" points={measurePoints} onClear={() => setMeasurePoints([])} />
+              ) : measure ? (
+                <MeasurePanel key="measure" tool={measure} />
               ) : earing && state.objects.length > 0 ? (
                 <EarsPanel key="ears" tool={ears} />
               ) : cut ? (

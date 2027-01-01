@@ -1,8 +1,9 @@
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, Raycaster, Vector2, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, type PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 import { api } from "../api";
 import { checkFit, type BedArea, type Placement } from "../geometry";
+import type { Look, MeasureTool } from "../measure/useMeasure";
 import type { EarsTool } from "../ears/useEars";
 import type { MeshData } from "../api";
 import { DENSE_TRIANGLES, meshCache } from "../meshCache";
@@ -35,7 +36,8 @@ interface Props {
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
   /** Measure tool: a clicked point on the surface, in plate mm. */
-  onMeasure?: (point: [number, number, number]) => void;
+  /** Measure tool: what the pointer is on, and a click to pick it. */
+  measure?: MeasureTool | null;
   /** Right click (press and release without dragging): open the part menu at that screen point. */
   onMenu?: (id: number, x: number, y: number) => void;
   slotColors?: string[];
@@ -110,7 +112,7 @@ export function PlateMesh({
   onSelect,
   onPlace,
   onLayFace,
-  onMeasure,
+  measure = null,
   onMenu,
   slotColors = [],
   painter,
@@ -237,6 +239,12 @@ export function PlateMesh({
   const hit = (e: ThreeEvent<PointerEvent>) => e.ray.intersectPlane(BED_PLANE, new Vector3());
 
   /** Where the pointer touches the part, for the paint tool. */
+  /** What the ruler needs to know about a point of the part. */
+  const lookAt = (e: ThreeEvent<PointerEvent | MouseEvent>): Look => {
+    const { camera, size } = getThree();
+    const mm = (2 * e.distance * Math.tan(((camera as PerspectiveCamera).fov * DEG) / 2)) / size.height;
+    return { object, tri: e.faceIndex ?? null, at: [e.point.x, e.point.y, e.point.z], reach: 9 * mm };
+  };
   const paintHit = (on: { point: Vector3; object: { worldToLocal: (v: Vector3) => Vector3 }; faceIndex?: number | null; face?: { normal: Vector3 } | null }): PaintHit | null => {
     const mesh = meshCache.get(object.id);
     if (!mesh || on.faceIndex === undefined || on.faceIndex === null) return null;
@@ -347,6 +355,7 @@ export function PlateMesh({
               setHovered(false);
               if (tool === "paint" && !painting.current) painter?.hover(null);
               ears?.hover(null, true);
+              measure?.hover(null);
             }}
             onPointerDown={(e) => {
               e.stopPropagation();
@@ -355,12 +364,8 @@ export function PlateMesh({
                 rightDown.current = { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY };
                 return;
               }
-              // A drag turns the camera and a click puts an ear (onClick).
-              if (tool === "brimEars") return;
-              if (tool === "measure") {
-                onMeasure?.([e.point.x, e.point.y, e.point.z]);
-                return;
-              }
+              // A drag turns the camera; what a click does is in onClick.
+              if (tool === "brimEars" || tool === "measure") return;
               if (tool === "paint" && painter) {
                 const at = paintHit(e);
                 if (!at || e.nativeEvent.button !== 0) return;
@@ -387,12 +392,21 @@ export function PlateMesh({
               setOrbit(false);
             }}
             onClick={(e) => {
-              if (tool !== "brimEars" || e.delta > 4) return;
+              if ((tool !== "brimEars" && tool !== "measure") || e.delta > 4) return;
               e.stopPropagation();
+              if (tool === "measure") {
+                measure?.click(lookAt(e));
+                return;
+              }
               if (ears) ears.click([e.point.x, e.point.y], true);
               else onSelect(object.id, false);
             }}
             onPointerMove={(e) => {
+              if (measure && e.nativeEvent.buttons === 0) {
+                e.stopPropagation();
+                measure.hover(lookAt(e));
+                return;
+              }
               if (ears && e.nativeEvent.buttons === 0) {
                 e.stopPropagation();
                 ears.hover([e.point.x, e.point.y], true);
