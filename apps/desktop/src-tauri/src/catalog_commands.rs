@@ -1,7 +1,7 @@
 //! Tauri IPC commands for the 3D Model Hub (`brixell-catalog`).
 
 use crate::commands::AppState;
-use crate::workspace::{AppError, CatalogEstimate, Workspace};
+use crate::workspace::{AppError, CatalogEstimate, Workspace, file_picture};
 use brixell_catalog::{
     CacheStats, CatalogDetail, CatalogError, CatalogFile, CatalogSummary, Collection, DiskCache,
     DownloadProgress, DownloadQueue, LibrarySnapshot, LibraryStore, LocalVariant,
@@ -501,19 +501,87 @@ pub async fn estimate_catalog_file(
     Ok(estimate)
 }
 
+/// Pictures kept on disk; the home screen shows at most twelve files.
+const PICTURES_KEPT: usize = 40;
+
+/// The picture of a model file, drawn only the first time: it stays in `dir`
+/// until the file changes. Empty when the file has nothing to show.
+fn kept_picture(dir: &Path, path: &Path) -> Vec<u8> {
+    // One at a time: reading a dozen large models at once would freeze a small computer.
+    static ONE: Mutex<()> = Mutex::new(());
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Vec::new();
+    };
+    let changed = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let key = format!("1\n{}\n{changed}\n{}", path.display(), meta.len());
+    let kept = dir.join(format!("{}.png", hex_sha256(key.as_bytes())));
+    let _turn = lock(&ONE);
+    if let Ok(bytes) = std::fs::read(&kept) {
+        return bytes;
+    }
+    let bytes = file_picture(path).unwrap_or_default();
+    if std::fs::create_dir_all(dir).is_ok() && std::fs::write(&kept, &bytes).is_ok() {
+        drop_oldest(dir);
+    }
+    bytes
+}
+
+fn drop_oldest(dir: &Path) {
+    let mut files: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
+        .collect();
+    files.sort();
+    let extra = files.len().saturating_sub(PICTURES_KEPT);
+    for (_, file) in &files[..extra] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
 #[tauri::command]
-pub async fn get_recent_thumbnail(path: String) -> Response {
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        brixell_mesh::extract_3mf_thumbnail(Path::new(&path)).unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default();
+pub async fn get_recent_thumbnail(app: AppHandle, path: String) -> Response {
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("brixell-cache"))
+        .join("recent-pictures");
+    let bytes = tauri::async_runtime::spawn_blocking(move || kept_picture(&dir, Path::new(&path)))
+        .await
+        .unwrap_or_default();
     Response::new(bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_kind_of_file_gets_a_picture_that_follows_its_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = dir.path().join("pictures");
+        let part = dir.path().join("Peça.STL");
+        let write = |size: f32| {
+            let mesh = brixell_mesh::Primitive::Cube.mesh(size);
+            let out = std::fs::File::create(&part).unwrap();
+            brixell_mesh::write_stl(&mesh, out).unwrap();
+        };
+        write(10.0);
+        let first = kept_picture(&kept, &part);
+        assert!(first.starts_with(b"\x89PNG"));
+        assert_eq!(kept_picture(&kept, &part), first);
+        assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 1);
+
+        // Saved again with something else in it: the old picture doesn't stay.
+        std::fs::write(&part, b"solid x\nendsolid x\n").unwrap();
+        assert!(kept_picture(&kept, &part).is_empty());
+        assert!(kept_picture(&kept, &dir.path().join("gone.stl")).is_empty());
+    }
 
     #[test]
     fn token_status_matches_the_configured_token() {

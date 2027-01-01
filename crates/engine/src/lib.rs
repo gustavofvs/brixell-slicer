@@ -50,7 +50,7 @@ mod supportless;
 mod template;
 mod thumbnail;
 pub use objects::REGION_KEYS;
-pub use thumbnail::picture;
+pub use thumbnail::{file_picture, picture};
 mod toolpath;
 mod tour;
 mod tree;

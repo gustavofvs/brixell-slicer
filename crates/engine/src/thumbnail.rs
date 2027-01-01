@@ -10,7 +10,7 @@ use crate::config::bed_box;
 use crate::skip::Labels;
 use brixell_core::engine::SliceJob;
 use brixell_core::print_file::PlateView;
-use brixell_mesh::Vec3;
+use brixell_mesh::{Mesh, Vec3};
 use rayon::prelude::*;
 use std::fmt::Write as _;
 
@@ -67,6 +67,49 @@ const EMPTY: Pixel = (f32::MIN, [0; 3]);
 
 /// RGBA pixels of the plate, `w` × `h`.
 pub fn render(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
+    let parts: Vec<Part<'_>> = job
+        .objects
+        .iter()
+        .map(|o| (&o.mesh, filament_colour(job, o.filament)))
+        .collect();
+    angled(&parts, w, h)
+}
+
+/// A mesh and its colour, RGB in 0–1.
+type Part<'a> = (&'a Mesh, [f32; 3]);
+
+/// The parts of a file as PNG, `w` × `h`, each in its `#RRGGBB`. Edges come
+/// out smooth: it is drawn twice as large and then reduced.
+pub fn file_picture(parts: &[(&Mesh, &str)], w: u32, h: u32) -> Vec<u8> {
+    let parts: Vec<Part<'_>> = parts.iter().map(|&(m, c)| (m, colour(c))).collect();
+    png(&halved(&angled(&parts, w * 2, h * 2), w, h), w, h)
+}
+
+/// An RGBA picture of `2w` × `2h` reduced to `w` × `h`.
+fn halved(large: &[u8], w: u32, h: u32) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = [0u32; 4];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let i = ((2 * y + dy) * 2 * w + 2 * x + dx) * 4;
+                // Pixels are either empty or solid, so empty ones add nothing.
+                for (s, &v) in sum.iter_mut().zip(&large[i..i + 4]) {
+                    *s += u32::from(v);
+                }
+            }
+            let solid = (sum[3] / 255).max(1);
+            out.extend(
+                [sum[0] / solid, sum[1] / solid, sum[2] / solid, sum[3] / 4].map(|v| v as u8),
+            );
+        }
+    }
+    out
+}
+
+/// RGBA pixels of the parts seen from the front right, filling the picture.
+fn angled(parts: &[Part<'_>], w: u32, h: u32) -> Vec<u8> {
     // View: turned 45° around Z, then tipped 30° so the top shows.
     let (yaw, pitch) = (-45f32.to_radians(), 60f32.to_radians());
     let (sy, cy) = yaw.sin_cos();
@@ -81,13 +124,11 @@ pub fn render(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
     let join = |a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)| {
         (a.0.min(b.0), a.1.max(b.1), a.2.min(b.2), a.3.max(b.3))
     };
-    let (x0, x1, y0, y1) = job
-        .objects
+    let (x0, x1, y0, y1) = parts
         .iter()
-        .filter(|o| !o.mesh.triangles.is_empty())
-        .map(|o| {
-            o.mesh
-                .vertices
+        .filter(|(mesh, _)| !mesh.triangles.is_empty())
+        .map(|(mesh, _)| {
+            mesh.vertices
                 .par_iter()
                 .map(|&v| {
                     let q = view(v);
@@ -111,8 +152,9 @@ pub fn render(job: &SliceJob, w: u32, h: u32) -> Vec<u8> {
             q.2,
         )
     };
-    paint(job, w, h, to_px, |o, p| {
-        let rgb = filament_colour(job, job.objects[o].filament);
+    let meshes: Vec<&Mesh> = parts.iter().map(|(mesh, _)| *mesh).collect();
+    paint(&meshes, w, h, to_px, |o, p| {
+        let rgb = parts[o].1;
         shade(p).map(|s| rgb.map(|ch| (ch * s * 255.0) as u8))
     })
 }
@@ -132,7 +174,8 @@ fn from_above(job: &SliceJob, size: u32, pick: bool) -> Vec<u8> {
             v.z,
         )
     };
-    paint(job, size, size, to_px, |o, p| {
+    let meshes: Vec<&Mesh> = job.objects.iter().map(|o| &o.mesh).collect();
+    paint(&meshes, size, size, to_px, |o, p| {
         if pick {
             // Red is the lowest byte of the number.
             let [r, g, b, _] = (Labels::id(o) as u32).to_le_bytes();
@@ -146,7 +189,7 @@ fn from_above(job: &SliceJob, size: u32, pick: bool) -> Vec<u8> {
 /// Draws every triangle where `to_px` puts it, in the colour `colour` gives
 /// for its object and corners, on a transparent background.
 fn paint(
-    job: &SliceJob,
+    meshes: &[&Mesh],
     w: u32,
     h: u32,
     to_px: impl Fn(Vec3) -> (f32, f32, f32) + Sync,
@@ -156,16 +199,15 @@ fn paint(
     // Each core draws its share of the triangles on a picture of its own;
     // the nearest pixels of all of them make the final one.
     let mut picture = vec![EMPTY; (w * h) as usize];
-    for (n, o) in job.objects.iter().enumerate() {
-        let share = (o.mesh.triangles.len() / rayon::current_num_threads()).max(10_000);
-        let parts: Vec<Vec<Pixel>> = o
-            .mesh
+    for (n, mesh) in meshes.iter().enumerate() {
+        let share = (mesh.triangles.len() / rayon::current_num_threads()).max(10_000);
+        let parts: Vec<Vec<Pixel>> = mesh
             .triangles
             .par_chunks(share)
             .map(|triangles| {
                 let mut part = vec![EMPTY; (w * h) as usize];
                 for t in triangles {
-                    let p = t.map(|i| o.mesh.vertices[i as usize]);
+                    let p = t.map(|i| mesh.vertices[i as usize]);
                     if let Some(color) = colour(n, p) {
                         draw(&mut part, w, h, p.map(&to_px), color);
                     }
@@ -365,6 +407,23 @@ mod tests {
         let file = png(&px, 64, 32);
         assert!(file.starts_with(b"\x89PNG"));
         assert!(block(&job, "64x32/PNG").contains("; thumbnail begin 64x32 "));
+    }
+
+    #[test]
+    fn a_file_has_a_picture_with_smooth_edges_and_its_colour() {
+        let cube = crate::testing::cube(0.0, 0.0, 20.0, 20.0);
+        let parts: [Part<'_>; 1] = [(&cube, colour("#ff0000"))];
+        let px = halved(&angled(&parts, 128, 96), 64, 48);
+        let at = |x: usize, y: usize| &px[(y * 64 + x) * 4..][..4];
+        assert_eq!(at(0, 0), [0; 4]);
+        assert!(at(32, 24)[0] > 80 && at(32, 24)[1] == 0 && at(32, 24)[3] == 255);
+        // Half covered pixels keep the full colour and lose only opacity.
+        assert!(
+            px.chunks(4)
+                .any(|p| (1..255).contains(&p[3]) && p[0] > 80 && p[1] == 0)
+        );
+        assert!(file_picture(&[(&cube, "#ff0000")], 64, 48).starts_with(b"\x89PNG"));
+        assert!(file_picture(&[], 64, 48).starts_with(b"\x89PNG"));
     }
 
     #[test]

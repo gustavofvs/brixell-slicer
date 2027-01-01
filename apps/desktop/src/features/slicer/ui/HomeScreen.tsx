@@ -447,15 +447,15 @@ function RecentThumb({ file, extension }: { file: RecentFile; extension: string 
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!inDesktopApp() || !file.path.toLowerCase().endsWith(".3mf")) return;
+    if (!inDesktopApp()) return;
     let live = true;
-    void hubApi.recentThumbnailUrl(file.path).then((url) => {
+    void hubApi.recentThumbnailUrl(file.path, file.openedAt).then((url) => {
       if (live) setSrc(url);
     });
     return () => {
       live = false;
     };
-  }, [file.path]);
+  }, [file.path, file.openedAt]);
 
   if (src) return <img src={src} alt="" draggable={false} className="size-full object-cover" />;
   return (

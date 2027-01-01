@@ -1070,3 +1070,39 @@ fn the_rings_of_a_secret_key_ring_are_one_object_in_two_colors() {
     assert_eq!(brixell_mesh::split_parts(&base.mesh).len(), 4);
     assert_eq!((letters.len(), letters[0].filament), (1, 2));
 }
+
+#[test]
+fn the_picture_of_a_project_is_its_first_plate_in_its_colours() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::new(library());
+    let cube = ws.add_primitive(Primitive::Cube, 20.0).unwrap();
+    let at = |x| ProjectObject {
+        id: cube.id,
+        matrix: translate(x, 80.0, 0.0),
+    };
+    let picture = |name: &str, objects: &[ProjectObject], app| {
+        let path = dir.path().join(name);
+        Workspace::save_project(&path, &ws.placed(objects).unwrap(), app).unwrap();
+        file_picture(&path).unwrap()
+    };
+    let slots = serde_json::json!([{ "color": "#ff0000" }, { "color": "#0000ff" }]);
+    let part = |filament, plate| serde_json::json!({ "filament": filament, "plate": plate });
+    let alone = picture(
+        "one.3mf",
+        &[at(100.0)],
+        serde_json::json!({ "slots": slots, "objects": [part(2, 0)] }),
+    );
+    // Another plate and a volume, which comes after the parts, don't show.
+    let many = picture(
+        "many.3mf",
+        &[at(400.0), at(100.0), at(130.0)],
+        serde_json::json!({ "slots": slots, "objects": [part(1, 2), part(2, 1)] }),
+    );
+    assert!(alone == many);
+    let red = picture(
+        "red.3mf",
+        &[at(100.0)],
+        serde_json::json!({ "slots": slots, "objects": [part(1, 0)] }),
+    );
+    assert!(red != alone);
+}

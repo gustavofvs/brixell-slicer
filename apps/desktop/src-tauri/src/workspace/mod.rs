@@ -11,6 +11,7 @@ mod types;
 pub use community::{InstalledSetup, SharedView};
 pub(crate) use meshes::from_three;
 pub use meshes::{CutRole, display_lod_target};
+pub use project::file_picture;
 pub use slicing::{calibration_inputs, run_post_process, take_post_process};
 pub use types::*;
 

@@ -217,21 +217,23 @@ export const hubApi = {
   inspectFile: (path: string, nozzleDiameter: number, overhangAngleDeg: number) =>
     invoke<PrintabilityReport>("inspect_catalog_file", { path, nozzleDiameter, overhangAngleDeg }),
   previewMesh: async (path: string): Promise<MeshData> => decodeMesh(await invoke<ArrayBuffer>("get_preview_mesh", { path })),
-  async recentThumbnailUrl(path: string): Promise<string | null> {
-    if (!path || !path.toLowerCase().endsWith(".3mf")) return null;
-    if (recentThumbCache.has(path)) {
-      const hit = recentThumbCache.get(path) ?? null;
-      recentThumbCache.delete(path);
-      recentThumbCache.set(path, hit);
+  async recentThumbnailUrl(path: string, openedAt = 0): Promise<string | null> {
+    if (!path) return null;
+    // Opened or saved again, the file may have changed.
+    const key = `${openedAt}:${path}`;
+    if (recentThumbCache.has(key)) {
+      const hit = recentThumbCache.get(key) ?? null;
+      recentThumbCache.delete(key);
+      recentThumbCache.set(key, hit);
       return hit;
     }
-    const pending = recentThumbInFlight.get(path);
+    const pending = recentThumbInFlight.get(key);
     if (pending) return pending;
 
     const task = invoke<ArrayBuffer>("get_recent_thumbnail", { path })
       .then((buffer) => {
         if (buffer.byteLength === 0) {
-          recentThumbCache.set(path, null);
+          recentThumbCache.set(key, null);
           return null;
         }
         const objectUrl = URL.createObjectURL(new Blob([buffer]));
@@ -243,15 +245,15 @@ export const hubApi = {
             recentThumbCache.delete(oldest);
           }
         }
-        recentThumbCache.set(path, objectUrl);
+        recentThumbCache.set(key, objectUrl);
         return objectUrl;
       })
       .catch(() => null)
       .finally(() => {
-        recentThumbInFlight.delete(path);
+        recentThumbInFlight.delete(key);
       });
 
-    recentThumbInFlight.set(path, task);
+    recentThumbInFlight.set(key, task);
     return task;
   },
   estimateFile: (args: {
