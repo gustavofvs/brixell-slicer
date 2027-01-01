@@ -203,7 +203,7 @@ export function diagnosePlate(state: SlicerState, meshLookup?: MeshLookup, falls
       ...base,
       tone: "warn",
       badge: a.status.warning,
-      headline: a.diagnostics.supportsNeeded(Math.max(1, maxOverhangPct)),
+      headline: a.diagnostics.supportsNeeded,
       stale,
     };
   }
@@ -282,7 +282,7 @@ export function answerSlicerQuestion(rawQuery: string, state: SlicerState, meshL
             action: { id: "slice", label: a.actions.slice },
           }
         : {
-            text: say.supportsNeeded(Math.max(1, d.maxOverhangPct)),
+            text: say.supportsNeeded,
             action: { id: "enableSupports", label: a.actions.enableSupports },
           };
     }
@@ -322,7 +322,7 @@ export function answerSlicerQuestion(rawQuery: string, state: SlicerState, meshL
     }
     if (d.needsSupportIds.length > 0 && !d.supportsEnabled) {
       return {
-        text: say.meshOkNoSupports(Math.max(1, d.maxOverhangPct)),
+        text: say.meshOkNoSupports,
         action: { id: "enableSupports", label: a.actions.enableSupports },
       };
     }

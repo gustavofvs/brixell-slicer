@@ -2458,6 +2458,35 @@ mod tests {
     }
 
     #[test]
+    fn what_holds_itself_asks_for_nothing_and_what_falls_says_so() {
+        let need = |parts| hold::support_need(&[joined(parts)], &[], 0.2, 30.0, 0.7);
+        // A 6 mm bridge in PETG with an edge that is not straight, next to a
+        // wall that leans: only the edge has strands that end in the air.
+        let mut bridge = vec![
+            slab(100.0, 100.0, 0.0, 104.0, 108.0, 12.0),
+            slab(110.0, 100.0, 0.0, 114.0, 108.0, 12.0),
+            slab(104.0, 100.0, 10.0, 110.0, 107.0, 12.0),
+        ];
+        bridge.push(slab(106.0, 107.0, 10.0, 108.0, 108.0, 12.0));
+        assert_eq!(need(bridge).places, 0);
+        // A tongue a layer over the plate has nowhere to fall.
+        let tongue = |z: f32| {
+            vec![
+                slab(100.0, 100.0, 0.0, 120.0, 104.0, 12.0),
+                slab(108.0, 104.0, z, 112.0, 110.0, 12.0),
+            ]
+        };
+        assert_eq!(need(tongue(0.2)).places, 0);
+        // Higher up it does, and that is worth a warning; a short lip is not.
+        assert_eq!(need(tongue(6.0)).serious, 1);
+        let lip = need(vec![
+            slab(100.0, 100.0, 0.0, 120.0, 104.0, 12.0),
+            slab(108.0, 104.0, 6.0, 112.0, 105.9, 12.0),
+        ]);
+        assert_eq!((lip.places, lip.serious), (1, 0));
+    }
+
+    #[test]
     fn a_point_that_starts_in_the_air_is_held() {
         let dir = tempfile::tempdir().unwrap();
         // A post with an arm, and a spike hanging from the arm: steep enough

@@ -463,4 +463,6 @@ export interface SupportNeed {
   places: number;
   /** Places with nothing at all under them. */
   floating: number;
+  /** Places worth a warning; the others only come out rough underneath. */
+  serious: number;
 }

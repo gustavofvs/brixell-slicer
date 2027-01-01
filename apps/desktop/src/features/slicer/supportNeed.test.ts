@@ -9,7 +9,7 @@ const report = { bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 10, y: 10, z: 10
 const part = (id: number, turn = 0): StandingPart => ({ id, report, placement: { x: 0, y: 0, rotation: [turn, 0, 0], scale: 1 } });
 
 const pla = { angle: 30, materials: ["PLA"] };
-const falls = (area: number): SupportNeed => ({ area, places: area > 0 ? 2 : 0, floating: area > 0 ? 1 : 0 });
+const falls = (area: number): SupportNeed => ({ area, places: area > 0 ? 2 : 0, floating: area > 0 ? 1 : 0, serious: area > 100 ? 1 : 0 });
 
 describe("supportNeed", () => {
   beforeEach(() => {
@@ -36,10 +36,18 @@ describe("supportNeed", () => {
     await askSupportNeed(plate.slice(0, 2), pla);
     expect(plateNeed(plate, pla)).toBeUndefined();
     await askSupportNeed(plate, pla);
-    expect(plateNeed(plate, pla)).toEqual({ area: 100, places: 4, floating: 2 });
+    expect(plateNeed(plate, pla)).toEqual({ area: 100, places: 4, floating: 2, serious: 0 });
     expect(plateNeed(plate.slice(0, 1), pla)?.places).toBe(0);
     // Another material holds itself over less air: it is another question.
     expect(plateNeed(plate, { ...pla, materials: ["TPU"] })).toBeUndefined();
+  });
+
+  it("warns only about what falls badly", async () => {
+    need.mockImplementation(async ([solid]) => falls(solid!.id === 21 ? 20 : 120));
+    await askSupportNeed([part(21), part(22)], pla);
+    expect(knownFalls(pla)(part(21))).toBe(true);
+    expect(knownFalls(pla, false, true)(part(21))).toBe(false);
+    expect(knownFalls(pla, false, true)(part(22))).toBe(true);
   });
 
   it("looks at a part with what is attached to it", async () => {

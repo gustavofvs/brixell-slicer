@@ -441,6 +441,8 @@ pub struct SupportNeed {
     places: usize,
     /// Places with nothing at all under them.
     floating: usize,
+    /// Places worth a warning; the others only come out rough underneath.
+    serious: usize,
 }
 
 /// What of the part, as it stands, would fall without support when it is
@@ -476,6 +478,7 @@ pub async fn support_need(
             area: need.area,
             places: need.places,
             floating: need.floating,
+            serious: need.serious,
         }
     })
     .await

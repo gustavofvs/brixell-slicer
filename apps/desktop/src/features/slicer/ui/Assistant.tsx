@@ -58,7 +58,7 @@ export function Assistant({
   const over = overAir(state);
   const answered = useSupportNeed(state.objects, over, mascot);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const diagnosis = useMemo(() => diagnosePlate(state, meshCache.getLight, knownFalls(over, false)), [state, plugins, answered]);
+  const diagnosis = useMemo(() => diagnosePlate(state, meshCache.getLight, knownFalls(over, false, true)), [state, plugins, answered]);
   const busy = actionBusy || state.slice.status === "slicing";
   const mood: BrixMood = busy
     ? "busy"
@@ -194,7 +194,7 @@ export function Assistant({
   const ask = (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed) return;
-    setReply(answerSlicerQuestion(trimmed, state, meshCache.getLight, knownFalls(over)));
+    setReply(answerSlicerQuestion(trimmed, state, meshCache.getLight, knownFalls(over, undefined, true)));
     setQuestion("");
   };
 

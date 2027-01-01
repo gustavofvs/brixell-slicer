@@ -24,6 +24,10 @@ const LOOK_BACK: [f64; 4] = [0.4, 1.0, 3.0, 6.0];
 const SAFE_SLOPE: f64 = 30.0;
 /// Bits smaller than this (mm²) are left by the slicing, not by the model.
 const SPECK: f64 = 0.2;
+/// Arms that meet within this height (mm) are an arch, which holds itself.
+const CROWN: f64 = 1.0;
+/// Nothing falls from lower than this (mm) over the plate.
+const FLOOR: f64 = 0.41;
 /// A point that starts in mid air counts once it goes up alone this far
 /// (mm). A shorter one is texture under something that is held anyway.
 const ALONE: f64 = 1.0;
@@ -76,6 +80,55 @@ pub fn spans(area: &[Shape], below: &Shapes, max: f64, slack: f64) -> bool {
     })
 }
 
+/// Whether the strands over `area` that do hold carry all of `piece`: what is
+/// up to `ledge` mm beside one of them leans on it. One odd edge then asks for
+/// nothing under a bridge that holds, and neither does a slope next to it.
+fn carried(
+    piece: &[Shape],
+    area: &[Shape],
+    below: &Shapes,
+    max: f64,
+    slack: f64,
+    ledge: f64,
+) -> bool {
+    if spans(area, below, max, slack) {
+        return true;
+    }
+    if below.is_empty() {
+        return false;
+    }
+    let holds = ShapeIndex::new(below);
+    let reach = slack * geom::SCALE;
+    let held = |p| holds.contains(p) || holds.border_within(p, reach).is_some();
+    let longest = max * geom::SCALE;
+    let thin = |s: &[Shape]| geom::area_mm2(&geom::open(s, to_units(0.05))) <= 0.01;
+    (0..12).any(|k| {
+        let strands: Shapes = infill::lines(area, f64::from(k) * 15.0, to_units(0.4), 0, 0)
+            .iter()
+            .filter_map(|l| {
+                let len = (geom::dist2(l.a, l.b) as f64).sqrt();
+                let sure = len > 2.0 * reach || (holds.contains(l.a) && holds.contains(l.b));
+                if len < 1.0 || len > longest || !sure || !held(l.a) || !held(l.b) {
+                    return None;
+                }
+                let side = f64::from(to_units(0.2)) / len;
+                let (dx, dy) = (
+                    (f64::from(l.b.y - l.a.y) * side) as i32,
+                    (f64::from(l.a.x - l.b.x) * side) as i32,
+                );
+                let at = |p: geom::Point, s: i32| geom::Point::new(p.x + s * dx, p.y + s * dy);
+                let quad = vec![at(l.a, 1), at(l.b, 1), at(l.b, -1), at(l.a, -1)];
+                geom::shapes_from_loops(vec![quad]).pop()
+            })
+            .collect();
+        !strands.is_empty()
+            && thin(&geom::difference(
+                piece,
+                &geom::offset(&geom::union_all(&strands), to_units(ledge)),
+            ))
+    })
+}
+
 /// Whether `piece`, which hangs from layer `i`, would fall or sag without
 /// support. `angle` is the slope from which support is asked for: more than
 /// the usual 30° means the person wants more of it, so less is let through.
@@ -89,6 +142,11 @@ pub fn falls(
     width: f64,
     stretch: f64,
 ) -> bool {
+    // So close to the plate there is no room for a support and the gap over
+    // it, and nowhere to fall either.
+    if layers[i].print_z - layers[i].height <= FLOOR {
+        return false;
+    }
     let one = std::slice::from_ref(piece);
     let strict = if angle > SAFE_SLOPE {
         SAFE_SLOPE / angle
@@ -118,15 +176,24 @@ pub fn falls(
     if touching.is_empty() {
         return true;
     }
-    let sticks_out = |reach: f64, held: &Shapes| {
-        let far = geom::difference(one, &geom::offset(held, to_units(reach)));
-        geom::area_mm2(&geom::open(&far, to_units(0.05))) > 0.01
+    // What of the piece is farther than `reach` from what holds it.
+    let far = |reach: f64, held: &Shapes| {
+        let out = geom::difference(one, &geom::offset(held, to_units(reach)));
+        geom::open(&out, to_units(0.05))
     };
-    if sticks_out(ledge, &below) && !spans(one, &below, span, step) {
+    let sticks_out = |reach: f64, held: &Shapes| geom::area_mm2(&far(reach, held)) > 0.01;
+    if sticks_out(ledge, &below) && !carried(&far(ledge, &below), one, &below, span, step, ledge) {
         return true;
     }
     // The same, further down the slope it stands on.
     let whole = near(&slices[i], 0.0);
+    // The two arms of an arch reach out alone for a few layers and then meet.
+    let crown = layers[i].print_z + CROWN;
+    let top = (i + 1..layers.len())
+        .take_while(|&k| layers[k].print_z <= crown + 1e-6)
+        .last()
+        .unwrap_or(i);
+    let met = near(&slices[top], 0.0);
     LOOK_BACK.iter().any(|&depth| {
         let from = layers[i].print_z - layers[i].height - depth;
         let Some(j) = layers[..i].iter().rposition(|l| l.print_z <= from + 1e-6) else {
@@ -141,9 +208,19 @@ pub fn falls(
         if held.is_empty() {
             return true;
         }
-        let mut open = geom::difference(&whole, &held);
-        open.retain(|s| !geom::intersect(std::slice::from_ref(s), one).is_empty());
-        !spans(&open, &held, span, width)
+        let opening = |layer: &Shapes| -> Shapes {
+            let mut open = geom::difference(layer, &held);
+            open.retain(|s| !geom::intersect(std::slice::from_ref(s), one).is_empty());
+            open
+        };
+        let open = opening(&whole);
+        // A hole that closes little by little is a ring at every layer, and a
+        // ring holds itself: what counts is how wide the whole of it is.
+        let closing: Shapes = open.iter().map(|s| s[..1].to_vec()).collect();
+        let out = far(reach, &held);
+        ![open, closing, opening(&met)]
+            .iter()
+            .any(|over| carried(&out, over, &held, span, width, ledge))
     })
 }
 
@@ -203,6 +280,9 @@ pub struct Need {
     pub places: usize,
     /// How many of them start in mid air, with nothing at all under them.
     pub floating: usize,
+    /// How many are worth a warning: they start in mid air or reach twice as
+    /// far as what holds. The others come out rough underneath and no more.
+    pub serious: usize,
 }
 
 /// What of a part, as it stands, would fall or sag without support. The part
@@ -259,10 +339,17 @@ pub fn support_need(
                 .iter()
                 .filter(|s| geom::shape_area_mm2(s) >= SPECK)
                 .filter(|s| falls(s, i, &layers, &slices, angle, width, stretch))
-                .filter_map(|s| Spot::new(s, i, in_mid_air(s, &slices[i], &slices[i - 1])))
+                .filter_map(|s| {
+                    let floating = in_mid_air(s, &slices[i], &slices[i - 1]);
+                    let serious = floating
+                        // Narrower than a line, it leans on the line beside it.
+                        || geom::survives_open(s, to_units(width / 2.0))
+                            && falls(s, i, &layers, &slices, angle, width, 2.0 * stretch);
+                    Spot::new(s, i, floating, serious)
+                })
                 .collect();
             let points = points(i, &layers, &slices, width);
-            out.extend(points.iter().filter_map(|s| Spot::new(s, i, true)));
+            out.extend(points.iter().filter_map(|s| Spot::new(s, i, true, true)));
             out
         })
         .collect();
@@ -285,10 +372,11 @@ struct Spot {
     hi: geom::Point,
     area: f64,
     floating: bool,
+    serious: bool,
 }
 
 impl Spot {
-    fn new(s: &Shape, layer: usize, floating: bool) -> Option<Self> {
+    fn new(s: &Shape, layer: usize, floating: bool, serious: bool) -> Option<Self> {
         let (lo, hi) = geom::shape_bounds(s)?;
         let area = geom::shape_area_mm2(s);
         Some(Self {
@@ -297,6 +385,7 @@ impl Spot {
             hi,
             area,
             floating,
+            serious,
         })
     }
 }
@@ -305,11 +394,15 @@ impl Spot {
 /// other, are one.
 fn gather(found: &[Vec<Spot>], layers: &[Layer]) -> Need {
     const NEAR: f64 = 2.0;
+    /// Less than this (mm²) reaching too far is a loose thread, not a place.
+    const CRUMB: f64 = 2.0;
     struct Place {
         lo: geom::Point,
         hi: geom::Point,
         z: f64,
         floating: bool,
+        /// mm² of it that reach too far.
+        far: f64,
     }
     let near = to_units(NEAR);
     let mut need = Need::default();
@@ -322,6 +415,7 @@ fn gather(found: &[Vec<Spot>], layers: &[Layer]) -> Need {
             hi: s.hi,
             z,
             floating: s.floating,
+            far: if s.serious { s.area } else { 0.0 },
         };
         // One piece can join places that were apart until here.
         open.retain(|p| {
@@ -335,12 +429,14 @@ fn gather(found: &[Vec<Spot>], layers: &[Layer]) -> Need {
             place.lo = geom::Point::new(place.lo.x.min(p.lo.x), place.lo.y.min(p.lo.y));
             place.hi = geom::Point::new(place.hi.x.max(p.hi.x), place.hi.y.max(p.hi.y));
             place.floating |= p.floating;
+            place.far += p.far;
             false
         });
         open.push(place);
     }
     need.places = open.len();
     need.floating = open.iter().filter(|p| p.floating).count();
+    need.serious = open.iter().filter(|p| p.floating || p.far >= CRUMB).count();
     need
 }
 

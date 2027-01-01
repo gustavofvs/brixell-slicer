@@ -104,24 +104,28 @@ export async function askSupportNeed(parts: readonly StandingPart[], over: OverA
   );
 }
 
-/** What the engine said so far. `waiting` is the answer for parts it is still looking at. */
-export function knownFalls(over: OverAir, waiting?: boolean): Falls {
+/**
+ * What the engine said so far. `waiting` is the answer for parts it is still looking at.
+ * `badly` leaves out what would only come out rough: nobody who chose no supports wants to hear of it.
+ */
+export function knownFalls(over: OverAir, waiting?: boolean, badly = false): Falls {
   return (part) => {
     const need = answers.get(keyOf(part, over));
     if (need === undefined) return waiting;
-    return need === null ? undefined : need.area > 0;
+    return need === null ? undefined : badly ? need.serious > 0 : need.area > 0;
   };
 }
 
 /** What the engine will do on automatic: all the parts together, or undefined until it looked at each one. */
 export function plateNeed(parts: readonly StandingPart[], over: OverAir): SupportNeed | null | undefined {
-  const all = { area: 0, places: 0, floating: 0 };
+  const all = { area: 0, places: 0, floating: 0, serious: 0 };
   for (const part of parts) {
     const need = answers.get(keyOf(part, over));
     if (!need) return need;
     all.area += need.area;
     all.places += need.places;
     all.floating += need.floating;
+    all.serious += need.serious;
   }
   return all;
 }
