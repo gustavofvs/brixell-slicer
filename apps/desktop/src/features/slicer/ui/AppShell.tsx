@@ -53,6 +53,7 @@ const PrinterScreens = lazy(loadPrinterScreens);
 const JobsScreen = lazy(loadJobsScreen);
 const ProfileEditor = lazy(() => import("./ProfileEditor").then((m) => ({ default: m.ProfileEditor })));
 const AppSettingsDialog = lazy(() => import("./AppSettingsDialog").then((m) => ({ default: m.AppSettingsDialog })));
+const PlateTotalsDialog = lazy(() => import("./PlateTotalsDialog").then((m) => ({ default: m.PlateTotalsDialog })));
 const Launcher = lazy(() => import("./Launcher").then((m) => ({ default: m.Launcher })));
 
 /** After the first screen has settled. */
@@ -123,6 +124,24 @@ export function AppShell() {
     return whenPlateWarm(() => setHiddenAfterExit(true));
   }, [workspaceAlive, isWorkspace]);
 
+  const [totals, setTotals] = useState(false);
+  const inWorkspace = useRef(isWorkspace);
+  useEffect(() => {
+    inWorkspace.current = isWorkspace;
+  }, [isWorkspace]);
+  const sliceAll = useCallback(async () => {
+    const end = await actions.sliceAll();
+    if (!end) return;
+    if (inWorkspace.current) {
+      setTotals(true);
+      return;
+    }
+    // The person went to another screen meanwhile: the sum waits behind a button instead of covering it.
+    const action = { label: t.plates.total.see, onClick: () => setTotals(true) };
+    if (end.done === end.total) toast.success(t.plates.sliced(end.done), { action });
+    else toast.error(t.plates.slicedSome(end.done, end.total), { action });
+  }, [actions]);
+
   const requestView = useCallback((kind: ViewKind) => setView((v) => ({ kind, n: v.n + 1 })), []);
   const shell = useMemo<Shell>(
     () => ({
@@ -134,10 +153,13 @@ export function AppShell() {
       setPrinting,
       connectGuide,
       setConnectGuide,
+      sliceAll: () => void sliceAll(),
+      totals,
+      setTotals,
       view,
       requestView,
     }),
-    [printing, connectGuide, view, requestView],
+    [printing, connectGuide, sliceAll, totals, view, requestView],
   );
 
   // Closing the window or quitting (Cmd+Q, the Dock) asks first when work would be lost.
@@ -511,6 +533,11 @@ export function AppShell() {
           <CalibrationHost />
           <LessonHost />
           <PluginWindows />
+          {totals && (
+            <Suspense fallback={null}>
+              <PlateTotalsDialog onClose={() => setTotals(false)} />
+            </Suspense>
+          )}
           <ErpHost />
           <Toaster />
           <ColorSlotsDialog />

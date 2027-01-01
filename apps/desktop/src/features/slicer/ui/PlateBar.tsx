@@ -5,9 +5,12 @@ import { toast } from "sonner";
 import { confirm } from "@/components/ui/confirm";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
+import { formatGrams } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useSlicer } from "../SlicerContext";
+import { projectTotals } from "../plateTotals";
 import { allPlates, allSetups, allSlices } from "../state";
+import { useShell } from "./ShellContext";
 
 /**
  * The project's plates, bottom right of the plate view, as in Orca and
@@ -15,7 +18,9 @@ import { allPlates, allSetups, allSlices } from "../state";
  * the open one (undo brings it back).
  */
 export const PlateBar = memo(function PlateBar() {
-  const { state, dispatch, actions } = useSlicer();
+  const { state, dispatch } = useSlicer();
+  const shell = useShell();
+  const totals = projectTotals(state);
   const plates = allPlates(state);
   const slices = allSlices(state);
   const setups = allSetups(state);
@@ -81,13 +86,24 @@ export const PlateBar = memo(function PlateBar() {
           );
         })}
       </div>
-      {plates.length > 1 && (
+      {totals.rows.length > 1 && totals.complete ? (
+        <Hint label={t.plates.total.see}>
+          <button
+            type="button"
+            onClick={() => shell.setTotals(true)}
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap tabular-nums outline-none transition-colors duration-150 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <span className="text-muted-foreground">{t.plates.total.label}</span>
+            <span className="font-medium">{formatGrams(totals.grams)}</span>
+          </button>
+        </Hint>
+      ) : plates.length > 1 && (
         <Hint label={t.plates.sliceAll}>
           <button
             type="button"
             aria-label={t.plates.sliceAll}
             disabled={busy || plates.every((p) => p.length === 0)}
-            onClick={() => void actions.sliceAll()}
+            onClick={shell.sliceAll}
             className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [&_svg]:size-4"
           >
             <Layers />

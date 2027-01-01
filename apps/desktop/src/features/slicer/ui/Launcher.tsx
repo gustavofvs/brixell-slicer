@@ -467,7 +467,7 @@ function useActions(): LauncherAction[] {
         label: t.plates.sliceAll,
         keywords: t.launcher.keywords.sliceAll,
         disabled: !ready || plateCount < 2 || state.slice.status === "slicing",
-        run: () => void actions.sliceAll(),
+        run: shell.sliceAll,
       },
       {
         id: "exportAll",

@@ -21,6 +21,11 @@ export interface Shell {
   /** The window that explains Bambu Connect before the plate goes there. */
   connectGuide: boolean;
   setConnectGuide: (open: boolean) => void;
+  /** Slices every plate that needs it, then shows what the project spends. */
+  sliceAll: () => void;
+  /** The window with the sum of every plate. */
+  totals: boolean;
+  setTotals: (open: boolean) => void;
   /** Camera view the plate should move to; n changes on every request. */
   view: ViewRequest;
   requestView: (kind: ViewKind) => void;

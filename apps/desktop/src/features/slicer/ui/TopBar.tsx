@@ -25,9 +25,10 @@ import { setSendTo } from "../../plugins/sendTo";
 import { ConnectGuide } from "../../printer/bambu/ConnectGuide";
 import { nozzleOf, twoNozzles } from "../nozzles";
 import { useSlicer } from "../SlicerContext";
-import { pausesOf, type View } from "../state";
+import { allPlates, allSlices, pausesOf, type View } from "../state";
 import { firstSlot } from "../swaps";
 import { useShell } from "./ShellContext";
+import { saveWithToast } from "./saveWithToast";
 import { usePrintOut } from "./usePrintOut";
 
 const TABS: readonly Exclude<View, "jobs">[] = ["home", "hub", "community", "plugins", "prepare", "preview", "printer"];
@@ -63,15 +64,22 @@ export const TopBar = memo(function TopBar({ clear = false }: { clear?: boolean 
   const small = useNarrower(1180);
   // Every tab keeps its name, so in a small window what the settings also hold steps aside for slicing and sending.
   const tight = small && working;
+  // Sending and saving side by side: below this their full names push the settings out of the window.
+  const compact = useNarrower(1440);
 
   const out = usePrintOut();
   const machine = state.setup?.machine;
   const knownModels = useMemo(() => printers.map((p) => p.model), [printers]);
 
+  const slices = allSlices(state);
+  const withParts = allPlates(state).filter((p) => p.length > 0).length;
+  const upToDate = slices.filter((sl) => sl.status === "done" && !sl.stale).length;
+  const exportLabel = machine?.gcode3mf ? t.slice.export3mf : t.slice.export;
+
   const mode =
     state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "plugins" || state.view === "printer" || state.view === "jobs"
       ? null
-      : state.slice.status === "slicing"
+      : slices.some((sl) => sl.status === "slicing")
         ? "slicing"
         : state.view === "preview" && sliced
           ? "export"
@@ -147,32 +155,18 @@ export const TopBar = memo(function TopBar({ clear = false }: { clear?: boolean 
           {mode === "export" && (
             <motion.div key="export" data-lesson="send" {...swap} className="flex items-center gap-1.5">
               {state.slice.status === "done" && state.slice.stale && (
-                <Hint label={t.slice.again} off={!tight}>
+                <Hint label={t.slice.again} off={!compact}>
                   <Button variant="outline" size="sm" className="h-8.5 rounded-full px-3" aria-label={t.slice.again} onClick={() => void actions.slice()}>
-                    {tight ? <RefreshCw /> : t.slice.again}
+                    {compact ? <RefreshCw /> : t.slice.again}
                   </Button>
                 </Hint>
               )}
               {/* Only what this printer can do: most have no way in from here but a file. */}
               {out.way === "file" ? (
-                <Hint label={t.printer.fileOnly}>
-                  <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={out.save}>
-                    {t.slice.export}
-                  </Button>
-                </Hint>
+                <ExportButton label={exportLabel} plates={upToDate} onSave={out.save} main />
               ) : (
                 <>
-                  <Hint label={machine?.gcode3mf ? t.slice.export3mf : t.slice.export}>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="size-8.5 rounded-full"
-                      aria-label={machine?.gcode3mf ? t.slice.export3mf : t.slice.export}
-                      onClick={out.save}
-                    >
-                      <Download />
-                    </Button>
-                  </Hint>
+                  <ExportButton label={exportLabel} plates={upToDate} onSave={out.save} tight={tight} compact={compact} />
                   <Button size="sm" className="h-8.5 rounded-full px-3.5" onClick={() => out.print("manual")}>
                     {out.way === "bambu" ? t.printer.bambuConnect : t.printer.send}
                   </Button>
@@ -229,7 +223,14 @@ export const TopBar = memo(function TopBar({ clear = false }: { clear?: boolean 
             </motion.div>
           )}
           {mode === "slice" && (
-            <motion.div key="slice" data-lesson="slice" {...swap}>
+            <motion.div key="slice" data-lesson="slice" {...swap} className="flex items-center gap-1.5">
+              {withParts > 1 && (
+                <Hint label={t.plates.sliceAllHint}>
+                  <Button variant="outline" size="sm" className="h-8.5 rounded-full px-3" disabled={!state.setup} onClick={shell.sliceAll}>
+                    {t.plates.sliceAllShort}
+                  </Button>
+                </Hint>
+              )}
               <Hint label={t.slice.button} keys={`${mod}R`}>
                 <Button size="sm" className="h-8.5 rounded-full px-3.5" disabled={!state.setup || state.objects.length === 0} onClick={() => void actions.slice()}>
                   {t.slice.button}
@@ -320,6 +321,36 @@ export const TopBar = memo(function TopBar({ clear = false }: { clear?: boolean 
     </header>
   );
 });
+
+/** Saves the G-code to a file, for printers that read it from a card or USB stick. With several plates sliced it asks which. */
+function ExportButton({ label, plates, onSave, main = false, tight = false, compact = false }: { label: string; plates: number; onSave: () => void; main?: boolean; tight?: boolean; compact?: boolean }) {
+  const { state, actions } = useSlicer();
+  const several = plates > 1;
+  const button = (
+    <Button
+      variant={main ? "default" : tight ? "ghost" : "outline"}
+      size={tight ? "icon-sm" : "sm"}
+      className={tight ? "size-8.5 rounded-full" : "h-8.5 rounded-full px-3.5"}
+      aria-label={label}
+      onClick={several ? undefined : onSave}
+    >
+      {tight ? <Download /> : compact ? "G-code" : label}
+      {several && !tight && <ChevronDown />}
+    </Button>
+  );
+  const hint = main ? t.printer.fileOnly : tight ? label : t.slice.exportHint;
+  if (!several) return <Hint label={hint}>{button}</Hint>;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuLabel>{hint}</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={onSave}>{t.plates.exportOne(state.plate + 1)}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void saveWithToast(actions.saveAllGcode, t.plates.exportedAll)}>{t.plates.exportEvery(plates)}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 /** Brixell mark, from the official logo. */
 function Logo() {

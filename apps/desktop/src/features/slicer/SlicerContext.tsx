@@ -38,6 +38,7 @@ import { jobName } from "../printer/mapping";
 import { meshCache } from "./meshCache";
 import { calibrationItems, type CalibrationKind, type Sweep } from "./calibration";
 import { brixPaint } from "./brixPaint";
+import { projectTotals } from "./plateTotals";
 import { carryPaint } from "./painting/carry";
 import { wholeMesh as fullMesh } from "./painting/usePainting";
 import { carryVolumes, isSolid, reaches, wholeFootprint, wholeMesh } from "./volumes";
@@ -199,7 +200,8 @@ export interface Actions {
   /** The person swaps the spools (no ACE or AMS); remembered by the app. */
   setManualSwap: (on: boolean) => void;
   /** Slices every plate with parts, one after the other. */
-  sliceAll: () => Promise<void>;
+  /** Slices the plates that are not up to date, one after the other. Null when it did not run to the end. */
+  sliceAll: () => Promise<{ done: number; total: number } | null>;
   /** Saves the G-code of every sliced plate in a folder the user picks. */
   saveAllGcode: () => Promise<boolean>;
   cancelSlice: () => void;
@@ -1576,9 +1578,11 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const sliceAll = useCallback(async () => {
     const s = stateRef.current;
-    if (!s.setup || allSlices(s).some((sl) => sl.status === "slicing")) return;
-    const todo = allPlates(s).flatMap((objects, plate) => (objects.length > 0 ? [plate] : []));
-    if (todo.length === 0) return;
+    if (!s.setup || allSlices(s).some((sl) => sl.status === "slicing")) return null;
+    const { rows, ready } = projectTotals(s);
+    if (rows.length === 0) return null;
+    const todo = rows.filter((r) => r.status !== "ready").map((r) => r.plate);
+    if (todo.length === 0) return { done: ready, total: rows.length };
     const id = toast.loading(t.plates.slicing(1, todo.length));
     let done = 0;
     for (const [n, plate] of todo.entries()) {
@@ -1595,18 +1599,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       } catch (err) {
         const error = asAppError(err);
         dispatch(error.code === "cancelled" ? { type: "sliceCancelled", at } : { type: "sliceFailed", error, at });
-        if (error.code === "cancelled") break;
+        if (error.code === "cancelled") {
+          toast.dismiss(id);
+          return null;
+        }
       }
     }
-    if (done === todo.length) {
-      toast.success(t.plates.sliced(done), {
-        id,
-        action: { label: t.plates.exportAll, onClick: () => void saveAllGcode().catch((e: unknown) => toast.error(asAppError(e).detail)) },
-      });
-    } else {
-      toast.error(t.plates.slicedSome(done, todo.length), { id });
-    }
-  }, [dispatch, saveAllGcode]);
+    toast.dismiss(id);
+    return { done: ready + done, total: rows.length };
+  }, [dispatch]);
 
   const cancelSlice = useCallback(() => {
     pluginHost.cancel();
