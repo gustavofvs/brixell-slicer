@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "id": "m-dispatch",
+  "type": "job.dispatch",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "job_id": "5b0c1e52-6f5e-4d0e-9f4b-0d8f0c7a1e11",
+    "printer_id": "anycubic-4F2A",
+    "title": "Troféu de futebol",
+    "label": "Dourado, bola branca",
+    "order": "270101000005",
+    "due_at": "2027-01-02T21:08:00-03:00",
+    "details": [
+      {
+        "label": "Nome",
+        "value": "ANA"
+      }
+    ],
+    "approval": "ask",
+    "project": {
+      "path": "/v1/files/6d3",
+      "name": "trofeu-ana.3mf",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size_bytes": 1048576
+    },
+    "filaments": [
+      {
+        "filament_id": "gold",
+        "material": "PETG",
+        "color_name": "Dourado",
+        "color_hex": "#d4af37",
+        "grams": 142.4
+      }
+    ],
+    "seconds": 24300
+  }
+}

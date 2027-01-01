@@ -1,0 +1,717 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brixell.app/schemas/erp-bridge-v1.schema.json",
+  "title": "Brixell ERP bridge, version 1",
+  "description": "Messages between the Brixell Slicer and an ERP, over a WebSocket at /v1/ws/agent with the person's login. Anyone may build another ERP from this file. Unknown fields are ignored, so version 1 only ever gains optional ones.",
+  "type": "object",
+  "required": [
+    "v",
+    "id",
+    "type",
+    "ts",
+    "payload"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Unique for each message."
+    },
+    "type": {
+      "enum": [
+        "agent.hello",
+        "agent.state",
+        "job.update",
+        "server.welcome",
+        "server.ack",
+        "server.error",
+        "job.dispatch",
+        "job.cancel",
+        "printer.command"
+      ]
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "agent.hello"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/hello"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "agent.state"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/state"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "job.update"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/update"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "server.welcome"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/welcome"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "server.ack"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/ack"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "server.error"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/error"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "job.dispatch"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/dispatch"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "job.cancel"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/cancel"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "printer.command"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/command"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "slot": {
+      "type": "object",
+      "required": [
+        "slot",
+        "loaded"
+      ],
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "loaded": {
+          "type": "boolean"
+        },
+        "material": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "color_hex": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      }
+    },
+    "printer": {
+      "type": "object",
+      "required": [
+        "printer_id",
+        "name",
+        "model",
+        "driver",
+        "state"
+      ],
+      "properties": {
+        "printer_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "The same on every computer that reaches this printer."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "driver": {
+          "enum": [
+            "anycubic_cloud",
+            "anycubic_lan",
+            "bambu_lan",
+            "moonraker",
+            "plugin"
+          ]
+        },
+        "state": {
+          "enum": [
+            "idle",
+            "printing",
+            "paused",
+            "error",
+            "offline"
+          ]
+        },
+        "camera_ready": {
+          "type": "boolean",
+          "description": "The camera has already found a part left on this bed, so it can be trusted."
+        },
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "What it is printing, when it came from the ERP."
+        },
+        "progress_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "layer": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_layers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nozzle_c": {
+          "type": "number"
+        },
+        "bed_c": {
+          "type": "number"
+        },
+        "eta_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "slots": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/slot"
+          }
+        }
+      }
+    },
+    "held": {
+      "type": "object",
+      "description": "A job the slicer received and has not seen the end of.",
+      "required": [
+        "job_id",
+        "state"
+      ],
+      "properties": {
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "state": {
+          "$ref": "#/$defs/job_state"
+        }
+      }
+    },
+    "job_state": {
+      "enum": [
+        "accepted",
+        "downloading",
+        "bed_checking",
+        "slicing",
+        "printing",
+        "paused",
+        "done",
+        "failed",
+        "refused",
+        "unsure"
+      ],
+      "description": "Goes forward only. done, failed and refused are the end. unsure: the slicer cannot tell whether the print began, and a person has to look."
+    },
+    "hello": {
+      "type": "object",
+      "description": "First message of every connection. The organization comes from the login, never from here.",
+      "required": [
+        "device_id",
+        "device_name",
+        "os",
+        "slicer_version",
+        "printers",
+        "jobs"
+      ],
+      "properties": {
+        "device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "device_name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        },
+        "os": {
+          "enum": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        "slicer_version": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "printers": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/printer"
+          }
+        },
+        "jobs": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "$ref": "#/$defs/held"
+          }
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "description": "Every 5 seconds, and when something changes. Twenty seconds of silence end the connection.",
+      "required": [
+        "printers",
+        "jobs"
+      ],
+      "properties": {
+        "printers": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/printer"
+          }
+        },
+        "jobs": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "$ref": "#/$defs/held"
+          }
+        }
+      }
+    },
+    "update": {
+      "type": "object",
+      "description": "Kept by the slicer and sent again until server.ack names this message.",
+      "required": [
+        "job_id",
+        "seq",
+        "state"
+      ],
+      "properties": {
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Grows by job. An older one than the last is confirmed and ignored."
+        },
+        "state": {
+          "$ref": "#/$defs/job_state"
+        },
+        "reason": {
+          "enum": [
+            "person",
+            "cancelled",
+            "no_filament",
+            "not_enough",
+            "bed_occupied",
+            "bed_uncertain",
+            "printer_busy",
+            "printer_offline",
+            "file_broken",
+            "printer_error",
+            "other"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "used_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "How much of the part was printed before it failed."
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "filaments": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "filament_id",
+              "grams"
+            ],
+            "properties": {
+              "filament_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "grams": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100000
+              }
+            }
+          }
+        }
+      }
+    },
+    "welcome": {
+      "type": "object",
+      "required": [
+        "org_id",
+        "org_name"
+      ],
+      "properties": {
+        "org_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "org_name": {
+          "type": "string",
+          "maxLength": 120
+        }
+      }
+    },
+    "ack": {
+      "type": "object",
+      "description": "The message of this id is stored for good.",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "cancel": {
+      "type": "object",
+      "description": "Nobody wants this job anymore. Before printing: drop it and answer refused. While printing: keep going and answer with the real state.",
+      "required": [
+        "job_id"
+      ],
+      "properties": {
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": [
+        "printer_id",
+        "action"
+      ],
+      "properties": {
+        "printer_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "action": {
+          "enum": [
+            "pause",
+            "resume",
+            "stop"
+          ]
+        },
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Do nothing if the printer is on another job."
+        }
+      }
+    },
+    "dispatch": {
+      "type": "object",
+      "description": "May arrive more than once. The same job_id is never printed twice.",
+      "required": [
+        "job_id",
+        "printer_id",
+        "title",
+        "approval",
+        "project",
+        "filaments"
+      ],
+      "properties": {
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "printer_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "order": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "due_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "details": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "value"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "approval": {
+          "enum": [
+            "ask",
+            "person",
+            "camera"
+          ],
+          "description": "How the empty bed is assured. ask: a person presses print at the slicer. person: someone already said the bed is empty. camera: only if the camera says clear; not sure is no."
+        },
+        "project": {
+          "type": "object",
+          "description": "A Brixell 3MF with every setting inside.",
+          "required": [
+            "path",
+            "name",
+            "sha256",
+            "size_bytes"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "maxLength": 300,
+              "pattern": "^/v1/",
+              "description": "On this same server, with this same login."
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "size_bytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "filaments": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "What the part uses. Which slot holds it is up to the slicer.",
+          "items": {
+            "type": "object",
+            "required": [
+              "filament_id",
+              "material",
+              "color_name",
+              "color_hex",
+              "grams"
+            ],
+            "properties": {
+              "filament_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "material": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "color_name": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "color_hex": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "grams": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

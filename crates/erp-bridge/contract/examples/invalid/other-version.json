@@ -1,0 +1,10 @@
+{
+  "v": 2,
+  "id": "m-other-version",
+  "type": "agent.state",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "printers": [],
+    "jobs": []
+  }
+}

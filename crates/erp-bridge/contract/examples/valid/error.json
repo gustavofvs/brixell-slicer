@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "m-error",
+  "type": "server.error",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "code": "invalid_hello",
+    "message": "the first message must be agent.hello"
+  }
+}

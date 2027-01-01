@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "id": "m-update-negative-grams",
+  "type": "job.update",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "job_id": "5b0c1e52-6f5e-4d0e-9f4b-0d8f0c7a1e11",
+    "seq": 1,
+    "state": "done",
+    "filaments": [
+      {
+        "filament_id": "gold",
+        "grams": -5
+      }
+    ]
+  }
+}

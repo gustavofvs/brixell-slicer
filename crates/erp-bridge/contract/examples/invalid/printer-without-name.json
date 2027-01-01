@@ -1,0 +1,30 @@
+{
+  "v": 1,
+  "id": "m-printer-without-name",
+  "type": "agent.state",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "printers": [
+      {
+        "printer_id": "anycubic-4F2A",
+        "model": "Anycubic Kobra 4 Combo",
+        "driver": "anycubic_cloud",
+        "state": "idle",
+        "camera_ready": false,
+        "slots": [
+          {
+            "slot": 1,
+            "loaded": true,
+            "material": "PETG",
+            "color_hex": "#d4af37"
+          },
+          {
+            "slot": 2,
+            "loaded": false
+          }
+        ]
+      }
+    ],
+    "jobs": []
+  }
+}

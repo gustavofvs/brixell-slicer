@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "m-newer-field",
+  "type": "agent.state",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "printers": [],
+    "jobs": [],
+    "something_from_the_future": 1
+  }
+}

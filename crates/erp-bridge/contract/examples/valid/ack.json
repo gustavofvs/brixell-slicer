@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "id": "m-ack",
+  "type": "server.ack",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "id": "m-update-done"
+  }
+}

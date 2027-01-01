@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "m-welcome",
+  "type": "server.welcome",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "org_id": "o-1",
+    "org_name": "Brixelby"
+  }
+}

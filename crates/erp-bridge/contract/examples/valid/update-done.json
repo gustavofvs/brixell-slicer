@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "id": "m-update-done",
+  "type": "job.update",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "job_id": "5b0c1e52-6f5e-4d0e-9f4b-0d8f0c7a1e11",
+    "seq": 6,
+    "state": "done",
+    "seconds": 24300,
+    "filaments": [
+      {
+        "filament_id": "gold",
+        "grams": 141.8
+      }
+    ]
+  }
+}

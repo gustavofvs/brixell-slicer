@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "m-hello-without-device",
+  "type": "agent.hello",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "device_name": "x",
+    "os": "macos",
+    "slicer_version": "1",
+    "printers": [],
+    "jobs": []
+  }
+}

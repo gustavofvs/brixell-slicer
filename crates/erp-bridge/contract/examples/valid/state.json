@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "id": "m-state",
+  "type": "agent.state",
+  "ts": "2027-01-01T12:00:00Z",
+  "payload": {
+    "printers": [
+      {
+        "printer_id": "anycubic-4F2A",
+        "name": "Kobra 4",
+        "model": "Anycubic Kobra 4 Combo",
+        "driver": "anycubic_cloud",
+        "state": "printing",
+        "camera_ready": false,
+        "slots": [
+          {
+            "slot": 1,
+            "loaded": true,
+            "material": "PETG",
+            "color_hex": "#d4af37"
+          },
+          {
+            "slot": 2,
+            "loaded": false
+          }
+        ],
+        "job_id": "5b0c1e52-6f5e-4d0e-9f4b-0d8f0c7a1e11",
+        "progress_pct": 42.5,
+        "layer": 85,
+        "total_layers": 200,
+        "nozzle_c": 240,
+        "bed_c": 70,
+        "eta_seconds": 9000
+      }
+    ],
+    "jobs": [
+      {
+        "job_id": "5b0c1e52-6f5e-4d0e-9f4b-0d8f0c7a1e11",
+        "state": "printing"
+      }
+    ]
+  }
+}
