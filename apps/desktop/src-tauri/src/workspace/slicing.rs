@@ -305,6 +305,7 @@ impl Workspace {
                 },
                 mesh,
                 settings: orca(&v.settings)?,
+                filament: v.filament,
             });
         }
         let ranges = req

@@ -145,6 +145,9 @@ pub struct VolumeRequest {
     pub matrix: [f32; 16],
     #[serde(default)]
     pub settings: Overrides,
+    /// Filament slot of its own, from 1; 0 for the part's.
+    #[serde(default)]
+    pub filament: u8,
 }
 
 #[derive(Debug, Clone, Deserialize)]

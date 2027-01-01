@@ -7,7 +7,7 @@ import { flushRequest } from "./flush";
 import { bedOf, orientMatrix, partsOnPlate, placementMatrix, volumeMatrix } from "./geometry";
 import { machineFor, nozzleOf, twoNozzles } from "./nozzles";
 import { finePieces, isEmptyPaint, type ObjectPaint } from "./paint";
-import { changedOverrides, slotCount, type ColorChange, type PlateObject, type SlicerState } from "./state";
+import { changedOverrides, slotCount, type ColorChange, type PlateObject, type SlicerState, volumeSlot } from "./state";
 import type { AppError } from "./types";
 
 export const SLICER_PATH_KEY = "brixell.slicerPath";
@@ -27,7 +27,7 @@ function extrasRequest(o: PlateObject) {
   return {
     settings: o.settings ?? {},
     ranges: (o.ranges ?? []).map((r) => ({ fromZ: r.from, toZ: r.to, settings: r.settings })),
-    volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings })),
+    volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings, filament: volumeSlot(v) ?? 0 })),
     layerHeights: o.layerHeights ?? [],
     ...(isEmptyPaint(o.paint) || !o.paint ? {} : { paint: paintRequest(o.paint) }),
   };

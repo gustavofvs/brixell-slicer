@@ -1,5 +1,5 @@
 import { detachFrom, footprint, orientMatrix, withAttached, type Attached, type Footprint, type Placement } from "./geometry";
-import type { ObjectVolume, PlateObject, VolumeKind } from "./state";
+import { volumeSlot, type ObjectVolume, type PlateObject, type VolumeKind } from "./state";
 import type { ModelInfo } from "./types";
 
 /** Colors of the attached volumes on the plate and in the lists, as in Orca. */
@@ -10,6 +10,10 @@ export const VOLUME_COLORS: Record<VolumeKind, string> = {
   supportBlocker: "#eb5757",
   supportEnforcer: "#27ae60",
 };
+
+/** A volume's color: the filament's for what prints with one, else its kind's. */
+export const volumeColor = (part: PlateObject, v: ObjectVolume, slots: string[]) =>
+  slots[(volumeSlot(v) ?? (v.kind === "part" ? part.filament : 0)) - 1] ?? VOLUME_COLORS[v.kind];
 
 /** Meshes at hand, by model id. */
 type Buffers = { positions: Float32Array; indices: Uint32Array };

@@ -296,6 +296,7 @@ fn builds_a_job_with_object_settings_ranges_and_volumes() {
             kind: VolumeKindRequest::Negative,
             matrix: translate(125.0, 125.0, 7.0),
             settings: Overrides::new(),
+            filament: 0,
         }],
         layer_heights: Default::default(),
         paint: Default::default(),

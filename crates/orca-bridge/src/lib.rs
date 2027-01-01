@@ -257,7 +257,10 @@ impl SlicerEngine for OrcaEngine {
         let unpassed = |o: &&brixell_core::engine::PlacedObject| {
             !o.extras.layer_heights.is_empty()
                 || o.extras.paint != Default::default()
-                || o.extras.volumes.iter().any(|v| v.kind != VolumeKind::Part)
+                || o.extras
+                    .volumes
+                    .iter()
+                    .any(|v| v.kind != VolumeKind::Part || v.filament > 0)
         };
         if let Some(o) = job.objects.iter().find(unpassed) {
             return Err(SliceError::Engine(format!(
@@ -477,6 +480,7 @@ mod tests {
                 kind: VolumeKind::Part,
                 mesh: cube_at(150.0, 150.0),
                 settings: Default::default(),
+                filament: 0,
             });
         prepare(&j).unwrap();
         let list = read();

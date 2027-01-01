@@ -1,15 +1,26 @@
 import { Trash2, TriangleAlert } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { bedOf, checkFit } from "../../geometry";
 import { useSlicer } from "../../SlicerContext";
-import { VOLUME_COLORS } from "../../volumes";
+import { severalFilaments, type ObjectVolume, type PlateObject } from "../../state";
+import { VOLUME_COLORS, volumeColor } from "../../volumes";
 import type { ExtrasTarget } from "../ObjectExtras";
 
 const CHIP =
   "flex h-6 items-center gap-1 rounded-full bg-muted px-2 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+
+/** Parts and modifiers get a row of their own, with their filament; the other volumes print nothing. */
+const inkOf = (v: ObjectVolume) => v.kind === "part" || v.kind === "modifier";
 
 export function ObjectsSection({
   onExtras,
@@ -26,6 +37,10 @@ export function ObjectsSection({
   const copies = (o: { id: number; instanceOf?: number }) => state.objects.filter((x) => group(x) === group(o)).length;
   /** The count goes on the first row of a group only, so ten copies don't all say ×10. */
   const leads = (o: { id: number; instanceOf?: number }) => state.objects.find((x) => group(x) === group(o))?.id === o.id;
+
+  const colors = state.slots.map((s) => s.color);
+  const setVolumeSlot = (o: PlateObject, id: number, filament?: number) =>
+    dispatch({ type: "setObjectExtras", id: o.id, extras: { volumes: (o.volumes ?? []).map((v) => (v.id === id ? { ...v, filament } : v)) } });
 
   return (
     <section aria-label={t.sidebar.objects} className="px-4 pt-3 pb-5">
@@ -91,7 +106,7 @@ export function ObjectsSection({
                       <Trash2 />
                     </Button>
                   </Hint>
-                  {(Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes?.length ?? 0) > 0 || o.layerHeights) && (
+                  {(Object.keys(o.settings ?? {}).length > 0 || (o.ranges?.length ?? 0) > 0 || (o.volumes ?? []).some((v) => !inkOf(v)) || o.layerHeights) && (
                     <div className="flex w-full flex-wrap gap-1 pb-1 pl-7">
                       {Object.keys(o.settings ?? {}).length > 0 && (
                         <button type="button" onClick={() => onExtras({ id: o.id, tab: "settings" })} className={CHIP}>
@@ -108,13 +123,48 @@ export function ObjectsSection({
                           {t.extras.rangeLabel(r.from, r.to)}
                         </button>
                       ))}
-                      {(o.volumes ?? []).map((v) => (
+                      {(o.volumes ?? []).filter((v) => !inkOf(v)).map((v) => (
                         <button key={v.id} type="button" onClick={() => onExtras({ id: o.id, tab: "volumes" })} className={CHIP}>
                           <span aria-hidden="true" className="size-2 rounded-full" style={{ background: VOLUME_COLORS[v.kind] }} />
                           {t.extras.kinds[v.kind]}
                         </button>
                       ))}
                     </div>
+                  )}
+                  {(o.volumes ?? []).some(inkOf) && (
+                    <ul aria-label={t.extras.tabs.volumes} className="flex w-full flex-col pb-1 pl-5">
+                      {(o.volumes ?? []).filter(inkOf).map((v) => (
+                        <li key={v.id} className="flex items-center gap-0.5">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              aria-label={t.extras.filamentOf(v.name)}
+                              className="flex size-7 shrink-0 items-center justify-center rounded-lg outline-none transition-colors hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring"
+                            >
+                              <span aria-hidden="true" className="size-2.5 rounded-full ring-1 ring-border-strong" style={{ background: volumeColor(o, v, colors) }} />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start">
+                              <DropdownMenuRadioGroup value={String(v.filament ?? 0)} onValueChange={(slot) => setVolumeSlot(o, v.id, Number(slot) || undefined)}>
+                                <DropdownMenuRadioItem value="0">{t.extras.sameFilament}</DropdownMenuRadioItem>
+                                {(severalFilaments(state) ? state.slots : state.slots.slice(0, 1)).map((slot, i) => (
+                                  <DropdownMenuRadioItem key={i} value={String(i + 1)}>
+                                    <span aria-hidden="true" className="size-3 rounded-full ring-1 ring-border-strong" style={{ background: slot.color }} />
+                                    {t.partMenu.slot(i + 1, slot.filament.replace(/ @.*$/, ""))}
+                                  </DropdownMenuRadioItem>
+                                ))}
+                              </DropdownMenuRadioGroup>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                          <button
+                            type="button"
+                            onClick={() => onExtras({ id: o.id, tab: "volumes" })}
+                            className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 text-left text-xs text-muted-foreground outline-none transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            <span className="min-w-0 flex-1 truncate">{v.name}</span>
+                            {v.kind === "modifier" && <span className="shrink-0 text-2xs">{t.extras.kinds.modifier}</span>}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </motion.li>
               );

@@ -68,6 +68,9 @@ pub struct Volume {
     pub mesh: Mesh,
     /// Settings of a modifier; empty for the other kinds.
     pub settings: Map<String, Value>,
+    /// Filament slot (from 1) a part prints with, or everything inside a
+    /// modifier; 0 prints with the object's.
+    pub filament: u8,
 }
 
 /// Triangles painted with Orca's paint tools.

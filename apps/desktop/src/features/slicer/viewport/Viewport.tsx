@@ -316,7 +316,7 @@ export const Viewport = memo(function Viewport(props: Props) {
               sliced={o.id === cut?.object.id ? sliced : null}
             />
           ))}
-          {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} sliced={o.id === cut?.object.id ? sliced : null} /> : null))}
+          {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} slotColors={slotColors} sliced={o.id === cut?.object.id ? sliced : null} /> : null))}
           {slicingSince === null && !cut && <BoxSelect objects={objects} onBox={onBox} />}
           {cut && slicingSince === null && (
             <>

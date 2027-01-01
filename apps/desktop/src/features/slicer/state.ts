@@ -53,6 +53,8 @@ export interface ObjectVolume extends ModelInfo {
   scale: [number, number, number];
   /** A modifier's settings; empty for the other kinds. */
   settings: Record<string, SettingValue>;
+  /** Filament slot of its own, from 1, for a part or a modifier; the part's when missing. */
+  filament?: number;
 }
 
 export interface HeightRange {
@@ -1123,12 +1125,16 @@ function projectSlots(saved: AceSlot[], current: AceSlot[], plates: PlateObject[
   return Array.from({ length: need }, (_, i) => saved[i] ?? current[i] ?? { filament: saved[0]!.filament, color: SLOT_COLORS[i] ?? "#cccccc" });
 }
 
+/** The slot an attached volume prints with, when it has one of its own. Negative parts and support volumes print nothing. */
+export const volumeSlot = (v: ObjectVolume): number | undefined => (v.kind === "part" || v.kind === "modifier" ? v.filament : undefined);
+
 /** Slots the parts print with, painted colours and filament changes too, from 1. */
 export function usedSlots(objects: PlateObject[], colors: ColorChange[] = []): number[] {
   const used = new Set(colors.map((c) => c.slot));
   for (const o of objects) {
     used.add(o.filament);
     for (const [, slot] of paintedColors(o.paint) ?? []) used.add(slot);
+    for (const v of o.volumes ?? []) if (volumeSlot(v)) used.add(volumeSlot(v)!);
   }
   return [...used].sort((a, b) => a - b);
 }
@@ -1158,7 +1164,7 @@ function withMovedSlots(state: SlicerState, move: (slot: number) => number, gone
       ...(paint ? { paint } : {}),
       ...(o.settings ? { settings: settings(o.settings) } : {}),
       ...(o.ranges ? { ranges: o.ranges.map((r) => ({ ...r, settings: settings(r.settings) })) } : {}),
-      ...(o.volumes ? { volumes: o.volumes.map((v) => ({ ...v, settings: settings(v.settings) })) } : {}),
+      ...(o.volumes ? { volumes: o.volumes.map((v) => ({ ...v, settings: settings(v.settings), ...(v.filament ? { filament: move(v.filament) } : {}) })) } : {}),
     };
   };
   const colors = (sl: SliceState): SliceState => {

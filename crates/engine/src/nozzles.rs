@@ -23,6 +23,7 @@ fn filaments_of(job: &SliceJob, cfg: &Config, o: &PlacedObject) -> Vec<usize> {
     };
     let mut slots = vec![usize::from(o.filament)];
     slots.extend(o.extras.paint.colors.iter().map(|c| usize::from(c.1)));
+    slots.extend(crate::own_filaments(o).map(usize::from));
     let pieces = o.extras.paint.pieces.iter().filter(|p| p.kind > 10);
     slots.extend(pieces.map(|p| usize::from(p.kind - 10)));
     slots.extend(own(&o.extras.settings));

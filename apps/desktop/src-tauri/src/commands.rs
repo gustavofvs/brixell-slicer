@@ -126,6 +126,7 @@ fn slice_key(job: &SliceJob, engine: &str, extra: &impl std::fmt::Debug) -> u64 
         o.extras.volumes.len().hash(&mut w.0);
         for v in &o.extras.volumes {
             std::mem::discriminant(&v.kind).hash(&mut w.0);
+            v.filament.hash(&mut w.0);
             hash_mesh(&mut w.0, &v.mesh);
             let _ = write!(w, "{:?}", v.settings);
         }

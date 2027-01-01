@@ -38,7 +38,7 @@ export async function projectPlates(app: ProjectFile, models: ModelInfo[]): Prom
       const { offset, rotation, scale } = v;
       // Files from before 0.3.2 have them straight on the plate, however the part was turned.
       const spot = v.onPart ? { offset, rotation, scale } : attachTo(placement, { offset, rotation, scale });
-      volumes.push({ ...vm, kind: v.kind as VolumeKind, ...spot, settings: v.settings ?? {} });
+      volumes.push({ ...vm, kind: v.kind as VolumeKind, ...spot, settings: v.settings ?? {}, ...(v.filament ? { filament: v.filament } : {}) });
     }
     const plate = Math.max(0, Math.floor(saved?.plate ?? 0));
     while (plates.length <= plate) plates.push([]);

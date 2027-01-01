@@ -15,6 +15,7 @@ use brixell_core::engine::{PlacedObject, SliceJob, VolumeKind};
 use rayon::prelude::*;
 use serde_json::{Map, Value};
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 
 /// Every object's outline per layer, its parts added and its negative
@@ -26,6 +27,8 @@ pub struct Cut {
     pub seams: Vec<Arc<Vec<SeamHints>>>,
     /// Painted colours per object: per layer, (slot from 1, area) pairs.
     pub colors: Vec<Arc<Option<ColorLayers>>>,
+    /// What prints in the filament of an attached part, per object and layer.
+    pub own: Vec<Arc<Option<ColorLayers>>>,
 }
 
 /// Slices the objects in parallel with their parts, negative parts and support volumes.
@@ -44,8 +47,17 @@ fn cut_single(
     let mut obj_block: Vec<Shapes> = vec![Vec::new(); n];
     let mut obj_enforce: Vec<Shapes> = vec![Vec::new(); n];
     let mut shape = slicer::slice_mesh(&object.mesh, layers, tolerance);
+    let several = object.extras.volumes.iter().any(|v| filament_of(v) > 0);
+    let mut own: ColorLayers = vec![Vec::new(); if several { n } else { 0 }];
     for v in &object.extras.volumes {
         let cut = slicer::slice_mesh(&v.mesh, layers, tolerance);
+        if several && (v.kind == VolumeKind::Part || filament_of(v) > 0) {
+            let slot = match filament_of(v) {
+                0 => object.filament,
+                s => s,
+            };
+            claim(&mut own, slot, &cut);
+        }
         let target = match v.kind {
             VolumeKind::Part => {
                 merge(&mut shape, &cut, Op::Union);
@@ -81,6 +93,7 @@ fn cut_single(
     } else {
         paint::seam_hints(paint_mesh, paint, layers)
     };
+    let own = several.then(|| within(own, &shape));
     let colors = (!paint.colors.is_empty())
         .then(|| paint::split_colors(paint_mesh, &paint.colors, object.filament, layers, &shape));
     let origin = object.mesh.bounds().map_or((0, 0), |b| {
@@ -96,7 +109,85 @@ fn cut_single(
         enforce: Arc::new(obj_enforce),
         seams: Arc::new(seams),
         colors: Arc::new(colors),
+        own: Arc::new(own),
     }
+}
+
+/// The filament an attached volume prints with, 0 for the object's.
+pub fn filament_of(v: &brixell_core::engine::Volume) -> u8 {
+    match v.kind {
+        VolumeKind::Part | VolumeKind::Modifier => v.filament,
+        _ => 0,
+    }
+}
+
+/// Gives `area` to `slot`. Where volumes overlap the last one wins, as in Orca.
+fn claim(own: &mut ColorLayers, slot: u8, area: &[Shapes]) {
+    own.par_iter_mut().zip(area).for_each(|(layer, add)| {
+        if add.is_empty() {
+            return;
+        }
+        for (s, a) in layer.iter_mut() {
+            *a = if *s == slot {
+                geom::union(a, add)
+            } else {
+                geom::difference(a, add)
+            };
+        }
+        if !layer.iter().any(|(s, _)| *s == slot) {
+            layer.push((slot, add.clone()));
+        }
+    });
+}
+
+/// Keeps what is inside the object, its negative parts taken away.
+fn within(own: ColorLayers, shape: &[Shapes]) -> ColorLayers {
+    own.into_par_iter()
+        .zip(shape)
+        .map(|(layer, whole)| {
+            layer
+                .into_iter()
+                .map(|(s, a)| (s, geom::intersect(&a, whole)))
+                .filter(|(_, a)| !a.is_empty())
+                .collect()
+        })
+        .collect()
+}
+
+/// The object's colours with the filaments of its attached parts over them.
+/// What is left of the object keeps its paint, or its own filament.
+fn with_own(
+    painted: Option<&ColorLayers>,
+    own: &ColorLayers,
+    default: u8,
+    shape: &[Shapes],
+) -> ColorLayers {
+    own.par_iter()
+        .enumerate()
+        .map(|(l, parts)| {
+            let mut out = match painted {
+                Some(p) => p[l].clone(),
+                None => vec![(default, shape[l].clone())],
+            };
+            if parts.is_empty() {
+                return out;
+            }
+            let taken: Shapes = parts.iter().flat_map(|(_, a)| a.clone()).collect();
+            let taken = geom::union_all(&taken);
+            for (_, a) in &mut out {
+                // Slivers thinner than a line are not worth a colour change.
+                *a = geom::open(&geom::difference(a, &taken), geom::to_units(0.1));
+            }
+            for (slot, area) in parts {
+                match out.iter_mut().find(|(s, _)| s == slot) {
+                    Some((_, a)) => *a = geom::union(a, area),
+                    None => out.push((*slot, area.clone())),
+                }
+            }
+            out.retain(|(_, a)| !a.is_empty());
+            out
+        })
+        .collect()
 }
 
 /// Stage 1 cut output plus per-object cache keys and origins (µm).
@@ -185,6 +276,7 @@ pub fn cut_cached(
     let mut per_object = Vec::with_capacity(translated.len());
     let mut seams = Vec::with_capacity(translated.len());
     let mut colors = Vec::with_capacity(translated.len());
+    let mut own = Vec::with_capacity(translated.len());
     let mut cut_keys = Vec::with_capacity(translated.len());
     let mut origins = Vec::with_capacity(translated.len());
 
@@ -198,6 +290,7 @@ pub fn cut_cached(
         per_object.push(data.shape);
         seams.push(data.seams);
         colors.push(data.colors);
+        own.push(data.own);
         cut_keys.push(key);
         origins.push(origin);
     }
@@ -212,6 +305,7 @@ pub fn cut_cached(
             },
             seams,
             colors,
+            own,
         },
         cut_keys,
         origins,
@@ -533,7 +627,7 @@ pub fn build_cached(
     let mut plans = Vec::with_capacity(job.objects.len());
     for (i, o) in job.objects.iter().enumerate() {
         let mut plan = plan_object(job, o, &mut region).map_err(|k| format!("{}: {k}", o.name))?;
-        plan.painted = cut.colors[i].is_some() || !cut.seams[i].is_empty();
+        plan.painted = cut.colors[i].is_some() || cut.own[i].is_some() || !cut.seams[i].is_empty();
         plans.push(plan);
     }
 
@@ -649,19 +743,29 @@ pub fn build_cached(
             }
         };
         // One set of walls and fill per painted colour.
-        let parts: Option<Vec<(u8, Vec<Shapes>)>> = cut.colors[i].as_ref().as_ref().map(|colors| {
-            let limited;
-            let colors = if cfg.paint_max_width > 0.0 {
-                limited = crate::paint::limit_depth(
+        let default = job.objects[i].filament.max(1);
+        let painted = cut.colors[i].as_ref().as_ref().map(|colors| {
+            if cfg.paint_max_width > 0.0 {
+                Cow::Owned(crate::paint::limit_depth(
                     colors,
-                    job.objects[i].filament.max(1),
+                    default,
                     cfg.paint_max_width,
                     cfg.paint_interlock_depth,
-                );
-                &limited
+                ))
             } else {
-                colors
-            };
+                Cow::Borrowed(colors)
+            }
+        });
+        let colored = match cut.own[i].as_ref() {
+            Some(own) => Some(Cow::Owned(with_own(
+                painted.as_deref(),
+                own,
+                default,
+                shape,
+            ))),
+            None => painted,
+        };
+        let parts: Option<Vec<(u8, Vec<Shapes>)>> = colored.as_deref().map(|colors| {
             let mut slots: Vec<u8> = colors.iter().flatten().map(|(s, _)| *s).collect();
             slots.sort_unstable();
             slots.dedup();

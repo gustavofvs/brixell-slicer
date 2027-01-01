@@ -11,11 +11,12 @@ import { getLocale } from "@/lib/locale";
 import { asAppError } from "../api";
 import { errorMessage } from "../errors";
 import { useSlicer } from "../SlicerContext";
-import { VOLUME_KINDS, type HeightRange, type ObjectExtras, type ObjectVolume, type PlateObject, type VolumeKind } from "../state";
+import { severalFilaments, VOLUME_KINDS, type HeightRange, type ObjectExtras, type ObjectVolume, type PlateObject, type VolumeKind } from "../state";
 import type { PrimitiveKind, SettingDef, SettingValue } from "../types";
-import { VOLUME_COLORS } from "../volumes";
+import { volumeColor } from "../volumes";
 import { LayerHeights } from "./LayerHeights";
 import { NumberField } from "./NumberField";
+import { SlotSelect } from "./SlotSelect";
 import { SettingRow } from "./sidebar/SettingRow";
 
 export type ExtrasTab = "settings" | "ranges" | "layers" | "volumes";
@@ -319,6 +320,8 @@ function Volumes({
   base: (id: string) => SettingValue | undefined;
   onChange: (volumes: ObjectVolume[]) => void;
 }) {
+  const { state } = useSlicer();
+  const several = severalFilaments(state);
   const volumes = object.volumes ?? [];
   const put = (i: number, patch: Partial<ObjectVolume>) => onChange(volumes.map((v, k) => (k === i ? { ...v, ...patch } : v)));
   const axes = ["X", "Y", "Z"] as const;
@@ -328,7 +331,7 @@ function Volumes({
       {volumes.map((v, i) => (
         <section key={v.id} aria-label={v.name} className="flex flex-col gap-3 rounded-3xl bg-foreground/[0.04] p-4">
           <div className="flex items-center gap-2">
-            <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: VOLUME_COLORS[v.kind] }} />
+            <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: volumeColor(object, v, state.slots.map((s) => s.color)) }} />
             <Select value={v.kind} onValueChange={(kind) => put(i, { kind: kind as VolumeKind, settings: kind === "modifier" ? v.settings : {} })}>
               <SelectTrigger aria-label={t.extras.kindLabel} className="w-56">
                 <SelectValue />
@@ -347,6 +350,12 @@ function Volumes({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">{t.extras.kindHelp[v.kind]}</p>
+          {several && (v.kind === "part" || v.kind === "modifier") && (
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-medium text-muted-foreground">{t.extras.filament}</span>
+              <SlotSelect value={v.filament} own={object.filament} slots={state.slots} label={t.extras.filamentOf(v.name)} onChange={(filament) => put(i, { filament })} />
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-2">
             {axes.map((a, k) => (
               <NumberField

@@ -19,7 +19,7 @@ import {
   type Placement,
   bedOf,
 } from "./geometry";
-import { keepsUpright, type ColorChange, type PlateObject } from "./state";
+import { keepsUpright, volumeSlot, type ColorChange, type PlateObject } from "./state";
 import { paintedColors } from "./paint";
 import { outerMesh, wholeMesh } from "./volumes";
 import { AUTO_SUPPORT } from "./simple";
@@ -256,6 +256,11 @@ export function planPerfectPlate(
         usedSlots.add(slot);
         if (slot > maxSlot) maxSlot = slot;
       }
+    }
+    for (const v of obj.volumes ?? []) {
+      const slot = volumeSlot(v) ?? obj.filament;
+      usedSlots.add(slot);
+      if (slot > maxSlot) maxSlot = slot;
     }
   }
   for (const cc of colorChanges) {

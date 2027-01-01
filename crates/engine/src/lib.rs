@@ -55,6 +55,12 @@ mod tour;
 mod tree;
 mod vars;
 
+/// Filaments (slots from 1) given to the parts and modifiers attached to an object.
+fn own_filaments(o: &brixell_core::engine::PlacedObject) -> impl Iterator<Item = u8> + '_ {
+    let volumes = o.extras.volumes.iter();
+    volumes.map(objects::filament_of).filter(|s| *s > 0)
+}
+
 /// Feature filaments (slot from 0) set in an object's own settings, its
 /// height ranges or its modifiers.
 fn own_feature_tools(
@@ -187,7 +193,12 @@ impl BrixellEngine {
                 .objects
                 .iter()
                 .flat_map(|o| o.extras.paint.colors.iter())
-                .any(|&(_, s)| s.saturating_sub(1) != object_tool[0]);
+                .any(|&(_, s)| s.saturating_sub(1) != object_tool[0])
+            || job
+                .objects
+                .iter()
+                .flat_map(own_filaments)
+                .any(|s| s.saturating_sub(1) != object_tool[0]);
         // The settings with each filament; the shape settings are the same.
         let cfgs: Vec<Config> = job
             .filaments
@@ -293,13 +304,14 @@ impl BrixellEngine {
             .objects
             .iter()
             .flat_map(|o| o.extras.paint.colors.iter().map(|&(_, s)| s))
+            .chain(job.objects.iter().flat_map(own_filaments))
             .collect();
         if let Some(&s) = painted_tools
             .iter()
             .find(|&&s| s == 0 || usize::from(s) > job.filaments.len())
         {
             return Err(SliceError::Engine(format!(
-                "a part is painted with filament {s}, which is not loaded"
+                "a part prints with filament {s}, which is not loaded"
             )));
         }
         // Every object shares the plate's layers: where parts ask for
@@ -3078,6 +3090,7 @@ mod tests {
             kind,
             mesh,
             settings: Default::default(),
+            filament: 0,
         }
     }
 
@@ -3395,6 +3408,51 @@ mod tests {
     }
 
     #[test]
+    fn attached_parts_print_in_a_filament_of_their_own() {
+        use brixell_core::engine::VolumeKind;
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.filaments.push(j.filaments[0].clone());
+        let b = j.objects[0].mesh.bounds().unwrap();
+        let used = |j: &SliceJob| brixell_core::gcode::summarize(&run(j).0).grams_per_filament;
+        let second = |g: &[f64]| g.get(1).copied().unwrap_or(0.0);
+        let plain = used(&j);
+        assert_eq!(second(&plain), 0.0);
+
+        // A block that fills a corner of the cube and sticks out of it.
+        let corner = lifted(cube(b.min.x, b.min.y, 10.0, 10.0), 2.0);
+        for kind in [VolumeKind::Part, VolumeKind::Modifier] {
+            let mut own = j.clone();
+            own.objects[0]
+                .extras
+                .volumes
+                .push(volume(kind, corner.clone()));
+            assert_eq!(
+                second(&used(&own)),
+                0.0,
+                "the object's filament until it has one"
+            );
+            own.objects[0].extras.volumes[0].filament = 2;
+            let grams = used(&own);
+            assert!(second(&grams) > 0.05, "{kind:?}: {grams:?}");
+            assert!(grams[0] > second(&grams));
+            // A filament that is not loaded is refused, not swapped for another.
+            own.objects[0].extras.volumes[0].filament = 3;
+            let refused = BrixellEngine::new().slice_to_string(&own, &CancelToken::default());
+            assert!(refused.is_err());
+        }
+
+        // The last part wins where two overlap.
+        let mut over = j.clone();
+        for slot in [2, 1] {
+            let mut v = volume(VolumeKind::Part, corner.clone());
+            v.filament = slot;
+            over.objects[0].extras.volumes.push(v);
+        }
+        assert_eq!(second(&used(&over)), 0.0);
+    }
+
+    #[test]
     fn prints_painted_colours_painted_seams_and_painted_support() {
         let dir = tempfile::tempdir().unwrap();
         let mut j = one_cube(dir.path());
@@ -3644,6 +3702,7 @@ mod tests {
             kind: brixell_core::engine::VolumeKind::Part,
             mesh: cube(at, at, 4.0, h + 1.0),
             settings: Default::default(),
+            filament: 0,
         };
         let mut objects = vec![slab("a", 30.0, 10.0), slab("b", 150.0, 8.0)];
         objects[0].extras.volumes.push(post(30.0, 10.0));

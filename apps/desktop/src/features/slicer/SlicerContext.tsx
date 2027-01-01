@@ -41,7 +41,7 @@ import { brixPaint } from "./brixPaint";
 import { carryPaint } from "./painting/carry";
 import { wholeMesh as fullMesh } from "./painting/usePainting";
 import { carryVolumes, isSolid, reaches, wholeFootprint, wholeMesh } from "./volumes";
-import { isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
+import { EMPTY_PAINT, isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
 import type { OneByOnePlan } from "./swaps";
 import {
   activeTabModelIds,
@@ -80,6 +80,7 @@ import {
   partGap,
   reducer,
   usedSlots,
+  volumeSlot,
   sharedSetup,
   withRecipe,
   withSetupOf,
@@ -320,12 +321,20 @@ function rebased(o: PlateObject, model: ModelInfo): { volumes?: ObjectVolume[] }
 /** Bambu Lab printers take the G-code inside a package; the others take it as it is. */
 const printExtension = (s: SlicerState) => (s.setup?.machine.gcode3mf ? "gcode.3mf" : "gcode");
 
-/** The paint of `from` on what was made out of them; `back` puts a new part where it was on the plate, when it was turned. */
+/** The paint of `from`, and the filaments of their attached parts as paint, on what was made out of them; `back` puts a new part where it was on the plate, when it was turned. */
 async function paintLeft(from: PlateObject[], models: ModelInfo[], back: (i: number) => number[] | undefined = () => undefined): Promise<(ObjectPaint | undefined)[]> {
-  const painted = from.filter((o) => !isEmptyPaint(o.paint));
-  if (painted.length === 0) return [];
   const sources = [];
-  for (const o of painted) sources.push({ mesh: await fullMesh(o.id), matrix: placedMatrix(o), paint: o.paint! });
+  for (const o of from) {
+    if (o.paint && !isEmptyPaint(o.paint)) sources.push({ mesh: await fullMesh(o.id), matrix: placedMatrix(o), paint: o.paint });
+    for (const v of o.volumes ?? []) {
+      const slot = v.kind === "part" ? volumeSlot(v) : undefined;
+      if (!slot) continue;
+      const mesh = await fullMesh(v.id);
+      const colors = Array.from({ length: mesh.indices.length / 3 }, (_, t): [number, number] => [t, slot]);
+      sources.push({ mesh, matrix: volumeMatrix(o, v).toArray(), paint: { ...EMPTY_PAINT, colors } });
+    }
+  }
+  if (sources.length === 0) return [];
   const to = [];
   for (const [i, m] of models.entries()) to.push({ mesh: await fullMesh(m.id), matrix: back(i) });
   return carryPaint(sources, to);
@@ -609,7 +618,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         const p = mid(m);
         volumes.push({ ...m, kind: "part", offset: [p[0] - c[0], p[1] - c[1], p[2] - c[2]], rotation: [0, 0, 0], scale: [1, 1, 1], settings: {} });
       }
-      const [paint] = await paintLeft([object], [main]);
+      const [paint] = await paintLeft([{ ...object, volumes: [] }], [main]);
       const whole = { ...part, ...withPaint(paint), name: object.name, settings: object.settings, ranges: object.ranges, layerHeights: object.layerHeights, volumes };
       dispatch({ type: "cutDone", id, parts: [{ ...whole, footprint: wholeFootprint(whole, part.placement, meshCache.getAny) ?? part.footprint }] });
       return models.length;
@@ -909,6 +918,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
                   rotation: v.rotation,
                   scale: v.scale,
                   settings: v.settings,
+                  ...(v.filament ? { filament: v.filament } : {}),
                   onPart: true as const,
                 };
               }),

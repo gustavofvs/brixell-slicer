@@ -12,6 +12,7 @@ import {
   reducer,
   slotCount,
   usedSlotCount,
+  usedSlots,
   type PlateObject,
 } from "./state";
 import type { PrinterSetup, SliceResult } from "./types";
@@ -319,6 +320,15 @@ describe("slots named by settings", () => {
     expect(s.overrides).toEqual({ support_filament: 3 });
     expect(s.objects[0]!.settings).toEqual({ wall_filament: 2, wall_loops: 5 });
     expect(colorsOf(s.slice)).toEqual([{ z: 5, slot: 2 }]);
+  });
+
+  it("follows the filaments of attached parts when slots move", () => {
+    const part = (id: number, kind: string, filament?: number) => ({ id, kind, filament, settings: {} }) as never;
+    let s = reducer(four(), { type: "setObjectExtras", id: 1, extras: { volumes: [part(7, "part", 4), part(8, "part"), part(9, "negative", 3)] } });
+    const own = s.objects[0]!.filament;
+    expect(usedSlots([s.objects[0]!])).toEqual([...new Set([own, 4])].sort());
+    s = reducer(s, { type: "removeSlot", slot: 2 });
+    expect(s.objects[0]!.volumes!.map((v) => v.filament)).toEqual([3, undefined, 1]);
   });
 
   it("keeps the slots parts print with when the printer reports fewer spools", () => {

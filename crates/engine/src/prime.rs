@@ -81,6 +81,12 @@ fn last_change(job: &SliceJob, cfg: &Config) -> f64 {
                 reach(&mut tops, p.kind - 10, f64::from(z[0].max(z[1]).max(z[2])));
             }
         }
+        for v in &o.extras.volumes {
+            let slot = crate::objects::filament_of(v);
+            if let (true, Some(b)) = (slot > 0, v.mesh.bounds()) {
+                reach(&mut tops, slot, f64::from(b.max.z));
+            }
+        }
         let volumes = o.extras.volumes.iter().map(|v| &v.settings);
         for own in std::iter::once(&o.extras.settings)
             .chain(o.extras.ranges.iter().map(|r| &r.settings))
@@ -184,6 +190,7 @@ pub fn figure(job: &SliceJob, taller: bool) -> Result<PlacedObject, NoFigure> {
             Primitive::Cube.mesh(1.0).transformed(&t)
         },
         settings: Map::new(),
+        filament: 0,
     };
     Ok(PlacedObject {
         name: "Brix".into(),

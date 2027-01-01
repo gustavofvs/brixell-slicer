@@ -140,6 +140,7 @@ fn a_negative_cylinder_makes_a_hole() {
             // Through the whole block: 10 mm tall rod stretched to 40.
             matrix: matrix(cx - rx, cy - ry, -5.0 - b.min.z, 4.0),
             settings: Default::default(),
+            filament: 0,
         }],
         ..Default::default()
     };
@@ -376,6 +377,7 @@ fn a_part_can_stand_on_what_is_attached_to_it() {
             kind: VolumeKindRequest::Part,
             matrix: at(&foot.report, 106.0, 100.0, 0.0),
             settings: Default::default(),
+            filament: 0,
         }],
         ..Default::default()
     };

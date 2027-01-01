@@ -96,6 +96,7 @@ pub struct CachedCutObject {
     pub enforce: Arc<Vec<Shapes>>,
     pub seams: Arc<Vec<SeamHints>>,
     pub colors: Arc<Option<ColorLayers>>,
+    pub own: Arc<Option<ColorLayers>>,
 }
 
 /// Translated geometry payload returned from a Stage 1 cache entry.
@@ -105,6 +106,7 @@ pub struct TranslatedCut {
     pub enforce: Arc<Vec<Shapes>>,
     pub seams: Arc<Vec<SeamHints>>,
     pub colors: Arc<Option<ColorLayers>>,
+    pub own: Arc<Option<ColorLayers>>,
 }
 
 impl CachedCutObject {
@@ -118,6 +120,7 @@ impl CachedCutObject {
                 enforce: Arc::clone(&self.enforce),
                 seams: Arc::clone(&self.seams),
                 colors: Arc::clone(&self.colors),
+                own: Arc::clone(&self.own),
             };
         }
         let shift_layers = |layers: &[Shapes]| -> Arc<Vec<Shapes>> {
@@ -152,8 +155,8 @@ impl CachedCutObject {
                     .collect(),
             )
         };
-        let colors = match self.colors.as_ref() {
-            None => Arc::clone(&self.colors),
+        let shift_colors = |colors: &Arc<Option<ColorLayers>>| match colors.as_ref() {
+            None => Arc::clone(colors),
             Some(layers) => Arc::new(Some(
                 layers
                     .iter()
@@ -170,7 +173,8 @@ impl CachedCutObject {
             block: shift_layers(&self.block),
             enforce: shift_layers(&self.enforce),
             seams,
-            colors,
+            colors: shift_colors(&self.colors),
+            own: shift_colors(&self.own),
         }
     }
 }
@@ -392,6 +396,7 @@ fn cut_bytes(cut: &CachedCutObject) -> usize {
         + cut
             .colors
             .iter()
+            .chain(cut.own.iter())
             .flatten()
             .flatten()
             .map(|(_, s)| shapes_bytes(s))
@@ -558,6 +563,7 @@ fn hash_volume(h: &mut FastHash, v: &Volume, ox: f32, oy: f32) {
         VolumeKind::SupportEnforcer => 4,
     };
     h.add_word(disc);
+    h.add_word(u64::from(v.filament));
     hash_mesh_normalized(h, &v.mesh, ox, oy);
 }
 

@@ -67,7 +67,7 @@ export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateNam
             {objects.map((o) => (
               <Fragment key={o.id}>
                 <StaticPart object={o} color={slotColors[o.filament - 1] ?? "#cccccc"} />
-                <VolumeMeshes object={o} only="part" />
+                <VolumeMeshes object={o} slotColors={slotColors} only="part" />
               </Fragment>
             ))}
           </group>

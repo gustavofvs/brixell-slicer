@@ -54,6 +54,7 @@ fn base() -> SliceJob {
         kind: VolumeKind::Negative,
         mesh: placed(&Primitive::Cube.mesh(2.5), 128.0, 120.0),
         settings: Map::new(),
+        filament: 0,
     });
     let pla = profile("filament", "Anycubic PLA");
     SliceJob {

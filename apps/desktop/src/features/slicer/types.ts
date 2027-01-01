@@ -255,7 +255,7 @@ export interface PlacedRequest {
   extras?: {
     settings: Record<string, SettingValue>;
     ranges: { fromZ: number; toZ: number; settings: Record<string, SettingValue> }[];
-    volumes: { id: number; kind: string; matrix: number[]; settings: Record<string, SettingValue> }[];
+    volumes: { id: number; kind: string; matrix: number[]; settings: Record<string, SettingValue>; filament: number }[];
     layerHeights: [number, number][];
     paint?: { supportEnforce: number[]; supportBlock: number[]; seamEnforce: number[]; seamBlock: number[]; colors: [number, number][]; pieces: number[][] };
   };
@@ -386,6 +386,7 @@ export interface ProjectFile {
       rotation: [number, number, number];
       scale: [number, number, number];
       settings: Record<string, SettingValue>;
+      filament?: number;
       /** Its place is in the part's own millimetres (turning with it); missing in files from before 0.3.2. */
       onPart?: true;
     }[];
