@@ -13,6 +13,7 @@ mod erp_commands;
 mod flow_tests;
 mod open_files;
 mod open_links;
+mod photo_reader;
 mod plugin_commands;
 mod plugin_hooks;
 mod secrets;
@@ -309,6 +310,9 @@ pub fn run() {
             plugin_commands::plugin_prepare_job,
             clipboard::copy_picture,
             clipboard::copy_text,
+            photo_reader::photo_reader,
+            photo_reader::read_print_photo,
+            photo_reader::stop_reading_photo,
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"))

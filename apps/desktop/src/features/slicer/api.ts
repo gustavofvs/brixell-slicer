@@ -24,6 +24,7 @@ import type {
   SliceRequest,
   SliceResult,
   SupportNeed,
+  PhotoReading,
 } from "./types";
 import type { CutOptions } from "./cut/plane";
 
@@ -97,6 +98,10 @@ export const api = {
     invoke<void>("open_in_bambu_connect", { name, gcode, pauses, machine }),
   /** Puts a picture where the next paste finds it: in a chat, a mail, a document. */
   copyPicture: ({ data, width }: ImageData) => invoke<void>("copy_picture", new Uint8Array(data.buffer, data.byteOffset, data.byteLength), { headers: { "x-width": String(width) } }),
+  photoReader: () => invoke<"missing" | "signedOut" | "ready">("photo_reader"),
+  /** Sends the photo to the AI program the person has on this computer. Only after they said yes. */
+  readPrintPhoto: (jpeg: Uint8Array<ArrayBuffer>, language: string) => invoke<PhotoReading>("read_print_photo", jpeg, { headers: { "x-language": language } }),
+  stopReadingPhoto: () => invoke<void>("stop_reading_photo"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
   openTranslationHelp: () => invoke<void>("open_translation_help"),
   saveProject: (path: string, objects: { id: number; matrix: number[] }[], app: ProjectFile) => invoke<void>("save_project", { path, objects, app }),

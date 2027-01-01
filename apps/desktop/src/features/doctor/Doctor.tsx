@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, ChevronRight } from "@/components/icons";
+import { ArrowLeft, ArrowRight, ChevronRight, LoaderCircle } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/i18n";
@@ -12,6 +12,7 @@ import { useSlicer } from "../slicer/SlicerContext";
 import { hasOwnSetup } from "../slicer/state";
 import { closeDoctor, DEFECTS, isMachineFault, nextStep, noteTried, patientOf, startOver, stepsFor, treatment, triedFor, type Change, type Defect, type Step, type Visit } from "./doctor";
 import { Drawing } from "./Drawing";
+import { useReader, type Reader } from "./reader";
 
 const day = perLocale("doctor day", (l) => new Intl.DateTimeFormat(l, { day: "numeric", month: "short" }));
 const WELL = "bg-foreground/[0.04] dark:bg-foreground/[0.07]";
@@ -20,6 +21,7 @@ const FOCUS = "outline-none focus-visible:outline-2 focus-visible:outline-offset
 export default function Doctor({ visit }: { visit: Visit }) {
   const [defect, setDefect] = useState<Defect | null>(visit.defect ?? null);
   const photo = usePhoto(visit.print);
+  const reader = useReader(photo.file);
   // Going back lands on the picture that was open.
   const [last, setLast] = useState<Defect | null>(null);
 
@@ -27,6 +29,7 @@ export default function Doctor({ visit }: { visit: Visit }) {
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
       <aside className={`flex min-h-0 flex-col gap-3 overflow-y-auto p-5 ${WELL}`}>
         <Photo photo={photo} />
+        {!defect && photo.file && <Read reader={reader} />}
         {defect && (
           <figure className={photo.url ? undefined : "order-first"}>
             <Drawing defect={defect} className={photo.url ? "mx-auto w-44" : "w-full"} />
@@ -45,14 +48,16 @@ export default function Doctor({ visit }: { visit: Visit }) {
             }}
           />
         ) : (
-          <Pick last={last} onPick={setDefect} />
+          <Pick last={last} reader={reader} onPick={setDefect} />
         )}
       </section>
     </div>
   );
 }
 
-function Pick({ last, onPick }: { last: Defect | null; onPick: (d: Defect) => void }) {
+function Pick({ last, reader, onPick }: { last: Defect | null; reader: Reader; onPick: (d: Defect) => void }) {
+  const marks = t.doctor.reader;
+  const mark = (d: Defect) => (reader.reading?.defect === d ? marks.mark : reader.reading?.also.includes(d) ? marks.also : null);
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus(), []);
   return (
@@ -69,10 +74,19 @@ function Pick({ last, onPick }: { last: Defect | null; onPick: (d: Defect) => vo
                 ref={d === last ? back : undefined}
                 type="button"
                 onClick={() => onPick(d)}
-                className={`flex size-full flex-col items-center gap-1 rounded-2xl px-3 pt-2 pb-3 text-center transition-[background-color,transform] duration-150 hover:bg-foreground/[0.09] active:scale-[0.98] ${WELL} ${FOCUS}`}
+                className={`relative flex size-full flex-col items-center gap-1 rounded-2xl px-3 pt-2 pb-3 text-center transition-[background-color,box-shadow,transform] duration-150 hover:bg-foreground/[0.09] active:scale-[0.98] ${WELL} ${FOCUS} ${reader.reading?.defect === d ? "ring-2 ring-primary" : ""}`}
               >
                 <Drawing defect={d} className="h-26 max-w-full" />
                 <span className="text-sm leading-snug font-medium text-balance">{t.doctor.defects[d].name}</span>
+                {mark(d) && " "}
+                {mark(d) && (
+                  // On the edge, so that nothing moves when the answer arrives.
+                  <span
+                    className={`absolute -top-2 left-1/2 -translate-x-1/2 rounded-full px-2.5 py-0.5 text-xs leading-4 font-medium whitespace-nowrap ${reader.reading?.defect === d ? "bg-primary text-primary-foreground" : "bg-(--dialog) text-foreground ring-1 ring-foreground/25"}`}
+                  >
+                    {mark(d)}
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -261,7 +275,47 @@ function Changes({ changes, many }: { changes: readonly Change[]; many: boolean 
   );
 }
 
+/** The person's own AI looks at the photo. It only points at a picture; the choice stays theirs. */
+function Read({ reader }: { reader: Reader }) {
+  const r = t.doctor.reader;
+  const { state, reading, trouble } = reader;
+  if (reader.busy)
+    return (
+      <div className="flex items-center gap-2.5" role="status">
+        <LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin text-muted-foreground" />
+        <p className="min-w-0 flex-1 text-sm">{r.busy}</p>
+        <Button variant="ghost" size="sm" onClick={reader.stop}>
+          {r.stop}
+        </Button>
+      </div>
+    );
+  if (reading)
+    return (
+      <div className="flex flex-col gap-1.5" role="status">
+        <p className="text-sm font-medium text-pretty">{reading.defect ? (reading.unsure ? r.unsure : r.guess)(t.doctor.defects[reading.defect].name) : r.nothing}</p>
+        {reading.defect && reading.saw && <p className="text-sm text-pretty break-words">{reading.saw}</p>}
+        {reading.defect && <p className="text-xs text-pretty text-muted-foreground">{r.decide}</p>}
+      </div>
+    );
+  if (!state) return null;
+  if (state !== "ready") return <p className="text-xs text-pretty text-muted-foreground">{state === "missing" ? r.missing : r.signedOut}</p>;
+  return (
+    <div className="flex flex-col gap-2">
+      {trouble && (
+        <p className="text-sm text-pretty" role="alert">
+          {r[trouble]}
+        </p>
+      )}
+      <Button className="h-auto min-h-9 self-start py-2 whitespace-normal" onClick={() => void reader.read()}>
+        {r.ask}
+      </Button>
+      <p className="text-xs text-pretty text-muted-foreground">{r.note}</p>
+    </div>
+  );
+}
+
 interface PhotoState {
+  file: Blob | null;
   url: string | null;
   take: (file: File | undefined) => Promise<void>;
   remove: () => void;
@@ -269,13 +323,14 @@ interface PhotoState {
 
 /** The person's photo, held only while this window is open; the one of a known print is read from its record. */
 function usePhoto(print: string | undefined): PhotoState {
-  const [url, setUrl] = useState<string | null>(null);
+  const [{ file, url }, set] = useState<{ file: Blob | null; url: string | null }>({ file: null, url: null });
+  const hold = (b: Blob | null) => set({ file: b, url: b && URL.createObjectURL(b) });
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
   useEffect(() => {
     if (!print) return;
     let live = true;
     void loadPhoto(print).then(
-      (file) => live && file && setUrl(URL.createObjectURL(file)),
+      (b) => live && b && hold(b),
       () => undefined,
     );
     return () => {
@@ -283,16 +338,17 @@ function usePhoto(print: string | undefined): PhotoState {
     };
   }, [print]);
   return {
+    file,
     url,
-    take: async (file) => {
-      if (!file) return;
+    take: async (picked) => {
+      if (!picked) return;
       try {
-        setUrl(URL.createObjectURL(await shrinkPhoto(file)));
+        hold(await shrinkPhoto(picked));
       } catch {
         toast.error(t.learn.photoFailed);
       }
     },
-    remove: () => setUrl(null),
+    remove: () => hold(null),
   };
 }
 

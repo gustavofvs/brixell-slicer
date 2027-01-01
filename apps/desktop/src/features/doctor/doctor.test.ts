@@ -116,3 +116,9 @@ it("knows a picture for every complaint that has a fix, and uses every fix", () 
   const used = new Set(DEFECTS.flatMap((d) => stepsFor(d, open).map((s) => s.id)));
   expect(STEPS.filter((s) => !used.has(s))).toEqual(["addSupport"]);
 });
+
+it("knows the same defects as the program that reads the photo", async () => {
+  const rust = (await import("../../../src-tauri/src/photo_reader.rs?raw")).default;
+  const list = rust.slice(rust.indexOf("const FLAWS"), rust.indexOf("];", rust.indexOf("const FLAWS")));
+  expect([...list.matchAll(/\(\s*"(\w+)",/g)].map((m) => m[1]).sort()).toEqual([...DEFECTS].sort());
+});

@@ -508,3 +508,11 @@ export interface SupportNeed {
   /** Places worth a warning; the others only come out rough underneath. */
   serious: number;
 }
+
+/** What the person's AI program said about the photo of a bad print. */
+export interface PhotoReading {
+  defect: string | null;
+  also: string[];
+  unsure: boolean;
+  saw: string;
+}
