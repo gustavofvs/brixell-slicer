@@ -4,7 +4,7 @@ import { t } from "@/i18n";
 import { erpApi, forgetErp, type ErpQuote } from "../erp/api";
 import { view } from "../erp/testing";
 import { ErpOrder } from "./ErpOrder";
-import type { Batch } from "./quote";
+import type { Batch } from "./quoteModel";
 
 vi.mock("../slicer/SlicerContext", () => ({ useSlicer: () => ({ state: { setup: null } }) }));
 

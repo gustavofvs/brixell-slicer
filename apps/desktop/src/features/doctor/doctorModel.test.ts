@@ -3,7 +3,7 @@ import { shippedPrinters } from "../slicer/guide/shippedFixtures";
 import { initialState, reducer, type SlicerState } from "../slicer/state";
 import { testSetup } from "../slicer/ui/fixtures";
 import { PROBLEMS } from "../learn/prints";
-import { DEFECTS, defectOf, nextStep, noteTried, startOver, STEPS, stepsFor, treatment, triedFor, type Patient, type Step } from "./doctor";
+import { DEFECTS, defectOf, nextStep, noteTried, startOver, STEPS, stepsFor, treatment, triedFor, type Patient, type Step } from "./doctorModel";
 
 const KNOWN = ["brim_type", "brim_width", "initial_layer_speed", "top_shell_layers", "sparse_infill_density", "outer_wall_speed", "outer_wall_acceleration", "enable_support", "brixell_support_auto", "support_top_z_distance", "support_threshold_angle", "wall_loops"];
 const pla = {

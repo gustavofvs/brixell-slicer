@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { MakerKind } from "../slicer/types";
-import { screenFont, type MakerFont, type PieceColors } from "./maker";
+import { screenFont, type MakerFont, type PieceColors } from "./makerModel";
 
 interface Props {
   kind: MakerKind;

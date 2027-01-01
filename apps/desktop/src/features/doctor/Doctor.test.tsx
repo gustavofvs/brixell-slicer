@@ -6,7 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { SlicerProvider, useSlicer } from "../slicer/SlicerContext";
 import { testSetup } from "../slicer/ui/fixtures";
-import { openDoctor } from "./doctor";
+import { openDoctor } from "./doctorModel";
 import { DoctorHost } from "./DoctorHost";
 
 const answers = vi.hoisted(() => ({ calls: [] as string[], photo: (): unknown => null, reader: "ready" }));

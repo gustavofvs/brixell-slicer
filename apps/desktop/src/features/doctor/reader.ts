@@ -4,7 +4,7 @@ import { t } from "@/i18n";
 import { getLocale } from "@/lib/locale";
 import { api } from "../slicer/api";
 import type { AppError, PhotoReading } from "../slicer/types";
-import { DEFECTS, type Defect } from "./doctor";
+import { DEFECTS, type Defect } from "./doctorModel";
 
 /** The person's yes to the photo leaving this computer. Asked once; the line under the button keeps saying where it goes. */
 const AGREED = "brixell.doctor.sendPhoto";

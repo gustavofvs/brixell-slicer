@@ -29,7 +29,7 @@ import { paintGeometry } from "../slicer/painting/overlay";
 import type { PlateObject } from "../slicer/state";
 import { volumeColor } from "../slicer/volumes";
 import { meshGeometry } from "../slicer/viewport/meshGeometry";
-import type { Batch } from "./quote";
+import type { Batch } from "./quoteModel";
 
 /** Space between two plates photographed together, mm. */
 const PLATE_GAP = 12;

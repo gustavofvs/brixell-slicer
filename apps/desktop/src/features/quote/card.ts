@@ -1,6 +1,6 @@
 import { t } from "@/i18n";
 import { lab } from "../slicer/painting/suggest";
-import type { QuoteCard } from "./quote";
+import type { QuoteCard } from "./quoteModel";
 
 /** Three times as wide as a phone screen, so the smallest text is as large there as a chat message. */
 export const CARD_WIDTH = 1080;

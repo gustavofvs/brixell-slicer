@@ -9,7 +9,7 @@ import { asAppError } from "../slicer/api";
 import { errorMessage } from "../slicer/errors";
 import { useSlicer } from "../slicer/SlicerContext";
 import { orderOf, printsOne, projectOf } from "./order";
-import type { Batch } from "./quote";
+import type { Batch } from "./quoteModel";
 
 /** The buyer said yes: the quote becomes an order. Only for who uses an ERP. */
 export function ErpOrder({ batch, name, colors, quantity, price, days }: { batch: Batch; name: string; colors: string; quantity: number; price: number; days: number }) {

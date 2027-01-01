@@ -8,7 +8,7 @@ import type { PiecePreview } from "../slicer/types";
 import { meshGeometry } from "../slicer/viewport/meshGeometry";
 import { readSceneTheme } from "../slicer/viewport/sceneTheme";
 import { Studio } from "../slicer/viewport/Studio";
-import type { PieceColors } from "./maker";
+import type { PieceColors } from "./makerModel";
 
 /** What lies flat on the plate is shown leaning back, as on a shelf. */
 const ON_SHELF = new Matrix4().makeRotationX((68 * Math.PI) / 180);

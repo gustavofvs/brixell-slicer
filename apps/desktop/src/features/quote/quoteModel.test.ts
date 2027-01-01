@@ -3,7 +3,7 @@ import { setCurrency, toPayable } from "@/lib/currency";
 import { costOf } from "../slicer/cost";
 import { wrap } from "./card";
 import { orderOf, printsOne } from "./order";
-import { accountOf, cardOf, colorName, daysFor, loadTaste, messageOf, saveTaste } from "./quote";
+import { accountOf, cardOf, colorName, daysFor, loadTaste, messageOf, saveTaste } from "./quoteModel";
 
 const taste = { labour: 5, packaging: 3, profit: 100, hoursPerDay: 10, slackDays: 2 };
 

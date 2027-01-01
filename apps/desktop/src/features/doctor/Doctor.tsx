@@ -10,7 +10,7 @@ import { openCalibration } from "../slicer/calibrationRuns";
 import { decisionLabel, decisionValue } from "../slicer/guide/texts";
 import { useSlicer } from "../slicer/SlicerContext";
 import { hasOwnSetup } from "../slicer/state";
-import { closeDoctor, DEFECTS, isMachineFault, nextStep, noteTried, patientOf, startOver, stepsFor, treatment, triedFor, type Change, type Defect, type Step, type Visit } from "./doctor";
+import { closeDoctor, DEFECTS, isMachineFault, nextStep, noteTried, patientOf, startOver, stepsFor, treatment, triedFor, type Change, type Defect, type Step, type Visit } from "./doctorModel";
 import { Drawing } from "./Drawing";
 import { useReader, type Reader } from "./reader";
 

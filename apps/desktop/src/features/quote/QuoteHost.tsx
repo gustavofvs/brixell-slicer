@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { closeQuote, useQuoteOpen } from "./quote";
+import { closeQuote, useQuoteOpen } from "./quoteModel";
 
 const Quote = lazy(() => import("./Quote"));
 

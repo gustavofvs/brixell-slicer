@@ -3,7 +3,7 @@ import { t } from "@/i18n";
 import { toPayable } from "@/lib/currency";
 import { formatList, formatMoney, formatNumber } from "@/lib/format";
 import { getLocale } from "@/lib/locale";
-import { MAKER_COLORS, type MakerColor } from "../maker/maker";
+import { MAKER_COLORS, type MakerColor } from "../maker/makerModel";
 import { bedOf, partsOnPlate } from "../slicer/geometry";
 import { lab } from "../slicer/painting/suggest";
 import { projectTotals } from "../slicer/plateTotals";

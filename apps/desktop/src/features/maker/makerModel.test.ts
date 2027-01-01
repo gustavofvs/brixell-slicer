@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { FIRST_TASTE, loadTaste, MAX_NAME, namesIn, optionsFor, saveTaste, sizeOf } from "./maker";
+import { FIRST_TASTE, loadTaste, MAX_NAME, namesIn, optionsFor, saveTaste, sizeOf } from "./makerModel";
 
 describe("names of a piece", () => {
   it("takes one name, or one per line without the empty ones", () => {

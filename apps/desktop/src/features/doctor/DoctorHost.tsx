@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { closeDoctor, useVisit } from "./doctor";
+import { closeDoctor, useVisit } from "./doctorModel";
 
 const Doctor = lazy(() => import("./Doctor"));
 

@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useBrixellAccount } from "../accounts/BrixellAccount";
 import { counting, countPrint } from "../community/counting";
 import { AfterAnswer, type AfterStep } from "./AfterAnswer";
-import { defectOf, openDoctor } from "../doctor/doctor";
+import { defectOf, openDoctor } from "../doctor/doctorModel";
 import { atLimit } from "./adjust";
 import { savePhoto, shrinkPhoto } from "./photos";
 import { allPrints, answerPrint, canOffer, noteOffered, notePhoto, notPrintedYet, PROBLEMS, type PrintRecord, type Problem } from "./prints";

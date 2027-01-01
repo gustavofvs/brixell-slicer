@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { Defect } from "./doctor";
+import type { Defect } from "./doctorModel";
 
 /** Height of one drawn layer. */
 const PITCH = 6;

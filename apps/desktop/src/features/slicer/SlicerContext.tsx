@@ -57,7 +57,7 @@ import {
 import { fetchDisplayMesh, missingProfiles, projectAction, projectPlates } from "./projectPlates";
 import { projectContent } from "./projectContent";
 import { sliceObjects } from "./sliceObjects";
-import type { PieceColors } from "../maker/maker";
+import type { PieceColors } from "../maker/makerModel";
 import { askAboutNewParts, letBrixChoose } from "./guide/ask";
 import { adviceValues } from "./advice";
 import { ownAngle, planGuide, type GuidePlan } from "./guide/plan";

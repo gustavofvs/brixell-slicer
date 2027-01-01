@@ -3,7 +3,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney } from "@/lib/format";
-import { openQuote } from "../../quote/quote";
+import { openQuote } from "../../quote/quoteModel";
 import { errorMessage } from "../errors";
 import { projectTotals, type PlateTotal } from "../plateTotals";
 import { useSlicer } from "../SlicerContext";

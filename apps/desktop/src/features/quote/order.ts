@@ -1,7 +1,7 @@
 import { projectContent } from "../slicer/projectContent";
 import type { SlicerState } from "../slicer/state";
 import type { ErpQuote, QuoteProject } from "../erp/api";
-import type { Batch } from "./quote";
+import type { Batch } from "./quoteModel";
 
 /**
  * The project goes along only when printing it once makes one of what was

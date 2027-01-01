@@ -14,7 +14,7 @@ import { asAppError } from "../slicer/api";
 import { errorMessage } from "../slicer/errors";
 import { useSlicer } from "../slicer/SlicerContext";
 import { severalFilaments } from "../slicer/state";
-import { clampSize, closeMaker, loadTaste, MAKER_COLORS, MAKER_FONTS, MAKER_KINDS, MAKER_SIZES, MAX_NAME, MAX_NAMES, namesIn, optionsFor, saveTaste, screenFont, sizeOf, type MakerColor, type MakerTaste, type PieceColors } from "./maker";
+import { clampSize, closeMaker, loadTaste, MAKER_COLORS, MAKER_FONTS, MAKER_KINDS, MAKER_SIZES, MAX_NAME, MAX_NAMES, namesIn, optionsFor, saveTaste, screenFont, sizeOf, type MakerColor, type MakerTaste, type PieceColors } from "./makerModel";
 import { PiecePicture } from "./PiecePicture";
 import { PieceView } from "./PieceView";
 import { usePiece } from "./usePiece";

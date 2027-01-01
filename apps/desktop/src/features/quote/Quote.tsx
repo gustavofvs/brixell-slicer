@@ -19,7 +19,7 @@ import { useShell } from "../slicer/ui/ShellContext";
 import { CARD_WIDTH, cardFonts, drawCard, loadPicture, PHOTO_HEIGHT, shrinkLogo } from "./card";
 import { ErpOrder } from "./ErpOrder";
 import { photographPieces } from "./photo";
-import { accountOf, batchOf, cardOf, closeQuote, colorNames, daysFor, loadTaste, messageOf, saveTaste, sizeText, type Batch, type QuoteTaste } from "./quote";
+import { accountOf, batchOf, cardOf, closeQuote, colorNames, daysFor, loadTaste, messageOf, saveTaste, sizeText, type Batch, type QuoteTaste } from "./quoteModel";
 
 const LABEL = "text-sm font-medium";
 const MAX_QUANTITY = 9999;

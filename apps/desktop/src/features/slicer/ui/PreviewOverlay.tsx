@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney, formatNumber, formatSpan } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { openQuote } from "../../quote/quote";
+import { openQuote } from "../../quote/quoteModel";
 import { api } from "../api";
 import { GRADIENT_MODES, GRADIENT_UNITS, isGradient, RAMP_CSS, valueRange, type ColorBy } from "../colorModes";
 import { changeMoves, changesUntil } from "../colorChanges";

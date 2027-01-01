@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { closeMaker, useMakerOpen } from "./maker";
+import { closeMaker, useMakerOpen } from "./makerModel";
 
 const load = () => import("./Maker");
 const Maker = lazy(load);
