@@ -1,0 +1,25 @@
+name: Clean branches
+
+# Deletes task branches (claude/*) whose work is already in dev. See scripts/clean-branches.sh.
+on:
+  push:
+    branches: [dev]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: clean-branches
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+      - run: scripts/clean-branches.sh
