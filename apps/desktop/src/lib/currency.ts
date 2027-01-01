@@ -57,3 +57,11 @@ const STARTING: Partial<Record<Currency, { pricePerKg: number; energyPriceKwh: n
 };
 
 export const startingPrices = (currency: Currency = getCurrency()) => STARTING[currency];
+
+/** A price as it can be paid: to the cent, or to the whole yen. */
+export function toPayable(amount: number, currency: Currency = getCurrency()): number {
+  const digits = new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  const unit = 10 ** digits;
+  // 1.005 is stored a hair under itself and would lose its cent.
+  return Math.round(amount * unit * (1 + Number.EPSILON)) / unit;
+}

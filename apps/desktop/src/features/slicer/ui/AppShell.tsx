@@ -24,6 +24,7 @@ import { useSlicer } from "../SlicerContext";
 import { allSlices, type PlateObject, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { MakerHost } from "../../maker/MakerHost";
+import { QuoteHost } from "../../quote/QuoteHost";
 import { CalibrationHost } from "./calibration/CalibrationDialog";
 import { HowItWent } from "../../learn/HowItWent";
 import { ErpHost } from "../../erp/ErpHost";
@@ -400,7 +401,8 @@ export function AppShell() {
               {/* Keep the 3D workspace alive after its first visit so returning to Prepare/Preview is instant. */}
               {(workspaceAlive || isWorkspace) && (
                 <motion.div
-                  aria-hidden={!isWorkspace}
+                  // Not aria-hidden: windows open over the app set and clear that one, and two in a row left it on.
+                  inert={!isWorkspace}
                   initial={false}
                   animate={{
                     opacity: isWorkspace ? 1 : 0,
@@ -535,6 +537,7 @@ export function AppShell() {
           )}
           <CalibrationHost />
           <MakerHost />
+          <QuoteHost />
           <LessonHost />
           <PluginWindows />
           {totals && (

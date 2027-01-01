@@ -7,9 +7,11 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney, formatNumber, formatSpan } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { openQuote } from "../../quote/quote";
 import { api } from "../api";
 import { GRADIENT_MODES, GRADIENT_UNITS, isGradient, RAMP_CSS, valueRange, type ColorBy } from "../colorModes";
 import { changeMoves, changesUntil } from "../colorChanges";
@@ -218,6 +220,11 @@ export function PreviewOverlay({ layers, paths, upTo, onUpTo, moves, onMoves, co
             {changes > 0 && <Stat label={t.colorChanges.label} value={formatNumber(changes)} />}
             {changes > 0 && summary.purgeGrams !== undefined && summary.purgeGrams > 0 && <Stat label={t.slice.purge} value={formatGrams(summary.purgeGrams)} />}
           </dl>
+          <div className="shrink-0 px-3 pb-3">
+            <Button variant="secondary" size="sm" className="w-full" disabled={state.slice.status !== "done" || state.slice.stale} onClick={openQuote}>
+              {t.quote.open}
+            </Button>
+          </div>
         </motion.section>
         {state.manualSwap && <SwapPanel result={result} onLayer={userUpTo} />}
         {gcodeLine > 0 && <GcodePanel line={gcodeLine} gcode={result.gcodePath} />}

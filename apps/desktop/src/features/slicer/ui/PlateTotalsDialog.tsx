@@ -3,6 +3,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney } from "@/lib/format";
+import { openQuote } from "../../quote/quote";
 import { errorMessage } from "../errors";
 import { projectTotals, type PlateTotal } from "../plateTotals";
 import { useSlicer } from "../SlicerContext";
@@ -84,6 +85,16 @@ export function PlateTotalsDialog({ onClose }: { onClose: () => void }) {
               {t.plates.total.sliceRest}
             </Button>
           )}
+          <Button
+            variant="ghost"
+            disabled={ready === 0 || slicing}
+            onClick={() => {
+              onClose();
+              openQuote();
+            }}
+          >
+            {t.quote.open}
+          </Button>
           <Button disabled={ready === 0 || slicing} onClick={() => void saveWithToast(actions.saveAllGcode, t.plates.exportedAll)}>
             {t.plates.exportAll}
           </Button>

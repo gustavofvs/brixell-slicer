@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { allSlices } from "../state";
 import { formatPreparePerfectSummary } from "../preparePerfect";
 import { openMaker } from "../../maker/maker";
+import { openQuote } from "../../quote/quote";
 import { openGuide } from "../guide/ask";
 import { useSlicer } from "../SlicerContext";
 import { splitWithToast } from "./splitWithToast";
@@ -102,6 +103,14 @@ function useActions(): LauncherAction[] {
         keywords: t.launcher.keywords.maker,
         disabled: !ready,
         run: openMaker,
+      },
+      {
+        id: "quote",
+        group: "file",
+        label: t.quote.open,
+        keywords: t.launcher.keywords.quote,
+        disabled: !anySliced,
+        run: openQuote,
       },
       {
         id: "saveProject",

@@ -4,6 +4,7 @@ mod account_commands;
 mod bambu_commands;
 mod bed_commands;
 mod catalog_commands;
+mod clipboard;
 mod cloud_commands;
 mod commands;
 mod community_commands;
@@ -306,6 +307,8 @@ pub fn run() {
             plugin_commands::plugin_hang_up,
             plugin_commands::plugin_upload,
             plugin_commands::plugin_prepare_job,
+            clipboard::copy_picture,
+            clipboard::copy_text,
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| panic!("failed to start the app: {err}"))

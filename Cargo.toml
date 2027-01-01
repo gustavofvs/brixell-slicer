@@ -55,6 +55,7 @@ base64 = "0.23"
 md-5 = "0.11"
 uuid = { version = "1.26", features = ["v4", "serde"] }
 keyring = "3.6"
+arboard = { version = "3.6", default-features = false, features = ["image-data", "wayland-data-control"] }
 regex = "1.13"
 url = "2.5"
 percent-encoding = "2.3"

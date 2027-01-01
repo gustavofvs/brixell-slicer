@@ -95,6 +95,9 @@ export const api = {
   saveGcode: (dest: string, gcode?: string, pauses?: number[], machine?: string) => invoke<void>("save_gcode", { dest, gcode, pauses, machine }),
   openInBambuConnect: (name: string, gcode: string, pauses: number[], machine: string) =>
     invoke<void>("open_in_bambu_connect", { name, gcode, pauses, machine }),
+  /** Puts a picture where the next paste finds it: in a chat, a mail, a document. */
+  copyPicture: ({ data, width }: ImageData) => invoke<void>("copy_picture", new Uint8Array(data.buffer, data.byteOffset, data.byteLength), { headers: { "x-width": String(width) } }),
+  copyText: (text: string) => invoke<void>("copy_text", { text }),
   openTranslationHelp: () => invoke<void>("open_translation_help"),
   saveProject: (path: string, objects: { id: number; matrix: number[] }[], app: ProjectFile) => invoke<void>("save_project", { path, objects, app }),
   exportPlate: (path: string, objects: { id: number; matrix: number[] }[]) => invoke<void>("export_plate", { path, objects }),

@@ -105,6 +105,8 @@ export function errorMessage(error: AppError): string {
       return e.cutMissed;
     case "makeFailed":
       return e.makeFailed;
+    case "copyFailed":
+      return e.copyFailed;
     case "textFailed":
       return e.textFailed;
     case "postProcessFailed":
