@@ -39,6 +39,7 @@ import { meshCache } from "./meshCache";
 import { calibrationItems, type CalibrationKind, type Sweep } from "./calibration";
 import { brixPaint } from "./brixPaint";
 import { projectTotals } from "./plateTotals";
+import { broughtBy, planSlots } from "./openedDetails";
 import { carryPaint } from "./painting/carry";
 import { wholeMesh as fullMesh } from "./painting/usePainting";
 import { carryVolumes, isSolid, reaches, wholeFootprint, wholeMesh } from "./volumes";
@@ -100,6 +101,7 @@ import type {
   MachineInfo,
   ModelInfo,
   ModelOrigin,
+  OpenResult,
   PrimitiveKind,
   PrinterSetup,
   ProjectFile,
@@ -400,7 +402,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       .catch(() => setPrinters([]));
   }, [dispatch]);
 
-  const addModels = useCallback(async (models: ModelInfo[], filament = 1, paint?: ObjectPaint) => {
+  const addModels = useCallback(async (models: ModelInfo[], brought: (model: ModelInfo) => ReturnType<typeof broughtBy> = () => ({ filament: 1 })) => {
     const setup = stateRef.current.setup;
     if (!setup) return;
     const taken = stateRef.current.objects.map(boxOf);
@@ -409,7 +411,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       const model = models[idx]!;
       const mesh = await fetchDisplayMesh(model);
       const base: Placement = { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
-      const fp = footprint(mesh.positions, orientMatrix(model.report, base));
+      const own = brought(model);
+      await Promise.all((own.volumes ?? []).map(fetchDisplayMesh));
+      const fp = wholeFootprint({ ...model, volumes: own.volumes }, base, meshCache.getAny) ?? footprint(mesh.positions, orientMatrix(model.report, base));
       const spot = findFreeSpot(fp, taken, bedOf(setup.machine), partGap(stateRef.current, 5));
       taken.push({
         minX: spot.x + fp.minX,
@@ -419,8 +423,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       });
       added.push({
         ...model,
-        filament,
-        ...(paint ? { paint } : {}),
+        ...own,
         placement: { ...base, ...spot },
         footprint: fp,
         addedAt: performance.now(),
@@ -430,6 +433,18 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       }
     }
     if (added.length > 0) dispatch({ type: "objectsAdded", objects: added });
+  }, [dispatch]);
+
+  /** Makes room for the filaments of files just opened, and says what each of their parts brings. */
+  const takeDetails = useCallback((result: Pick<OpenResult, "models" | "details" | "filaments">) => {
+    const plan = planSlots(stateRef.current, result);
+    if (plan.slots) dispatch({ type: "syncSlots", slots: plan.slots });
+    const byId = new Map(result.details.map((d) => [d.id, d]));
+    return {
+      brought: (model: ModelInfo) => broughtBy(model, byId.get(model.id), plan),
+      /** Asks which spool has each colour, once the parts are on the plate. */
+      ask: () => plan.ask && askColorSlots(plan.ask),
+    };
   }, [dispatch]);
 
   /** Plate objects for new models (in plate coordinates). Only the first `stay`, or the ones it says, keep their spot; `skip` parts don't count as taken space. */
@@ -1074,15 +1089,17 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
             const failed = new Set(result.errors.map((e) => e.path));
             const opened = files.filter((f) => !failed.has(f));
             if (opened.length > 0 && !fromSite) setRecent(rememberFiles(opened));
-            await addModels(result.models);
+            const { brought, ask } = takeDetails(result);
+            await addModels(result.models, brought);
             if (result.models.length > 0) askAboutNewParts();
+            ask();
           },
         );
       } catch (err) {
         setOpenErrors(files.map((path) => ({ path, error: asAppError(err) })));
       }
     },
-    [addModels, loadProject, withModelLoading, snapshotActiveInto, switchProjectTab, newProjectTab, pickImportTarget, waitForWork],
+    [addModels, takeDetails, loadProject, withModelLoading, snapshotActiveInto, switchProjectTab, newProjectTab, pickImportTarget, waitForWork],
   );
 
   const openLink = useCallback(
@@ -1099,7 +1116,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         const { slots, setup } = stateRef.current;
         const material = (name: string) => setup?.filaments.find((f) => f.name === name)?.material;
         const colors = kind === "brixColors" ? brixPaint(slots.map((s) => s.color), slots.map((s) => material(s.filament))) : undefined;
-        await addModels([await api.addPrimitive(kind, SHAPE_SIZE[kind] ?? 20)], colors?.filament, colors?.paint);
+        await addModels([await api.addPrimitive(kind, SHAPE_SIZE[kind] ?? 20)], () => ({ filament: colors?.filament ?? 1, ...(colors?.paint ? { paint: colors.paint } : {}) }));
       } catch (err) {
         setOpenErrors([{ path: kind, error: asAppError(err) }]);
       }
@@ -1897,6 +1914,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         if (!ok) return false;
       }
       let importedAny = false;
+      let askAfter = (): void => {};
       await withModelLoading(
         {
           label: items.length > 1 ? t.plate.loadingModels(items.length) : t.plate.loadingModel,
@@ -1909,12 +1927,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           const taken = stateRef.current.objects.map(boxOf);
           const allErrors: ContextValue["openErrors"] = [];
           const prepared: PlateObject[] = [];
+          const opened: Pick<OpenResult, "models" | "details" | "filaments"> = { models: [], details: [], filaments: {} };
           let processed = 0;
 
           for (let start = 0; start < items.length; start += OPEN_BATCH_SIZE) {
             const batch = items.slice(start, start + OPEN_BATCH_SIZE);
             const result = await api.openModels(batch.map((item) => item.path));
             if (result.errors.length > 0) allErrors.push(...result.errors);
+            const details = new Map(result.details.map((d) => [d.id, d]));
+            Object.assign(opened.filaments, result.filaments);
 
             for (const rawModel of result.models) {
               processed += 1;
@@ -1933,7 +1954,14 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
                   model = repaired.model;
                 }
               }
+              const told = details.get(rawModel.id);
+              opened.models.push(model);
+              // Repairing renumbers the triangles, so the paint no longer fits them.
+              if (told) opened.details.push(model === rawModel ? told : { ...told, id: model.id, paint: { support: [], seam: [], color: [] } });
               const mesh = await fetchDisplayMesh(model);
+              const { volumes } = broughtBy(model, told, { of: () => 1, colors: false });
+              await Promise.all((volumes ?? []).map(fetchDisplayMesh));
+              const standsOn = (at: Placement) => wholeFootprint({ ...model, volumes }, at, meshCache.getAny) ?? footprint(mesh.positions, orientMatrix(model.report, at));
               const spec = byPath.get(model.source);
 
               let rotation: [number, number, number] = spec?.rotation ?? [0, 0, 0];
@@ -1944,15 +1972,15 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
               let scale = spec?.scale ?? 1;
               const initialScale = scale;
-              const probeFp = footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale }));
+              const probeFp = standsOn({ x: 0, y: 0, rotation, scale });
               if (options.autoFit) {
-                const unscaledFp = scale === 1 ? probeFp : footprint(mesh.positions, orientMatrix(model.report, { x: 0, y: 0, rotation, scale: 1 }));
+                const unscaledFp = scale === 1 ? probeFp : standsOn({ x: 0, y: 0, rotation, scale: 1 });
                 const fit = scaleToFit(unscaledFp, bedOf(setup.machine), setup.machine.maxHeight);
                 if (fit < scale) scale = fit;
               }
 
               const base: Placement = { x: 0, y: 0, rotation, scale };
-              const fp = scale === initialScale ? probeFp : footprint(mesh.positions, orientMatrix(model.report, base));
+              const fp = scale === initialScale ? probeFp : standsOn(base);
               const spot = findFreeSpot(fp, taken, bedOf(setup.machine), partGap(stateRef.current, 5));
               taken.push({ minX: spot.x + fp.minX, maxX: spot.x + fp.maxX, minY: spot.y + fp.minY, maxY: spot.y + fp.maxY });
 
@@ -1971,6 +1999,9 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
           if (allErrors.length > 0) setOpenErrors(allErrors);
           if (prepared.length === 0) return;
           importedAny = true;
+          const { brought, ask } = takeDetails(opened);
+          askAfter = ask;
+          prepared.forEach((o, i) => (prepared[i] = { ...o, ...brought(o) }));
 
           if (options.multiPlate) {
             const existing = allPlates(stateRef.current);
@@ -2010,9 +2041,10 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         },
       );
       if (importedAny) askAboutNewParts();
+      askAfter();
       return importedAny;
     },
-    [dispatch, pickImportTarget, withModelLoading],
+    [dispatch, pickImportTarget, takeDetails, withModelLoading],
   );
 
   const actions = useMemo<Actions>(

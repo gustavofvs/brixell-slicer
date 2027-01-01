@@ -145,6 +145,7 @@ fn parse_xml(text: &str, fallback_name: &str) -> Result<Vec<LoadedObject>, LoadE
                         objects.push(LoadedObject {
                             name: n,
                             mesh: std::mem::take(&mut mesh),
+                            extras: Default::default(),
                         });
                     }
                 }

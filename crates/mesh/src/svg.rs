@@ -77,6 +77,7 @@ pub(crate) fn parse_with_depth(
     Ok(vec![LoadedObject {
         name: name.to_owned(),
         mesh,
+        extras: Default::default(),
     }])
 }
 

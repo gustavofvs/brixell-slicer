@@ -1,5 +1,8 @@
 /** Types mirrored from the Rust side (apps/desktop/src-tauri/src/workspace.rs and crates/core). */
 
+import type { PaintChannel, PaintTree } from "./paint";
+import type { VolumeKind } from "./state";
+
 export type SettingValue = boolean | number | string;
 
 export type SettingKind =
@@ -171,8 +174,23 @@ export interface AppError {
   detail: string;
 }
 
+/** What a file told about a part besides its mesh. Slots are the file's own, from 1. */
+export interface OpenedDetails {
+  /** The part's model. */
+  id: number;
+  filament: number;
+  /** (triangle, what is painted in it). */
+  paint: Record<PaintChannel, [number, PaintTree][]>;
+  settings: Record<string, SettingValue>;
+  /** Attached to the part, where the file had them; filament 0 prints with the part's. */
+  volumes: { model: ModelInfo; kind: VolumeKind; filament: number; settings: Record<string, SettingValue> }[];
+}
+
 export interface OpenResult {
   models: ModelInfo[];
+  details: OpenedDetails[];
+  /** By file: the filaments of the project it was saved from, slot 1 first. */
+  filaments: Record<string, { color: string; material: string }[]>;
   errors: { path: string; error: AppError }[];
 }
 

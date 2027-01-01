@@ -173,6 +173,7 @@ pub fn parse(bytes: &[u8], name: &str) -> Result<Vec<LoadedObject>, LoadError> {
                 format!("{name} {}", i + 1)
             },
             mesh,
+            extras: Default::default(),
         })
         .collect())
 }

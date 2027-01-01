@@ -16,6 +16,7 @@ memchr = { workspace = true }
 quick-xml = { workspace = true }
 rayon = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 smallvec = { workspace = true }
 thiserror = { workspace = true }
 truck-meshalgo = { workspace = true }

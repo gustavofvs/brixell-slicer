@@ -1,17 +1,19 @@
 //! Model loading, primitives, CSG/mesh editing, inspection, and viewport packing.
 
 use super::profiles::allow_printer;
-use super::{AppError, CatalogEstimate, Model, ModelInfo, Workspace};
+use super::{AppError, CatalogEstimate, Model, ModelInfo, OpenedDetails, OpenedVolume, Workspace};
 use brixell_core::cost::{self, CostInputs};
 use brixell_core::engine::{CancelToken, PlacedObject, SliceJob, SlicerEngine};
-use brixell_core::profiles::{FilamentInfo, MachineInfo, ProfileKind, use_nozzle_values};
+use brixell_core::profiles::{FilamentInfo, MachineInfo, Profile, ProfileKind, use_nozzle_values};
 use brixell_core::settings::{self, Overrides};
 use brixell_engine::BrixellEngine;
 use brixell_mesh::{
-    BoolOp, CutError, CutOptions, Mesh, MeshReport, Primitive, PrintabilityReport, Shaded,
-    TextOptions, Transform, analyze_printability, heal, repair_mesh,
+    BoolOp, CutError, CutOptions, LoadedObject, Mesh, MeshReport, PaintTrees, PartKind, Primitive,
+    PrintabilityReport, Shaded, TextOptions, Transform, analyze_printability, heal, paint_on,
+    repair_mesh,
 };
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -49,6 +51,43 @@ pub enum CutRole {
     Dowel,
 }
 
+/// A part read from a file, before it has a place in the workspace.
+pub(crate) struct Opened {
+    pub(crate) model: Model,
+    filament: u8,
+    paint: PaintTrees,
+    settings: Overrides,
+    volumes: Vec<OpenedPart>,
+}
+
+struct OpenedPart {
+    model: Model,
+    kind: PartKind,
+    filament: u8,
+    settings: Overrides,
+}
+
+/// The settings a part may have of its own, out of what a file gives it.
+fn known_settings(values: &BTreeMap<String, String>) -> Overrides {
+    let text = |(k, v): (&String, &String)| (k.clone(), Value::String(v.clone()));
+    let profile = Profile {
+        name: String::new(),
+        kind: ProfileKind::Process,
+        path: PathBuf::new(),
+        values: values.iter().map(text).collect(),
+        user: false,
+    };
+    values
+        .keys()
+        .filter(|k| brixell_engine::REGION_KEYS.contains(&k.as_str()))
+        .filter_map(|k| {
+            let def = settings::find(k)?;
+            let value = def.read(&profile)?;
+            def.validate(&value).is_ok().then(|| (k.clone(), value))
+        })
+        .collect()
+}
+
 fn boolean_error(e: brixell_mesh::BooleanError) -> AppError {
     use brixell_mesh::BooleanError;
     match e {
@@ -60,45 +99,85 @@ fn boolean_error(e: brixell_mesh::BooleanError) -> AppError {
 
 impl Workspace {
     /// Parses a model file and computes its report without holding the workspace lock.
-    pub(crate) fn read_file_models(path: &Path) -> Result<Vec<Model>, AppError> {
-        let objects = brixell_mesh::load(path).map_err(|e| {
-            let code = match e {
-                brixell_mesh::LoadError::UnsupportedFormat(_) => "unsupportedFormat",
-                brixell_mesh::LoadError::Empty => "emptyModel",
-                brixell_mesh::LoadError::Io(_) => "readFailed",
-                _ => "invalidModel",
+    pub(crate) fn read_file_models(path: &Path) -> Result<Vec<Opened>, AppError> {
+        let model = |name: String, mesh: Mesh| {
+            let (mesh, report) = heal(mesh);
+            let display_mesh = (mesh.triangles.len() > DISPLAY_LOD_THRESHOLD).then(|| {
+                brixell_mesh::simplify_fast_lod(&mesh, display_lod_target(mesh.triangles.len()))
+            });
+            Model::with_display(name, path.to_owned(), mesh, report, display_mesh)
+        };
+        let open = |object: LoadedObject| {
+            let extras = object.extras;
+            let mut parts = extras.parts.into_iter();
+            let (mesh, painted) = match parts.next() {
+                Some(first) => (first.mesh, first.paint),
+                None => (object.mesh, extras.paint),
             };
-            AppError::new(code, e)
-        })?;
-        Ok(objects
-            .into_iter()
-            .map(|object| {
-                let (mesh, report) = heal(object.mesh);
-                let display_mesh = (mesh.triangles.len() > DISPLAY_LOD_THRESHOLD).then(|| {
-                    brixell_mesh::simplify_fast_lod(&mesh, display_lod_target(mesh.triangles.len()))
-                });
-                Model::with_display(object.name, path.to_owned(), mesh, report, display_mesh)
-            })
-            .collect())
+            let part = model(object.name.clone(), mesh);
+            Opened {
+                paint: paint_on(&part.mesh, &painted),
+                model: part,
+                filament: extras.filament,
+                settings: known_settings(&extras.settings),
+                volumes: parts
+                    .map(|p| OpenedPart {
+                        model: model(
+                            if p.name.is_empty() {
+                                object.name.clone()
+                            } else {
+                                p.name
+                            },
+                            p.mesh,
+                        ),
+                        kind: p.kind,
+                        filament: p.filament,
+                        settings: known_settings(&p.settings),
+                    })
+                    .collect(),
+            }
+        };
+        Ok(load_objects(path)?.into_iter().map(open).collect())
     }
 
-    /// Inserts already-parsed models into the workspace map and assigns unique IDs.
-    pub(crate) fn insert_loaded_models(&mut self, loaded: Vec<Model>) -> Vec<ModelInfo> {
-        let mut infos = Vec::with_capacity(loaded.len());
-        for model in loaded {
-            self.next_id += 1;
-            let id = self.next_id;
-            infos.push(model.info(id));
-            self.models.insert(id, model);
+    /// Adds what a file brought to the workspace, with what it told about each part.
+    pub(crate) fn insert_opened(
+        &mut self,
+        opened: Vec<Opened>,
+    ) -> (Vec<ModelInfo>, Vec<OpenedDetails>) {
+        let (mut infos, mut details) = (Vec::new(), Vec::new());
+        for o in opened {
+            let info = self.insert(o.model);
+            let volumes: Vec<OpenedVolume> = o
+                .volumes
+                .into_iter()
+                .map(|v| OpenedVolume {
+                    model: self.insert(v.model),
+                    kind: v.kind,
+                    filament: v.filament,
+                    settings: v.settings,
+                })
+                .collect();
+            let told = o.filament > 0 || !o.settings.is_empty() || !o.paint.is_empty();
+            if told || !volumes.is_empty() {
+                details.push(OpenedDetails {
+                    id: info.id,
+                    filament: o.filament.max(1),
+                    paint: o.paint,
+                    settings: o.settings,
+                    volumes,
+                });
+            }
+            infos.push(info);
         }
-        infos
+        (infos, details)
     }
 
     /// Loads a model file. A 3MF may hold several objects.
     #[cfg(test)]
     pub fn open(&mut self, path: &Path) -> Result<Vec<ModelInfo>, AppError> {
         let loaded = Self::read_file_models(path)?;
-        Ok(self.insert_loaded_models(loaded))
+        Ok(self.insert_opened(loaded).0)
     }
 
     pub(crate) fn insert(&mut self, model: Model) -> ModelInfo {
@@ -348,7 +427,8 @@ impl Workspace {
         }
         let mut objects = load_objects(source)?;
         let mesh = match objects.iter().position(|o| o.name == name) {
-            Some(i) if objects.len() > 1 => objects.swap_remove(i).mesh,
+            Some(i) if objects.len() > 1 => main_mesh(objects.swap_remove(i)),
+            _ if objects.len() == 1 => main_mesh(objects.swap_remove(0)),
             _ => merge(objects),
         };
         Ok(heal(mesh).0)
@@ -526,6 +606,14 @@ impl Workspace {
             layer_count,
             cost,
         })
+    }
+}
+
+/// The part itself, as it was opened: what is attached to it has models of its own.
+fn main_mesh(mut object: LoadedObject) -> Mesh {
+    match object.extras.parts.is_empty() {
+        true => object.mesh,
+        false => object.extras.parts.swap_remove(0).mesh,
     }
 }
 

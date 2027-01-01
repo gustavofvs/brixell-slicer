@@ -228,7 +228,7 @@ describe("HubScreen", () => {
             variants: [],
           };
         case "open_models":
-          return { models: [], errors: [] };
+          return { models: [], details: [], filaments: {}, errors: [] };
         default:
           return null;
       }

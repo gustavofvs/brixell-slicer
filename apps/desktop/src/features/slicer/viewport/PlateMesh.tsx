@@ -14,6 +14,7 @@ import { LivePaintOverlay, PaintOverlay } from "./PaintOverlay";
 import { CutMarks } from "./CutFace";
 import { meshGeometry } from "./meshGeometry";
 import { createBvhRaycast, trianglesWithin } from "./bvh";
+import { withAttached } from "./partsRaycast";
 import { PartHandles } from "./handles/PartHandles";
 import { GHOST_MATERIAL, printedMaterial } from "./printing";
 
@@ -180,6 +181,8 @@ export function PlateMesh({
   }, [object.id, drawLight, exact, cacheVersion]);
 
   const bvhRaycast = useMemo(() => createBvhRaycast(pickGeometry), [pickGeometry]);
+  // Painting and laying on a face are about the part's own surface.
+  const raycast = useMemo(() => (tool === "paint" || tool === "layFace" ? bvhRaycast : withAttached(bvhRaycast, object)), [bvhRaycast, object, tool]);
 
   const { min, max } = object.report.bounds;
   const center: [number, number, number] = [-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2];
@@ -329,7 +332,7 @@ export function PlateMesh({
         <group ref={stretch} scale={p.axes ?? EVEN}>
           <mesh
             geometry={geometry}
-            raycast={sliced ? NO_RAYCAST : bvhRaycast}
+            raycast={sliced ? NO_RAYCAST : raycast}
             position={center}
             castShadow={!printed}
             onPointerOver={(e) => {

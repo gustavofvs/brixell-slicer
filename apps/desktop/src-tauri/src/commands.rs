@@ -8,8 +8,8 @@
 use crate::plugin_commands::PluginState;
 use crate::plugin_hooks;
 use crate::workspace::{
-    AppError, ModelInfo, OpenedProject, PrinterSetup, ProfileDetail, ProjectObject, SliceRequest,
-    SliceResult, Workspace,
+    AppError, ModelInfo, OpenedDetails, OpenedProject, PrinterSetup, ProfileDetail, ProjectObject,
+    SliceRequest, SliceResult, Workspace,
 };
 use brixell_core::engine::{CancelToken, SliceError, SliceJob, SliceOutput, SlicerEngine};
 use brixell_core::gcode::PrintedPart;
@@ -21,6 +21,7 @@ use brixell_mesh::Primitive;
 use brixell_orca_bridge::{OrcaEngine, find_installations};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -244,6 +245,10 @@ pub struct FileError {
 #[serde(rename_all = "camelCase")]
 pub struct OpenResult {
     pub models: Vec<ModelInfo>,
+    /// Filaments, paint, parts and settings of the models that came with any.
+    pub details: Vec<OpenedDetails>,
+    /// By file: the filaments of the project it was saved from, slot 1 first.
+    pub filaments: HashMap<String, Vec<brixell_mesh::FileFilament>>,
     pub errors: Vec<FileError>,
 }
 
@@ -265,12 +270,26 @@ pub async fn open_models(
             .collect();
         let mut result = OpenResult {
             models: Vec::new(),
+            details: Vec::new(),
+            filaments: HashMap::new(),
             errors: Vec::new(),
         };
+        for (path, res) in &parsed {
+            if res.is_ok() && path.to_ascii_lowercase().ends_with(".3mf") {
+                let used = brixell_mesh::read_3mf_filaments(Path::new(path));
+                if !used.is_empty() {
+                    result.filaments.insert(path.clone(), used);
+                }
+            }
+        }
         let mut guard = lock(&ws);
         for (path, res) in parsed {
             match res {
-                Ok(loaded) => result.models.extend(guard.insert_loaded_models(loaded)),
+                Ok(opened) => {
+                    let (models, details) = guard.insert_opened(opened);
+                    result.models.extend(models);
+                    result.details.extend(details);
+                }
                 Err(error) => result.errors.push(FileError { path, error }),
             }
         }

@@ -3,12 +3,13 @@
 
 use crate::geometry::{Transform, Vec3};
 use crate::mesh::Mesh;
-use crate::{LoadError, LoadedObject};
+use crate::painted::{Channel, Painted};
+use crate::{LoadError, LoadedExtras, LoadedObject, LoadedPart, PartKind};
 use memchr::{memchr, memmem, memrchr};
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufReader, Read, Seek};
 use std::str::FromStr;
 use std::sync::OnceLock;
@@ -31,7 +32,20 @@ fn err(msg: impl Into<String>) -> LoadError {
 struct ObjectDef {
     name: Option<String>,
     mesh: Option<Mesh>,
+    paint: Vec<TrianglePaint>,
     components: Vec<Component>,
+}
+
+/// A painted triangle and the code of each of its paints, by [`Channel`].
+type TrianglePaint = (u32, [Option<Box<str>>; 3]);
+
+/// A mesh found under an object: one of Bambu Studio's parts.
+struct Piece {
+    /// Its object's id, as the settings file tells parts apart.
+    id: u32,
+    name: Option<String>,
+    mesh: Mesh,
+    paint: Vec<Painted>,
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +79,7 @@ pub fn parse<R: Read + Seek>(
         return Err(err("the build has no items"));
     }
 
+    let setup = object_setup(&mut zip);
     let mut out = Vec::with_capacity(build.len());
     let mut budget = Budget {
         visits: MAX_VISITS,
@@ -72,7 +87,7 @@ pub fn parse<R: Read + Seek>(
     };
     for (i, item) in build.iter().enumerate() {
         let path = item.path.clone().unwrap_or_else(|| root.clone());
-        let mut mesh = Mesh::default();
+        let mut pieces = Vec::new();
         let mut name = None;
         collect(
             &mut zip,
@@ -82,27 +97,241 @@ pub fn parse<R: Read + Seek>(
             &item.transform,
             0,
             &mut budget,
-            &mut mesh,
+            &mut pieces,
             &mut name,
         )?;
         let unit = files[&root].unit_to_mm;
         if (unit - 1.0).abs() > f32::EPSILON {
-            mesh = mesh.transformed(&Transform::scale(unit));
+            for piece in &mut pieces {
+                piece.mesh = piece.mesh.transformed(&Transform::scale(unit));
+                for p in &mut piece.paint {
+                    p.corners = p.corners.map(|c| c * unit);
+                }
+            }
         }
+        let own = setup.get(&item.object_id);
+        let (mesh, extras) = assemble(pieces, own);
         let real = |v: &Vec3| v.x.is_finite() && v.y.is_finite() && v.z.is_finite();
         if !mesh.vertices.iter().all(real) {
             return Err(err("a part is placed too far away"));
         }
-        let name = name.unwrap_or_else(|| {
+        let named = own.and_then(|o| o.name());
+        let name = named.or(name).unwrap_or_else(|| {
             if build.len() == 1 {
                 fallback_name.to_owned()
             } else {
                 format!("{fallback_name} {}", i + 1)
             }
         });
-        out.push(LoadedObject { name, mesh });
+        out.push(LoadedObject { name, mesh, extras });
     }
     Ok(out)
+}
+
+/// What Bambu Studio and OrcaSlicer write about an object or a part besides its mesh.
+#[derive(Debug, Default)]
+struct Setup {
+    id: u32,
+    kind: PartKind,
+    values: BTreeMap<String, String>,
+    parts: Vec<Setup>,
+}
+
+impl Setup {
+    fn name(&self) -> Option<String> {
+        let name = self.values.get("name")?;
+        (!name.trim().is_empty()).then(|| name.clone())
+    }
+
+    /// Filament slot from 1, 0 when it has none of its own.
+    fn filament(&self) -> u8 {
+        let slot = self.values.get("extruder");
+        slot.and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+    }
+
+    /// Everything else: print settings, along with names nobody here knows.
+    fn settings(&self) -> BTreeMap<String, String> {
+        let mut values = self.values.clone();
+        for other in ["name", "extruder", "matrix"] {
+            values.remove(other);
+        }
+        values.retain(|k, _| !k.starts_with("source_"));
+        values
+    }
+}
+
+/// The objects of `Metadata/model_settings.config`, by id.
+fn object_setup<R: Read + Seek>(zip: &mut ZipArchive<R>) -> HashMap<u32, Setup> {
+    const PATH: &str = "Metadata/model_settings.config";
+    let Ok(entry) = zip.by_name(PATH) else {
+        return HashMap::new();
+    };
+    let mut reader = Reader::from_reader(BufReader::new(entry.take(64 * 1024 * 1024)));
+    let (mut out, mut buf) = (HashMap::new(), Vec::new());
+    let (mut object, mut part): (Option<Setup>, Option<Setup>) = (None, None);
+    // A file cut short or broken still gives what came before.
+    while let Ok(event) = reader.read_event_into(&mut buf) {
+        match event {
+            Event::Eof => break,
+            Event::Start(e) | Event::Empty(e) => match e.local_name().into_inner() {
+                "object" => {
+                    object = attr_u32(&e, "id").ok().map(|id| Setup {
+                        id,
+                        ..Default::default()
+                    });
+                }
+                "part" if object.is_some() => {
+                    part = attr_u32(&e, "id").ok().map(|id| Setup {
+                        id,
+                        kind: match attr(&e, "subtype").as_deref() {
+                            Some("negative_part") => PartKind::Negative,
+                            Some("modifier_part") => PartKind::Modifier,
+                            Some("support_blocker") => PartKind::SupportBlocker,
+                            Some("support_enforcer") => PartKind::SupportEnforcer,
+                            _ => PartKind::Part,
+                        },
+                        ..Default::default()
+                    });
+                }
+                "metadata" => {
+                    if let Some(to) = part.as_mut().or(object.as_mut())
+                        && let (Some(k), Some(v)) = (attr(&e, "key"), attr(&e, "value"))
+                    {
+                        to.values.insert(k, v);
+                    }
+                }
+                _ => {}
+            },
+            Event::End(e) => match e.local_name().into_inner() {
+                "part" => {
+                    if let (Some(o), Some(p)) = (object.as_mut(), part.take()) {
+                        o.parts.push(p);
+                    }
+                }
+                "object" => {
+                    if let Some(o) = object.take() {
+                        out.insert(o.id, o);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        buf.clear();
+    }
+    out
+}
+
+/// More parts than this become one mesh, painted in their filaments.
+const MAX_PARTS: usize = 64;
+
+/// The mesh of an object and what the file tells about it.
+fn assemble(pieces: Vec<Piece>, setup: Option<&Setup>) -> (Mesh, LoadedExtras) {
+    let filament = setup.map_or(0, Setup::filament);
+    let count = pieces.len();
+    let mut parts: Vec<LoadedPart> = pieces
+        .into_iter()
+        .enumerate()
+        .map(|(i, piece)| {
+            let own = setup.and_then(|o| {
+                let here = o.parts.get(i).filter(|p| p.id == piece.id);
+                here.filter(|_| o.parts.len() == count)
+                    .or_else(|| o.parts.iter().find(|p| p.id == piece.id))
+            });
+            LoadedPart {
+                name: own.and_then(Setup::name).or(piece.name).unwrap_or_default(),
+                mesh: piece.mesh,
+                kind: own.map_or(PartKind::Part, |p| p.kind),
+                filament: own.map_or(0, Setup::filament),
+                paint: piece.paint,
+                settings: own.map(Setup::settings).unwrap_or_default(),
+            }
+        })
+        .filter(|p| !p.mesh.triangles.is_empty())
+        .collect();
+    // The others are attached to the first that prints.
+    if let Some(first) = parts.iter().position(|p| p.kind == PartKind::Part) {
+        let first = parts.remove(first);
+        parts.insert(0, first);
+    }
+    let mut settings = setup.map(Setup::settings).unwrap_or_default();
+    if let [only] = &parts[..] {
+        settings.extend(only.settings.clone());
+    }
+    let base = parts.first().map_or(0, |p| p.filament);
+    let filament = if base > 0 { base } else { filament };
+    let object = setup.map_or(0, Setup::filament);
+    for p in &mut parts {
+        if p.filament == 0 && p.kind == PartKind::Part {
+            p.filament = object;
+        }
+    }
+
+    let mut mesh = Mesh::default();
+    let mut paint = Vec::new();
+    for p in parts.iter().filter(|p| p.kind == PartKind::Part) {
+        let under = if p.filament == filament {
+            0
+        } else {
+            p.filament
+        };
+        if under > 0 {
+            let by_place: HashMap<_, &Painted> =
+                p.paint.iter().map(|q| (place(&q.corners), q)).collect();
+            paint.extend(p.mesh.triangles.iter().map(|t| {
+                let corners = t.map(|i| p.mesh.vertices[i as usize]);
+                let codes = by_place.get(&place(&corners)).map(|q| q.codes.clone());
+                Painted {
+                    // The codes count from the corner they were written for.
+                    corners: by_place
+                        .get(&place(&corners))
+                        .map_or(corners, |q| q.corners),
+                    codes: codes.unwrap_or_default(),
+                    under,
+                }
+            }));
+        } else {
+            paint.extend(p.paint.iter().cloned());
+        }
+        mesh.append(&p.mesh);
+    }
+
+    let differs = |p: &LoadedPart| {
+        p.kind != PartKind::Part || p.filament != filament || !p.settings.is_empty()
+    };
+    let painted = parts.iter().skip(1).any(|p| !p.paint.is_empty());
+    let others = parts.iter().any(|p| p.kind != PartKind::Part);
+    let apart = parts.len() > 1
+        && parts.len() <= MAX_PARTS
+        && parts[0].kind == PartKind::Part
+        && parts[1..].iter().any(differs);
+    if apart && painted {
+        // Only whole objects hold paint: the parts that print become one, and
+        // what is left stays attached to it.
+        let (mut whole, rest): (Vec<_>, Vec<_>) =
+            parts.into_iter().partition(|p| p.kind == PartKind::Part);
+        let mut first = whole.swap_remove(0);
+        (first.mesh, first.paint) = (mesh.clone(), paint.clone());
+        parts = std::iter::once(first).chain(rest).collect();
+    }
+    let extras = LoadedExtras {
+        filament,
+        paint,
+        settings,
+        parts: if apart && (others || !painted) {
+            parts
+        } else {
+            Vec::new()
+        },
+    };
+    (mesh, extras)
+}
+
+/// Tells a triangle by where its corners are, whichever comes first.
+fn place(corners: &[Vec3; 3]) -> [[u32; 3]; 3] {
+    let mut k = corners.map(|c| [c.x.to_bits(), c.y.to_bits(), c.z.to_bits()]);
+    k.sort_unstable();
+    k
 }
 
 /// How much one file may still unfold into.
@@ -134,7 +363,7 @@ fn collect<R: Read + Seek>(
     transform: &Transform,
     depth: usize,
     budget: &mut Budget,
-    out: &mut Mesh,
+    out: &mut Vec<Piece>,
     name: &mut Option<String>,
 ) -> Result<(), LoadError> {
     if depth > MAX_DEPTH {
@@ -150,7 +379,20 @@ fn collect<R: Read + Seek>(
     }
     budget.spend(object.mesh.as_ref())?;
     if let Some(mesh) = &object.mesh {
-        out.append(&mesh.transformed(transform));
+        let paint = object.paint.iter().filter_map(|(t, codes)| {
+            let tri = mesh.triangles.get(*t as usize)?;
+            Some(Painted {
+                corners: tri.map(|i| transform.apply(mesh.vertices[i as usize])),
+                codes: codes.clone(),
+                under: 0,
+            })
+        });
+        out.push(Piece {
+            id: object_id,
+            name: object.name.clone(),
+            paint: paint.collect(),
+            mesh: mesh.transformed(transform),
+        });
     }
     let components = object.components.clone();
     for c in components {
@@ -269,6 +511,7 @@ fn parse_model<R: Read>(input: R) -> Result<ModelFile, LoadError> {
     let mut current: Option<(u32, ObjectDef)> = None;
     let mut vertices: Vec<Vec3> = Vec::new();
     let mut triangles: Vec<[u32; 3]> = Vec::new();
+    let mut paint: Vec<TrianglePaint> = Vec::new();
     let mut in_build = false;
 
     loop {
@@ -288,6 +531,7 @@ fn parse_model<R: Read>(input: R) -> Result<ModelFile, LoadError> {
                     current = Some((id, def));
                     vertices.clear();
                     triangles.clear();
+                    paint.clear();
                 }
                 RUN => match runs
                     .next()
@@ -295,8 +539,15 @@ fn parse_model<R: Read>(input: R) -> Result<ModelFile, LoadError> {
                 {
                     Run::Vertices(v) if vertices.is_empty() => vertices = v,
                     Run::Vertices(v) => vertices.extend(v),
-                    Run::Triangles(t) if triangles.is_empty() => triangles = t,
-                    Run::Triangles(t) => triangles.extend(t),
+                    Run::Triangles(t, p) => {
+                        let before = triangles.len() as u32;
+                        paint.extend(p.into_iter().map(|(i, c)| (i + before, c)));
+                        if triangles.is_empty() {
+                            triangles = t;
+                        } else {
+                            triangles.extend(t);
+                        }
+                    }
                 },
                 "component" => {
                     let (_, def) = current
@@ -321,6 +572,7 @@ fn parse_model<R: Read>(input: R) -> Result<ModelFile, LoadError> {
                         vertices: std::mem::take(&mut vertices),
                         triangles: std::mem::take(&mut triangles),
                     });
+                    def.paint = std::mem::take(&mut paint);
                 }
                 "object" => {
                     if let Some((id, def)) = current.take() {
@@ -344,7 +596,7 @@ const BLOCK: usize = 2 * 1024 * 1024;
 
 enum Run {
     Vertices(Vec<Vec3>),
-    Triangles(Vec<[u32; 3]>),
+    Triangles(Vec<[u32; 3]>, Vec<TrianglePaint>),
 }
 
 /// Takes the vertices and triangles, nearly all of the file, out of the XML.
@@ -448,7 +700,7 @@ fn split_block(xml: &[u8]) -> Result<(Vec<u8>, Vec<Run>), LoadError> {
         let grows = open
             && match runs.last() {
                 Some(Run::Vertices(_)) => vertex,
-                Some(Run::Triangles(_)) => !vertex,
+                Some(Run::Triangles(..)) => !vertex,
                 None => false,
             };
         if !grows {
@@ -458,7 +710,7 @@ fn split_block(xml: &[u8]) -> Result<(Vec<u8>, Vec<Run>), LoadError> {
             runs.push(if vertex {
                 Run::Vertices(Vec::with_capacity(room))
             } else {
-                Run::Triangles(Vec::with_capacity(room))
+                Run::Triangles(Vec::with_capacity(room), Vec::new())
             });
             open = true;
         }
@@ -470,7 +722,13 @@ fn split_block(xml: &[u8]) -> Result<(Vec<u8>, Vec<Run>), LoadError> {
                 }
                 v.push(Vec3::new(x, y, z));
             }
-            Some(Run::Triangles(t)) => t.push(numbers(inside, [b"v1", b"v2", b"v3"])?),
+            Some(Run::Triangles(t, paint)) => {
+                // Nearly every triangle has its three corners and nothing else.
+                if let Some(codes) = paint_codes(inside) {
+                    paint.push((t.len() as u32, codes));
+                }
+                t.push(numbers(inside, [b"v1", b"v2", b"v3"])?);
+            }
             None => {}
         }
     }
@@ -481,6 +739,32 @@ fn split_block(xml: &[u8]) -> Result<(Vec<u8>, Vec<Run>), LoadError> {
 /// A name without its namespace prefix.
 fn local(name: &[u8]) -> &[u8] {
     memchr(b':', name).map_or(name, |i| &name[i + 1..])
+}
+
+/// The paint on a triangle: Bambu Studio's and OrcaSlicer's names, then PrusaSlicer's.
+fn paint_codes(mut text: &[u8]) -> Option<[Option<Box<str>>; 3]> {
+    memmem::find(text, b"paint_")
+        .or_else(|| memmem::find(text, b"custom_"))
+        .or_else(|| memmem::find(text, b"mmu_"))?;
+    let mut codes = [None, None, None];
+    while let Some(eq) = memchr(b'=', text) {
+        let key = local(text[..eq].trim_ascii());
+        let (&quote, value) = text[eq + 1..].trim_ascii_start().split_first()?;
+        let end = memchr(quote, value)?;
+        let channel = match key {
+            b"paint_supports" | b"custom_supports" => Some(Channel::Support),
+            b"paint_seam" | b"custom_seam" => Some(Channel::Seam),
+            b"paint_color" | b"mmu_segmentation" => Some(Channel::Color),
+            _ => None,
+        };
+        if let (Some(channel), Ok(code)) = (channel, std::str::from_utf8(&value[..end]))
+            && !code.is_empty()
+        {
+            codes[channel as usize] = Some(code.into());
+        }
+        text = &value[end + 1..];
+    }
+    codes.iter().any(Option::is_some).then_some(codes)
 }
 
 /// Three numeric attributes of an element, from the text after its name.
@@ -619,6 +903,47 @@ pub fn read_extra<R: Read + Seek>(reader: R, name: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// A filament of the project a 3MF was saved from.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FileFilament {
+    /// `#RRGGBB`.
+    pub color: String,
+    /// "PLA", "PETG"…; empty when the file has none.
+    pub material: String,
+}
+
+/// The filaments of a Bambu Studio or OrcaSlicer project, slot 1 first.
+pub fn filaments(path: &std::path::Path) -> Vec<FileFilament> {
+    let read = || -> Option<Vec<FileFilament>> {
+        let file = BufReader::new(std::fs::File::open(path).ok()?);
+        let bytes = read_extra(file, "Metadata/project_settings.config")?;
+        let all: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        let list = |key: &str| -> Vec<String> {
+            let values = all.get(key).and_then(|v| v.as_array());
+            let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
+            values.into_iter().flatten().map(text).collect()
+        };
+        let materials = list("filament_type");
+        let colors = list("filament_colour").into_iter().enumerate();
+        Some(
+            colors
+                .map(|(i, c)| FileFilament {
+                    color: hex_color(&c).unwrap_or_else(|| "#CCCCCC".to_owned()),
+                    material: materials.get(i).cloned().unwrap_or_default(),
+                })
+                .collect(),
+        )
+    };
+    read().unwrap_or_default()
+}
+
+/// `#RRGGBB` from a colour that may have its opacity after it.
+fn hex_color(text: &str) -> Option<String> {
+    let digits = text.trim().strip_prefix('#')?.get(..6)?;
+    let ok = digits.bytes().all(|b| b.is_ascii_hexdigit());
+    ok.then(|| format!("#{}", digits.to_ascii_uppercase()))
+}
+
 /// Extracts an embedded plate/model thumbnail from a `.3mf` archive, if present.
 pub fn extract_thumbnail(path: &std::path::Path) -> Option<Vec<u8>> {
     const MAX_THUMB_BYTES: u64 = 4 * 1024 * 1024;
@@ -754,6 +1079,93 @@ mod tests {
         // 1 cm cube = 10 mm, moved 2 cm = 20 mm.
         assert_relative_eq!(r.volume_mm3, 1000.0, epsilon = 1e-2);
         assert_relative_eq!(r.bounds.min.x, 20.0, epsilon = 1e-4);
+    }
+
+    /// An object of two cubes, as Bambu Studio saves it.
+    fn two_parts(parts: &str, paint: &str) -> Cursor<Vec<u8>> {
+        let painted = mesh_xml(&cube(10.0)).replacen("/></triangles>", paint, 1);
+        let objects = format!(
+            r#"<model unit="millimeter"><resources><object id="1">{}</object><object id="2">{painted}</object></resources><build/></model>"#,
+            mesh_xml(&cube(10.0))
+        );
+        let root = r#"<model unit="millimeter"><resources><object id="3"><components>
+<component p:path="/3D/Objects/a.model" objectid="1"/>
+<component p:path="/3D/Objects/a.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 20 0 0"/>
+</components></object></resources><build><item objectid="3" transform="1 0 0 0 1 0 0 0 1 100 50 0"/></build></model>"#;
+        let setup = format!(
+            r#"<?xml version="1.0"?><config><object id="3"><metadata key="name" value="Sign"/><metadata key="extruder" value="2"/><metadata key="wall_loops" value="4"/>{parts}</object></config>"#
+        );
+        package(&[
+            ("3D/3dmodel.model", root.to_owned()),
+            ("3D/Objects/a.model", objects),
+            ("Metadata/model_settings.config", setup),
+        ])
+    }
+
+    const PLAIN: &str = "/></triangles>";
+
+    #[test]
+    fn keeps_the_parts_filaments_and_settings_of_a_bambu_project() {
+        let file = two_parts(
+            r#"<part id="1" subtype="normal_part"><metadata key="name" value="Base"/></part>
+<part id="2" subtype="normal_part"><metadata key="name" value="Letter"/><metadata key="extruder" value="3"/><metadata key="source_file" value="x.stl"/></part>"#,
+            PLAIN,
+        );
+        let sign = parse(file, "file").unwrap().remove(0);
+        assert_eq!((sign.name.as_str(), sign.extras.filament), ("Sign", 2));
+        assert_eq!(sign.extras.settings.len(), 1);
+        assert_eq!(sign.extras.settings["wall_loops"], "4");
+        let parts = &sign.extras.parts;
+        assert_eq!(parts.len(), 2);
+        assert_eq!((parts[0].name.as_str(), parts[0].filament), ("Base", 2));
+        assert_eq!((parts[1].name.as_str(), parts[1].filament), ("Letter", 3));
+        assert_eq!(parts[1].mesh.bounds().unwrap().min.x, 120.0);
+        // As one mesh, the letter is painted in its filament.
+        assert_eq!(sign.mesh.triangle_count(), 24);
+        let paint = crate::paint_on(&sign.mesh, &sign.extras.paint).color;
+        assert_eq!(paint.len(), 12);
+        assert!(
+            paint
+                .iter()
+                .all(|(t, v)| *t >= 12 && *v == crate::PaintTree::Whole(3))
+        );
+    }
+
+    #[test]
+    fn modifiers_and_holes_are_not_part_of_the_mesh() {
+        let file = two_parts(
+            r#"<part id="1" subtype="normal_part"/><part id="2" subtype="modifier_part"><metadata key="sparse_infill_density" value="80%"/></part>"#,
+            PLAIN,
+        );
+        let sign = parse(file, "file").unwrap().remove(0);
+        assert_eq!(sign.mesh.triangle_count(), 12);
+        let m = &sign.extras.parts[1];
+        assert_eq!((m.kind, m.filament), (PartKind::Modifier, 0));
+        assert_eq!(m.settings["sparse_infill_density"], "80%");
+    }
+
+    #[test]
+    fn parts_that_print_alike_stay_one_mesh_with_their_paint() {
+        let file = two_parts(
+            r#"<part id="1" subtype="normal_part"/><part id="2" subtype="normal_part"/>"#,
+            r#" paint_color="0C" paint_supports="4"/></triangles>"#,
+        );
+        let sign = parse(file, "file").unwrap().remove(0);
+        assert!(sign.extras.parts.is_empty());
+        let paint = crate::paint_on(&sign.mesh, &sign.extras.paint);
+        assert_eq!(paint.color, vec![(23, crate::PaintTree::Whole(3))]);
+        assert_eq!(paint.support, vec![(23, crate::PaintTree::Whole(1))]);
+        // A painted part in another filament is joined too: only whole objects hold paint.
+        let file = two_parts(
+            r#"<part id="1" subtype="normal_part"/><part id="2" subtype="normal_part"><metadata key="extruder" value="1"/></part>"#,
+            r#" paint_color="0C"/></triangles>"#,
+        );
+        let sign = parse(file, "file").unwrap().remove(0);
+        assert!(sign.extras.parts.is_empty());
+        let color = crate::paint_on(&sign.mesh, &sign.extras.paint).color;
+        assert_eq!(color.len(), 12);
+        assert_eq!(color[11], (23, crate::PaintTree::Whole(3)));
+        assert_eq!(color[0], (12, crate::PaintTree::Whole(1)));
     }
 
     #[test]

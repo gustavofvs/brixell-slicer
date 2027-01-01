@@ -20,6 +20,29 @@ pub struct ModelInfo {
     pub report: MeshReport,
 }
 
+/// What a file told about a part besides its mesh. Slots are the file's own, from 1.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedDetails {
+    /// The part's model.
+    pub id: u32,
+    pub filament: u8,
+    pub paint: brixell_mesh::PaintTrees,
+    pub settings: Overrides,
+    /// Attached to the part, where the file had them.
+    pub volumes: Vec<OpenedVolume>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedVolume {
+    pub model: ModelInfo,
+    pub kind: brixell_mesh::PartKind,
+    /// 0 prints with the part's.
+    pub filament: u8,
+    pub settings: Overrides,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessInfo {

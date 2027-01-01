@@ -953,7 +953,7 @@ fn a_damaged_file_opens_ready_to_print() {
     let path = dir.path().join("damaged.stl");
     brixell_mesh::write_stl(&mesh, std::fs::File::create(&path).unwrap()).unwrap();
 
-    let opened = Workspace::read_file_models(&path).unwrap().remove(0);
+    let opened = Workspace::read_file_models(&path).unwrap().remove(0).model;
     assert!(opened.report.is_watertight, "{:?}", opened.report);
     assert!((opened.report.volume_mm3 - whole.volume_mm3).abs() < 0.01 * whole.volume_mm3);
     // Reading it again from disk gives the same part.
@@ -964,4 +964,62 @@ fn a_damaged_file_opens_ready_to_print() {
             .unwrap()
             .needs_repair
     );
+}
+
+#[test]
+fn a_project_of_another_slicer_keeps_its_parts_colours_and_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sign.3mf");
+    let object = |id: u32, paint: &str| {
+        let mesh = Primitive::Cube.mesh(10.0);
+        let vertices: String = mesh
+            .vertices
+            .iter()
+            .map(|v| format!(r#"<vertex x="{}" y="{}" z="{}"/>"#, v.x, v.y, v.z))
+            .collect();
+        let triangles: String = mesh
+            .triangles
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t;
+                format!(r#"<triangle v1="{a}" v2="{b}" v3="{c}"{paint}/>"#)
+            })
+            .collect();
+        format!(
+            r#"<object id="{id}"><mesh><vertices>{vertices}</vertices><triangles>{triangles}</triangles></mesh></object>"#
+        )
+    };
+    let root = format!(
+        r#"<model unit="millimeter"><resources>{}{}<object id="3"><components><component objectid="1"/><component objectid="2" transform="1 0 0 0 1 0 0 0 1 20 0 0"/></components></object></resources><build><item objectid="3"/></build></model>"#,
+        object(1, r#" paint_color="0C""#),
+        object(2, "")
+    );
+    let setup = r#"<config><object id="3"><metadata key="name" value="Sign"/><metadata key="extruder" value="2"/><metadata key="wall_loops" value="4"/><metadata key="nobody_knows" value="1"/><part id="1" subtype="normal_part"/><part id="2" subtype="modifier_part"><metadata key="name" value="Strong"/><metadata key="sparse_infill_density" value="80%"/></part></object></config>"#;
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for (name, text) in [
+        ("3D/3dmodel.model", root.as_str()),
+        ("Metadata/model_settings.config", setup),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+
+    let mut ws = Workspace::default();
+    let opened = Workspace::read_file_models(&path).unwrap();
+    let (models, details) = ws.insert_opened(opened);
+    assert_eq!((models.len(), details.len()), (1, 1));
+    let sign = &details[0];
+    assert_eq!((sign.id, sign.filament), (models[0].id, 2));
+    assert_eq!(models[0].report.triangle_count, sign.paint.color.len());
+    assert_eq!(sign.settings.keys().collect::<Vec<_>>(), ["wall_loops"]);
+    let part = &sign.volumes[0];
+    assert_eq!(part.model.name, "Strong");
+    assert_eq!(part.kind, brixell_mesh::PartKind::Modifier);
+    assert!(part.settings.contains_key("sparse_infill_density"));
+    assert!(part.model.report.bounds.min.x > models[0].report.bounds.max.x);
+    // Reading it again from disk gives the part without what is attached to it.
+    let again = Workspace::read_again(&path, "Sign").unwrap();
+    assert_eq!(again.report(), models[0].report);
 }

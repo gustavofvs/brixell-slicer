@@ -678,6 +678,7 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -735,6 +736,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "rayon",
  "serde",
+ "serde_json",
  "smallvec",
  "tempfile",
  "thiserror 2.0.21",

@@ -7,7 +7,7 @@ import { volumeColor } from "../volumes";
 import { CutMarks } from "./CutFace";
 import { meshGeometry } from "./meshGeometry";
 
-/** The volumes attached to a part, see-through in their kind's color, and extra parts in their filament's, as Orca draws them. Clicks go through to the part. `only` picks one kind. */
+/** The volumes attached to a part, see-through in their kind's color, and extra parts in their filament's, as Orca draws them. The part answers for clicks on them (see partsRaycast). `only` picks one kind. */
 export function VolumeMeshes({ object, slotColors, only, sliced }: { object: PlateObject; slotColors: string[]; only?: ObjectVolume["kind"]; sliced?: Plane | null }) {
   return (
     <>

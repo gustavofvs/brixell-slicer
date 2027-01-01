@@ -57,6 +57,7 @@ tauri-plugin-updater = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+zip = { workspace = true }
 
 # Saves a secret the way versions up to 0.2 did, to test the upgrade.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

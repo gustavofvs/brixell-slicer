@@ -14,6 +14,7 @@ mod extrude;
 mod geometry;
 mod mesh;
 mod obj;
+mod painted;
 mod primitives;
 mod repair;
 mod shading;
@@ -25,6 +26,8 @@ mod svg;
 mod text;
 mod threemf;
 
+use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 pub use adaptive::{adaptive_layers, smooth as smooth_layers};
@@ -38,6 +41,7 @@ pub use cut::{
 pub use extrude::{Outline, extrude};
 pub use geometry::{Aabb, Transform, Vec3};
 pub use mesh::{Mesh, MeshReport};
+pub use painted::{PaintTree, PaintTrees, Painted, paint_on};
 pub use primitives::Primitive;
 pub use repair::{RepairReport, heal, repair_mesh};
 pub use shading::{Shaded, shade};
@@ -47,8 +51,8 @@ pub use step::worker as step_worker;
 pub use stl::write_binary as write_stl;
 pub use text::{TextOptions, font_families, text_mesh};
 pub use threemf::{
-    WriteItem, extract_thumbnail as extract_3mf_thumbnail, read_extra as read_3mf_extra,
-    write as write_3mf,
+    FileFilament, WriteItem, extract_thumbnail as extract_3mf_thumbnail,
+    filaments as read_3mf_filaments, read_extra as read_3mf_extra, write as write_3mf,
 };
 
 /// A model object read from a file. A 3MF can hold several; an STL holds one.
@@ -57,7 +61,48 @@ pub struct LoadedObject {
     /// Name from the file, or the file name when the format has none.
     pub name: String,
     /// Triangles in millimetres, with any transform from the file already applied.
+    /// Everything that prints, as one.
     pub mesh: Mesh,
+    /// What only some 3MF files tell about it.
+    pub extras: LoadedExtras,
+}
+
+/// Filaments, paint, parts and settings that came with an object.
+#[derive(Debug, Clone, Default)]
+pub struct LoadedExtras {
+    /// Filament slot, from 1; 0 when the file has none.
+    pub filament: u8,
+    /// Paint of the whole mesh. Parts in another filament come painted in it.
+    pub paint: Vec<Painted>,
+    /// Its own settings, by Orca's names.
+    pub settings: BTreeMap<String, String>,
+    /// Its parts, when they can't be one mesh: several filaments, settings of
+    /// their own, modifiers. The first is the one the others are attached to.
+    pub parts: Vec<LoadedPart>,
+}
+
+/// What a part does in its object.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PartKind {
+    #[default]
+    Part,
+    Negative,
+    Modifier,
+    SupportBlocker,
+    SupportEnforcer,
+}
+
+/// A part of an object, in the same coordinates as the object's mesh.
+#[derive(Debug, Clone, Default)]
+pub struct LoadedPart {
+    pub name: String,
+    pub mesh: Mesh,
+    pub kind: PartKind,
+    /// Filament slot, from 1; 0 for the object's.
+    pub filament: u8,
+    pub paint: Vec<Painted>,
+    pub settings: BTreeMap<String, String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -104,6 +149,7 @@ pub fn load(path: &Path) -> Result<Vec<LoadedObject>, LoadError> {
             vec![LoadedObject {
                 name: fallback_name,
                 mesh: stl::parse(&bytes)?,
+                extras: LoadedExtras::default(),
             }]
         }
         "3mf" => {

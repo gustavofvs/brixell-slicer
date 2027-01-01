@@ -20,6 +20,7 @@ pub fn parse(text: &str, fallback_name: &str) -> Result<Vec<LoadedObject>, LoadE
             objects.push(LoadedObject {
                 name: name.to_owned(),
                 mesh: builder.finish(),
+                extras: Default::default(),
             });
         }
     };

@@ -191,7 +191,7 @@ describe("HomeScreen", () => {
             recommendations: { settings: [], suggestedMaterial: null, supportFreeHint: false },
           };
         case "open_models":
-          return { models: [], errors: [] };
+          return { models: [], details: [], filaments: {}, errors: [] };
         default:
           return null;
       }
