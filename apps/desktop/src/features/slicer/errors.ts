@@ -14,6 +14,8 @@ export function errorMessage(error: AppError): string {
   const e = t.errors;
   const plugin = Object.hasOwn(t.plugins.errors, error.code) ? t.plugins.errors[error.code as keyof typeof t.plugins.errors] : undefined;
   if (plugin) return typeof plugin === "function" ? plugin(error.detail) : plugin;
+  const erp = Object.hasOwn(t.erp.errors, error.code) ? t.erp.errors[error.code as keyof typeof t.erp.errors] : undefined;
+  if (erp) return typeof erp === "function" ? erp(formatList(error.detail.split("\n"))) : erp;
   switch (error.code) {
     case "unsupportedFormat":
       return e.unsupportedFormat;

@@ -264,6 +264,7 @@ impl Journal {
                 return Err(JournalError::NotWaiting);
             }
             j.starting = true;
+            j.changed_at = now();
             j.job_before = job_before;
             j.plan = Some(plan);
             Ok(())

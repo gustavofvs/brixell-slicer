@@ -25,6 +25,7 @@ import { allSlices, type PlateObject, type Tool, type View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import { CalibrationHost } from "./calibration/CalibrationDialog";
 import { HowItWent } from "../../learn/HowItWent";
+import { ErpHost } from "../../erp/ErpHost";
 import { HubProvider } from "../../hub/HubContext";
 import { pluginHost } from "../../plugins/runtime/host";
 import { PluginWindows } from "../../plugins/ui/PluginWindows";
@@ -43,11 +44,13 @@ const loadHubScreen = () => import("../../hub/ui/HubScreen").then((m) => ({ defa
 const loadCommunityScreen = () => import("../../community/CommunityScreen").then((m) => ({ default: m.CommunityScreen }));
 const loadPluginsScreen = () => import("../../plugins/ui/PluginsScreen").then((m) => ({ default: m.PluginsScreen }));
 const loadPrinterScreens = () => import("../../plugins/ui/PrinterScreens").then((m) => ({ default: m.PrinterScreens }));
+const loadJobsScreen = () => import("../../erp/JobsScreen").then((m) => ({ default: m.JobsScreen }));
 const loadViewport = () => import("../viewport/Viewport");
 const HubScreen = lazy(loadHubScreen);
 const CommunityScreen = lazy(loadCommunityScreen);
 const PluginsScreen = lazy(loadPluginsScreen);
 const PrinterScreens = lazy(loadPrinterScreens);
+const JobsScreen = lazy(loadJobsScreen);
 const ProfileEditor = lazy(() => import("./ProfileEditor").then((m) => ({ default: m.ProfileEditor })));
 const AppSettingsDialog = lazy(() => import("./AppSettingsDialog").then((m) => ({ default: m.AppSettingsDialog })));
 const Launcher = lazy(() => import("./Launcher").then((m) => ({ default: m.Launcher })));
@@ -63,6 +66,7 @@ function prefetchViewChunk(view: View): void {
   else if (view === "community") void loadCommunityScreen();
   else if (view === "plugins") void loadPluginsScreen();
   else if (view === "printer") void loadPrinterScreens();
+  else if (view === "jobs") void loadJobsScreen();
   else if (view === "prepare" || view === "preview") void loadViewport();
   // Both can end in the celebration, which starts too fast to load the model then.
   if (view === "hub" || view === "prepare") void preloadBrix();
@@ -429,6 +433,8 @@ export function AppShell() {
                           <CommunityScreen />
                         ) : state.view === "plugins" ? (
                           <PluginsScreen />
+                        ) : state.view === "jobs" ? (
+                          <JobsScreen />
                         ) : (
                           <PrinterScreens />
                         )}
@@ -505,6 +511,7 @@ export function AppShell() {
           <CalibrationHost />
           <LessonHost />
           <PluginWindows />
+          <ErpHost />
           <Toaster />
           <ColorSlotsDialog />
           <ConfirmHost />

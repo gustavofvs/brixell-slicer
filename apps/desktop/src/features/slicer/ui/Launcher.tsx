@@ -311,7 +311,7 @@ function useActions(): LauncherAction[] {
         icon,
         keys,
         keywords: t.launcher.keywords.view,
-        disabled: state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "plugins" || state.view === "printer",
+        disabled: state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "plugins" || state.view === "printer" || state.view === "jobs",
         run: () => shell.requestView(kind),
       })),
       {
@@ -390,6 +390,13 @@ function useActions(): LauncherAction[] {
         label: t.nav.printer,
         keywords: t.launcher.keywords.goPrinter,
         run: () => dispatch({ type: "setView", view: "printer" }),
+      },
+      {
+        id: "go:jobs",
+        group: "go",
+        label: t.erp.title,
+        keywords: ["erp"],
+        run: () => dispatch({ type: "setView", view: "jobs" }),
       },
       {
         id: "settings",

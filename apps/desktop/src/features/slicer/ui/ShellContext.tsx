@@ -3,7 +3,7 @@ import type { View } from "../state";
 import type { ViewKind, ViewRequest } from "../viewport/CameraRig";
 import type { ProfileTarget } from "./ProfileEditor";
 
-export type SettingsSection = "appearance" | "help" | "accounts" | "costs" | "hub" | "about";
+export type SettingsSection = "appearance" | "help" | "accounts" | "costs" | "hub" | "erp" | "about";
 
 export type PrintWindow = "manual" | "guided";
 

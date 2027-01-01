@@ -14,6 +14,7 @@ import { t } from "@/i18n";
 import { BRIXELL_EASE } from "@/lib/motion";
 import { isMac, modKeyLabel } from "@/lib/platform";
 import { useAccounts } from "../../accounts/AccountsContext";
+import { JobsButton } from "../../erp/JobsButton";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
 import { PrinterQuickMenu } from "../../printer/PrinterQuickMenu";
 
@@ -29,7 +30,7 @@ import { firstSlot } from "../swaps";
 import { useShell } from "./ShellContext";
 import { usePrintOut } from "./usePrintOut";
 
-const TABS: readonly View[] = ["home", "hub", "community", "plugins", "prepare", "preview", "printer"];
+const TABS: readonly Exclude<View, "jobs">[] = ["home", "hub", "community", "plugins", "prepare", "preview", "printer"];
 
 const swap = {
   initial: { opacity: 0, y: -4 },
@@ -68,7 +69,7 @@ export const TopBar = memo(function TopBar({ clear = false }: { clear?: boolean 
   const knownModels = useMemo(() => printers.map((p) => p.model), [printers]);
 
   const mode =
-    state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "plugins" || state.view === "printer"
+    state.view === "home" || state.view === "hub" || state.view === "community" || state.view === "plugins" || state.view === "printer" || state.view === "jobs"
       ? null
       : state.slice.status === "slicing"
         ? "slicing"
@@ -237,6 +238,7 @@ export const TopBar = memo(function TopBar({ clear = false }: { clear?: boolean 
             </motion.div>
           )}
         </AnimatePresence>
+        <JobsButton tight={tight} />
         {!tight && (
           <>
             <LanguageMenu />

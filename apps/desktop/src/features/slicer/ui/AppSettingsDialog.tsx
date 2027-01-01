@@ -29,6 +29,7 @@ import { AboutCard } from "../../about/AboutCard";
 import { BrixellCard } from "../../accounts/BrixellCard";
 import { CountingSwitch } from "../../community/CountingSwitch";
 import { AccountsList } from "../../accounts/AccountsList";
+import { ErpSettings } from "../../erp/ErpSettings";
 import { hubApi } from "../../hub/api";
 import { useHub } from "../../hub/HubContext";
 import type { CacheStats } from "../../hub/types";
@@ -46,7 +47,7 @@ import type { SettingsSection } from "./ShellContext";
 
 const NAV: { group: "groupApp" | "groupWorkshop"; items: { id: SettingsSection }[] }[] = [
   { group: "groupApp", items: [{ id: "appearance" }, { id: "help" }, { id: "accounts" }, { id: "about" }] },
-  { group: "groupWorkshop", items: [{ id: "costs" }, { id: "hub" }] },
+  { group: "groupWorkshop", items: [{ id: "costs" }, { id: "hub" }, { id: "erp" }] },
 ];
 
 /** Settings window: left navigation, grouped rows on the right (OpenWork / OpenBot layout). */
@@ -116,6 +117,12 @@ export function AppSettingsDialog({ section, onSectionChange }: { section: Setti
               <TabsPrimitive.Content value="hub" className="outline-none">
                 <motion.div {...tabPanelTransition}>
                   <HubSection />
+                </motion.div>
+              </TabsPrimitive.Content>
+              <TabsPrimitive.Content value="erp" className="outline-none">
+                <motion.div {...tabPanelTransition}>
+                  <PageTitle title={t.erp.connect.title} hint={t.erp.connect.hint} />
+                  <ErpSettings />
                 </motion.div>
               </TabsPrimitive.Content>
               <TabsPrimitive.Content value="about" className="outline-none">

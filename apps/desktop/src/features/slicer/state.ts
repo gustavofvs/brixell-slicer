@@ -89,7 +89,7 @@ export type SliceState =
   | { status: "error"; error: AppError; pauses?: number[]; colors?: ColorChange[] };
 
 export type Level = "simple" | "advanced";
-export type View = "home" | "hub" | "community" | "plugins" | "prepare" | "preview" | "printer";
+export type View = "home" | "hub" | "community" | "plugins" | "prepare" | "preview" | "printer" | "jobs";
 /** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
 export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure" | "paint";
 

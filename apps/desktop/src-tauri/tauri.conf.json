@@ -26,7 +26,8 @@
           "x": 16,
           "y": 30
         },
-        "backgroundColor": "#121320"
+        "backgroundColor": "#121320",
+        "backgroundThrottling": "disabled"
       }
     ],
     "security": {
