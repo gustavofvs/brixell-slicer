@@ -49,7 +49,7 @@ import {
   type ProjectTabRecord,
   type ProjectTabSummary,
 } from "./projectTabs";
-import { fetchDisplayMesh, missingProfiles, projectAction, projectPlates } from "./projectPlates";
+import { fetchDisplayMesh, missingProfiles, projectAction, projectPlates, slicedNumbers } from "./projectPlates";
 import { sliceObjects } from "./sliceObjects";
 import { askAboutNewParts } from "./guide/ask";
 import { adviceValues } from "./advice";
@@ -817,6 +817,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         flush: s.flush,
         objects: [],
         plates: plateMarks(s),
+        sliced: slicedNumbers(s),
       };
       // Volumes go in the file after every part, each at its place on the plate.
       const volumeItems: { id: number; matrix: number[] }[] = [];

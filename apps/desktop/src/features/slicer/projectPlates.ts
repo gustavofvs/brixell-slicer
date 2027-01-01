@@ -1,8 +1,9 @@
+import { materialOf } from "../printer/mapping";
 import { api } from "./api";
 import { attachTo, footprint, orientMatrix, type Placement } from "./geometry";
 import { DENSE_TRIANGLES, meshCache } from "./meshCache";
-import { VOLUME_KINDS, type Action, type ObjectVolume, type PlateObject, type VolumeKind } from "./state";
-import type { ModelInfo, PrinterSetup, ProjectFile } from "./types";
+import { allPlates, allSlices, VOLUME_KINDS, type Action, type SlicerState, type ObjectVolume, type PlateObject, type VolumeKind } from "./state";
+import type { ModelInfo, PrinterSetup, ProjectFile, SlicedNumbers } from "./types";
 import { wholeFootprint } from "./volumes";
 
 /** Dense parts come as a light copy first, so they show up at once; the plate then loads the whole mesh (see PlateMesh). */
@@ -73,4 +74,28 @@ export function missingProfiles(app: ProjectFile, setup: PrinterSetup): string[]
 export function projectAction(app: ProjectFile, plates: PlateObject[][]): Action {
   const slots = (app.slots ?? []).map((slot) => ({ ...slot, name: undefined }));
   return { type: "projectLoaded", plates, marks: app.plates, process: app.process, overrides: app.overrides ?? {}, slots, tuning: app.tuning, flush: app.flush };
+}
+
+/** Time and filament of the whole project; nothing when a plate changed after it was sliced. */
+export function slicedNumbers(s: Pick<SlicerState, "objects" | "plates" | "plate" | "slice" | "plateSlices" | "slots">): SlicedNumbers | undefined {
+  const slices = allSlices(s);
+  const out: SlicedNumbers = { seconds: 0, filaments: [] };
+  for (const [i, plate] of allPlates(s).entries()) {
+    if (!plate.some((o) => o.printable !== false)) continue;
+    const slice = slices[i];
+    if (slice?.status !== "done" || slice.stale) return undefined;
+    const { printSeconds, gramsPerFilament } = slice.result.summary;
+    out.seconds += Math.round(printSeconds);
+    for (const [slot, grams] of gramsPerFilament.entries()) {
+      const fed = s.slots[slot];
+      if (!fed || !(grams > 0)) continue;
+      const one = { material: materialOf(fed.filament), color: fed.color };
+      const same = out.filaments.find((f) => f.material === one.material && f.color === one.color);
+      if (same) same.grams += grams;
+      else out.filaments.push({ ...one, grams });
+    }
+  }
+  if (out.seconds === 0) return undefined;
+  for (const f of out.filaments) f.grams = Math.round(f.grams * 100) / 100;
+  return out;
 }

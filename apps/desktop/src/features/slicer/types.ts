@@ -392,6 +392,13 @@ export interface ProjectFile {
   }[];
   /** What each plate has of its own; missing in older files. */
   plates?: PlateMarks[];
+  /** What the whole project takes, when every plate was sliced as it was saved. For who reads the file without slicing it. */
+  sliced?: SlicedNumbers;
+}
+
+export interface SlicedNumbers {
+  seconds: number;
+  filaments: { material: string; color: string; grams: number }[];
 }
 
 /** What a plate has of its own: pauses and filament changes by height, set on its preview, and its print settings. */
