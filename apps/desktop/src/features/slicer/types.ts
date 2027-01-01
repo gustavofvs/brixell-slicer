@@ -426,6 +426,8 @@ export interface SlicedNumbers {
 
 /** What a plate has of its own: pauses and filament changes by height, set on its preview, and its print settings. */
 export interface PlateMarks {
+  /** Missing when the plate is known by its number. */
+  name?: string;
   pauses?: number[];
   colors?: import("./state").ColorChange[];
   /** Missing when it prints with the project's settings. */

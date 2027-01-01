@@ -12,11 +12,11 @@ export interface ProjectSnapshot {
   tuning: unknown;
   slots: unknown;
   flush: unknown;
-  /** Pauses, filament changes by height and settings of its own, by plate. */
+  /** Pauses, filament changes by height, settings of its own and name, by plate. */
   marks: string;
 }
 
-type Saved = Pick<SlicerState, "objects" | "plates" | "plate" | "process" | "overrides" | "tuning" | "slots" | "flush" | "slice" | "plateSlices" | "plateSetups" | "shared">;
+type Saved = Pick<SlicerState, "objects" | "plates" | "plate" | "process" | "overrides" | "tuning" | "slots" | "flush" | "slice" | "plateSlices" | "plateSetups" | "plateNames" | "shared">;
 
 export function projectSnapshot(s: Saved): ProjectSnapshot {
   return { plates: allPlates(s), ...sharedSetup(s), slots: s.slots, flush: s.flush, marks: JSON.stringify(plateMarks(s)) };

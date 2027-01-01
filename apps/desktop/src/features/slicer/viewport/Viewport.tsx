@@ -90,7 +90,7 @@ interface Props {
   plates: {
     all: PlateObject[][];
     open: number;
-    name: (n: number) => string;
+    names: string[];
     onOpen: (index: number) => void;
     onOpenPart: DropHandlers["onOpenPart"];
     onMoveToPlate: DropHandlers["onMoveToPlate"];
@@ -295,7 +295,7 @@ export const Viewport = memo(function Viewport(props: Props) {
           plates={plates.all}
           open={plates.open}
           slotColors={slotColors}
-          plateName={plates.name}
+          plateNames={plates.names}
           scene={scene}
           onOpen={plates.onOpen}
           onAdd={plates.onAdd}

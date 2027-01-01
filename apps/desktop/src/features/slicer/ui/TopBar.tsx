@@ -13,6 +13,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { BRIXELL_EASE } from "@/lib/motion";
 import { isMac, modKeyLabel } from "@/lib/platform";
+import { plateRef } from "../plateNames";
 import { useAccounts } from "../../accounts/AccountsContext";
 import { JobsButton } from "../../erp/JobsButton";
 import { DownloadQueuePopover } from "../../hub/ui/DownloadQueuePopover";
@@ -345,7 +346,7 @@ function ExportButton({ label, plates, onSave, main = false, tight = false, comp
       <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel>{hint}</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={onSave}>{t.plates.exportOne(state.plate + 1)}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onSave}>{t.plates.exportOne(plateRef(state.plateNames, state.plate))}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void saveWithToast(actions.saveAllGcode, t.plates.exportedAll)}>{t.plates.exportEvery(plates)}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

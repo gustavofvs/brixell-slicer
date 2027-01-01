@@ -9,6 +9,7 @@ import { foldText } from "@/lib/text";
 import { modKeyLabel } from "@/lib/platform";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme } from "@/lib/theme";
+import { plateRef } from "../plateNames";
 import { useAccounts } from "../../accounts/AccountsContext";
 import { startLesson } from "../../welcome/lesson";
 import { hubApi } from "../../hub/api";
@@ -520,7 +521,7 @@ function useActions(): LauncherAction[] {
         .map<LauncherAction>((i) => ({
           id: `moveToPlate:${i}`,
           group: "plate",
-          label: i === plateCount ? t.plates.moveToNew : t.plates.moveTo(i + 1),
+          label: i === plateCount ? t.plates.moveToNew : t.plates.moveTo(plateRef(state.plateNames, i)),
           keywords: t.launcher.keywords.moveToPlate,
           disabled: !any,
           run: () => dispatch({ type: "moveToPlate", ids: state.selection, plate: i }),
@@ -536,6 +537,7 @@ function useActions(): LauncherAction[] {
     state.selection,
     plateCount,
     plateIndex,
+    state.plateNames,
     has,
     any,
     sliced,

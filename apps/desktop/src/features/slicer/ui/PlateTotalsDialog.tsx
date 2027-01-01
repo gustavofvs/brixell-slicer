@@ -3,6 +3,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { InlineLoader } from "@/components/ui/LoadingIndicator";
 import { t } from "@/i18n";
 import { formatDuration, formatGrams, formatMoney } from "@/lib/format";
+import { plateTitle } from "../plateNames";
 import { openQuote } from "../../quote/quoteModel";
 import { errorMessage } from "../errors";
 import { projectTotals, type PlateTotal } from "../plateTotals";
@@ -105,7 +106,8 @@ export function PlateTotalsDialog({ onClose }: { onClose: () => void }) {
 }
 
 function PlateLine({ row }: { row: PlateTotal }) {
-  const name = <span className="truncate font-medium">{t.plate.name(row.plate + 1)}</span>;
+  const { state } = useSlicer();
+  const name = <span className="truncate font-medium">{plateTitle(state.plateNames, row.plate)}</span>;
   if (row.status === "ready") {
     return (
       <span className={COLUMNS}>

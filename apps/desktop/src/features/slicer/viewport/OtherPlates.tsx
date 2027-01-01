@@ -1,6 +1,7 @@
 import type { ThreeEvent } from "@react-three/fiber";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { CanvasTexture, SRGBColorSpace } from "three";
+import { plateTitle } from "../plateNames";
 import type { PlateObject } from "../state";
 import { Bed } from "./Bed";
 import type { BedModel } from "./bedModels";
@@ -21,7 +22,7 @@ interface Props {
   plates: PlateObject[][];
   open: number;
   slotColors: string[];
-  plateName: (n: number) => string;
+  plateNames: string[];
   scene: SceneTheme;
   onOpen: (index: number) => void;
   /** Adds an empty plate at the next spot of the grid; null hides the button. */
@@ -34,7 +35,7 @@ interface Props {
 }
 
 /** The plates that are not open: their sheet and parts, beside the open one. Click one to open it, or drag its parts to another. */
-export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateName, scene, onOpen, onAdd, addLabel, bedModel, drag, draggable }: Props) {
+export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateNames, scene, onOpen, onAdd, addLabel, bedModel, drag, draggable }: Props) {
   // One spot more than there are plates: the last one holds the "new plate" button.
   const offsets = useMemo(() => plateOffsets(plates.length + 1, open, bed), [plates.length, open, bed]);
   const next = offsets[plates.length]!;
@@ -48,7 +49,7 @@ export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateNam
             <Bed
               size={bed}
               maxHeight={maxHeight}
-              plateName={plateName(i + 1)}
+              plateName={plateTitle(plateNames, i)}
               plateNumber={i + 1}
               showVolume={false}
               place="closed"

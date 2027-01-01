@@ -12,6 +12,7 @@ import {
 import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { plateTitle } from "../../plateNames";
 import { bedOf, checkFit } from "../../geometry";
 import { useSlicer } from "../../SlicerContext";
 import { allPlates, severalFilaments, type ObjectVolume, type PlateObject } from "../../state";
@@ -193,7 +194,7 @@ export function ObjectsSection({
 
 /** One plate of several: its name, which opens it and takes parts dropped on it, over its parts. The open one shows `children`. */
 function PlateGroup({ index, parts, open, colors, children }: { index: number; parts: PlateObject[]; open: boolean; colors: string[]; children: ReactNode }) {
-  const { dispatch } = useSlicer();
+  const { state, dispatch } = useSlicer();
   const drop = useDropPlate() === index;
   return (
     <div>
@@ -203,12 +204,12 @@ function PlateGroup({ index, parts, open, colors, children }: { index: number; p
         aria-current={open ? "true" : undefined}
         onClick={() => dispatch({ type: "selectPlate", index })}
         className={cn(
-          "mb-1 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring",
+          "mb-1 flex h-7 max-w-full items-center gap-1.5 rounded-full px-2.5 text-xs font-medium outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring",
           open ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground",
           drop && "text-foreground ring-2 ring-primary ring-inset",
         )}
       >
-        {t.plate.name(index + 1)}
+        <span className="min-w-0 truncate">{plateTitle(state.plateNames, index)}</span>
         <span className="tabular-nums opacity-75">{parts.length}</span>
       </button>
       {open ? (

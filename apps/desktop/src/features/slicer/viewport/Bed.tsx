@@ -570,7 +570,8 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
 
   const labelH = Math.max(10, Math.max(w, d) * 0.045);
   // The tag of the open plate reads from across the room.
-  const nameH = place === "open" ? labelH * 1.45 : labelH;
+  // A long name shrinks to leave room for the number.
+  const nameH = Math.min(place === "open" ? labelH * 1.45 : labelH, (w * 0.82) / (name?.aspect ?? 1));
   const below = useBelow();
   // From under it the plate would hide the parts: only a faint sheet of it stays, to tell where it is.
   if (below) {

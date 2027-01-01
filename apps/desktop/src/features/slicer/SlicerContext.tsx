@@ -38,6 +38,7 @@ import { jobName } from "../printer/mapping";
 import { meshCache } from "./meshCache";
 import { calibrationItems, type CalibrationKind, type Sweep } from "./calibration";
 import { brixPaint } from "./brixPaint";
+import { plateFilePart } from "./plateNames";
 import { projectTotals } from "./plateTotals";
 import { broughtBy, planOneColor, planSlots } from "./openedDetails";
 import { carryPaint } from "./painting/carry";
@@ -1591,7 +1592,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
       allPlates(s)
         .flat()[0]
         ?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? t.common.projectFile;
-    for (const { plate, path, pauses } of ready) await api.saveGcode(`${dir}${sep}${first}-placa-${plate + 1}.${printExtension(s)}`, path, pauses, s.setup?.machine.name);
+    for (const { plate, path, pauses } of ready) await api.saveGcode(`${dir}${sep}${first}-${plateFilePart(s.plateNames, plate)}.${printExtension(s)}`, path, pauses, s.setup?.machine.name);
     for (const { path } of ready) notePrint(path, null);
     return true;
   }, []);
@@ -1639,7 +1640,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const first = s.objects[0]?.name.replace(/\.(stl|3mf|obj|amf|svg|step|stp)$/i, "") ?? "placa";
     const ext = printExtension(s);
     const dest = await save({
-      defaultPath: s.plates.length > 1 ? `${first}-placa-${s.plate + 1}.${ext}` : `${first}.${ext}`,
+      defaultPath: s.plates.length > 1 ? `${first}-${plateFilePart(s.plateNames, s.plate)}.${ext}` : `${first}.${ext}`,
       filters: [s.setup?.machine.gcode3mf ? { name: "Bambu Lab", extensions: ["3mf"] } : { name: "G-code", extensions: ["gcode"] }],
     });
     if (!dest) return false;
@@ -1652,7 +1653,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
     const s = stateRef.current;
     if (!s.setup || s.slice.status !== "done") return;
     const name = jobName(s.objects.map((o) => o.name));
-    const plate = s.plates.length > 1 ? `${name}-placa-${s.plate + 1}` : name;
+    const plate = s.plates.length > 1 ? `${name}-${plateFilePart(s.plateNames, s.plate)}` : name;
     const { gcodePath, summary } = s.slice.result;
     await api.openInBambuConnect(plate, gcodePath, pausesOf(s.slice), s.setup.machine.name);
     notePrint(gcodePath, null);

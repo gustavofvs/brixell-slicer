@@ -6,7 +6,7 @@ const part = (id: number, x: number, y: number) =>
   ({ id, placement: { x, y, rotation: [0, 0, 0], scale: 1 }, footprint: { minX: -10, maxX: 10, minY: -10, maxY: 10, lift: 0, height: 20 } }) as unknown as PlateObject;
 
 // 200 mm plates 60 mm apart: the second is to the right of the first, the third (or the new one) in front of it.
-const scene: Scene = { plates: [[part(1, 100, 100), part(2, 50, 100)], []], open: 0, bed: [200, 200], selection: [] };
+const scene: Scene = { plates: [[part(1, 100, 100), part(2, 50, 100)], []], names: [], open: 0, bed: [200, 200], selection: [] };
 
 describe("where a dragged part lands", () => {
   it("stays on its own plate", () => {

@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { useHolding } from "../dropPlate";
 import { errorMessage, SELF_EXPLAINING } from "../errors";
 import { useSlicer } from "../SlicerContext";
+import { plateTitle } from "../plateNames";
 import { allPlates, pausesOf } from "../state";
 import { usePreview } from "../usePreview";
 import type { ViewKind } from "../viewport/CameraRig";
@@ -104,7 +105,7 @@ export const Workspace = memo(function Workspace() {
   // The plate is drawn again only when something it shows changes, so what it gets keeps its identity.
   const { paths, upTo, moves, colorBy, hidden } = preview;
   const shown = useMemo(() => (previewing && paths ? { paths, upTo, moves, colorBy, hidden } : null), [previewing, paths, upTo, moves, colorBy, hidden]);
-  const { objects, plates: parkedPlates, plate } = state;
+  const { objects, plates: parkedPlates, plate, plateNames } = state;
   const inPrepare = state.view === "prepare";
   const plates = useMemo(
     () =>
@@ -112,7 +113,7 @@ export const Workspace = memo(function Workspace() {
         ? {
             all: allPlates({ objects, plates: parkedPlates, plate }),
             open: plate,
-            name: t.plate.name,
+            names: plateNames,
             onOpen: (index: number) => dispatch({ type: "selectPlate", index }),
             onOpenPart: (index: number, part: number) => dispatch({ type: "selectPlate", index, part }),
             onMoveToPlate: (ids: number[], from: number, to: number, spots?: Record<number, { x: number; y: number }>) =>
@@ -121,7 +122,7 @@ export const Workspace = memo(function Workspace() {
             addLabel: t.plates.add,
           }
         : null,
-    [inPrepare, objects, parkedPlates, plate, dispatch],
+    [inPrepare, objects, parkedPlates, plate, plateNames, dispatch],
   );
   const select = useCallback((id: number | null, additive?: boolean) => dispatch({ type: "select", id, additive }), [dispatch]);
   const { place } = actions;
@@ -196,7 +197,7 @@ export const Workspace = memo(function Workspace() {
                 bed={setup.machine.bedSize}
                 area={area}
                 maxHeight={setup.machine.maxHeight}
-                plateName={t.plate.name(state.plate + 1)}
+                plateName={plateTitle(plateNames, state.plate)}
                 objects={state.objects}
                 slotColors={slotColors}
                 selection={state.selection}

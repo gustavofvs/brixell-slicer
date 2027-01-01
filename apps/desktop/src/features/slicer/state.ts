@@ -10,6 +10,7 @@ import type { Tuning } from "./guide/decide";
 import { machineFor, twoNozzles } from "./nozzles";
 import { GUIDED_SETTINGS } from "./guide/rules";
 import { keepSupportChoice } from "./simple";
+import { cleanPlateName } from "./plateNames";
 import type { AppError, CostInputs, ModelInfo, ModelOrigin, PlateMarks, PrinterSetup, SettingValue, SliceResult, StrengthId, StrengthPreset } from "./types";
 
 export interface PlateObject extends ModelInfo {
@@ -120,6 +121,8 @@ export interface SlicerState {
   plateSlices: SliceState[];
   /** Each plate's own print settings, or null when it prints with the project's. The open plate's entry is out of date (`process`, `overrides` and `tuning` are the truth); read them with allSetups(). */
   plateSetups: (PrintSetup | null)[];
+  /** The name given to each plate; missing or "" for the ones known by their number. */
+  plateNames: string[];
   /** The project's print settings while the open plate has its own; read them with sharedSetup(). */
   shared: PrintSetup;
   /** The part the transform panel shows: the last one picked. */
@@ -150,6 +153,7 @@ export interface Snapshot {
   plates: PlateObject[][];
   plate: number;
   plateSetups: (PrintSetup | null)[];
+  plateNames: string[];
   shared: PrintSetup;
   selectedId: number | null;
   selection: number[];
@@ -203,6 +207,7 @@ export function initialState(cost: CostInputs = DEFAULT_COST): SlicerState {
     plate: 0,
     plateSlices: [{ status: "idle" }],
     plateSetups: [null],
+    plateNames: [],
     shared: { process: "", overrides: {}, tuning: {} },
     selectedId: null,
     selection: [],
@@ -297,6 +302,8 @@ export type Action =
   /** Parts put together or taken apart: the plate as it is after, with `id` selected. */
   | { type: "regrouped"; objects: PlateObject[]; id: number }
   | { type: "addPlate" }
+  /** An empty name goes back to the plate's number. */
+  | { type: "renamePlate"; index: number; name: string }
   /** `part` is selected on it: it was clicked while its plate was closed. */
   | { type: "selectPlate"; index: number; part?: number }
   /** Removes the plate and its parts; the last plate is emptied instead. */
@@ -363,10 +370,10 @@ function carry(pauses: number[], colors: ColorChange[] = []): { pauses?: number[
   return { ...(pauses.length > 0 ? { pauses } : {}), ...(colors.length > 0 ? { colors } : {}) };
 }
 
-/** The pauses, filament changes and own settings of every plate, as a project file keeps them. */
-export function plateMarks(s: Pick<SlicerState, "slice" | "plateSlices" | "plate" | SetupKeys>): PlateMarks[] {
+/** The name, pauses, filament changes and own settings of every plate, as a project file keeps them. */
+export function plateMarks(s: Pick<SlicerState, "slice" | "plateSlices" | "plate" | "plateNames" | SetupKeys>): PlateMarks[] {
   const setups = allSetups(s);
-  return allSlices(s).map((slice, i) => ({ ...carry(pausesOf(slice), colorsOf(slice)), ...(setups[i] ? { setup: setups[i] } : {}) }));
+  return allSlices(s).map((slice, i) => ({ ...carry(pausesOf(slice), colorsOf(slice)), ...(setups[i] ? { setup: setups[i] } : {}), ...(s.plateNames[i] ? { name: s.plateNames[i] } : {}) }));
 }
 
 type SetupKeys = "plateSetups" | "shared" | "process" | "overrides" | "tuning";
@@ -497,6 +504,7 @@ function snapshot(s: SlicerState): Snapshot {
     plates: s.plates,
     plate: s.plate,
     plateSetups: s.plateSetups,
+    plateNames: s.plateNames,
     shared: s.shared,
     selectedId: s.selectedId,
     selection: s.selection,
@@ -551,6 +559,7 @@ function undoKey(action: Action): string | null {
     case "placeMany":
     case "cutDone":
     case "addPlate":
+    case "renamePlate":
     case "removePlate":
     case "setProcess":
     case "setOverrides":
@@ -672,6 +681,7 @@ function reduce(state: SlicerState, action: Action): SlicerState {
     next.objects !== state.objects ||
     next.plates !== state.plates ||
     next.plateSetups !== state.plateSetups ||
+    next.plateNames !== state.plateNames ||
     next.process !== state.process ||
     next.overrides !== state.overrides ||
     next.slots !== state.slots ||
@@ -1010,16 +1020,21 @@ function apply(state: SlicerState, action: Action): SlicerState {
       return { ...state, objects: action.objects, selection: [action.id], selectedId: action.id, slice: stale(state) };
     case "addPlate":
       return openPlate(state, [...allPlates(state), []], [...allSlices(state), IDLE], [...allSetups(state), null], state.plates.length);
+    case "renamePlate": {
+      const name = cleanPlateName(action.name, action.index);
+      if (!state.plates[action.index] || name === (state.plateNames[action.index] ?? "")) return state;
+      return { ...state, plateNames: state.plates.map((_, i) => (i === action.index ? name : (state.plateNames[i] ?? ""))) };
+    }
     case "selectPlate":
       if (action.index === state.plate || action.index < 0 || action.index >= state.plates.length) return state;
       return withSelected(openPlate(state, allPlates(state), allSlices(state), allSetups(state), action.index), action.part === undefined ? [] : [action.part]);
     case "removePlate": {
       const plates = allPlates(state);
       if (action.index < 0 || action.index >= plates.length) return state;
-      if (plates.length === 1) return openPlate(state, [[]], [IDLE], [null], 0);
+      if (plates.length === 1) return openPlate({ ...state, plateNames: [] }, [[]], [IDLE], [null], 0);
       const keep = (_: unknown, i: number) => i !== action.index;
       return openPlate(
-        state,
+        { ...state, plateNames: plates.map((_, i) => state.plateNames[i] ?? "").filter(keep) },
         plates.filter(keep),
         allSlices(state).filter(keep),
         allSetups(state).filter(keep),
@@ -1078,6 +1093,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
         selection: [],
         shared,
         plateSetups: setups,
+        plateNames: plates.map((_, i) => cleanPlateName(String(action.marks?.[i]?.name ?? ""), i)),
         ...(setups[0] ?? shared),
         slots: slotsOn(projectSlots(action.slots, state.slots, plates), state.setup),
         flush: action.flush ?? DEFAULT_FLUSH,

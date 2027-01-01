@@ -4,7 +4,7 @@ import type { DropHandlers, PartDrag, Scene } from "./PartDrag";
 
 interface Props {
   drag: PartDrag;
-  plates: { all: Scene["plates"]; open: number } & Pick<DropHandlers, "onOpenPart" | "onMoveToPlate">;
+  plates: { all: Scene["plates"]; names: string[]; open: number } & Pick<DropHandlers, "onOpenPart" | "onMoveToPlate">;
   bed: [number, number];
   selection: number[];
   onSelect: (id: number) => void;
@@ -15,8 +15,8 @@ interface Props {
 export function DragLink({ drag, plates, bed, selection, onSelect, onMove }: Props) {
   const get = useThree((s) => s.get);
   useLayoutEffect(() => {
-    const { all, open, onOpenPart, onMoveToPlate } = plates;
-    drag.connect(get, { plates: all, open, bed, selection }, { onSelect: (id) => onSelect(id), onMove, onOpenPart, onMoveToPlate });
+    const { all, names, open, onOpenPart, onMoveToPlate } = plates;
+    drag.connect(get, { plates: all, names, open, bed, selection }, { onSelect: (id) => onSelect(id), onMove, onOpenPart, onMoveToPlate });
   }, [drag, get, plates, bed, selection, onSelect, onMove]);
   useEffect(() => () => drag.dispose(), [drag]);
   return null;

@@ -32,6 +32,7 @@ export function blankProjectState(base: SlicerState, view: View = "prepare"): Sl
     selectedId: null,
     selection: [],
     plateSetups: [null],
+    plateNames: [],
     shared,
     ...shared,
     flush: DEFAULT_FLUSH,

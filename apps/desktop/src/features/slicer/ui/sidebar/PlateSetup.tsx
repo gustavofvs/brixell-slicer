@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n";
 import { usePlateSetupOffered } from "@/lib/plateSetupPrefs";
+import { plateRef, plateTitle } from "../../plateNames";
 import { useSlicer } from "../../SlicerContext";
 import { allSetups, hasOwnSetup, sameSetup, setupOf, sharedSetup } from "../../state";
 
@@ -22,7 +23,7 @@ export function PlateSetup() {
 
   const x = t.plateSetup;
   const setups = allSetups(state);
-  const n = state.plate + 1;
+  const n = plateRef(state.plateNames, state.plate);
   const tell = (text: string) => toast(text, { action: { label: t.toolbar.undo, onClick: () => dispatch({ type: "undo" }) } });
   const choose = (scope: string) => {
     if (scope === "own") return dispatch({ type: "ownSetup" });
@@ -32,7 +33,7 @@ export function PlateSetup() {
   };
   const copy = (from: number) => {
     dispatch({ type: "ownSetup", from });
-    tell(x.copied(from + 1, n));
+    tell(x.copied(plateRef(state.plateNames, from), n));
   };
 
   return (
@@ -40,7 +41,9 @@ export function PlateSetup() {
       <Tabs value={own ? "own" : "all"} onValueChange={choose}>
         <TabsList aria-label={x.label} aria-describedby={hint} className="grid w-full grid-cols-2">
           <TabsTrigger value="all">{x.all}</TabsTrigger>
-          <TabsTrigger value="own">{x.only(n)}</TabsTrigger>
+          <TabsTrigger value="own">
+            <span className="block max-w-28 truncate">{state.plateNames[state.plate] || x.only(n)}</span>
+          </TabsTrigger>
         </TabsList>
       </Tabs>
       <p id={hint} className="px-0.5 text-xs text-pretty text-muted-foreground">
@@ -57,7 +60,7 @@ export function PlateSetup() {
             {setups.map((other, i) =>
               i === state.plate ? null : (
                 <DropdownMenuItem key={i} onSelect={() => copy(i)}>
-                  {t.plate.name(i + 1)}
+                  {plateTitle(state.plateNames, i)}
                   <span className="ml-auto pl-4 text-xs text-muted-foreground">{other ? x.own : x.project}</span>
                 </DropdownMenuItem>
               ),

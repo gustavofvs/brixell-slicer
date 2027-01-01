@@ -2,6 +2,7 @@ import type { RootState } from "@react-three/fiber";
 import { Plane, Raycaster, Vector2, Vector3, type Ray } from "three";
 import { t } from "@/i18n";
 import { boxOf } from "../geometry";
+import { plateRef } from "../plateNames";
 import type { PlateObject } from "../state";
 import { DROP_ATTRIBUTE, setDropPlate, setHolding } from "../dropPlate";
 import { plateOffsets } from "./plateOffsets";
@@ -11,6 +12,7 @@ const MIN_DRAG = 4;
 
 export interface Scene {
   plates: PlateObject[][];
+  names: string[];
   open: number;
   bed: [number, number];
   selection: number[];
@@ -77,7 +79,7 @@ interface Move {
  */
 export class PartDrag {
   private get!: () => RootState;
-  private scene: Scene = { plates: [[]], open: 0, bed: [1, 1], selection: [] };
+  private scene: Scene = { plates: [[]], names: [], open: 0, bed: [1, 1], selection: [] };
   private handlers: DropHandlers | null = null;
   private still = false;
   private move: Move | null = null;
@@ -130,7 +132,7 @@ export class PartDrag {
       if (pt && start) this.shift(move, { x: pt.x - start.x, y: pt.y - start.y }, button);
       const to = move.target;
       hint.classList.toggle("hidden", to === null);
-      if (to !== null) hint.textContent = to === this.scene.plates.length ? t.plates.dropNew : t.plates.dropOn(to + 1);
+      if (to !== null) hint.textContent = to === this.scene.plates.length ? t.plates.dropNew : t.plates.dropOn(plateRef(this.scene.names, to));
       // Beside the pointer, on the side that has room.
       const left = ev.clientX + 18 + hint.offsetWidth > window.innerWidth - 8 ? ev.clientX - 14 - hint.offsetWidth : ev.clientX + 18;
       hint.style.transform = `translate(${left}px, ${Math.max(8, ev.clientY - 40)}px)`;
