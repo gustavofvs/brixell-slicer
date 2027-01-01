@@ -65,13 +65,18 @@ pub fn extrude(shapes: &[Outline], height: f64) -> Mesh {
         for p in flat.as_chunks::<2>().0 {
             mesh.vertices.push(Vec3::new(p[0] as f32, p[1] as f32, h));
         }
+        // All triangles run the same way round. Asking each one would get the
+        // slivers wrong, whose area is zero.
+        let corner = |i: usize| [flat[2 * i], flat[2 * i + 1]];
+        let total: f64 = tris
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| signed_area(&t.map(corner)))
+            .sum();
         for t in tris.as_chunks::<3>().0 {
             let (a, b, c) = (t[0] as u32, t[1] as u32, t[2] as u32);
-            let pa = [flat[2 * t[0]], flat[2 * t[0] + 1]];
-            let pb = [flat[2 * t[1]], flat[2 * t[1] + 1]];
-            let pc = [flat[2 * t[2]], flat[2 * t[2] + 1]];
-            let up = signed_area(&[pa, pb, pc]) > 0.0;
-            let (b, c) = if up { (b, c) } else { (c, b) };
+            let (b, c) = if total > 0.0 { (b, c) } else { (c, b) };
             // Top faces up, bottom faces down.
             mesh.triangles
                 .push([base + n + a, base + n + b, base + n + c]);

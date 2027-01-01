@@ -67,8 +67,9 @@ pub fn text_mesh(opts: &TextOptions) -> Result<Mesh, LoadError> {
         })
         .collect();
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="10000"><text x="0" y="{px}" font-family="{}" font-size="{px}" font-weight="{}" font-style="{}" text-anchor="middle" xml:space="preserve">{spans}</text></svg>"#,
-        escape(&opts.font),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="10000"><text x="0" y="{px}" font-family="'{}'" font-size="{px}" font-weight="{}" font-style="{}" text-anchor="middle" xml:space="preserve">{spans}</text></svg>"#,
+        // Quoted: a name such as "Baloo 2" isn't a family without quotes.
+        escape(&opts.font).replace('\'', ""),
         if opts.bold { "bold" } else { "normal" },
         if opts.italic { "italic" } else { "normal" },
     );
