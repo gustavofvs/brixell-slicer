@@ -11,7 +11,9 @@ mod boolean;
 mod calibration;
 mod cut;
 mod extrude;
+mod fonts;
 mod geometry;
+mod maker;
 mod mesh;
 mod obj;
 mod painted;
@@ -39,7 +41,9 @@ pub use cut::{
     Joint, Placing, cut_at_z, cut_with,
 };
 pub use extrude::{Outline, extrude};
+pub use fonts::FAMILIES as MAKER_FONTS;
 pub use geometry::{Aabb, Transform, Vec3};
+pub use maker::{MadeItem, MadePart, MadePiece, MakerKind, MakerOptions, make};
 pub use mesh::{Mesh, MeshReport};
 pub use painted::{PaintTree, PaintTrees, Painted, paint_on};
 pub use primitives::Primitive;

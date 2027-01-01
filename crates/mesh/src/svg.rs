@@ -28,9 +28,13 @@ fn bad(what: impl std::fmt::Display) -> LoadError {
     LoadError::Svg(what.to_string())
 }
 
-/// The computer's fonts, read once on first use (text in drawings and 3D text).
+/// The app's fonts and the computer's, read once on first use (text in drawings and 3D text).
 pub(crate) static SYSTEM_FONTS: LazyLock<Arc<Database>> = LazyLock::new(|| {
     let mut db = Database::new();
+    // The app's own fonts first, so a name looks the same on every computer.
+    for font in crate::fonts::DATA {
+        db.load_font_data(font.to_vec());
+    }
     db.load_system_fonts();
     Arc::new(db)
 });
@@ -46,31 +50,10 @@ pub(crate) fn parse_with_depth(
     name: &str,
     depth: f64,
 ) -> Result<Vec<LoadedObject>, LoadError> {
-    // Pictures inside the drawing are never fetched (no file or web reads).
-    let resolvers = usvg::Resolvers {
-        image_href: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _, _| None),
-            resolve_string: Box::new(|_, _, _| None),
-        },
-        font: &*FONTS,
-    };
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers).map_err(bad)?;
+    let tree = read(bytes)?;
     let mut shapes: Vec<Vec<Vec<IntPoint>>> = Vec::new();
     collect(tree.root(), &mut shapes);
-    let outlines: Vec<Outline> = shapes
-        .into_iter()
-        .map(|shape| {
-            shape
-                .into_iter()
-                .map(|c| {
-                    c.into_iter()
-                        .map(|p| [f64::from(p.x) / SCALE, f64::from(p.y) / SCALE])
-                        .collect()
-                })
-                .collect()
-        })
-        .collect();
-    let mesh = extrude(&outlines, depth);
+    let mesh = extrude(&outlines(&shapes), depth);
     if mesh.triangles.is_empty() {
         return Err(bad("the drawing has no filled shapes or lines"));
     }
@@ -79,6 +62,57 @@ pub(crate) fn parse_with_depth(
         mesh,
         extras: Default::default(),
     }])
+}
+
+fn read(bytes: &[u8]) -> Result<usvg::Tree, LoadError> {
+    // Pictures inside the drawing are never fetched (no file or web reads).
+    let resolvers = usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
+        },
+        font: &*FONTS,
+    };
+    usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers).map_err(bad)
+}
+
+/// Flat shapes in mm, out of µm.
+pub(crate) fn outlines(shapes: &[Shape]) -> Vec<Outline> {
+    let mm = |p: &IntPoint| [f64::from(p.x) / SCALE, f64::from(p.y) / SCALE];
+    shapes
+        .iter()
+        .map(|shape| shape.iter().map(|c| c.iter().map(mm).collect()).collect())
+        .collect()
+}
+
+/// One flat shape in µm with Y up: the outer border, then its holes.
+pub(crate) type Shape = Vec<Vec<IntPoint>>;
+
+/// The area of a drawing that holds only text, as one set of shapes, and the
+/// characters no font here can draw.
+pub(crate) fn text_shapes(svg: &str) -> Result<(Vec<Shape>, Vec<String>), LoadError> {
+    fn missing(group: &usvg::Group, out: &mut Vec<String>) {
+        for node in group.children() {
+            match node {
+                usvg::Node::Group(g) => missing(g, out),
+                usvg::Node::Text(t) => out.extend(
+                    t.layouted()
+                        .iter()
+                        .flat_map(|s| &s.positioned_glyphs)
+                        .filter(|g| g.id.0 == 0 && !g.text.trim().is_empty())
+                        .map(|g| g.text.clone()),
+                ),
+                _ => {}
+            }
+        }
+    }
+    let tree = read(svg.as_bytes())?;
+    let (mut shapes, mut unknown) = (Vec::new(), Vec::new());
+    collect(tree.root(), &mut shapes);
+    missing(tree.root(), &mut unknown);
+    let borders: Vec<Vec<IntPoint>> = shapes.into_iter().flatten().collect();
+    let whole = Overlay::from_subj(&borders).overlay(OverlayRule::Subject, FillRule::NonZero);
+    Ok((whole, unknown))
 }
 
 /// Walks the drawing, adding each path's filled area (and its stroke, as an area).
