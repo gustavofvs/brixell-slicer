@@ -7,6 +7,7 @@ mod catalog_commands;
 mod cloud_commands;
 mod commands;
 mod community_commands;
+mod erp_commands;
 #[cfg(test)]
 mod flow_tests;
 mod open_files;
@@ -99,6 +100,7 @@ pub fn run() {
             app.manage(bambu_commands::BambuState::load(app.handle()));
             app.manage(account_commands::AccountState::default());
             app.manage(plugin_commands::PluginState::load(app.handle()));
+            erp_commands::start(app.handle());
             app.manage(UnsavedChanges::default());
             app.manage(open_files::OpenFiles::from_launch());
             open_links::clean();
@@ -259,6 +261,18 @@ pub fn run() {
             community_commands::community_install,
             community_commands::community_read_file,
             community_commands::community_save_file,
+            erp_commands::erp_status,
+            erp_commands::erp_companies,
+            erp_commands::erp_connect,
+            erp_commands::erp_disconnect,
+            erp_commands::erp_set_printers,
+            erp_commands::erp_jobs,
+            erp_commands::erp_report,
+            erp_commands::erp_advance,
+            erp_commands::erp_starting,
+            erp_commands::erp_not_started,
+            erp_commands::erp_seen,
+            erp_commands::erp_download,
             plugin_commands::plugins_list,
             plugin_commands::plugins_catalog,
             plugin_commands::plugin_starter,

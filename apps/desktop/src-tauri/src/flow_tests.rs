@@ -491,7 +491,7 @@ fn kobra4_combo_multicolor_with_pauses_and_cloud_prepare_is_print_ready() {
     let out = BrixellEngine::new()
         .slice(&job, &CancelToken::default())
         .unwrap();
-    let result = ws.finish_slice(out, None, &cost_inputs).unwrap();
+    let result = ws.finish_slice(out, None, &cost_inputs, true).unwrap();
 
     let raw = std::fs::read_to_string(&result.gcode_path).unwrap();
     let pause_cmd = ws.pause_gcode(DEFAULT_MACHINE);

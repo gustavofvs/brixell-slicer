@@ -655,6 +655,7 @@ dependencies = [
  "brixell-catalog",
  "brixell-core",
  "brixell-engine",
+ "brixell-erp-bridge",
  "brixell-mac-quit",
  "brixell-mesh",
  "brixell-orca-bridge",

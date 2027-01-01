@@ -19,6 +19,12 @@ pub struct Session {
 }
 
 impl Session {
+    /// Goes with requests to other services that take this account, such as an
+    /// ERP the person connected. Never to the interface.
+    pub fn access(&self) -> &str {
+        &self.access
+    }
+
     /// False a minute before the end, so a request never leaves with a token
     /// that dies on the way.
     pub fn is_fresh(&self) -> bool {

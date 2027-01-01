@@ -97,7 +97,7 @@ export const api = {
   /** Fetches the file of a link into a temporary folder. */
   downloadLink: (url: string) => invoke<string>("download_link", { url }),
   findSlicers: (customPath?: string | null) => invoke<SlicerInstall[]>("find_slicers", { customPath }),
-  slice: (request: SliceRequest, slicerPath?: string | null) => invoke<SliceResult>("slice", { args: { request, slicerPath } }),
+  slice: (request: SliceRequest, slicerPath?: string | null, quiet?: boolean) => invoke<SliceResult>("slice", { args: { request, slicerPath, quiet } }),
   cancelSlice: () => invoke<void>("cancel_slice"),
   /** How far the slice in progress is, from 0 to 1. */
   sliceProgress: () => invoke<number>("slice_progress"),

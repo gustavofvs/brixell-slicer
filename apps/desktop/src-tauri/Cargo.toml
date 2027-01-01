@@ -25,6 +25,7 @@ brixell-anycubic-cloud = { workspace = true }
 brixell-bambu = { workspace = true }
 brixell-account = { workspace = true }
 brixell-bed-check = { workspace = true }
+brixell-erp-bridge = { workspace = true }
 brixell-mac-quit = { workspace = true }
 brixell-plugins = { workspace = true }
 rayon = { workspace = true }

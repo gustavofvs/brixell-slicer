@@ -34,14 +34,12 @@ import {
 } from "./geometry";
 import { expectHanded } from "../printer/bambu/handed";
 import { jobName } from "../printer/mapping";
-import { DENSE_TRIANGLES, meshCache } from "./meshCache";
-import { calibrationItems, calibrationOverrides, plateCalibration, type CalibrationKind, type Sweep } from "./calibration";
+import { meshCache } from "./meshCache";
+import { calibrationItems, type CalibrationKind, type Sweep } from "./calibration";
 import { brixPaint } from "./brixPaint";
 import { carryVolumes, isSolid, reaches, wholeFootprint, wholeMesh } from "./volumes";
-import { finePieces, isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
+import { isEmptyPaint, paintedColors, type ObjectPaint } from "./paint";
 import type { OneByOnePlan } from "./swaps";
-import { flushRequest } from "./flush";
-import { machineFor, nozzleOf, twoNozzles } from "./nozzles";
 import {
   activeTabModelIds,
   allLiveModelIds,
@@ -51,11 +49,13 @@ import {
   type ProjectTabRecord,
   type ProjectTabSummary,
 } from "./projectTabs";
+import { fetchDisplayMesh, missingProfiles, projectAction, projectPlates } from "./projectPlates";
+import { sliceObjects } from "./sliceObjects";
 import { askAboutNewParts } from "./guide/ask";
 import { adviceValues } from "./advice";
 import { ownAngle, planGuide, type GuidePlan } from "./guide/plan";
 import type { Answers, Recipe } from "./guide/recipe";
-import { allPrints, noteChoice, notePrint, noteCalibration, noteSliced } from "../learn/prints";
+import { allPrints, noteChoice, notePrint } from "../learn/prints";
 import { helps } from "../../lib/helpPrefs";
 import { pluginHost } from "../plugins/runtime/host";
 import { photographPlate } from "./platePicture";
@@ -69,8 +69,6 @@ import {
   pausesOf,
   colorsOf,
   plateMarks,
-  type ColorChange,
-  changedOverrides,
   DEFAULT_COST,
   startingCost,
   effectiveValues,
@@ -78,12 +76,10 @@ import {
   keepsUpright,
   partGap,
   reducer,
-  slotCount,
   usedSlots,
   sharedSetup,
   withRecipe,
   withSetupOf,
-  VOLUME_KINDS,
   type Action,
   type ObjectVolume,
   idsInHistory,
@@ -112,26 +108,11 @@ import { Mat4, type Vec3Like } from "./math3d";
 const COST_KEY = "brixell.cost";
 /** Width in mm of the ready-made shapes that are not 20. Brix comes out 50 mm tall. */
 const SHAPE_SIZE: Partial<Record<PrimitiveKind, number>> = { brix: 62.8, brixColors: 62.8 };
-const SLICER_PATH_KEY = "brixell.slicerPath";
 const PRINTER_KEY = "brixell.printer";
 const LEVEL_KEY = "brixell.level";
 const MANUAL_SWAP_KEY = "brixell.manualSwap";
 /** Setting that prints layer by layer or part by part. */
 const SEQUENCE = "print_sequence";
-/** Dense parts come as a light copy first, so they show up at once; the plate then loads the whole mesh (see PlateMesh). */
-async function fetchDisplayMesh(model: ModelInfo) {
-  if (model.report.triangleCount > DENSE_TRIANGLES && api.meshLod) {
-    const lod = await api.meshLod(model.id).catch(() => null);
-    if (lod) {
-      meshCache.setLod(model.id, lod);
-      return lod;
-    }
-  }
-  const mesh = await api.mesh(model.id);
-  meshCache.set(model.id, mesh);
-  return mesh;
-}
-
 function loadCost(): CostInputs {
   try {
     const raw = localStorage.getItem(COST_KEY);
@@ -141,9 +122,6 @@ function loadCost(): CostInputs {
   }
 }
 
-function getSlicerPath(): string | null {
-  return localStorage.getItem(SLICER_PATH_KEY);
-}
 
 /** Where a part sits on the plate, as the Rust side takes it. */
 const placedMatrix = (o: PlateObject) => placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray();
@@ -319,16 +297,6 @@ interface ProviderProps {
   initialView?: SlicerState["view"];
 }
 
-function hasExtras(o: PlateObject): boolean {
-  return (
-    Object.keys(o.settings ?? {}).length > 0 ||
-    (o.ranges?.length ?? 0) > 0 ||
-    (o.volumes?.length ?? 0) > 0 ||
-    (o.layerHeights?.length ?? 0) > 0 ||
-    !isEmptyPaint(o.paint)
-  );
-}
-
 /** Turns about Z that pack a part tighter, when its mesh is at hand (none for parts kept upright). */
 function turnsOf(o: PlateObject) {
   const mesh = wholeMesh(o, meshCache.getAny);
@@ -346,104 +314,8 @@ function rebased(o: PlateObject, model: ModelInfo): { volumes?: ObjectVolume[] }
   return kept.length > 0 ? { volumes: kept } : {};
 }
 
-/** A part's own settings, height ranges and volumes as the slicer takes them. */
-function extrasRequest(o: PlateObject) {
-  return {
-    settings: o.settings ?? {},
-    ranges: (o.ranges ?? []).map((r) => ({ fromZ: r.from, toZ: r.to, settings: r.settings })),
-    volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings })),
-    layerHeights: o.layerHeights ?? [],
-    ...(isEmptyPaint(o.paint) || !o.paint ? {} : { paint: paintRequest(o.paint) }),
-  };
-}
-
-/** Paint as the slicer takes it: partial paint flattened into pieces. */
-function paintRequest(p: ObjectPaint) {
-  return {
-    supportEnforce: p.supportEnforce,
-    supportBlock: p.supportBlock,
-    seamEnforce: p.seamEnforce,
-    seamBlock: p.seamBlock,
-    colors: p.colors,
-    pieces: finePieces(p),
-  };
-}
-
-/** Sends `objects` to the slicer with the settings in `s`. */
-function flushFor(s: SlicerState, count: number) {
-  return flushRequest(
-    s.flush,
-    s.slots.map((x) => x.color),
-    count,
-  );
-}
-
 /** Bambu Lab printers take the G-code inside a package; the others take it as it is. */
 const printExtension = (s: SlicerState) => (s.setup?.machine.gcode3mf ? "gcode.3mf" : "gcode");
-
-async function sliceObjects(s: SlicerState, all: PlateObject[], colors: ColorChange[]) {
-  if (!s.setup) throw new Error("no printer");
-  // Parts marked not printable stay on the plate but out of the G-code, and so
-  // do parts off the plate or too tall: only what fits gets sliced.
-  const machine = machineFor(s, all, colors);
-  const { inside: objects } = partsOnPlate(
-    all.filter((o) => o.printable !== false),
-    bedOf(machine),
-    machine.maxHeight,
-  );
-  if (objects.length === 0) throw { code: "emptyPlate", detail: "" } satisfies AppError;
-  const calibration = plateCalibration(objects);
-  // Plugins and some project settings would turn a calibration test into another print.
-  const plugins = calibration ? {} : await pluginHost.beforeSlice(s, objects);
-  const redraws = pluginHost.redraws();
-  const slots = slotCount(s, objects, colors);
-  const overrides = calibration ? calibrationOverrides(changedOverrides(s)) : changedOverrides(s);
-  const result = await api.slice(
-    {
-      machine: s.setup.machine.name,
-      process: s.process,
-      overrides: { ...overrides, ...plugins },
-      filaments: s.slots.slice(0, slots).map((slot) => slot.filament),
-      ...(twoNozzles(machine) ? { nozzles: s.slots.slice(0, slots).map((_, i) => nozzleOf(s, i)) } : {}),
-      // A calibration print is for finding these values: it starts from the profile.
-      ...(calibration ? {} : { tuning: s.slots.slice(0, slots).map((slot) => s.tuning[slot.filament] ?? {}) }),
-      colors: s.slots.slice(0, slots).map((slot) => slot.color),
-      objects: objects.map((o) => ({
-        id: o.id,
-        filament: o.filament,
-        matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint).toArray(),
-        ...(hasExtras(o) ? { extras: extrasRequest(o) } : {}),
-      })),
-      cost: { ...s.cost, pricePerKg: Array.from({ length: slots }, (_, i) => s.cost.pricePerKg[i] ?? s.cost.pricePerKg[0] ?? 100) },
-      colorChanges: colors.map((c) => [c.z, c.slot] as [number, number]),
-      ...(s.manualSwap ? { manualChanges: true } : {}),
-      ...(calibration ? { calibration } : {}),
-      ...(flushFor(s, slots) ? { flush: flushFor(s, slots) } : {}),
-    },
-    getSlicerPath(),
-  );
-  const run = objects.find((o) => o.calibration?.run)?.calibration?.run;
-  if (run) {
-    noteCalibration(result.gcodePath, run, { name: jobName(objects.map((o) => o.name)), machine: s.setup.machine.name, printSeconds: result.summary.printSeconds });
-    return result;
-  }
-  // With something a plugin changed, how it comes out says little about the preset.
-  if (Object.keys(plugins).length === 0 && !redraws) {
-    const filaments = [...new Set(objects.map((o) => s.slots[o.filament - 1]?.filament).filter((f) => f !== undefined))];
-    noteSliced(
-      result.gcodePath,
-      {
-        name: jobName(objects.map((o) => o.name)),
-        machine: s.setup.machine.name,
-        materials: [...new Set(filaments.flatMap((f) => s.setup!.filaments.find((x) => x.name === f)?.material ?? []))],
-        printSeconds: result.summary.printSeconds,
-      },
-      { machine: s.setup.machine.name, process: s.process, overrides, filament: filaments[0] ?? null, tuning: s.tuning[filaments[0] ?? ""] },
-      s.level === "advanced" || s.setup.processes.some((p) => p.name === s.process && p.user),
-    );
-  }
-  return result;
-}
 
 export function SlicerProvider({ children, setup, initialView }: ProviderProps) {
   const [state, setState] = useState(() => {
@@ -905,53 +777,13 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
 
   const loadProject = useCallback(async (path: string, app: ProjectFile, models: ModelInfo[], fromSite = false) => {
     if (app.printer && app.printer !== stateRef.current.setup?.machine.name) await choosePrinterRef.current(app.printer);
-    const plates: PlateObject[][] = [[]];
-    // Models after the parts are their attached volumes (older files have none).
-    const volumeItems = new Set(app.objects.flatMap((o) => (o.volumes ?? []).map((v) => v.item)));
-    for (const [i, model] of models.entries()) {
-      if (volumeItems.has(i)) continue;
-      const saved = app.objects[i];
-      const mesh = await fetchDisplayMesh(model);
-      const placement: Placement = saved?.placement ?? { x: 0, y: 0, rotation: [0, 0, 0], scale: 1 };
-      const volumes: ObjectVolume[] = [];
-      for (const v of saved?.volumes ?? []) {
-        const vm = models[v.item];
-        if (!vm || !VOLUME_KINDS.includes(v.kind as VolumeKind)) continue;
-        await fetchDisplayMesh(vm);
-        const { offset, rotation, scale } = v;
-        // Files from before 0.3.2 have them straight on the plate, however the part was turned.
-        const spot = v.onPart ? { offset, rotation, scale } : attachTo(placement, { offset, rotation, scale });
-        volumes.push({ ...vm, kind: v.kind as VolumeKind, ...spot, settings: v.settings ?? {} });
-      }
-      const plate = Math.max(0, Math.floor(saved?.plate ?? 0));
-      while (plates.length <= plate) plates.push([]);
-      plates[plate]!.push({
-        ...model,
-        filament: saved?.filament ?? 1,
-        placement,
-        footprint: wholeFootprint({ ...model, volumes }, placement, meshCache.getAny) ?? footprint(mesh.positions, orientMatrix(model.report, placement)),
-        addedAt: performance.now(),
-        origin: saved?.origin,
-        ...(saved?.printable === false ? { printable: false } : {}),
-        ...(saved?.settings ? { settings: saved.settings } : {}),
-        ...(saved?.ranges ? { ranges: saved.ranges } : {}),
-        ...(saved?.layerHeights ? { layerHeights: saved.layerHeights } : {}),
-        ...(saved?.paint ? { paint: saved.paint } : {}),
-        ...(saved?.calibration ? { calibration: saved.calibration } : {}),
-        ...(volumes.length > 0 ? { volumes } : {}),
-      });
-    }
-    // Plates left empty have nothing in the file but their place.
-    while (plates.length < (app.plates?.length ?? 0)) plates.push([]);
+    const plates = await projectPlates(app, models);
     const { setup } = stateRef.current;
-    const gone = [...new Set((app.slots ?? []).map((s) => s.filament))].filter((name) => setup && setup.filaments.length > 0 && !setup.filaments.some((f) => f.name === name));
-    const processes = new Set([app.process, ...(app.plates ?? []).map((p) => p.setup?.process)]);
-    for (const name of processes) if (setup && name && !setup.processes.some((p) => p.name === name)) gone.push(name);
+    const gone = setup ? missingProfiles(app, setup) : [];
     if (gone.length > 0) toast.warning(t.projects.profilesGone(gone.map((n) => n.replace(/ @.*$/, "")).join(", ")), { duration: 10_000 });
     markSavedNext.current = gone.length === 0;
     const asked = app.slots ?? [];
-    const slots = asked.map((slot) => ({ ...slot, name: undefined }));
-    dispatch({ type: "projectLoaded", plates, marks: app.plates, process: app.process, overrides: app.overrides ?? {}, slots, tuning: app.tuning, flush: app.flush });
+    dispatch(projectAction(app, plates));
     if (app.askColors && asked.length > 0 && setup?.machine.multiMaterial) askColorSlots(asked);
     if (fromSite) {
       // Its file is in a temporary folder: saving asks for a place, and the list of recents skips it.

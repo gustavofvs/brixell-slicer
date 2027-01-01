@@ -345,12 +345,14 @@ impl Workspace {
     }
 
     /// Prices the slice with the user's numbers and keeps the G-code for the
-    /// preview, and what else the file of a Bambu Lab printer needs.
+    /// preview, and what else the file of a Bambu Lab printer needs. `shown`:
+    /// it is what the window has on screen, not a job sliced behind it.
     pub fn finish_slice(
         &mut self,
         out: SliceOutput,
         file: Option<PrintFile>,
         inputs: &CostInputs,
+        shown: bool,
     ) -> Result<SliceResult, AppError> {
         let cost = cost::compute(
             &out.summary.grams_per_filament,
@@ -358,7 +360,9 @@ impl Workspace {
             inputs,
         )
         .map_err(|e| AppError::new("invalidCost", e))?;
-        self.last_gcode = Some(out.gcode_path.clone());
+        if shown {
+            self.last_gcode = Some(out.gcode_path.clone());
+        }
         self.sliced.insert(out.gcode_path.clone());
         if let Some(file) = file {
             self.print_files.insert(out.gcode_path.clone(), file);

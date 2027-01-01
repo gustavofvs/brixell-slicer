@@ -178,6 +178,7 @@ pub async fn account_sign_in(
     let session = client.sign_in(&code, &login.pkce).await.map_err(map_err)?;
     remember(&session.refresh).await?;
     *state.session.lock().await = Saved::Live(session.clone());
+    crate::erp_commands::reconnect(&app);
     Ok(AccountStatus::of(
         client.me(&session).await.map_err(map_err)?,
     ))
@@ -189,7 +190,10 @@ pub fn account_cancel_sign_in(state: State<'_, AccountState>) {
 }
 
 #[tauri::command]
-pub async fn account_sign_out(state: State<'_, AccountState>) -> Result<(), AppError> {
+pub async fn account_sign_out(
+    app: AppHandle,
+    state: State<'_, AccountState>,
+) -> Result<(), AppError> {
     // Told to the server too, so the token is dead even if someone copied it.
     // Without a connection this computer still forgets it.
     if let Ok(client) = AccountState::client()
@@ -198,6 +202,8 @@ pub async fn account_sign_out(state: State<'_, AccountState>) -> Result<(), AppE
         let _ = client.sign_out(&s).await;
     }
     *state.session.lock().await = Saved::SignedOut;
+    // An open connection would go on with the sign-in it began with.
+    crate::erp_commands::reconnect(&app);
     forget().await
 }
 
@@ -217,10 +223,14 @@ pub async fn account_set_username(
 
 /// Erases the account and everything it shared, for good.
 #[tauri::command]
-pub async fn account_delete(state: State<'_, AccountState>) -> Result<(), AppError> {
+pub async fn account_delete(
+    app: AppHandle,
+    state: State<'_, AccountState>,
+) -> Result<(), AppError> {
     let client = AccountState::client()?;
     let s = state.signed_in(&client).await?;
     client.delete_account(&s).await.map_err(map_err)?;
     *state.session.lock().await = Saved::SignedOut;
+    crate::erp_commands::reconnect(&app);
     forget().await
 }

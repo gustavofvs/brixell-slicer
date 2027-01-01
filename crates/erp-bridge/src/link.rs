@@ -181,7 +181,6 @@ impl Server {
         org: &str,
         project: &crate::protocol::Project,
         to: &Path,
-        mut progress: impl FnMut(u64),
     ) -> Result<(), LinkError> {
         let disk = |e: std::io::Error| LinkError::Disk(e.to_string());
         let answer = self
@@ -210,7 +209,6 @@ impl Server {
                 }
                 sum.update(&piece);
                 file.write_all(&piece).await.map_err(disk)?;
-                progress(got);
             }
             file.flush().await.map_err(disk)?;
             if got < project.size_bytes {
@@ -719,10 +717,7 @@ mod tests {
             sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),
             size_bytes: 3,
         };
-        let (asked, got) = tokio::join!(
-            serve(&l, b"abc"),
-            server.download("org", &project, &to, |_| ())
-        );
+        let (asked, got) = tokio::join!(serve(&l, b"abc"), server.download("org", &project, &to));
         got.unwrap();
         assert_eq!(std::fs::read(&to).unwrap(), b"abc");
         assert!(asked.contains("authorization: bearer secret") && asked.contains("x-org-id: org"));
@@ -730,10 +725,7 @@ mod tests {
         std::fs::remove_file(&to).unwrap();
         for (body, size) in [(&b"abd"[..], 3), (b"abcd", 3), (b"ab", 3)] {
             project.size_bytes = size;
-            let (_, got) = tokio::join!(
-                serve(&l, body),
-                server.download("org", &project, &to, |_| ())
-            );
+            let (_, got) = tokio::join!(serve(&l, body), server.download("org", &project, &to));
             assert_eq!(got, Err(LinkError::WrongFile));
             assert_eq!(
                 std::fs::read_dir(dir.path().join("erp")).unwrap().count(),

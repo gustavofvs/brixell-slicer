@@ -855,6 +855,10 @@ pub fn find_slicers(custom_path: Option<String>) -> Vec<SlicerInstall> {
 pub struct SliceArgs {
     pub request: SliceRequest,
     pub slicer_path: Option<String>,
+    /// Sliced behind what is on screen: it does not show progress there, take
+    /// the place of its preview or stop with its Cancel button.
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 fn work_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
@@ -931,7 +935,9 @@ pub async fn slice(
         .unwrap_or_default();
 
     let cancel = CancelToken::default();
-    lock(&state.cancel).push(cancel.clone());
+    if !args.quiet {
+        lock(&state.cancel).push(cancel.clone());
+    }
     let fallback =
         if engine_id == ENGINE_ID && std::env::var("BRIXELL_ENGINE").as_deref() != Ok(ENGINE_ID) {
             orca_engine(args.slicer_path.as_deref())
@@ -1026,8 +1032,10 @@ pub async fn slice(
             Err(e) => return Err(AppError::new("sliceFailed", e)),
         };
     if from_cache {
-        read_ahead(&state, &output.gcode_path);
-        return lock(&state.workspace).finish_slice(output, file, &args.request.cost);
+        if !args.quiet {
+            read_ahead(&state, &output.gcode_path);
+        }
+        return lock(&state.workspace).finish_slice(output, file, &args.request.cost, !args.quiet);
     }
     if !bands.is_empty() {
         // The calibration's changes along the height go into the finished G-code.
@@ -1070,8 +1078,10 @@ pub async fn slice(
             cache.remove(0);
         }
     }
-    read_ahead(&state, &output.gcode_path);
-    lock(&state.workspace).finish_slice(output, file, &args.request.cost)
+    if !args.quiet {
+        read_ahead(&state, &output.gcode_path);
+    }
+    lock(&state.workspace).finish_slice(output, file, &args.request.cost, !args.quiet)
 }
 
 /// How far the slice in progress is, from 0 to 1; 0 when there is none.

@@ -812,10 +812,20 @@ fn reads_only_gcode_it_sliced() {
             version: None,
         },
     };
-    ws.finish_slice(out("/slices/1/plate_1.gcode"), None, &CostInputs::default())
-        .unwrap();
-    ws.finish_slice(out("/slices/2/plate_1.gcode"), None, &CostInputs::default())
-        .unwrap();
+    ws.finish_slice(
+        out("/slices/1/plate_1.gcode"),
+        None,
+        &CostInputs::default(),
+        true,
+    )
+    .unwrap();
+    ws.finish_slice(
+        out("/slices/2/plate_1.gcode"),
+        None,
+        &CostInputs::default(),
+        true,
+    )
+    .unwrap();
     assert_eq!(
         ws.gcode(None).unwrap(),
         Path::new("/slices/2/plate_1.gcode")

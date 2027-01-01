@@ -108,8 +108,11 @@ fn now() -> u64 {
 
 impl Job {
     fn advance(&mut self, change: Change) -> bool {
-        // `printing` and `paused` come and go; the rest only moves on.
-        let forward = change.state != self.state && change.state.step() >= self.state.step();
+        // `printing` and `paused` come and go, and doubt can come at any time;
+        // the rest only moves on.
+        let doubt = change.state == JobState::Unsure;
+        let forward =
+            change.state != self.state && (doubt || change.state.step() >= self.state.step());
         if self.state.is_over() || !forward {
             return false;
         }
@@ -377,13 +380,16 @@ pub(crate) mod tests {
             (JobState::Paused, true),
             (JobState::Printing, true),
             (JobState::Accepted, false),
+            // The app was closed and another print is there now.
+            (JobState::Unsure, true),
+            (JobState::Slicing, false),
             (JobState::Failed, true),
             (JobState::Done, false),
         ] {
             assert_eq!(j.advance("a", Change::to(to)).unwrap(), moved, "{to:?}");
         }
         let seqs: Vec<_> = j.outbox("org").iter().map(|(_, u)| u.seq).collect();
-        assert_eq!(seqs, (1..=7).collect::<Vec<_>>());
+        assert_eq!(seqs, (1..=8).collect::<Vec<_>>());
     }
 
     #[test]
