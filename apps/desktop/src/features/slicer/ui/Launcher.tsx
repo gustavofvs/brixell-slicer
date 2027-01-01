@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Assemble, BrimEars, Box, Boxes, FromBelow, Loader2, Maximize, Monitor, Moon, MousePointer2, Move, Paintbrush, Rotate3d, Ruler, Scissors, Scaling, Square, Sun } from "@/components/icons";
+import { ArrowDownToLine, Assemble, BrimEars, Box, Boxes, FromBelow, Loader2, Maximize, Monitor, Moon, MousePointer2, Move, Paintbrush, Plates, Rotate3d, Ruler, Scissors, Scaling, Square, Sun } from "@/components/icons";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -332,6 +332,7 @@ function useActions(): LauncherAction[] {
           ["bottom", t.view.bottom, FromBelow, "2"],
           ["front", t.view.front, Box, "3"],
           ["fit", t.view.fit, Maximize, "Z"],
+          ["plates", t.view.plates, Plates, "4"],
         ] as const
       ).map<LauncherAction>(([kind, label, icon, keys]) => ({
         id: `view:${kind}`,

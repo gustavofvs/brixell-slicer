@@ -15,8 +15,8 @@ interface Props {
   plateNumber?: number;
   /** The print volume box; only the open plate shows it. */
   showVolume?: boolean;
-  /** A plate that is not open: its accent labels fade. */
-  dim?: boolean;
+  /** With other plates beside it: the open one has its name on a tag in the color of the app, the closed ones fade. */
+  place?: "only" | "open" | "closed";
   /** The printer's plate, with its name and the places it cannot print; null draws a plain sheet. */
   model?: BedModel | null;
   scene: SceneTheme;
@@ -394,7 +394,7 @@ function RealPlate({ stl, svg, text, w, d, scene }: { stl: string; svg: string |
   return (
     <>
       <mesh geometry={geometry} position={[x, y, -0.1]} receiveShadow>
-        <meshStandardMaterial color={scene.plate.edge} roughness={0.5} metalness={0.35} envMapIntensity={0.7} polygonOffset polygonOffsetFactor={3} />
+        <meshStandardMaterial color={scene.plate.edge} roughness={0.5} metalness={0.35} envMapIntensity={0.7} polygonOffset polygonOffsetFactor={3} polygonOffsetUnits={12} />
       </mesh>
       {print && (
         <mesh position={[x + (box.min.x + box.max.x) / 2, y + (box.min.y + box.max.y) / 2, -0.03]}>
@@ -422,19 +422,26 @@ function LipText({ text, x, y, width, depth, color }: { text: string; x: number;
 }
 
 /** A text label as a texture (no web font needed). */
-function labelTexture(text: string, color: string, weight = 700): { texture: CanvasTexture; aspect: number } | null {
+function labelTexture(text: string, color: string, weight = 700, tag?: string): { texture: CanvasTexture; aspect: number } | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   const font = `${weight} 56px ${FONT}`;
   ctx.font = font;
-  canvas.width = Math.ceil(ctx.measureText(text).width + 16);
+  const pad = tag ? 26 : 8;
+  canvas.width = Math.ceil(ctx.measureText(text).width + 2 * pad);
   canvas.height = 72;
+  if (tag) {
+    ctx.fillStyle = tag;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, canvas.width, canvas.height, 22);
+    ctx.fill();
+  }
   ctx.font = font;
   ctx.fillStyle = color;
   ctx.textBaseline = "middle";
-  ctx.fillText(text, 8, 38);
+  ctx.fillText(text, pad, 38);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 4;
@@ -505,7 +512,7 @@ function slab(w: number, d: number, m: number, r: number, round: boolean): Shape
   return round ? new Shape().absarc(w / 2, d / 2, w / 2 + m, 0, Math.PI * 2, false) : roundedRect(-m, -m, w + 2 * m, d + 2 * m, r);
 }
 
-export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = true, dim = false, model = null, scene }: Props) {
+export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = true, place = "only", model = null, scene }: Props) {
   const stl = model?.stl ?? null;
   const round = model?.round ?? false;
   const about = model ? [model.maker, model.name].filter(Boolean).join(" ") : "";
@@ -513,10 +520,10 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
     () => plateTexture({ w, d, text: stl && !round ? "" : about, round, blocked: model?.blocked ?? [] }, scene.plate),
     [w, d, stl, about, round, model?.blocked, scene.plate],
   );
-  const name = useMemo(() => (plateName ? labelTexture(plateName, dim ? scene.muted : scene.plate.label) : null), [plateName, dim, scene.plate.label, scene.muted]);
+  const name = useMemo(() => (plateName ? (place === "open" ? labelTexture(plateName, "#ffffff", 700, scene.accent) : labelTexture(plateName, place === "closed" ? scene.muted : scene.plate.label)) : null), [plateName, place, scene.plate.label, scene.muted, scene.accent]);
   const number = useMemo(
-    () => (plateNumber > 0 ? labelTexture(String(plateNumber).padStart(2, "0"), dim ? scene.muted : scene.plate.label, 800) : null),
-    [plateNumber, dim, scene.plate.label, scene.muted],
+    () => (plateNumber > 0 ? labelTexture(String(plateNumber).padStart(2, "0"), place === "closed" ? scene.muted : scene.plate.label, 800) : null),
+    [plateNumber, place, scene.plate.label, scene.muted],
   );
   useEffect(() => () => name?.texture.dispose(), [name]);
   useEffect(() => () => number?.texture.dispose(), [number]);
@@ -562,6 +569,8 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
   useEffect(() => () => heater?.dispose(), [heater]);
 
   const labelH = Math.max(10, Math.max(w, d) * 0.045);
+  // The tag of the open plate reads from across the room.
+  const nameH = place === "open" ? labelH * 1.45 : labelH;
   const below = useBelow();
   // From under it the plate would hide the parts: only a faint sheet of it stays, to tell where it is.
   if (below) {
@@ -573,36 +582,37 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
     );
   }
   // The plate's layers are a hair apart: each is pushed back to stay under the next.
-  // Never forward: from afar they would hide the first layers and the brim.
+  // Never forward: from afar they would hide the first layers and the brim. The factor works at a
+  // slant, the units straight from above.
   return (
     <group>
       <FloorShadow w={w} d={d} round={round} />
       <mesh geometry={heater} receiveShadow>
-        <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} polygonOffset polygonOffsetFactor={3} />
+        <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} polygonOffset polygonOffsetFactor={3} polygonOffsetUnits={12} />
       </mesh>
       {stl && <RealPlate stl={stl} svg={model?.texture ?? null} text={about} w={w} d={d} scene={scene} />}
       {sheet && (
         <mesh geometry={sheet}>
-          <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} polygonOffset polygonOffsetFactor={3} />
+          <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} polygonOffset polygonOffsetFactor={3} polygonOffsetUnits={12} />
         </mesh>
       )}
       {tab && (
         <mesh geometry={tab}>
-          <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} polygonOffset polygonOffsetFactor={3} />
+          <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} polygonOffset polygonOffsetFactor={3} polygonOffsetUnits={12} />
         </mesh>
       )}
       <mesh position={[w / 2, d / 2, -0.06]}>
         <Face w={w} d={d} round={round} />
-        <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} envMapIntensity={0.35} polygonOffset polygonOffsetFactor={2} />
+        <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} envMapIntensity={0.35} polygonOffset polygonOffsetFactor={2} polygonOffsetUnits={8} />
       </mesh>
       {/* Catches only the shadows of the parts, so nothing else darkens the plate. */}
       <mesh position={[w / 2, d / 2, -0.03]} receiveShadow>
         <Face w={w} d={d} round={round} />
-        <shadowMaterial transparent opacity={0.38} polygonOffset polygonOffsetFactor={1} />
+        <shadowMaterial transparent opacity={0.38} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={4} />
       </mesh>
       {name && (
-        <mesh position={[(name.aspect * labelH) / 2 - 2, d + 3 + labelH / 2 + 1, 0]}>
-          <planeGeometry args={[name.aspect * labelH, labelH]} />
+        <mesh position={[(name.aspect * nameH) / 2 - 2, d + (place === "open" ? 12 : 4) + nameH / 2, 0]}>
+          <planeGeometry args={[name.aspect * nameH, nameH]} />
           <meshBasicMaterial map={name.texture} transparent depthWrite={false} />
         </mesh>
       )}

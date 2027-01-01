@@ -474,6 +474,42 @@ describe("several plates", () => {
     expect(s.plate).toBe(0);
   });
 
+  it("drops a part where it was let go on another plate, and goes along", () => {
+    let s = reducer(start(), { type: "addPlate" });
+    s = reducer(s, { type: "selectPlate", index: 0 });
+    s = reducer(s, { type: "moveToPlate", ids: [1], plate: 1, spots: { 1: { x: 33, y: 44 } }, open: true });
+    expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[2], [1]]);
+    expect(s.plate).toBe(1);
+    expect(s.selectedId).toBe(1);
+    expect(s.objects[0]!.placement).toMatchObject({ x: 33, y: 44 });
+    // Each move is an undo step of its own.
+    s = reducer(s, { type: "undo" });
+    expect(s.plate).toBe(0);
+    expect(allPlates(s).map((p) => p.map((o) => o.id))).toEqual([[1, 2], []]);
+  });
+
+  it("moves parts of a plate that is not open", () => {
+    let s = reducer(start(), { type: "sliceDone", result });
+    s = reducer(s, { type: "addPlate" });
+    // Around their own plate: nothing else goes out of date.
+    const around = reducer(s, { type: "moveToPlate", ids: [2], plate: 0, from: 0, spots: { 2: { x: 7, y: 8 } }, open: true });
+    expect(around.plate).toBe(0);
+    expect(around.objects.map((o) => o.id)).toEqual([1, 2]);
+    expect(around.objects[1]!.placement).toMatchObject({ x: 7, y: 8 });
+    expect(around.slice).toMatchObject({ status: "done", stale: true });
+    // Over to the open one.
+    const over = reducer(s, { type: "moveToPlate", ids: [2], plate: 1, from: 0, open: true });
+    expect(allPlates(over).map((p) => p.map((o) => o.id))).toEqual([[1], [2]]);
+    expect(allSlices(over)[0]).toMatchObject({ status: "done", stale: true });
+    expect(over.selection).toEqual([2]);
+  });
+
+  it("selects the part that was clicked on a closed plate", () => {
+    let s = reducer(start(), { type: "addPlate" });
+    s = reducer(s, { type: "selectPlate", index: 0, part: 2 });
+    expect([s.plate, s.selectedId, s.selection]).toEqual([0, 2, [2]]);
+  });
+
   it("keeps each plate's slice when switching, and slices plates in the background", () => {
     let s = reducer(start(), { type: "sliceDone", result });
     s = reducer(s, { type: "addPlate" });

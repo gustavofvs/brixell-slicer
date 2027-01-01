@@ -143,6 +143,7 @@ export const fr = {
     bottom: "De dessous",
     front: "De face",
     fit: "Cadrer",
+    plates: "Tous les plateaux",
     cube: ["Droite", "Gauche", "Arrière", "Avant", "Dessus", "Dessous"],
   },
   sidebar: {
@@ -1246,6 +1247,8 @@ export const fr = {
     removed: (n: number, parts: number) => parts > 0 ? `Plateau ${n} supprimé avec ${parts} ${parts === 1 ? "pièce" : "pièces"}` : `Plateau ${n} supprimé`,
     moveTo: (n: number) => `Déplacer vers le plateau ${n}`,
     moveToNew: "Déplacer vers un nouveau plateau",
+    dropOn: (n: number) => `Déposer sur le plateau ${n}`,
+    dropNew: "Déposer sur un nouveau plateau",
     sliceAll: "Découper tous les plateaux",
     sliceAllShort: "Tout découper",
     sliceAllHint: "Découpe les plateaux restants et montre ce que consomme tout le projet",

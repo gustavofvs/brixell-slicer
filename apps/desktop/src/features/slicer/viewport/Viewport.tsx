@@ -28,6 +28,9 @@ import { AssembleMarks } from "./AssembleMarks";
 import { MeasureMarks } from "./MeasureMarks";
 import { RoomForQuestions } from "./RoomForQuestions";
 import { OtherPlates } from "./OtherPlates";
+import { DragLink } from "./DragLink";
+import { PartDrag, type DropHandlers } from "./PartDrag";
+import { PlateFrame } from "./PlateFrame";
 import { PlateGlide } from "./PlateGlide";
 import { PlateControls, type PlateButton } from "./PlateControls";
 import type { Painter } from "../painting/Painter";
@@ -61,6 +64,7 @@ interface Props {
   onBox: (ids: number[]) => void;
   /** Cut tool, while it is out on a part. */
   cut: CutTool | null;
+  onMove: DropHandlers["onMove"];
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
   /** Measure tool, while it is out. */
@@ -88,6 +92,8 @@ interface Props {
     open: number;
     name: (n: number) => string;
     onOpen: (index: number) => void;
+    onOpenPart: DropHandlers["onOpenPart"];
+    onMoveToPlate: DropHandlers["onMoveToPlate"];
     onAdd: () => void;
     addLabel: string;
   } | null;
@@ -176,6 +182,7 @@ export const Viewport = memo(function Viewport(props: Props) {
     onSelect,
     onBox,
     cut,
+    onMove,
     onPlace,
     onLayFace,
     measure,
@@ -232,6 +239,8 @@ export const Viewport = memo(function Viewport(props: Props) {
     };
   }, [objects, selection]);
 
+  const [drag] = useState(() => new PartDrag());
+  const several = plates !== null && plates.all.length > 1;
   const spread = assemble && slicingSince === null ? assemble.spread : 0;
   return (
     <Canvas
@@ -275,8 +284,9 @@ export const Viewport = memo(function Viewport(props: Props) {
       <LightFromBelow at={[w / 2, d / 2]} />
       {full && <pointLight name={GLOW_LIGHT} intensity={0} distance={40} decay={2} />}
       <group name={BED_NAME}>
-        <Bed size={bed} maxHeight={maxHeight} plateName={plateName} scene={scene} model={bedModel} />
+        <Bed size={bed} maxHeight={maxHeight} plateName={plateName} plateNumber={(plates?.open ?? 0) + 1} place={several ? "open" : "only"} scene={scene} model={bedModel} />
       </group>
+      {several && !preview && slicingSince === null && <PlateFrame bed={bed} round={bedModel?.round ?? false} color={scene.accent} />}
       {plateButtons && !preview && slicingSince === null && <PlateControls bed={bed} buttons={plateButtons} scene={scene} />}
       {plates && !preview && slicingSince === null && (
         <OtherPlates
@@ -285,13 +295,14 @@ export const Viewport = memo(function Viewport(props: Props) {
           plates={plates.all}
           open={plates.open}
           slotColors={slotColors}
-         
           plateName={plates.name}
           scene={scene}
           onOpen={plates.onOpen}
           onAdd={plates.onAdd}
           addLabel={plates.addLabel}
           bedModel={bedModel}
+          drag={drag}
+          draggable={tool === "move" || tool === "select"}
         />
       )}
       {preview ? (
@@ -311,6 +322,8 @@ export const Viewport = memo(function Viewport(props: Props) {
             <group key={o.id} position-z={riseOf(o, spread, meshCache.getAny)}>
               <PlateMesh
                 object={o}
+                plate={plates?.open ?? 0}
+                drag={drag}
                 color={slotColors[o.filament - 1] ?? "#cccccc"}
                 selected={selection.includes(o.id)}
                 primary={o.id === primaryId}
@@ -332,7 +345,6 @@ export const Viewport = memo(function Viewport(props: Props) {
               />
             </group>
           ))}
-          {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} slotColors={slotColors} sliced={o.id === cut?.object.id ? sliced : null} spread={spread} /> : null))}
           {slicingSince === null && !cut && <BoxSelect objects={objects} onBox={onBox} />}
           {cut && slicingSince === null && (
             <>
@@ -341,8 +353,14 @@ export const Viewport = memo(function Viewport(props: Props) {
               {!cut.placing && <CutLine object={cut.object} onPlane={cut.setPlane} />}
             </>
           )}
+          {/* What is drawn beside a part but goes where it goes. */}
           {slicingSince === null &&
-            objects.map((o) => (o.brimEars && o.id !== ears?.object.id ? <EarDiscs key={`e${o.id}`} ears={earsOnPlate(o)} color={slotColors[o.filament - 1] ?? "#cccccc"} /> : null))}
+            objects.map((o) => (
+              <group key={`w${o.id}`} name={`with-${o.id}`}>
+                {o.volumes?.length ? <VolumeMeshes object={o} slotColors={slotColors} sliced={o.id === cut?.object.id ? sliced : null} spread={spread} /> : null}
+                {o.brimEars && o.id !== ears?.object.id ? <EarDiscs ears={earsOnPlate(o)} color={slotColors[o.filament - 1] ?? "#cccccc"} /> : null}
+              </group>
+            ))}
           {ears && slicingSince === null && <EarMarks tool={ears} color={slotColors[ears.object.filament - 1] ?? "#cccccc"} accent={scene.accent} />}
           {assemble && slicingSince === null && <AssembleMarks tool={assemble} color={scene.accent} />}
           {measure && slicingSince === null && <MeasureMarks tool={measure} color={scene.accent} />}
@@ -363,14 +381,15 @@ export const Viewport = memo(function Viewport(props: Props) {
           stillTimer.current = window.setTimeout(() => setInteracting(false), STILL_AFTER_MS);
         }}
       />
-      <CameraRig bed={bed} request={view} focus={focus} />
+      <CameraRig bed={bed} request={view} focus={focus} plates={plates?.all.length ?? 1} open={plates?.open ?? 0} />
+      {plates && <DragLink drag={drag} plates={plates} bed={bed} selection={selection} onSelect={onSelect} onMove={onMove} />}
       <RoomForQuestions on={!preview} />
       {dense && !preview && !slowDevice && <SlowFrames moving={interacting} onSlow={() => setSlowDevice(true)} />}
       <WebGLCleanup />
       <FirstCompile onReady={onCompiled} />
       {compiled && <WarmUp />}
       <Photographer />
-      {plates && <PlateGlide bed={bed} count={plates.all.length} open={plates.open} />}
+      {plates && <PlateGlide bed={bed} count={plates.all.length} open={plates.open} drag={drag} />}
       {/* Clickable view cube, bottom left (Anycubic Slicer Next / Orca position). */}
       <GizmoHelper alignment="bottom-left" margin={[72, 72]}>
         <GizmoViewcube

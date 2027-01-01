@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Check, Layers, Plus, X } from "@/components/icons";
 import { useLens } from "@/components/glass/useLens";
 import { toast } from "sonner";
@@ -7,6 +7,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { formatGrams } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { DROP_ATTRIBUTE, useDropPlate } from "../dropPlate";
 import { useSlicer } from "../SlicerContext";
 import { projectTotals } from "../plateTotals";
 import { allPlates, allSetups, allSlices } from "../state";
@@ -15,7 +16,8 @@ import { useShell } from "./ShellContext";
 /**
  * The project's plates, bottom right of the plate view, as in Orca and
  * Anycubic Slicer Next: click one to edit it, + adds an empty one, × removes
- * the open one (undo brings it back).
+ * the open one (undo brings it back). A part dragged on the plate can be
+ * dropped here too, for the plates that are out of sight.
  */
 export const PlateBar = memo(function PlateBar() {
   const { state, dispatch } = useSlicer();
@@ -26,6 +28,11 @@ export const PlateBar = memo(function PlateBar() {
   const setups = allSetups(state);
   const lens = useLens();
   const busy = slices.some((sl) => sl.status === "slicing");
+
+  const drop = useDropPlate();
+  const openRef = useRef<HTMLButtonElement>(null);
+  // With more plates than fit, the open one is always in sight.
+  useEffect(() => void openRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" }), [state.plate]);
 
   const removeOpen = async () => {
     const count = plates[state.plate]?.length ?? 0;
@@ -61,13 +68,17 @@ export const PlateBar = memo(function PlateBar() {
           return (
             <button
               key={i}
+              ref={open ? openRef : undefined}
               type="button"
+              {...{ [DROP_ATTRIBUTE]: i }}
               disabled={busy}
               aria-current={open ? "true" : undefined}
               onClick={() => dispatch({ type: "selectPlate", index: i })}
               className={cn(
                 "flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring",
-                open ? "bg-foreground font-medium text-background" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                drop === i && "bg-primary/20 text-foreground ring-2 ring-primary ring-inset",
+                open && (plates.length > 1 ? "bg-primary font-medium text-primary-foreground" : "bg-foreground font-medium text-background"),
+                !open && "text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
             >
               {sl?.status === "slicing" ? (
@@ -77,11 +88,11 @@ export const PlateBar = memo(function PlateBar() {
               )}
               {t.plate.name(i + 1)}
               {setups[i] && (
-                <span title={t.plateSetup.own} className={cn("size-1.5 rounded-full", open ? "bg-background" : "bg-primary dark:bg-ring")}>
+                <span title={t.plateSetup.own} className={cn("size-1.5 rounded-full", open ? "bg-primary-foreground" : "bg-primary dark:bg-ring")}>
                   <span className="sr-only">{t.plateSetup.own}</span>
                 </span>
               )}
-              <span className={cn("rounded-full px-1.5 text-2xs tabular-nums", open ? "bg-background/20" : "bg-muted")}>{objects.length}</span>
+              <span className={cn("rounded-full px-1.5 text-2xs tabular-nums", open ? "bg-primary-foreground/25" : "bg-muted")}>{objects.length}</span>
             </button>
           );
         })}
@@ -126,8 +137,9 @@ export const PlateBar = memo(function PlateBar() {
         <button
           type="button"
           aria-label={t.plates.add}
+          {...{ [DROP_ATTRIBUTE]: plates.length }}
           onClick={() => dispatch({ type: "addPlate" })}
-          className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-4"
+          className={cn(drop === plates.length && "bg-primary/20 text-foreground ring-2 ring-primary ring-inset", "flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-4")}
         >
           <Plus />
         </button>

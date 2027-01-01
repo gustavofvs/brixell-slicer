@@ -143,6 +143,7 @@ export const es = {
     bottom: "Desde abajo",
     front: "De frente",
     fit: "Encuadrar",
+    plates: "Todas las placas",
     cube: ["Derecha", "Izquierda", "Atrás", "Frente", "Arriba", "Abajo"],
   },
   sidebar: {
@@ -1246,6 +1247,8 @@ export const es = {
     removed: (n: number, parts: number) => parts > 0 ? `Placa ${n} eliminada con ${parts} ${parts === 1 ? "pieza" : "piezas"}` : `Placa ${n} eliminada`,
     moveTo: (n: number) => `Mover a la placa ${n}`,
     moveToNew: "Mover a una placa nueva",
+    dropOn: (n: number) => `Soltar en la placa ${n}`,
+    dropNew: "Soltar en una placa nueva",
     sliceAll: "Laminar todas las placas",
     sliceAllShort: "Laminar todas",
     sliceAllHint: "Lamina las placas que faltan y muestra cuánto gasta todo el proyecto",

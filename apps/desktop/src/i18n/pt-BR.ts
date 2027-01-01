@@ -171,6 +171,7 @@ export const ptBR = {
     bottom: "De baixo",
     front: "De frente",
     fit: "Enquadrar",
+    plates: "Todas as placas",
     cube: ["Direita", "Esquerda", "Trás", "Frente", "Topo", "Baixo"],
   },
   sidebar: {
@@ -1281,6 +1282,8 @@ export const ptBR = {
     removed: (n: number, parts: number) => (parts > 0 ? `Placa ${n} excluída com ${parts} ${parts === 1 ? "peça" : "peças"}` : `Placa ${n} excluída`),
     moveTo: (n: number) => `Mover para a placa ${n}`,
     moveToNew: "Mover para uma placa nova",
+    dropOn: (n: number) => `Soltar na placa ${n}`,
+    dropNew: "Soltar numa placa nova",
     sliceAll: "Fatiar todas as placas",
     sliceAllShort: "Fatiar todas",
     sliceAllHint: "Fatia as placas que faltam e mostra quanto o projeto gasta no total",

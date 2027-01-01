@@ -1,8 +1,9 @@
 import { useThree } from "@react-three/fiber";
 import { useEffect } from "react";
-import { Vector3 } from "three";
+import { type PerspectiveCamera, Vector3 } from "three";
+import { plateOffsets } from "./plateOffsets";
 
-export type ViewKind = "iso" | "top" | "front" | "bottom" | "fit";
+export type ViewKind = "iso" | "top" | "front" | "bottom" | "fit" | "plates";
 export interface ViewRequest {
   kind: ViewKind;
   /** Changes on every click, so the same view can be asked twice. */
@@ -14,6 +15,9 @@ interface Props {
   request: ViewRequest;
   /** Area to frame with "fit": min and max corners. */
   focus: { min: [number, number, number]; max: [number, number, number] } | null;
+  /** How many plates there are and the one that is open, for the view of all of them. */
+  plates: number;
+  open: number;
 }
 
 /**
@@ -26,7 +30,7 @@ export function isoPosition(w: number, d: number): Vector3 {
 }
 
 /** Moves the camera to the standard views (3D, top, front, fit). */
-export function CameraRig({ bed: [w, d], request, focus }: Props) {
+export function CameraRig({ bed: [w, d], request, focus, plates, open }: Props) {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as { target: Vector3; update: () => void } | null;
   const invalidate = useThree((s) => s.invalidate);
@@ -57,6 +61,21 @@ export function CameraRig({ bed: [w, d], request, focus }: Props) {
         } else {
           position = isoPosition(w, d);
         }
+        break;
+      }
+      case "plates": {
+        // The spot of a new plate is left out: it is the plates there are that are looked for.
+        const at = plateOffsets(plates + 1, open, [w, d]).slice(0, plates);
+        const xs = at.map(([x]) => x);
+        const ys = at.map(([, y]) => y);
+        const wide = Math.max(...xs) - Math.min(...xs) + w;
+        const deep = Math.max(...ys) - Math.min(...ys) + d;
+        target = new Vector3(Math.min(...xs) + wide / 2, Math.min(...ys) + deep / 2, 0);
+        // Far enough for the longer way across to fit in the narrower side of the window.
+        const { aspect, fov } = camera as PerspectiveCamera;
+        const half = Math.tan((fov * Math.PI) / 360);
+        const away = Math.max((deep * 0.62) / half, (wide * 0.62) / (half * aspect)) + deep * 0.3;
+        position = target.clone().add(new Vector3(-0.12, -0.6, 0.8).normalize().multiplyScalar(away));
         break;
       }
       default:

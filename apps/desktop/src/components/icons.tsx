@@ -83,6 +83,8 @@ export const Rows3 = icon(dim(b(3, 3, 14, 3.8)), b(3, 8.1, 14, 3.8), dim(b(3, 13
 export const LayoutGrid = icon(b(3, 3, 6.2, 6.2), dim(b(10.8, 3, 6.2, 6.2), b(3, 10.8, 6.2, 6.2)), b(10.8, 10.8, 6.2, 6.2));
 export const Shapes = icon(o(6.6, 6.4, 3.9), dim(b(11.8, 3, 5.6, 6.6)), s("M10 11l5 6.6H5Z"));
 export const Square = icon(b(4, 4, 12, 12, 1));
+/** Several plates, one of them open. */
+export const Plates = icon(b(2.4, 2.4, 7, 7), dim(b(10.6, 2.4, 7, 7), b(2.4, 10.6, 7, 7), b(10.6, 10.6, 7, 7)));
 /** The plate over an arrow pointing up at it. */
 export const FromBelow = icon(b(2.6, 3, 14.8, 3.6), dim(s("M10 8.400l5 5.200h-3.300V17.600H8.300V13.600H5Z")));
 export const Cylinder = icon(s("M3.6 7.4c0 3 12.8 3 12.8 0v7.2c0 3-12.8 3-12.8 0Z"), dim(s("M3.6 5.2c0-3 12.8-3 12.8 0s-12.8 3-12.8 0Z")));

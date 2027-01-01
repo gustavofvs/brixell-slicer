@@ -143,6 +143,7 @@ export const ja = {
     bottom: "下から",
     front: "正面から",
     fit: "全体を表示",
+    plates: "すべてのプレート",
     cube: ["右", "左", "後ろ", "前", "上", "下"],
   },
   sidebar: {
@@ -1246,6 +1247,8 @@ export const ja = {
     removed: (n: number, parts: number) => parts > 0 ? `プレート ${n} とパーツ ${parts} 個を削除しました` : `プレート ${n} を削除しました`,
     moveTo: (n: number) => `プレート ${n} へ移動`,
     moveToNew: "新しいプレートへ移動",
+    dropOn: (n: number) => `プレート${n}に置く`,
+    dropNew: "新しいプレートに置く",
     sliceAll: "すべてのプレートをスライス",
     sliceAllShort: "すべてスライス",
     sliceAllHint: "残りのプレートをスライスして、プロジェクト全体の使用量を表示します",

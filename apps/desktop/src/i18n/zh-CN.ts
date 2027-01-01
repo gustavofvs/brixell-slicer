@@ -143,6 +143,7 @@ export const zhCN = {
     bottom: "仰视",
     front: "正视",
     fit: "适应窗口",
+    plates: "所有盘",
     cube: ["右", "左", "后", "前", "上", "下"],
   },
   sidebar: {
@@ -1246,6 +1247,8 @@ export const zhCN = {
     removed: (n: number, parts: number) => parts > 0 ? `已删除盘 ${n} 及其 ${parts} 个零件` : `已删除盘 ${n}`,
     moveTo: (n: number) => `移到盘 ${n}`,
     moveToNew: "移到新盘",
+    dropOn: (n: number) => `放到盘 ${n}`,
+    dropNew: "放到新盘",
     sliceAll: "切片所有盘",
     sliceAllShort: "全部切片",
     sliceAllHint: "切片剩余的盘，并显示整个项目的总用量",

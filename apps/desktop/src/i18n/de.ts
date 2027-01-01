@@ -143,6 +143,7 @@ export const de = {
     bottom: "Von unten",
     front: "Von vorne",
     fit: "Einpassen",
+    plates: "Alle Platten",
     cube: ["Rechts", "Links", "Hinten", "Vorne", "Oben", "Unten"],
   },
   sidebar: {
@@ -1246,6 +1247,8 @@ export const de = {
     removed: (n: number, parts: number) => parts > 0 ? `Platte ${n} mit ${parts} ${parts === 1 ? "Teil" : "Teilen"} gelöscht` : `Platte ${n} gelöscht`,
     moveTo: (n: number) => `Auf Platte ${n} verschieben`,
     moveToNew: "Auf eine neue Platte verschieben",
+    dropOn: (n: number) => `Auf Platte ${n} ablegen`,
+    dropNew: "Auf einer neuen Platte ablegen",
     sliceAll: "Alle Platten slicen",
     sliceAllShort: "Alle slicen",
     sliceAllHint: "Slict die fehlenden Platten und zeigt den Verbrauch des ganzen Projekts",

@@ -18,6 +18,7 @@ import { meshGeometry } from "./meshGeometry";
 import { createBvhRaycast, trianglesWithin } from "./bvh";
 import { withAttached, type AttachedHit } from "./partsRaycast";
 import { PartHandles } from "./handles/PartHandles";
+import type { PartDrag } from "./PartDrag";
 import { GHOST_MATERIAL, printedMaterial } from "./printing";
 
 /** A tool that picks faces, edges and corners. */
@@ -28,6 +29,9 @@ export interface Looker {
 
 interface Props {
   object: PlateObject;
+  /** The open plate, and what moves parts on it and to the others. */
+  plate: number;
+  drag: PartDrag;
   color: string;
   selected: boolean;
   /** Only the part the transform panel shows gets the move/rotate/scale handles. */
@@ -58,7 +62,6 @@ interface Props {
 
 const NO_RAYCAST = () => null;
 
-const BED_PLANE = new Plane(new Vector3(0, 0, 1), 0);
 const DEG = Math.PI / 180;
 const DROP_MS = 650;
 const SETTLE_MS = 220;
@@ -106,6 +109,8 @@ const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
 export function PlateMesh({
   object,
+  plate,
+  drag,
   color,
   selected,
   primary,
@@ -128,12 +133,13 @@ export function PlateMesh({
   const group = useRef<Group>(null);
   const ripple = useRef<Mesh>(null);
   const landed = useRef(false);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
   const stretch = useRef<Group>(null);
   const brackets = useRef<Group>(null);
   /** From where a part that was let go comes down to the plate, and since when. */
   const settle = useRef<{ from: number; at: number } | null>(null);
   const [handled, setHandled] = useState(false);
+  /** An arrow has the part: read by every frame, so it ends the moment it is let go. */
+  const carried = useRef(false);
   const rightDown = useRef<{ x: number; y: number } | null>(null);
   /** The stroke in progress: where the pointer was, on the screen and on the part. */
   const painting = useRef<{ pointer: Vector2; at: V3 } | null>(null);
@@ -225,11 +231,18 @@ export function PlateMesh({
     invalidate();
   });
 
+  /** The arrows move this part; what goes with it, and the plate it is over, follow. */
+  const follow = () => {
+    const g = group.current;
+    if (g) drag.follow(object.id, { x: g.position.x - p.x, y: g.position.y - p.y });
+  };
+
   useFrame(({ invalidate }) => {
     const g = group.current;
     if (!g) return;
     // The corners go along while the part is dragged.
     brackets.current?.position.set(g.position.x - p.x, g.position.y - p.y, 0);
+    if (carried.current) follow();
     const s = settle.current;
     if (!s) return;
     const t = Math.min(1, (performance.now() - s.at) / SETTLE_MS);
@@ -242,7 +255,6 @@ export function PlateMesh({
     const controls = getThree().controls as { enabled: boolean } | null;
     if (controls) controls.enabled = enabled;
   };
-  const hit = (e: ThreeEvent<PointerEvent>) => e.ray.intersectPlane(BED_PLANE, new Vector3());
 
   /** What the ruler needs to know about a point of the part. */
   const lookAt = (e: ThreeEvent<PointerEvent | MouseEvent>): Look => {
@@ -328,8 +340,13 @@ export function PlateMesh({
   const dropHandle = (cancelled: boolean) => {
     const g = group.current;
     setHandled(false);
+    carried.current = false;
     if (!g) return;
     settle.current = { from: g.position.z, at: performance.now() };
+    if (tool === "move") {
+      if (!cancelled) follow();
+      return drag.drop(cancelled);
+    }
     if (!cancelled) return commitFromGroup();
     g.position.set(p.x, p.y, g.position.z);
     g.rotation.set(p.rotation[0] * DEG, p.rotation[1] * DEG, p.rotation[2] * DEG);
@@ -384,18 +401,18 @@ export function PlateMesh({
                 return;
               }
               const additive = e.shiftKey || e.metaKey || e.ctrlKey;
-              onSelect(object.id, additive);
-              if (additive) return;
+              if (additive) return onSelect(object.id, true);
+              // One of several selected: they move together, and a click leaves only this one selected.
+              if (tool === "move" || tool === "select") {
+                if (!selected) onSelect(object.id, false);
+                if (e.nativeEvent.button === 0) drag.press(object.id, plate, e.nativeEvent, e.point);
+                return;
+              }
+              onSelect(object.id, false);
               if (tool === "layFace") {
                 if (e.face) onLayFace(object.id, e.face.normal.clone());
                 return;
               }
-              if (tool !== "move" && tool !== "select") return;
-              const pt = hit(e);
-              if (!pt) return;
-              drag.current = { dx: pt.x - p.x, dy: pt.y - p.y };
-              (e.target as Element).setPointerCapture?.(e.pointerId);
-              setOrbit(false);
             }}
             onClick={(e) => {
               if ((tool !== "brimEars" && !looks) || e.delta > 4) return;
@@ -428,12 +445,6 @@ export function PlateMesh({
                 painter.hover(paintHit(e), e.shiftKey || e.altKey);
                 return;
               }
-              if (!drag.current) return;
-              const pt = hit(e);
-              if (!pt || !group.current) return;
-              group.current.position.x = pt.x - drag.current.dx;
-              group.current.position.y = pt.y - drag.current.dy;
-              getThree().invalidate();
             }}
             onPointerUp={(e) => {
               if (e.nativeEvent.button === 2) {
@@ -447,12 +458,6 @@ export function PlateMesh({
                 }
                 return;
               }
-              // The window's own pointerup ends the stroke.
-              if (painting.current) return;
-              if (drag.current) commitFromGroup();
-              drag.current = null;
-              (e.target as Element).releasePointerCapture?.(e.pointerId);
-              setOrbit(true);
             }}
           >
             {printed ? (
@@ -515,6 +520,7 @@ export function PlateMesh({
           onGrab={() => {
             settle.current = null;
             setHandled(true);
+            carried.current = tool === "move";
           }}
           onDrop={dropHandle}
         />

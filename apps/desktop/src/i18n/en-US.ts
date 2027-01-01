@@ -143,6 +143,7 @@ export const enUS = {
     bottom: "From below",
     front: "From the front",
     fit: "Fit to view",
+    plates: "All plates",
     cube: ["Right", "Left", "Back", "Front", "Top", "Bottom"],
   },
   sidebar: {
@@ -1246,6 +1247,8 @@ export const enUS = {
     removed: (n: number, parts: number) => parts > 0 ? `Plate ${n} deleted with ${parts} ${parts === 1 ? "part" : "parts"}` : `Plate ${n} deleted`,
     moveTo: (n: number) => `Move to plate ${n}`,
     moveToNew: "Move to a new plate",
+    dropOn: (n: number) => `Drop on plate ${n}`,
+    dropNew: "Drop on a new plate",
     sliceAll: "Slice all plates",
     sliceAllShort: "Slice all",
     sliceAllHint: "Slices the plates still missing and shows what the whole project uses",

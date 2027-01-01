@@ -143,6 +143,7 @@ export const it = {
     bottom: "Dal basso",
     front: "Frontale",
     fit: "Inquadra",
+    plates: "Tutti i piatti",
     cube: ["Destra", "Sinistra", "Retro", "Fronte", "Sopra", "Sotto"],
   },
   sidebar: {
@@ -1246,6 +1247,8 @@ export const it = {
     removed: (n: number, parts: number) => parts > 0 ? `Piatto ${n} eliminato con ${parts} ${parts === 1 ? "pezzo" : "pezzi"}` : `Piatto ${n} eliminato`,
     moveTo: (n: number) => `Sposta sul piatto ${n}`,
     moveToNew: "Sposta su un nuovo piatto",
+    dropOn: (n: number) => `Rilascia sul piatto ${n}`,
+    dropNew: "Rilascia su un nuovo piatto",
     sliceAll: "Slicing di tutti i piatti",
     sliceAllShort: "Slicing di tutti",
     sliceAllHint: "Esegue lo slicing dei piatti mancanti e mostra quanto consuma tutto il progetto",

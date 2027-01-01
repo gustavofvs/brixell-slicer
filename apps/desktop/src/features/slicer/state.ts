@@ -297,11 +297,16 @@ export type Action =
   /** Parts put together or taken apart: the plate as it is after, with `id` selected. */
   | { type: "regrouped"; objects: PlateObject[]; id: number }
   | { type: "addPlate" }
-  | { type: "selectPlate"; index: number }
+  /** `part` is selected on it: it was clicked while its plate was closed. */
+  | { type: "selectPlate"; index: number; part?: number }
   /** Removes the plate and its parts; the last plate is emptied instead. */
   | { type: "removePlate"; index: number }
-  /** `plate` equal to the plate count puts them on a new plate. */
-  | { type: "moveToPlate"; ids: number[]; plate: number }
+  /**
+   * `plate` equal to the plate count puts them on a new plate. They leave `from`, the open plate when it is
+   * missing. `spots` is where each was dropped, in the millimetres of its new plate; without one it keeps
+   * its place. `open` goes along with them: their new plate opens with them selected.
+   */
+  | { type: "moveToPlate"; ids: number[]; plate: number; from?: number; spots?: Record<number, { x: number; y: number }>; open?: boolean }
   /** Slicing a plate that is not open ("Fatiar todas"); it ends with sliceDone, sliceFailed or sliceCancelled. */
   | { type: "plateSliceStarted"; plate: number; at: number }
   /** `marks` are the pauses and filament changes of each plate. */
@@ -480,6 +485,12 @@ function openPlate(state: SlicerState, plates: PlateObject[][], slices: SliceSta
   };
 }
 
+/** With these parts of the open plate selected. */
+function withSelected(state: SlicerState, ids: number[]): SlicerState {
+  const selection = ids.filter((id) => state.objects.some((o) => o.id === id));
+  return { ...state, selection, selectedId: selection.at(-1) ?? null };
+}
+
 function snapshot(s: SlicerState): Snapshot {
   return {
     objects: s.objects,
@@ -541,7 +552,6 @@ function undoKey(action: Action): string | null {
     case "cutDone":
     case "addPlate":
     case "removePlate":
-    case "moveToPlate":
     case "setProcess":
     case "setOverrides":
     case "useSetup":
@@ -571,6 +581,7 @@ function undoKey(action: Action): string | null {
     case "ownSetup":
     case "shareSetup":
     case "regrouped":
+    case "moveToPlate":
       return `${action.type}:${Date.now()}`;
     default:
       return null;
@@ -1001,7 +1012,7 @@ function apply(state: SlicerState, action: Action): SlicerState {
       return openPlate(state, [...allPlates(state), []], [...allSlices(state), IDLE], [...allSetups(state), null], state.plates.length);
     case "selectPlate":
       if (action.index === state.plate || action.index < 0 || action.index >= state.plates.length) return state;
-      return openPlate(state, allPlates(state), allSlices(state), allSetups(state), action.index);
+      return withSelected(openPlate(state, allPlates(state), allSlices(state), allSetups(state), action.index), action.part === undefined ? [] : [action.part]);
     case "removePlate": {
       const plates = allPlates(state);
       if (action.index < 0 || action.index >= plates.length) return state;
@@ -1016,21 +1027,27 @@ function apply(state: SlicerState, action: Action): SlicerState {
       );
     }
     case "moveToPlate": {
-      const ids = new Set(action.ids);
-      const moving = state.objects.filter((o) => ids.has(o.id));
-      if (moving.length === 0 || action.plate === state.plate || action.plate < 0 || action.plate > state.plates.length) return state;
-      const objects = state.objects.filter((o) => !ids.has(o.id));
+      const { ids, plate: to, from = state.plate, spots, open = false } = action;
+      const fresh = to === state.plates.length;
+      const before = allPlates(state);
+      if (to < 0 || to > state.plates.length || (to === from && !spots)) return state;
+      const moving = (before[from] ?? [])
+        .filter((o) => ids.includes(o.id))
+        .map((o) => (spots?.[o.id] ? { ...o, placement: { ...o.placement, ...spots[o.id] } } : o));
+      if (moving.length === 0) return state;
+      const moved = new Map(moving.map((o) => [o.id, o]));
       // plate === plates.length makes a new plate for them.
-      const plates = [...allPlates(state), ...(action.plate === state.plates.length ? [[]] : [])].map((p, i) =>
-        i === action.plate ? joined(p, moving, state.setup) : i === state.plate ? objects : p,
-      );
-      const plateSlices = [...state.plateSlices, ...(action.plate === state.plates.length ? [IDLE] : [])].map((sl, i) =>
-        i === action.plate ? outdated(sl) : sl,
-      );
-      // On a new plate they print as they did here.
-      const own = hasOwnSetup(state) ? openSetup(state) : null;
-      const plateSetups = action.plate === state.plates.length ? [...state.plateSetups, own] : state.plateSetups;
-      return { ...state, plates, plateSlices, plateSetups, objects, selectedId: null, selection: [], slice: stale(state) };
+      const plates = [...before, ...(fresh ? [[]] : [])].map((p, i) => {
+        if (to === from) return i === to ? p.map((o) => moved.get(o.id) ?? o) : p;
+        return i === to ? joined(p, moving, state.setup) : i === from ? p.filter((o) => !moved.has(o.id)) : p;
+      });
+      const slices = [...allSlices(state), ...(fresh ? [IDLE] : [])].map((sl, i) => (i === to || i === from ? outdated(sl) : sl));
+      // On a new plate they print as they did where they were.
+      const setups = allSetups(state);
+      if (fresh) setups.push(setups[from] ?? null);
+      if (open) return withSelected(openPlate(state, plates, slices, setups, to), ids);
+      const gone = from === state.plate ? { selectedId: null, selection: [] } : {};
+      return { ...state, plates, plateSlices: slices, plateSetups: setups, objects: plates[state.plate]!, slice: slices[state.plate]!, ...gone };
     }
     case "plateSliceStarted": {
       if (action.plate === state.plate || action.plate < 0 || action.plate >= state.plates.length) return state;

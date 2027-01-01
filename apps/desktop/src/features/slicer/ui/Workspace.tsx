@@ -1,5 +1,5 @@
 import { useLens } from "@/components/glass/useLens";
-import { Box, Boxes, BoxSelect, Eraser, FromBelow, Layers, LayoutGrid, Maximize, Plus, Square, Wand2 } from "@/components/icons";
+import { Box, Boxes, BoxSelect, Eraser, FromBelow, Layers, LayoutGrid, Maximize, Plates, Plus, Square, Wand2 } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { type ComponentProps, lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,8 @@ import { Hint } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { inDesktopApp } from "@/lib/tauri";
 import { useTheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
+import { useHolding } from "../dropPlate";
 import { errorMessage, SELF_EXPLAINING } from "../errors";
 import { useSlicer } from "../SlicerContext";
 import { allPlates, pausesOf } from "../state";
@@ -112,6 +114,9 @@ export const Workspace = memo(function Workspace() {
             open: plate,
             name: t.plate.name,
             onOpen: (index: number) => dispatch({ type: "selectPlate", index }),
+            onOpenPart: (index: number, part: number) => dispatch({ type: "selectPlate", index, part }),
+            onMoveToPlate: (ids: number[], from: number, to: number, spots?: Record<number, { x: number; y: number }>) =>
+              dispatch({ type: "moveToPlate", ids, from, plate: to, spots, open: true }),
             onAdd: () => dispatch({ type: "addPlate" }),
             addLabel: t.plates.add,
           }
@@ -119,6 +124,15 @@ export const Workspace = memo(function Workspace() {
     [inPrepare, objects, parkedPlates, plate, dispatch],
   );
   const select = useCallback((id: number | null, additive?: boolean) => dispatch({ type: "select", id, additive }), [dispatch]);
+  const { place } = actions;
+  const moveParts = useCallback(
+    (spots: Record<number, { x: number; y: number }>) => {
+      const moved = objects.filter((o) => spots[o.id]).map((o) => ({ id: o.id, placement: { ...o.placement, ...spots[o.id] }, footprint: o.footprint }));
+      if (moved.length === 1) place(moved[0]!.id, moved[0]!.placement);
+      else if (moved.length > 1) dispatch({ type: "placeMany", places: moved });
+    },
+    [objects, place, dispatch],
+  );
   const selectBox = useCallback((ids: number[]) => dispatch({ type: "selectMany", ids, additive: true }), [dispatch]);
   const openMenu = useCallback((id: number, x: number, y: number) => setMenu({ id, x, y }), []);
   const { layOnFace } = actions;
@@ -131,12 +145,12 @@ export const Workspace = memo(function Workspace() {
   );
   const sidebarMenu = useCallback((id: number, x: number, y: number) => inPrepare && setMenu({ id, x, y }), [inPrepare]);
 
-  // Camera shortcuts, as in Orca: 0 3D, 1 top, 2 bottom, 3 front, Z fit.
+  // Camera shortcuts, as in Orca: 0 3D, 1 top, 2 bottom, 3 front, 4 all the plates, Z fit.
   useEffect(() => {
     if (state.view !== "prepare" && state.view !== "preview") return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, [role=dialog], [role=alertdialog], [role=menu], [role=listbox]") || e.metaKey || e.ctrlKey || e.altKey) return;
-      const kind = ({ "0": "iso", "1": "top", "2": "bottom", "3": "front", z: "fit", Z: "fit" } as Record<string, ViewKind>)[e.key];
+      const kind = ({ "0": "iso", "1": "top", "2": "bottom", "3": "front", "4": "plates", z: "fit", Z: "fit" } as Record<string, ViewKind>)[e.key];
       if (kind) requestView(kind);
       // T: 3D text, as in Orca (on the selected part, if there is one).
       if ((e.key === "t" || e.key === "T") && state.view === "prepare") {
@@ -196,6 +210,7 @@ export const Workspace = memo(function Workspace() {
                 ears={ears}
                 painter={painting.painter}
                 onMenu={openMenu}
+                onMove={moveParts}
                 onPlace={actions.place}
                 onLayFace={layFace}
                 preview={shown}
@@ -231,7 +246,7 @@ export const Workspace = memo(function Workspace() {
               ) : cutOut && state.objects.length > 0 ? (
                 <CutPick key="cut-pick" />
               ) : (
-                selected && !asking && slicingSince === null && <TransformPanel key={selected.id} object={selected} />
+                selected && !asking && slicingSince === null && <OutOfTheWay key={selected.id}><TransformPanel object={selected} /></OutOfTheWay>
               )}
             </AnimatePresence>
 
@@ -260,7 +275,7 @@ export const Workspace = memo(function Workspace() {
               />
             )}
 
-            {setup && <ViewButtons onView={requestView} />}
+            {setup && <ViewButtons onView={requestView} plates={inPrepare && state.plates.length > 1} />}
 
             <AnimatePresence>{state.slice.status === "error" && state.view === "prepare" && <SliceError />}</AnimatePresence>
 
@@ -274,7 +289,8 @@ export const Workspace = memo(function Workspace() {
             {!teaching && !painting.painter && (
               <Assistant
                 quiet={Boolean(cutting)}
-                className={previewing ? "bottom-40 left-4" : "bottom-4 left-[334px]"}
+                // With more plates there is one more view to choose, and he makes room for it.
+                className={previewing ? "bottom-40 left-4" : state.plates.length > 1 ? "bottom-4 left-[370px]" : "bottom-4 left-[334px]"}
                 // Beside the summary and the G-code on the preview, beside the edge of the window when preparing.
                 tipClassName={previewing ? "max-w-[min(460px,calc(100vw-51rem))]" : undefined}
               />
@@ -286,8 +302,14 @@ export const Workspace = memo(function Workspace() {
   );
 });
 
+/** Steps aside while a part is carried: it may be on its way to the plate behind. */
+function OutOfTheWay({ children }: { children: React.ReactNode }) {
+  const holding = useHolding();
+  return <div className={cn("transition-opacity duration-150", holding && "opacity-0 *:pointer-events-none!")}>{children}</div>;
+}
+
 /** Camera presets next to the view cube (bottom left, as in Anycubic Slicer Next). */
-function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {
+function ViewButtons({ onView, plates }: { onView: (kind: ViewKind) => void; plates: boolean }) {
   const lens = useLens();
   const items: {
     kind: ViewKind;
@@ -300,6 +322,7 @@ function ViewButtons({ onView }: { onView: (kind: ViewKind) => void }) {
     { kind: "bottom", label: t.view.bottom, key: "2", Icon: FromBelow },
     { kind: "front", label: t.view.front, key: "3", Icon: Box },
     { kind: "fit", label: t.view.fit, key: "Z", Icon: Maximize },
+    ...(plates ? [{ kind: "plates" as const, label: t.view.plates, key: "4", Icon: Plates }] : []),
   ];
   return (
     <div role="toolbar" aria-label={t.view.region} ref={lens} className="glass pointer-events-auto absolute bottom-4 left-[136px] z-10 flex gap-0.5 rounded-full p-1">

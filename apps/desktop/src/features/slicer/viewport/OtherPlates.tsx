@@ -4,28 +4,16 @@ import { CanvasTexture, SRGBColorSpace } from "three";
 import type { PlateObject } from "../state";
 import { Bed } from "./Bed";
 import type { BedModel } from "./bedModels";
+import { createBvhRaycast } from "./bvh";
+import { useDropPlate } from "../dropPlate";
+import type { PartDrag } from "./PartDrag";
+import { withAttached } from "./partsRaycast";
 import { sharedFlatGeometry } from "./PlateMesh";
+import { plateOffsets } from "./plateOffsets";
 import type { SceneTheme } from "./sceneTheme";
 import { VolumeMeshes } from "./VolumeMeshes";
 
 const DEG = Math.PI / 180;
-
-/**
- * Where each plate sits, as Orca lays them out: a grid, left to right and
- * then a row further forward, with a gap between sheets. The open plate is
- * kept at the origin (all the editing tools work in its millimetres), so the
- * grid is shifted to put it there.
- */
-export function plateOffsets(count: number, open: number, [w, d]: [number, number]): [number, number][] {
-  const cols = Math.max(1, Math.ceil(Math.sqrt(count)));
-  const gap = Math.max(w, d) * 0.3;
-  const at = (i: number): [number, number] => [(i % cols) * (w + gap), -Math.floor(i / cols) * (d + gap)];
-  const [ox, oy] = at(open);
-  return Array.from({ length: count }, (_, i) => {
-    const [x, y] = at(i);
-    return [x - ox, y - oy];
-  });
-}
 
 interface Props {
   bed: [number, number];
@@ -40,16 +28,20 @@ interface Props {
   onAdd: (() => void) | null;
   addLabel: string;
   bedModel: BedModel | null;
+  drag: PartDrag;
+  /** Whether the tool in use lets a part be dragged by its body. */
+  draggable: boolean;
 }
 
-/** The plates that are not open: their sheet and parts, beside the open one. Click one to open it. */
-export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateName, scene, onOpen, onAdd, addLabel, bedModel }: Props) {
+/** The plates that are not open: their sheet and parts, beside the open one. Click one to open it, or drag its parts to another. */
+export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateName, scene, onOpen, onAdd, addLabel, bedModel, drag, draggable }: Props) {
   // One spot more than there are plates: the last one holds the "new plate" button.
   const offsets = useMemo(() => plateOffsets(plates.length + 1, open, bed), [plates.length, open, bed]);
   const next = offsets[plates.length]!;
+  const drop = useDropPlate();
   return (
     <>
-      {onAdd && <AddPlate bed={bed} at={next} label={addLabel} color={scene.plate.label} accent={scene.accent} onAdd={onAdd} />}
+      {onAdd && <AddPlate bed={bed} at={next} label={addLabel} color={scene.plate.label} accent={scene.accent} drop={drop === plates.length} onAdd={onAdd} />}
       {plates.map((objects, i) =>
         i === open ? null : (
           <group key={i} position={[offsets[i]![0], offsets[i]![1], 0]}>
@@ -59,15 +51,17 @@ export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateNam
               plateName={plateName(i + 1)}
               plateNumber={i + 1}
               showVolume={false}
-              dim
+              place="closed"
               scene={scene}
               model={bedModel}
             />
-            <PickArea bed={bed} onPick={() => onOpen(i)} />
+            <PickArea bed={bed} color={scene.accent} drop={drop === i} onPick={() => onOpen(i)} />
             {objects.map((o) => (
               <Fragment key={o.id}>
-                <StaticPart object={o} color={slotColors[o.filament - 1] ?? "#cccccc"} />
-                <VolumeMeshes object={o} slotColors={slotColors} only="part" />
+                <StaticPart object={o} color={slotColors[o.filament - 1] ?? "#cccccc"} onPress={(e) => drag.press(o.id, i, e.nativeEvent, e.point, draggable)} />
+                <group name={`with-${o.id}`}>
+                  <VolumeMeshes object={o} slotColors={slotColors} only="part" />
+                </group>
               </Fragment>
             ))}
           </group>
@@ -77,13 +71,15 @@ export function OtherPlates({ bed, maxHeight, plates, open, slotColors, plateNam
   );
 }
 
-/** An invisible sheet over a closed plate: hover lights it, a click opens it. */
-function PickArea({ bed: [w, d], onPick }: { bed: [number, number]; onPick: () => void }) {
+/** How far back a closed plate's name can be clicked too. */
+const NAME_ROOM = 0.1;
+
+/** A sheet over a closed plate, which it dims: hover lights it, a click opens it, and it takes the color of the app while a part is held over it. */
+function PickArea({ bed: [w, d], color, drop, onPick }: { bed: [number, number]; color: string; drop: boolean; onPick: () => void }) {
   const [hover, setHover] = useState(false);
   useEffect(() => () => void (document.body.style.cursor = ""), []);
   return (
-    <mesh
-      position={[w / 2, d / 2, 0.15]}
+    <group
       onPointerOver={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
         setHover(true);
@@ -98,22 +94,47 @@ function PickArea({ bed: [w, d], onPick }: { bed: [number, number]; onPick: () =
         onPick();
       }}
     >
-      <planeGeometry args={[w + 6, d + 6]} />
-      <meshBasicMaterial color="#ffffff" transparent opacity={hover ? 0.07 : 0} depthWrite={false} />
-    </mesh>
+      <mesh position={[w / 2, d / 2, 0.15]}>
+        <planeGeometry args={[w + 6, d + 6]} />
+        <meshBasicMaterial color={drop ? color : "#000000"} transparent opacity={drop ? 0.55 : hover ? 0.12 : 0.34} depthWrite={false} toneMapped={false} />
+      </mesh>
+      <mesh position={[w / 2, d * (1 + NAME_ROOM / 2), 0.15]}>
+        <planeGeometry args={[w, d * NAME_ROOM]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+    </group>
   );
 }
 
-/** A part on a closed plate: same look as on the open one, no handles. */
-function StaticPart({ object, color }: { object: PlateObject; color: string }) {
+/** A part on a closed plate: same look as on the open one, no handles. A click opens its plate with it selected. */
+function StaticPart({ object, color, onPress }: { object: PlateObject; color: string; onPress: (e: ThreeEvent<PointerEvent>) => void }) {
   const geometry = useMemo(() => sharedFlatGeometry(object.id), [object.id]);
+  const raycast = useMemo(() => withAttached(createBvhRaycast(geometry), object), [geometry, object]);
+  const [hover, setHover] = useState(false);
   const { placement: p, footprint: fp } = object;
   const { min, max } = object.report.bounds;
   const axes = p.axes ?? [1, 1, 1];
   return (
-    <group position={[p.x, p.y, fp.lift]} rotation={[p.rotation[0] * DEG, p.rotation[1] * DEG, p.rotation[2] * DEG]} scale={p.scale}>
-      <mesh geometry={geometry} scale={axes} position={[(-axes[0] * (min.x + max.x)) / 2, (-axes[1] * (min.y + max.y)) / 2, (-axes[2] * (min.z + max.z)) / 2]} raycast={() => null}>
-        <meshStandardMaterial color={color} roughness={0.72} metalness={0} envMapIntensity={0.45} />
+    <group name={`obj-${object.id}`} position={[p.x, p.y, fp.lift]} rotation={[p.rotation[0] * DEG, p.rotation[1] * DEG, p.rotation[2] * DEG]} scale={p.scale}>
+      <mesh
+        geometry={geometry}
+        scale={axes}
+        position={[(-axes[0] * (min.x + max.x)) / 2, (-axes[1] * (min.y + max.y)) / 2, (-axes[2] * (min.z + max.z)) / 2]}
+        raycast={raycast}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          setHover(true);
+        }}
+        onPointerOut={() => setHover(false)}
+        onPointerDown={(e) => {
+          if (e.nativeEvent.button !== 0) return;
+          e.stopPropagation();
+          onPress(e);
+        }}
+        // The release already opened the plate; the sheet under it must not answer as well.
+        onClick={(e) => e.stopPropagation()}
+      >
+        <meshStandardMaterial color={color} roughness={0.72} metalness={0} envMapIntensity={0.45} emissive={color} emissiveIntensity={hover ? 0.12 : 0} />
       </mesh>
     </group>
   );
@@ -126,6 +147,7 @@ function AddPlate({
   label,
   color,
   accent,
+  drop,
   onAdd,
 }: {
   bed: [number, number];
@@ -133,6 +155,8 @@ function AddPlate({
   label: string;
   color: string;
   accent: string;
+  /** A part is held over it. */
+  drop: boolean;
   onAdd: () => void;
 }) {
   const [hover, setHover] = useState(false);
@@ -158,7 +182,7 @@ function AddPlate({
       }}
     >
       <planeGeometry args={[w, d]} />
-      <meshBasicMaterial map={texture} color={hover ? accent : color} transparent opacity={hover ? 1 : 0.55} depthWrite={false} toneMapped={false} />
+      <meshBasicMaterial map={texture} color={hover || drop ? accent : color} transparent opacity={hover || drop ? 1 : 0.55} depthWrite={false} toneMapped={false} />
     </mesh>
   );
 }
