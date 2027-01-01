@@ -17,10 +17,14 @@ import { CutLine } from "./CutLine";
 import { CutPlane, useSliced } from "./CutPlane";
 import { BoxSelect } from "./BoxSelect";
 import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
+import { riseOf } from "../assemble/assemble";
+import type { AssembleTool } from "../assemble/useAssemble";
+import { meshCache } from "../meshCache";
 import type { MeasureTool } from "../measure/useMeasure";
 import { earsOnPlate } from "../ears/ears";
 import type { EarsTool } from "../ears/useEars";
 import { EarDiscs, EarMarks } from "./EarMarks";
+import { AssembleMarks } from "./AssembleMarks";
 import { MeasureMarks } from "./MeasureMarks";
 import { RoomForQuestions } from "./RoomForQuestions";
 import { OtherPlates } from "./OtherPlates";
@@ -61,6 +65,8 @@ interface Props {
   onLayFace: (id: number, normal: Vector3) => void;
   /** Measure tool, while it is out. */
   measure: MeasureTool | null;
+  /** Assemble tool, while it is out. */
+  assemble: AssembleTool | null;
   /** Brim ears tool, while it is out on a part. */
   ears: EarsTool | null;
   /** Paint tool, while it is out. */
@@ -173,6 +179,7 @@ export const Viewport = memo(function Viewport(props: Props) {
     onPlace,
     onLayFace,
     measure,
+    assemble,
     ears,
     painter,
     onMenu,
@@ -225,6 +232,7 @@ export const Viewport = memo(function Viewport(props: Props) {
     };
   }, [objects, selection]);
 
+  const spread = assemble && slicingSince === null ? assemble.spread : 0;
   return (
     <Canvas
       frameloop={compiled ? "demand" : "never"}
@@ -232,7 +240,7 @@ export const Viewport = memo(function Viewport(props: Props) {
       shadows="percentage"
       gl={{ alpha: true, antialias: true, stencil: true, powerPreference: "high-performance" }}
       camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
-      onPointerMissed={(e) => e.button === 0 && !painter && !cut?.placing && !ears && !measure && onSelect(null)}
+      onPointerMissed={(e) => e.button === 0 && !painter && !cut?.placing && !ears && !measure && !assemble && onSelect(null)}
       onContextMenu={(e) => e.preventDefault()}
       // Neutral keeps filament colors as saturated as the spool; ACES washed them out.
       onCreated={({ gl }) => {
@@ -242,7 +250,7 @@ export const Viewport = memo(function Viewport(props: Props) {
         quietShaders(gl);
       }}
       aria-label={t.view.scene}
-      className={tool === "layFace" || tool === "measure" || tool === "paint" || tool === "brimEars" ? "cursor-crosshair" : undefined}
+      className={tool === "layFace" || tool === "measure" || tool === "assemble" || tool === "paint" || tool === "brimEars" ? "cursor-crosshair" : undefined}
     >
       {/* The room dims a little while slicing, so the fresh plastic carries the scene. */}
       <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 0.9 : 0.6]} />
@@ -300,30 +308,31 @@ export const Viewport = memo(function Viewport(props: Props) {
       ) : (
         <>
           {objects.map((o) => (
-            <PlateMesh
-              key={o.id}
-              object={o}
-              color={slotColors[o.filament - 1] ?? "#cccccc"}
-              selected={selection.includes(o.id)}
-              primary={o.id === primaryId}
-              tool={slicingSince === null ? tool : "select"}
-              bed={area}
-              maxHeight={maxHeight}
-              printing={slicingSince !== null}
-              scene={scene}
-              onSelect={onSelect}
-              onPlace={onPlace}
-              onLayFace={onLayFace}
-              measure={slicingSince === null ? measure : null}
-              ears={o.id === ears?.object.id ? ears : null}
-              onMenu={onMenu}
-              slotColors={slotColors}
-              painter={slicingSince === null ? painter : null}
-              light={lightParts}
-              sliced={o.id === cut?.object.id ? sliced : null}
-            />
+            <group key={o.id} position-z={riseOf(o, spread, meshCache.getAny)}>
+              <PlateMesh
+                object={o}
+                color={slotColors[o.filament - 1] ?? "#cccccc"}
+                selected={selection.includes(o.id)}
+                primary={o.id === primaryId}
+                tool={slicingSince === null ? tool : "select"}
+                bed={area}
+                maxHeight={maxHeight}
+                printing={slicingSince !== null}
+                scene={scene}
+                onSelect={onSelect}
+                onPlace={onPlace}
+                onLayFace={onLayFace}
+                looker={slicingSince === null ? (measure ?? assemble) : null}
+                ears={o.id === ears?.object.id ? ears : null}
+                onMenu={onMenu}
+                slotColors={slotColors}
+                painter={slicingSince === null ? painter : null}
+                light={lightParts}
+                sliced={o.id === cut?.object.id ? sliced : null}
+              />
+            </group>
           ))}
-          {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} slotColors={slotColors} sliced={o.id === cut?.object.id ? sliced : null} /> : null))}
+          {slicingSince === null && objects.map((o) => (o.volumes?.length ? <VolumeMeshes key={`v${o.id}`} object={o} slotColors={slotColors} sliced={o.id === cut?.object.id ? sliced : null} spread={spread} /> : null))}
           {slicingSince === null && !cut && <BoxSelect objects={objects} onBox={onBox} />}
           {cut && slicingSince === null && (
             <>
@@ -335,6 +344,7 @@ export const Viewport = memo(function Viewport(props: Props) {
           {slicingSince === null &&
             objects.map((o) => (o.brimEars && o.id !== ears?.object.id ? <EarDiscs key={`e${o.id}`} ears={earsOnPlate(o)} color={slotColors[o.filament - 1] ?? "#cccccc"} /> : null))}
           {ears && slicingSince === null && <EarMarks tool={ears} color={slotColors[ears.object.filament - 1] ?? "#cccccc"} accent={scene.accent} />}
+          {assemble && slicingSince === null && <AssembleMarks tool={assemble} color={scene.accent} />}
           {measure && slicingSince === null && <MeasureMarks tool={measure} color={scene.accent} />}
           {slicingSince !== null && objects.length > 0 && (
             <SliceAnimation key={slicingSince} objects={objects} accent={scene.accent} dark={theme === "dark"} slotColors={slotColors} />

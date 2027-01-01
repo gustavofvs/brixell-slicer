@@ -29,7 +29,7 @@ function Skin({ points, color, opacity }: { points: Float32Array; color: string;
 }
 
 /** A feature drawn over the part: a dot, a thick line, a ring or the face tinted. */
-function Mark({ feature: f, color, faint = false }: { feature: Feature; color: string; faint?: boolean }) {
+export function Mark({ feature: f, color, faint = false }: { feature: Feature; color: string; faint?: boolean }) {
   const opacity = faint ? 0.55 : 1;
   const ring = useMemo((): V3[] | null => {
     if (f.kind !== "circle") return null;

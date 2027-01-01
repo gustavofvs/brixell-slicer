@@ -1356,6 +1356,18 @@ export function detachFrom(placement: Placement, attached: Attached): Attached {
   return toAttached(placementTurn(placement).multiply(attachedMatrix(attached)));
 }
 
+/**
+ * Where a part (or a volume attached to it) ends up after moving by `motion` on the plate,
+ * as attached to `to`.
+ */
+export function carry(from: { placement: Placement; footprint: Footprint }, motion: Mat4, to: { placement: Placement; footprint: Footprint }, volume?: Attached): Attached {
+  const onPlate = Mat4.translation(-to.placement.x, -to.placement.y, -to.footprint.lift)
+    .multiply(motion)
+    .multiply(Mat4.translation(from.placement.x, from.placement.y, from.footprint.lift))
+    .multiply(placementTurn(from.placement));
+  return attachTo(to.placement, toAttached(volume ? onPlate.multiply(attachedMatrix(volume)) : onPlate));
+}
+
 interface Triangles {
   positions: Float32Array;
   indices: Uint32Array;

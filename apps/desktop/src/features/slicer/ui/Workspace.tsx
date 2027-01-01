@@ -28,9 +28,11 @@ import { ProjectTabBar } from "./ProjectTabBar";
 import { useShell } from "./ShellContext";
 import { Sidebar } from "./sidebar/Sidebar";
 import { useGuideRequest } from "../guide/ask";
+import { useAssemble } from "../assemble/useAssemble";
 import { useMeasure } from "../measure/useMeasure";
 import { BrixGuide } from "./guide/BrixGuide";
 import { CutPanel, CutPick } from "./CutPanel";
+import { AssemblePanel } from "./AssemblePanel";
 import { MeasurePanel } from "./MeasurePanel";
 import { PaintPanel } from "./PaintPanel";
 import { TextDialog, type TextTarget } from "./TextDialog";
@@ -64,6 +66,7 @@ export const Workspace = memo(function Workspace() {
   const earing = state.tool === "brimEars" && state.view === "prepare" && slicingSince === null;
   const ears = useEars(earing ? selected : undefined);
   const measure = useMeasure(measuring ? state.objects : null);
+  const assemble = useAssemble(state.tool === "assemble" && state.view === "prepare" && slicingSince === null);
   const [menu, setMenu] = useState<PartMenuAt | null>(null);
   const [extras, setExtras] = useState<ExtrasTarget | null>(null);
   const [textFor, setTextFor] = useState<TextTarget | null>(null);
@@ -189,6 +192,7 @@ export const Workspace = memo(function Workspace() {
                 onBox={selectBox}
                 cut={cut}
                 measure={measure}
+                assemble={assemble}
                 ears={ears}
                 painter={painting.painter}
                 onMenu={openMenu}
@@ -218,6 +222,8 @@ export const Workspace = memo(function Workspace() {
                 <PaintPanel key="paint" painting={painting} />
               ) : measure ? (
                 <MeasurePanel key="measure" tool={measure} />
+              ) : assemble && state.objects.length > 0 ? (
+                <AssemblePanel key="assemble" tool={assemble} />
               ) : earing && state.objects.length > 0 ? (
                 <EarsPanel key="ears" tool={ears} />
               ) : cut ? (
@@ -260,7 +266,7 @@ export const Workspace = memo(function Workspace() {
 
             {/* His questions wait while the brush, the knife or the ruler is out: they would cover the part being worked on. */}
             {setup && !teaching && (
-              <div className={painting.painter || cutOut || measuring || earing ? "hidden" : "contents"}>
+              <div className={painting.painter || cutOut || measuring || assemble || earing ? "hidden" : "contents"}>
                 <BrixGuide />
               </div>
             )}

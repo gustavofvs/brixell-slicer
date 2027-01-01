@@ -96,7 +96,7 @@ export type SliceState =
 export type Level = "simple" | "advanced";
 export type View = "home" | "hub" | "community" | "plugins" | "prepare" | "preview" | "printer" | "jobs";
 /** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
-export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure" | "paint" | "brimEars";
+export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure" | "paint" | "brimEars" | "assemble";
 
 /** The print settings a plate is sliced with. */
 export interface PrintSetup {
@@ -292,6 +292,8 @@ export type Action =
   /** A part cut in two: its pieces take its place (one undo step). */
   /** Puts `parts` where `id` (and the `also` parts) were: cut, split, boolean. */
   | { type: "cutDone"; id: number; parts: PlateObject[]; also?: number[] }
+  /** Parts put together or taken apart: the plate as it is after, with `id` selected. */
+  | { type: "regrouped"; objects: PlateObject[]; id: number }
   | { type: "addPlate" }
   | { type: "selectPlate"; index: number }
   /** Removes the plate and its parts; the last plate is emptied instead. */
@@ -565,6 +567,7 @@ function undoKey(action: Action): string | null {
     case "setPaints":
     case "ownSetup":
     case "shareSetup":
+    case "regrouped":
       return `${action.type}:${Date.now()}`;
     default:
       return null;
@@ -984,6 +987,8 @@ function apply(state: SlicerState, action: Action): SlicerState {
         slice: stale(state),
       };
     }
+    case "regrouped":
+      return { ...state, objects: action.objects, selection: [action.id], selectedId: action.id, slice: stale(state) };
     case "addPlate":
       return openPlate(state, [...allPlates(state), []], [...allSlices(state), IDLE], [...allSetups(state), null], state.plates.length);
     case "selectPlate":

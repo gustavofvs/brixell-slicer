@@ -55,6 +55,8 @@ describe("what the ruler holds on to", () => {
       if (rim.kind !== "circle") continue;
       expect(rim.radius).toBeCloseTo(16, 2);
       rim.center.forEach((v, i) => expect(v).toBeCloseTo([50, 60, 20][i]!, 2));
+      // It looks where the flat top does, whichever side it is held from.
+      expect(rim.normal[2]).toBeCloseTo(1, 3);
     }
     // A strip of the round wall is no face and has no edges of its own.
     expect(featureAt(s, 0, [66, 60.2, 10], 1)).toEqual({ kind: "point", at: [66, 60.2, 10] });

@@ -82,6 +82,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   f: "layFace",
   c: "cut",
   u: "measure",
+  y: "assemble",
   p: "paint",
   e: "brimEars",
 };

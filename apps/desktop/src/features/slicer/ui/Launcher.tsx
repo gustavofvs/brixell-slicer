@@ -1,4 +1,4 @@
-import { ArrowDownToLine, BrimEars, Box, Boxes, FromBelow, Loader2, Maximize, Monitor, Moon, MousePointer2, Move, Paintbrush, Rotate3d, Ruler, Scissors, Scaling, Square, Sun } from "@/components/icons";
+import { ArrowDownToLine, Assemble, BrimEars, Box, Boxes, FromBelow, Loader2, Maximize, Monitor, Moon, MousePointer2, Move, Paintbrush, Rotate3d, Ruler, Scissors, Scaling, Square, Sun } from "@/components/icons";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -282,6 +282,7 @@ function useActions(): LauncherAction[] {
           ["layFace", t.toolbar.layFace, ArrowDownToLine, "F"],
           ["cut", t.toolbar.cut, Scissors, "C"],
           ["measure", t.toolbar.measure, Ruler, "U"],
+          ["assemble", t.toolbar.assemble, Assemble, "Y"],
           ["paint", t.toolbar.paint, Paintbrush, "P"],
           ["brimEars", t.toolbar.brimEars, BrimEars, "E"],
         ] as const

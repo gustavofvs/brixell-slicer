@@ -1,5 +1,5 @@
 import { useLens } from "@/components/glass/useLens";
-import { ArrowDownToLine, BrimEars, Loader2, Paintbrush, Copy, Ruler, Scissors, Sparkles, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "@/components/icons";
+import { ArrowDownToLine, Assemble, BrimEars, Loader2, Paintbrush, Copy, Ruler, Scissors, Sparkles, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "@/components/icons";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -24,12 +24,13 @@ const TOOLS: { tool: keyof typeof t.toolbar & Tool; key: string; Icon: typeof Mo
   },
   { tool: "cut", key: "C", Icon: Scissors },
   { tool: "measure", key: "U", Icon: Ruler },
+  { tool: "assemble", key: "Y", Icon: Assemble },
   { tool: "paint", key: "P", Icon: Paintbrush },
   { tool: "brimEars", key: "E", Icon: BrimEars },
 ];
 
 const item =
-  "flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 ease-out-soft " +
+  "flex size-9 max-[1199px]:size-8 items-center justify-center rounded-full text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 ease-out-soft " +
   "hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35 " +
   // The tooltip around a tool takes its data-state, so the chosen one is known by aria-checked.
   "aria-checked:bg-foreground aria-checked:text-background [&_svg]:size-[18px]";
@@ -71,7 +72,7 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
       className="glass pointer-events-auto absolute top-3 left-3 z-20 flex items-center gap-0.5 rounded-full p-1"
     >
       <ShapeMenu onPick={(kind) => void actions.addPrimitive(kind)} onOpenFile={() => void actions.openFiles()} onText={onText}>
-        <ToolbarPrimitive.Button className="flex h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-medium text-background outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/88 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95">
+        <ToolbarPrimitive.Button className="flex h-9 items-center gap-1.5 rounded-full bg-foreground px-4 max-[1199px]:px-3 text-sm font-medium text-background outline-none transition-[background-color,transform] duration-150 hover:bg-foreground/88 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95">
           <Plus className="size-4" />
           {t.toolbar.add}
         </ToolbarPrimitive.Button>
@@ -112,8 +113,8 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
         >
           {optimizing && <Loader2 className="size-3.5 animate-spin" />}
           {/* In the smallest window the words would push the last tools off the screen. */}
-          {!optimizing && <Sparkles aria-hidden className="size-4 min-[1200px]:hidden" />}
-          <span className="max-[1199px]:hidden">{optimizing ? t.toolbar.preparingPerfect : t.toolbar.preparePerfect}</span>
+          {!optimizing && <Sparkles aria-hidden className="size-4 min-[1320px]:hidden" />}
+          <span className="max-[1319px]:hidden">{optimizing ? t.toolbar.preparingPerfect : t.toolbar.preparePerfect}</span>
         </ToolbarPrimitive.Button>
       </Hint>
       <Divider />
@@ -136,11 +137,13 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
                     ? t.toolbar.cutHint
                     : tool === "measure"
                       ? t.toolbar.measureHint
-                      : tool === "paint"
-                        ? t.toolbar.paintHint
-                        : tool === "brimEars"
-                          ? t.toolbar.brimEarsHint
-                          : t.toolbar[tool]
+                      : tool === "assemble"
+                        ? t.toolbar.assembleHint
+                        : tool === "paint"
+                          ? t.toolbar.paintHint
+                          : tool === "brimEars"
+                            ? t.toolbar.brimEarsHint
+                            : t.toolbar[tool]
             }
             keys={key}
           >

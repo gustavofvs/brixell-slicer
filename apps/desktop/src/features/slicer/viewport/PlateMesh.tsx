@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, type PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 import { api } from "../api";
 import { checkFit, type BedArea, type Placement } from "../geometry";
-import type { Look, MeasureTool } from "../measure/useMeasure";
+import type { Look } from "../measure/useLook";
 import type { EarsTool } from "../ears/useEars";
 import type { MeshData } from "../api";
 import { DENSE_TRIANGLES, meshCache } from "../meshCache";
@@ -16,9 +16,15 @@ import { LivePaintOverlay, PaintOverlay } from "./PaintOverlay";
 import { CutMarks } from "./CutFace";
 import { meshGeometry } from "./meshGeometry";
 import { createBvhRaycast, trianglesWithin } from "./bvh";
-import { withAttached } from "./partsRaycast";
+import { withAttached, type AttachedHit } from "./partsRaycast";
 import { PartHandles } from "./handles/PartHandles";
 import { GHOST_MATERIAL, printedMaterial } from "./printing";
+
+/** A tool that picks faces, edges and corners. */
+export interface Looker {
+  hover: (look: Look | null) => void;
+  click: (look: Look) => void;
+}
 
 interface Props {
   object: PlateObject;
@@ -35,9 +41,8 @@ interface Props {
   onSelect: (id: number, additive: boolean) => void;
   onPlace: (id: number, placement: Placement) => void;
   onLayFace: (id: number, normal: Vector3) => void;
-  /** Measure tool: a clicked point on the surface, in plate mm. */
-  /** Measure tool: what the pointer is on, and a click to pick it. */
-  measure?: MeasureTool | null;
+  /** Measure and assemble tools: what the pointer is on, and a click to pick it. */
+  looker?: Looker | null;
   /** Right click (press and release without dragging): open the part menu at that screen point. */
   onMenu?: (id: number, x: number, y: number) => void;
   slotColors?: string[];
@@ -112,7 +117,7 @@ export function PlateMesh({
   onSelect,
   onPlace,
   onLayFace,
-  measure = null,
+  looker = null,
   onMenu,
   slotColors = [],
   painter,
@@ -143,7 +148,8 @@ export function PlateMesh({
   const dense = object.report.triangleCount > DENSE_TRIANGLES;
   const painted = Boolean(paint && !isEmptyPaint(paint));
   // These pick exact triangles or points; the rest is as good with the light copy.
-  const exact = tool === "paint" || tool === "measure" || tool === "layFace";
+  const exact = tool === "paint" || tool === "measure" || tool === "assemble" || tool === "layFace";
+  const looks = tool === "measure" || tool === "assemble";
   // While slicing a part is drawn twice (printed and ghost), so the light copy does for both.
   const drawLight = dense && (light || printing) && tool !== "paint" && !painted;
   const wantFull = !drawLight || exact;
@@ -238,13 +244,13 @@ export function PlateMesh({
   };
   const hit = (e: ThreeEvent<PointerEvent>) => e.ray.intersectPlane(BED_PLANE, new Vector3());
 
-  /** Where the pointer touches the part, for the paint tool. */
   /** What the ruler needs to know about a point of the part. */
   const lookAt = (e: ThreeEvent<PointerEvent | MouseEvent>): Look => {
     const { camera, size } = getThree();
     const mm = (2 * e.distance * Math.tan(((camera as PerspectiveCamera).fov * DEG) / 2)) / size.height;
-    return { object, tri: e.faceIndex ?? null, at: [e.point.x, e.point.y, e.point.z], reach: 9 * mm };
+    return { object, part: (e as AttachedHit).part ?? null, tri: e.faceIndex ?? null, at: [e.point.x, e.point.y, e.point.z], reach: 9 * mm };
   };
+  /** Where the pointer touches the part, for the paint tool. */
   const paintHit = (on: { point: Vector3; object: { worldToLocal: (v: Vector3) => Vector3 }; faceIndex?: number | null; face?: { normal: Vector3 } | null }): PaintHit | null => {
     const mesh = meshCache.get(object.id);
     if (!mesh || on.faceIndex === undefined || on.faceIndex === null) return null;
@@ -355,7 +361,7 @@ export function PlateMesh({
               setHovered(false);
               if (tool === "paint" && !painting.current) painter?.hover(null);
               ears?.hover(null, true);
-              measure?.hover(null);
+              looker?.hover(null);
             }}
             onPointerDown={(e) => {
               e.stopPropagation();
@@ -365,7 +371,7 @@ export function PlateMesh({
                 return;
               }
               // A drag turns the camera; what a click does is in onClick.
-              if (tool === "brimEars" || tool === "measure") return;
+              if (tool === "brimEars" || looks) return;
               if (tool === "paint" && painter) {
                 const at = paintHit(e);
                 if (!at || e.nativeEvent.button !== 0) return;
@@ -392,19 +398,19 @@ export function PlateMesh({
               setOrbit(false);
             }}
             onClick={(e) => {
-              if ((tool !== "brimEars" && tool !== "measure") || e.delta > 4) return;
+              if ((tool !== "brimEars" && !looks) || e.delta > 4) return;
               e.stopPropagation();
-              if (tool === "measure") {
-                measure?.click(lookAt(e));
+              if (looks) {
+                looker?.click(lookAt(e));
                 return;
               }
               if (ears) ears.click([e.point.x, e.point.y], true);
               else onSelect(object.id, false);
             }}
             onPointerMove={(e) => {
-              if (measure && e.nativeEvent.buttons === 0) {
+              if (looker && e.nativeEvent.buttons === 0) {
                 e.stopPropagation();
-                measure.hover(lookAt(e));
+                looker.hover(lookAt(e));
                 return;
               }
               if (ears && e.nativeEvent.buttons === 0) {

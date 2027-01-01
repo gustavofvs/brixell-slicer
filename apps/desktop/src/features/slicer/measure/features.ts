@@ -7,6 +7,7 @@ import type { Topology } from "../painting/topology";
 export type Feature =
   | { kind: "point"; at: V3 }
   | { kind: "edge"; a: V3; b: V3 }
+  /** `normal`: where the face it goes around looks. */
   | { kind: "circle"; center: V3; normal: V3; radius: number }
   /** `skin`: its triangles, nine numbers each, to draw it lit. */
   | { kind: "plane"; at: V3; normal: V3; skin: Float32Array };
@@ -178,6 +179,16 @@ function isStrip(solid: Solid, region: Region): boolean {
   return longest.across >= 0 && areaOf(regionOf(solid, longest.across)) > 0.3 * areaOf(region);
 }
 
+const back = (n: V3): V3 => [-n[0], -n[1], -n[2]];
+
+/** Where a triangle looks, on the plate. */
+function outOf(solid: Solid, tri: number): V3 {
+  const [a, b, c] = [0, 1, 2].map((k) => cornerOf(solid, tri * 3, k)) as [V3, V3, V3];
+  const n = unit(cross(sub(b, a), sub(c, a)));
+  // Mirrored parts turn their triangles inside out.
+  return solid.matrix.determinant() < 0 ? back(n) : n;
+}
+
 /** The middle of an edge, closest to `p`. */
 export function onSegment(p: V3, a: V3, b: V3): V3 {
   const d = sub(b, a);
@@ -199,19 +210,21 @@ export function featureAt(solid: Solid, tri: number, p: V3, reach: number): Feat
   if (near) {
     const { loop, index, edge } = near as { loop: number[]; index: number; edge: number };
     let line = lineOf(solid, loop, index);
+    let flat = tri;
     const across = topology.neighbors[edge]!;
     if (line.kind === "edge" && across >= 0) {
       // On a curved wall the circle is the outline of the face next to it.
-      const back = [0, 1, 2].map((e) => across * 3 + e).find((e) => topology.neighbors[e] === Math.floor(edge / 3))!;
-      const other = regionOf(solid, across).loops.find((l) => l.includes(back));
-      const there = other && lineOf(solid, other, other.indexOf(back));
-      if (there?.kind === "circle") line = there;
+      const side = [0, 1, 2].map((e) => across * 3 + e).find((e) => topology.neighbors[e] === Math.floor(edge / 3))!;
+      const other = regionOf(solid, across).loops.find((l) => l.includes(side));
+      const there = other && lineOf(solid, other, other.indexOf(side));
+      if (there?.kind === "circle") [line, flat] = [there, across];
     }
     if (line.kind === "edge") {
       const end = far(p, line.a) < far(p, line.b) ? line.a : line.b;
       if (far(p, end) <= Math.min(reach, far(line.a, line.b) / 3)) return { kind: "point", at: end };
     }
-    return line;
+    // A circle looks where its face does: three points of it alone can't tell.
+    return line.kind === "circle" && dot(line.normal, outOf(solid, flat)) < 0 ? { ...line, normal: back(line.normal) } : line;
   }
   if (isStrip(solid, region)) return { kind: "point", at: p };
   if (region.skin?.matrix !== matrix) {
@@ -225,8 +238,5 @@ export function featureAt(solid: Solid, tri: number, p: V3, reach: number): Feat
     });
     region.skin = { matrix, points };
   }
-  const [a, b, c] = [0, 1, 2].map((k) => cornerOf(solid, tri * 3, k)) as [V3, V3, V3];
-  const n = unit(cross(sub(b, a), sub(c, a)));
-  // Mirrored parts turn their triangles inside out.
-  return { kind: "plane", at: p, normal: matrix.determinant() < 0 ? [-n[0], -n[1], -n[2]] : n, skin: region.skin.points };
+  return { kind: "plane", at: p, normal: outOf(solid, tri), skin: region.skin.points };
 }
