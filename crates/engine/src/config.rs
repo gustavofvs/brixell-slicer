@@ -3,7 +3,7 @@
 //! Profiles keep every value as text ("0.2", "15%", ["205"]), so this module
 //! turns them into plain numbers once, with sane defaults for anything missing.
 
-use brixell_core::engine::{Progress, SliceJob};
+use brixell_core::engine::{BrimEar, Progress, SliceJob};
 use serde_json::{Map, Value};
 
 /// Infill patterns the engine draws.
@@ -187,6 +187,8 @@ pub enum Brim {
     Both,
     /// Outer brim only on parts tall for their footprint.
     Auto,
+    /// Round pieces on the sharp corners only.
+    Ears,
 }
 
 /// Support settings; `None` in [`Config::support`] when supports are off.
@@ -702,6 +704,8 @@ pub struct Config {
     pub precise_z: bool,
     /// Rough outer surface, when on.
     pub fuzzy: Option<Fuzzy>,
+    /// How walls painted to print rough do it.
+    pub fuzzy_paint: Fuzzy,
     /// Vase mode: the single wall spirals up above the bottom layers.
     pub spiral: bool,
     pub resolution: f64,
@@ -791,6 +795,13 @@ pub struct Config {
     pub brim: Brim,
     pub brim_width: f64,
     pub brim_gap: f64,
+    /// Corners sharper than this (degrees) get an ear.
+    pub brim_ears_angle: f64,
+    /// How far along the outline a corner is looked at, mm: a rounded one
+    /// counts as one corner.
+    pub brim_ears_detection: f64,
+    /// Ears put by hand on each object, filled in by the slicer.
+    pub brim_ears: Vec<Vec<BrimEar>>,
     pub gap_speed: f64,
     /// Wall speed by overhang, ¼ to 4/4 of the width in the air (0 = normal).
     pub overhang_speeds: [f64; 4],
@@ -1149,6 +1160,32 @@ impl Config {
             machine: &job.machine,
             filament,
         };
+        let fuzzy_paint = Fuzzy {
+            walls: FuzzyWhere::Outer,
+            thickness: l.num("fuzzy_skin_thickness", 0.3).max(0.0),
+            point_distance: l.num("fuzzy_skin_point_distance", 0.8).max(0.05),
+            first_layer: l.flag("fuzzy_skin_first_layer", false),
+            noise: match l.str("fuzzy_skin_noise_type").unwrap_or("classic") {
+                "perlin" => FuzzyNoise::Perlin,
+                "billow" => FuzzyNoise::Billow,
+                "ridgedmulti" => FuzzyNoise::Ridged,
+                "voronoi" => FuzzyNoise::Voronoi,
+                _ => FuzzyNoise::Classic,
+            },
+            scale: l.num("fuzzy_skin_scale", 1.0).clamp(0.05, 100.0),
+            octaves: l.count("fuzzy_skin_octaves", 4).clamp(1, 10),
+            persistence: l.num("fuzzy_skin_persistence", 0.5).clamp(0.0, 1.0),
+        };
+        let fuzzy = match l.str("fuzzy_skin") {
+            Some("external") => Some(FuzzyWhere::Outside),
+            Some("all") => Some(FuzzyWhere::Outer),
+            Some("allwalls") => Some(FuzzyWhere::All),
+            _ => None,
+        }
+        .map(|walls| Fuzzy {
+            walls,
+            ..fuzzy_paint
+        });
 
         let nozzle = l.num("nozzle_diameter", 0.4);
         let line_width = {
@@ -1488,30 +1525,8 @@ impl Config {
                 }
             }),
             precise_z: l.flag("precise_z_height", false),
-            fuzzy: {
-                let walls = match l.str("fuzzy_skin") {
-                    Some("external") => Some(FuzzyWhere::Outside),
-                    Some("all") => Some(FuzzyWhere::Outer),
-                    Some("allwalls") => Some(FuzzyWhere::All),
-                    _ => None,
-                };
-                walls.map(|walls| Fuzzy {
-                    walls,
-                    thickness: l.num("fuzzy_skin_thickness", 0.3).max(0.0),
-                    point_distance: l.num("fuzzy_skin_point_distance", 0.8).max(0.05),
-                    first_layer: l.flag("fuzzy_skin_first_layer", false),
-                    noise: match l.str("fuzzy_skin_noise_type").unwrap_or("classic") {
-                        "perlin" => FuzzyNoise::Perlin,
-                        "billow" => FuzzyNoise::Billow,
-                        "ridgedmulti" => FuzzyNoise::Ridged,
-                        "voronoi" => FuzzyNoise::Voronoi,
-                        _ => FuzzyNoise::Classic,
-                    },
-                    scale: l.num("fuzzy_skin_scale", 1.0).clamp(0.05, 100.0),
-                    octaves: l.count("fuzzy_skin_octaves", 4).clamp(1, 10),
-                    persistence: l.num("fuzzy_skin_persistence", 0.5).clamp(0.0, 1.0),
-                })
-            },
+            fuzzy,
+            fuzzy_paint,
             resolution: l.num("resolution", 0.012).max(0.001),
             arc_fitting: l.flag("enable_arc_fitting", false),
             seam: match l.str("seam_position").unwrap_or("aligned") {
@@ -1676,10 +1691,14 @@ impl Config {
                 "outer_only" => Brim::Outer,
                 "inner_only" => Brim::Inner,
                 "outer_and_inner" => Brim::Both,
+                "brim_ears" => Brim::Ears,
                 _ => Brim::Auto,
             },
             brim_width: l.num("brim_width", 5.0).max(0.0),
             brim_gap: l.num("brim_object_gap", 0.1).max(0.0),
+            brim_ears_angle: l.num("brim_ears_max_angle", 125.0).clamp(0.0, 180.0),
+            brim_ears_detection: l.num("brim_ears_detection_length", 1.0).max(0.0),
+            brim_ears: Vec::new(),
             gap_fill: match l.str("gap_fill_target").unwrap_or("everywhere") {
                 "nowhere" => GapFill::Nowhere,
                 "topbottom" => GapFill::TopBottom,

@@ -394,12 +394,12 @@ function RealPlate({ stl, svg, text, w, d, scene }: { stl: string; svg: string |
   return (
     <>
       <mesh geometry={geometry} position={[x, y, -0.1]} receiveShadow>
-        <meshStandardMaterial color={scene.plate.edge} roughness={0.5} metalness={0.35} envMapIntensity={0.7} />
+        <meshStandardMaterial color={scene.plate.edge} roughness={0.5} metalness={0.35} envMapIntensity={0.7} polygonOffset polygonOffsetFactor={3} />
       </mesh>
       {print && (
         <mesh position={[x + (box.min.x + box.max.x) / 2, y + (box.min.y + box.max.y) / 2, -0.03]}>
           <planeGeometry args={[box.max.x - box.min.x, box.max.y - box.min.y]} />
-          <meshBasicMaterial map={print} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} toneMapped={false} />
+          <meshBasicMaterial map={print} transparent depthWrite={false} toneMapped={false} />
         </mesh>
       )}
       {lip && <LipText text={text} x={x + lip.x} y={y + lip.y} width={lip.width} depth={lip.depth} color={scene.plate.text} />}
@@ -416,7 +416,7 @@ function LipText({ text, x, y, width, depth, color }: { text: string; x: number;
   return (
     <mesh position={[x, y, -0.03]}>
       <planeGeometry args={[label.aspect * h, h]} />
-      <meshBasicMaterial map={label.texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} />
+      <meshBasicMaterial map={label.texture} transparent depthWrite={false} />
     </mesh>
   );
 }
@@ -572,31 +572,33 @@ export function Bed({ size: [w, d], plateName, plateNumber = 1, showVolume = tru
       </mesh>
     );
   }
+  // The plate's layers are a hair apart: each is pushed back to stay under the next.
+  // Never forward: from afar they would hide the first layers and the brim.
   return (
     <group>
       <FloorShadow w={w} d={d} round={round} />
       <mesh geometry={heater} receiveShadow>
-        <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} />
+        <meshStandardMaterial color={scene.plate.heater} roughness={0.35} metalness={0.7} envMapIntensity={0.8} polygonOffset polygonOffsetFactor={3} />
       </mesh>
       {stl && <RealPlate stl={stl} svg={model?.texture ?? null} text={about} w={w} d={d} scene={scene} />}
       {sheet && (
         <mesh geometry={sheet}>
-          <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} />
+          <meshStandardMaterial color={scene.plate.edge} roughness={0.45} metalness={0.45} polygonOffset polygonOffsetFactor={3} />
         </mesh>
       )}
       {tab && (
         <mesh geometry={tab}>
-          <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} />
+          <meshStandardMaterial color={scene.plate.tab} roughness={0.45} metalness={0.45} polygonOffset polygonOffsetFactor={3} />
         </mesh>
       )}
       <mesh position={[w / 2, d / 2, -0.06]}>
         <Face w={w} d={d} round={round} />
-        <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} envMapIntensity={0.35} polygonOffset polygonOffsetFactor={-1} />
+        <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} envMapIntensity={0.35} polygonOffset polygonOffsetFactor={2} />
       </mesh>
       {/* Catches only the shadows of the parts, so nothing else darkens the plate. */}
       <mesh position={[w / 2, d / 2, -0.03]} receiveShadow>
         <Face w={w} d={d} round={round} />
-        <shadowMaterial transparent opacity={0.38} polygonOffset polygonOffsetFactor={-2} />
+        <shadowMaterial transparent opacity={0.38} polygonOffset polygonOffsetFactor={1} />
       </mesh>
       {name && (
         <mesh position={[(name.aspect * labelH) / 2 - 2, d + 3 + labelH / 2 + 1, 0]}>

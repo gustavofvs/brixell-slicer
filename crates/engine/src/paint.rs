@@ -1,5 +1,5 @@
 //! What the user painted on a part's triangles: support to add or keep
-//! out, where seams should or should not go, and colours.
+//! out, where seams should or should not go, rough walls, and colours.
 //!
 //! Painted faces are found on every layer they cross. Support paint becomes
 //! the same masks as blocker and enforcer volumes. Seam paint becomes points
@@ -19,11 +19,13 @@ use std::collections::HashMap;
 /// A part split by painted colour: per layer, (slot from 1, area) pairs.
 pub type ColorLayers = Vec<Vec<(u8, Shapes)>>;
 
-/// Seam paint on one layer: points the seam goes to and points it avoids.
+/// Wall paint on one layer: points the seam goes to and points it avoids, and
+/// where the plane cuts the faces painted to print rough.
 #[derive(Debug, Clone, Default)]
 pub struct SeamHints {
     pub enforce: Vec<Point>,
     pub block: Vec<Point>,
+    pub fuzzy: Vec<(Point, Point)>,
 }
 
 /// The mesh and paint with every painted piece as a triangle of its own,
@@ -56,6 +58,7 @@ pub fn with_pieces<'a>(mesh: &'a Mesh, paint: &'a Paint) -> (Cow<'a, Mesh>, Cow<
             2 => p.support_block.push(t),
             3 => p.seam_enforce.push(t),
             4 => p.seam_block.push(t),
+            5 => p.fuzzy.push(t),
             k if k > 10 => p.colors.push((t, k - 10)),
             _ => {}
         }
@@ -215,12 +218,17 @@ pub fn support_mask(mesh: &Mesh, tris: &[u32], layers: &[Layer], grow: f64) -> V
         .collect()
 }
 
-/// Seam paint of one mesh on every layer.
+/// Seam and fuzzy skin paint of one mesh on every layer.
 pub fn seam_hints(mesh: &Mesh, paint: &Paint, layers: &[Layer]) -> Vec<SeamHints> {
-    let points = |tris: &[u32], z: f32| -> Vec<Point> {
+    let cuts = |tris: &[u32], z: f32| -> Vec<(Point, Point)> {
         tris.iter()
             .filter_map(|&t| corners(mesh, t))
             .filter_map(|[a, b, c]| cut(a, b, c, z))
+            .collect()
+    };
+    let points = |tris: &[u32], z: f32| -> Vec<Point> {
+        cuts(tris, z)
+            .into_iter()
             .map(|(p, q)| Point::new(p.x / 2 + q.x / 2, p.y / 2 + q.y / 2))
             .collect()
     };
@@ -231,9 +239,69 @@ pub fn seam_hints(mesh: &Mesh, paint: &Paint, layers: &[Layer]) -> Vec<SeamHints
             SeamHints {
                 enforce: points(&paint.seam_enforce, z),
                 block: points(&paint.seam_block, z),
+                fuzzy: joined(&cuts(&paint.fuzzy, z)),
             }
         })
         .collect()
+}
+
+/// Finds quickly whether a point is next to one of many segments.
+pub struct Near<'a> {
+    segments: &'a [(Point, Point)],
+    reach: i32,
+    cells: HashMap<(i32, i32), Vec<u32>>,
+}
+
+impl<'a> Near<'a> {
+    /// `reach` µm is how far counts as next to.
+    pub fn new(segments: &'a [(Point, Point)], reach: i32) -> Self {
+        let reach = reach.max(1);
+        let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (i, &(p, q)) in segments.iter().enumerate() {
+            let steps = (f64::from(q.x - p.x).hypot(f64::from(q.y - p.y)) / f64::from(reach))
+                .ceil()
+                .max(1.0);
+            // A cell is as wide as the reach, and steps are no longer than
+            // one: looking at the cells around a point finds every segment.
+            for k in 0..=steps as i32 {
+                let t = f64::from(k) / steps;
+                let x = f64::from(p.x) + f64::from(q.x - p.x) * t;
+                let y = f64::from(p.y) + f64::from(q.y - p.y) * t;
+                let cell = cells
+                    .entry(((x as i32).div_euclid(reach), (y as i32).div_euclid(reach)))
+                    .or_default();
+                if cell.last() != Some(&(i as u32)) {
+                    cell.push(i as u32);
+                }
+            }
+        }
+        Self {
+            segments,
+            reach,
+            cells,
+        }
+    }
+
+    pub fn has(&self, p: Point) -> bool {
+        let (cx, cy) = (p.x.div_euclid(self.reach), p.y.div_euclid(self.reach));
+        let limit = f64::from(self.reach).powi(2);
+        (-2..=2)
+            .flat_map(|dx| (-2..=2).map(move |dy| (cx + dx, cy + dy)))
+            .filter_map(|c| self.cells.get(&c))
+            .flatten()
+            .any(|&i| {
+                let (a, b) = self.segments[i as usize];
+                let (dx, dy) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
+                let (ex, ey) = (f64::from(p.x - a.x), f64::from(p.y - a.y));
+                let len2 = dx * dx + dy * dy;
+                let t = if len2 > 0.0 {
+                    ((ex * dx + ey * dy) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (ex - dx * t).powi(2) + (ey - dy * t).powi(2) <= limit
+            })
+    }
 }
 
 /// Splits each layer of a part by painted colour. `shape[l]` is the part on

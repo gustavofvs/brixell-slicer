@@ -3,7 +3,7 @@
 
 use crate::geometry::{Transform, Vec3};
 use crate::mesh::Mesh;
-use crate::painted::{Channel, Painted};
+use crate::painted::{Channel, Codes, Painted};
 use crate::{LoadError, LoadedExtras, LoadedObject, LoadedPart, PartKind};
 use memchr::{memchr, memmem, memrchr};
 use quick_xml::XmlVersion;
@@ -37,7 +37,7 @@ struct ObjectDef {
 }
 
 /// A painted triangle and the code of each of its paints, by [`Channel`].
-type TrianglePaint = (u32, [Option<Box<str>>; 3]);
+type TrianglePaint = (u32, Codes);
 
 /// A mesh found under an object: one of Bambu Studio's parts.
 struct Piece {
@@ -742,11 +742,12 @@ fn local(name: &[u8]) -> &[u8] {
 }
 
 /// The paint on a triangle: Bambu Studio's and OrcaSlicer's names, then PrusaSlicer's.
-fn paint_codes(mut text: &[u8]) -> Option<[Option<Box<str>>; 3]> {
+fn paint_codes(mut text: &[u8]) -> Option<Codes> {
     memmem::find(text, b"paint_")
         .or_else(|| memmem::find(text, b"custom_"))
-        .or_else(|| memmem::find(text, b"mmu_"))?;
-    let mut codes = [None, None, None];
+        .or_else(|| memmem::find(text, b"mmu_"))
+        .or_else(|| memmem::find(text, b"fuzzy_skin"))?;
+    let mut codes = Codes::default();
     while let Some(eq) = memchr(b'=', text) {
         let key = local(text[..eq].trim_ascii());
         let (&quote, value) = text[eq + 1..].trim_ascii_start().split_first()?;
@@ -755,6 +756,7 @@ fn paint_codes(mut text: &[u8]) -> Option<[Option<Box<str>>; 3]> {
             b"paint_supports" | b"custom_supports" => Some(Channel::Support),
             b"paint_seam" | b"custom_seam" => Some(Channel::Seam),
             b"paint_color" | b"mmu_segmentation" => Some(Channel::Color),
+            b"paint_fuzzy_skin" | b"fuzzy_skin" => Some(Channel::Fuzzy),
             _ => None,
         };
         if let (Some(channel), Ok(code)) = (channel, std::str::from_utf8(&value[..end]))
@@ -1148,13 +1150,14 @@ mod tests {
     fn parts_that_print_alike_stay_one_mesh_with_their_paint() {
         let file = two_parts(
             r#"<part id="1" subtype="normal_part"/><part id="2" subtype="normal_part"/>"#,
-            r#" paint_color="0C" paint_supports="4"/></triangles>"#,
+            r#" paint_color="0C" paint_supports="4" paint_fuzzy_skin="4"/></triangles>"#,
         );
         let sign = parse(file, "file").unwrap().remove(0);
         assert!(sign.extras.parts.is_empty());
         let paint = crate::paint_on(&sign.mesh, &sign.extras.paint);
         assert_eq!(paint.color, vec![(23, crate::PaintTree::Whole(3))]);
         assert_eq!(paint.support, vec![(23, crate::PaintTree::Whole(1))]);
+        assert_eq!(paint.fuzzy, vec![(23, crate::PaintTree::Whole(1))]);
         // A painted part in another filament is joined too: only whole objects hold paint.
         let file = two_parts(
             r#"<part id="1" subtype="normal_part"/><part id="2" subtype="normal_part"><metadata key="extruder" value="1"/></part>"#,

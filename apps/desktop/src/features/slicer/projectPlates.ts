@@ -54,6 +54,7 @@ export async function projectPlates(app: ProjectFile, models: ModelInfo[]): Prom
       ...(saved?.ranges ? { ranges: saved.ranges } : {}),
       ...(saved?.layerHeights ? { layerHeights: saved.layerHeights } : {}),
       ...(saved?.paint ? { paint: saved.paint } : {}),
+      ...(saved?.brimEars ? { brimEars: saved.brimEars } : {}),
       ...(saved?.calibration ? { calibration: saved.calibration } : {}),
       ...(volumes.length > 0 ? { volumes } : {}),
     });

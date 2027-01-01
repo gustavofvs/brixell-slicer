@@ -133,8 +133,12 @@ fn slice_key(job: &SliceJob, engine: &str, extra: &impl std::fmt::Debug) -> u64 
         }
         let _ = write!(
             w,
-            "{:?}|{:?}|{:?}|{:?}",
-            o.extras.settings, o.extras.ranges, o.extras.layer_heights, o.extras.paint
+            "{:?}|{:?}|{:?}|{:?}|{:?}",
+            o.extras.settings,
+            o.extras.ranges,
+            o.extras.layer_heights,
+            o.extras.paint,
+            o.extras.brim_ears
         );
     }
     let _ = write!(

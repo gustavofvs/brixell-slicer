@@ -5,7 +5,7 @@ import type { ModelInfo, OpenedDetails, PrinterSetup } from "./types";
 
 const model = (id: number, x = 0): ModelInfo =>
   ({ id, name: `m${id}`, source: "/a.3mf", report: { bounds: { min: { x, y: 0, z: 0 }, max: { x: x + 10, y: 10, z: 10 } } } }) as ModelInfo;
-const details = (over: Partial<OpenedDetails> = {}): OpenedDetails => ({ id: 1, filament: 1, paint: { support: [], seam: [], color: [] }, settings: {}, volumes: [], ...over });
+const details = (over: Partial<OpenedDetails> = {}): OpenedDetails => ({ id: 1, filament: 1, paint: { support: [], seam: [], fuzzy: [], color: [] }, settings: {}, volumes: [], ...over });
 const machine = { name: "K", multiMaterial: true };
 const setup = {
   machine,
@@ -22,7 +22,7 @@ const plate = (over: Partial<SlicerState> = {}): SlicerState => ({
   ...over,
 });
 const FILE = { "/a.3mf": ["#111111", "#FF0505", "#222222", "#00AAFF"].map((color) => ({ color, material: "PLA" })) };
-const colored = details({ filament: 2, paint: { support: [[3, 1], [4, 2]], seam: [[5, [1, 0, 2, 0]]], color: [[0, 4], [1, [0, 4, 2, 0]]] } });
+const colored = details({ filament: 2, paint: { support: [[3, 1], [4, 2]], seam: [[5, [1, 0, 2, 0]]], fuzzy: [], color: [[0, 4], [1, [0, 4, 2, 0]]] } });
 
 describe("files of other slicers", () => {
   it("prints in the plate's first filament when the file has one colour", () => {
@@ -55,7 +55,7 @@ describe("files of other slicers", () => {
 
   it("follows the materials when the file mixes them", () => {
     const mixed = { "/a.3mf": [{ color: "#111111", material: "PLA" }, { color: "#FF0505", material: "PETG" }] };
-    const d = details({ paint: { support: [], seam: [], color: [[0, 2]] } });
+    const d = details({ paint: { support: [], seam: [], fuzzy: [], color: [[0, 2]] } });
     const plan = planSlots(plate(), { models: [model(1)], details: [d], filaments: mixed });
     expect(plan.slots!.slice(0, 2).map((s) => s.filament)).toEqual(["Their PLA", "My PETG"]);
   });

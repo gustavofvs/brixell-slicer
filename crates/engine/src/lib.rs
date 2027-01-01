@@ -218,8 +218,15 @@ impl BrixellEngine {
             }
         }
         let progress = cancel.progress();
+        // Where the ears go comes from the objects, which the settings leave out.
+        let ears: Vec<_> = job
+            .objects
+            .iter()
+            .map(|o| o.extras.brim_ears.clone())
+            .collect();
         for c in &mut cfgs {
             c.progress = progress.clone();
+            c.brim_ears = ears.clone();
         }
         let mut cfg = cfgs[usize::from(object_tool[0])].clone();
         // A filament number past the loaded ones means the last one.
@@ -3454,6 +3461,22 @@ mod tests {
     }
 
     #[test]
+    fn prints_the_brim_ears_put_on_a_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut j = one_cube(dir.path());
+        j.process
+            .insert("brim_type".into(), Value::String("no_brim".into()));
+        let brims = |text: &str| text.lines().filter(|l| *l == ";TYPE:Brim").count();
+        assert_eq!(brims(&run(&j).0), 0);
+        j.objects[0].extras.brim_ears = vec![brixell_core::engine::BrimEar {
+            x: 120.0,
+            y: 120.0,
+            radius: 5.0,
+        }];
+        assert!(brims(&run(&j).0) > 0);
+    }
+
+    #[test]
     fn prints_painted_colours_painted_seams_and_painted_support() {
         let dir = tempfile::tempdir().unwrap();
         let mut j = one_cube(dir.path());
@@ -3481,6 +3504,39 @@ mod tests {
             brixell_core::gcode::summarize(&both).filament_changes,
             summary.filament_changes
         );
+
+        // Painted to print rough: only that side, and only from the second layer.
+        let side = |text: &str| -> (usize, usize) {
+            let (mut rough, mut flat) = (0, 0);
+            let mut outer = false;
+            for l in text.lines() {
+                if let Some(kind) = l.strip_prefix(";TYPE:") {
+                    outer = kind == "Outer wall";
+                }
+                let at = |axis| {
+                    l.split_whitespace()
+                        .find_map(|w| w.strip_prefix(axis))
+                        .and_then(|v: &str| v.parse::<f64>().ok())
+                };
+                if outer
+                    && l.starts_with("G1 ")
+                    && let (Some(x), Some(y)) = (at('X'), at('Y'))
+                {
+                    if y < 121.0 && (121.0..139.0).contains(&x) {
+                        rough += 1;
+                    } else if y > 139.0 && (121.0..139.0).contains(&x) {
+                        flat += 1;
+                    }
+                }
+            }
+            (rough, flat)
+        };
+        let mut fuzzy = one_cube(dir.path());
+        let plain = side(&run(&fuzzy).0);
+        fuzzy.objects[0].extras.paint.fuzzy = vec![4, 5];
+        let painted = side(&run(&fuzzy).0);
+        assert!(painted.0 > plain.0 + 1000, "{plain:?} {painted:?}");
+        assert_eq!(painted.1, plain.1);
 
         let mut seam = one_cube(dir.path());
         seam.objects[0].extras.paint.seam_enforce = vec![4, 5];

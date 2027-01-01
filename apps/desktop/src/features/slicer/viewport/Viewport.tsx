@@ -18,6 +18,9 @@ import { CutPlane, useSliced } from "./CutPlane";
 import { BoxSelect } from "./BoxSelect";
 import { CameraRig, isoPosition, type ViewRequest } from "./CameraRig";
 import type { MeasurePoint } from "../measure";
+import { earsOnPlate } from "../ears/ears";
+import type { EarsTool } from "../ears/useEars";
+import { EarDiscs, EarMarks } from "./EarMarks";
 import { MeasureLine } from "./MeasureLine";
 import { RoomForQuestions } from "./RoomForQuestions";
 import { OtherPlates } from "./OtherPlates";
@@ -58,6 +61,8 @@ interface Props {
   onLayFace: (id: number, normal: Vector3) => void;
   /** Measure tool: the points clicked so far and where a new click goes. */
   measure: { points: MeasurePoint[]; onPoint: (p: MeasurePoint) => void } | null;
+  /** Brim ears tool, while it is out on a part. */
+  ears: EarsTool | null;
   /** Paint tool, while it is out. */
   painter: Painter | null;
   /** Right click on a part: open its menu at that screen point. */
@@ -168,6 +173,7 @@ export const Viewport = memo(function Viewport(props: Props) {
     onPlace,
     onLayFace,
     measure,
+    ears,
     painter,
     onMenu,
     preview,
@@ -226,7 +232,7 @@ export const Viewport = memo(function Viewport(props: Props) {
       shadows="percentage"
       gl={{ alpha: true, antialias: true, stencil: true, powerPreference: "high-performance" }}
       camera={{ up: [0, 0, 1], position: isoPosition(w, d).toArray(), fov: 38, near: 1, far: 6000 }}
-      onPointerMissed={(e) => e.button === 0 && !painter && !cut?.placing && onSelect(null)}
+      onPointerMissed={(e) => e.button === 0 && !painter && !cut?.placing && !ears && onSelect(null)}
       onContextMenu={(e) => e.preventDefault()}
       // Neutral keeps filament colors as saturated as the spool; ACES washed them out.
       onCreated={({ gl }) => {
@@ -236,7 +242,7 @@ export const Viewport = memo(function Viewport(props: Props) {
         quietShaders(gl);
       }}
       aria-label={t.view.scene}
-      className={tool === "layFace" || tool === "measure" || tool === "paint" ? "cursor-crosshair" : undefined}
+      className={tool === "layFace" || tool === "measure" || tool === "paint" || tool === "brimEars" ? "cursor-crosshair" : undefined}
     >
       {/* The room dims a little while slicing, so the fresh plastic carries the scene. */}
       <hemisphereLight args={[scene.hemiSky, scene.hemiGround, slicingSince === null ? 0.9 : 0.6]} />
@@ -309,6 +315,7 @@ export const Viewport = memo(function Viewport(props: Props) {
               onPlace={onPlace}
               onLayFace={onLayFace}
               onMeasure={measure?.onPoint}
+              ears={o.id === ears?.object.id ? ears : null}
               onMenu={onMenu}
               slotColors={slotColors}
               painter={slicingSince === null ? painter : null}
@@ -325,6 +332,9 @@ export const Viewport = memo(function Viewport(props: Props) {
               {!cut.placing && <CutLine object={cut.object} onPlane={cut.setPlane} />}
             </>
           )}
+          {slicingSince === null &&
+            objects.map((o) => (o.brimEars && o.id !== ears?.object.id ? <EarDiscs key={`e${o.id}`} ears={earsOnPlate(o)} color={slotColors[o.filament - 1] ?? "#cccccc"} /> : null))}
+          {ears && slicingSince === null && <EarMarks tool={ears} color={slotColors[ears.object.filament - 1] ?? "#cccccc"} accent={scene.accent} />}
           {measure && measure.points.length > 0 && <MeasureLine points={measure.points} color={scene.accent} />}
           {slicingSince !== null && objects.length > 0 && (
             <SliceAnimation key={slicingSince} objects={objects} accent={scene.accent} dark={theme === "dark"} slotColors={slotColors} />

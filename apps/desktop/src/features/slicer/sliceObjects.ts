@@ -3,6 +3,7 @@ import { pluginHost } from "../plugins/runtime/host";
 import { jobName } from "../printer/mapping";
 import { api } from "./api";
 import { calibrationOverrides, plateCalibration } from "./calibration";
+import { earsOnPlate } from "./ears/ears";
 import { flushRequest } from "./flush";
 import { bedOf, orientMatrix, partsOnPlate, placementMatrix, volumeMatrix } from "./geometry";
 import { machineFor, nozzleOf, twoNozzles } from "./nozzles";
@@ -18,18 +19,21 @@ function hasExtras(o: PlateObject): boolean {
     (o.ranges?.length ?? 0) > 0 ||
     (o.volumes?.length ?? 0) > 0 ||
     (o.layerHeights?.length ?? 0) > 0 ||
-    !isEmptyPaint(o.paint)
+    !isEmptyPaint(o.paint) ||
+    earsOnPlate(o).length > 0
   );
 }
 
 /** A part's own settings, height ranges and volumes as the slicer takes them. */
 function extrasRequest(o: PlateObject) {
+  const brimEars = earsOnPlate(o);
   return {
     settings: o.settings ?? {},
     ranges: (o.ranges ?? []).map((r) => ({ fromZ: r.from, toZ: r.to, settings: r.settings })),
     volumes: (o.volumes ?? []).map((v) => ({ id: v.id, kind: v.kind, matrix: volumeMatrix(o, v).toArray(), settings: v.settings, filament: volumeSlot(v) ?? 0 })),
     layerHeights: o.layerHeights ?? [],
     ...(isEmptyPaint(o.paint) || !o.paint ? {} : { paint: paintRequest(o.paint) }),
+    ...(brimEars.length > 0 ? { brimEars } : {}),
   };
 }
 
@@ -40,6 +44,7 @@ function paintRequest(p: ObjectPaint) {
     supportBlock: p.supportBlock,
     seamEnforce: p.seamEnforce,
     seamBlock: p.seamBlock,
+    ...(p.fuzzy?.length ? { fuzzy: p.fuzzy } : {}),
     colors: p.colors,
     pieces: finePieces(p),
   };

@@ -1,5 +1,5 @@
 import type { MeshData } from "../api";
-import { closest, corner, EMPTY_PAINT, isEmptyPaint, valueAt, wholeValues, withValues, type ObjectPaint, type PaintChannel, type PaintTree, type V3 } from "../paint";
+import { closest, corner, EMPTY_PAINT, isEmptyPaint, PAINT_CHANNELS, valueAt, wholeValues, withValues, type ObjectPaint, type PaintChannel, type PaintTree, type V3 } from "../paint";
 import { inTurns } from "./topology";
 
 /** A painted part where it stood on the plate (`matrix` is column-major, mesh → plate). */
@@ -14,7 +14,7 @@ const SAME = 0.02;
 /** Painted edges are followed down to pieces this small, mm, or this many splits. */
 const FINEST = 0.4;
 const DEPTH = 7;
-const CHANNELS: PaintChannel[] = ["support", "seam", "color"];
+const CHANNELS = PAINT_CHANNELS;
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -177,7 +177,7 @@ export async function carryPaint(from: Painted[], to: { mesh: MeshData; matrix?:
     const surface = new Surface(placed(mesh, matrix));
     await inTurns(surface.fill());
     const count = mesh.indices.length / 3;
-    sources.push({ surface, paint, whole: { support: values(paint, "support", count), seam: values(paint, "seam", count), color: values(paint, "color", count) } });
+    sources.push({ surface, paint, whole: Object.fromEntries(CHANNELS.map((c) => [c, values(paint, c, count)])) as Source["whole"] });
   }
   const out: (ObjectPaint | undefined)[] = [];
   for (const { mesh, matrix } of to) {

@@ -300,7 +300,13 @@ fn object_centers(regions: &[LayerRegions], objects: usize) -> Vec<Point> {
 /// `point_distance` along it, each pushed sideways at random within
 /// ±thickness/2. The same seed gives the same skin, so slicing again
 /// changes nothing. The loop stays closed at its seam.
-fn fuzz(points: &[Point], f: Fuzzy, seed: u64, z: f64) -> Vec<Point> {
+/// Where `on` says no, the loop keeps its own points.
+fn fuzz(
+    points: &[Point],
+    f: Fuzzy,
+    (seed, z): (u64, f64),
+    on: impl Fn(Point) -> bool,
+) -> Vec<Point> {
     let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let mut rand = move || {
         // xorshift64*: plenty for a surface texture.
@@ -314,6 +320,7 @@ fn fuzz(points: &[Point], f: Fuzzy, seed: u64, z: f64) -> Vec<Point> {
     let mut out = vec![points[0]];
     let mut next = step * (0.5 + 0.5 * rand());
     let mut walked = 0.0;
+    let mut was = on(points[0]);
     for w in points.windows(2) {
         let (a, b) = (w[0], w[1]);
         let (dx, dy) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
@@ -324,6 +331,20 @@ fn fuzz(points: &[Point], f: Fuzzy, seed: u64, z: f64) -> Vec<Point> {
         let (nx, ny) = (-dy / len, dx / len);
         while next < walked + len {
             let t = (next - walked) / len;
+            let here = Point::new(
+                (f64::from(a.x) + dx * t).round() as i32,
+                (f64::from(a.y) + dy * t).round() as i32,
+            );
+            let rough = on(here);
+            if rough != was {
+                // The plain stretch starts and ends on the line itself.
+                out.push(here);
+                was = rough;
+            }
+            if !rough {
+                next += step * (0.5 + 0.5 * rand());
+                continue;
+            }
             let off = if f.noise == crate::config::FuzzyNoise::Classic {
                 half * (2.0 * rand() - 1.0)
             } else {
@@ -342,6 +363,9 @@ fn fuzz(points: &[Point], f: Fuzzy, seed: u64, z: f64) -> Vec<Point> {
             next += step * (0.5 + 0.5 * rand());
         }
         walked += len;
+        if !on(b) {
+            out.push(b);
+        }
     }
     // Close back onto the seam without a sliver.
     if out.len() > 2
@@ -536,6 +560,9 @@ fn island_paths(
         painted = with_seam_points(&island.walls, &island.seam_enforce);
         &painted
     };
+    // The line runs half its width inside the painted surface.
+    let rough = (!island.fuzzy.is_empty() && (index > 0 || cfg.fuzzy_paint.first_layer))
+        .then(|| crate::paint::Near::new(&island.fuzzy, to_units(w.outer / 2.0 + 0.2)));
     // A wall over air leans on the one inside it, which must be there.
     let outer_first = cfg.outer_wall_first && !cfg.supportless;
     // The outer wall's seams; inner loops start right next to them, so
@@ -602,16 +629,22 @@ fn island_paths(
             {
                 points.reverse();
             }
-            if let Some(f) = cfg.fuzzy.filter(|f| index > 0 || f.first_layer) {
-                let rough = match f.walls {
-                    FuzzyWhere::Outside => k == 0 && !hole,
-                    FuzzyWhere::Outer => k == 0,
-                    FuzzyWhere::All => true,
-                };
-                if rough {
-                    let seed = (index as u64) << 20 ^ (k as u64) << 10 ^ points.len() as u64;
-                    points = fuzz(&points, f, seed, layer.print_z);
+            let seed = (index as u64) << 20 ^ (k as u64) << 10 ^ points.len() as u64;
+            let all_rough = cfg.fuzzy.filter(|f| match f.walls {
+                FuzzyWhere::Outside => k == 0 && !hole,
+                FuzzyWhere::Outer => k == 0,
+                FuzzyWhere::All => true,
+            });
+            if let Some(f) = all_rough {
+                if index > 0 || f.first_layer {
+                    points = fuzz(&points, f, (seed, layer.print_z), |_| true);
                 }
+            } else if k == 0
+                && let Some(near) = &rough
+            {
+                points = fuzz(&points, cfg.fuzzy_paint, (seed, layer.print_z), |p| {
+                    near.has(p)
+                });
             }
             let scarf_data = if index > 0 && !cfg.spiral {
                 cfg.scarf.as_ref().and_then(|sc| {

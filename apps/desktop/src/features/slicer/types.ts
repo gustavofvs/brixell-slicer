@@ -275,7 +275,9 @@ export interface PlacedRequest {
     ranges: { fromZ: number; toZ: number; settings: Record<string, SettingValue> }[];
     volumes: { id: number; kind: string; matrix: number[]; settings: Record<string, SettingValue>; filament: number }[];
     layerHeights: [number, number][];
-    paint?: { supportEnforce: number[]; supportBlock: number[]; seamEnforce: number[]; seamBlock: number[]; colors: [number, number][]; pieces: number[][] };
+    paint?: { supportEnforce: number[]; supportBlock: number[]; seamEnforce: number[]; seamBlock: number[]; fuzzy?: number[]; colors: [number, number][]; pieces: number[][] };
+    /** x, y and radius on the bed, mm. */
+    brimEars?: [number, number, number][];
   };
 }
 
@@ -395,6 +397,7 @@ export interface ProjectFile {
     ranges?: { from: number; to: number; settings: Record<string, SettingValue> }[];
     layerHeights?: [number, number][];
     paint?: import("./paint").ObjectPaint;
+    brimEars?: import("./ears/ears").BrimEar[];
     calibration?: import("./calibration").CalibrationExtras;
     /** Attached volumes; `item` is their place among the file's meshes, after every part. */
     volumes?: {

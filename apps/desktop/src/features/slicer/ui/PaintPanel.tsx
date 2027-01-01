@@ -22,6 +22,7 @@ import { PaintIdeas } from "./PaintIdeas";
 const MARKS = {
   support: ["supportEnforce", "supportBlock"],
   seam: ["seamEnforce", "seamBlock"],
+  fuzzy: ["fuzzy"],
 } as const;
 
 const TOOLS: { tool: Exclude<PaintTool, "stamp">; Icon: typeof Paintbrush }[] = [
@@ -73,8 +74,8 @@ export function PaintPanel({ painting }: { painting: Painting }) {
         </>
       ) : (
         <>
-          <div role="radiogroup" aria-label={p.title} className="grid grid-cols-3 gap-1">
-            {(["color", "support", "seam"] as const).map((c) => (
+          <div role="radiogroup" aria-label={p.title} className="grid grid-cols-4 gap-1">
+            {(["color", "support", "seam", "fuzzy"] as const).map((c) => (
               <button key={c} type="button" role="radio" aria-checked={channel === c} onClick={() => openChannel(c)} className={cn(choice, "h-8", channel === c && chosen)}>
                 {p.channels[c]}
               </button>

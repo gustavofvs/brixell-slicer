@@ -7,6 +7,7 @@ import { PAINT_COLORS } from "../viewport/colors";
 export function paintColor(channel: PaintChannel, value: number, slotColors: string[], bare: string): string {
   if (value === 0) return bare;
   if (channel === "color") return slotColors[value - 1] ?? "#cccccc";
+  if (channel === "fuzzy") return PAINT_COLORS.fuzzy;
   return PAINT_COLORS[channel === "support" ? (value === 1 ? "supportEnforce" : "supportBlock") : value === 1 ? "seamEnforce" : "seamBlock"];
 }
 
@@ -121,7 +122,7 @@ export function paintGeometry(mesh: MeshData, paint: ObjectPaint, slotColors: st
   if (!byKey) cache.set(paint, (byKey = new Map()));
   let entry = byKey.get(key);
   if (!entry || entry.mesh.positions !== mesh.positions) {
-    entry = { mesh, geometry: buildPaint(mesh, paint, slotColors, marks ? ["color", "support", "seam"] : ["color"]), users: 0 };
+    entry = { mesh, geometry: buildPaint(mesh, paint, slotColors, marks ? ["color", "fuzzy", "support", "seam"] : ["color", "fuzzy"]), users: 0 };
     byKey.set(key, entry);
   }
   const mine = entry;

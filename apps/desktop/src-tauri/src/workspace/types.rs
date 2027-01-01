@@ -117,6 +117,9 @@ pub struct ExtrasRequest {
     /// Painted triangles, by index into the part's mesh.
     #[serde(default)]
     pub paint: PaintRequest,
+    /// Brim ears put by hand: (x, y, radius), mm on the bed.
+    #[serde(default)]
+    pub brim_ears: Vec<(f64, f64, f64)>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -130,6 +133,9 @@ pub struct PaintRequest {
     pub seam_enforce: Vec<u32>,
     #[serde(default)]
     pub seam_block: Vec<u32>,
+    /// Walls that print rough.
+    #[serde(default)]
+    pub fuzzy: Vec<u32>,
     /// (triangle, filament slot from 1).
     #[serde(default)]
     pub colors: Vec<(u32, u8)>,

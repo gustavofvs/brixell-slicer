@@ -83,6 +83,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   c: "cut",
   u: "measure",
   p: "paint",
+  e: "brimEars",
 };
 
 /** The settings page to show again when a new language draws the screens from the start. */

@@ -61,6 +61,8 @@ pub struct Island {
     /// Painted seam spots on this layer: drawn to, and kept off.
     pub seam_enforce: Vec<Point>,
     pub seam_block: Vec<Point>,
+    /// Where the surface painted to print rough runs on this layer.
+    pub fuzzy: Vec<(Point, Point)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -848,6 +850,14 @@ pub fn translate_regions(
                     tool: isl.tool,
                     seam_enforce: shift_pts(&isl.seam_enforce),
                     seam_block: shift_pts(&isl.seam_block),
+                    fuzzy: isl
+                        .fuzzy
+                        .iter()
+                        .map(|(p, q)| {
+                            let at = |p: &Point| Point::new(p.x + dx, p.y + dy);
+                            (at(p), at(q))
+                        })
+                        .collect(),
                 })
                 .collect(),
         })

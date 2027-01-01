@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry, Color, Euler, Group, Mesh, Plane, Raycaster, Vector2, Vector3 } from "three";
 import { api } from "../api";
 import { checkFit, type BedArea, type Placement } from "../geometry";
+import type { EarsTool } from "../ears/useEars";
 import type { MeshData } from "../api";
 import { DENSE_TRIANGLES, meshCache } from "../meshCache";
 import { isEmptyPaint, trianglesNear, type V3 } from "../paint";
@@ -40,6 +41,8 @@ interface Props {
   slotColors?: string[];
   /** Paint tool: turns the pointer over the part into paint. */
   painter?: Painter | null;
+  /** Brim ears tool, on this part. */
+  ears?: EarsTool | null;
   /** Draw dense parts with their light copy. */
   light?: boolean;
   /** Cut tool: only what is in front of this plane shows, closed with a flat face, and the pointer goes through to that face. */
@@ -111,6 +114,7 @@ export function PlateMesh({
   onMenu,
   slotColors = [],
   painter,
+  ears = null,
   light = false,
   sliced = null,
 }: Props) {
@@ -342,6 +346,7 @@ export function PlateMesh({
             onPointerOut={() => {
               setHovered(false);
               if (tool === "paint" && !painting.current) painter?.hover(null);
+              ears?.hover(null, true);
             }}
             onPointerDown={(e) => {
               e.stopPropagation();
@@ -350,6 +355,8 @@ export function PlateMesh({
                 rightDown.current = { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY };
                 return;
               }
+              // A drag turns the camera and a click puts an ear (onClick).
+              if (tool === "brimEars") return;
               if (tool === "measure") {
                 onMeasure?.([e.point.x, e.point.y, e.point.z]);
                 return;
@@ -379,7 +386,18 @@ export function PlateMesh({
               (e.target as Element).setPointerCapture?.(e.pointerId);
               setOrbit(false);
             }}
+            onClick={(e) => {
+              if (tool !== "brimEars" || e.delta > 4) return;
+              e.stopPropagation();
+              if (ears) ears.click([e.point.x, e.point.y], true);
+              else onSelect(object.id, false);
+            }}
             onPointerMove={(e) => {
+              if (ears && e.nativeEvent.buttons === 0) {
+                e.stopPropagation();
+                ears.hover([e.point.x, e.point.y], true);
+                return;
+              }
               if (painting.current) {
                 e.stopPropagation();
                 paintTo(e);

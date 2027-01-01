@@ -151,6 +151,14 @@ impl CachedCutObject {
                             .iter()
                             .map(|p| Point::new(p.x + dx, p.y + dy))
                             .collect(),
+                        fuzzy: h
+                            .fuzzy
+                            .iter()
+                            .map(|(p, q)| {
+                                let at = |p: &Point| Point::new(p.x + dx, p.y + dy);
+                                (at(p), at(q))
+                            })
+                            .collect(),
                     })
                     .collect(),
             )
@@ -388,7 +396,11 @@ fn shapes_bytes(shapes: &Shapes) -> usize {
 
 fn cut_bytes(cut: &CachedCutObject) -> usize {
     let layers = |l: &Vec<Shapes>| l.iter().map(shapes_bytes).sum::<usize>();
-    let seams = |h: &SeamHints| points_bytes(&h.enforce) + points_bytes(&h.block);
+    let seams = |h: &SeamHints| {
+        points_bytes(&h.enforce)
+            + points_bytes(&h.block)
+            + h.fuzzy.len() * size_of::<(Point, Point)>()
+    };
     layers(&cut.shape)
         + layers(&cut.block)
         + layers(&cut.enforce)
@@ -488,6 +500,7 @@ pub fn object_cut_key(obj: &PlacedObject, layers_sig: u64, tolerance: i32) -> (u
     obj.extras.paint.support_block.hash(&mut h);
     obj.extras.paint.seam_enforce.hash(&mut h);
     obj.extras.paint.seam_block.hash(&mut h);
+    obj.extras.paint.fuzzy.hash(&mut h);
     obj.extras.paint.colors.hash(&mut h);
     obj.extras.paint.pieces.hash(&mut h);
 
@@ -905,6 +918,7 @@ fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
     cfg.wall_ccw.hash(h);
     h.add_word(u64::from(cfg.one_wall_first_layer));
     hash_fuzzy(h, cfg.fuzzy);
+    hash_fuzzy(h, Some(cfg.fuzzy_paint));
     h.add_word(u64::from(cfg.spiral));
     hash_f64(h, cfg.resolution);
     h.add_word(u64::from(cfg.outer_wall_first));
@@ -952,8 +966,19 @@ fn hash_toolpath_cfg(h: &mut FastHash, cfg: &Config) {
         Brim::Inner => 2,
         Brim::Both => 3,
         Brim::Auto => 4,
+        Brim::Ears => 5,
     };
     h.add_word(brim);
+    hash_f64(h, cfg.brim_ears_angle);
+    hash_f64(h, cfg.brim_ears_detection);
+    for ears in &cfg.brim_ears {
+        h.add_word(ears.len() as u64);
+        for e in ears {
+            hash_f64(h, e.x);
+            hash_f64(h, e.y);
+            hash_f64(h, e.radius);
+        }
+    }
     hash_f64(h, cfg.brim_width);
     hash_f64(h, cfg.brim_gap);
     hash_ironing(h, cfg.ironing.as_ref());

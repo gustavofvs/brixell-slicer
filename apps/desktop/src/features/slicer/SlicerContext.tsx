@@ -919,6 +919,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         ...(o.layerHeights && o.layerHeights.length > 0 ? { layerHeights: o.layerHeights } : {}),
         ...(o.calibration ? { calibration: o.calibration } : {}),
         ...(isEmptyPaint(o.paint) ? {} : { paint: o.paint }),
+        ...(o.brimEars && o.brimEars.length > 0 ? { brimEars: o.brimEars } : {}),
         ...(o.volumes && o.volumes.length > 0
           ? {
               volumes: o.volumes.map((v) => {
@@ -1957,7 +1958,7 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
               const told = details.get(rawModel.id);
               opened.models.push(model);
               // Repairing renumbers the triangles, so the paint no longer fits them.
-              if (told) opened.details.push(model === rawModel ? told : { ...told, id: model.id, paint: { support: [], seam: [], color: [] } });
+              if (told) opened.details.push(model === rawModel ? told : { ...told, id: model.id, paint: { support: [], seam: [], color: [], fuzzy: [] } });
               const mesh = await fetchDisplayMesh(model);
               const { volumes } = broughtBy(model, told, { of: () => 1, colors: false });
               await Promise.all((volumes ?? []).map(fetchDisplayMesh));

@@ -300,6 +300,7 @@ fn builds_a_job_with_object_settings_ranges_and_volumes() {
         }],
         layer_heights: Default::default(),
         paint: Default::default(),
+        brim_ears: vec![(120.0, 140.0, 5.0)],
     };
     let job = ws
         .build_job(
@@ -316,6 +317,7 @@ fn builds_a_job_with_object_settings_ranges_and_volumes() {
     assert_eq!(e.settings["sparse_infill_density"], "40%");
     assert_eq!(e.ranges[0].settings["wall_loops"], "5");
     assert_eq!(e.volumes[0].kind, VolumeKind::Negative);
+    assert_eq!((e.brim_ears[0].y, e.brim_ears[0].radius), (140.0, 5.0));
     // The object dropped 5 mm to the bed; its hole went with it.
     let b = e.volumes[0].mesh.bounds().unwrap();
     assert_eq!((b.min.x, b.min.z), (125.0, 2.0));

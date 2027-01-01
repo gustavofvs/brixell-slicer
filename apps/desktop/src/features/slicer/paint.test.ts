@@ -26,6 +26,15 @@ describe("paint", () => {
     expect(trianglesNear(mesh as never, [5, 0, 0], 20)).toEqual([0, 1]);
   });
 
+  it("paints rough walls beside the other kinds of paint", () => {
+    const paint = applyStroke(mesh);
+    const both = paint(paint(EMPTY_PAINT, "seamBlock", [0], false), "fuzzy", [0, 1], false);
+    expect(both).toMatchObject({ seamBlock: [0], fuzzy: [0, 1] });
+    expect(isEmptyPaint(paint({ ...EMPTY_PAINT, fuzzy: [1] }, "fuzzy", [1], true))).toBe(true);
+    // Projects from before have no such list.
+    expect(isEmptyPaint(EMPTY_PAINT)).toBe(true);
+  });
+
   it("paints, keeps opposites apart and erases", () => {
     const stroke = applyStroke(mesh);
     let p = stroke(EMPTY_PAINT, "supportEnforce", [0, 1], false);

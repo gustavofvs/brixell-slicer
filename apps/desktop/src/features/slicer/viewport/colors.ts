@@ -23,10 +23,11 @@ export const FEATURE_COLORS: Record<Feature, string> = {
   other: "#5ed194",
 };
 
-/** Colors of the support and seam brushes, as Orca uses them: green adds, red blocks; seams blue and orange. */
+/** Colors of the brushes that aren't a filament, as Orca uses them: green adds support, red blocks it; seams blue and orange. Rough walls purple. */
 export const PAINT_COLORS = {
   supportEnforce: "#27ae60",
   supportBlock: "#eb5757",
   seamEnforce: "#2f80ed",
   seamBlock: "#f2994a",
+  fuzzy: "#8e6bd8",
 } as const;

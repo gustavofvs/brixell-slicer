@@ -1,3 +1,4 @@
+import type { BrimEar } from "./ears/ears";
 import { getCurrency, startingPrices } from "@/lib/currency";
 import { costOf } from "./cost";
 import type { CalibrationExtras } from "./calibration";
@@ -34,6 +35,8 @@ export interface PlateObject extends ModelInfo {
   layerHeights?: [number, number][];
   /** Painted support, seams and colours, by triangle of its mesh. */
   paint?: ObjectPaint;
+  /** Brim ears put by hand: discs on the first layer that hold its corners down. */
+  brimEars?: BrimEar[];
   /** A calibration print: what changes along its height. */
   calibration?: CalibrationExtras;
 }
@@ -65,7 +68,7 @@ export interface HeightRange {
 }
 
 /** What `setObjectExtras` can change on a part. */
-export type ObjectExtras = Partial<Pick<PlateObject, "settings" | "ranges" | "volumes" | "layerHeights" | "paint">>;
+export type ObjectExtras = Partial<Pick<PlateObject, "settings" | "ranges" | "volumes" | "layerHeights" | "paint" | "brimEars">>;
 
 export interface AceSlot {
   /** Filament profile name. */
@@ -93,7 +96,7 @@ export type SliceState =
 export type Level = "simple" | "advanced";
 export type View = "home" | "hub" | "community" | "plugins" | "prepare" | "preview" | "printer" | "jobs";
 /** Tool active on the 3D plate, with Orca's shortcuts (M, R, S, F). */
-export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure" | "paint";
+export type Tool = "select" | "move" | "rotate" | "scale" | "layFace" | "cut" | "measure" | "paint" | "brimEars";
 
 /** The print settings a plate is sliced with. */
 export interface PrintSetup {

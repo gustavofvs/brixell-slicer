@@ -3,9 +3,10 @@
 
 use crate::config::{Brim, Config};
 use crate::curves;
-use crate::geom::{self, Contour, Point, Shapes, to_units};
+use crate::geom::{self, Contour, Point, Shape, Shapes, to_units};
 use crate::regions::{LayerRegions, Widths};
 use crate::toolpath::{Path, Role};
+use brixell_core::engine::BrimEar;
 
 /// Object number for lines that belong to no object (the skirt).
 pub const NO_OBJECT: usize = usize::MAX;
@@ -33,12 +34,15 @@ fn wants_auto_brim(height: f64, area: f64) -> bool {
 /// Brim loops for the first layer, innermost first, so each loop presses
 /// against the one before.
 pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<Path> {
-    if cfg.brim == Brim::None || cfg.brim_width <= 0.0 {
+    let by_hand =
+        |object: usize| -> &[BrimEar] { cfg.brim_ears.get(object).map_or(&[], Vec::as_slice) };
+    if (cfg.brim == Brim::None || cfg.brim_width <= 0.0) && cfg.brim_ears.iter().all(Vec::is_empty)
+    {
         return Vec::new();
     }
     let w = Widths::for_layer(cfg, 0).outer;
     let spacing = Config::spacing(w, cfg.first_layer_height);
-    let loops = (cfg.brim_width / spacing).floor().max(1.0) as usize;
+    let loops_in = |width: f64| (width / spacing).floor().max(1.0) as usize;
     let mut out = Vec::new();
     let all = outlines(cfg, first);
     // The automatic brim looks at each object's whole footprint: a small
@@ -76,13 +80,31 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
             Brim::Inner => (false, true),
             Brim::Both => (true, true),
             Brim::Auto => (wants_auto_brim(height, area), false),
-            Brim::None => (false, false),
+            Brim::None | Brim::Ears => (false, false),
         };
-        if !outer && !inner {
-            continue;
-        }
         // Islands closer than the brim is wide share its loops.
         outline = geom::union_all(&outline);
+        let placed = by_hand(object);
+        let ears: Vec<BrimEar> = if !placed.is_empty() {
+            placed.to_vec()
+        } else if cfg.brim == Brim::Ears && cfg.brim_width > 0.0 {
+            sharp_corners(&outline, cfg.brim_ears_angle, cfg.brim_ears_detection)
+                .into_iter()
+                .map(|p| BrimEar {
+                    x: f64::from(p.x) / geom::SCALE,
+                    y: f64::from(p.y) / geom::SCALE,
+                    radius: cfg.brim_width,
+                })
+                .collect()
+        } else if outer || inner {
+            Vec::new()
+        } else {
+            continue;
+        };
+        let eared = !ears.is_empty();
+        if !eared && !outer && !inner {
+            continue;
+        }
         let holes: Shapes = outline
             .iter()
             .flat_map(|s| &s[1..])
@@ -91,12 +113,47 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
         let others = geom::offset_round(&of(false), to_units(cfg.brim_gap + w / 2.0) - 1);
         let taken = geom::union(&laid, &others);
         let room = geom::difference(std::slice::from_ref(&bed), &taken);
-        let mut last = Vec::new();
-        for k in 0..loops {
+        // The loop `k` lines away from the outline.
+        let around = |k: usize| {
             let d = cfg.brim_gap + w / 2.0 + spacing * k as f64;
             // Two loops that would run into each other become one.
             let half = to_units(spacing / 2.0);
-            let grown = geom::offset(&geom::offset_round(&outline, to_units(d) + half), -half);
+            geom::offset(&geom::offset_round(&outline, to_units(d) + half), -half)
+        };
+        if eared {
+            let discs: Shapes = ears.iter().map(|e| disc(e, w / 2.0)).collect();
+            let widest = ears.iter().map(|e| e.radius).fold(0.0, f64::max);
+            let rings: Vec<Shapes> = (0..loops_in(widest)).map(around).collect();
+            // One ear after the other, back and forth, so the nozzle only
+            // travels from ear to ear.
+            for ear in geom::union_all(&discs) {
+                let inside = geom::intersect(std::slice::from_ref(&ear), &room);
+                let from = out.len();
+                for ring in &rings {
+                    for contour in ring.iter().flatten() {
+                        lay(contour, &inside, w, object, &mut out);
+                    }
+                }
+                let mut ear_lines = out.split_off(from);
+                ear_lines.retain(|p| path_length(&p.points) > w);
+                let mut at: Option<Point> = None;
+                for mut line in ear_lines {
+                    if let (Some(at), Some(&a), Some(&b)) =
+                        (at, line.points.first(), line.points.last())
+                        && geom::dist2(at, b) < geom::dist2(at, a)
+                    {
+                        line.points.reverse();
+                    }
+                    at = line.points.last().copied();
+                    out.push(line);
+                }
+            }
+            laid = geom::union(&laid, &geom::offset_round(&discs, to_units(spacing)));
+            continue;
+        }
+        let mut last = Vec::new();
+        for k in 0..loops_in(cfg.brim_width) {
+            let grown = around(k);
             for shape in &grown {
                 if outer {
                     lay(&shape[0], &room, w, object, &mut out);
@@ -116,6 +173,71 @@ pub fn brim(cfg: &Config, first: &LayerRegions, object_heights: &[f64]) -> Vec<P
         if outer {
             laid = geom::union(&laid, &geom::offset_round(&last, to_units(spacing)));
         }
+    }
+    out
+}
+
+/// The round area of an ear the middle of its lines can use.
+fn disc(e: &BrimEar, inset: f64) -> Shape {
+    const SIDES: usize = 48;
+    let r = (e.radius - inset).max(inset);
+    let ring = (0..SIDES).map(|i| {
+        let a = std::f64::consts::TAU * i as f64 / SIDES as f64;
+        geom::point_mm(e.x + r * a.cos(), e.y + r * a.sin())
+    });
+    vec![ring.collect()]
+}
+
+/// Corners pointing outwards that are sharper than `most` degrees. Each is
+/// judged by where the outline is `reach` mm before and after it, so a small
+/// rounding is still one corner.
+fn sharp_corners(outline: &Shapes, most: f64, reach: f64) -> Vec<Point> {
+    let reach = reach.max(0.05) * geom::SCALE;
+    let mut out = Vec::new();
+    // Holes have no outside to stick to.
+    for c in outline.iter().filter_map(|s| s.first()) {
+        let n = c.len();
+        let walk = |from: usize, step: usize| -> (f64, f64) {
+            let (mut left, mut i) = (reach, from);
+            for _ in 0..n {
+                let next = (i + step) % n;
+                let (a, b) = (c[i], c[next]);
+                let (dx, dy) = (f64::from(b.x - a.x), f64::from(b.y - a.y));
+                let len = dx.hypot(dy);
+                if len >= left && len > 0.0 {
+                    let t = left / len;
+                    return (f64::from(a.x) + dx * t, f64::from(a.y) + dy * t);
+                }
+                left -= len;
+                i = next;
+            }
+            (f64::from(c[from].x), f64::from(c[from].y))
+        };
+        let mut found: Vec<(f64, Point)> = (0..n)
+            .filter_map(|i| {
+                let (x, y) = (f64::from(c[i].x), f64::from(c[i].y));
+                let (a, b) = (walk(i, n - 1), walk(i, 1));
+                let (ux, uy, vx, vy) = (a.0 - x, a.1 - y, b.0 - x, b.1 - y);
+                // Outlines go round counter-clockwise: a left turn sticks out.
+                let out = ux * vy - uy * vx < 0.0;
+                let angle =
+                    (ux * vx + uy * vy) / (ux.hypot(uy) * vx.hypot(vy)).max(f64::MIN_POSITIVE);
+                let angle = angle.clamp(-1.0, 1.0).acos().to_degrees();
+                (out && angle < most).then_some((angle, c[i]))
+            })
+            .collect();
+        // Of the points of one rounding, the sharpest.
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut kept: Vec<Point> = Vec::new();
+        for (_, p) in found {
+            if kept
+                .iter()
+                .all(|&q| geom::dist2(p, q) as f64 > 4.0 * reach * reach)
+            {
+                kept.push(p);
+            }
+        }
+        out.extend(kept);
     }
     out
 }
@@ -319,6 +441,58 @@ mod tests {
         // Innermost first, each one longer.
         assert!(path_length(&b[0].points) < path_length(&b[1].points));
         assert!(path_length(&b[0].points) > 80.0);
+    }
+
+    #[test]
+    fn ears_hold_the_sharp_corners_only() {
+        let mut cfg = config();
+        cfg.brim = Brim::Ears;
+        cfg.brim_width = 4.0;
+        let first = first_layer(&cfg);
+        let b = brim(&cfg, &first, &[5.0]);
+        let area = covered(&b);
+        assert_eq!(area.len(), 4, "one on each corner of the cube");
+        // Three quarters of a disc each.
+        let each = geom::area_mm2(&area) / 4.0;
+        assert!((28.0..40.0).contains(&each), "{each}");
+        // Nothing along the sides.
+        assert!(!crosses(&b, (28.0, 32.0), (0.0, 60.0)));
+        // A round part has no corners.
+        let ring: Vec<Point> = (0..120)
+            .map(|i| {
+                let a = f64::from(i).to_radians() * 3.0;
+                geom::point_mm(50.0 + 10.0 * a.cos(), 50.0 + 10.0 * a.sin())
+            })
+            .collect();
+        assert!(sharp_corners(&vec![vec![ring]], 125.0, 1.0).is_empty());
+    }
+
+    #[test]
+    fn ears_put_by_hand_replace_the_brim_of_their_object() {
+        let mut cfg = config();
+        cfg.brim = Brim::Outer;
+        cfg.brim_width = 3.0;
+        cfg.brim_ears = vec![
+            vec![BrimEar {
+                x: 20.0,
+                y: 10.0,
+                radius: 6.0,
+            }],
+            Vec::new(),
+        ];
+        let first = first_of(
+            &cfg,
+            &[(0.0, 0.0, 20.0, 20.0, 0), (60.0, 0.0, 80.0, 20.0, 1)],
+        );
+        let b = brim(&cfg, &first, &[5.0, 5.0]);
+        let (ear, full): (Vec<Path>, Vec<Path>) = b.into_iter().partition(|p| p.object == 0);
+        assert!(crosses(&ear, (21.0, 25.0), (9.0, 11.0)));
+        assert!(!crosses(&ear, (-9.0, 30.0), (20.5, 30.0)));
+        assert!(crosses(&full, (60.0, 80.0), (20.5, 23.0)));
+        // Without any brim of its own, an object keeps the ears.
+        cfg.brim = Brim::None;
+        let b = brim(&cfg, &first, &[5.0, 5.0]);
+        assert!(!b.is_empty() && b.iter().all(|p| p.object == 0));
     }
 
     /// First layer of what `meshes` make, each its own object.

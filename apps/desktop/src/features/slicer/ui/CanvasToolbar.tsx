@@ -1,5 +1,5 @@
 import { useLens } from "@/components/glass/useLens";
-import { ArrowDownToLine, Loader2, Paintbrush, Copy, Ruler, Scissors, Sparkles, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "@/components/icons";
+import { ArrowDownToLine, BrimEars, Loader2, Paintbrush, Copy, Ruler, Scissors, Sparkles, LayoutGrid, MousePointer2, Move, Plus, Redo2, Rotate3d, Scaling, Trash2, Undo2, Wand2 } from "@/components/icons";
 import { Toolbar as ToolbarPrimitive } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -25,12 +25,14 @@ const TOOLS: { tool: keyof typeof t.toolbar & Tool; key: string; Icon: typeof Mo
   { tool: "cut", key: "C", Icon: Scissors },
   { tool: "measure", key: "U", Icon: Ruler },
   { tool: "paint", key: "P", Icon: Paintbrush },
+  { tool: "brimEars", key: "E", Icon: BrimEars },
 ];
 
 const item =
   "flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 ease-out-soft " +
   "hover:bg-accent hover:text-foreground active:scale-90 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35 " +
-  "data-[state=on]:bg-foreground data-[state=on]:text-background [&_svg]:size-[18px]";
+  // The tooltip around a tool takes its data-state, so the chosen one is known by aria-checked.
+  "aria-checked:bg-foreground aria-checked:text-background [&_svg]:size-[18px]";
 
 /**
  * Floating glass toolbar over the plate, in the same order as Anycubic Slicer
@@ -136,7 +138,9 @@ export function CanvasToolbar({ onText }: { onText?: () => void } = {}) {
                       ? t.toolbar.measureHint
                       : tool === "paint"
                         ? t.toolbar.paintHint
-                        : t.toolbar[tool]
+                        : tool === "brimEars"
+                          ? t.toolbar.brimEarsHint
+                          : t.toolbar[tool]
             }
             keys={key}
           >

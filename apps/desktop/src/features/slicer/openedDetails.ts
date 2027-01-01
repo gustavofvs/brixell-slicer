@@ -1,7 +1,7 @@
 /** What a 3MF of another slicer told about its parts (filaments, paint, attached parts), put into the plate's terms. */
 import { hexRgb, materialOf } from "../printer/mapping";
 import type { AskedColor } from "./colorSlots";
-import { EMPTY_PAINT, isEmptyPaint, type FinePaint, type ObjectPaint, type PaintTree } from "./paint";
+import { EMPTY_PAINT, isEmptyPaint, PAINT_CHANNELS, type FinePaint, type ObjectPaint, type PaintTree } from "./paint";
 import { allPlates, MAX_SLOTS, severalFilaments, SLOT_COLORS, type AceSlot, type ObjectVolume, type PlateObject, type SlicerState } from "./state";
 import type { ModelInfo, OpenedDetails, OpenResult } from "./types";
 
@@ -97,13 +97,14 @@ function paintOf(d: OpenedDetails, slot: (slot: number) => number, colors: boole
   const paint: ObjectPaint = { ...EMPTY_PAINT, supportEnforce: [], supportBlock: [], seamEnforce: [], seamBlock: [], colors: [] };
   const fine: FinePaint = {};
   const moved = (tree: PaintTree): PaintTree => (typeof tree === "number" ? (tree > 0 ? slot(tree) : 0) : (tree.map(moved) as PaintTree));
-  for (const channel of ["support", "seam", "color"] as const) {
+  for (const channel of PAINT_CHANNELS) {
     if (channel === "color" && !colors) continue;
     for (const [tri, raw] of d.paint[channel]) {
       const tree = channel === "color" ? moved(raw) : raw;
       if (typeof tree !== "number") (fine[channel] ??= {})[tri] = tree;
       else if (tree === 0) continue;
       else if (channel === "color") paint.colors.push([tri, tree]);
+      else if (channel === "fuzzy") (paint.fuzzy ??= []).push(tri);
       else if (channel === "support") (tree === 1 ? paint.supportEnforce : paint.supportBlock).push(tri);
       else (tree === 1 ? paint.seamEnforce : paint.seamBlock).push(tri);
     }

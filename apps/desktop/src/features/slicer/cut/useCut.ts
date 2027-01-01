@@ -125,7 +125,7 @@ const fresh = (o: PlateObject): Draft => ({
 let nextPin = 1;
 
 /** The meshes of a part as they stand on the plate; the light copies of dense ones are enough to draw and check with. */
-function bodiesOf(o: PlateObject): Body[] {
+export function bodiesOf(o: PlateObject): Body[] {
   const mesh = meshCache.getLight(o.id);
   if (!mesh) return [];
   const bodies: Body[] = [{ ...mesh, matrix: placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint), hollow: false }];

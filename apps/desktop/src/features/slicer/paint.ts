@@ -1,7 +1,7 @@
 import type { MeshData } from "./api";
 
 /** What the paint brush does: support on or off, seam on or off, or a filament slot (from 1). */
-export type PaintMode = "supportEnforce" | "supportBlock" | "seamEnforce" | "seamBlock" | { color: number };
+export type PaintMode = "supportEnforce" | "supportBlock" | "seamEnforce" | "seamBlock" | "fuzzy" | { color: number };
 
 /** Painted triangles of a part, by index into its mesh. */
 export interface ObjectPaint {
@@ -9,18 +9,21 @@ export interface ObjectPaint {
   supportBlock: number[];
   seamEnforce: number[];
   seamBlock: number[];
+  /** Walls that print rough (fuzzy skin); missing in older projects. */
+  fuzzy?: number[];
   /** (triangle, filament slot from 1). */
   colors: [number, number][];
   /** Triangles painted in part only: the brush split them so a small spot on a big face stays small. Keyed by channel, then triangle. */
   fine?: FinePaint;
 }
 
-/** Support, seam and colour paint are independent: a triangle can carry all three. */
-export type PaintChannel = "support" | "seam" | "color";
+/** Each kind of paint is independent: a triangle can carry all of them. */
+export type PaintChannel = "support" | "seam" | "color" | "fuzzy";
+export const PAINT_CHANNELS: PaintChannel[] = ["support", "seam", "color", "fuzzy"];
 
 /**
  * Paint inside one triangle: a value for the whole of it, or its four halves-of-edges children
- * (corner A, corner B, corner C, middle). Values: 0 nothing; support and seam 1 on, 2 off; colour the slot from 1.
+ * (corner A, corner B, corner C, middle). Values: 0 nothing; support and seam 1 on, 2 off; fuzzy 1; colour the slot from 1.
  */
 export type PaintTree = number | [PaintTree, PaintTree, PaintTree, PaintTree];
 
@@ -38,6 +41,7 @@ export function isEmptyPaint(p: ObjectPaint | undefined): boolean {
       p.supportBlock.length === 0 &&
       p.seamEnforce.length === 0 &&
       p.seamBlock.length === 0 &&
+      !p.fuzzy?.length &&
       p.colors.length === 0 &&
       !Object.values(p.fine ?? {}).some((byTri) => Object.keys(byTri).length > 0))
   );
@@ -77,12 +81,13 @@ type Bary = [number, number];
 
 export function channelOf(mode: PaintMode): PaintChannel {
   if (typeof mode === "object") return "color";
+  if (mode === "fuzzy") return "fuzzy";
   return mode.startsWith("support") ? "support" : "seam";
 }
 
 export function valueOf(mode: PaintMode): number {
   if (typeof mode === "object") return mode.color;
-  return mode.endsWith("Enforce") ? 1 : 2;
+  return mode.endsWith("Block") ? 2 : 1;
 }
 
 export const corner = (mesh: MeshData, tri: number): [V3, V3, V3] => {
@@ -172,6 +177,7 @@ const KEYS: Record<PaintChannel, readonly (keyof ObjectPaint)[]> = {
   support: ["supportEnforce", "supportBlock"],
   seam: ["seamEnforce", "seamBlock"],
   color: ["colors"],
+  fuzzy: ["fuzzy"],
 };
 
 /**
@@ -294,7 +300,7 @@ export function wholeValues(paint: ObjectPaint | undefined, channel: PaintChanne
   const out = new Uint8Array(count);
   if (!paint) return out;
   if (channel === "color") for (const [t, slot] of paint.colors) out[t] = slot;
-  else KEYS[channel].forEach((key, i) => (paint[key] as number[]).forEach((t) => (out[t] = i + 1)));
+  else KEYS[channel].forEach((key, i) => ((paint[key] ?? []) as number[]).forEach((t) => (out[t] = i + 1)));
   return out;
 }
 
@@ -305,10 +311,9 @@ export function withValues(before: ObjectPaint, channel: PaintChannel, whole: Ui
     out.colors = [];
     for (let t = 0; t < whole.length; t++) if (whole[t]) out.colors.push([t, whole[t]!]);
   } else {
-    const [on, off] = KEYS[channel] as ["supportEnforce", "supportBlock"];
-    out[on] = [];
-    out[off] = [];
-    for (let t = 0; t < whole.length; t++) if (whole[t]) out[whole[t] === 1 ? on : off].push(t);
+    const keys = KEYS[channel] as ("supportEnforce" | "supportBlock")[];
+    for (const key of keys) out[key] = [];
+    for (let t = 0; t < whole.length; t++) if (whole[t]) out[keys[whole[t]! - 1]!]?.push(t);
   }
   const rest = { ...before.fine };
   delete rest[channel];
@@ -370,14 +375,14 @@ export function leaves(tree: PaintTree, all = false): { corners: [Bary, Bary, Ba
 
 /**
  * Partial paint as the slicer takes it: [triangle, kind, u₁, v₁, u₂, v₂, u₃, v₃] with the corners'
- * barycentric weights in 1/65535. Kinds: 1 support on, 2 support off, 3 seam on, 4 seam off, 10 + slot colour.
+ * barycentric weights in 1/65535. Kinds: 1 support on, 2 support off, 3 seam on, 4 seam off, 5 fuzzy, 10 + slot colour.
  */
 export function finePieces(paint: ObjectPaint | undefined): number[][] {
   const out: number[][] = [];
-  for (const channel of ["support", "seam", "color"] as const) {
+  for (const channel of PAINT_CHANNELS) {
     for (const [tri, tree] of Object.entries(paint?.fine?.[channel] ?? {})) {
       for (const { corners, value } of leaves(tree)) {
-        const kind = channel === "color" ? 10 + value : channel === "support" ? value : 2 + value;
+        const kind = channel === "color" ? 10 + value : channel === "support" ? value : channel === "seam" ? 2 + value : 5;
         out.push([Number(tri), kind, ...corners.flatMap(([u, v]) => [Math.round(u * 65535), Math.round(v * 65535)])]);
       }
     }

@@ -38,6 +38,17 @@ pub struct ObjectExtras {
     pub layer_heights: Vec<(f64, f64)>,
     /// Painted triangles, by index into `mesh.triangles`.
     pub paint: Paint,
+    /// Brim ears put by hand. An object with any prints no other brim.
+    pub brim_ears: Vec<BrimEar>,
+}
+
+/// A round piece of brim that holds one spot of the first layer down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BrimEar {
+    /// Its middle, in bed coordinates.
+    pub x: f64,
+    pub y: f64,
+    pub radius: f64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -80,6 +91,8 @@ pub struct Paint {
     pub support_block: Vec<u32>,
     pub seam_enforce: Vec<u32>,
     pub seam_block: Vec<u32>,
+    /// Walls that print rough (fuzzy skin).
+    pub fuzzy: Vec<u32>,
     /// (triangle, filament slot from 1) for multi-color painting.
     pub colors: Vec<(u32, u8)>,
     /// Triangles painted in part: the brush split them, so a small spot on
@@ -91,7 +104,8 @@ pub struct Paint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PaintPiece {
     pub tri: u32,
-    /// 1 support on, 2 support off, 3 seam on, 4 seam off, 10 + slot colour.
+    /// 1 support on, 2 support off, 3 seam on, 4 seam off, 5 fuzzy
+    /// skin, 10 + slot colour.
     pub kind: u8,
     /// Each corner as barycentric weights of the triangle's second and third
     /// vertex, in 1/65535.
@@ -105,6 +119,7 @@ impl ObjectExtras {
             && self.volumes.is_empty()
             && self.layer_heights.is_empty()
             && self.paint == Paint::default()
+            && self.brim_ears.is_empty()
     }
 }
 

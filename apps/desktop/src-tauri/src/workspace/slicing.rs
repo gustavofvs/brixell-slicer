@@ -7,8 +7,8 @@ use super::{
 };
 use brixell_core::cost::{self, CostInputs};
 use brixell_core::engine::{
-    HeightRange, ObjectExtras, Paint, PaintPiece, PlacedObject, PlateExtras, SliceJob, SliceOutput,
-    Volume, VolumeKind,
+    BrimEar, HeightRange, ObjectExtras, Paint, PaintPiece, PlacedObject, PlateExtras, SliceJob,
+    SliceOutput, Volume, VolumeKind,
 };
 use brixell_core::print_file::PrintFile;
 use brixell_core::profiles::{MachineInfo, ProfileKind, use_nozzle_values};
@@ -321,6 +321,11 @@ impl Workspace {
             .collect::<Result<Vec<_>, AppError>>()?;
         Ok(ObjectExtras {
             settings: orca(&req.settings)?,
+            brim_ears: req
+                .brim_ears
+                .iter()
+                .map(|&(x, y, radius)| BrimEar { x, y, radius })
+                .collect(),
             ranges,
             volumes,
             layer_heights: req.layer_heights.clone(),
@@ -329,6 +334,7 @@ impl Workspace {
                 support_block: req.paint.support_block.clone(),
                 seam_enforce: req.paint.seam_enforce.clone(),
                 seam_block: req.paint.seam_block.clone(),
+                fuzzy: req.paint.fuzzy.clone(),
                 colors: req.paint.colors.clone(),
                 pieces: req
                     .paint

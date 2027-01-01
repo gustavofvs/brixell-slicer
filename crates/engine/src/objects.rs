@@ -88,11 +88,12 @@ fn cut_single(
             );
         }
     }
-    let seams = if paint.seam_enforce.is_empty() && paint.seam_block.is_empty() {
-        Vec::new()
-    } else {
-        paint::seam_hints(paint_mesh, paint, layers)
-    };
+    let seams =
+        if paint.seam_enforce.is_empty() && paint.seam_block.is_empty() && paint.fuzzy.is_empty() {
+            Vec::new()
+        } else {
+            paint::seam_hints(paint_mesh, paint, layers)
+        };
     let own = several.then(|| within(own, &shape));
     let colors = (!paint.colors.is_empty())
         .then(|| paint::split_colors(paint_mesh, &paint.colors, object.filament, layers, &shape));
@@ -740,6 +741,7 @@ pub fn build_cached(
             if let Some(h) = seams.get(l) {
                 isl.seam_enforce.clone_from(&h.enforce);
                 isl.seam_block.clone_from(&h.block);
+                isl.fuzzy.clone_from(&h.fuzzy);
             }
         };
         // One set of walls and fill per painted colour.

@@ -33,28 +33,36 @@ pub struct PaintTrees {
     pub support: Vec<(u32, PaintTree)>,
     pub seam: Vec<(u32, PaintTree)>,
     pub color: Vec<(u32, PaintTree)>,
+    /// Fuzzy skin: 1 where the wall prints rough.
+    pub fuzzy: Vec<(u32, PaintTree)>,
 }
 
 impl PaintTrees {
     pub fn is_empty(&self) -> bool {
-        self.support.is_empty() && self.seam.is_empty() && self.color.is_empty()
+        self.support.is_empty()
+            && self.seam.is_empty()
+            && self.color.is_empty()
+            && self.fuzzy.is_empty()
     }
 }
 
-/// The three kinds of paint read from a file.
+/// The kinds of paint read from a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Channel {
     Support,
     Seam,
     Color,
+    Fuzzy,
 }
+
+/// The codes of one triangle, by [`Channel`].
+pub(crate) type Codes = [Option<Box<str>>; 4];
 
 /// The paint of one triangle, as the file has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Painted {
     pub(crate) corners: [Vec3; 3],
-    /// By [`Channel`].
-    pub(crate) codes: [Option<Box<str>>; 3],
+    pub(crate) codes: Codes,
     /// Slot of what is not painted, when it isn't the object's.
     pub(crate) under: u8,
 }
@@ -75,7 +83,7 @@ pub fn paint_on(mesh: &Mesh, painted: &[Painted]) -> PaintTrees {
         k
     };
     let by_place: HashMap<_, &Painted> = painted.iter().map(|p| (sorted(p.corners), p)).collect();
-    let found: Vec<(u32, [Option<PaintTree>; 3])> = mesh
+    let found: Vec<(u32, [Option<PaintTree>; 4])> = mesh
         .triangles
         .par_iter()
         .enumerate()
@@ -97,7 +105,13 @@ pub fn paint_on(mesh: &Mesh, painted: &[Painted]) -> PaintTrees {
                 .log2()
                 .ceil()
                 .clamp(0.0, OUR_DEPTH as f32) as u32;
-            let trees = [Channel::Support, Channel::Seam, Channel::Color].map(|channel| {
+            let trees = [
+                Channel::Support,
+                Channel::Seam,
+                Channel::Color,
+                Channel::Fuzzy,
+            ]
+            .map(|channel| {
                 let under = if channel == Channel::Color {
                     p.under
                 } else {
@@ -127,10 +141,11 @@ pub fn paint_on(mesh: &Mesh, painted: &[Painted]) -> PaintTrees {
         })
         .collect();
     let mut out = PaintTrees::default();
-    for (t, [support, seam, color]) in found {
+    for (t, [support, seam, color, fuzzy]) in found {
         out.support.extend(support.map(|v| (t, v)));
         out.seam.extend(seam.map(|v| (t, v)));
         out.color.extend(color.map(|v| (t, v)));
+        out.fuzzy.extend(fuzzy.map(|v| (t, v)));
     }
     out
 }
@@ -268,7 +283,7 @@ mod tests {
     }
 
     fn with(channel: Channel, code: &str, under: u8) -> Painted {
-        let mut codes = [None, None, None];
+        let mut codes = Codes::default();
         codes[channel as usize] = Some(code.into());
         let v = tri().vertices;
         Painted {
