@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
 import { inDesktopApp } from "@/lib/tauri";
+import type { AppError, ProjectFile } from "../slicer/types";
 
 /** Types mirrored from crates/erp-bridge and apps/desktop/src-tauri/src/erp_commands.rs. */
 export type ErpJobState = "accepted" | "downloading" | "bed_checking" | "slicing" | "printing" | "paused" | "done" | "failed" | "refused" | "unsure";
@@ -124,6 +125,27 @@ export interface ErpCommand {
   job_id?: string;
 }
 
+/** A quote the buyer said yes to. */
+export interface ErpQuote {
+  name: string;
+  /** Its colors. */
+  label: string;
+  buyer: string;
+  due_at: string | null;
+  quantity: number;
+  /** Of the whole order, in hundredths of `currency`. */
+  price_cents: number;
+  currency: string;
+  /** Printing one of them. */
+  seconds: number;
+}
+
+export interface QuoteProject {
+  name: string;
+  objects: { id: number; matrix: number[] }[];
+  app: ProjectFile;
+}
+
 export const erpApi = {
   status: () => invoke<ErpView>("erp_status"),
   companies: (typed: string) => invoke<{ address: string; open: boolean; companies: Company[] }>("erp_companies", { typed }),
@@ -142,6 +164,8 @@ export const erpApi = {
   seen: (id: string, printerJob: number) => invoke<void>("erp_seen", { id, printerJob }),
   /** Brings the project of a job and says where it is. */
   download: (id: string) => invoke<string>("erp_download", { id }),
+  /** The same `id` never makes two orders. The project may fail on its own, with the order made. */
+  orderQuote: (id: string, quote: ErpQuote, project: QuoteProject | null) => invoke<{ number: string; projectError: AppError | null }>("erp_order_quote", { id, quote, project }),
   onStatus: (cb: () => void) => listen("erp-status", () => cb()),
   onJobs: (cb: () => void) => listen("erp-jobs", () => cb()),
   onCommand: (cb: (c: ErpCommand) => void) => listen<ErpCommand>("erp-command", (e) => cb(e.payload)),

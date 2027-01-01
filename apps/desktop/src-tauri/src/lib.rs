@@ -277,6 +277,7 @@ pub fn run() {
             erp_commands::erp_not_started,
             erp_commands::erp_seen,
             erp_commands::erp_download,
+            erp_commands::erp_order_quote,
             plugin_commands::plugins_list,
             plugin_commands::plugins_catalog,
             plugin_commands::plugin_starter,

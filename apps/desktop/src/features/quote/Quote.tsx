@@ -17,6 +17,7 @@ import { isStartingCost } from "../slicer/state";
 import { NumberField } from "../slicer/ui/NumberField";
 import { useShell } from "../slicer/ui/ShellContext";
 import { CARD_WIDTH, cardFonts, drawCard, loadPicture, PHOTO_HEIGHT, shrinkLogo } from "./card";
+import { ErpOrder } from "./ErpOrder";
 import { photographPieces } from "./photo";
 import { accountOf, batchOf, cardOf, closeQuote, colorNames, daysFor, loadTaste, messageOf, saveTaste, sizeText, type Batch, type QuoteTaste } from "./quote";
 
@@ -277,6 +278,8 @@ function Editor({ batch, taste, change }: { batch: Batch; taste: QuoteTaste; cha
               <textarea className={`${inputClass} h-16 resize-none py-2`} value={taste.note} maxLength={240} placeholder={q.noteExample} onChange={(e) => change({ note: e.target.value })} />
             </Field>
           </div>
+
+          <ErpOrder batch={batch} name={name} colors={colors} quantity={quantity} price={price} days={days} />
         </DialogBody>
 
         <DialogFooter>

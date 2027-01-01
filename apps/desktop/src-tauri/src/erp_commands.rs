@@ -5,11 +5,12 @@
 //! talks to the printers, writing every step down here first.
 
 use crate::account_commands::AccountState;
-use crate::workspace::AppError;
+use crate::commands::{AppState, lock as lock_workspace};
+use crate::workspace::{AppError, ProjectObject, Workspace};
 use brixell_erp_bridge::protocol::{Dispatch, Driver, JobState, Printer, Reason};
 use brixell_erp_bridge::{
     Address, AddressError, Change, Company, Device, Event, Journal, JournalError, LinkError, Plan,
-    Server, Shared, Status, TokenSource, run,
+    Quote, Server, Shared, Status, TokenSource, run,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -459,6 +460,73 @@ pub async fn erp_download(
             .map_err(link_err)?;
     }
     Ok(to.to_string_lossy().into_owned())
+}
+
+/// The plate to print one piece of the quote, as `save_project` takes it.
+#[derive(Debug, Deserialize)]
+pub struct QuoteProject {
+    name: String,
+    objects: Vec<ProjectObject>,
+    app: serde_json::Value,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuoteOrder {
+    number: String,
+    /// Why the project stayed here; the order is made all the same.
+    project_error: Option<AppError>,
+}
+
+/// Makes an order in the ERP. The same `id` never makes two.
+#[tauri::command]
+pub async fn erp_order_quote(
+    app: AppHandle,
+    state: State<'_, ErpState>,
+    plates: State<'_, AppState>,
+    id: uuid::Uuid,
+    quote: Quote,
+    project: Option<QuoteProject>,
+) -> Result<QuoteOrder, AppError> {
+    let settings = lock(&state.settings).clone();
+    let (Some(at), Some(company), true) = (settings.address, settings.company, settings.on) else {
+        return Err(AppError::new("erpNotFound", "no ERP connected"));
+    };
+    let server = Server::new(address(&at)?, sign_in(&app)).map_err(link_err)?;
+    // Written first: it is the plate as it was quoted.
+    let file = match project {
+        Some(p) => {
+            let ws = Arc::clone(&plates.workspace);
+            let name = p.name.clone();
+            let saved = tauri::async_runtime::spawn_blocking(move || {
+                let parts = lock_workspace(&ws).placed(&p.objects)?;
+                let dir = tempfile::tempdir().map_err(|e| AppError::new("erpDisk", e))?;
+                Workspace::save_project(&dir.path().join("quote.3mf"), &parts, p.app)?;
+                Ok::<_, AppError>(dir)
+            })
+            .await
+            .map_err(|e| AppError::new("saveFailed", e))?;
+            Some((name, saved))
+        }
+        None => None,
+    };
+    let made = server
+        .order(&company.id, id, &quote)
+        .await
+        .map_err(link_err)?;
+    let project_error = match file {
+        Some((name, Ok(dir))) => server
+            .send_project(&company.id, id, &name, &dir.path().join("quote.3mf"))
+            .await
+            .map_err(link_err)
+            .err(),
+        Some((_, Err(e))) => Some(e),
+        None => None,
+    };
+    Ok(QuoteOrder {
+        number: made.number,
+        project_error,
+    })
 }
 
 #[cfg(test)]

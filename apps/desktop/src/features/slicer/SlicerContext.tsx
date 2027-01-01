@@ -54,7 +54,8 @@ import {
   type ProjectTabRecord,
   type ProjectTabSummary,
 } from "./projectTabs";
-import { fetchDisplayMesh, missingProfiles, projectAction, projectPlates, slicedNumbers } from "./projectPlates";
+import { fetchDisplayMesh, missingProfiles, projectAction, projectPlates } from "./projectPlates";
+import { projectContent } from "./projectContent";
 import { sliceObjects } from "./sliceObjects";
 import type { PieceColors } from "../maker/maker";
 import { askAboutNewParts, letBrixChoose } from "./guide/ask";
@@ -75,7 +76,6 @@ import {
   severalFilaments,
   pausesOf,
   colorsOf,
-  plateMarks,
   DEFAULT_COST,
   startingCost,
   effectiveValues,
@@ -85,7 +85,6 @@ import {
   reducer,
   usedSlots,
   volumeSlot,
-  sharedSetup,
   withRecipe,
   withSetupOf,
   type Action,
@@ -903,61 +902,8 @@ export function SlicerProvider({ children, setup, initialView }: ProviderProps) 
         path = await save({ defaultPath: `${first}.3mf`, filters: [{ name: t.common.projectType, extensions: ["3mf"] }] });
         if (!path) return false;
       }
-      // Other plates sit to the right of the first, as in Orca, so they don't overlap when opened there.
-      const step = s.setup.machine.bedSize[0] * 1.2;
-      const app: ProjectFile = {
-        printer: s.setup.machine.name,
-        ...sharedSetup(s),
-        slots: s.slots,
-        flush: s.flush,
-        objects: [],
-        plates: plateMarks(s),
-        sliced: slicedNumbers(s),
-      };
-      // Volumes go in the file after every part, each at its place on the plate.
-      const volumeItems: { id: number; matrix: number[] }[] = [];
-      app.objects = every.map(({ o, plate }) => ({
-        filament: o.filament,
-        placement: o.placement,
-        plate,
-        ...(o.printable === false ? { printable: false } : {}),
-        ...(o.origin ? { origin: o.origin } : {}),
-        ...(o.settings && Object.keys(o.settings).length > 0 ? { settings: o.settings } : {}),
-        ...(o.ranges && o.ranges.length > 0 ? { ranges: o.ranges } : {}),
-        ...(o.layerHeights && o.layerHeights.length > 0 ? { layerHeights: o.layerHeights } : {}),
-        ...(o.calibration ? { calibration: o.calibration } : {}),
-        ...(isEmptyPaint(o.paint) ? {} : { paint: o.paint }),
-        ...(o.brimEars && o.brimEars.length > 0 ? { brimEars: o.brimEars } : {}),
-        ...(o.volumes && o.volumes.length > 0
-          ? {
-              volumes: o.volumes.map((v) => {
-                volumeItems.push({
-                  id: v.id,
-                  matrix: Mat4.translation(plate * step, 0, 0)
-                    .multiply(volumeMatrix(o, v))
-                    .toArray(),
-                });
-                return {
-                  item: every.length + volumeItems.length - 1,
-                  kind: v.kind,
-                  offset: v.offset,
-                  rotation: v.rotation,
-                  scale: v.scale,
-                  settings: v.settings,
-                  ...(v.filament ? { filament: v.filament } : {}),
-                  onPart: true as const,
-                };
-              }),
-            }
-          : {}),
-      }));
-      const objects = every.map(({ o, plate }) => ({
-        id: o.id,
-        matrix: Mat4.translation(plate * step, 0, 0)
-          .multiply(placementMatrix(orientMatrix(o.report, o.placement), o.placement, o.footprint))
-          .toArray(),
-      }));
-      await api.saveProject(path, [...objects, ...volumeItems], app);
+      const { objects, app } = projectContent(s, s.setup);
+      await api.saveProject(path, objects, app);
       savedRef.current = projectSnapshot(s);
       setSaved(savedRef.current);
       updateProjectPath(path);

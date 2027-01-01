@@ -11,4 +11,6 @@ pub mod protocol;
 
 pub use address::{Address, AddressError};
 pub use journal::{Change, Job, Journal, JournalError, Plan};
-pub use link::{Company, Device, Event, LinkError, Server, Shared, Status, TokenSource, run};
+pub use link::{
+    Company, Device, Event, LinkError, Ordered, Quote, Server, Shared, Status, TokenSource, run,
+};

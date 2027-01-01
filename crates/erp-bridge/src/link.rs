@@ -44,6 +44,14 @@ pub enum LinkError {
     WrongFile,
     #[error("could not save the file: {0}")]
     Disk(String),
+    /// An ERP, but one that takes no quotes.
+    #[error("this ERP does not take quotes")]
+    NoQuotes,
+    /// It keeps its books in another currency.
+    #[error("the ERP works in another currency")]
+    OtherCurrency,
+    #[error("the ERP did not take it: {0}")]
+    NotTaken(String),
 }
 
 impl LinkError {
@@ -56,6 +64,9 @@ impl LinkError {
             Self::Network(_) => "erpNetwork",
             Self::WrongFile => "erpFile",
             Self::Disk(_) => "erpDisk",
+            Self::NoQuotes => "erpNoQuotes",
+            Self::OtherCurrency => "erpOtherCurrency",
+            Self::NotTaken(_) => "erpNotTaken",
         }
     }
 }
@@ -106,6 +117,34 @@ pub struct Device {
     pub name: String,
 }
 
+/// A quote the buyer said yes to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Quote {
+    pub name: String,
+    /// Its colors. With the name, tells the ERP which product it is.
+    pub label: String,
+    pub buyer: String,
+    /// RFC 3339.
+    pub due_at: Option<String>,
+    pub quantity: u32,
+    /// Of the whole order, in hundredths of `currency`.
+    pub price_cents: u64,
+    /// ISO 4217.
+    pub currency: String,
+    /// Printing one of them.
+    pub seconds: u64,
+}
+
+/// The order a quote became.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ordered {
+    /// As people call it in the ERP.
+    pub number: String,
+}
+
+/// A project of hundreds of megabytes, on a slow line.
+const LONGEST_UPLOAD: Duration = Duration::from_secs(600);
+
 /// Requests to one ERP, with the person's sign-in.
 #[derive(Clone)]
 pub struct Server {
@@ -114,28 +153,100 @@ pub struct Server {
     token: TokenSource,
 }
 
+fn client(
+    limits: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+) -> Result<reqwest::Client, LinkError> {
+    let http = reqwest::Client::builder()
+        .user_agent(format!(
+            "{}/{}",
+            brixell_core::product::NAME,
+            brixell_core::product::VERSION
+        ))
+        // A WebSocket cannot start on HTTP/2.
+        .http1_only()
+        .connect_timeout(Duration::from_secs(10))
+        // The sign-in goes only where the person said.
+        .redirect(reqwest::redirect::Policy::none());
+    limits(http).build().map_err(lost)
+}
+
 impl Server {
     pub fn new(address: Address, token: TokenSource) -> Result<Self, LinkError> {
-        let http = reqwest::Client::builder()
-            .user_agent(format!(
-                "{}/{}",
-                brixell_core::product::NAME,
-                brixell_core::product::VERSION
-            ))
-            // A WebSocket cannot start on HTTP/2.
-            .http1_only()
-            .connect_timeout(Duration::from_secs(10))
-            // Silence, not length: a large project on a slow line still comes.
-            .read_timeout(Duration::from_secs(30))
-            // The sign-in goes only where the person said.
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(lost)?;
+        // Silence, not length: a large project on a slow line still comes.
+        let http = client(|c| c.read_timeout(Duration::from_secs(30)))?;
         Ok(Self {
             address,
             http,
             token,
         })
+    }
+
+    /// Makes an order of a quote. Asking again with the same `id` answers with
+    /// the same order, so a lost answer can be asked for again.
+    pub async fn order(
+        &self,
+        org: &str,
+        id: uuid::Uuid,
+        quote: &Quote,
+    ) -> Result<Ordered, LinkError> {
+        let url = self.address.at(&format!("/v1/quotes/{id}")).map_err(lost)?;
+        let ask = self.http.put(url).json(quote);
+        let answer = self.give(ask, org).await?;
+        answer.json().await.map_err(|_| LinkError::NotAnErp)
+    }
+
+    /// Sends the project of that order: it prints one of the pieces.
+    pub async fn send_project(
+        &self,
+        org: &str,
+        id: uuid::Uuid,
+        name: &str,
+        file: &Path,
+    ) -> Result<(), LinkError> {
+        let disk = |e: std::io::Error| LinkError::Disk(e.to_string());
+        let mut url = self
+            .address
+            .at(&format!("/v1/quotes/{id}/project"))
+            .map_err(lost)?;
+        url.query_pairs_mut().append_pair("name", name);
+        let body = tokio::fs::read(file).await.map_err(disk)?;
+        // Nothing comes back while it goes, so silence is normal here.
+        let ask = client(|c| c.timeout(LONGEST_UPLOAD))?
+            .post(url)
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(body);
+        self.give(ask, org).await.map(drop)
+    }
+
+    async fn give(
+        &self,
+        ask: reqwest::RequestBuilder,
+        org: &str,
+    ) -> Result<reqwest::Response, LinkError> {
+        #[derive(Default, Deserialize)]
+        struct Problem {
+            #[serde(default)]
+            error: String,
+        }
+        let answer = ask
+            .bearer_auth((self.token)().await?)
+            .header("X-Org-ID", org)
+            .send()
+            .await
+            .map_err(lost)?;
+        match answer.status() {
+            s if s.is_success() => Ok(answer),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(LinkError::Refused),
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => Err(LinkError::NoQuotes),
+            s if s.is_client_error() && s != StatusCode::TOO_MANY_REQUESTS => {
+                let why: Problem = answer.json().await.unwrap_or_default();
+                Err(match why.error.as_str() {
+                    "other_currency" => LinkError::OtherCurrency,
+                    _ => LinkError::NotTaken(why.error),
+                })
+            }
+            s => Err(lost(s)),
+        }
     }
 
     async fn get(
@@ -583,6 +694,92 @@ mod tests {
         match m {
             Message::Update(u) => Some((id.to_owned(), u)),
             _ => None,
+        }
+    }
+
+    /// Answers one request and says what came in it.
+    async fn answer(l: &TcpListener, status: &str, body: &str) -> String {
+        let (mut io, _) = l.accept().await.unwrap();
+        let mut got = Vec::new();
+        let mut piece = [0; 4096];
+        loop {
+            let n = io.read(&mut piece).await.unwrap();
+            got.extend_from_slice(&piece[..n]);
+            let text = String::from_utf8_lossy(&got).to_lowercase();
+            if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                let length = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: "));
+                if length.is_none_or(|n| n.parse::<usize>().unwrap() <= body.len()) {
+                    break;
+                }
+            }
+        }
+        let out = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        io.write_all(out.as_bytes()).await.unwrap();
+        String::from_utf8_lossy(&got).into_owned()
+    }
+
+    #[tokio::test]
+    async fn a_quote_becomes_an_order_and_takes_its_project() {
+        let (l, server) = listen().await;
+        let id = uuid::Uuid::new_v4();
+        let quote = Quote {
+            name: "Fox".into(),
+            label: "Orange".into(),
+            buyer: String::new(),
+            due_at: None,
+            quantity: 2,
+            price_cents: 4990,
+            currency: "BRL".into(),
+            seconds: 3600,
+        };
+        let (made, asked) = tokio::join!(
+            server.order("org", id, &quote),
+            answer(&l, "200 OK", r#"{"id":"x","number":"M7","newer":1}"#)
+        );
+        assert_eq!(made.unwrap().number, "M7");
+        assert!(
+            asked.starts_with(&format!("PUT /v1/quotes/{id} "))
+                && asked.contains("\"price_cents\":4990"),
+            "{asked}"
+        );
+        assert!(asked.contains("Bearer secret") && asked.to_lowercase().contains("x-org-id: org"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.3mf");
+        std::fs::write(&file, "whole project").unwrap();
+        let (sent, asked) = tokio::join!(
+            server.send_project("org", id, "Ração & fox.3mf", &file),
+            answer(&l, "200 OK", "{}")
+        );
+        sent.unwrap();
+        assert!(
+            asked.contains("/project?name=Ra%C3%A7%C3%A3o+%26+fox.3mf ")
+                && asked.ends_with("whole project"),
+            "{asked}"
+        );
+
+        for (status, body, code) in [
+            ("404 Not Found", "404 page not found", "erpNoQuotes"),
+            ("403 Forbidden", "{}", "erpRefused"),
+            (
+                "422 Unprocessable Entity",
+                r#"{"error":"other_currency"}"#,
+                "erpOtherCurrency",
+            ),
+            (
+                "422 Unprocessable Entity",
+                r#"{"error":"invalid_value"}"#,
+                "erpNotTaken",
+            ),
+            ("500 Internal Server Error", "", "erpNetwork"),
+        ] {
+            let (made, _) = tokio::join!(server.order("org", id, &quote), answer(&l, status, body));
+            assert_eq!(made.unwrap_err().code(), code);
         }
     }
 

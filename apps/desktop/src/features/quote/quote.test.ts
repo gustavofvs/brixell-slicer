@@ -2,6 +2,7 @@ import { beforeEach, expect, it } from "vitest";
 import { setCurrency, toPayable } from "@/lib/currency";
 import { costOf } from "../slicer/cost";
 import { wrap } from "./card";
+import { orderOf, printsOne } from "./order";
 import { accountOf, cardOf, colorName, daysFor, loadTaste, messageOf, saveTaste } from "./quote";
 
 const taste = { labour: 5, packaging: 3, profit: 100, hoursPerDay: 10, slackDays: 2 };
@@ -70,4 +71,14 @@ it("breaks long names into lines and says when something was left out", () => {
   expect(wrap(width, "a ".repeat(40), 10, 2)[1]).toMatch(/…$/);
   expect(wrap(width, "x".repeat(60), 20, 3).every((l) => l.length <= 20)).toBe(true);
   expect(wrap(width, "", 10, 2)).toEqual([]);
+});
+
+it("becomes an order: the whole price, one piece's time, due at the end of the day", () => {
+  const now = new Date(2027, 0, 30, 9);
+  const order = orderOf({ seconds: 7200, made: 2 }, { name: " Fox ", colors: "Orange", buyer: "", quantity: 3, price: 107.68, days: 3, currency: "BRL" }, now);
+  expect(order).toEqual({ name: "Fox", label: "Orange", buyer: "", due_at: new Date(2027, 1, 2, 23, 59, 59).toISOString(), quantity: 3, price_cents: 10768, currency: "BRL", seconds: 3600 });
+  // The ERP prints the project once for each one ordered.
+  expect(printsOne({ made: 1, plates: { ready: 1, all: 1 } })).toBe(true);
+  expect(printsOne({ made: 2, plates: { ready: 1, all: 1 } })).toBe(false);
+  expect(printsOne({ made: 1, plates: { ready: 1, all: 2 } })).toBe(false);
 });
