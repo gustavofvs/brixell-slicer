@@ -453,7 +453,7 @@ export interface TextOptions {
   tag?: number;
 }
 
-export type MakerKind = "keychain" | "deskSign" | "doorSign" | "cakeTopper" | "medal" | "trophy";
+export type MakerKind = "secret" | "keychain" | "deskSign" | "doorSign" | "cakeTopper" | "medal" | "trophy";
 
 /** A piece made from a name (see crates/mesh/src/maker.rs). */
 export interface MakerOptions {
@@ -474,6 +474,8 @@ type Row = [number, number, number, number];
 export interface PiecePreview {
   parts: {
     letters: boolean;
+    /** Which turning ring it is on, from the middle out; 0 when it doesn't turn. */
+    ring: number;
     foot: boolean;
     /** Where each copy goes once put together, as three rows of a matrix. */
     poses: [Row, Row, Row][];

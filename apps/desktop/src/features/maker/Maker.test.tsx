@@ -68,6 +68,6 @@ describe("make it now", () => {
     show();
     expect(await screen.findByText(m.missing("😀"))).toBeTruthy();
     await userEvent.click(await screen.findByRole("button", { name: m.bigger }));
-    await waitFor(() => expect(api.previewPiece).toHaveBeenLastCalledWith(expect.objectContaining({ size: 88 })));
+    await waitFor(() => expect(api.previewPiece).toHaveBeenLastCalledWith(expect.objectContaining({ size: 73 })));
   });
 });

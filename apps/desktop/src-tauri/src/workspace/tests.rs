@@ -1050,3 +1050,23 @@ fn a_made_sign_goes_to_the_plate_with_its_letters_and_loose_feet() {
     assert!(letters.model.report.bounds.max.z > models[0].report.bounds.max.z);
     assert!(models.iter().all(|m| m.report.is_watertight));
 }
+
+#[test]
+fn the_rings_of_a_secret_key_ring_are_one_object_in_two_colors() {
+    let piece = brixell_mesh::make(&brixell_mesh::MakerOptions {
+        kind: brixell_mesh::MakerKind::Secret,
+        text: "Ana".into(),
+        second: String::new(),
+        font: "Lilita One".into(),
+        size: 58.0,
+        holes: false,
+    })
+    .unwrap();
+    let opened = Workspace::made_to_open(piece, "Ana", "foot");
+    assert_eq!(opened.len(), 1);
+    let mut ws = Workspace::default();
+    let (models, details) = ws.insert_opened(opened.into_iter().map(|(_, o)| o).collect());
+    let (base, letters) = (ws.model(models[0].id).unwrap(), &details[0].volumes);
+    assert_eq!(brixell_mesh::split_parts(&base.mesh).len(), 4);
+    assert_eq!((letters.len(), letters[0].filament), (1, 2));
+}

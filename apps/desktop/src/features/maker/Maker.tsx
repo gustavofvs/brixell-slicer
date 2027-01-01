@@ -68,8 +68,8 @@ export default function Maker() {
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_372px]">
-      <section className="flex min-h-0 flex-col bg-foreground/[0.035]">
-        <div role="radiogroup" aria-label={m.piece} className="grid shrink-0 grid-cols-6 gap-1 p-3">
+      <section className="flex min-h-0 flex-col bg-foreground/[0.035] dark:bg-foreground/[0.11]">
+        <div role="radiogroup" aria-label={m.piece} className="grid shrink-0 grid-cols-7 gap-1 p-3">
           {MAKER_KINDS.map((kind) => (
             <button
               key={kind}
@@ -83,7 +83,7 @@ export default function Maker() {
               )}
             >
               <PiecePicture kind={kind} colors={taste.colors} font={taste.font} className="h-12 w-full" />
-              <span className="text-xs leading-tight font-medium text-balance">{m.kinds[kind]}</span>
+              <span className="text-xs leading-tight font-medium text-balance break-keep">{m.kinds[kind]}</span>
             </button>
           ))}
         </div>
@@ -179,6 +179,7 @@ export default function Maker() {
             </label>
           )}
           {(taste.kind === "deskSign" || taste.kind === "trophy") && <p className="text-sm text-muted-foreground">{m.feetNote}</p>}
+          {taste.kind === "secret" && <p className="text-sm text-muted-foreground">{m.secretNote}</p>}
           {taste.kind === "cakeTopper" && <p className="text-sm text-muted-foreground">{m.foodNote}</p>}
         </DialogBody>
 

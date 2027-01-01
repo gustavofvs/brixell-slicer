@@ -1,5 +1,5 @@
 import { OrbitControls } from "@react-three/drei";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef } from "react";
 import { Box3, type Group, Matrix4, NeutralToneMapping, Vector3 } from "three";
@@ -14,6 +14,20 @@ import type { PieceColors } from "./maker";
 const ON_SHELF = new Matrix4().makeRotationX((68 * Math.PI) / 180);
 /** Widest and tallest a piece is drawn, in scene units. */
 const ROOM = { wide: 1.7, tall: 1.12 };
+
+/** Where each ring of a secret key ring starts before the name falls into place, radians. */
+const SCRAMBLED = [0, 2.3, -1.9, 2.7, -2.2, 1.8, -2.6];
+/** Seconds to scramble, to wait, and to line up again. */
+const SPIN = { out: 0.5, hold: 0.45, back: 1.5 };
+const SPIN_END = SPIN.out + SPIN.hold + SPIN.back;
+
+const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+/** How scrambled the rings are (1 is fully) this many seconds in. */
+function scrambled(at: number): number {
+  if (at < SPIN.out) return smooth(at / SPIN.out);
+  if (at < SPIN.out + SPIN.hold) return 1;
+  return 1 - smooth(Math.min(1, (at - SPIN.out - SPIN.hold) / SPIN.back));
+}
 
 /** Gives the graphics memory back as soon as the window closes. */
 function Release() {
@@ -39,6 +53,7 @@ function Piece({ piece, colors }: { piece: PiecePreview; colors: PieceColors }) 
     const flat = piece.parts.every((p) => !p.foot);
     return piece.parts.map((p) => ({
       letters: p.letters,
+      ring: p.ring,
       geometry: meshGeometry(p.mesh),
       poses: p.poses.map(([x, y, z]) => {
         const pose = new Matrix4().set(...x, ...y, ...z, 0, 0, 0, 1);
@@ -72,12 +87,38 @@ function Piece({ piece, colors }: { piece: PiecePreview; colors: PieceColors }) 
     invalidate();
   });
 
+  // The rings show what they do: scrambled at first, then the name lines up. A click does it again.
+  const turns = parts.some((p) => p.ring > 0);
+  const inner = useRef<Group>(null);
+  const spin = useRef(SPIN_END);
+  useEffect(() => {
+    if (!turns || still) return;
+    spin.current = SPIN.out;
+    invalidate();
+  }, [turns, still, invalidate]);
+  useFrame((_, dt) => {
+    if (!turns || spin.current >= SPIN_END) return;
+    spin.current = Math.min(SPIN_END, spin.current + Math.min(dt, 0.05));
+    const amount = scrambled(spin.current);
+    const turned = new Matrix4();
+    for (const mesh of inner.current?.children ?? []) {
+      const { pose, ring } = mesh.userData as { pose?: Matrix4; ring?: number };
+      if (pose && ring) mesh.matrix.copy(pose).multiply(turned.makeRotationZ(SCRAMBLED[ring % SCRAMBLED.length]! * amount));
+    }
+    invalidate();
+  });
+  const again = (e: ThreeEvent<MouseEvent>) => {
+    if (!turns || still || e.delta > 4 || spin.current < SPIN_END) return;
+    spin.current = 0;
+    invalidate();
+  };
+
   return (
-    <group ref={group}>
-      <group position={[-center.x, -center.y, -center.z]}>
+    <group ref={group} onClick={again}>
+      <group ref={inner} position={[-center.x, -center.y, -center.z]}>
         {parts.map((p, i) =>
           p.poses.map((pose, k) => (
-            <mesh key={`${i}:${k}`} geometry={p.geometry} matrix={pose} matrixAutoUpdate={false} castShadow receiveShadow>
+            <mesh key={`${i}:${k}`} geometry={p.geometry} matrix={pose} userData={{ pose, ring: p.ring }} matrixAutoUpdate={false} castShadow receiveShadow>
               <meshStandardMaterial color={p.letters ? colors.letters : colors.base} roughness={0.52} metalness={0.02} envMapIntensity={0.7} />
             </mesh>
           )),

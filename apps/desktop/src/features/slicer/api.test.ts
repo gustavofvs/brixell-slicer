@@ -28,7 +28,7 @@ describe("binary decoding", () => {
     };
     const parts = [1, 2].map(mesh);
     const head = new TextEncoder().encode(
-      JSON.stringify({ parts: parts.map((p, i) => ({ letters: i === 1, foot: false, bytes: p.length, poses: [] })), size: [7, 2, 3], thin: false, missing: [] }),
+      JSON.stringify({ parts: parts.map((p, i) => ({ letters: i === 1, ring: i, foot: false, bytes: p.length, poses: [] })), size: [7, 2, 3], thin: false, missing: [] }),
     );
     const length = Math.ceil(head.length / 4) * 4;
     const out = new Uint8Array(4 + length + parts[0]!.length * 2).fill(32);

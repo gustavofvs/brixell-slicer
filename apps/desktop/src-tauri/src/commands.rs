@@ -639,6 +639,7 @@ pub async fn add_text(
 #[serde(rename_all = "camelCase")]
 struct PiecePart {
     letters: bool,
+    ring: usize,
     foot: bool,
     /// Bytes of its mesh, in `get_mesh` layout, one after the other.
     bytes: usize,
@@ -674,6 +675,7 @@ pub async fn preview_piece(options: brixell_mesh::MakerOptions) -> Result<Respon
                 let packed = Workspace::pack_mesh_bytes(&part.mesh);
                 head.parts.push(PiecePart {
                     letters: part.letters,
+                    ring: part.ring,
                     foot: item.foot,
                     bytes: packed.len(),
                     poses: item.poses.iter().map(|p| p.m).collect(),

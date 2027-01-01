@@ -2,10 +2,11 @@
 import { useSyncExternalStore } from "react";
 import type { MakerKind, MakerOptions } from "../slicer/types";
 
-export const MAKER_KINDS = ["keychain", "deskSign", "doorSign", "cakeTopper", "medal", "trophy"] as const satisfies readonly MakerKind[];
+export const MAKER_KINDS = ["secret", "keychain", "deskSign", "doorSign", "cakeTopper", "medal", "trophy"] as const satisfies readonly MakerKind[];
 
 /** Longest side in mm (the height of a trophy); the limits are the ones of `MakerKind::sizes` in crates/mesh. */
 export const MAKER_SIZES: Record<MakerKind, { min: number; max: number; start: number }> = {
+  secret: { min: 48, max: 90, start: 58 },
   keychain: { min: 40, max: 120, start: 70 },
   deskSign: { min: 80, max: 210, start: 150 },
   doorSign: { min: 80, max: 210, start: 160 },
@@ -55,8 +56,8 @@ export interface MakerTaste {
 }
 
 export const FIRST_TASTE: MakerTaste = {
-  kind: "keychain",
-  font: "Fredoka",
+  kind: "secret",
+  font: "Lilita One",
   colors: { base: MAKER_COLORS.blue, letters: MAKER_COLORS.white },
   sizes: {},
   holes: true,

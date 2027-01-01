@@ -125,7 +125,7 @@ pub(crate) fn cylinder(r: f32, h: f32, segments: u32) -> Mesh {
     lathe(&[(0.0, 0.0), (r, 0.0), (r, h), (0.0, h)], segments)
 }
 
-fn lathe(profile: &[(f32, f32)], segments: u32) -> Mesh {
+pub(crate) fn lathe(profile: &[(f32, f32)], segments: u32) -> Mesh {
     let mut vertices = Vec::new();
     // Index of the vertex for profile point `p` at segment `s`.
     let mut rows: Vec<Vec<u32>> = Vec::with_capacity(profile.len());
@@ -153,7 +153,7 @@ fn lathe(profile: &[(f32, f32)], segments: u32) -> Mesh {
 }
 
 /// Spins a closed loop profile (like the torus tube) around Z.
-fn lathe_closed(profile: &[(f32, f32)], segments: u32) -> Mesh {
+pub(crate) fn lathe_closed(profile: &[(f32, f32)], segments: u32) -> Mesh {
     let mut vertices = Vec::new();
     let mut rows: Vec<Vec<u32>> = Vec::with_capacity(profile.len());
     for &(radius, z) in profile {

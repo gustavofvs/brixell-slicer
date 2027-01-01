@@ -1,7 +1,8 @@
 //! Personalized pieces made from a name: key ring, signs, cake topper, medal
 //! and trophy. Every piece is a stack of flat shapes: a base and, on top of
 //! it, the letters and rims. So nothing needs supports and the color changes
-//! only once. Letters whose strokes would be too thin to print are thickened,
+//! only once; the secret key ring even turns in your hand straight off the plate.
+//! Letters whose strokes would be too thin to print are thickened,
 //! and what still doesn't fit is reported instead of printed badly.
 
 use std::collections::HashMap;
@@ -18,14 +19,18 @@ use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
 use serde::{Deserialize, Serialize};
 
 use crate::LoadError;
+use crate::boolean::{BoolOp, boolean};
 use crate::extrude::extrude;
 use crate::geometry::Transform;
 use crate::mesh::Mesh;
+use crate::primitives::{lathe, lathe_closed};
 use crate::svg::{Shape, outlines, text_shapes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MakerKind {
+    /// A disc cut into rings that turn: the name only reads when they line up.
+    Secret,
     Keychain,
     DeskSign,
     DoorSign,
@@ -35,7 +40,8 @@ pub enum MakerKind {
 }
 
 impl MakerKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
+        Self::Secret,
         Self::Keychain,
         Self::DeskSign,
         Self::DoorSign,
@@ -47,6 +53,7 @@ impl MakerKind {
     /// Smallest and largest size, mm.
     pub fn sizes(self) -> (f64, f64) {
         match self {
+            Self::Secret => (48.0, 90.0),
             Self::Keychain => (40.0, 120.0),
             Self::DeskSign | Self::DoorSign => (80.0, 210.0),
             Self::CakeTopper => (80.0, 200.0),
@@ -79,6 +86,9 @@ pub struct MakerOptions {
 pub struct MadePart {
     /// Letters and rims, as opposed to the base under them.
     pub letters: bool,
+    /// Which ring of a secret key ring it is on, from the middle out;
+    /// 0 is what doesn't turn. Every ring prints together, as one object.
+    pub ring: usize,
     pub mesh: Mesh,
 }
 
@@ -91,6 +101,20 @@ pub struct MadeItem {
     pub parts: Vec<MadePart>,
     /// Where it goes once put together, one per copy to print.
     pub poses: Vec<Transform>,
+}
+
+impl MadeItem {
+    /// One solid per color, as it goes on the plate: rings that turn stay together.
+    pub fn colors(&self) -> Vec<(bool, Mesh)> {
+        let mut all: Vec<(bool, Mesh)> = Vec::new();
+        for part in &self.parts {
+            match all.iter_mut().find(|(letters, _)| *letters == part.letters) {
+                Some((_, mesh)) => mesh.append(&part.mesh),
+                None => all.push((part.letters, part.mesh.clone())),
+            }
+        }
+        all
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -568,11 +592,13 @@ fn solid(shapes: &[Shape], from: f64, height: f64) -> Mesh {
 fn item(base: &[Shape], letters: &[Shape], thick: f64, poses: Vec<Transform>) -> MadeItem {
     let mut parts = vec![MadePart {
         letters: false,
+        ring: 0,
         mesh: solid(base, 0.0, thick),
     }];
     if !letters.is_empty() {
         parts.push(MadePart {
             letters: true,
+            ring: 0,
             mesh: solid(letters, thick, LETTER_HEIGHT),
         });
     }
@@ -630,6 +656,7 @@ fn feet(thick: f64, tall: f64, lean: f64, x: f64) -> MadeItem {
         foot: true,
         parts: vec![MadePart {
             letters: false,
+            ring: 0,
             mesh: solid(&profile, 0.0, FOOT_WIDTH),
         }],
         poses: vec![pose(-x), pose(x)],
@@ -648,6 +675,7 @@ pub fn make(o: &MakerOptions) -> Result<MadePiece, LoadError> {
         missing: Vec::new(),
     };
     let (items, thin) = match o.kind {
+        MakerKind::Secret => secret(o, &mut writer)?,
         MakerKind::Keychain => keychain(o, &mut writer)?,
         MakerKind::DeskSign => desk_sign(o, &mut writer)?,
         MakerKind::DoorSign => door_sign(o, &mut writer)?,
@@ -664,6 +692,129 @@ pub fn make(o: &MakerOptions) -> Result<MadePiece, LoadError> {
 
 type Made = Result<(Vec<MadeItem>, bool), LoadError>;
 const FLAT: [Transform; 1] = [Transform::IDENTITY];
+
+/// Gap between two rings that turn, mm.
+const RING_PLAY: f64 = 0.35;
+/// How far the ridge of a ring goes into the groove of the next: it can't fall out.
+const RIDGE: f64 = 1.1;
+
+/// One ring of a secret key ring, from `near` to `far`. Each border is a shallow V,
+/// so it holds its neighbours and prints without supports. The edge on the plate is
+/// cut back, because the first layer spreads and would glue the rings together.
+fn turning(near: Option<f64>, far: Option<f64>, edge: f64, thick: f64) -> Mesh {
+    let heights = [0.0, 0.4, thick / 2.0, thick];
+    let ridge = |z: f64| RIDGE * (1.0 - (z - thick / 2.0).abs() / (thick / 2.0));
+    let back = |z: f64| if z == 0.0 { 0.25 } else { 0.0 };
+    let point = |r: f64, z: f64| (r as f32, z as f32);
+    let outside: Vec<_> = heights
+        .iter()
+        .map(|&z| match far {
+            Some(r) => point(r - RING_PLAY / 2.0 + ridge(z) - back(z), z),
+            None => point(edge, z),
+        })
+        .collect();
+    let Some(near) = near else {
+        let mut profile = vec![(0.0, 0.0)];
+        profile.extend(outside);
+        profile.push((0.0, thick as f32));
+        return lathe(&profile, 144);
+    };
+    let mut profile = outside;
+    profile.extend(
+        heights
+            .iter()
+            .rev()
+            .map(|&z| point(near + RING_PLAY / 2.0 + ridge(z) + back(z), z)),
+    );
+    lathe_closed(&profile, 144)
+}
+
+fn secret(o: &MakerOptions, w: &mut Writer) -> Made {
+    const THICK: f64 = 4.4;
+    const LOOP: f64 = 7.8;
+    const BAR: f64 = 1.5;
+    let r = (o.size - LOOP) / 2.0;
+    let inside = r - 1.2;
+    let disc = circle([0.0, 0.0], inside);
+    let (mut letters, mut thin) = (Shapes::new(), false);
+    for wide in [1.9, 1.78, 1.64, 1.5, 1.36] {
+        (letters, thin) = w.block(o, [inside * wide, inside * 0.95])?;
+        if minus(&letters, &disc).is_empty() {
+            break;
+        }
+    }
+    let name = Rect::around(&letters).ok_or_else(|| LoadError::Svg("empty piece".into()))?;
+    // Bars fill the rest: turned, they look like a maze and hide where the name was.
+    let mut front = letters;
+    for side in [-1.0, 1.0] {
+        let mut y = if side > 0.0 {
+            name.max[1]
+        } else {
+            -name.min[1]
+        } + 1.4;
+        while y + BAR < inside {
+            let (a, b) = (side * y, side * (y + BAR));
+            let bar = [[-r, a], [r, a], [r, b], [-r, b]];
+            front = union(&front, &clean(&bar));
+            y += 2.0 * BAR;
+        }
+    }
+    front = combine(&front, &disc, OverlayRule::Intersect);
+
+    let count = (((r - 12.8) / 6.0).round() as usize).max(1) + 1;
+    let (first, last) = (7.0, r - 5.8);
+    let cuts: Vec<f64> = (0..count)
+        .map(|i| first + (last - first) * i as f64 / (count - 1) as f64)
+        .collect();
+    let mut parts = Vec::new();
+    for i in 0..=count {
+        let near = i.checked_sub(1).map(|i| cuts[i]);
+        let far = cuts.get(i).copied();
+        let ring = if far.is_some() { i + 1 } else { 0 };
+        let mut mesh = turning(near, far, r, THICK);
+        if far.is_none() {
+            let eye = [0.0, r + LOOP - 4.8];
+            let tab = [
+                [-4.8, r - 2.5],
+                [4.8, r - 2.5],
+                [4.8, eye[1]],
+                [-4.8, eye[1]],
+            ];
+            let tab = minus(
+                &union(&clean(&tab), &circle(eye, 4.8)),
+                &circle(eye, KEY_RING),
+            );
+            mesh = boolean(&mesh, &solid(&tab, 0.0, THICK), BoolOp::Union)
+                .map_err(|e| LoadError::Svg(e.to_string()))?;
+        }
+        parts.push(MadePart {
+            letters: false,
+            ring,
+            mesh,
+        });
+        let mut room = circle([0.0, 0.0], far.map_or(inside, |f| f - 0.4));
+        if let Some(near) = near {
+            room = minus(&room, &circle([0.0, 0.0], near + 0.4));
+        }
+        let cut = combine(&front, &room, OverlayRule::Intersect);
+        // Slivers left by a cut would break off in a pocket.
+        let cut = offset(&offset(&cut, -0.3), 0.3);
+        if !cut.is_empty() {
+            parts.push(MadePart {
+                letters: true,
+                ring,
+                mesh: solid(&cut, THICK, LETTER_HEIGHT),
+            });
+        }
+    }
+    parts.sort_by_key(|p| p.letters);
+    let item = MadeItem {
+        foot: false,
+        parts,
+        poses: FLAT.to_vec(),
+    };
+    Ok((vec![item], thin))
+}
 
 fn keychain(o: &MakerOptions, w: &mut Writer) -> Made {
     let ring = KEY_RING + CONTOUR;
@@ -908,10 +1059,13 @@ mod tests {
                     let start = if part.letters { 2.3 } else { -0.01 };
                     assert!(r.bounds.min.z >= start, "{what}: {:?}", r.bounds);
                 }
-                assert_eq!(crate::split_parts(&item.parts[0].mesh).len(), 1, "{what}");
+                for base in item.parts.iter().filter(|p| !p.letters) {
+                    assert_eq!(crate::split_parts(&base.mesh).len(), 1, "{what}");
+                }
             }
-            let b = made.items[0].parts[0].mesh.bounds().unwrap().size();
-            let side = if kind == MakerKind::Trophy { b.y } else { b.x };
+            let b = made.items[0].colors()[0].1.bounds().unwrap().size();
+            let upright = matches!(kind, MakerKind::Trophy | MakerKind::Secret);
+            let side = if upright { b.y } else { b.x };
             assert!(f64::from(side) <= o.size + 1.0, "{what}: {b:?}");
         });
     }
@@ -929,10 +1083,11 @@ mod tests {
         for kind in MakerKind::ALL {
             for font in FAMILIES {
                 let made = make(&options(kind, "Guilherme", font)).unwrap();
-                let [base, letters] = made.items[0].parts.as_slice() else {
-                    panic!("two parts")
+                let colors = made.items[0].colors();
+                let [(false, base), (true, letters)] = colors.as_slice() else {
+                    panic!("a base and its letters")
                 };
-                let (b, l) = (base.mesh.bounds().unwrap(), letters.mesh.bounds().unwrap());
+                let (b, l) = (base.bounds().unwrap(), letters.bounds().unwrap());
                 assert!(b.min.x < l.min.x && l.max.x < b.max.x, "{kind:?} {font}");
                 assert!(b.min.y < l.min.y && l.max.y < b.max.y, "{kind:?} {font}");
                 assert!((l.min.z - b.max.z).abs() < 1e-4);
@@ -949,6 +1104,34 @@ mod tests {
                     let mut o = options(kind, text, font);
                     o.size = (min + max) / 2.0;
                     assert!(!make(&o).unwrap().thin, "{kind:?} {font} {text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_rings_turn_and_never_come_apart() {
+        for size in [48.0, 58.0, 90.0] {
+            let mut o = options(MakerKind::Secret, "Gustavo", "Lilita One");
+            o.size = size;
+            let made = make(&o).unwrap();
+            let bases: Vec<_> = made.items[0].parts.iter().filter(|p| !p.letters).collect();
+            assert!(bases.len() >= 3, "{size}");
+            let shared = |a: &Mesh, b: &Mesh| {
+                crate::boolean(a, b, BoolOp::Intersect).map_or(0.0, |m| m.report().volume_mm3)
+            };
+            for pair in bases.windows(2) {
+                let (inner, outer) = (&pair[0].mesh, &pair[1].mesh);
+                let (s, c) = 1.1f32.sin_cos();
+                let mut turned = Transform::IDENTITY;
+                (turned.m[0][0], turned.m[0][1]) = (c, -s);
+                (turned.m[1][0], turned.m[1][1]) = (s, c);
+                assert!(shared(&inner.transformed(&turned), outer) < 0.01, "{size}");
+                // Pushed out of the plate either way, the ridge stops it.
+                for z in [1.2, -1.2] {
+                    let mut pushed = Transform::IDENTITY;
+                    pushed.m[2][3] = z;
+                    assert!(shared(&inner.transformed(&pushed), outer) > 1.0, "{size}");
                 }
             }
         }

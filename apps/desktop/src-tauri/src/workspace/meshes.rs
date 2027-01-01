@@ -341,22 +341,25 @@ impl Workspace {
         let mut all = Vec::new();
         for item in piece.items {
             let copies = item.poses.len().max(1);
+            let colors = item.colors();
             let name = if item.foot {
                 format!("{name} · {foot}")
             } else {
                 name.to_owned()
             };
             for _ in 0..if item.foot { copies } else { 1 } {
-                let mut parts = item.parts.iter();
-                let Some(base) = parts.next() else { continue };
+                let mut parts = colors.iter();
+                let Some((_, base)) = parts.next() else {
+                    continue;
+                };
                 let opened = Opened {
-                    model: model(&name, base.mesh.clone()),
+                    model: model(&name, base.clone()),
                     filament: 1,
                     settings: Overrides::default(),
                     paint: Default::default(),
                     volumes: parts
-                        .map(|p| OpenedPart {
-                            model: model(&name, p.mesh.clone()),
+                        .map(|(_, mesh)| OpenedPart {
+                            model: model(&name, mesh.clone()),
                             kind: PartKind::Part,
                             filament: 2,
                             settings: Overrides::default(),

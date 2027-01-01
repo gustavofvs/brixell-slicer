@@ -27,6 +27,20 @@ export function PiecePicture({ kind, colors: { base, letters }, font, className 
     </text>
   );
   const drawings: Record<MakerKind, ReactNode> = {
+    secret: (
+      <>
+        <circle cx="40" cy="5" r="3.4" fill="none" stroke={base} strokeWidth="2.6" />
+        <circle cx="40" cy="27" r="20" fill={base} />
+        <g stroke={letters} strokeWidth="2">
+          <path d="M31 11h18M25 15.5h30M25 38.5h30M31 43h18" />
+        </g>
+        {name(15, 40, 32.5)}
+        <g fill="none" stroke={base} strokeWidth="1.1">
+          <circle cx="40" cy="27" r="7" />
+          <circle cx="40" cy="27" r="13.5" />
+        </g>
+      </>
+    ),
     keychain: (
       <>
         <circle cx="12" cy="25" r="5" fill="none" stroke={base} strokeWidth="3.4" />
@@ -67,9 +81,9 @@ export function PiecePicture({ kind, colors: { base, letters }, font, className 
     ),
     trophy: (
       <>
-        <path d="M29 4h22l-1.4 12c-.7 6-4.6 9.600-7.600 10.600V31l3.500 3H52v11H28V34h6.500l3.500-3v-4.400c-3-1-6.900-4.600-7.600-10.600Z" fill={base} />
-        <path d="M29.500 8h-5.500c0 6.500 2.500 10 7 11M50.500 8H56c0 6.500-2.500 10-7 11" fill="none" stroke={base} strokeWidth="2.400" />
-        <path d={STAR} transform="translate(40 14.500) scale(0.78)" fill={letters} />
+        <path d="M29 4h22l-1.4 12c-.7 6-4.6 9.6-7.6 10.6V31l3.5 3H52v11H28V34h6.5l3.5-3v-4.4c-3-1-6.9-4.6-7.6-10.6Z" fill={base} />
+        <path d="M29.5 8h-5.5c0 6.5 2.5 10 7 11M50.5 8H56c0 6.5-2.5 10-7 11" fill="none" stroke={base} strokeWidth="2.4" />
+        <path d={STAR} transform="translate(40 14.5) scale(0.78)" fill={letters} />
         {name(8.5, 40, 42.5)}
       </>
     ),
